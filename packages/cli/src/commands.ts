@@ -34,6 +34,7 @@ import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHAR
 import { costShown, durationShown, looksShown, shortened, tokensShown, usageShown } from "./format.ts";
 import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { describePlacesOpenNow } from "./places-line.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
 import { showWhyParked } from "./why-parked.ts";
@@ -159,15 +160,15 @@ export async function overview(app: Application): Promise<string[]> {
   return lines;
 }
 
-/**
- * What `boros status` prints: how many streams of the project are under way, neither merged nor parked,
- * and how many reached the trunk in the days that `boros summary` reads by default; then the overview.
- * The two numbers are the ones that the API gives of the whole boros, counted in the same place.
- */
 export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
+  // why: both numbers are counted where the API counts its own, so the two never disagree; held by "opens with the two numbers that the API gives of a boros with one project"
   const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
   const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
-  return [`${underWay} under way, ${merged} merged in the last ${hours} hours`, ...(await overview(app))];
+  return [
+    `${underWay} under way, ${merged} merged in the last ${hours} hours`,
+    await describePlacesOpenNow(app),
+    ...(await overview(app)),
+  ];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

@@ -18,6 +18,8 @@ export {
 export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
+export { AMPLE_FREE_MEMORY_BYTES, FakeMachineGauge } from "./machine-gauge.ts";
+export { describeMachineGauge, type MachineGaugeUnderTest } from "./machine-gauge-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { MERGED_NOTICE, PARKED_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
@@ -42,6 +44,11 @@ export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";
 export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
+export {
+  applicationWhoseRunsWait,
+  policyWatchingMachine,
+  TurningMachineGauge,
+} from "./watched-machine.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";
 export { zodSays } from "./zod-says.ts";

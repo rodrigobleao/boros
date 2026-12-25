@@ -8,7 +8,7 @@ import { cancelled, planned } from "./telling.ts";
 import { answers, commitNumber, walk } from "./walk.ts";
 
 const WALK_COUNT = 3_000;
-const WALK_SEED = 1;
+const WALK_SEED = 6;
 const SAME_WALKS_EVERY_TIME = { numRuns: WALK_COUNT, seed: WALK_SEED };
 const WITHOUT_SHRINKING = { endOnFailure: true };
 

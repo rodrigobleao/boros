@@ -91,7 +91,7 @@ describe("the scheduler", () => {
   it("never starts more streams than the policy leaves room for", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        const started = selectStartable(snapshots, limits, at).length;
+        const started = selectStartable(snapshots, limits, limits.maxConcurrentStreams, at).length;
         const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots, at));
         expect(started).toBeLessThanOrEqual(room);
       }),
@@ -101,7 +101,7 @@ describe("the scheduler", () => {
   it("never makes the streams that hold a place pass the limit of the policy with the ones it starts", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        const started = selectStartable(snapshots, limits, at);
+        const started = selectStartable(snapshots, limits, limits.maxConcurrentStreams, at);
         const after = snapshots.map(({ id, state }) => ({
           id,
           state: started.includes(id) ? apply(state, { type: "StartWork" }, limits).after : state,
@@ -116,7 +116,7 @@ describe("the scheduler", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const ready = snapshots.filter((s) => waitsForAStart(s.state)).map((s) => s.id);
-        const started = selectStartable(snapshots, limits, at);
+        const started = selectStartable(snapshots, limits, limits.maxConcurrentStreams, at);
         expect(new Set(started).size).toBe(started.length);
         expect(ready.filter((id) => started.includes(id))).toEqual(started);
       }),
@@ -126,7 +126,7 @@ describe("the scheduler", () => {
   it("leaves a ready stream waiting only when there is no room or its route is on hold", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        const started = selectStartable(snapshots, limits, at);
+        const started = selectStartable(snapshots, limits, limits.maxConcurrentStreams, at);
         const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots, at));
         const holds = holdsIn(snapshots);
         for (const { id, state } of snapshots) {
@@ -142,7 +142,7 @@ describe("the scheduler", () => {
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const holds = holdsIn(snapshots);
         const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot.state]));
-        for (const id of selectStartable(snapshots, limits, at)) {
+        for (const id of selectStartable(snapshots, limits, limits.maxConcurrentStreams, at)) {
           expect(bothWait(holds, routingFor(byId.get(id) ?? ABSENT, limits), at)).toBe(false);
         }
       }),
@@ -158,7 +158,9 @@ describe("the scheduler", () => {
         );
         const held = ofItsRuntime.some((each) => keepsWaiting(each, route, at));
         expect(
-          selectStartable(line(limits, ofItsRuntime), limits, at).includes(StreamIdSchema.parse("first")),
+          selectStartable(line(limits, ofItsRuntime), limits, limits.maxConcurrentStreams, at).includes(
+            StreamIdSchema.parse("first"),
+          ),
         ).toBe(!held);
       }),
     );
@@ -171,7 +173,9 @@ describe("the scheduler", () => {
         const ofOtherModels = holds
           .filter((held) => held.model !== undefined && held.model !== route.model)
           .map((held) => ({ ...held, runtime: route.runtime }));
-        expect(selectStartable(line(limits, ofOtherModels), limits, at)).toContain("first");
+        expect(
+          selectStartable(line(limits, ofOtherModels), limits, limits.maxConcurrentStreams, at),
+        ).toContain("first");
       }),
     );
   });
@@ -187,7 +191,9 @@ describe("the scheduler", () => {
           const route = routeOf(limits, { rescued: false, contender: undefined });
           const ofTheRuntime = { runtime: route.runtime, until: whole.until, why: whole.why };
           fc.pre(ofTheRuntime.until > at);
-          expect(selectStartable(line(limits, [...holds, ofTheRuntime]), limits, at)).not.toContain("first");
+          expect(
+            selectStartable(line(limits, [...holds, ofTheRuntime]), limits, limits.maxConcurrentStreams, at),
+          ).not.toContain("first");
         },
       ),
     );
@@ -201,7 +207,9 @@ describe("the scheduler", () => {
           until: InstantSchema.parse(Math.min(held.until, at)),
         }));
         const room = Math.min(limits.maxConcurrentStreams, passed.length + 1);
-        expect(selectStartable(line(limits, passed), limits, at)).toHaveLength(room);
+        expect(selectStartable(line(limits, passed), limits, limits.maxConcurrentStreams, at)).toHaveLength(
+          room,
+        );
       }),
     );
   });
@@ -239,8 +247,10 @@ describe("the scheduler", () => {
     ];
 
     expect(holdsOf(snapshots).get("scripted")?.get(undefined)).toBe(instantAt(40));
-    expect(selectStartable(snapshots, room, instantAt(10))).toEqual([]);
-    expect(selectStartable(snapshots, room, instantAt(40))).toEqual([StreamIdSchema.parse("waiting")]);
+    expect(selectStartable(snapshots, room, room.maxConcurrentStreams, instantAt(10))).toEqual([]);
+    expect(selectStartable(snapshots, room, room.maxConcurrentStreams, instantAt(40))).toEqual([
+      StreamIdSchema.parse("waiting"),
+    ]);
   });
 
   it("waits for the latest instant when the same runtime refused two streams", () => {
@@ -254,9 +264,13 @@ describe("the scheduler", () => {
     const snapshots = [refusedUntil("first", 50), refusedUntil("second", 20)];
 
     expect(holdsOf(snapshots).get("scripted")?.get(undefined)).toBe(instantAt(50));
-    expect(selectStartable(snapshots, TEST_POLICY, instantAt(30))).toEqual([]);
+    expect(selectStartable(snapshots, TEST_POLICY, TEST_POLICY.maxConcurrentStreams, instantAt(30))).toEqual(
+      [],
+    );
     expect(nextRelease(snapshots, instantAt(30))).toBe(instantAt(50));
-    expect(selectStartable(snapshots, TEST_POLICY, instantAt(50))).toHaveLength(2);
+    expect(
+      selectStartable(snapshots, TEST_POLICY, TEST_POLICY.maxConcurrentStreams, instantAt(50)),
+    ).toHaveLength(2);
     // A hold that ends at this very instant is over: nothing is left to wake for.
     expect(nextRelease(snapshots, instantAt(50))).toBeUndefined();
   });

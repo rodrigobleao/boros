@@ -11,6 +11,7 @@ import { DERIVED_ID_CHARS } from "./ids.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import {
   installTestProject,
+  PLACES_LINE_UNDER_TEST_POLICY,
   requestOf,
   startInstallation,
   TEST_POLICY_FILE,
@@ -120,7 +121,9 @@ describe("a request file that says up to which tier its change enters the trunk 
       const refused = boros("submit", "wrong.json", ...withProject);
       expect(refused.status).not.toBe(0);
       expect(refused.stdout).toBe("");
-      expect(boros("status", ...withProject).stdout).toBe("0 under way, 0 merged in the last 24 hours\n");
+      expect(boros("status", ...withProject).stdout).toBe(
+        `0 under way, 0 merged in the last 24 hours\n${PLACES_LINE_UNDER_TEST_POLICY}\n`,
+      );
     },
     TIMEOUT_MS,
   );

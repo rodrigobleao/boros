@@ -4,6 +4,7 @@ import type { CommandMeta } from "../envelope/command.ts";
 import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
+import type { MachineReading } from "../scheduling/places-open.ts";
 import {
   ActorIdSchema,
   CommandIdSchema,
@@ -217,6 +218,21 @@ const quota = fc.record({
   longestHoldMinutes: fc.integer({ min: 1, max: 1_440 }),
 });
 
+const HIGHEST_NUMBER_OF_PLACES = 16;
+
+function withLowestUnderHighest<
+  Limits extends { readonly maxConcurrentStreams: number; readonly places: { readonly lowest: number } },
+>(limits: Limits) {
+  const lowest = Math.min(limits.places.lowest, limits.maxConcurrentStreams);
+  return { ...limits, places: { ...limits.places, lowest } };
+}
+
+const placesLimits = fc.record({
+  lowest: fc.integer({ min: 1, max: HIGHEST_NUMBER_OF_PLACES }),
+  loadLimit: fc.oneof(fc.constant(0), fc.double({ min: 0.5, max: 64, noNaN: true })),
+  freeMemoryFloorMegabytes: fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 64_000 })),
+});
+
 /**
  * Policies of owners who tuned what a stream is held to: the attempts at a step, the streams at the
  * same time, the routes, the budget of a stream, the autonomy, the rules of risk, what judges a
@@ -227,7 +243,8 @@ const quota = fc.record({
 export const policy = fc
   .record({
     maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
-    maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
+    maxConcurrentStreams: fc.integer({ min: 1, max: HIGHEST_NUMBER_OF_PLACES }),
+    places: placesLimits,
     routes,
     budget: fc.record({ streamUsd: fc.integer({ min: 1, max: 12 }) }),
     risk: fc.record({ autonomy: tier, rules, judges, largeChangeLines }),
@@ -237,7 +254,27 @@ export const policy = fc
     revisit,
     quota,
   })
-  .map((raw) => PolicySchema.parse(raw));
+  .map((raw) => PolicySchema.parse(withLowestUnderHighest(raw)));
+
+export function withHighestPlaces(limits: Policy, highest: number): Policy {
+  return PolicySchema.parse(withLowestUnderHighest({ ...limits, maxConcurrentStreams: highest }));
+}
+
+const machineLoad = fc.double({ min: 0, max: 64, noNaN: true });
+const megabytes = fc.nat({ max: 64_000 });
+const pastALimit = fc.integer({ min: 1, max: 1_000 });
+
+export const machineReading: fc.Arbitrary<MachineReading> = fc.oneof(
+  fc.constant({ kind: "unwatched" } as const),
+  fc.record({ kind: fc.constant("under" as const), load: machineLoad, freeMemoryMegabytes: megabytes }),
+  fc
+    .tuple(machineLoad, pastALimit)
+    .map(([limit, past]) => ({ kind: "over", passed: "load", found: limit + past, limit }) as const),
+  fc
+    .tuple(megabytes, pastALimit)
+    .map(([found, past]) => ({ kind: "over", passed: "free-memory", found, limit: found + past }) as const),
+  fc.record({ kind: fc.constant("unread" as const), why: fc.constant("the system gave no load") }),
+);
 
 /**
  * The same policy with its rules of risk fixed at the default ones, for what rests on the tier that

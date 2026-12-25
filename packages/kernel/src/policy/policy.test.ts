@@ -13,6 +13,7 @@ describe("the policy", () => {
     expect(PolicySchema.parse({ routes })).toEqual({
       maxAttemptsPerStep: 2,
       maxConcurrentStreams: 2,
+      places: { lowest: 1, loadLimit: 0, freeMemoryFloorMegabytes: 0 },
       longestPassMinutes: 60,
       routes: { ...routes, compete: [] },
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
@@ -95,10 +96,23 @@ describe("the policy", () => {
     ]);
   });
 
+  it("says, at the lowest number of places, that it is above the highest and what to change", () => {
+    const parsed = PolicySchema.safeParse({ routes, maxConcurrentStreams: 3, places: { lowest: 4 } });
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["places", "lowest"],
+        message:
+          "The lowest number of places, `places.lowest`, cannot be above the highest, `maxConcurrentStreams`: lower the first or raise the second.",
+      }),
+    ]);
+  });
+
   it("accepts the edges of each range", () => {
     const accepts = (part: object) => expect(PolicySchema.safeParse({ routes, ...part }).success).toBe(true);
     accepts({ maxAttemptsPerStep: 1, maxConcurrentStreams: 16 });
     accepts({ maxAttemptsPerStep: 5, maxConcurrentStreams: 1 });
+    accepts({ maxConcurrentStreams: 3, places: { lowest: 3 } });
+    accepts({ maxConcurrentStreams: 3, places: { lowest: 2 } });
     accepts({ budget: { runUsd: 0.05, streamUsd: 1_000, runMinutes: 240 } });
     accepts({ longestPassMinutes: 0 });
     accepts({ longestPassMinutes: 1_440 });

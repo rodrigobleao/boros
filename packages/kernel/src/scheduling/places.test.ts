@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { StreamIdSchema } from "../shared/ids.ts";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, withHighestPlaces } from "../testing/arbitraries.ts";
 import { apply, instantAt, walk } from "../testing/walk.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 import { selectStartable } from "./schedule.ts";
@@ -45,7 +45,7 @@ describe("the only place of one machine", () => {
     const seen = new Set<string>();
     await fc.assert(
       fc.property(plan, policy, fc.array(fc.nat(), { maxLength: 120, size: "max" }), (steps, any, picks) => {
-        const limits = { ...any, maxConcurrentStreams: 1 };
+        const limits = withHighestPlaces(any, 1);
         const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: steps }, limits).after;
         const states = walk(steps, limits, picks, true).map((turn) => turn.after);
         for (const state of states.filter((each) => !waitsForAStart(each))) {
@@ -53,7 +53,7 @@ describe("the only place of one machine", () => {
             { id: first, state },
             { id: other, state: planned },
           ];
-          const started = selectStartable(snapshots, limits, AFTER_EVERY_HOLD);
+          const started = selectStartable(snapshots, limits, 1, AFTER_EVERY_HOLD);
           expect(started).toEqual(NOT_ON_THIS_MACHINE.has(underWay(state)) ? [other] : []);
           seen.add(underWay(state));
         }

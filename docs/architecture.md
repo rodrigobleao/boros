@@ -174,11 +174,13 @@ It does four things, and each rule below is written there once.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
   `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again or an effect that failed is tried again, and `boros serve` waits for that or for something new, until it is closed.
   While work waits for room on the disk of the data folder, the next look at the disk, a minute later, is one more instant to wake at.
+  What the last pass saw of the disk and of the machine is handed to that question, and neither is read again for it, since the store does not say what the pass held back: room that came back meanwhile would leave the work with no wake, and a stream that the machine alone holds back would wake it at once, again and again.
+  A pass that failed told nothing, so after one the disk and the machine are read as they are then.
   A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
   A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
   The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
   A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended or something new came, and it ends when the work waits, on the effects under way or for the next wake.
-  Runs and gates are jobs that no pass waits for, so a pass waits only for the store, for the system to say how much of the disk is free and, in the idle moment, for local git calls.
+  Runs and gates are jobs that no pass waits for, so a pass waits only for the store, for the system to say how much of the disk is free and, when the policy limits them, the load and the free memory of the machine, and, in the idle moment, for local git calls.
   The entry point may be told when each pass begins and ends, and when nothing is left to do, which is never said after work that failed: an effect may still be going.
 
 Work that is asked while other work is under way does not wait for it.
@@ -402,13 +404,20 @@ What that agent consumed is then on no record, and does not count against the bu
 The budget is checked before every rung.
 Taking a parked stream up again gives it every rung anew.
 
-The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
+The places of the policy are the number of streams at work on this machine: `maxConcurrentStreams` is the highest number of them, and `places.lowest` the lowest, one unless the policy says otherwise.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
 A stream that waits only for the checks at its remote holds no place, because nothing of it runs here, and the scheduler may start another in it.
 Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, are not held back.
-So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
+So the streams that hold a place are never more than the places open: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
+How many places are open is a rule of the kernel, `placesOpenFor`, over a reading of the machine: the highest number while the machine is not watched or is under its limits, which are `places.loadLimit` for the load average of one minute and `places.freeMemoryFloorMegabytes` for the free memory, each off at zero, as they are unless the policy says otherwise.
+Over a limit, or when the machine could not be read, the open places are the lowest number or those held now, whichever is more, and never above the highest: nothing new is given above the lowest, and no work under way loses its place.
+A place is held now, for that rule, by a stream that was given one and still wants it, and not by one that wants a place and waits for it.
+The machine is read through a port, `MachineGauge`: its load average of one minute and the bytes of memory that are free for new work.
+A reading only reads, may be asked again at any time, and fails when the system cannot answer.
+The command line answers the load with `os.loadavg()`, and the memory with `os.freemem()` on Linux, which is what the system calls available.
+On macOS `os.freemem()` counts only the free pages, so there the memory is the pages that `/usr/bin/vm_stat` counts as free, inactive, speculative and purgeable.
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
 A change that is committed is not started again.
@@ -454,6 +463,20 @@ Work already under way is left to end, and what only touches the repository, as 
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
 A reading that fails stops no work and is told as a trouble of the disk too.
 `boros doctor` says the same of the disk: wrong under the floor or when it cannot be read, ok above it, and absent with no floor.
+
+A machine that chokes holds back new places, and no work under way.
+Its limits are `places.loadLimit` and `places.freeMemoryFloorMegabytes`, and the application reads the machine through the port `MachineGauge` once at each pass, as it looks at the disk, and not at all while both are off.
+Over a limit no stream starts, and no work begins of a stream that holds no place, once `places.lowest` places are held; up to that number places are always given, so work never stands still for the machine.
+A stream that held a place at the pass before keeps it while it still wants one, however the reading turns, also while its effect waits for its next try or for room on the disk: it goes on from its run to its gates, ahead of an older stream that waits for a place.
+A stream between two steps holds none, since it waits for a start as any other.
+Which streams hold a place goes from pass to pass in memory, and the store does not keep it: a boros that starts or goes on after work that failed, and a command that asks, count the streams whose sessions or gates are under way and those whose effect was tried and waits for its next try.
+A reading that fails counts as a machine over its limits.
+No timer reads the machine again: the next pass does, when an effect ends or something is asked.
+`boros status` opens with how many streams of its project are under way, neither merged nor parked, and how many reached the trunk in the days that `boros summary` reads by default, and ends with the list of the streams.
+`boros status`, after its first line, and the printed `boros summary`, at its end, say how many places are open, out of the highest, and why.
+No reading is kept in the store, so the command reads the machine as it runs, with the rule of a pass, `explainPlacesOpenNow`, and counts the places that the streams of every project hold as a boros that starts does: a boros that serves may have read another number a moment before.
+The load is told in whole numbers and the memory in hundreds of megabytes, so the words stay the same while the reading barely moves, each rounded away from its limit so that the words never contradict it.
+`boros summary --json` and the API do not say it: their summary is made from the events of its days alone.
 
 ## Before the trunk
 
@@ -1066,6 +1089,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the gates: `describeGateRunner`
 
 - the inbox: `describeInbox`
+
+- the load and the free memory of the machine: `describeMachineGauge`
 
 - the notifier: `describeNotifier`
 

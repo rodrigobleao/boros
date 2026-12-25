@@ -71,6 +71,7 @@ const notCounted: [string, Call][] = [
   ["making a map", (app) => app.codeMap.describe(mapOf())],
   ["listing what is under way", (app) => app.underWay.list()],
   ["reading the inbox", (app) => app.inbox.waiting(TEST_PROJECT)],
+  ["reading the load and the free memory", (app) => app.machineGauge.readLoadAndFreeMemory()],
 ];
 
 function gatesOf(app: TestApplication) {

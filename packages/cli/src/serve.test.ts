@@ -169,7 +169,7 @@ describe("the serve command", () => {
 
       // The same boros answers the command line too, while it serves.
       expect(boros("status", ...withProject).stdout).toMatch(
-        /^0 under way, 1 merged in the last 24 hours\nbooks {2}merged at /,
+        /^0 under way, 1 merged in the last 24 hours\nplaces: 2 of 2 open\. .+\nbooks {2}merged at /,
       );
 
       serving?.kill("SIGTERM");

@@ -28,6 +28,7 @@ export {
 export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind } from "./keys/formats.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
+export { MAX_FREE_MEMORY_FLOOR_MEGABYTES, PlacesSchema } from "./policy/places.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
 export { type Opening, policyOfStream, type StartConditions } from "./policy/request.ts";
@@ -40,10 +41,19 @@ export {
 } from "./policy/routing.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
+export {
+  compareMachineWithLimits,
+  isMachineWatched,
+  type MachineMeasures,
+  type MachineReading,
+  type PlacesOpen,
+  placesOpenFor,
+} from "./scheduling/places-open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
 export {
   holdsInForce,
   nextRelease,
+  placesHeld,
   type StreamSnapshot,
   selectStartable,
   waitingForPlace,
@@ -70,6 +80,7 @@ export { isThisMachine } from "./shared/this-machine.ts";
 export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
 export {
   BYTES_PER_GIGABYTE,
+  BYTES_PER_MEGABYTE,
   HOURS_PER_DAY,
   MICRO_USD_PER_USD,
   MINUTES_PER_HOUR,

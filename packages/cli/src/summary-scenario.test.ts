@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import {
   installTestProject,
+  PLACES_LINE_UNDER_TEST_POLICY,
   requestOf,
   startInstallation,
   TEST_POLICY_FILE,
@@ -48,7 +49,7 @@ function windowOf(firstLine: string | undefined): number {
 
 describe("the summary of a project, asked of the command line", () => {
   it(
-    "covers the last day unless it is told how many, and lists what reached the trunk",
+    "covers the last day unless it is told how many, lists what reached the trunk, and ends with the places open",
     () => {
       writeFileSync(join(installed.folder, "books.json"), JSON.stringify(books));
       expect(boros("submit", "books.json", ...withProject).status).toBe(EXIT_OK);
@@ -61,7 +62,8 @@ describe("the summary of a project, asked of the command line", () => {
       expect(windowOf(lines[0])).toBe(DAY_MS);
       expect(lines[1]).toBe("reached the trunk:");
       expect(lines[2]).toMatch(/^ {2}books \(Sell books in the shop\.\) {2}commit [0-9a-f]{10}$/);
-      expect(lines.at(-1)).toMatch(/^consumed: .* in 1 sessions$/);
+      expect(lines.at(-2)).toMatch(/^consumed: .* in 1 sessions$/);
+      expect(lines.at(-1)).toBe(PLACES_LINE_UNDER_TEST_POLICY);
 
       const week = boros("summary", "--days", "7", ...withProject);
       expect(windowOf(week.stdout.split("\n")[0])).toBe(7 * DAY_MS);

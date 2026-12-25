@@ -3,20 +3,40 @@ import {
   type Instant,
   InstantSchema,
   isInFlight,
+  isMachineWatched,
   nextRelease,
+  type PlacesOpen,
+  placesHeld,
+  placesOpenFor,
   revisitAt,
   type StreamId,
   type StreamSnapshot,
   selectStartable,
   waitingForPlace,
+  wantsPlace,
 } from "@boros/kernel";
-import { DISK_LOOK_AGAIN_MS, type DiskReading, lookAtDisk, ROOM, waitsForDisk } from "./disk.ts";
+import { DISK_LOOK_AGAIN_MS, lookAtDisk, waitsForDisk } from "./disk.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stoppedOf } from "./history.ts";
 import { logOf } from "./log.ts";
+import {
+  holdsBackNewPlaces,
+  type LimitsOnNextWake,
+  readMachine,
+  type SeenByPass,
+  seenWithNothingHeldBack,
+} from "./machine.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { Troubles } from "./troubles.ts";
+
+export type StreamIds = ReadonlySet<StreamId>;
+
+const NO_STREAMS: StreamIds = new Set();
+
+export type SeenByLastPass = SeenByPass & { readonly holding: StreamIds };
+
+type PlacesOfPass = { readonly places: PlacesOpen; readonly keeping: StreamIds };
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
@@ -63,11 +83,14 @@ async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStr
  * scheduler saw, so that it starts on the route that the scheduler found free: its own, or the one
  * that its role names to use while its own is held. Answers how many it started.
  */
-export function startReadyStreams(app: Application): Promise<number> {
+export function startReadyStreams(
+  app: Application,
+  placesOpen: number = app.policy.maxConcurrentStreams,
+): Promise<number> {
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx, app.troubles);
     const at = app.clock.now();
-    const startable = selectStartable(open, app.policy, at);
+    const startable = selectStartable(open, app.policy, placesOpen, at);
     const start = { type: "StartWork", held: holdsInForce(open, at) } as const;
     for (const { id, origin } of open) {
       if (startable.includes(id)) await handleCommand(app, tx, systemCommandMeta(app, origin), id, start);
@@ -154,6 +177,34 @@ const UNWATCHED: Looks = { began: () => {}, ended: () => {} };
 /** What is asked from outside when nobody says: nothing, ever. A new promise each time, so none gathers waiters. */
 const never = () => new Promise<never>(() => {});
 
+async function streamsLeftHoldingPlace(app: Application): Promise<StreamIds> {
+  if (!isMachineWatched(app.policy)) return NO_STREAMS;
+  const workingOutside = (await app.underWay.list()).map((work) => work.ref.stream);
+  const pending = await app.store.transaction((tx) => tx.pendingEffects());
+  const triedBefore = pending.filter(({ retryAt }) => retryAt !== undefined).map(({ stream }) => stream);
+  return new Set([...workingOutside, ...triedBefore]);
+}
+
+function streamsStillHoldingPlace(app: Application, heldBefore: StreamIds): Promise<StreamIds> {
+  const now = app.clock.now();
+  return app.store.transaction(async (tx) => {
+    const open = await openIn(tx);
+    const holding = open.filter(({ id, state }) => heldBefore.has(id) && wantsPlace(state, now));
+    return new Set(holding.map(({ id }) => id));
+  });
+}
+
+async function openPlacesForPass(app: Application, heldBefore: StreamIds): Promise<PlacesOfPass> {
+  const reading = await readMachine(app);
+  const keeping = holdsBackNewPlaces(reading) ? await streamsStillHoldingPlace(app, heldBefore) : NO_STREAMS;
+  return { places: placesOpenFor(reading, app.policy, keeping.size), keeping };
+}
+
+export async function readPlacesOpenNow(app: Application): Promise<PlacesOpen> {
+  const { places } = await openPlacesForPass(app, await streamsLeftHoldingPlace(app));
+  return places;
+}
+
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
  * Effects of different streams are carried out at the same time, and the effects of one stream one
@@ -185,20 +236,25 @@ export async function runUntilIdle(
   app: Application,
   asked: () => Promise<unknown> = never,
   passes: Looks = UNWATCHED,
-): Promise<DiskReading> {
+  heldBefore?: StreamIds,
+): Promise<SeenByLastPass> {
   await releaseStranded(app);
   await revisitStopped(app);
+  let holding = heldBefore ?? (await streamsLeftHoldingPlace(app));
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
     const disk = await lookAtDisk(app);
-    if (disk.kind !== "short") await startReadyStreams(app);
-    for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
+    const { places, keeping } = await openPlacesForPass(app, holding);
+    if (disk.kind !== "short") await startReadyStreams(app, places.open);
+    const next = await effectsToCarryOutNow(app, { disk, places, keeping }, underWay);
+    holding = next.holding;
+    for (const pending of next.effects) {
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
-    if (underWay.size === 0) return disk;
+    if (underWay.size === 0) return { disk, places, holding };
     passes.ended();
     try {
       await Promise.race([...underWay.values(), news]);
@@ -209,18 +265,30 @@ export async function runUntilIdle(
   }
 }
 
-function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
+function putStreamsKeepingPlaceFirst(open: readonly OpenStream[], keeping: StreamIds): OpenStream[] {
+  const keepsPlace = ({ id }: OpenStream) => keeping.has(id);
+  return [...open.filter(keepsPlace), ...open.filter((each) => !keepsPlace(each))];
+}
+
+function effectsToCarryOutNow(
+  app: Application,
+  { disk, places, keeping }: SeenByPass & PlacesOfPass,
+  underWay: ReadonlyMap<StreamId, unknown>,
+) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
-    const waiting = new Set(waitingForPlace(await openIn(tx), app.policy, now, new Set(underWay.keys())));
-    return pending.filter(
+    const open = putStreamsKeepingPlaceFirst(await openIn(tx), keeping);
+    const atWork = new Set(underWay.keys());
+    const waiting = new Set(waitingForPlace(open, places.open, now, atWork));
+    const effects = pending.filter(
       (each) =>
         !underWay.has(each.stream) &&
         !waiting.has(each.stream) &&
         isDue(each, now) &&
         !waitsForDisk(disk, each),
     );
+    return { effects, holding: new Set(placesHeld(open, places.open, now, atWork)) };
   });
 }
 
@@ -235,39 +303,35 @@ function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: Rea
  * `looked` is the instant from which the work last looked for something to do: now, when nobody
  * says. Whoever worked meanwhile hands in the instant before that work, so an instant that came
  * while it worked is answered, and not taken for one that the work already saw.
- *
- * `seen` is what the last pass of the work saw of the disk, as `runUntilIdle` answers it: room, when
- * nobody says. The disk is not read again here. Room that came back since that pass would otherwise
- * leave what the pass held back with no wake at all, since the store says nothing of it. A short
- * disk is a wake only while something waits for it: a stream that may start, or an effect that is
- * due and starts work. With nothing to do, a full disk keeps nobody awake.
  */
 export function nextWake(
   app: Pick<Application, "store" | "clock" | "policy">,
   looked?: Instant,
-  seen: DiskReading = ROOM,
+  { disk, places }: LimitsOnNextWake = seenWithNothingHeldBack(app.policy),
 ): Promise<Instant | undefined> {
   const now = app.clock.now();
   const since = looked ?? now;
-  const short = seen.kind === "short";
+  // why: the store does not say what the last pass held back, so a disk read anew here, with room since that pass, would leave the work with no wake; held by "wakes the work for what a pass held back, also when room comes back before the wake is asked"
+  const short = disk.kind === "short";
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx);
     const pending = await tx.pendingEffects();
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
-    const startable = new Set(selectStartable(open, app.policy, now));
+    const startable = new Set(selectStartable(open, app.policy, places.open, now));
     const held = open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold);
     if (held && !short) return now;
     // What the short disk held back starts at the next look at it: never now, or the work would spin.
     const heldBack =
-      startable.size > 0 || pending.some((each) => isDue(each, now) && waitsForDisk(seen, each));
-    const disk = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
+      startable.size > 0 || pending.some((each) => isDue(each, now) && waitsForDisk(disk, each));
+    // why: a full disk that nothing waits for wakes nobody; held by "keeps nobody awake when nothing waits for it, so the work ends as it would with room"
+    const looks = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
     const released = nextRelease(open, since);
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)
       .filter((at) => at > since);
     const retries = retriesIn(pending, since);
-    const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits, ...disk];
+    const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits, ...looks];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });
 }

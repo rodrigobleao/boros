@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
+import { loadavg, totalmem } from "node:os";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
@@ -159,6 +160,21 @@ describe("the disk, once the adapters are put together", () => {
       const free = await app.disk.freeBytes();
       const { bavail, bsize } = statfsSync(installed.dataDir);
       expect(Math.abs(free - bavail * bsize)).toBeLessThan(SLACK_BYTES);
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
+describe("the gauge of the machine, once the adapters are put together", () => {
+  it("reads the load and the free memory of this machine from the system", async () => {
+    const app = compose(installed);
+    try {
+      const loadBefore = loadavg()[0];
+      const { oneMinuteLoadAverage, bytesFreeForNewWork } = await app.machineGauge.readLoadAndFreeMemory();
+      expect([loadBefore, loadavg()[0]]).toContain(oneMinuteLoadAverage);
+      expect(bytesFreeForNewWork).toBeGreaterThan(0);
+      expect(bytesFreeForNewWork).toBeLessThan(totalmem());
     } finally {
       await app.store.close();
     }

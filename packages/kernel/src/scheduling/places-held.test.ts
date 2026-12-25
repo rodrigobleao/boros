@@ -1,10 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Policy, PolicySchema } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
 import { type StreamId, StreamIdSchema } from "../shared/ids.ts";
-import { type Instant, InstantSchema } from "../shared/instant.ts";
-import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { heldWorkThatWalksReach, policyThatClimbsAtOnceToANewPlan } from "../testing/held-work.ts";
+import type { Instant } from "../shared/instant.ts";
+import { machineReading, plan, policy, TEST_POLICY, withHighestPlaces } from "../testing/arbitraries.ts";
 import {
   approved,
   ONE_STEP,
@@ -19,6 +18,7 @@ import {
 import { answers, apply, instantAt } from "../testing/walk.ts";
 import type { Plan } from "../work/plan.ts";
 import { ABSENT, holdWaitedOutBy, isAtWork, type StreamState, wantsPlace } from "../work/state.ts";
+import { type MachineReading, placesOpenFor } from "./places-open.ts";
 import {
   holdsInForce,
   placesHeld,
@@ -74,22 +74,39 @@ function expectNoPlaceWhileHeld(
   if (heldOut.length > 0) seen.heldOutOfAPlace += 1;
 }
 
-function checkedPlaces(walkers: readonly Walker[], limits: Policy, now: Instant, seen: Seen): StreamId[] {
+type StreamsOfTurn = Readonly<Record<"atWork" | "wanting" | "held" | "waiting", readonly StreamId[]>>;
+
+type PlacesOfTurn = StreamsOfTurn & { readonly open: number };
+
+type Turn = { readonly pick: number; readonly reading: MachineReading };
+
+type WatchTurn = (reading: MachineReading, places: PlacesOfTurn, gavePlace: boolean, limits: Policy) => void;
+
+const worksHere = (walker: Walker) =>
+  walker.carried && !STATUSES_OF_THE_REPOSITORY_ALONE.has(walker.state.status);
+
+function checkedPlaces(
+  walkers: readonly Walker[],
+  limits: Policy,
+  now: Instant,
+  reading: MachineReading,
+  seen: Seen,
+): PlacesOfTurn {
   const snapshots = walkers.map(({ id, state }) => ({ id, state }));
   const underWay = new Set(walkers.filter((each) => each.carried).map((each) => each.id));
-  const held = placesHeld(snapshots, limits, now, underWay);
-  const atWorkHere = walkers.filter(
-    (each) => each.carried && !STATUSES_OF_THE_REPOSITORY_ALONE.has(each.state.status),
-  );
+  const atWork = walkers.filter(worksHere).map((each) => each.id);
+  const { open } = placesOpenFor(reading, limits, atWork.length);
+  const held = placesHeld(snapshots, open, now, underWay);
   expect(held.length).toBeLessThanOrEqual(limits.maxConcurrentStreams);
-  expect(atWorkHere.length).toBeLessThanOrEqual(limits.maxConcurrentStreams);
-  for (const each of atWorkHere) expect(held).toContain(each.id);
-  const waiting = waitingForPlace(snapshots, limits, now, underWay);
+  expect(atWork.length).toBeLessThanOrEqual(limits.maxConcurrentStreams);
+  for (const id of atWork) expect(held).toContain(id);
+  const waiting = waitingForPlace(snapshots, open, now, underWay);
   expectNoPlaceWhileHeld(walkers, now, [...held, ...waiting], seen);
   if (waiting.length > 0) seen.waitedForAPlace += 1;
   const neverStarted = walkers.some((each) => !each.started && waitsForAStart(each.state));
   if (waiting.length > 0 && neverStarted) seen.aheadOfAStart += 1;
-  return waiting;
+  const wanting = walkers.filter((each) => wantsPlace(each.state, now)).map((each) => each.id);
+  return { open, atWork, wanting, held, waiting };
 }
 
 function startIfPicked(
@@ -97,54 +114,138 @@ function startIfPicked(
   walkers: readonly Walker[],
   limits: Policy,
   turn: number,
-  waiting: readonly StreamId[],
-) {
+  { open, waiting }: PlacesOfTurn,
+): boolean {
   const at = instantAt(turn);
   const snapshots: StreamSnapshot[] = walkers.map(({ id, state }) => ({ id, state }));
-  if (!selectStartable(snapshots, limits, at).includes(walker.id)) return;
+  if (!selectStartable(snapshots, limits, open, at).includes(walker.id)) return false;
   expect(waiting).toEqual([]);
   walker.state = apply(walker.state, { type: "StartWork", held: holdsInForce(snapshots, at) }, limits).after;
   walker.started = true;
+  return true;
 }
 
-function walkTogether(plans: readonly Plan[], limits: Policy, picks: readonly number[], seen: Seen): void {
+function moveWalker(
+  walker: Walker,
+  walkers: readonly Walker[],
+  limits: Policy,
+  { turn, choice }: { readonly turn: number; readonly choice: number },
+  places: PlacesOfTurn,
+): boolean {
+  if (waitsForAStart(walker.state)) return startIfPicked(walker, walkers, limits, turn, places);
+  if (waitsForChecks(walker.state) || walker.carried) {
+    answerWalker(walker, turn, choice, limits);
+    walker.carried = false;
+    return false;
+  }
+  if (!wantsPlace(walker.state, instantAt(turn)) || places.waiting.includes(walker.id)) return false;
+  walker.carried = true;
+  return worksHere(walker);
+}
+
+function walkTogether(
+  plans: readonly Plan[],
+  limits: Policy,
+  turns: readonly Turn[],
+  seen: Seen,
+  watchTurn: WatchTurn = () => {},
+): void {
   const walkers = plans.map((steps, index) => openWalker(steps, index, limits));
-  picks.forEach((pick, turn) => {
-    const waiting = checkedPlaces(walkers, limits, instantAt(turn), seen);
+  turns.forEach(({ pick, reading }, turn) => {
+    const places = checkedPlaces(walkers, limits, instantAt(turn), reading, seen);
     const walker = walkers[pick % walkers.length];
     if (!walker) return;
-    if (waitsForAStart(walker.state)) {
-      startIfPicked(walker, walkers, limits, turn, waiting);
-    } else if (waitsForChecks(walker.state) || walker.carried) {
-      answerWalker(walker, turn, Math.floor(pick / walkers.length), limits);
-      walker.carried = false;
-    } else if (wantsPlace(walker.state, instantAt(turn)) && !waiting.includes(walker.id)) {
-      walker.carried = true;
-    }
+    const choice = Math.floor(pick / walkers.length);
+    const gavePlace = moveWalker(walker, walkers, limits, { turn, choice }, places);
+    watchTurn(reading, places, gavePlace, limits);
   });
 }
 
 const fewPlaces = fc
-  .tuple(policy, fc.integer({ min: 1, max: 3 }))
-  .map(([limits, places]) => ({ ...limits, maxConcurrentStreams: places }));
+  .tuple(policy, fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 3 }))
+  .map(([limits, lowest, highest]) =>
+    withHighestPlaces({ ...limits, places: { ...limits.places, lowest } }, highest),
+  );
+
+const severalPlans = fc.array(plan, { minLength: 2, maxLength: 5 });
+
+const turnWithReading = fc.record({ pick: fc.nat(), reading: machineReading });
+const manyTurns = fc.array(turnWithReading, { minLength: 50, maxLength: 200 });
 
 const WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE = 300;
 
+async function walkManyTogether(watchTurn?: WatchTurn): Promise<Seen> {
+  const seen: Seen = { waitedForAPlace: 0, aheadOfAStart: 0, heldOutOfAPlace: 0 };
+  await fc.assert(
+    fc.property(severalPlans, fewPlaces, manyTurns, (plans, limits, turns) =>
+      walkTogether(plans, limits, turns, seen, watchTurn),
+    ),
+    { numRuns: WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE },
+  );
+  return seen;
+}
+
 describe("streams that work at once, and whose checks at the remote answer at any turn", () => {
   it("are never more at work on this machine than the policy has places, and one back from its checks starts before any that never started, and none that waits out a hold takes one", async () => {
-    const seen: Seen = { waitedForAPlace: 0, aheadOfAStart: 0, heldOutOfAPlace: 0 };
-    await fc.assert(
-      fc.property(
-        fc.array(plan, { minLength: 2, maxLength: 5 }),
-        fewPlaces,
-        fc.array(fc.nat(), { minLength: 50, maxLength: 200 }),
-        (plans, limits, picks) => walkTogether(plans, limits, picks, seen),
-      ),
-      { numRuns: WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE },
-    );
+    const seen = await walkManyTogether();
     expect(seen.waitedForAPlace).toBeGreaterThan(0);
     expect(seen.aheadOfAStart).toBeGreaterThan(0);
     expect(seen.heldOutOfAPlace).toBeGreaterThan(0);
+  });
+});
+
+const metBetweenTheNumbers = {
+  waitedWithTheLowestHeld: 0,
+  fewerWantedThanTheLowest: 0,
+  allTheHighestHeld: 0,
+};
+
+function expectPlacesBetweenLowestAndHighest({ held, wanting, waiting }: PlacesOfTurn, limits: Policy) {
+  const { maxConcurrentStreams: highest, places } = limits;
+  expect(held.length).toBeLessThanOrEqual(highest);
+  if (held.length < places.lowest) {
+    expect(waiting).toEqual([]);
+    expect([...held].sort()).toEqual([...wanting].sort());
+    if (wanting.length > 0) metBetweenTheNumbers.fewerWantedThanTheLowest += 1;
+  } else if (held.length === highest && highest > places.lowest) {
+    metBetweenTheNumbers.allTheHighestHeld += 1;
+  } else if (waiting.length > 0) {
+    metBetweenTheNumbers.waitedWithTheLowestHeld += Number(held.length === places.lowest);
+  }
+}
+
+const metOverALimit = { refusedANewPlace: 0, keptAboveTheLowest: 0, givenUnderTheLowest: 0 };
+
+function expectNoNewPlaceAboveLowest(
+  { atWork, held, waiting }: PlacesOfTurn,
+  gavePlace: boolean,
+  lowest: number,
+) {
+  if (atWork.length < lowest) {
+    expect(held.length).toBeLessThanOrEqual(lowest);
+    metOverALimit.givenUnderTheLowest += Number(gavePlace);
+    return;
+  }
+  expect(gavePlace).toBe(false);
+  expect(held.filter((id) => !atWork.includes(id))).toEqual([]);
+  metOverALimit.refusedANewPlace += Number(waiting.length > 0);
+  metOverALimit.keptAboveTheLowest += Number(atWork.length > lowest);
+}
+
+describe("the places held while the reading of the machine changes from turn to turn", () => {
+  it("are never above the highest number, nor under the lowest while a stream waits for one, unless every stream that wants one holds one", async () => {
+    await walkManyTogether((_reading, places, _gavePlace, limits) =>
+      expectPlacesBetweenLowestAndHighest(places, limits),
+    );
+    for (const times of Object.values(metBetweenTheNumbers)) expect(times).toBeGreaterThan(0);
+  });
+
+  it("go to no stream that held none on a turn over a limit or unread, unless fewer than the lowest were held, and stay with the work under way", async () => {
+    await walkManyTogether((reading, places, gavePlace, limits) => {
+      if (reading.kind === "unwatched" || reading.kind === "under") return;
+      expectNoNewPlaceAboveLowest(places, gavePlace, limits.places.lowest);
+    });
+    for (const times of Object.values(metOverALimit)) expect(times).toBeGreaterThan(0);
   });
 });
 
@@ -160,9 +261,9 @@ describe("the places of the policy", () => {
       { id: older, state: reviewing(LIMIT_OF_ONE) },
       { id: younger, state: running },
     ];
-    expect(placesHeld(snapshots, LIMIT_OF_ONE, NOW, new Set([younger]))).toEqual([younger]);
-    expect(waitingForPlace(snapshots, LIMIT_OF_ONE, NOW, new Set([younger]))).toEqual([older]);
-    expect(placesHeld(snapshots, LIMIT_OF_ONE, NOW, new Set())).toEqual([older]);
+    expect(placesHeld(snapshots, 1, NOW, new Set([younger]))).toEqual([younger]);
+    expect(waitingForPlace(snapshots, 1, NOW, new Set([younger]))).toEqual([older]);
+    expect(placesHeld(snapshots, 1, NOW, new Set())).toEqual([older]);
   });
 
   it("are held once by each stream that wants one, when the policy has more places than streams", () => {
@@ -170,9 +271,7 @@ describe("the places of the policy", () => {
       { id: older, state: reviewing(LIMIT_OF_ONE) },
       { id: younger, state: running },
     ];
-    const roomy = { ...TEST_POLICY, maxConcurrentStreams: 3 };
-
-    expect(placesHeld(snapshots, roomy, NOW, new Set([younger]))).toEqual([younger, older]);
+    expect(placesHeld(snapshots, 3, NOW, new Set([younger]))).toEqual([younger, older]);
   });
 
   it("go first to the oldest when a seal is all that is under way, which keeps no place", () => {
@@ -182,7 +281,7 @@ describe("the places of the policy", () => {
       { id: older, state: reviewing(LIMIT_OF_ONE) },
       { id: younger, state: sealing },
     ];
-    expect(placesHeld(snapshots, LIMIT_OF_ONE, NOW, new Set([younger]))).toEqual([older]);
+    expect(placesHeld(snapshots, 1, NOW, new Set([younger]))).toEqual([older]);
   });
 
   it("hold back no seal and no move of the trunk of a stream that holds none", () => {
@@ -194,47 +293,8 @@ describe("the places of the policy", () => {
         { id: older, state: running },
         { id: younger, state },
       ];
-      expect(placesHeld(snapshots, LIMIT_OF_ONE, NOW, new Set([older]))).toEqual([older]);
-      expect(waitingForPlace(snapshots, LIMIT_OF_ONE, NOW, new Set([older]))).toEqual([]);
+      expect(placesHeld(snapshots, 1, NOW, new Set([older]))).toEqual([older]);
+      expect(waitingForPlace(snapshots, 1, NOW, new Set([older]))).toEqual([]);
     }
-  });
-});
-
-const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
-
-const MOST_PLACES_OF_A_POLICY = 16;
-
-const ROUTE_OF_A_RUNTIME_NO_WALK_HOLDS = { runtime: "elsewhere" };
-
-const WALKS_THAT_REACH_A_HELD_NEW_PLAN = 300;
-
-describe("every place of a policy taken by diagnoses, new plans and reviews that wait out a hold", () => {
-  it("leaves a stream on a route that no hold covers to start while every hold is in force, and not once every hold ended", async () => {
-    const waiting = StreamIdSchema.parse("waiting");
-    const seen = new Set<string>();
-    await fc.assert(
-      fc.property(plan, policyThatClimbsAtOnceToANewPlan, choices, (steps, limits, picks) => {
-        const held = heldWorkThatWalksReach(steps, limits, picks).slice(0, MOST_PLACES_OF_A_POLICY);
-        if (held.length === 0) return;
-        const places = PolicySchema.parse({
-          ...limits,
-          maxConcurrentStreams: held.length,
-          routes: { ...limits.routes, implement: ROUTE_OF_A_RUNTIME_NO_WALK_HOLDS },
-        });
-        const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: steps }, places).after;
-        const snapshots = [
-          ...held.map(({ state }, index) => ({ id: StreamIdSchema.parse(`held-${index}`), state })),
-          { id: waiting, state: planned },
-        ];
-        const ends = held.map(({ holdEndsAt }) => holdEndsAt);
-        const whileEveryHoldIsInForce = InstantSchema.parse(Math.min(...ends) - 1);
-        const onceEveryHoldEnded = InstantSchema.parse(Math.max(...ends));
-        expect(selectStartable(snapshots, places, whileEveryHoldIsInForce)).toEqual([waiting]);
-        expect(selectStartable(snapshots, places, onceEveryHoldEnded)).toEqual([]);
-        for (const { state } of held) seen.add(state.status);
-      }),
-      { numRuns: WALKS_THAT_REACH_A_HELD_NEW_PLAN },
-    );
-    expect([...seen].sort()).toEqual(["diagnosing", "replanning", "reviewing"]);
   });
 });

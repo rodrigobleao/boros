@@ -40,6 +40,7 @@ describe("a command that does not exist, or that lacks what it needs", () => {
     "is answered with how boros is used, and nothing else",
     () => {
       const asked = [
+        [],
         [...withProject],
         ["nope", ...withProject],
         ["submit", ...withProject],

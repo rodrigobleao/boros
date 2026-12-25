@@ -41,7 +41,7 @@ import { addressOf, addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
-import { summaryLines } from "./summary.ts";
+import { summaryLinesWithPlaces } from "./summary.ts";
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -219,8 +219,10 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     }),
   summary: ({ asked, project, opening }) =>
     overReportDays(asked.days, async (days) => {
-      const found = await summaryOver(opening.open(), project, days ?? DEFAULT_SUMMARY_DAYS);
-      for (const line of asked.json ? [JSON.stringify(found)] : summaryLines(found)) say(line);
+      const app = opening.open();
+      const found = await summaryOver(app, project, days ?? DEFAULT_SUMMARY_DAYS);
+      for (const line of asked.json ? [JSON.stringify(found)] : await summaryLinesWithPlaces(app, found))
+        say(line);
       return EXIT_OK;
     }),
   async history({ asked, project, opening }) {

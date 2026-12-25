@@ -20,6 +20,9 @@ import { type Settings, settingsFrom } from "../settings.ts";
 export const TEST_POLICY_FILE =
   "routes:\n  implement:\n    runtime: scripted\nisolation:\n  gates: open\neffectTries:\n  firstPauseSeconds: 0\ndisk:\n  floorGigabytes: 0\n";
 
+export const PLACES_LINE_UNDER_TEST_POLICY =
+  "places: 2 of 2 open. The policy sets no limit on the load or the free memory of the machine, so the highest number is open.";
+
 /**
  * The settings that a policy file of a scenario gives, with no floor on the disk unless it names
  * one: a scenario uses the disk of the machine, and must not depend on how full it is. A scenario

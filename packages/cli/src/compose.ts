@@ -20,6 +20,7 @@ import { partsOf } from "./doctor-parts.ts";
 import { makeDataFolder } from "./folders.ts";
 import { IDS } from "./ids.ts";
 import { withGitHub } from "./issues.ts";
+import { SystemMachineGauge } from "./machine-gauge.ts";
 import { policyHashOf } from "./policy-hash.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
@@ -125,6 +126,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     quotas: keptFor(quotasFrom(), CLOCK),
     // The volume of the data folder holds the workspaces, the evidence and the database together.
     disk: new VolumeDisk(dataDir),
+    machineGauge: new SystemMachineGauge(),
     skills: {
       plan: skill("plan"),
       implement: skill("implement"),

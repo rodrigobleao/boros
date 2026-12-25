@@ -50,6 +50,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "inbox.waiting",
   // Reads how much room the disk of the data folder has. Nothing is written for it.
   "disk.freeBytes",
+  // why: it reads the load and the free memory of the machine, and nothing is written for it; held by "does not die at %s, which is no moment of death"
+  "machineGauge.readLoadAndFreeMemory",
   // Says a line on the error output of the process, at once. A later process finds nothing changed by it.
   "troubles.tell",
 ]);

@@ -6,7 +6,6 @@ import type {
   CommitId,
   Effect,
   EffectId,
-  EventMeta,
   GateOutcome,
   Instant,
   IntegrationOutcome,
@@ -15,7 +14,6 @@ import type {
   ProjectId,
   StartConditions,
   StreamCommand,
-  StreamEvent,
   StreamId,
 } from "@boros/kernel";
 import type { Candidate } from "./candidate.ts";
@@ -29,7 +27,10 @@ import type { Container, GateSpec, ProjectConfig } from "./project.ts";
 import type { Quotas } from "./quota.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
+import type { StoredEvent } from "./stored-event.ts";
 import type { Troubles } from "./troubles.ts";
+
+export type { StoredEvent } from "./stored-event.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -48,6 +49,13 @@ export interface Disk {
   freeBytes(): Promise<number>;
 }
 
+export type LoadAndFreeMemory = Readonly<{ oneMinuteLoadAverage: number; bytesFreeForNewWork: number }>;
+
+export interface MachineGauge {
+  // why: a reading only reads, may be asked again at any time, and fails when the system cannot answer; held by "changes nothing when it is read, and answers in the same way when it is read again"
+  readLoadAndFreeMemory(): Promise<LoadAndFreeMemory>;
+}
+
 /**
  * A source of ids. `next` gives one that was never given before. `of` gives the id of a text: the
  * same for the same text, in this process and in any other, and another for another text. The
@@ -57,11 +65,6 @@ export interface IdSource {
   next(): string;
   of(text: string): string;
 }
-
-export type StoredEvent = {
-  readonly meta: EventMeta;
-  readonly body: StreamEvent;
-};
 
 /** The organization and the project a stream belongs to. */
 export type Origin = {
@@ -82,14 +85,12 @@ export type PendingEffect = {
   readonly retryAt?: Instant;
 };
 
-export type CommandDisposition = "accepted" | "rejected" | "refused";
-
 /** A command as the store keeps it: who asked, of which stream, what kind of thing, and what came of it. */
 export type RecordedCommand = {
   readonly meta: CommandMeta;
   readonly stream: StreamId;
   readonly type: StreamCommand["type"];
-  readonly disposition: CommandDisposition;
+  readonly disposition: "accepted" | "rejected" | "refused";
 };
 
 /** A value that is there already, or that has to be waited for: a store may be a file, or another machine. */
@@ -447,6 +448,7 @@ export type Application = {
   readonly quotas: Quotas;
   /** How much room is left on the disk of the data folder. */
   readonly disk: Disk;
+  readonly machineGauge: MachineGauge;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

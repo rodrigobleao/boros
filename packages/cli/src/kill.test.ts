@@ -8,6 +8,7 @@ import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   installTestProject,
+  PLACES_LINE_UNDER_TEST_POLICY,
   requestOf,
   startInstallation,
   TEST_POLICY_FILE,
@@ -121,7 +122,7 @@ describe("the boros command", () => {
       expect(run.status).toBe(0);
       expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, .+\)\n$/);
       expect(boros("status", ...withProject).stdout).toBe(
-        `0 under way, 1 merged in the last 24 hours\n${run.stdout}`,
+        `0 under way, 1 merged in the last 24 hours\n${PLACES_LINE_UNDER_TEST_POLICY}\n${run.stdout}`,
       );
     },
     TIMEOUT_MS,
@@ -151,16 +152,6 @@ describe("the boros command", () => {
   );
 
   it(
-    "explains how to use it when the command is missing, and fails",
-    async () => {
-      const result = boros();
-      expect(result.status).toBe(2);
-      expect(result.stderr).toContain("usage: boros <command>");
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
     "refuses a request it cannot read, says why, and records nothing",
     async () => {
       // An installation that is there: a request that cannot be read starts none, and status reads this one.
@@ -170,7 +161,9 @@ describe("the boros command", () => {
       const result = boros("submit", "bad.json", ...withProject);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("boros:");
-      expect(boros("status", ...withProject).stdout).toBe("0 under way, 0 merged in the last 24 hours\n");
+      expect(boros("status", ...withProject).stdout).toBe(
+        `0 under way, 0 merged in the last 24 hours\n${PLACES_LINE_UNDER_TEST_POLICY}\n`,
+      );
     },
     TIMEOUT_MS,
   );
@@ -195,7 +188,7 @@ describe("the boros command", () => {
       expect(second.stderr).toContain("Another boros is working in this folder");
       // The first one was not disturbed: it is still at its step, and is ended here, not waited for.
       expect(boros("status", ...withProject).stdout).toMatch(
-        /^1 under way, 0 merged in the last 24 hours\nslow {2}running, /,
+        /^1 under way, 0 merged in the last 24 hours\nplaces: 2 of 2 open\. .+\nslow {2}running, /,
       );
       boros("stop", ...withProject);
       await finished;
@@ -225,7 +218,7 @@ describe("the stop command", () => {
       );
       await finished;
       expect(boros("status", ...withProject).stdout).toMatch(
-        /^1 under way, 0 merged in the last 24 hours\nslow {2}running, step 1 of 1, attempt 1/,
+        /^1 under way, 0 merged in the last 24 hours\nplaces: 2 of 2 open\. .+\nslow {2}running, step 1 of 1, attempt 1/,
       );
       expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
 

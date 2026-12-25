@@ -66,7 +66,7 @@ const takesPlace = (state: StreamState, now: Instant) =>
 
 export function placesHeld(
   streams: readonly StreamSnapshot[],
-  policy: Policy,
+  placesOpen: number,
   now: Instant,
   underWay: ReadonlySet<StreamId>,
 ): StreamId[] {
@@ -74,16 +74,16 @@ export function placesHeld(
   const workGoesOn = (stream: StreamSnapshot) =>
     underWay.has(stream.id) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(stream.state.status);
   const first = [...wanting.filter(workGoesOn), ...wanting.filter((stream) => !workGoesOn(stream))];
-  return first.slice(0, policy.maxConcurrentStreams).map((stream) => stream.id);
+  return first.slice(0, placesOpen).map((stream) => stream.id);
 }
 
 export function waitingForPlace(
   streams: readonly StreamSnapshot[],
-  policy: Policy,
+  placesOpen: number,
   now: Instant,
   underWay: ReadonlySet<StreamId>,
 ): StreamId[] {
-  const held = new Set(placesHeld(streams, policy, now, underWay));
+  const held = new Set(placesHeld(streams, placesOpen, now, underWay));
   return streams
     .filter(({ id, state }) => takesPlace(state, now) && !held.has(id))
     .map((stream) => stream.id);
@@ -100,10 +100,11 @@ export function waitingForPlace(
 export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
+  placesOpen: number,
   now: Instant,
 ): StreamId[] {
   const wanting = streams.filter((stream) => wantsPlace(stream.state, now)).length;
-  const free = Math.max(0, policy.maxConcurrentStreams - wanting);
+  const free = Math.max(0, placesOpen - wanting);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {
     const routing = nextRoutingOf(state, policy);

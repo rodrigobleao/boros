@@ -37,13 +37,13 @@ describe("when the work wakes for a disk under the floor of the policy", () => {
 
     disk.free = SHORT_BYTES;
     const short = await runUntilIdle(app);
-    expect(short).toEqual({ kind: "short", freeBytes: SHORT_BYTES });
+    expect(short.disk).toEqual({ kind: "short", freeBytes: SHORT_BYTES });
     expect(DISK_LOOK_AGAIN_MS).toBe(MS_PER_MINUTE);
     expect(await nextWake(app, undefined, short)).toBe(clock.now() + DISK_LOOK_AGAIN_MS);
 
     disk.free = 6_000_000_000;
     const room = await runUntilIdle(app);
-    expect(room).toEqual({ kind: "room" });
+    expect(room.disk).toEqual({ kind: "room" });
     expect((await statusOf(app, stream)).status).toBe("merged");
     expect(await nextWake(app, undefined, room)).toBeUndefined();
   });
@@ -87,7 +87,7 @@ describe("when the work wakes for a disk under the floor of the policy", () => {
   it("keeps nobody awake when nothing waits for it, so the work ends as it would with room", async () => {
     const { app, clock } = onDisk(0);
     const seen = await runUntilIdle(app);
-    expect(seen).toEqual({ kind: "short", freeBytes: 0 });
+    expect(seen.disk).toEqual({ kind: "short", freeBytes: 0 });
     expect(await nextWake(app, undefined, seen)).toBeUndefined();
 
     const waits: unknown[] = [];
@@ -112,13 +112,13 @@ describe("when the work wakes for a disk under the floor of the policy", () => {
     await plan(app, stream, oneStep);
     const seen = await runUntilIdle(app);
 
-    expect(seen.kind).toBe("short");
+    expect(seen.disk.kind).toBe("short");
     expect(await nextWake(app, undefined, seen)).toBe(clock.now() + 600 * 1_000);
 
     // Its pause is over while the disk is still short: it is due, held back, and woken a minute ahead.
     clock.advance(600 * 1_000);
     const later = await runUntilIdle(app);
-    expect(later.kind).toBe("short");
+    expect(later.disk.kind).toBe("short");
     expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1", "gates stream-1"]);
     expect(await nextWake(app, undefined, later)).toBe(clock.now() + DISK_LOOK_AGAIN_MS);
   });

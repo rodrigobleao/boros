@@ -41,7 +41,9 @@ describe("the streams that are open", () => {
   it("are all that the scheduler needs: it starts the same streams, and waits for the same instant", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        expect(selectStartable(open(snapshots), limits, at)).toEqual(selectStartable(snapshots, limits, at));
+        expect(selectStartable(open(snapshots), limits, limits.maxConcurrentStreams, at)).toEqual(
+          selectStartable(snapshots, limits, limits.maxConcurrentStreams, at),
+        );
         expect(nextRelease(open(snapshots), at)).toBe(nextRelease(snapshots, at));
       }),
     );

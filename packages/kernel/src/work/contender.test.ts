@@ -148,8 +148,8 @@ describe("a stream in the hands of a contender", () => {
     const first = { id, state: held };
     // A stream that waits for a start goes to the usual route, which is on the scripted runtime.
     const [onClaude, onScripted] = [onHold("claude"), onHold("scripted")];
-    expect(selectStartable([onClaude, first], EVERY_RUNG, instantAt(10))).toEqual([onClaude.id]);
-    expect(selectStartable([onScripted, first], EVERY_RUNG, instantAt(10))).toEqual([id]);
+    expect(selectStartable([onClaude, first], EVERY_RUNG, 2, instantAt(10))).toEqual([onClaude.id]);
+    expect(selectStartable([onScripted, first], EVERY_RUNG, 2, instantAt(10))).toEqual([id]);
   });
 });
 

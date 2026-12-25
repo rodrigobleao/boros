@@ -53,8 +53,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many
-                          reached the trunk in the last day, then list the streams, where
-                          each one is and what it consumed
+                          reached the trunk in the last day, how many places are open and
+                          why, then list the streams, where each one is and what it consumed
   report [--days <n>] [--json]
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
@@ -62,7 +62,7 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           list what boros did over the last days (one by default): what reached
                           the trunk, what stopped, what ended above what its request lets into
                           the trunk, what the planners took for granted, what boros asked for by
-                          itself, and what it consumed
+                          itself, what it consumed, and how many places are open now and why
   history <stream>        show what happened to one stream, event by event: who asked for it,
                           runs, gates, tier, reviews, why it was parked, and what each session
                           consumed

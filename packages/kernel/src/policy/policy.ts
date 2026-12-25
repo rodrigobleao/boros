@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { RouteSchema } from "../work/run.ts";
+import { PlacesSchema } from "./places.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
@@ -302,6 +303,7 @@ export const PolicySchema = z
       .min(MIN_CONCURRENT_STREAMS)
       .max(MAX_CONCURRENT_STREAMS)
       .default(DEFAULT_CONCURRENT_STREAMS),
+    places: PlacesSchema.default(PlacesSchema.parse({})),
     /**
      * How long a pass of the work of a boros that serves may be under way before the process ends
      * itself, so that the service starts it again. Zero never ends it.
@@ -319,6 +321,11 @@ export const PolicySchema = z
     workspaces: WorkspacesSchema.default(WorkspacesSchema.parse({})),
     disk: DiskSchema.default(DiskSchema.parse({})),
     backup: BackupSchema.default(BackupSchema.parse({})),
+  })
+  .refine(({ places, maxConcurrentStreams }) => places.lowest <= maxConcurrentStreams, {
+    message:
+      "The lowest number of places, `places.lowest`, cannot be above the highest, `maxConcurrentStreams`: lower the first or raise the second.",
+    path: ["places", "lowest"],
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;

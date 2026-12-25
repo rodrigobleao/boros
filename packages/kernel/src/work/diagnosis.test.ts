@@ -73,8 +73,7 @@ describe("the diagnosis of a step", () => {
     });
     const waiting = { id: StreamIdSchema.parse("waiting"), state: planned(THEN_RESCUE) };
     const busy = { id: StreamIdSchema.parse("busy"), state: turn.after };
-    const oneAtATime = PolicySchema.parse({ ...THEN_RESCUE, maxConcurrentStreams: 1 });
-    expect(selectStartable([busy, waiting], oneAtATime, instantAt(0))).toEqual([]);
+    expect(selectStartable([busy, waiting], THEN_RESCUE, 1, instantAt(0))).toEqual([]);
   });
 
   it("is kept with what it cost, and the step goes on to the next rung with it", () => {

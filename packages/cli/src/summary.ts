@@ -1,7 +1,8 @@
-import type { WorkSummary } from "@boros/application";
+import type { Application, WorkSummary } from "@boros/application";
 import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
+import { describePlacesOpenNow } from "./places-line.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -74,4 +75,8 @@ export function summaryLines(found: WorkSummary): string[] {
     `looks: ${looksShown(found.looks)}`,
     `consumed: ${tokensShown(totalTokens(usage))} tokens, ${costShown(usage.costMicroUsd)}, in ${sessions} sessions`,
   ];
+}
+
+export async function summaryLinesWithPlaces(app: Application, found: WorkSummary): Promise<string[]> {
+  return [...summaryLines(found), await describePlacesOpenNow(app)];
 }

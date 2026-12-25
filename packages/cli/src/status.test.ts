@@ -1,4 +1,10 @@
-import { type Application, ProjectConfigSchema, runUntilIdle, summaryOver } from "@boros/application";
+import {
+  type Application,
+  ProjectConfigSchema,
+  runUntilIdle,
+  serviceOf,
+  summaryOver,
+} from "@boros/application";
 import {
   directoryOf,
   handClock,
@@ -13,6 +19,7 @@ import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { overview, RequestSchema, status, submit } from "./commands.ts";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS } from "./constants.ts";
+import { PLACES_LINE_UNDER_TEST_POLICY } from "./testing/installation.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
 const DAY_MS = 86_400_000;
@@ -44,12 +51,12 @@ async function workOfTwoDays() {
 }
 
 describe("boros status", () => {
-  it("opens with the streams under way and those merged in the last day, then lists the streams", async () => {
+  it("opens with the streams under way and those merged in the last day, then the places, then lists the streams", async () => {
     const app = await workOfTwoDays();
     const lines = await status(app, TEST_PROJECT);
     expect(lines[0]).toBe("1 under way, 2 merged in the last 24 hours");
-    expect(lines.slice(1)).toEqual(await overview(app));
-    expect(lines).toHaveLength(6);
+    expect(lines.slice(2)).toEqual(await overview(app));
+    expect(lines).toHaveLength(7);
   });
 
   it("counts as merged in the last day what the summary of the last day says reached the trunk", async () => {
@@ -61,9 +68,22 @@ describe("boros status", () => {
     );
   });
 
+  it("opens with the two numbers that the API gives of a boros with one project", async () => {
+    const app = await workOfTwoDays();
+    const running = { version: "0.5.0", since: app.clock.now() };
+    const { underWay, merged } = await serviceOf(app, running, DEFAULT_SUMMARY_DAYS);
+    expect({ underWay, merged }).toEqual({ underWay: 1, merged: 2 });
+    expect((await status(app, TEST_PROJECT))[0]).toBe(
+      `${underWay} under way, ${merged} merged in the last 24 hours`,
+    );
+  });
+
   it("says zero of both, and lists nothing, when there is no stream", async () => {
     const app = testApplication({ clock: handClock(START_MS) });
-    expect(await status(app, TEST_PROJECT)).toEqual(["0 under way, 0 merged in the last 24 hours"]);
+    expect(await status(app, TEST_PROJECT)).toEqual([
+      "0 under way, 0 merged in the last 24 hours",
+      PLACES_LINE_UNDER_TEST_POLICY,
+    ]);
   });
 
   it("counts the streams of its project alone, as the summary does, and lists every stream", async () => {
@@ -81,8 +101,8 @@ describe("boros status", () => {
     expect(ofShop[0]).toBe("0 under way, 1 merged in the last 24 hours");
     expect(ofBlog[0]).toBe("1 under way, 1 merged in the last 24 hours");
     expect((await summaryOver(app, BLOG, DEFAULT_SUMMARY_DAYS)).merged).toHaveLength(1);
-    expect(ofShop.slice(1)).toEqual(await overview(app));
-    expect(ofBlog.slice(1)).toHaveLength(3);
+    expect(ofShop.slice(2)).toEqual(await overview(app));
+    expect(ofBlog.slice(2)).toHaveLength(3);
   });
 
   it("says on one line why a stream was parked by its gate, when what the gate printed spans several", async () => {

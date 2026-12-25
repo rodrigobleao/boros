@@ -1,9 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { PolicySchema } from "../policy/policy.ts";
 import { selectStartable } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
-import { plan } from "../testing/arbitraries.ts";
+import { plan, withHighestPlaces } from "../testing/arbitraries.ts";
 import { heldWorkThatWalksReach, policyThatClimbsAtOnceToANewPlan } from "../testing/held-work.ts";
 import { apply, instantAt } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
@@ -36,7 +35,7 @@ describe("a stream whose diagnosis, new plan or review was put off and carries i
         choices,
         wordsOfTheOwnerOrNone,
         (steps, any, picks, words) => {
-          const limits = PolicySchema.parse({ ...any, maxConcurrentStreams: 1 });
+          const limits = withHighestPlaces(any, 1);
           const planned = apply(
             ABSENT,
             { type: "PlanStream", intent: "a request", plan: steps },
@@ -59,7 +58,7 @@ describe("a stream whose diagnosis, new plan or review was put off and carries i
               { id: first, state: turn.after },
               { id: other, state: planned },
             ];
-            expect(selectStartable(snapshots, limits, AFTER_EVERY_HOLD_OF_A_WALK)).toEqual([other]);
+            expect(selectStartable(snapshots, limits, 1, AFTER_EVERY_HOLD_OF_A_WALK)).toEqual([other]);
             seen.add(state.status);
           }
         },

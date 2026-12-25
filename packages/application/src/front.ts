@@ -15,16 +15,16 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { readDisk } from "./disk.ts";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
 import type { Look } from "./look.ts";
+import { readDiskAndMachineAfterFailure } from "./machine.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
 import { type AskedOutside, commandOf, type Resting } from "./request.ts";
-import { nextWake, type Passes, runUntilIdle } from "./run.ts";
+import { nextWake, type Passes, runUntilIdle, type StreamIds } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
 import { saidBy } from "./troubles.ts";
@@ -314,11 +314,11 @@ function earliest(...instants: (Instant | undefined)[]): number | undefined {
 export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
   await stopStrays(app);
   await shift.before();
+  let round: Round | undefined;
   for (;;) {
     shift.passes?.began();
-    let round: Round;
     try {
-      round = await lookOnce(app, shift);
+      round = await lookOnce(app, shift, round?.holding);
     } finally {
       shift.passes?.ended();
     }
@@ -328,10 +328,14 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
 }
 
 /** What one look at the work found: how long to wait, and whether its work ended well, with nothing left under way. */
-type Round = { readonly waitMs: number | undefined; readonly settled: boolean };
+type Round = {
+  readonly waitMs: number | undefined;
+  readonly settled: boolean;
+  readonly holding: StreamIds | undefined;
+};
 
 /** One look at the work: it is carried out until nothing is left to do now. */
-async function lookOnce(app: Application, shift: Shift): Promise<Round> {
+async function lookOnce(app: Application, shift: Shift, heldBefore: StreamIds | undefined): Promise<Round> {
   const wrong: string[] = [];
   const keepFailureOrRethrow = (failure: unknown): undefined => {
     if (shift.afterFailure !== "goesOn") throw failure;
@@ -340,18 +344,21 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   // Read before the work: a runtime that takes work again while the work looks elsewhere is then not slept through.
   const since = app.clock.now();
   let settled = false;
+  let holding: StreamIds | undefined;
   // Work that failed may have left an effect going: only work that ended well has nothing left to do,
   // and only then does the entry point get its idle moment.
-  const work = runUntilIdle(app, shift.asked, shift.passes);
-  const idle = work.then(() => {
+  const work = runUntilIdle(app, shift.asked, shift.passes, heldBefore);
+  const idle = work.then((ended) => {
     settled = true;
+    holding = ended.holding;
     return shift.whenIdle?.();
   });
   const again = await idle.catch(keepFailureOrRethrow);
-  // What the work last saw of the disk, which nothing in the store keeps. Work that failed told nothing, and the disk as it is now is all there is.
-  const seen = await work.catch(() => readDisk(app));
+  // why: work that failed told nothing of the disk or the machine, and nothing in the store keeps it, so both are read as they are now; held by "looks at the disk again a minute later after a pass that failed, which told nothing of it"
+  const seen = await work.catch(() => readDiskAndMachineAfterFailure(app));
   const wake = earliest(await nextWake(app, since, seen).catch(keepFailureOrRethrow), again);
   // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
   app.troubles.tell(THE_WORK, wrong);
-  return { waitMs: wake === undefined ? undefined : Math.max(0, wake - app.clock.now()), settled };
+  const waitMs = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
+  return { waitMs, settled, holding };
 }

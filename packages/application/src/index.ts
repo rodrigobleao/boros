@@ -39,6 +39,7 @@ export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts"
 export { type Look, LookSchema } from "./look.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./outline.ts";
+export { explainPlacesOpenNow, type PlacesOpenNow } from "./places-now.ts";
 export type {
   AgentRuntime,
   Application,
@@ -50,6 +51,8 @@ export type {
   GateRequest,
   GateRunner,
   IdSource,
+  LoadAndFreeMemory,
+  MachineGauge,
   MarkLeft,
   Notifier,
   Origin,

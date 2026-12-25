@@ -185,7 +185,9 @@ describe("a data folder that holds no installation", () => {
       const status = boros("status", ...withProject);
       expect(status.status).toBe(EXIT_OK);
       expect(status.stderr).toBe("");
-      expect(status.stdout).toMatch(/^1 under way, 0 merged in the last 24 hours\nbooks {2}/);
+      expect(status.stdout).toMatch(
+        /^1 under way, 0 merged in the last 24 hours\nplaces: 2 of 2 open\. .+\nbooks {2}/,
+      );
 
       const again = boros("submit", "tea.json", ...withProject);
       expect(again.status).toBe(EXIT_OK);

@@ -83,7 +83,7 @@ describe("a route to use while the own route of a role is held", () => {
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const holds = holdsOf(snapshots);
         const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot.state]));
-        for (const id of selectStartable(snapshots, limits, at)) {
+        for (const id of selectStartable(snapshots, limits, limits.maxConcurrentStreams, at)) {
           const { started } = startedBy(byId.get(id) ?? ABSENT, snapshots, at, limits);
           if (started?.type !== "RunStarted" && started?.type !== "PlanningStarted")
             throw new Error("no start");
@@ -101,7 +101,7 @@ describe("a route to use while the own route of a role is held", () => {
         fc.pre(whileHeld !== undefined && heldUntil(holdsFrom([ownHeld]), whileHeld, at) === undefined);
         const snapshots = [readyStream("first", limits, ownHeld)];
 
-        expect(selectStartable(snapshots, limits, at)).toEqual([FIRST]);
+        expect(selectStartable(snapshots, limits, limits.maxConcurrentStreams, at)).toEqual([FIRST]);
         const { turn, started } = startedBy(snapshots[0]?.state ?? ABSENT, snapshots, at, limits);
         expect(started).toStrictEqual({
           type: "RunStarted",
@@ -125,7 +125,7 @@ describe("a route to use while the own route of a role is held", () => {
         const plain = PolicySchema.parse({ ...limits, routes: { ...limits.routes, implement: own } });
         const waiting = [...snapshots, readyStream("last", plain)];
         const byId = new Map(waiting.map((snapshot) => [snapshot.id, snapshot.state]));
-        for (const id of selectStartable(waiting, plain, at)) {
+        for (const id of selectStartable(waiting, plain, plain.maxConcurrentStreams, at)) {
           const state = byId.get(id) ?? ABSENT;
           const { started } = startedBy(state, waiting, at, plain);
           expect(isStart(started)).toBe(true);
@@ -157,8 +157,8 @@ describe("a route to use while the own route of a role is held", () => {
         const before = InstantSchema.parse(earlier - 1);
         // The loop of boros wakes at that instant: a hold ends then.
         expect(nextRelease(snapshots, before)).toBe(earlier);
-        expect(selectStartable(snapshots, limits, before)).not.toContain(FIRST);
-        expect(selectStartable(snapshots, limits, earlier)).toContain(FIRST);
+        expect(selectStartable(snapshots, limits, limits.maxConcurrentStreams, before)).not.toContain(FIRST);
+        expect(selectStartable(snapshots, limits, limits.maxConcurrentStreams, earlier)).toContain(FIRST);
         const { started } = startedBy(snapshots[0]?.state ?? ABSENT, snapshots, earlier, limits);
         const ownFree = freedAt(own) <= earlier;
         expect(started).toMatchObject({ type: "RunStarted", route: ownFree ? own : whileHeld });

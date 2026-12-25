@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "../work/plan.ts";
 import { assess, type Change, type Risk, type Tier, TierSchema } from "../work/risk.ts";
-import { instructionLengthsOfWordyPlan, letInPolicy, policy, TEST_POLICY } from "./arbitraries.ts";
+import {
+  instructionLengthsOfWordyPlan,
+  letInPolicy,
+  machineReading,
+  policy,
+  TEST_POLICY,
+} from "./arbitraries.ts";
 import { atItsLimits } from "./limits.ts";
 import { NAMED_CHANGES } from "./telling.ts";
 import { CHANGES } from "./walk.ts";
@@ -90,6 +96,18 @@ describe("the policies that a property draws", () => {
     expect(takes(Math.max(...values) + 1)).toBe(false);
   });
 
+  it("have a lowest number of places under their highest, and as high, and never above", () => {
+    const highestOverLowest = drawn.map((limits) => limits.maxConcurrentStreams - limits.places.lowest);
+    expect(Math.min(...highestOverLowest)).toBe(0);
+    expect(Math.max(...highestOverLowest)).toBeGreaterThan(0);
+    expect(Math.max(...drawn.map(({ places }) => places.lowest))).toBeGreaterThan(1);
+  });
+
+  it("have each limit of the machine on or off, whether the other is on or off", () => {
+    const pairs = drawn.map(({ places }) => `${places.loadLimit > 0} ${places.freeMemoryFloorMegabytes > 0}`);
+    expect([...new Set(pairs)].sort()).toEqual(["false false", "false true", "true false", "true true"]);
+  });
+
   it("give a change the same tier when its paths are as long as they may be", async () => {
     const long = (change: Change): Change => {
       const command = atItsLimits({ type: "ReportChange", ask: 1, change });
@@ -100,6 +118,14 @@ describe("the policies that a property draws", () => {
         expect(assess(long(change), risk).tier).toBe(assess(change, risk).tier);
       }),
     );
+  });
+});
+
+describe("the readings of the machine that a property draws", () => {
+  it("are of every kind, and past each of the limits", async () => {
+    const readings = await fc.sample(machineReading, { numRuns: 200, seed: 7 });
+    const kinds = readings.map((reading) => (reading.kind === "over" ? reading.passed : reading.kind));
+    expect([...new Set(kinds)].sort()).toEqual(["free-memory", "load", "under", "unread", "unwatched"]);
   });
 });
 
