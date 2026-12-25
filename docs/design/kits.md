@@ -1,8 +1,8 @@
 # Kits: what boros hands a project it builds, and how a text reaches a run
 
-boros can hand the agents of another repository three things, in this order of trust: gates installed there, a few lines of its guide that say what those gates do, and at most two short texts joined to a brief by a rule that a program applies.
+boros can hand the agents of another repository three things, in this order of trust: gates installed there, a few lines of its guide that say what those gates do, and at most two short texts joined to the brief of a step or of a review by a rule that a program applies.
 This group builds that rule and its record, and says what the first kit is.
-When it is in, a project file can turn a text on, no model chooses one, every run says which texts it was given, the report compares the work with and without each, and the guide and the texts come from the trunk.
+When it is in, a project file can turn a text on, no model chooses one, every run of a step says which texts it was given, the report compares the work with and without each, and the guide and the texts come from the trunk.
 
 ## The work
 
@@ -23,19 +23,25 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - `ProjectConfigSchema` (`packages/application/src/project.ts:158`) gains one key, `texts`: at most eight entries.
 - An entry has a `name` (lower case, digits and dashes), a `path` in the repository of the project, and at most one of `gate` (a name) and `paths` (patterns, written as the policy writes them).
 - An entry with `gate` is on while the project has a gate of that name, in `gates` or in `checks.certain`.
-- An entry with neither is on for every step: the key alone turned it on.
+- An entry with neither is on for every step and for every review: the key alone turned it on.
 - An entry with `paths` is on when a file that the sealed steps of the stream changed matches (`Workspaces.changes`, `packages/application/src/ports.ts:256`); so it is never on in the first step of a stream.
-- Of the entries that are on, a run is given two at most, in this order of trust: those with `gate`, then those with neither, then those with `paths`; inside one kind, the order of the file.
+- At the review those files are the whole change.
+- Of the entries that are on, a run of a step or a review is given two at most, in this order of trust: those with `gate`, then those with neither, then those with `paths`; inside one kind, the order of the file.
 - The choice is one pure function of the project file and of the paths changed; no planner, no step and no answer of a model names a text.
 - `briefOf` (`packages/application/src/brief.ts:269`) takes the chosen texts as values, a name and its words, and joins them after the step text (`:279`), each under a line that says its name, each cut at 1,500 characters.
-- Texts go to the runs that carry out a step; a planner, a reviewer, a diagnosis and a look get none.
+- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review-brief.ts:185`), not by `briefOf`, and it joins the chosen texts the same way.
+- Texts go to the runs that carry out a step and to the reviewer of a change; a planner, a diagnosis and a look get none.
+- The reviewer gets the texts that the paths of the change and the gates of the project turn on, by the same rule and with the same limits as the brief of a step: two texts at most, 1,500 characters each, in the same order of trust.
+- The reason is that review is where a mistake of judgment is caught.
+- The guide of the project is not one of these texts: a reviewer gets the texts, and no guide.
+- Corrected on 2026-12-24: this note said before that a reviewer gets no text; the owner decided on 2026-12-24 that a reviewer gets these texts.
 
 **The record** (`#2106`).
 
 - The events that say how a run ended, `RunSucceeded`, `RunFailed`, `RunPostponed` and `RunRefused` once `#2036` is in, gain one optional field, `texts`: the names given, two at most.
 - It goes in `ranFields` (`packages/kernel/src/work/events.ts:29-34`), and `ReportRun` carries it there (`commands.ts:135-141`, beside it).
 - `RunStarted` does not say it: the kernel starts a run before the application knows what the stream changed.
-- An event with no `texts` is a run that was given none, and every event already written reads so.
+- One of those events with no `texts` is a run that was given none, and every event already written reads so.
 - The report gains one group of numbers, `texts`, in `packages/application/src/report-texts.ts` (planned), a file beside `report-ladder.ts` as `docs/design/operation.md` lays the report out: for each name, with it and without it, the steps sealed and how many at the first run, and the streams reviewed and how many approved at the first reading.
 - Those are the two numbers the report already has for all the work, `stepsAtFirstRun` and `approvedAtFirstReading` (`report.ts:65`, `:60`).
 
@@ -68,14 +74,14 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 | Where the guide is read                    | By the application, from the trunk, and handed over in the request                                       | One way for the guide and the texts; a change is not judged, or guided, by what it rewrote                                                            | `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md:35-36`; `claude-runtime.ts:110` | Costly: it is the run contract   |
 | How a template is named                    | By the name its file has in the project                                                                  | The list of judges then holds it as what it is, and nothing passes that list by a change of name                                                      | `glob.ts:4`; `risk.ts:107-151`                                                              | Cheap before the first kit       |
 | When a run may be given a text             | Only when the record and the reading from the trunk are in                                               | What is not measured does not get in                                                                                                                  | `docs/charter.md:105-106`                                                                   | Cheap                            |
-| Which runs get a text                      | The runs of a step                                                                                       | The drafted texts are for whoever writes the code; a text for a reviewer needs its own field on the events of a review                                | Judgment                                                                                    | Cheap                            |
+| Which runs get a text                      | The runs of a step and the review of a change, by the same rule and with the same limits                 | Whoever writes the code is told how to work, and review is where a mistake of judgment is caught                                                      | The owner decided it on 2026-12-24                                                          | Cheap                            |
 | How many, and how long                     | Two texts of 1,500 characters, eight entries                                                             | A brief is read on every run; first values                                                                                                            | Judgment, not measured                                                                      | Cheap                            |
 | What the first kit is                      | The starter set                                                                                          | Every other kit starts from it, and it needs no kind of project                                                                                       | Judgment                                                                                    | Cheap                            |
 | Which commit a text is read at             | The copy of the trunk when the run is asked for                                                          | A run must not wait for a remote to be told how to work                                                                                               | `docs/design/interview.md`                                                                  | Cheap                            |
 
 ## What each unit leaves alone
 
-- `#2105` reads no file and calls no port, changes no event, and adds no key but `texts`: not the notes for a reviewer, not the required checks (`#1990`), not a kind of request.
+- `#2105` reads no file and calls no port, changes no event, and adds no key but `texts`, which serves a step and a review: not the notes of the project for a review (`reviewNotes`, `#1969`), not the required checks (`#1990`), not a kind of request.
 - `#2106` adds the field and one group of the report; it chooses nothing, changes no number that `WorkReportSchema` has today, and leaves `RunStarted` and the events of a review as they are.
 - `#2107` builds no method of the port, which is `#1917`, and changes neither the choice nor the record.
 - `#2117` starts nothing until it is replaced by sized units.
@@ -87,7 +93,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - The tools boros would ship to a project, the patch guard among them, and the gate of a request that fixes a defect.
 - The template of a guide and the checks that keep a guide honest, and `boros init` offering a kit.
 - The defaults of a project with no policy (`#1964`).
-- A text for a reviewer or a planner, a text chosen by a planner, and a text chosen by the kind of a request.
+- A text for a planner, a text chosen by a planner, and a text chosen by the kind of a request.
 - The settings, hooks, servers and skills of a repository loaded into a session: record 0013 stands.
 - A text that boros deletes by itself: the report shows the numbers, and the owner deletes.
 
@@ -97,4 +103,5 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - **What "without" means for a text that is always on**: only the time before it was turned on; the report gives both numbers and draws no conclusion, and boros never holds a text back from a run in order to compare.
 - **Whether the whole folder of the kits waits for the owner**: only the templates named like a judge are held by the kernel's own list; holding `packages/cli/kits/**` (planned) as the step texts are held is a line of the policy of an installation, which is the owner's.
 - **Whether a path named in `texts` is a judge of its project**: it tells an agent how to work, the default list does not name it, and the kernel reads the policy, not the project file; meanwhile the owner names the folder of a project's texts in `risk.judges.paths`.
+- **Where the texts given to a review are recorded**: it has no unit yet, since the events of a review have no field for them and `#2106` leaves those events as they are; meanwhile the report counts only the texts given to the runs of a step, and whether a review waits for a record of its own before it is given a text is not decided.
 - **The limits**: two, 1,500 and eight are first values, and the report of `#2106` is what will move them.
