@@ -62,6 +62,8 @@ export const QUOTA_READ_LIMIT_MS = 30 * MS_PER_SECOND;
 /** Claude Code reports the instant a limit resets in seconds. */
 export const MS_PER_RESET_UNIT = MS_PER_SECOND;
 
+export const MODEL_KEY_FILE_VARIABLE = "GOOGLE_APPLICATION_CREDENTIALS";
+
 export const MODEL_CREDENTIAL_VARIABLES = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -69,8 +71,8 @@ export const MODEL_CREDENTIAL_VARIABLES = [
   "AWS_ACCESS_KEY_ID",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
-  "GOOGLE_APPLICATION_CREDENTIALS",
-];
+  MODEL_KEY_FILE_VARIABLE,
+] as const;
 
 /**
  * What the process of the agent may see of the environment of boros: what a program needs to run,

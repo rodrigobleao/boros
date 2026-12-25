@@ -81,6 +81,15 @@ describe("how Claude Code is started for a research run, which reaches the web",
     expect(closed.sandbox?.network?.allowedDomains).toEqual([]);
   });
 
+  it("denies the key file of the model that boros names, found from its own folder, and none of the project", () => {
+    const environment = { GOOGLE_APPLICATION_CREDENTIALS: "keys/google.json" };
+    const project = { GOOGLE_APPLICATION_CREDENTIALS: "/keys/project.json" };
+    const { sandbox } = optionsFor({ ...research, environment: project }, { ...empty, environment });
+    const file = "/tmp/boros-research-a1/keys/google.json";
+    expect(sandbox?.credentials?.files).toEqual([{ path: file, mode: "deny" }]);
+    expect(sandbox?.filesystem?.denyRead).toEqual(["/home/ana/.ssh", file]);
+  });
+
   it("refuses a shell command and a change of a file, saying why", async () => {
     const asked = { signal: new AbortController().signal, toolUseID: "tool-1", requestId: "request-1" };
     const ask = optionsFor(research, empty).canUseTool;

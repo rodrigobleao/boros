@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { RunRequest } from "@boros/application";
 import { approverFor } from "./approver.ts";
@@ -9,6 +9,7 @@ import {
   LEAN_TOOLS,
   LEAN_VARIANT,
   MODEL_CREDENTIAL_VARIABLES,
+  MODEL_KEY_FILE_VARIABLE,
   PASSED_ON,
   TOOLS,
   WEB_TOOLS,
@@ -122,6 +123,14 @@ function variablesFor(request: RunRequest, parts: SessionParts): Record<string, 
   }
 }
 
+function modelKeyFilesIn(
+  environment: Readonly<Record<string, string | undefined>>,
+  workingFolder: string,
+): string[] {
+  const keyFile = environment[MODEL_KEY_FILE_VARIABLE];
+  return keyFile === undefined || keyFile === "" ? [] : [resolve(workingFolder, keyFile)];
+}
+
 /**
  * How Claude Code is started for a run. Three things keep the agent in its place, because none of
  * them does it alone: the sandbox holds every shell command to the workspace and to no network, the
@@ -132,10 +141,12 @@ function variablesFor(request: RunRequest, parts: SessionParts): Record<string, 
  */
 export function optionsFor(request: RunRequest, parts: SessionParts): Options {
   const { isolation, route, limits } = request;
+  const env = variablesFor(request, parts);
+  const deniedKeyFiles = modelKeyFilesIn(env, parts.workingFolder);
   return {
     abortController: parts.abort,
     cwd: parts.workingFolder,
-    env: variablesFor(request, parts),
+    env,
     ...(route.model === undefined ? {} : { model: route.model }),
     ...(route.effort === undefined ? {} : { effort: route.effort }),
     systemPrompt: promptFor(route.variant, parts.guide),
@@ -160,7 +171,7 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
       allowUnsandboxedCommands: false,
       filesystem: {
         ...writableFor(request, parts.workingFolder),
-        denyRead: [...isolation.deniedReadPaths],
+        denyRead: [...new Set([...isolation.deniedReadPaths, ...deniedKeyFiles])],
         allowRead: readableFor(request),
       },
       network: {
@@ -168,7 +179,10 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
         strictAllowlist: true,
         ...(isolation.localPorts ? { allowLocalBinding: true } : {}),
       },
-      credentials: { envVars: MODEL_CREDENTIAL_VARIABLES.map((name) => ({ name, mode: "deny" })) },
+      credentials: {
+        envVars: MODEL_CREDENTIAL_VARIABLES.map((name) => ({ name, mode: "deny" })),
+        files: deniedKeyFiles.map((path) => ({ path, mode: "deny" })),
+      },
     },
     outputFormat: { type: "json_schema", schema: request.answer },
     maxBudgetUsd: limits.costUsd,
