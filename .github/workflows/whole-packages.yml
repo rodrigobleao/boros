@@ -1,0 +1,82 @@
+name: whole packages
+
+# The mutation gate tries only the lines that a change adds or rewrites. This workflow hands it every
+# line of a group of packages instead, as a patch that adds each of their source files, and keeps what
+# it printed: the measurement of how many wrong changes the tests of each package do not notice. It is
+# started by hand, by a push to its own branch, and it decides nothing about any change.
+on:
+  push:
+    branches: ["boros/checks/hand-nets"]
+
+permissions:
+  contents: read
+
+jobs:
+  whole-package-shard:
+    name: whole ${{ matrix.group }} shard ${{ matrix.shard }}/${{ matrix.shards }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: kernel, shards: 2, shard: 1, paths: "packages/kernel/src" }
+          - { group: kernel, shards: 2, shard: 2, paths: "packages/kernel/src" }
+          - { group: application, shards: 4, shard: 1, paths: "packages/application/src packages/adapters/store-sqlite/src" }
+          - { group: application, shards: 4, shard: 2, paths: "packages/application/src packages/adapters/store-sqlite/src" }
+          - { group: application, shards: 4, shard: 3, paths: "packages/application/src packages/adapters/store-sqlite/src" }
+          - { group: application, shards: 4, shard: 4, paths: "packages/application/src packages/adapters/store-sqlite/src" }
+          - { group: rest, shards: 5, shard: 1, paths: "packages/cli/src packages/api/src packages/jobs/src packages/adapters" }
+          - { group: rest, shards: 5, shard: 2, paths: "packages/cli/src packages/api/src packages/jobs/src packages/adapters" }
+          - { group: rest, shards: 5, shard: 3, paths: "packages/cli/src packages/api/src packages/jobs/src packages/adapters" }
+          - { group: rest, shards: 5, shard: 4, paths: "packages/cli/src packages/api/src packages/jobs/src packages/adapters" }
+          - { group: rest, shards: 5, shard: 5, paths: "packages/cli/src packages/api/src packages/jobs/src packages/adapters" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          for pause in 0 15 45; do
+            sleep "$pause"
+            if docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028; then
+              exit 0
+            fi
+          done
+          echo "The image of the tests could not be pulled."
+          exit 1
+      # The patch compares the tree with the empty tree of git, so every line of each source file is
+      # one that the patch adds. The store adapter is tried with the application, so the rest leaves it
+      # out. The limit is far above what any group offers, so that nothing is left untried.
+      - env:
+          GROUP: ${{ matrix.group }}
+          PATHS: ${{ matrix.paths }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/whole"
+          empty=$(git hash-object -t tree /dev/null)
+          read -r -a paths <<< "$PATHS"
+          specs=()
+          for path in "${paths[@]}"; do specs+=(":(glob)$path/**/*.ts"); done
+          if [ "$GROUP" = "rest" ]; then specs+=(":(exclude)packages/adapters/store-sqlite/**"); fi
+          git diff --no-color --no-ext-diff --no-textconv --no-renames "$empty" HEAD -- "${specs[@]}" > "$RUNNER_TEMP/whole/patch"
+          grep -c '^diff --git' "$RUNNER_TEMP/whole/patch" || true
+          set +e
+          pnpm mutation --patch "$RUNNER_TEMP/whole/patch" --most 100000 --shard "$SHARD/$SHARDS" | tee "$RUNNER_TEMP/whole/output"
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "$status" > "$RUNNER_TEMP/whole/status"
+          rm "$RUNNER_TEMP/whole/patch"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whole-${{ matrix.group }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/whole
+          if-no-files-found: ignore
+          retention-days: 7
