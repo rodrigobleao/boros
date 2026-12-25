@@ -100,6 +100,29 @@ describe("sealing a step", () => {
   });
 });
 
+describe("a stream whose name was used before", () => {
+  it("has its step put on the newest commit of the trunk, not on the commit that entered under that name", async () => {
+    const second = StreamIdSchema.parse("stream-2");
+    const entered = await work(first, "model.txt", "a book\n", "Add the model");
+    expect(await workspaces.integrate(project, first, entered)).toEqual({ kind: "merged", commit: entered });
+    const newest = await work(second, "endpoint.txt", "GET /books\n", "Add the endpoint");
+    expect(await workspaces.integrate(project, second, newest)).toEqual({ kind: "merged", commit: newest });
+    expect(await commitAt(project.repository, `${newest}^`)).toBe(entered);
+
+    const { path } = await workspaces.prepare(project, first);
+    expect(await commitAt(path, "HEAD")).toBe(newest);
+    writeFileSync(join(path, "shelf.txt"), "a shelf\n");
+    const sealed = await workspaces.seal(project, first, {
+      ...label,
+      ask: 2,
+      step: 1,
+      title: "Add the shelf",
+    });
+
+    expect(await commitAt(project.repository, `${sealed}^`)).toBe(newest);
+  });
+});
+
 describe("what the run told git to commit and the project ignores", () => {
   it("is left out of the commit of the step, since no gate is shown such a file, and stays in the workspace", async () => {
     const { path } = await workspaces.prepare(project, first);

@@ -1,7 +1,12 @@
-import type { CommitId } from "@boros/kernel";
+import type { CommitId, StreamId } from "@boros/kernel";
 import { forget, treeKept } from "./candidate.ts";
 import { headOf } from "./checkout.ts";
 import { type Bound, git, gitOutput, outputInside } from "./git.ts";
+import { ownMark } from "./seal-message.ts";
+
+const ENTRY_END = "\0";
+
+const COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE = "--format=%H%n%B%x00";
 
 /** Where the commit of a step goes, and what it says. */
 export type Sealing = {
@@ -45,6 +50,24 @@ export async function sealedNothing(repository: string, branch: string, head: st
 /** Forgets the mark that is kept of a branch. There may be none: it may be asked twice. */
 export async function forgetSealed(repository: string, branch: string): Promise<void> {
   await git(repository, ["update-ref", "-d", sealedRef(branch)]);
+}
+
+export async function baseOfStepCommit(
+  checkout: Bound,
+  trunk: string,
+  stream: StreamId,
+  step: number,
+): Promise<string> {
+  const fork = await outputInside(checkout, ["merge-base", "HEAD", trunk]);
+  const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
+  const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
+  const ofThisStep = `${ownMark(stream)}step ${step} `;
+  for (const commit of commits) {
+    const [id = "", ...message] = commit.trim().split("\n");
+    const marks = message.filter((line) => line.startsWith(ownMark(stream)));
+    if (marks.some((line) => !line.startsWith(ofThisStep))) return id;
+  }
+  return fork;
 }
 
 /**

@@ -25,16 +25,13 @@ import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } f
 import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { keepReviewedCommit } from "./reviewed.ts";
-import { isSealed, sealOn, settled } from "./seal.ts";
-import { messageOf, ownMark, trailerOf } from "./seal-message.ts";
+import { baseOfStepCommit, isSealed, sealOn, settled } from "./seal.ts";
+import { messageOf, trailerOf } from "./seal-message.ts";
 import { bringBack, isShelved, shelve } from "./shelf.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
-
-/** What ends each entry when git is asked for a list that a program reads. */
-const ENTRY_END = "\0";
 
 /**
  * Workspaces as git worktrees of the bare repository that boros owns for the project. The trunk is
@@ -206,30 +203,6 @@ export class GitWorkspaces implements Workspaces {
     return { stream, path: (await this.existing(project, stream)).workTree };
   }
 
-  /**
-   * Where the commit of a step goes: on top of the newest commit that boros made for another step
-   * of this stream, or on the commit where the branch left the trunk when there is none. Everything
-   * after that belongs to this step, whoever committed it.
-   */
-  private async baseOf(
-    checkout: Bound,
-    project: ProjectConfig,
-    stream: StreamId,
-    step: number,
-  ): Promise<string> {
-    const fork = await outputInside(checkout, ["merge-base", "HEAD", trunkOf(project)]);
-    // `%x00` asks git for the byte that ends an entry: an argument cannot hold that byte itself.
-    const listed = ["log", "--first-parent", "--format=%H%n%B%x00", `${fork}..HEAD`];
-    const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
-    const ofThisStep = `${ownMark(stream)}step ${step} `;
-    for (const commit of commits) {
-      const [id = "", ...message] = commit.trim().split("\n");
-      const marks = message.filter((line) => line.startsWith(ownMark(stream)));
-      if (marks.some((line) => !line.startsWith(ofThisStep))) return id;
-    }
-    return fork;
-  }
-
   async seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const checkout = await this.existing(project, stream);
     const branch = `${BRANCH_PREFIX}${stream}`;
@@ -239,7 +212,7 @@ export class GitWorkspaces implements Workspaces {
     if (done) return settled(checkout, project.repository, branch);
     // A step ends in one commit, which boros makes, where the step began: a commit that the run made
     // by itself is folded in, and so is the commit of this same step from before a review.
-    const base = await this.baseOf(checkout, project, stream, label.step);
+    const base = await baseOfStepCommit(checkout, trunkOf(project), stream, label.step);
     return sealOn(checkout, project.repository, { branch, base, message: messageOf(label, trailer) });
   }
 
