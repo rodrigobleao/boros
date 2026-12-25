@@ -15,6 +15,7 @@ import {
 import { clip, isolationFor, limitsOf, refusalOf } from "./ask-runtime.ts";
 import { readDisk } from "./disk.ts";
 import { evidenceOf } from "./evidence.ts";
+import { readFactKey } from "./evidence-fact.ts";
 import { recordRequest, streamsOf } from "./front.ts";
 import { ownOpening, restingOn, stateOf } from "./history.ts";
 import type { Improve } from "./improve.ts";
@@ -199,7 +200,7 @@ function fitted(
     if (name === "") problems.push(`The proposal ${said} was dropped: its name names nothing.`);
     else if (evidence.length === 0) {
       problems.push(`The proposal ${said} was dropped: it quotes no fact of what boros measured.`);
-    } else if (evidence.every((fact) => used.has(fact))) {
+    } else if (evidence.every((fact) => used.has(readFactKey(fact)))) {
       problems.push(
         `The proposal ${said} was dropped: boros already asked for work that rests on the same facts.`,
       );
@@ -212,9 +213,8 @@ function fitted(
   return { fit, problems };
 }
 
-/** The facts that the streams boros opened for itself rest on. */
-function usedBy(own: readonly Own[]): Set<string> {
-  return new Set(own.flatMap(({ opened }) => restingOn(opened)));
+function factKeysOfOwnStreams(own: readonly Own[]): Set<string> {
+  return new Set(own.flatMap(({ opened }) => restingOn(opened).map(readFactKey)));
 }
 
 /**
@@ -317,7 +317,7 @@ export async function propose(app: Proposer, project: ProjectConfig): Promise<Pr
     await lookedAt(app, project, ran);
     return { opened: [], problems: [refusalOf(NO_ANSWER, read.error)] };
   }
-  const { fit, problems } = fitted(read.data.proposals, evidence.facts, usedBy(own));
+  const { fit, problems } = fitted(read.data.proposals, evidence.facts, factKeysOfOwnStreams(own));
   const opened = await open(app, project, ran, fit.slice(0, room), problems);
   return { opened, problems };
 }

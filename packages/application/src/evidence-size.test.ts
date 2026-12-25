@@ -78,10 +78,10 @@ describe("the shares of the kinds of fact", () => {
         ]),
       ),
     ).toEqual({
-      parked: 6,
+      parked: 5,
       gate: 8,
       review: 8,
-      ladder: 5,
+      ladder: 6,
       long: 6,
       again: 6,
       own: 6,

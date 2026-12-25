@@ -83,7 +83,7 @@ describe("a fact of what boros measured", () => {
       [SINCE, parked("no")],
     ]);
     const [assumed] = ofKind("assumed", long);
-    expect(assumed?.length).toBeLessThanOrEqual(300);
+    expect(assumed).toHaveLength(300);
     expect(assumed?.startsWith("assumed: books: a b yyy")).toBe(true);
     expect(assumed?.endsWith("yyy [cut] » its planner took this for granted")).toBe(true);
   });

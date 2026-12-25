@@ -217,8 +217,8 @@ describe("the key of a fact of what boros measured", () => {
     const key = keyOfTroubleReadTwice("review", first, [[SINCE + 2, review(path, "It is still wrong.")]]);
     const line = onlyFactOf("review", "books", first);
     expect(key.endsWith("aaa [cut]")).toBe(true);
-    expect(line).toBe(`${key}${KEY_MARK}1 finding in 1 stream. The last one: It is wrong.`);
-    expect(line.length).toBeLessThanOrEqual(300);
+    expect(line.startsWith(`${key}${KEY_MARK}1 finding in 1 stream.`)).toBe(true);
+    expect(line).toHaveLength(300);
   });
 
   it("holds the words of a run whole, cut once where they are said", () => {

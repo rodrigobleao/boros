@@ -697,6 +697,8 @@ A project that does not say so is never asked anything.
 
 - **What code does with the answer.**
   A proposal that quotes none of the facts is dropped, and so is one whose facts all found a stream of boros's own before.
+  A fact is known by its key, what it is about, so a count that grows makes no new fact.
+  So the key of a fact may not change, and the words after it may: a stream of boros's own keeps its facts word for word, and a key that changed would let the same request be made once more.
   The others become streams named `improve-` and the name, opened together or not at all, by the system, each saying the facts it rests on.
   A name that a stream already has is not opened again.
   What was dropped is told as a trouble.

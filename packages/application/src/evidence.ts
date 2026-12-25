@@ -202,11 +202,6 @@ function windowBefore(now: Instant): Instant {
  * Each kind has its share of the room. The same events on the same day give the same text: the
  * facts of a kind are ranked and then sorted, and nothing says when the text was made. Each
  * history is the events of one stream, in order.
- *
- * A stream that boros opens for itself keeps the facts it rests on word for word, and a request
- * that rests only on facts that a stream already has is not made again. So the words of a fact are
- * not free to change: after a change, a request may be made once more that an older stream rests
- * on in the old words.
  */
 export function evidenceOf(project: ProjectId, histories: readonly History[], now: Instant): Evidence {
   const since = windowBefore(now);

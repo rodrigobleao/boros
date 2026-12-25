@@ -99,6 +99,32 @@ describe("a proposal that does not become a stream", () => {
     });
   });
 
+  it("rests on a fact whose count grew since a stream of boros's own came to rest on it", async () => {
+    const { app, project } = await measured({ perDay: 6, open: 4 }, [proposal("first", [REFUSED])]);
+    expect(await propose(app, project)).toEqual(opened("improve-first"));
+    app.world.onGates = ({ workspace }) =>
+      workspace.stream === "fragile"
+        ? { kind: "failed", gate: "tests", detail: "2 failed" }
+        : { kind: "passed" };
+    await plan(app, id("fragile"), oneStep);
+    await runUntilIdle(app);
+    const now: string[] = [];
+    app.world.onPropose = ({ instructions }) => {
+      const lines = instructions.split("\n").filter((line) => line.startsWith("- gate: tests » "));
+      now.push(...lines.map((line) => line.slice("- ".length)));
+      return { proposals: [proposal("again", now)] };
+    };
+
+    expect(await propose(app, project)).toEqual({
+      opened: [],
+      problems: [
+        "The proposal improve-again was dropped: boros already asked for work that rests on the same facts.",
+      ],
+    });
+    expect(now).toHaveLength(1);
+    expect(now[0]).not.toBe(REFUSED);
+  });
+
   it("has the name of a stream whose log cannot be read, which keeps the name and stops no other proposal", async () => {
     const { app, project } = await measured({ perDay: 6, open: 4 }, [
       proposal("taken", [PARKED]),
@@ -189,6 +215,13 @@ describe("a proposal that becomes a stream", () => {
         COUNTED,
       ],
     });
+  });
+
+  it("rests on a fact of a gate that a stream of boros's own rests on only in a sentence kept before the keys", async () => {
+    const { app, project } = await measured({ perDay: 6, open: 4 }, [proposal("keyed", [REFUSED])]);
+    await openOwn(app, id("improve-old"), ["the gate tests refused work 2 times in 1 stream"]);
+
+    expect(await propose(app, project)).toEqual(opened("improve-keyed"));
   });
 
   it("asks as much as an intent holds, and is cut there with a mark", async () => {
