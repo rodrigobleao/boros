@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { apply, askOf } from "../testing/walk.ts";
-import { holdOn, movedAfter, rememberLatestHold } from "./held.ts";
+import { holdOn, movedAfter, rememberLatestHold, startAmong } from "./held.ts";
 import { PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, type Hold } from "./state.ts";
@@ -131,5 +131,14 @@ describe("a planning that started on the route that stands in for the planner", 
     const waiting = { ...queued, hold: ofOpus };
     const planning = apply(waiting, { type: "StartWork", held: [] }, limits).after;
     expect(planning).toMatchObject({ status: "planning", route: opus, otherHolds: [] });
+  });
+});
+
+describe("where work of a role starts among the holds in force", () => {
+  it("waits when its own route and the one that stands in are both held, whatever other hold is in force", () => {
+    const routing = { own: opus, whileHeld: sonnet };
+
+    expect(startAmong(routing, [held(sonnet, 9), held(opus, 9)])).toBeUndefined();
+    expect(startAmong(routing, [held(sonnet, 9)])).toEqual({ route: opus });
   });
 });
