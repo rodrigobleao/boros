@@ -1,7 +1,15 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Application } from "@boros/application";
-import { callsIn, type Death, everyDeath, mortal } from "@boros/application/testing";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_LOCAL_ROUND,
+  CALLS_OF_A_STEP,
+  callsIn,
+  type Death,
+  everyDeath,
+  mortal,
+} from "@boros/application/testing";
 import { PolicySchema } from "@boros/kernel";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,12 +18,8 @@ import { compose } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
-/**
- * Every call to the outside world in a run of two steps. For each step: its workspace made ready,
- * its run, the candidate of its gates, the gates and the commit. Then the trunk, and the notice
- * that the stream is over.
- */
-const CALLS_IN_A_FULL_RUN = 12;
+const STEPS_OF_BOOKS = 2;
+const CALLS_IN_A_FULL_RUN = STEPS_OF_BOOKS * CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 const books = requestOf(
   "books",
@@ -107,13 +111,15 @@ function withOneAttempt(installation: TestInstallation): TestInstallation {
   return { ...installation, settings: { ...installation.settings, policy } };
 }
 
-/**
- * Seven calls for the request that gets there first: its workspace made ready, its run, the
- * candidate of its gates, the gates, the commit, the trunk and the notice. Eleven for the other:
- * the same up to the trunk, which rebases it; then the candidate and the gates again, and once
- * more because they refused it; and the notice that it is parked.
- */
-const CALLS_WITH_A_REBASE = 18;
+const CALLS_OF_THE_FIRST_TO_ENTER = CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
+const CALLS_UNTIL_THE_TRUNK_REBASES = CALLS_OF_A_STEP + 1;
+const ROUNDS_THAT_REFUSE_THE_REBASED = 2;
+const NOTICE_THAT_IT_IS_PARKED = 1;
+const CALLS_OF_THE_REBASED =
+  CALLS_UNTIL_THE_TRUNK_REBASES +
+  ROUNDS_THAT_REFUSE_THE_REBASED * CALLS_OF_A_LOCAL_ROUND +
+  NOTICE_THAT_IT_IS_PARKED;
+const CALLS_WITH_A_REBASE = CALLS_OF_THE_FIRST_TO_ENTER + CALLS_OF_THE_REBASED;
 
 describe("a request that breaks on top of the trunk, the process dying at any call", () => {
   beforeEach(() => {

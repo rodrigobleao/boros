@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { MarkLeft } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import {
@@ -196,14 +197,9 @@ describe("a replanted stream whose files still hold the marks of the clash", () 
   });
 });
 
-/**
- * The calls to the outside world from the first run to the end. The first run: its workspace, the
- * run, the candidate, the gates, the commit, and the trunk that refuses it. The run after the
- * replanting: the replanting and the run, which the marks refuse with no candidate, no gate and no
- * commit. Then the run that settles them: its workspace, the run, the candidate, the gates, the
- * commit, the trunk and the notice.
- */
-const CALLS_TO_THE_END = 15;
+const CALLS_UNTIL_THE_TRUNK_REFUSES = CALLS_OF_A_STEP + 1;
+const CALLS_TO_THE_END =
+  CALLS_UNTIL_THE_TRUNK_REFUSES + CALLS_OF_A_RUN + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the process dying between the replanting and the check of the marks", () => {
   it("dies at every call that the work makes: none is left out", async () => {

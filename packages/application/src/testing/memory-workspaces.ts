@@ -179,6 +179,10 @@ export class MemoryWorkspaces {
     return MemoryWorkspaces.refOf(stream);
   }
 
+  trunkCommitUnder(stream: StreamId): CommitId {
+    return this.repository.forkOf(this.existing(stream).head);
+  }
+
   /** What the candidate that is kept of a stream holds or, with none kept, what its folder holds now. */
   private keptFiles(stream: StreamId): Files {
     const { kept } = this.existing(stream);

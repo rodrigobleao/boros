@@ -9,6 +9,7 @@ import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
+import { baseReportedAt, passedAt } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 
 /**
@@ -119,7 +120,12 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "replanning":
       return plannings(ask, turn, plan);
     case "running": {
-      const ran = { type: "ReportRun", ask, usage: usageAt(turn) } as const;
+      const ran = {
+        type: "ReportRun",
+        ask,
+        usage: usageAt(turn),
+        ...baseReportedAt(turn, commitNumber(turn)),
+      } as const;
       return [
         { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
         { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
@@ -143,7 +149,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "verifying":
     case "reverifying":
       return [
-        { type: "ReportGates", ask, outcome: { kind: "passed" } },
+        { type: "ReportGates", ask, outcome: passedAt(turn, commitNumber(turn)) },
         { type: "ReportGates", ask, outcome: refusalAt(turn) },
         // Once the gates of this machine passed, only the checks at the remote are left to answer.
         ...(state.awaits === "checks" ? [] : [{ type: "ReportLocalGatesPassed", ask } as const]),

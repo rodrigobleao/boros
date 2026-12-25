@@ -57,7 +57,7 @@ const asked = (world: FakeWorld, purpose: RunRequest["purpose"]) =>
  * Every call to the outside world of the step: the run that gives up, the diagnosis, the rescue,
  * its gates and commit, the review and the trunk, with one more ask of each model that is held.
  */
-const CALLS = 15;
+const CALLS = 17;
 
 describe("a review and a diagnosis whose model is held, and whose role names a route to use meanwhile", () => {
   it("go to that route without waiting, and the stream reaches the trunk before the model takes work again", async () => {

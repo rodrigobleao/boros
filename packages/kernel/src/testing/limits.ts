@@ -28,6 +28,7 @@ import {
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
   MAX_GATE_DETAIL_CHARS,
+  MAX_PASSED_GATES,
   MAX_SESSION_CHARS,
 } from "../work/run.ts";
 import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../work/step-paths.ts";
@@ -140,7 +141,12 @@ function fullDiagnosis(outcome: DiagnosisOutcome): DiagnosisOutcome {
 }
 
 function fullGates(outcome: GateOutcome): GateOutcome {
-  if (outcome.kind === "passed") return outcome;
+  if (outcome.kind === "passed") {
+    const { gates } = outcome;
+    if (gates === undefined) return outcome;
+    const longest = every(MAX_PASSED_GATES, (index) => filled(`gate-${index}`, MAX_GATE_NAME_CHARS));
+    return { ...outcome, gates: longest };
+  }
   return {
     ...outcome,
     gate: filled(outcome.gate, MAX_GATE_NAME_CHARS),

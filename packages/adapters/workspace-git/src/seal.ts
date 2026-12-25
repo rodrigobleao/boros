@@ -1,6 +1,6 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { forget, treeKept } from "./candidate.ts";
-import { headOf } from "./checkout.ts";
+import { commitWhereCheckoutLeftTrunk, headOf } from "./checkout.ts";
 import { type Bound, git, gitOutput, outputInside } from "./git.ts";
 import { ownMark } from "./seal-message.ts";
 
@@ -58,7 +58,7 @@ export async function baseOfStepCommit(
   stream: StreamId,
   step: number,
 ): Promise<string> {
-  const fork = await outputInside(checkout, ["merge-base", "HEAD", trunk]);
+  const fork = await commitWhereCheckoutLeftTrunk(checkout, trunk);
   const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
   const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
   const ofThisStep = `${ownMark(stream)}step ${step} `;

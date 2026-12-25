@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type Asker, askForWork, streamOf, WorkRequestSchema, workUntilTold } from "./front.ts";
 import type { WorkStore } from "./ports.ts";
 import type { Passes } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { type FakeEnding, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -63,7 +64,7 @@ function sticking() {
 }
 
 /** The calls to the outside world of a stream of one step that boros is given the steps of. */
-const CALLS_OF_ONE_STEP = 7;
+const CALLS_OF_ONE_STEP = CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the passes of the work, as an entry point that watches them is told", () => {
   it("begin and end in turn, and the work has nothing to do once the last one ended, before the wait", async () => {

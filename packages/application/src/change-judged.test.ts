@@ -1,10 +1,12 @@
-import type { StreamCommand, StreamEvent } from "@boros/kernel";
+import { CommitIdSchema, type StreamCommand, type StreamEvent } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { recordTextOf } from "./change-text.ts";
 import { handleCommand } from "./handle-command.ts";
+import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { testApplication } from "./testing/fakes.ts";
 import {
+  CHECKED_PROJECT,
   FINDING,
   followedBy,
   heldAfterAClash,
@@ -14,6 +16,72 @@ import {
   riskyChange,
 } from "./testing/record-logs.ts";
 import { fromOwner, historyOf, oneStep, plan, stream, tell } from "./testing/requests.ts";
+
+describe("what a record says of the gates and the checks that passed", () => {
+  const commit = CommitIdSchema.parse("89abcdef0123456789abcdef0123456789abcdef");
+  const passed = { type: "GatesPassed", purpose: "integration" } as const;
+  const ofOtherGatesNow = ProjectConfigSchema.parse({
+    ...RECORDED_PROJECT,
+    gates: [{ name: "gate-of-now", command: ["run-another"] }],
+  });
+
+  it("says from the log which gates passed, on which commit, and that the checks did, whatever the project file names now", async () => {
+    const gates = ["types", "tests `all`"];
+    const history = followedBy(await plainLog(), { ...passed, commit, gates, remote: true });
+    const { body } = recordTextOf(ofOtherGatesNow, stream, history);
+
+    expect(body).toContain(
+      "What judged it:\n\n- The gates of the project that passed at the commit 89abcdef0123456789abcdef0123456789abcdef: `types`, `tests 'all'`.\n- The checks at its remote: passed.\n- Risk tier: T1.",
+    );
+    expect(body).not.toContain("gate-of-now");
+  });
+
+  it("says nothing of checks when the log names the gates alone, though the project file names checks now", async () => {
+    const history = followedBy(await plainLog(), { ...passed, commit, gates: ["types"] });
+
+    expect(recordTextOf(CHECKED_PROJECT, stream, history).body).toContain(
+      "What judged it:\n\n- The gates of the project that passed at the commit 89abcdef0123456789abcdef0123456789abcdef: `types`.\n- Risk tier: T1.",
+    );
+  });
+
+  it("names ten gates at most, and counts the others", async () => {
+    const plain = await plainLog();
+    const names = Array.from({ length: 11 }, (_, index) => `g${index + 1}`);
+    const ten = followedBy(plain, { ...passed, commit, gates: names.slice(0, 10) });
+    const eleven = followedBy(plain, { ...passed, commit, gates: names });
+
+    expect(recordTextOf(RECORDED_PROJECT, stream, ten).body).toContain(
+      "- The gates of the project that passed at the commit 89abcdef0123456789abcdef0123456789abcdef: `g1`, `g2`, `g3`, `g4`, `g5`, `g6`, `g7`, `g8`, `g9`, `g10`.\n",
+    );
+    expect(recordTextOf(RECORDED_PROJECT, stream, eleven).body).toContain(
+      "- The gates of the project that passed at the commit 89abcdef0123456789abcdef0123456789abcdef: `g1`, `g2`, `g3`, `g4`, `g5`, `g6`, `g7`, `g8`, `g9`, `g10`, and 1 more.\n",
+    );
+  });
+
+  it("says that the project had no gate, and no commit when the log names none", async () => {
+    const plain = await plainLog();
+    const noGate = followedBy(plain, { ...passed, commit, gates: [] });
+    const noCommit = followedBy(plain, { ...passed, gates: ["types"] });
+
+    expect(recordTextOf(RECORDED_PROJECT, stream, noGate).body).toContain(
+      "- The gates of the project that passed at the commit 89abcdef0123456789abcdef0123456789abcdef: none, since the project had none.\n",
+    );
+    expect(recordTextOf(RECORDED_PROJECT, stream, noCommit).body).toContain(
+      "- The gates of the project that passed: `types`.\n",
+    );
+  });
+
+  it("says it from the project file for a log whose last round names no gates", async () => {
+    const history = followedBy(await plainLog(), passed);
+
+    expect(recordTextOf(RECORDED_PROJECT, stream, history).body).toContain(
+      "What judged it:\n\n- The gates of the project: passed.\n- Risk tier: T1.",
+    );
+    expect(recordTextOf(CHECKED_PROJECT, stream, history).body).toContain(
+      "What judged it:\n\n- The gates of the project: passed.\n- The checks at its remote: passed.\n- Risk tier: T1.",
+    );
+  });
+});
 
 describe("what a record says of the gates that were asked again", () => {
   const refusal = (gate: string): StreamEvent => ({

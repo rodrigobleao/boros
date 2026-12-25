@@ -1,0 +1,117 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { plan, policy } from "../testing/arbitraries.ts";
+import { apply, type Turn, walk } from "../testing/walk.ts";
+import type { StreamCommand } from "./commands.ts";
+import type { StreamEvent } from "./events.ts";
+
+const CONDITIONS = ["base", "commit", "gates", "remote"] as const;
+
+const FIELDS_OF_EACH_EVENT = {
+  RunSucceeded: ["base"],
+  RunFailed: ["base"],
+  RunWithoutTurn: ["base"],
+  RunPostponed: ["base"],
+  "GatesPassed of a step": ["commit", "gates", "remote"],
+  "GatesPassed of an integration": ["commit", "gates", "remote"],
+} as const;
+
+const SAME_WALKS_EVERY_TIME = { numRuns: 150, seed: 1 };
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+
+function conditionsIn(holder: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(holder).filter(([key]) => CONDITIONS.some((name) => name === key)),
+  );
+}
+
+function conditionsReportedBy(command: StreamCommand): Record<string, unknown> {
+  if (command.type === "ReportRun") return conditionsIn(command);
+  if (command.type === "ReportGates") return conditionsIn(command.outcome);
+  return {};
+}
+
+function reportWithoutConditions(command: StreamCommand): StreamCommand {
+  if (command.type === "ReportRun") {
+    const { base: _base, ...bare } = command;
+    return bare;
+  }
+  if (command.type === "ReportGates" && command.outcome.kind === "passed") {
+    return { ...command, outcome: { kind: "passed" } };
+  }
+  return command;
+}
+
+function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_EACH_EVENT | undefined {
+  switch (event.type) {
+    case "RunSucceeded":
+    case "RunFailed":
+    case "RunWithoutTurn":
+    case "RunPostponed":
+      return event.type;
+    case "GatesPassed":
+      return event.purpose === "step" ? "GatesPassed of a step" : "GatesPassed of an integration";
+    default:
+      return undefined;
+  }
+}
+
+function eventWithoutConditions(event: StreamEvent): object {
+  if (nameOfEventWithConditions(event) === undefined) return event;
+  return Object.fromEntries(
+    Object.entries(event).filter(([key]) => !CONDITIONS.some((name) => name === key)),
+  );
+}
+
+function conditionsSaidAndLeftOut({ command, events }: Turn): string[] {
+  const reported = conditionsReportedBy(command);
+  return events.flatMap((event) => {
+    const name = nameOfEventWithConditions(event);
+    if (name === undefined) return [];
+    return FIELDS_OF_EACH_EVENT[name].map(
+      (field) => `${name}, ${field} ${field in reported ? "said" : "left out"}`,
+    );
+  });
+}
+
+async function forEveryTurnOfTheWalks(judge: (turn: Turn, limits: Parameters<typeof apply>[2]) => void) {
+  await fc.assert(
+    fc.property(plan, policy, choices, (steps, limits, picks) => {
+      for (const turn of walk(steps, limits, picks, true)) judge(turn, limits);
+    }),
+    SAME_WALKS_EVERY_TIME,
+  );
+}
+
+describe("the event of a run that ended, or of gates that passed", () => {
+  it("holds exactly the conditions that its report said, and nothing for one that the report left out", async () => {
+    await forEveryTurnOfTheWalks(({ command, events }) => {
+      for (const event of events) {
+        const isJudged = nameOfEventWithConditions(event) !== undefined;
+        if (isJudged) expect(conditionsIn(event)).toStrictEqual(conditionsReportedBy(command));
+      }
+    });
+  });
+
+  it("is reached by the walks with each of its conditions said, and with each left out", async () => {
+    const seen = new Set<string>();
+    await forEveryTurnOfTheWalks((turn) => {
+      for (const condition of conditionsSaidAndLeftOut(turn)) seen.add(condition);
+    });
+    const wanted = Object.entries(FIELDS_OF_EACH_EVENT).flatMap(([name, fields]) =>
+      fields.flatMap((field) => [`${name}, ${field} said`, `${name}, ${field} left out`]),
+    );
+    expect([...seen].sort()).toEqual(wanted.sort());
+  });
+});
+
+describe("a report that says none of the conditions", () => {
+  it("gives the same events but for them, and leaves the stream in the same state", async () => {
+    await forEveryTurnOfTheWalks(({ before, command, events, after }, limits) => {
+      const bare = apply(before, reportWithoutConditions(command), limits);
+      expect(bare.events).toStrictEqual(events.map(eventWithoutConditions));
+      expect(bare.after).toStrictEqual(after);
+    });
+  });
+});

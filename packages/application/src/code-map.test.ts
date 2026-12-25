@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_PLANNING, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, type Death, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -139,7 +140,7 @@ describe("a project that asks for no map", () => {
  * of them: it only reads, between the workspace made ready for the planner, which is the first
  * call, and the planning, which is the second.
  */
-const CALLS_WITH_A_MAP = 10;
+const CALLS_WITH_A_MAP = CALLS_OF_A_PLANNING + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 /** A process that dies at a call, and the one that takes its place over the same store and the same world. */
 async function diedAndSurvived(death: Death) {

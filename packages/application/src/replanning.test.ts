@@ -2,6 +2,7 @@ import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { PlanAnswerSchema } from "./run-contract.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { DIAGNOSED } from "./testing/endings.ts";
@@ -210,18 +211,8 @@ describe("a stream whose step nothing finished", () => {
   });
 });
 
-/**
- * Every call to the outside world for one step that is diagnosed and then rescued: the workspace
- * made ready and the run that gives up; the diagnosis; then the workspace made ready again, the run
- * of the rescue, the candidate of the gates, the gates, the commit, the trunk and the notice.
- */
-const CALLS_WITH_A_DIAGNOSIS = 10;
-
-/**
- * The same for a step that is planned again into one new step: the planning of what is left takes
- * the place of the diagnosis, and the run that follows is the first of the new step.
- */
-const CALLS_WITH_A_NEW_PLAN = 10;
+const CALLS_WITH_A_DIAGNOSIS = CALLS_OF_A_RUN + 1 + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
+const CALLS_WITH_A_NEW_PLAN = CALLS_WITH_A_DIAGNOSIS;
 
 describe.each([
   ["a step that is diagnosed and rescued", DIAGNOSED_FIRST, "diagnose", CALLS_WITH_A_DIAGNOSIS],

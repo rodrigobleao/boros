@@ -28,13 +28,13 @@ In the order a release by readiness reaches them.
 
 ## The shape when it is done
 
-What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them:
+What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them, but for `model`:
 
 - `notKnown: true`: the four token counts, the cost and the turns are not known; they are written as zero and nobody reads them, and `durationMs` is still what boros measured.
 - `longestSilenceMs`: the longest time with no message while no tool call was open; `toolOpenAtEnd`: whether one was open when the run ended.
 - `cacheWrite5mTokens` and `cacheWrite1hTokens`: the parts of `cacheWriteTokens` by how long they are kept; they may add to less.
 - `firstTurnCacheReadTokens`, and `largestContextTokens`, the most that one turn read.
-- `model`: the model that answered, which `docs/design/log-and-formats.md` puts here; step 2 of `#1922` writes it, and no unit fills it yet.
+- `model`: the model that answered, which `docs/design/log-and-formats.md` puts here; step 2 of `#1922` writes it, and `runtime-claude` and `runtime-scripted` fill it.
 - `refusals`: a count for each reason of a closed set: `outside_workspace`, `reads_only`, `not_for_a_run` (three of the four answers of `approver.ts:33-53`), `denied_by_runtime`.
 - A sum of usages (`addUsage`, `run.ts:66`) carries none of these: who needs them counts over the events.
 - `NO_USAGE` (`run.ts:56`) stays the zero of a sum, and a runtime answers its zero turns only for a run whose agent had none: `run-as-job.ts:16` when the runtime threw, and `packages/cli/src/runtimes.ts:45` when there is no such runtime.

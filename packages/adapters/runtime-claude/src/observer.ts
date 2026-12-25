@@ -95,6 +95,7 @@ export class RunObserver {
   private session: string | undefined;
   private refusal: Refusal | undefined;
   private result: Result | undefined;
+  private modelThatAnswered: string | undefined;
   private breakage: string | undefined;
   private spoke = false;
   private stopped = false;
@@ -167,6 +168,7 @@ export class RunObserver {
     const why = cannotTakeWork(said.error);
     if (why !== undefined) this.refuse(why);
     const inPlaceOfTheAgent = said.error !== undefined || said.message.model === NOT_A_MODEL;
+    if (!inPlaceOfTheAgent) this.modelThatAnswered = said.message.model ?? this.modelThatAnswered;
     const texts = said.message.content.map((block) => block.text ?? "");
     const refused = texts.find(isQuotaRefusal);
     if (inPlaceOfTheAgent && refused !== undefined) this.refuse(OUT_OF_QUOTA, this.heldBy(refused));
@@ -229,6 +231,7 @@ export class RunObserver {
       durationMs: Math.max(0, endedAtMs - this.startedAtMs),
       turns: Math.round(this.result?.num_turns ?? 0),
       ...this.markCountsLostWithoutResult(),
+      ...(this.modelThatAnswered === undefined ? {} : { model: this.modelThatAnswered }),
     };
     const session =
       this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals }) };

@@ -1,5 +1,6 @@
 import { type Instant, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { type HandClock, handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, type TestApplication, testApplication } from "./testing/fakes.ts";
@@ -11,13 +12,11 @@ const failing = StreamIdSchema.parse("stream-1");
 const other = StreamIdSchema.parse("stream-2");
 const streams = [failing, other];
 
-/**
- * Every call to the outside world while two streams of one step each work at once, and the seal
- * of the first fails once: for each, its workspace, its run, its candidate, its gates and its
- * seal, the trunk and the notice that it is over; the seal of the first once more; and a round of
- * gates and the trunk again for the second, which the first entered the trunk ahead of.
- */
-const CALLS_WITH_ONE_FAILED_SEAL = 18;
+const CALLS_OF_EACH_STREAM = CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
+const SEAL_TRIED_AGAIN = 1;
+const CALLS_BEHIND_THE_OTHER_STREAM = CALLS_OF_A_LOCAL_ROUND + 1;
+const CALLS_WITH_ONE_FAILED_SEAL =
+  streams.length * CALLS_OF_EACH_STREAM + SEAL_TRIED_AGAIN + CALLS_BEHIND_THE_OTHER_STREAM;
 
 /**
  * A world whose first seal of the first stream fails, which notes every seal that was tried while

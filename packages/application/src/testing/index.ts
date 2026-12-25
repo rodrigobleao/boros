@@ -1,3 +1,4 @@
+export { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./calls.ts";
 export { FakeChecks, type RanCheck } from "./checks.ts";
 export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";

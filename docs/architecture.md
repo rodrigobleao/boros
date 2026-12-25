@@ -336,6 +336,14 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
 3. The answer comes back as a report, which is a command like any other.
    It names the ask it answers, and the report and the completion of the effect are recorded together.
+   When a report says the commit of the trunk under its run, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads it.
+   A run of a step says the commit of the trunk under the workspace of its stream, asked once the run ended, so that a run found again after a crash says it too.
+   A round of gates that passed says the candidate it judged and the gates that the project file names at that moment, and never the setup.
+   When the checks at the remote passed too, it says that as well, and the commit is still the candidate, the one that sealing commits, even when the trunk had moved and the checks ran on a commit made of both.
+   A round whose project file stopped naming checks while the stream waited for them says the gates alone.
+   `boros history` says the base of a run, what passed and on which commit, and the model that answered from these events alone, and never from the project file as it is now.
+   The record of a change says which gates passed, on which commit, and whether the checks did, from the last round of gates that passed.
+   Only for a log written before a round named its gates does it say so from the project file.
 
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a route that takes work: the planning of a stream that has no plan, or the next step of one that has.
    What the policy allows is a number of streams at work on this machine, and one that waits only for the checks at its remote is not counted.
@@ -835,6 +843,8 @@ An adapter only delivers it.
   A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one.
 
 - The report says how the run ended and what it consumed.
+  With what it consumed it names the model that answered, the last one that spoke as the agent, and names none when none did.
+  The runtime that follows a script names the model of its route, or `scripted` when the route names none.
   A runtime that cannot take work says so, and the stream waits for it without spending an attempt.
 
 - A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.

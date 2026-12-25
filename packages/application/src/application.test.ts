@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -230,12 +231,7 @@ describe("the application, with several streams", () => {
   });
 });
 
-/**
- * Every call to the outside world in a run of `twoSteps`. For each step: its workspace made ready,
- * its run, the candidate of its gates, the gates and the commit. Then the trunk, and the notice
- * that the stream is over.
- */
-const CALLS_IN_A_FULL_RUN = 12;
+const CALLS_IN_A_FULL_RUN = twoSteps.length * CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 describe.each([
   { remembers: true, runtime: "a runtime that finds its runs again" },

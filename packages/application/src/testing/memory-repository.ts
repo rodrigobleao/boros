@@ -92,7 +92,7 @@ export class MemoryRepository {
   }
 
   /** Where the line of a commit left the trunk: the newest commit that both grew from. */
-  private forkOf(commit: CommitId): CommitId {
+  forkOf(commit: CommitId): CommitId {
     const ofTrunk = this.known(this.trunk).line;
     return this.known(commit).line.reduce((fork, each, at) => (ofTrunk[at] === each ? each : fork));
   }

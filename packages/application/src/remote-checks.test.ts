@@ -2,6 +2,7 @@ import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_RUN } from "./testing/calls.ts";
 import { FakeChecks } from "./testing/checks.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
@@ -178,17 +179,22 @@ describe("the checks of a project that run where its remote is", () => {
 /** A refusal counts at once, so that the round after it follows another run and takes another candidate. */
 const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
 
-/**
- * The work on one step of a project with checks at its remote, and where in its calls to the
- * outside world each round of gates offers its candidate and asks the checks about it.
- *
- * A round is: the workspace made ready, the run, the candidate, the gates of this machine, the
- * candidate put on the trunk, the offer and the checks. When the checks pass, the commit, the trunk
- * and the notice follow. When they refuse the first candidate, a second round comes first, the
- * same seven calls again.
- */
-const passing = { checks: "pass", calls: 10, offers: [6], judgments: [7] };
-const refusedOnce = { checks: "refuse the first candidate", calls: 17, offers: [6, 13], judgments: [7, 14] };
+const CANDIDATE_PUT_ON_THE_TRUNK = 1;
+const OFFER = CALLS_OF_A_RUN + CALLS_OF_A_LOCAL_ROUND + CANDIDATE_PUT_ON_THE_TRUNK + 1;
+const CALLS_OF_A_ROUND = OFFER + 1;
+const CALLS_ONCE_PASSED = 1 + CALLS_FROM_THE_TRUNK_ON;
+const passing = {
+  checks: "pass",
+  calls: CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
+  offers: [OFFER],
+  judgments: [CALLS_OF_A_ROUND],
+};
+const refusedOnce = {
+  checks: "refuse the first candidate",
+  calls: 2 * CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
+  offers: [OFFER, CALLS_OF_A_ROUND + OFFER],
+  judgments: [CALLS_OF_A_ROUND, 2 * CALLS_OF_A_ROUND],
+};
 
 /** The world and the checks of such work. The checks say the same of a commit every time they are asked. */
 function checkedWorld(refusals: number) {

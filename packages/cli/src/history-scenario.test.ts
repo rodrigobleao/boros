@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gitOutput } from "@boros/workspace-git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import { STREAM_ID_RULE } from "./given.ts";
@@ -57,8 +58,50 @@ describe("the history of a stream, asked of the command line", () => {
         /^\d{4}-\d{2}-\d{2}T\S+Z {2}stream planned in 1 step by owner: Sell books in the shop\.$/,
       );
       expect(lines.at(-1)).toMatch(/^\d{4}-\d{2}-\d{2}T\S+Z {2}stream merged at [0-9a-f]+$/);
-      expect(lines.some((line) => /run succeeded, step 1, attempt 1: .*\(consumed /.test(line))).toBe(true);
+      expect(
+        lines.some((line) => /run succeeded, step 1, attempt 1, base [0-9a-f]{10}: .*\(consumed /.test(line)),
+      ).toBe(true);
       for (const line of lines) expect(line).not.toMatch(/\p{Cc}/u);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "answers from the log alone the base of a run, what passed and on which commit, and the model that answered",
+    async () => {
+      const { project } = installed;
+      const inRepository = (...args: string[]) => gitOutput(project.repository, args);
+      const trunkBefore = await inRepository("rev-parse", "--short=10", "main");
+      writeFileSync(join(installed.folder, "books.json"), JSON.stringify(books));
+      expect(boros("submit", "books.json", ...withProject).status).toBe(EXIT_OK);
+      expect(boros("run", ...withProject).status).toBe(EXIT_OK);
+
+      const gatesOfNow = [{ name: "another", command: ["node", "check.mjs"] }];
+      writeFileSync(
+        join(installed.folder, "project.json"),
+        JSON.stringify({ ...project, repository: "project.git", gates: gatesOfNow }),
+      );
+      const history = boros("history", "books", ...withProject);
+      expect(history.status).toBe(EXIT_OK);
+      const said = history.stdout.split("\n").map((line) => line.replace(/^\S+ {2}/, ""));
+
+      const run = said.find((line) => line.startsWith("run succeeded"));
+      expect(run).toMatch(
+        /^run succeeded, step 1, attempt 1, base [0-9a-f]{10}: .* {2}\(consumed .*, answered by scripted\)$/,
+      );
+      expect(run).toContain(`, base ${trunkBefore}: `);
+
+      const passed = said.find((line) => line.startsWith("gates passed"));
+      const [, judged, names] = /^gates passed \(step\) at ([0-9a-f]{10}): (.+)$/.exec(passed ?? "") ?? [];
+      expect(names).toBe(project.gates.map(({ name }) => name).join(", "));
+      const sealed = said
+        .find((line) => line.startsWith("step 1 sealed at "))
+        ?.split(" ")
+        .at(-1);
+      const filesOf = (commit: string | undefined) =>
+        inRepository("rev-parse", "--verify", `${commit}^{tree}`);
+      expect(await filesOf(judged)).toBe(await filesOf(sealed));
+      expect(await filesOf(judged)).not.toBe(await filesOf(trunkBefore));
     },
     TIMEOUT_MS,
   );

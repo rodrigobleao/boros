@@ -8,6 +8,8 @@ import { z } from "zod";
 import { researchAsScripted, type ScriptedOutcome } from "./research.ts";
 import { type Action, parseScript } from "./script.ts";
 
+const MODEL_WHEN_ROUTE_NAMES_NONE = "scripted";
+
 const TOLD_TO_STOP = "The script was told to stop.";
 
 async function carryOutScriptAction(
@@ -178,7 +180,8 @@ export class ScriptedRuntime implements VendorRuntime {
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
     const startedAt = Date.now();
     const { ending, fetched } = await outcomeOfRequestByPurpose(request, stop);
-    const usage = { ...NO_USAGE, turns: 1, durationMs: Date.now() - startedAt };
+    const model = request.route.model ?? MODEL_WHEN_ROUTE_NAMES_NONE;
+    const usage = { ...NO_USAGE, turns: 1, durationMs: Date.now() - startedAt, model };
     return { ending, usage, ...(fetched === undefined ? {} : { fetched }) };
   }
 }

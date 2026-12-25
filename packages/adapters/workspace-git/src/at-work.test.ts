@@ -111,6 +111,7 @@ const inAWorkspace = {
   replant: (boros: GitWorkspaces) => boros.replant(project, second),
   "marks left": (boros: GitWorkspaces) => boros.marksLeft(project, second),
   locate: (boros: GitWorkspaces) => boros.locate(project, second),
+  "the commit of the trunk under it": (boros: GitWorkspaces) => boros.trunkCommitUnder(project, second),
   candidate: (boros: GitWorkspaces) => boros.candidate(project, second, round),
   "kept candidate": (boros: GitWorkspaces) => boros.keptCandidate(project, second),
   "renew candidate": (boros: GitWorkspaces) => boros.renewCandidate(project, second, round),
@@ -170,11 +171,7 @@ describe("a git that a dead boros left at work in a workspace", () => {
       null,
       null,
     ]);
-    expect([mineOnRecord, otherOnRecord, nobody].map((record) => existsSync(record))).toEqual([
-      true,
-      false,
-      false,
-    ]);
+    expect([mineOnRecord, otherOnRecord, nobody].filter((file) => existsSync(file))).toEqual([mineOnRecord]);
   });
 
   it("fails the order when it does not end, and is ended by the next order that comes", async () => {

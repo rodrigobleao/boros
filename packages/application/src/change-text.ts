@@ -10,7 +10,6 @@ const MAX_RECORD_TITLE_CHARS = 120;
 /** How much of what was asked a record repeats: enough to say what the change is for, never a page. */
 const MAX_ASKED_CHARS = 1_500;
 
-/** The most gates that a record names among the ones that were asked again. The others are counted. */
 const MAX_GATES_NAMED = 10;
 
 /** The step a person counts is one more than the index of the step in its plan. */
@@ -47,6 +46,11 @@ export function titleOf(stream: StreamId, intent: string): string {
   return first === "" ? `The stream ${stream}` : clipTo(first, MAX_RECORD_TITLE_CHARS);
 }
 
+function gatesShownUpToLimit(names: readonly string[]): string {
+  const named = names.slice(0, MAX_GATES_NAMED).map(shown).join(", ");
+  return names.length > MAX_GATES_NAMED ? `${named}, and ${names.length - MAX_GATES_NAMED} more` : named;
+}
+
 /**
  * The gates that refused the work and passed when they were asked again on the same work, each
  * named once, in the order they first refused. A refusal that repeated sent the work back, and
@@ -58,9 +62,28 @@ function askedAgain(history: readonly StoredEvent[]): string[] {
   const names = refusals.flatMap((body) => (body.type === "GatesAskedAgain" ? [body.gate] : []));
   const once = [...new Set(names)];
   if (once.length === 0) return [];
-  const named = once.slice(0, MAX_GATES_NAMED).map(shown).join(", ");
-  const more = once.length > MAX_GATES_NAMED ? `, and ${once.length - MAX_GATES_NAMED} more` : "";
-  return [`- Asked again after a refusal that did not repeat: ${named}${more}.`];
+  return [`- Asked again after a refusal that did not repeat: ${gatesShownUpToLimit(once)}.`];
+}
+
+const REMOTE_CHECKS_PASSED = "- The checks at its remote: passed.";
+
+function passedByProjectFile(project: ProjectConfig): string[] {
+  return [
+    "- The gates of the project: passed.",
+    ...(project.checks === undefined ? [] : [REMOTE_CHECKS_PASSED]),
+  ];
+}
+
+function gatesAndChecksPassed(project: ProjectConfig, history: readonly StoredEvent[]): string[] {
+  const round = history.findLast(({ body }) => body.type === "GatesPassed")?.body;
+  if (round?.type !== "GatesPassed" || round.gates === undefined) return passedByProjectFile(project);
+  const judged = round.commit === undefined ? "" : ` at the commit ${round.commit}`;
+  const names =
+    round.gates.length === 0 ? "none, since the project had none" : gatesShownUpToLimit(round.gates);
+  return [
+    `- The gates of the project that passed${judged}: ${names}.`,
+    ...(round.remote === true ? [REMOTE_CHECKS_PASSED] : []),
+  ];
 }
 
 /**
@@ -158,8 +181,7 @@ export function recordTextOf(
     "",
     "What judged it:",
     "",
-    "- The gates of the project: passed.",
-    ...(project.checks === undefined ? [] : ["- The checks at its remote: passed."]),
+    ...gatesAndChecksPassed(project, history),
     ...askedAgain(history),
     ...tierAndReview(history),
     "",

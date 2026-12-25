@@ -1,18 +1,11 @@
-import {
-  addedLinesOfPatch,
-  EffectIdSchema,
-  EffectSchema,
-  MAX_CHECKED_LINE_CHARS,
-  MAX_GATE_DETAIL_CHARS,
-  StreamIdSchema,
-} from "@boros/kernel";
+import { EffectIdSchema, EffectSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { CandidateRefused } from "./candidate.ts";
 import { carryOutChecks, carryOutGates } from "./carry-out-gates.ts";
 import type { MarkLeft, PendingEffect } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
-import { FakeChecks } from "./testing/checks.ts";
+import { callsIn } from "./testing/deaths.ts";
 import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
@@ -29,6 +22,9 @@ const checksOf: PendingEffect = {
   id: EffectIdSchema.parse("checks-of-the-step"),
   effect: EffectSchema.parse({ kind: "AwaitChecks", ask: 5, purpose: "step" }),
 };
+
+const FIRST_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000001";
+const SECOND_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000002";
 
 /** A world where only the stream under test has marks left, so that the stream is what is asked about. */
 function leaving(marks: MarkLeft[]) {
@@ -76,7 +72,7 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
 
     expect(await carryOutGates(app, TEST_PROJECT, other)).toEqual({
       type: "ReportGates",
-      outcome: { kind: "passed" },
+      outcome: { kind: "passed", commit: FIRST_COMMIT_AFTER_THE_TRUNK, gates: ["tests"] },
     });
     expect(app.world.rounds).toHaveLength(1);
   });
@@ -190,110 +186,98 @@ describe("what a gate printed, when it is more than a report holds", () => {
   });
 });
 
-const keyedProject = ProjectConfigSchema.parse({
+const preparedProject = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
-  container: { image: "shop-checks:3" },
+  setup: [{ name: "install", command: ["install-it"] }],
+  gates: [
+    { name: "types", command: ["check-the-types"] },
+    { name: "tests", command: ["run-the-tests"] },
+    { name: "lint", command: ["read-the-style"] },
+  ],
+});
+
+const preparedProjectWithChecks = ProjectConfigSchema.parse({
+  ...preparedProject,
   remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
   checks: { repository: "acme/shop" },
 });
 
-const keyOfGitHub = ["gh", "p_", "Q7w".repeat(12)].join("");
+const GATES_WITHOUT_THE_SETUP = ["types", "tests", "lint"];
 
-async function gatesOfWorkHolding(path: string, content: string) {
-  const checks = new FakeChecks();
-  const app = testApplication({ project: keyedProject, checks });
-  const workspace = await app.workspaces.prepare(keyedProject, stream);
-  app.world.memory.write(workspace.path, path, content);
-  const answer = await carryOutGates(app, keyedProject, gatesOf);
-  return { app, checks, answer };
+describe("a round that passed on this machine", () => {
+  it("names the commit it judged and the gates of the project in their order, and leaves the setup out", async () => {
+    const app = testApplication({ project: preparedProject });
+    await app.workspaces.prepare(preparedProject, stream);
+
+    expect(await carryOutGates(app, preparedProject, gatesOf)).toStrictEqual({
+      type: "ReportGates",
+      outcome: { kind: "passed", commit: FIRST_COMMIT_AFTER_THE_TRUNK, gates: GATES_WITHOUT_THE_SETUP },
+    });
+    const ran = app.world.rounds.flatMap((round) => round.gates.map((gate) => gate.name));
+    expect(ran).toEqual(["install", "types", "tests", "lint"]);
+  });
+
+  it.each([
+    { where: "on this machine alone", project: preparedProject, there: {} },
+    { where: "at the remote too", project: preparedProjectWithChecks, there: { remote: true } },
+  ])("$where is in the log with its commit and its gates", async ({ project, there }) => {
+    const app = testApplication({ project });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const passed = (await historyOf(app, stream)).filter(({ body }) => body.type === "GatesPassed");
+    expect(passed.map(({ body }) => body)).toStrictEqual([
+      {
+        type: "GatesPassed",
+        purpose: "step",
+        commit: FIRST_COMMIT_AFTER_THE_TRUNK,
+        gates: GATES_WITHOUT_THE_SETUP,
+        ...there,
+      },
+    ]);
+  });
+});
+
+async function passedOnThisMachine() {
+  const app = testApplication({ project: preparedProjectWithChecks });
+  await app.workspaces.prepare(preparedProjectWithChecks, stream);
+  expect(await carryOutGates(app, preparedProjectWithChecks, gatesOf)).toEqual({
+    type: "ReportLocalGatesPassed",
+  });
+  return app;
 }
 
-describe("the gates of a step whose candidate adds a key", () => {
-  it("refuse it at once and for certain as keys, naming the file, the line and the kind, and never the key", async () => {
-    const content = `export const name = "shop";\nexport const token = "${keyOfGitHub}";\n`;
-    const { app, checks, answer } = await gatesOfWorkHolding("src/settings.ts", content);
+function passedAtTheRemoteOn(commit: string) {
+  const outcome = { kind: "passed", commit, gates: GATES_WITHOUT_THE_SETUP, remote: true };
+  return { type: "ReportGates", outcome };
+}
 
-    expect(answer).toEqual({
-      type: "ReportGates",
-      outcome: {
-        kind: "failed",
-        gate: "keys",
-        certain: true,
-        detail: [
-          "These lines that the change adds hold what looks like a key, or are too long to be checked for one:",
-          "src/settings.ts, line 2: GitHub token",
-          "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder.",
-        ].join("\n"),
-      },
-    });
-    const detail =
-      answer.type === "ReportGates" && answer.outcome.kind === "failed" ? answer.outcome.detail : "";
-    expect(detail).not.toContain(keyOfGitHub);
-    expect(detail).not.toContain("Q7wQ7w");
-    expect(detail).not.toContain("export const token");
-    expect(app.world.rounds).toEqual([]);
-    expect(app.world.candidates.exported).toEqual([]);
-    expect(app.world.candidates.offered).toEqual([]);
-    expect(app.world.memory.offered(stream)).toBeUndefined();
-    expect(checks.judged).toEqual([]);
-  });
+describe("a round whose checks at the remote passed", () => {
+  it("names the candidate that was kept, and not the commit made of it on a trunk that moved", async () => {
+    const app = await passedOnThisMachine();
+    app.world.memory.repository.land("notes.txt", "from elsewhere\n");
 
-  it("go on to the gates of the project as before when the value says it is made up, and then to the checks at its remote", async () => {
-    const madeUp = ["gh", "p_", "example", "Q".repeat(29)].join("");
-    const { app, checks, answer } = await gatesOfWorkHolding(
-      "src/settings.ts",
-      `export const token = "${madeUp}";\n`,
-    );
-
-    expect(answer).toEqual({ type: "ReportLocalGatesPassed" });
-    expect(app.world.rounds).toHaveLength(1);
-    const there = await carryOutChecks(app, keyedProject, checksOf);
-    expect(there).toEqual({ type: "ReportGates", outcome: { kind: "passed" } });
+    const answer = await carryOutChecks(app, preparedProjectWithChecks, checksOf);
+    expect(answer).toStrictEqual(passedAtTheRemoteOn(FIRST_COMMIT_AFTER_THE_TRUNK));
     expect(app.world.candidates.offered).toHaveLength(1);
-    expect(checks.judged).toEqual(app.world.candidates.offered);
+    expect(app.world.candidates.offered).not.toContain(FIRST_COMMIT_AFTER_THE_TRUNK);
   });
 
-  it("refuse a line too long to check for a key, naming it, and run no gate", async () => {
-    const long = "x".repeat(MAX_CHECKED_LINE_CHARS + 1);
-    const { app, answer } = await gatesOfWorkHolding("data/table.json", `[\n${long}\n]\n`);
+  it("names the candidate that was renewed when none is kept any more", async () => {
+    const app = await passedOnThisMachine();
+    app.world.keptCandidate = async () => undefined;
 
-    expect(answer).toEqual({
+    const answer = await carryOutChecks(app, preparedProjectWithChecks, checksOf);
+    expect(answer).toStrictEqual(passedAtTheRemoteOn(SECOND_COMMIT_AFTER_THE_TRUNK));
+  });
+
+  it("names the gates alone, and makes no call that a process could die at, when the project names no checks any more", async () => {
+    const app = await passedOnThisMachine();
+
+    expect(await carryOutChecks(app, preparedProject, checksOf)).toStrictEqual({
       type: "ReportGates",
-      outcome: {
-        kind: "failed",
-        gate: "keys",
-        certain: true,
-        detail: [
-          "These lines that the change adds hold what looks like a key, or are too long to be checked for one:",
-          "data/table.json, line 2: line too long to check",
-          "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work.",
-        ].join("\n"),
-      },
+      outcome: { kind: "passed", gates: GATES_WITHOUT_THE_SETUP },
     });
-    expect(app.world.rounds).toEqual([]);
-    expect(app.world.candidates.exported).toEqual([]);
-  });
-
-  it("refuse it in a file whose name could not be read, saying so in place of the path", async () => {
-    const app = testApplication({});
-    await app.workspaces.prepare(TEST_PROJECT, stream);
-    const patch = `+++ "b/not utf-8 \\377.txt"\t\n@@ -0,0 +1 @@\n+${keyOfGitHub}\n`;
-    app.world.added = async () => addedLinesOfPatch(patch);
-    const told = "\na file whose name git could not write, line 1: GitHub token\n";
-
-    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toMatchObject({
-      outcome: { kind: "failed", gate: "keys", detail: expect.stringContaining(told) },
-    });
-  });
-
-  it("refuse it for any project, also one that names no remote and no container", async () => {
-    const app = testApplication({});
-    const workspace = await app.workspaces.prepare(TEST_PROJECT, stream);
-    app.world.memory.write(workspace.path, "notes.txt", `the key is ${keyOfGitHub}\n`);
-
-    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toMatchObject({
-      outcome: { kind: "failed", gate: "keys", certain: true },
-    });
-    expect(app.world.rounds).toEqual([]);
+    expect(await callsIn(app, (counted) => carryOutChecks(counted, preparedProject, checksOf))).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
-import type { GateRefusal } from "./commands.ts";
+import type { GateOutcome, GateRefusal } from "./commands.ts";
 import {
   type CommandOf,
   type Decision,
@@ -47,6 +47,7 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
     attempt,
     usage,
     ...(command.session === undefined ? {} : { session: command.session }),
+    ...(command.base === undefined ? {} : { base: command.base }),
   };
   const spent = state.spentMicroUsd + usage.costMicroUsd;
   switch (outcome.kind) {
@@ -88,9 +89,22 @@ export function askedAgain(
   return [{ type: "GatesAskedAgain", purpose, gate: refusal.gate, detail: refusal.detail }];
 }
 
+export function gatesPassedAsReported(
+  purpose: GatePurpose,
+  { commit, gates, remote }: Extract<GateOutcome, { readonly kind: "passed" }>,
+): StreamEvent {
+  return {
+    type: "GatesPassed",
+    purpose,
+    ...(commit === undefined ? {} : { commit }),
+    ...(gates === undefined ? {} : { gates }),
+    ...(remote === undefined ? {} : { remote }),
+  };
+}
+
 export function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, policy: Held): Decision {
   if (state.status !== "verifying") return reject(state, "stale_report");
-  if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "step" }]);
+  if (command.outcome.kind === "passed") return accept([gatesPassedAsReported("step", command.outcome)]);
   const { gate, detail } = command.outcome;
   const again = askedAgain(state, "step", command.outcome, policy);
   if (again.length > 0) return accept(again);

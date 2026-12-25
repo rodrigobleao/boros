@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { closingOf } from "./change-record.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -221,14 +222,12 @@ describe("the sentence that closes the record of a parked stream", () => {
   });
 });
 
-/**
- * The work on one step of a project that records its changes, until the trunk refuses it: the
- * workspace made ready, the run, the candidate, the gates and the commit, the offer to the remote,
- * the record, and the trunk. Then the record is closed, and the notice follows.
- */
-const CALLS = 10;
-const CLOSE = 9;
-const NOTICE = 10;
+const OFFER = CALLS_OF_A_STEP + 1;
+const OPEN = OFFER + 1;
+const TRUNK = OPEN + 1;
+const CLOSE = TRUNK + 1;
+const NOTICE = CLOSE + 1;
+const CALLS = NOTICE;
 
 describe("the process dying at any call, on the way to a parked stream that has a record", () => {
   it("dies at every call that the work makes: none is left out", async () => {

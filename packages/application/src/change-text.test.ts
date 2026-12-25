@@ -5,7 +5,6 @@ import { testApplication } from "./testing/fakes.ts";
 import { openOwn } from "./testing/own.ts";
 import {
   asking,
-  CHECKED_PROJECT,
   FINDING,
   plainLog,
   RECORDED_PROJECT,
@@ -28,7 +27,7 @@ const PLAIN_BODY = [
   "",
   "What judged it:",
   "",
-  "- The gates of the project: passed.",
+  "- The gates of the project that passed at the commit 0000000000000000000000000000000000000003: `tests`.",
   "- Risk tier: T1. `src/stream-1.ts is T1.`",
   "- Review by another model: none, at this tier.",
   "",
@@ -48,14 +47,6 @@ describe("the text of the record of a change", () => {
     });
     expect(recordTextOf(RECORDED_PROJECT, stream, await plainLog())).toEqual(
       recordTextOf(RECORDED_PROJECT, stream, history),
-    );
-  });
-
-  it("says that the checks at the remote passed, for a project that has them", async () => {
-    const { body } = recordTextOf(CHECKED_PROJECT, stream, await plainLog());
-
-    expect(body).toContain(
-      "- The gates of the project: passed.\n- The checks at its remote: passed.\n- Risk tier: T1.",
     );
   });
 
@@ -113,7 +104,7 @@ describe("the record of a change that boros asked for by itself", () => {
         "",
         "What judged it:",
         "",
-        "- The gates of the project: passed.",
+        "- The gates of the project that passed at the commit 0000000000000000000000000000000000000001: `tests`.",
         "- Risk tier: T1. `src/stream-1.ts is T1.`",
         "- Review by another model: approved at round 1.",
         "",

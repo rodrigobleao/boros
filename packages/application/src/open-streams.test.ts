@@ -2,6 +2,7 @@ import { isOpen, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { stateOf } from "./history.ts";
 import { runUntilIdle, startReadyStreams } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
@@ -92,11 +93,8 @@ async function ask(app: TestApplication): Promise<void> {
   await tell(app, other, cancel);
 }
 
-/**
- * Every call to the outside world in that work: the twelve of a run of `twoSteps`, as the tests of
- * a whole run count them, and the notice that the other stream is over.
- */
-const CALLS = 13;
+const NOTICE_OF_THE_CANCELLED_STREAM = 1;
+const CALLS = NOTICE_OF_THE_CANCELLED_STREAM + twoSteps.length * CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the process dying at any call to the outside world", () => {
   it("dies at every call that the work makes: none is left out", async () => {

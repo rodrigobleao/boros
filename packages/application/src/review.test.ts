@@ -1,6 +1,7 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
@@ -247,12 +248,8 @@ describe("a change that the policy wants reviewed", () => {
   });
 });
 
-/**
- * Every call to the outside world for one reviewed step: the workspace made ready, the run, the
- * candidate of the gates, the gates and the commit; then the review, the workspace cleaned after
- * it, the trunk and the notice.
- */
-const CALLS_WITH_A_REVIEW = 9;
+const CALLS_OF_THE_REVIEW = 2;
+const CALLS_WITH_A_REVIEW = CALLS_OF_A_STEP + CALLS_OF_THE_REVIEW + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the process dying at any call, with a change that is reviewed", () => {
   it("dies at every call that the work makes: none is left out", async () => {

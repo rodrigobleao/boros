@@ -1,4 +1,4 @@
-import type { Answer, GateOutcome } from "@boros/kernel";
+import type { Answer, CommitId, GateOutcome } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
 import { isStreamJustResumed } from "./history.ts";
@@ -72,6 +72,19 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
   return refusing?.certain ? { ...outcome, certain: true } : outcome;
 }
 
+function namesOfProjectGates({ gates }: ProjectConfig) {
+  return gates.map((gate) => gate.name);
+}
+
+function namingWhatPassed(
+  outcome: GateOutcome,
+  project: ProjectConfig,
+  judged: { readonly commit: CommitId; readonly remote?: true },
+): GateOutcome {
+  if (outcome.kind !== "passed") return outcome;
+  return { kind: "passed", ...judged, gates: namesOfProjectGates(project) };
+}
+
 /**
  * Runs the gates of a project on the work of a stream, and reports how they ended. Those are the
  * gates of this machine. When they pass and the project has checks at its remote, the round is not
@@ -117,7 +130,8 @@ export async function carryOutGates(
     : {};
   const here = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
   if (here.kind === "passed" && project.checks) return { type: "ReportLocalGatesPassed" };
-  return { type: "ReportGates", outcome: withTail(withCertainty(here, gates)) };
+  const outcome = namingWhatPassed(withCertainty(here, gates), project, { commit });
+  return { type: "ReportGates", outcome: withTail(outcome) };
 }
 
 /**
@@ -136,11 +150,15 @@ export async function carryOutChecks(
   project: ProjectConfig,
   { stream, id }: PendingEffect,
 ): Promise<Answer> {
-  if (!project.checks) return { type: "ReportGates", outcome: { kind: "passed" } };
+  if (!project.checks) {
+    return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfProjectGates(project) } };
+  }
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));
   const judgedHere = isStreamJustResumed(history)
     ? undefined
     : await app.workspaces.keptCandidate(project, stream);
   const commit = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
-  return { type: "ReportGates", outcome: withTail(await remotelyChecked(app, project, stream, commit)) };
+  const there = await remotelyChecked(app, project, stream, commit);
+  const outcome = namingWhatPassed(there, project, { commit, remote: true });
+  return { type: "ReportGates", outcome: withTail(outcome) };
 }

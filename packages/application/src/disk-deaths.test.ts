@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeDisk } from "./testing/disk.ts";
@@ -17,7 +18,7 @@ const ROOM_BYTES = 10_000_000_000;
  * Every call to the outside world of a stream of `twoSteps` that waited for a full disk, which was
  * then emptied: while it was full, none. Then the calls of a stream that never waited.
  */
-const CALLS_ONCE_EMPTIED = 12;
+const CALLS_ONCE_EMPTIED = twoSteps.length * CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 /** A stream planned while the disk is full, a pass that finds nothing to start, the disk emptied, and the work. */
 async function waitedForTheDisk(app: TestApplication, disk: FakeDisk): Promise<void> {

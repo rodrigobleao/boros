@@ -1,6 +1,7 @@
 import { MAX_SUMMARY_CHARS, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
+import { CALLS_OF_A_RUN } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { type FakeEnding, FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
@@ -157,8 +158,7 @@ describe("a run whose runtime opened and then failed", () => {
   });
 });
 
-/** The workspace made ready for the run, and the run, which did not open. */
-const CALLS_UNTIL_PUT_OFF = 2;
+const CALLS_UNTIL_PUT_OFF = CALLS_OF_A_RUN;
 
 describe("the process dying at any call, with a runtime that did not open", () => {
   it("dies at every call that the work makes: none is left out", async () => {

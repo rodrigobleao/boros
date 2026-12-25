@@ -149,7 +149,7 @@ describe("the label that the workspace is given with a seal", () => {
   });
 });
 
-const CALLS_WITH_A_LIST_AND_A_REVIEW = 10;
+const CALLS_WITH_A_LIST_AND_A_REVIEW = 11;
 
 describe("the process dying while a step that names its paths is sealed and reviewed", () => {
   it("dies at every call that the work makes, and asking for the changed paths comes right after the seal", async () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { recordTextOf } from "./change-text.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -139,15 +140,11 @@ describe("the record of a change at the forge of its project", () => {
   });
 });
 
-/**
- * The work on one step of a project that records its changes, call by call: the workspace made
- * ready, the run, the candidate, the gates and the commit. Then the verified commit is offered to
- * the remote, the record is opened, the trunk takes the commit, and the notice follows.
- */
-const CALLS = 9;
-const OFFER = 6;
-const OPEN = 7;
-const TRUNK = 8;
+const OFFER = CALLS_OF_A_STEP + 1;
+const OPEN = OFFER + 1;
+const TRUNK = OPEN + 1;
+const NOTICE = TRUNK + 1;
+const CALLS = NOTICE;
 
 describe("the process dying at any call, in a project that records its changes", () => {
   it("dies at every call that the work makes: none is left out", async () => {

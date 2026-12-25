@@ -252,7 +252,8 @@ describe("the scripted runtime", () => {
       const report = await runtime.start(
         runRequest({ path: workspace, purpose, instructions: "Sell books in the shop." }),
       );
-      expect(report.usage).toEqual({ ...NO_USAGE, turns: 1, durationMs: report.usage.durationMs });
+      const { durationMs } = report.usage;
+      expect(report.usage).toEqual({ ...NO_USAGE, turns: 1, durationMs, model: "scripted" });
     },
   );
 
@@ -261,6 +262,14 @@ describe("the scripted runtime", () => {
     const failed = await runtime.start(request([{ kind: "fail", why: "the tests do not pass" }]));
     expect([answered.ending.kind, answered.usage.turns]).toEqual(["answered", 1]);
     expect([failed.ending.kind, failed.usage.turns]).toEqual(["failed", 1]);
+  });
+
+  it.each([
+    ["the model that its route names", { runtime: "scripted", model: "reject-once" }, "reject-once"],
+    ["a name of its own when the route names none", { runtime: "scripted" }, "scripted"],
+  ])("says that it was answered by %s", async (_, route, model) => {
+    const report = await runtime.start({ ...request([]), route });
+    expect(report.usage.model).toBe(model);
   });
 
   it("says a duration no longer than the run was seen to take from outside it", async () => {

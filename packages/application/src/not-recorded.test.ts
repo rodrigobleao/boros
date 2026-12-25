@@ -10,6 +10,12 @@ import { describe, expect, it } from "vitest";
 import { handleCommand, NotRecorded } from "./handle-command.ts";
 import type { StoredEvent, WorkStore, WorkTransaction } from "./ports.ts";
 import { runUntilIdle } from "./run.ts";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_LOCAL_ROUND,
+  CALLS_OF_A_RUN,
+  CALLS_OF_A_STEP,
+} from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, type TestApplication, testApplication } from "./testing/fakes.ts";
@@ -177,12 +183,9 @@ describe("an answer of an adapter that the log of a stream cannot hold", () => {
   });
 });
 
-/**
- * Every call to the outside world in that work. The first stream makes nine: its workspace, its
- * run, a candidate and a round of gates three times, and the notice that it is over. The other
- * makes the seven of a stream of one step that reaches the trunk.
- */
-const CALLS = 16;
+const ROUNDS_THAT_NEVER_REPORT = 3;
+const CALLS_UNTIL_GIVEN_UP = CALLS_OF_A_RUN + ROUNDS_THAT_NEVER_REPORT * CALLS_OF_A_LOCAL_ROUND + 1;
+const CALLS = CALLS_UNTIL_GIVEN_UP + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the process dying at any call, while an adapter hands in what the log cannot hold", () => {
   it("dies at every call that the work makes: none is left out", async () => {

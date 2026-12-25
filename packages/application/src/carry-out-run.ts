@@ -133,10 +133,12 @@ export async function carryOutRun(
   effect: RunEffect,
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
+  const base = await app.workspaces.trunkCommitUnder(project, pending.stream);
   return {
     type: "ReportRun",
     outcome: outcomeOf(app, report.ending),
     usage: report.usage,
     ...(report.session === undefined ? {} : { session: report.session }),
+    base,
   };
 }

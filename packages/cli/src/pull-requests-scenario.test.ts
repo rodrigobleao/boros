@@ -2,14 +2,14 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { callsIn, type Death, mortal } from "@boros/application/testing";
+import { CALLS_OF_A_STEP, callsIn, type Death, mortal } from "@boros/application/testing";
 import {
   type CredentialProgram,
   credentialProgram,
   FakeGitHub,
   reachOnly,
 } from "@boros/issues-github/testing";
-import { branchesOf, commitAt, createRemote, fileAt } from "@boros/workspace-git/testing";
+import { branchesOf, commitAt, createRemote, fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -85,29 +85,30 @@ async function deliver(project: ProjectConfig): Promise<string[]> {
   }
 }
 
-const BODY = [
-  "boros takes the stream `books` into the trunk with this change. This is its record: nobody approves it here, and what judged it is said below.",
-  "",
-  "What was asked:",
-  "",
-  "    Sell books in the shop.",
-  "",
-  "The steps:",
-  "",
-  "1. `Add the book model`",
-  "",
-  "What judged it:",
-  "",
-  "- The gates of the project: passed.",
-  "- The checks at its remote: passed.",
-  "- Risk tier: T0. `model.txt is T0.`",
-  "- Review by another model: none, at this tier.",
-  "",
-  "What it cost:",
-  "",
-  "- Sessions of an agent: 1",
-  "- Tokens: 0",
-].join("\n");
+const bodyJudgedAt = (commit: string) =>
+  [
+    "boros takes the stream `books` into the trunk with this change. This is its record: nobody approves it here, and what judged it is said below.",
+    "",
+    "What was asked:",
+    "",
+    "    Sell books in the shop.",
+    "",
+    "The steps:",
+    "",
+    "1. `Add the book model`",
+    "",
+    "What judged it:",
+    "",
+    `- The gates of the project that passed at the commit ${commit}: \`check\`.`,
+    "- The checks at its remote: passed.",
+    "- Risk tier: T0. `model.txt is T0.`",
+    "- Review by another model: none, at this tier.",
+    "",
+    "What it cost:",
+    "",
+    "- Sessions of an agent: 1",
+    "- Tokens: 0",
+  ].join("\n");
 
 describe("a project that asks for a pull request for each stream", () => {
   it(
@@ -130,11 +131,16 @@ describe("a project that asks for a pull request for each stream", () => {
 
       const entered = await commitAt(remote, "main");
       expect(await fileAt(remote, "main", "model.txt")).toBe("a book");
+      const [judgedAtForge = ""] = github.calls.flatMap(({ path }) => CHECKED.exec(path)?.[1] ?? []);
+      expect(await subjectsOf(installed.project.repository, judgedAtForge)).toEqual([
+        "The candidate of boros/books",
+        "Start the project",
+      ]);
       expect(github.pulls.of(REPOSITORY)).toEqual([
         {
           number: 1,
           title: "Sell books in the shop.",
-          body: BODY,
+          body: bodyJudgedAt(judgedAtForge),
           head: "boros/checks/books",
           base: "main",
           sha: entered,
@@ -228,15 +234,9 @@ describe("a project that asks for a pull request for each stream", () => {
   );
 });
 
-/**
- * Every call to the outside world for one step of a project that asks for pull requests: the
- * workspace made ready, the run, the candidate, the gates and the commit. Then the verified commit
- * is offered to the remote, the pull request is opened, the trunk takes the commit, and the notice
- * follows.
- */
-const CALLS = 9;
-const OFFER = 6;
-const TRUNK = 8;
+const OFFER = CALLS_OF_A_STEP + 1;
+const TRUNK = OFFER + 2;
+const CALLS = TRUNK + 1;
 
 /** Dying before and after the offer, the pull request and the trunk. */
 const AROUND_THE_RECORD: Death[] = [OFFER, OFFER + 1, TRUNK].flatMap((atCall) => [

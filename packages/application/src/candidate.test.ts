@@ -2,6 +2,7 @@ import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_OF_A_RUN } from "./testing/calls.ts";
 import { FakeChecks } from "./testing/checks.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { mortal } from "./testing/deaths.ts";
@@ -16,6 +17,9 @@ const project = ProjectConfigSchema.parse({
   remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
   checks: { repository: "acme/shop" },
 });
+
+const CANDIDATE_TAKEN_AND_COPIED = 2;
+const CALL_THAT_RUNS_THE_GATES_IN_A_CONTAINER = CALLS_OF_A_RUN + CANDIDATE_TAKEN_AND_COPIED + 1;
 
 /** A refusal counts at once, so that each round of gates follows a run. */
 const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
@@ -78,9 +82,8 @@ describe("a round of gates", () => {
     const store = new MemoryStore();
     const world = new FakeWorld();
     const checks = new FakeChecks();
-    // The workspace made ready, the run, the candidate and its copy for the container: the gates are the fifth call.
     const first = testApplication({ store, world, project, checks });
-    const dying = mortal(first, { atCall: 5, moment: "after" });
+    const dying = mortal(first, { atCall: CALL_THAT_RUNS_THE_GATES_IN_A_CONTAINER, moment: "after" });
     await plan(dying.app, stream, oneStep);
     await Promise.race([runUntilIdle(dying.app), dying.died]);
     await dying.atRest();

@@ -141,6 +141,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.prepare(project, stream).then(() => this.memory.keepReviewed(reviewed));
 
   locate = async (_project: ProjectConfig, stream: StreamId) => this.memory.locate(stream);
+  trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (_, stream) =>
+    this.memory.trunkCommitUnder(stream);
   marksLeft = async (_project: ProjectConfig, stream: StreamId) =>
     this.onMarksLeft ? this.onMarksLeft(stream) : this.memory.marksLeft(stream);
 
@@ -149,16 +151,14 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   keptCandidate = async (_project: ProjectConfig, stream: StreamId) => this.memory.keptCandidate(stream);
   renewCandidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
     this.memory.renewCandidate(stream, round);
-  added = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
-    this.memory.added(stream, candidate);
-  pathsChangedByStep = async (_project: ProjectConfig, stream: StreamId, step: number) =>
+  added: Workspaces["added"] = async (_, stream, candidate) => this.memory.added(stream, candidate);
+  pathsChangedByStep: Workspaces["pathsChangedByStep"] = async (_, stream, step) =>
     this.memory.pathsChangedByStep(stream, step);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
   };
-  onTrunk = async (_project: ProjectConfig, _stream: StreamId, candidate: CommitId) =>
-    this.memory.onTrunk(candidate);
+  onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.onTrunk(candidate);
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {

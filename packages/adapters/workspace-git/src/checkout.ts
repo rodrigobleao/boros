@@ -2,7 +2,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
-import { type Bound, branchRef, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput, outputInside } from "./git.ts";
 
 /** The file that ties a workspace to its data in the repository. */
 const LINK = ".git";
@@ -53,6 +53,10 @@ export async function restoreLink(checkout: Bound): Promise<void> {
 /** The commit that a checkout is on. */
 export async function headOf(checkout: Bound): Promise<CommitId> {
   return CommitIdSchema.parse(await gitOutput(checkout.workTree, ["rev-parse", "HEAD"], checkout));
+}
+
+export async function commitWhereCheckoutLeftTrunk(checkout: Bound, trunk: string): Promise<CommitId> {
+  return CommitIdSchema.parse(await outputInside(checkout, ["merge-base", "HEAD", trunk]));
 }
 
 /**

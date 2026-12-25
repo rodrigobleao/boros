@@ -50,6 +50,9 @@ describe("the gates of this machine, of a project with checks at its remote", ()
 
   it("end the round when they pass and the project has no such checks", async () => {
     const { answer } = await gatesAnswering(TEST_PROJECT, { kind: "passed" });
-    expect(answer).toEqual({ type: "ReportGates", outcome: { kind: "passed" } });
+    expect(answer).toEqual({
+      type: "ReportGates",
+      outcome: { kind: "passed", commit: "0000000000000000000000000000000000000001", gates: ["tests"] },
+    });
   });
 });

@@ -21,6 +21,7 @@ describe("the report of a run of Claude Code", () => {
       costMicroUsd: 42_100,
       durationMs: 4_200,
       turns: 5,
+      model: "claude-sonnet-5-5",
     });
     expect(readSessionRef(report.session ?? "")).toMatchObject({
       id: SESSION,
@@ -94,7 +95,12 @@ describe("the report of a run of Claude Code", () => {
   it("says that its counts are not known when Claude refused a session that left no result", () => {
     const report = reportOf([init, assistant("Working on it."), rateLimit("rejected")]);
     expect(report.ending.kind).toBe("postponed");
-    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 4_200, notKnown: true });
+    expect(report.usage).toEqual({
+      ...NO_USAGE,
+      durationMs: 4_200,
+      notKnown: true,
+      model: "claude-sonnet-5-5",
+    });
   });
 
   it("says zero turns, and not that they are not known, when the result counts none", () => {

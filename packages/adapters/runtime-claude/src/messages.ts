@@ -1,3 +1,4 @@
+import { RunUsageSchema } from "@boros/kernel";
 import { z } from "zod";
 import { FETCH_TOOL } from "./constants.ts";
 
@@ -42,7 +43,7 @@ export const AssistantSchema = z.object({
   type: z.literal("assistant"),
   error: z.string().optional(),
   message: z.object({
-    model: z.string().optional(),
+    model: RunUsageSchema.unwrap().shape.model.catch(undefined),
     content: z.array(z.object({ type: z.string(), text: z.string().optional() })).catch([]),
   }),
 });

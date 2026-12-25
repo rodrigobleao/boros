@@ -1,6 +1,7 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
+import { CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { type Death, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
@@ -8,8 +9,8 @@ import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
 const EVERY_CHANGE_IS_REVIEWED = PolicySchema.parse({ ...TEST_POLICY, review: { fromTier: "T0" } });
-const CALL_THAT_STARTS_THE_REVIEWER = 6;
-const CALL_THAT_CLEARS_AFTER_THE_REVIEW = 7;
+const CALL_THAT_STARTS_THE_REVIEWER = CALLS_OF_A_STEP + 1;
+const CALL_THAT_CLEARS_AFTER_THE_REVIEW = CALL_THAT_STARTS_THE_REVIEWER + 1;
 
 const finding = { path: "src/model.ts", problem: "The price is rounded too early.", evidence: "5.03" };
 

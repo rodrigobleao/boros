@@ -26,6 +26,8 @@ const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 /** The step a person counts is one more than the index the kernel keeps. */
 const FIRST_STEP_NUMBER_OFFSET = 1;
 
+const CHECKS_AT_REMOTE = "the checks at the remote";
+
 /** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
 export function withoutTerminalSequences(text: string): string {
   return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
@@ -90,6 +92,24 @@ function stepShown(step: number, attempt: number): string {
   return `step ${step + FIRST_STEP_NUMBER_OFFSET}, attempt ${attempt}`;
 }
 
+type EndedRun = Extract<
+  StoredEvent["body"],
+  { type: "RunSucceeded" | "RunFailed" | "RunWithoutTurn" | "RunPostponed" }
+>;
+
+function endedRunShown({ step, attempt, base }: EndedRun): string {
+  return `${stepShown(step, attempt)}${base === undefined ? "" : `, base ${shortCommitShown(base)}`}`;
+}
+
+type RoundPassed = Extract<StoredEvent["body"], { type: "GatesPassed" }>;
+
+function roundPassedShown({ purpose, commit, gates, remote }: RoundPassed): string {
+  const judged = commit === undefined ? "" : ` at ${shortCommitShown(commit)}`;
+  const names = gates?.length === 0 ? ["no gate"] : [...(gates ?? [])];
+  if (remote) names.push(CHECKS_AT_REMOTE);
+  return `gates passed (${purpose})${judged}${names.length === 0 ? "" : `: ${names.join(", ")}`}`;
+}
+
 function judgesShown(judges: Judges): string {
   const parts = [];
   if (judges.checks.length > 0) parts.push(`checks ${judges.checks.join(", ")}`);
@@ -104,7 +124,9 @@ function findingShown(finding: Finding): string {
 
 function consumed(usage: RunUsage): string {
   const tokens = `${tokensShown(totalTokens(usage))} tokens`;
-  return `consumed ${[tokens, costShown(usage.costMicroUsd), durationShown(usage.durationMs)].join(", ")}`;
+  const parts = [tokens, costShown(usage.costMicroUsd), durationShown(usage.durationMs)];
+  if (usage.model !== undefined) parts.push(`answered by ${oneLine(usage.model)}`);
+  return `consumed ${parts.join(", ")}`;
 }
 
 function until(instant: number): string {
@@ -179,17 +201,17 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, ${byShown(event)}`;
     case "RunSucceeded":
-      return `run succeeded, ${stepShown(event.step, event.attempt)}: ${oneLine(event.summary)}`;
+      return `run succeeded, ${endedRunShown(event)}: ${oneLine(event.summary)}`;
     case "RunFailed":
-      return `run failed, ${stepShown(event.step, event.attempt)}: ${oneLine(event.why)}`;
+      return `run failed, ${endedRunShown(event)}: ${oneLine(event.why)}`;
     case "RunWithoutTurn":
-      return `run had no turn, ${stepShown(event.step, event.attempt)}: ${oneLine(event.why)}`;
+      return `run had no turn, ${endedRunShown(event)}: ${oneLine(event.why)}`;
     case "RunPostponed":
-      return `run postponed, ${stepShown(event.step, event.attempt)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ChecksAwaited":
       return `gates of this machine passed (${event.purpose}), the checks at the remote are next`;
     case "GatesPassed":
-      return `gates passed (${event.purpose})`;
+      return roundPassedShown(event);
     case "GatesFailed":
       return `gates failed (${event.purpose}), gate ${event.gate}`;
     case "GatesAskedAgain":
@@ -273,7 +295,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
 export function historyLines(history: readonly StoredEvent[]): string[] {
   return history.flatMap(({ meta, body }, index) => {
     const usage = usageOf(body);
-    const tail = usage ? `  (${consumed(usage)})` : "";
+    const tail = usage ? `  (${withoutTerminalSequences(consumed(usage))})` : "";
     const line = said(body, meta.actor, history[index - 1]?.body);
     return [`${until(meta.occurredAt)}  ${withoutTerminalSequences(line)}${tail}`, ...outputOf(body)];
   });

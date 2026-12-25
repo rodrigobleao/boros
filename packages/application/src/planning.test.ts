@@ -2,6 +2,7 @@ import { InstantSchema, MS_PER_MINUTE, PlanSchema, PolicySchema } from "@boros/k
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { PlanAnswerSchema } from "./run-contract.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_PLANNING, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
@@ -186,12 +187,7 @@ describe("a request that says only what is wanted", () => {
   });
 });
 
-/**
- * Every call to the outside world for one step that boros plans: the workspace made ready for the
- * planner, the planning, and the workspace cleaned after it; then the workspace made ready for the
- * run, the run, the candidate of the gates, the gates, the commit, the trunk and the notice.
- */
-const CALLS_WITH_A_PLANNING = 10;
+const CALLS_WITH_A_PLANNING = CALLS_OF_A_PLANNING + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the process dying at any call, with a stream that boros plans", () => {
   it("dies at every call that the work makes: none is left out", async () => {

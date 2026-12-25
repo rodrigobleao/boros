@@ -12,7 +12,7 @@ import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamI
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince, pathsChangedBetween } from "./changes.ts";
-import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
+import { checkoutAt, commitWhereCheckoutLeftTrunk, headOf, restoreLink } from "./checkout.ts";
 import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
@@ -202,6 +202,10 @@ export class GitWorkspaces implements Workspaces {
 
   async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     return { stream, path: (await this.existing(project, stream)).workTree };
+  }
+
+  async trunkCommitUnder(project: ProjectConfig, stream: StreamId): Promise<CommitId> {
+    return commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project));
   }
 
   async seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {

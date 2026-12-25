@@ -237,6 +237,7 @@ export interface Workspaces {
   marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]>;
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
+  trunkCommitUnder(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
   /**
    * Takes the candidate of a round of gates: what the workspace of the stream holds now, as a
    * commit that is part of no branch, and the patch of what it changes. The round reads nothing

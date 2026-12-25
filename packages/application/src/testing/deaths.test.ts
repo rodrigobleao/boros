@@ -31,12 +31,15 @@ const AT_THE_FIRST_CALL = { atCall: 1, moment: "before" } as const;
 
 type Call = (app: TestApplication) => Promise<unknown>;
 
-/** Every call of every port that the application has today and that changes the world. */
 const counted: [string, Call][] = [
   ["starting a run", (app) => app.runtime.start(runRequest({ path: "/w" }))],
   ["making a workspace ready", (app) => app.workspaces.prepare(TEST_PROJECT, stream)],
   ["opening a workspace again", (app) => app.workspaces.reopen(TEST_PROJECT, stream)],
   ["replanting a stream", (app) => app.workspaces.replant(TEST_PROJECT, stream)],
+  [
+    "asking which commit of the trunk is under a workspace",
+    (app) => app.workspaces.trunkCommitUnder(TEST_PROJECT, stream),
+  ],
   ["taking a candidate", (app) => app.workspaces.candidate(TEST_PROJECT, stream, round)],
   ["copying a candidate", (app) => app.workspaces.export(TEST_PROJECT, stream, app.world.trunk)],
   [
