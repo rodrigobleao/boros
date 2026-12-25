@@ -77,6 +77,7 @@ async function requestOf(
     trunk: project.trunk,
     gates: project.gates,
     guidance: app.skills.review,
+    reviewNotes: project.reviewNotes,
     earlier: lastFindings(history),
     judges: effect.judges,
     flaked: effect.flaked,

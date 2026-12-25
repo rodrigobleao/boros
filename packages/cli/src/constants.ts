@@ -123,6 +123,7 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   environment             variables for the commands and the agent, never a secret
   notices                 the address where boros tells that a stream is over
   codeMap                 a map of the project for whoever plans a request of it
+  reviewNotes             sentences that every review of a change of the project is shown
   issues                  the GitHub issues where work is asked, by label and by author
   checks                  the checks that the workflows of a GitHub repository run, which
                           a stream must pass there too

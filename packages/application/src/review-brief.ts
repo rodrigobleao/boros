@@ -21,6 +21,7 @@ export type ReviewBriefInput = {
   readonly gates: readonly GateSpec[];
   /** How to review here: the text of the `review` skill. */
   readonly guidance: string;
+  readonly reviewNotes?: readonly string[] | undefined;
   /** What an earlier review of this change found, when the change comes back after being sent away. */
   readonly earlier?: readonly Finding[];
   /** What of its own judges the change touches, when it touches any. */
@@ -171,6 +172,11 @@ function assumed(assumptions: readonly string[]): string {
   return `What the planner took for granted, where the request did not say:\n${lines}`;
 }
 
+function listProjectReviewNotes(reviewNotes: readonly string[]): string {
+  if (reviewNotes.length === 0) return "";
+  return `What this project asks of a review:\n${reviewNotes.map((note) => `- ${note}`).join("\n")}`;
+}
+
 function checked(gates: readonly GateSpec[]): string {
   if (gates.length === 0) return "No automatic check ran on this change.";
   const names = gates.map((gate) => gate.name).join(", ");
@@ -198,6 +204,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     flakedCheck(input.flaked),
     ownJudges(input.judges),
     guidance.trim(),
+    listProjectReviewNotes(input.reviewNotes ?? []),
     again ? `The earlier review found these problems:\n${listFindingsWithEvidence(earlier)}` : "",
     answer,
     refusedAnswer(input.refused),

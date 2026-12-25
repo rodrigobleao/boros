@@ -11,7 +11,7 @@ import {
 } from "@boros/kernel";
 import { atItsLimits, filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
-import { ProjectConfigSchema } from "./project.ts";
+import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { BriefSchema, RunRequestSchema } from "./run-contract.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -40,7 +40,15 @@ const gates = Array.from({ length: 12 }, (_, index) => ({
   name: filled(`gate-${index}-`, MAX_GATE_NAME_CHARS),
   command: ["run-the-tests"],
 }));
-const project = ProjectConfigSchema.parse({ ...TEST_PROJECT, gates, trunk: filled("main", 200) });
+const reviewNotes = Array.from({ length: MAX_REVIEW_NOTES }, (_, index) =>
+  filled(`Review note ${index}.`, MAX_REVIEW_NOTE_CHARS),
+);
+const project = ProjectConfigSchema.parse({
+  ...TEST_PROJECT,
+  gates,
+  reviewNotes,
+  trunk: filled("main", 200),
+});
 const [flakyGate = ""] = gates.map((gate) => gate.name);
 
 function changeOfManyJudges() {
@@ -89,6 +97,7 @@ describe("the largest brief of a review", () => {
       REFUSAL.detail,
       ...[...paths.slice(0, 20), ...tookFrom.slice(0, 20)].map((path) => `- ${path}\n`),
       GUIDANCE,
+      ...reviewNotes.map((note) => `- ${note}\n`),
       ...findings.flatMap(({ path, problem, evidence }) => [`${path}:12: ${problem}`, evidence]),
       `It was refused because: ${NO_VERDICT}`,
     ];

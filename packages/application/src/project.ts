@@ -81,6 +81,9 @@ const MAX_LABEL_CHARS = 50;
 /** More people than this asking for work through issues is a team, which needs more than a list. */
 const MAX_ISSUE_AUTHORS = 20;
 
+export const MAX_REVIEW_NOTES = 12;
+export const MAX_REVIEW_NOTE_CHARS = 300;
+
 export const GateSpecSchema = z
   .strictObject({
     name: GateNameSchema,
@@ -211,6 +214,7 @@ export const ProjectConfigSchema = z
      * tracks. Left out, the planner gets no map and is told what it was told before there was one.
      */
     codeMap: z.enum(["builtin"]).optional(),
+    reviewNotes: z.array(z.string().min(1).max(MAX_REVIEW_NOTE_CHARS)).max(MAX_REVIEW_NOTES).optional(),
     /**
      * The issues of a repository of GitHub as the place where work is asked of this project. An
      * issue is a request only when it carries `label` and was opened by one of `authors`: anyone
