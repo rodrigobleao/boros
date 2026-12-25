@@ -117,5 +117,6 @@ export type { Steering } from "./steer.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { countWithNoun, oneLine } from "./text.ts";
 export { saidBy, type Troubles } from "./troubles.ts";
+export { type Keeper, openTroubles, recordTelling, troublesStillOpenAmong } from "./troubles-kept.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";

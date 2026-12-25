@@ -70,6 +70,33 @@
                   },
                   "required": ["maxConcurrentStreams", "autonomy"],
                   "additionalProperties": false
+                },
+                "troubles": {
+                  "type": "array",
+                  "items": {
+                    "readOnly": true,
+                    "type": "object",
+                    "properties": {
+                      "about": {
+                        "type": "string"
+                      },
+                      "words": {
+                        "type": "string"
+                      },
+                      "firstTold": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "lastTold": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["about", "words", "firstTold", "lastTold"],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -80,7 +107,8 @@
                 "underWay",
                 "merged",
                 "mergedOverHours",
-                "policy"
+                "policy",
+                "troubles"
               ],
               "additionalProperties": false
             }

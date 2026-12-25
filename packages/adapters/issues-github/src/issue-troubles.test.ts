@@ -15,7 +15,7 @@ const blank = (issue: number) => `The issue ${issue} of ${REPOSITORY} was skippe
 /** Troubles that write down every telling, as it was told. */
 function recording(): Troubles & { readonly told: [string, readonly string[]][] } {
   const told: [string, readonly string[]][] = [];
-  return { told, tell: (about, wrong) => told.push([about, [...wrong]]) };
+  return { told, tell: (about, wrong) => told.push([about, [...wrong]]), recorded: () => {} };
 }
 
 describe("the issues of a project that are read wrong", () => {

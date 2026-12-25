@@ -218,8 +218,15 @@ describe("boros, over a database that holds a row it cannot read", () => {
       [beside, "merged"],
     ]);
     expect(readings[0]?.history).toEqual([planned]);
-    expect(troubles.told.length).toBeGreaterThan(1);
-    for (const told of troubles.told) {
+    const ofThatOne = troubles.ofLogs.filter((telling) => telling.about === "the log of the stream stream-1");
+    expect(ofThatOne.length).toBeGreaterThan(1);
+    expect(troubles.ofLogs.filter((telling) => !ofThatOne.includes(telling))).toContainEqual({
+      about: "the log of the stream stream-2",
+      wrong: [],
+    });
+    expect(troubles.ofLogs.filter((telling) => telling.wrong.length > 0)).toEqual(ofThatOne);
+    expect(troubles.told).toEqual([]);
+    for (const told of ofThatOne) {
       expect(told).toEqual({
         about: "the log of the stream stream-1",
         wrong: [

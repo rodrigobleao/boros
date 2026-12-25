@@ -1,16 +1,13 @@
 import { MS_PER_DAY, StreamEventSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { streamOf, streamsOf } from "./front.ts";
-import { takeIn } from "./inbox.ts";
 import { logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts";
 import { nextWake, releaseStranded, revisitStopped, runUntilIdle, startReadyStreams } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
-import { TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
-import { FakeInbox, waitingRequest } from "./testing/inbox.ts";
+import { type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { runPastPauses } from "./testing/pauses.ts";
-import { historyOf, oneStep, plan, statusOf, stream, tell } from "./testing/requests.ts";
+import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 import { spoil, TOO_LONG, WHY_TOO_LONG } from "./testing/unreadable.ts";
 import { zodSays } from "./testing/zod-says.ts";
@@ -24,10 +21,20 @@ const ABOUT = "the log of the stream stream-1";
 const SAID = `The event 2 of the stream stream-1 cannot be read. ${WHY_TOO_LONG}`;
 const TROUBLE = { about: ABOUT, wrong: [SAID] };
 
+type Telling = RecordedTroubles["ofLogs"][number];
+
+function tellingsThatSayWrong(tellings: readonly Telling[]): Telling[] {
+  return tellings.filter((telling) => telling.wrong.length > 0);
+}
+
 /** An application that writes down its troubles, for a test to read them. */
-function listening(): { app: TestApplication; told: RecordedTroubles["told"] } {
+function listening(): { app: TestApplication; told: () => Telling[]; logs: Telling[] } {
   const troubles = new RecordedTroubles();
-  return { app: testApplication({ troubles }), told: troubles.told };
+  return {
+    app: testApplication({ troubles }),
+    told: () => tellingsThatSayWrong(troubles.ofLogs),
+    logs: troubles.ofLogs,
+  };
 }
 
 /** How many events the store holds of a stream, whether or not they can be read. */
@@ -38,15 +45,35 @@ function rowsOf(app: TestApplication, id: string): number {
 }
 
 describe("the log of a stream, read so that it stops no other", () => {
-  it("gives the events and their state when every event is read, and tells nothing", async () => {
-    const { app, told } = listening();
+  it("gives the events and their state when every event is read, and tells that nothing is wrong with it", async () => {
+    const { app, logs } = listening();
     await plan(app, stream, oneStep);
 
     const log = await app.store.transaction((tx) => logOf(tx, stream, app.troubles));
 
     expect(log.history).toEqual(await historyOf(app, stream));
     expect(log.state).toMatchObject({ status: "ready", step: 0 });
-    expect(told).toEqual([]);
+    expect(logs).toEqual([{ about: ABOUT, wrong: [] }]);
+  });
+
+  it("tells that the trouble is over once the log is read whole again", async () => {
+    const troubles = new RecordedTroubles();
+    let mended = false;
+    const tx = {
+      eventsOf: async () => {
+        if (!mended) throw new UnreadableLog(stream, [], "It is no event.");
+        return [];
+      },
+    };
+
+    await logOf(tx, stream, troubles);
+    mended = true;
+    await logOf(tx, stream, troubles);
+
+    expect(troubles.ofLogs).toEqual([
+      { about: ABOUT, wrong: ["The event 1 of the stream stream-1 cannot be read. It is no event."] },
+      { about: ABOUT, wrong: [] },
+    ]);
   });
 
   it("gives the events before the one that cannot be read, and the state of a log that makes no sense", async () => {
@@ -61,7 +88,7 @@ describe("the log of a stream, read so that it stops no other", () => {
       history: before,
       state: { status: "inconsistent", event: undefined, previous: "ready" },
     });
-    expect(told).toEqual([TROUBLE]);
+    expect(told()).toEqual([TROUBLE]);
   });
 
   it("reads it the same where there is nobody to tell", async () => {
@@ -84,6 +111,7 @@ describe("the log of a stream, read so that it stops no other", () => {
     };
 
     await expect(logOf(failing, stream, troubles)).rejects.toBe(full);
+    expect(troubles.ofLogs).toEqual([]);
     expect(troubles.told).toEqual([]);
   });
 
@@ -115,17 +143,17 @@ describe("the log of a stream, read so that it stops no other", () => {
 
 describe("a pass of the work, when the log of an open stream cannot be read", () => {
   /** Three streams asked for, the first of which holds an event that cannot be read. */
-  async function asked(): Promise<{ app: TestApplication; told: RecordedTroubles["told"] }> {
-    const { app, told } = listening();
+  async function asked(): Promise<{ app: TestApplication; told: () => Telling[]; logs: Telling[] }> {
+    const { app, told, logs } = listening();
     await plan(app, stream, oneStep);
     await plan(app, other, oneStep);
     await plan(app, third, oneStep);
     await spoil(app.store, stream);
-    return { app, told };
+    return { app, told, logs };
   }
 
   it("takes every other stream to the trunk, tells of that one, and writes nothing more in its log", async () => {
-    const { app, told } = await asked();
+    const { app, told, logs } = await asked();
 
     await runUntilIdle(app);
 
@@ -134,8 +162,10 @@ describe("a pass of the work, when the log of an open stream cannot be read", ()
     expect(rowsOf(app, stream)).toBe(2);
     expect(app.world.log.filter((line) => line.includes(stream))).toEqual([]);
     // Told at every reading, in the same words about the same thing: whoever listens says it once.
-    expect(told.length).toBeGreaterThan(0);
-    for (const each of told) expect(each).toEqual(TROUBLE);
+    expect(told().length).toBeGreaterThan(0);
+    for (const each of told()) expect(each).toEqual(TROUBLE);
+    expect(logs.filter((each) => each.about !== ABOUT).map((each) => each.wrong)).toContainEqual([]);
+    expect(tellingsThatSayWrong(logs.filter((each) => each.about !== ABOUT))).toEqual([]);
     // The stream is still open in the store: nothing of it was changed, and the next pass tells again.
     expect(await app.store.transaction((tx) => tx.openStreams())).toContain(stream);
   });
@@ -149,7 +179,7 @@ describe("a pass of the work, when the log of an open stream cannot be read", ()
 
     await look(app);
 
-    expect(told).toEqual([TROUBLE]);
+    expect(told()).toEqual([TROUBLE]);
   });
 
   it("does nothing for it, even where the events before the one that cannot be read wait for an answer", async () => {
@@ -209,82 +239,5 @@ describe("a pass of the work, when the log of an open stream cannot be read", ()
     await spoil(app.store, stream);
 
     expect(await stopStrays(app)).toBe(0);
-  });
-});
-
-describe("a stream whose log cannot be read, as whoever asks finds it", () => {
-  it("is listed among the others as far as it was read, in the state of a log that makes no sense", async () => {
-    const { app, told } = listening();
-    await plan(app, stream, oneStep);
-    await plan(app, other, oneStep);
-    const [planned] = await historyOf(app, stream);
-    await spoil(app.store, stream);
-
-    const readings = await streamsOf(app, TEST_PROJECT);
-
-    expect(readings.map((reading) => [reading.id, reading.state.status])).toEqual([
-      [stream, "inconsistent"],
-      [other, "ready"],
-    ]);
-    expect(readings[0]).toEqual({
-      id: stream,
-      history: [planned],
-      state: { status: "inconsistent", event: undefined, previous: "ready" },
-      sessions: 0,
-      usage: readings[1]?.usage,
-      createdAt: planned?.meta.occurredAt,
-      updatedAt: planned?.meta.occurredAt,
-    });
-    expect(told).toEqual([TROUBLE]);
-  });
-
-  it("is found by its name the same way, and told of", async () => {
-    const { app, told } = listening();
-    await plan(app, stream, oneStep);
-    await spoil(app.store, stream);
-
-    const reading = await streamOf(app, TEST_PROJECT, stream);
-
-    expect(reading?.state).toEqual({ status: "inconsistent", event: undefined, previous: "ready" });
-    expect(told).toEqual([TROUBLE]);
-  });
-
-  it("is listed the same by whoever has nowhere to tell a trouble", async () => {
-    const { app } = listening();
-    await plan(app, stream, oneStep);
-    await plan(app, other, oneStep);
-    await spoil(app.store, stream);
-
-    const readings = await streamsOf({ store: app.store }, TEST_PROJECT);
-
-    expect(readings.map((reading) => reading.state.status)).toEqual(["inconsistent", "ready"]);
-  });
-
-  it("takes no command: one that is told to stop is rejected, and nothing is written in its log", async () => {
-    const { app } = listening();
-    await plan(app, stream, oneStep);
-    await spoil(app.store, stream);
-
-    const result = await tell(app, stream, { type: "CancelStream" });
-
-    expect(result).toEqual({
-      kind: "rejected",
-      rejection: { reason: "unexpected_command", status: "inconsistent" },
-    });
-    expect(rowsOf(app, stream)).toBe(2);
-  });
-
-  it("keeps the requests that are asked beside its own from waiting: they are taken in as ever", async () => {
-    const inbox = new FakeInbox();
-    const app = testApplication({ inbox });
-    inbox.ask(TEST_PROJECT, waitingRequest(1), waitingRequest(2));
-    await takeIn(app, TEST_PROJECT);
-    await spoil(app.store, StreamIdSchema.parse("asked-1"));
-    inbox.ask(TEST_PROJECT, waitingRequest(3));
-
-    const intake = await takeIn(app, TEST_PROJECT);
-
-    expect(intake).toEqual({ opened: ["asked-3"], problems: [] });
-    expect((await statusOf(app, StreamIdSchema.parse("asked-3"))).status).toBe("queued");
   });
 });

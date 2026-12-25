@@ -70,6 +70,13 @@ export {
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
 export {
+  instantBeforeWhichTroublesAreForgotten,
+  isTroubleOpen,
+  type KeptTrouble,
+  KeptTroubleSchema,
+  mergeTellingIntoKeptTroubles,
+} from "./troubles/kept.ts";
+export {
   type Answer,
   type DiagnosisOutcome,
   type GateOutcome,

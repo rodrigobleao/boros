@@ -38,7 +38,7 @@ The tables:
 - `streams()` and `streamsOf()` (`sqlite-store.ts:117-132`) read `streams` and no event.
 - A statement whose plan a test asks SQLite for is a named constant beside the change that made its index, as `OPEN_STREAMS` is (`open-streams.ts:45`).
 - Values are bound by the named parameters of `node:sqlite`, each named as its column.
-- `VersionRowSchema` is declared in `schema.ts`; `sqlite-store.ts:25` and `checkup.ts:8` import it.
+- `VersionRowSchema` is declared in `schema.ts`; `sqlite-store.ts:33` and `as-it-lies.ts:6` import it.
 
 Rows that cannot be read:
 
@@ -48,7 +48,7 @@ Rows that cannot be read:
 
 The look:
 
-- The replay opens the database so that nothing is written, as `versionAt` does (`checkup.ts:28`), and reads rows through the reader the store uses.
+- The replay opens the database so that nothing is written, as `openDatabaseWithoutChangingIt` does (`as-it-lies.ts:12`), and reads rows through the reader the store uses.
 - What a history says is asked of `logOf` (`packages/application/src/log.ts:77`) and `isOpen` (`packages/kernel/src/scheduling/open.ts:14`); no SQL says that rule again.
 - The findings are `wrong` for a stream whose log does not read, by its name, and `warn` for a stream whose mark differs from its history.
 - The boros that works says every mark again once, when it starts, with `setOpen` (`ports.ts:107`); the look names what that would change and writes nothing.

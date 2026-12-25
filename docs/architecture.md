@@ -200,18 +200,18 @@ A request whose `Host` header does not name this machine, or that has none, is a
 That holds on every path, `/healthz`, `/v1/openapi.json` and the feed included, so a page of another site that points a name of its own at this machine is refused.
 The port in the header is not compared, and a proxy in front of boros sends a host of this machine.
 
-| Route                                                     | What it answers                                                          |
-| --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /service`                                            | The version and the commit of the code, since when it serves, the bounds |
-| `GET /quota`                                              | How much of the plan of each runtime of the policy is used               |
-| `GET /projects`                                           | The projects, each with what a screen draws with                         |
-| `POST /projects/{project}/requests`                       | Asks for work, and names the stream it became                            |
-| `GET /projects/{project}/streams`                         | The streams as cards, and the cursor to follow them from                 |
-| `GET /projects/{project}/feed`                            | Every event of the project as it is recorded, on a line that stays open  |
-| `GET /projects/{project}/streams/{stream}`                | One stream, as its card                                                  |
-| `GET /projects/{project}/streams/{stream}/events`         | Every event of a stream: all that `boros history` shows                  |
-| `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards          |
-| `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                  |
+| Route                                                     | What it answers                                                         |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /service`                                            | The version and commit, since when it serves, the bounds, open troubles |
+| `GET /quota`                                              | How much of the plan of each runtime of the policy is used              |
+| `GET /projects`                                           | The projects, each with what a screen draws with                        |
+| `POST /projects/{project}/requests`                       | Asks for work, and names the stream it became                           |
+| `GET /projects/{project}/streams`                         | The streams as cards, and the cursor to follow them from                |
+| `GET /projects/{project}/feed`                            | Every event of the project as it is recorded, on a line that stays open |
+| `GET /projects/{project}/streams/{stream}`                | One stream, as its card                                                 |
+| `GET /projects/{project}/streams/{stream}/events`         | Every event of a stream: all that `boros history` shows                 |
+| `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards         |
+| `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                 |
 
 - **What is shown of a project** is:
   - its name
@@ -254,7 +254,7 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the program of the vendor.
   Readings asked together share one program, and one that the program does not answer in half a minute fails, and that program and everything it started are ended.
-  `/service` counts the streams as the first line of `boros status` does.
+  `/service` counts the streams as the first line of `boros status` does, and lists the troubles that are open as its last lines do.
 
 ### The feed
 
@@ -429,11 +429,21 @@ Some things go wrong and stop no work:
 
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
-A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
+A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder, until the run ends with a report that is read.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
+
+The same adapter keeps the troubles that are open in the store, in the words they were said in, so that a boros that starts again still has them.
+Each telling is recorded by a use case of the application, `recordTelling`, in one transaction of its own, one telling after another in the order they were told; a command closes the store only once every telling is recorded, those told while it waits too, and after that a telling is only said; one that could not be recorded is said on the error output, once while that lasts.
+A thing told again with nothing wrong, as most are at every pass, is recorded each time too: another boros over the same data folder may have told a trouble of it since.
+A trouble is open from when it is told until its thing is told again with nothing wrong, which whoever tells a trouble does as soon as what it tried works, the log of a stream as soon as it is read whole, or until `troubles.forgetAfterDays` of the policy pass with no new telling of it.
+A notice that was given up is never tried again, so its trouble is open until those days pass.
+`openTroubles` reads the open ones, the one told first first, and the owner sees them in three places that all read them that way: `boros status`, after the streams; `boros service status`, after what launchd says; and `GET /v1/service`.
+`openTroubles` waits first until what its own process told is recorded, with `recorded` of the port, so that a log that `boros status` just read whole is not shown as one that cannot be read.
+Each shows what a trouble is about, its words as they were told, and when it was told first and last.
+`boros service status` reads them from the database of the data folder it is given without opening it as the store does: the service may be running there, or an older or a newer boros, so it changes nothing, and what it cannot read it says and goes on.
 
 A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
@@ -702,7 +712,7 @@ A project that does not say so is never asked anything.
   Each fact starts with its key, up to the mark, `»` with a space on each side: its kind and what it is about, such as the stream and the reason of a park, a gate or the file of a finding.
   What moves between two looks at the same trouble, a count, the last words or where a stream is now, comes after the mark.
   The same log gives the same text all through a day, and the text never passes its size.
-  Troubles are not among the facts: nothing keeps them.
+  Troubles are not among the facts: the log does not hold them, and the store keeps only those that are still open.
 
 - **Who proposes.**
   One run, by the route `propose` of the policy, or whoever plans when none is named.
@@ -816,7 +826,7 @@ An adapter only delivers it.
 
 - A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.
   The run is not started again: it was carried out and paid.
-  Only a run whose process is gone without a report is started again, and that is told as a trouble.
+  Only a run whose process is gone without a report is started again, and that is told as a trouble until the run ends with a report that is read.
 
 A run goes through two seams, and each has its contract suite.
 The application asks for it at the first, `AgentRuntime`: what starts a run, or finds one that already started.
@@ -880,6 +890,11 @@ It keeps one more thing beside the log, which the log does not say: each run of 
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
 
+And it has room for one more thing that the log does not say: the troubles that are open, each with what it is about, its words, and when it was told first and last, so that a boros that starts again still has them.
+Rules of the kernel, in `packages/kernel/src/troubles`, merge a telling into them: a trouble told again keeps when it was told first, and one of that thing that is told no more is dropped.
+One not told again for `troubles.forgetAfterDays` of the policy is no longer open, and told after that it is a new one, open since then.
+A backup leaves them out: they say what was wrong on one machine at one instant, and a boros restored from it tells again whatever is still wrong where it works.
+
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
 Under that, the application parses each event and each effect of a command before the first write of the command: one that its schema refuses fails the command, and nothing of it is recorded.
@@ -891,7 +906,7 @@ The store answers the reading of that stream with which event it is and why, and
 The work, the listings and a backup go on with every other stream, the feed leaves that event out, and the stream is told as a trouble.
 Nothing in the log is changed: the row is there for a person to look at.
 
-`boros backup` copies the database and the repositories while boros works.
+`boros backup` copies the database, without its troubles, and the repositories while boros works.
 `boros rehearse` restores that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and `boros restore` puts it in place where nothing is yet.
 A restore brings back, with the branches and the tags of each repository, every name that boros keeps beside them under `refs/boros/`, such as the candidate of a stream and the shelf of its workspace.
 What lies loose in a folder that was not shelved, and in no candidate, is not in a backup.
@@ -1021,6 +1036,7 @@ A number that keeps growing says that the work stopped making passes, even while
 The tests hold boros to this, with nothing kept in step by hand.
 `mortal`, in the testing support of the application, lets the process die before and after every call of every port, and a new process go on over the same store and the same world, once what the dead one had asked for has ended.
 No call is named there: a method that a port gets is died at from then on, and the only calls that are listed are the ones that read, as the exception, each with its reason.
+Two of the port `Troubles` are listed with them: a telling is kept in one transaction, whole or not at all, and told again by the next pass, and `recorded` only waits for that.
 A test that dies at every call says how many calls its work makes, so that a call that is added is not left out.
 
 These ports each have one contract suite, which the adapter and the fake of the tests both pass, in the order of the names of the suites:

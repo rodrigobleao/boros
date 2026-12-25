@@ -29,6 +29,10 @@ export function tokensShown(tokens: number): string {
   return String(tokens);
 }
 
+export function instantShown(instantMs: number): string {
+  return new Date(instantMs).toISOString();
+}
+
 export function durationShown(ms: number): string {
   const seconds = Math.round(ms / MS_PER_SECOND);
   const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);

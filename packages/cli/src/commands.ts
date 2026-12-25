@@ -8,6 +8,7 @@ import {
   changedNothing,
   countWithNoun,
   oneLine,
+  openTroubles,
   type ProjectConfig,
   type Steering,
   standingOf,
@@ -35,6 +36,7 @@ import { withoutTerminalSequences } from "./history.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
+import { describeOpenTroublesAsLines } from "./troubles.ts";
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
@@ -155,15 +157,14 @@ export async function overview(app: Application): Promise<string[]> {
   return lines;
 }
 
-/**
- * What `boros status` prints: how many streams of the project are under way, neither merged nor parked,
- * and how many reached the trunk in the days that `boros summary` reads by default; then the overview.
- * The two numbers are the ones that the API gives of the whole boros, counted in the same place.
- */
 export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
   const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
   const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
-  return [`${underWay} under way, ${merged} merged in the last ${hours} hours`, ...(await overview(app))];
+  return [
+    `${underWay} under way, ${merged} merged in the last ${hours} hours`,
+    ...(await overview(app)),
+    ...describeOpenTroublesAsLines(await openTroubles(app)),
+  ];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

@@ -157,7 +157,21 @@ describe("a run that was lost", () => {
     expect(troubles.ofRuntimes).toEqual([]);
   });
 
-  it("is no trouble when it never started, or when it ended with its report", async () => {
+  it("is over once it is started again and ends with its report", async () => {
+    const troubles = new RecordedTroubles();
+    const telling = runtimeOfBorosStartedAgain(troubles);
+    const request = asked("count die");
+    await expect(telling.start(request)).rejects.toThrow("ended without a report");
+    expect(await telling.resume(request.run)).toBeUndefined();
+
+    await telling.start({ ...request, instructions: "count" });
+
+    const about = `the run ${request.run.id} of the stream ${request.run.stream}`;
+    expect(troubles.told.map((each) => each.about)).toEqual([about, about]);
+    expect(troubles.told.at(-1)).toEqual({ about, wrong: [] });
+  });
+
+  it("is no trouble when it never started, and is told with nothing wrong when it ended with its report", async () => {
     const troubles = new RecordedTroubles();
     const telling = runtimeOfBorosStartedAgain(troubles);
 
@@ -166,7 +180,8 @@ describe("a run that was lost", () => {
     const report = await telling.start(request);
     expect(await telling.resume(request.run)).toEqual(report);
 
-    expect(troubles.told).toEqual([]);
+    const over = { about: `the run ${request.run.id} of the stream ${request.run.stream}`, wrong: [] };
+    expect(troubles.told).toEqual([over, over]);
     expect(troubles.ofRuntimes).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
+import { type Application, openTroubles, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -210,6 +210,24 @@ describe("the issues of a project, once the adapters are put together", () => {
       expect(written).toHaveLength(1);
     } finally {
       await app.store.close();
+    }
+  });
+});
+
+describe("the troubles of boros, once the adapters are put together", () => {
+  it("are kept in the store as they are said, and a boros that starts again still has them", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const first = compose(installed);
+    first.troubles.tell("the quota of claude", ["Claude Code is\nnot signed in."]);
+    await first.store.close();
+    const again = compose(installed);
+    try {
+      const open = await openTroubles(again);
+      expect(open.map(({ about, words }) => [about, words])).toEqual([
+        ["the quota of claude", "Claude Code is not signed in."],
+      ]);
+    } finally {
+      await again.store.close();
     }
   });
 });

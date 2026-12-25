@@ -57,6 +57,7 @@ const counted: [string, Call][] = [
 /** The calls that are no moment of death: the ones that only read, and a transaction of the store. */
 const notCounted: [string, Call][] = [
   ["a transaction of the store", (app) => app.store.transaction((tx) => tx.streams())],
+  ["waiting for what was told to be kept", async (app) => app.troubles.recorded()],
   ["a transaction that reads the open streams", (app) => app.store.transaction((tx) => tx.openStreams())],
   [
     "a transaction that says whether a stream is open",
@@ -109,6 +110,24 @@ describe("a process that dies at a call to the outside world", () => {
     const after = mortal(testApplication({}), { atCall: 1, moment: "after" });
     expect(await outcomeOf(after.app.runtime.start(runRequest({ path: "/w" })))).toBe("never returned");
     expect(after.app.world.requests).toHaveLength(1);
+  });
+
+  it("dies after a call that failed, never hearing of the failure, and calls nothing more", async () => {
+    let reads = 0;
+    const app = testApplication({
+      quotas: {
+        read: async () => {
+          reads += 1;
+          throw new Error("The forge is away.");
+        },
+      },
+    });
+    const after = mortal(app, { atCall: 1, moment: "after" });
+    expect(await outcomeOf(after.app.quotas.read("fake"))).toBe("never returned");
+    expect(reads).toBe(1);
+    expect(await outcomeOf(after.died)).toBe("returned");
+    expect(await outcomeOf(after.app.quotas.read("fake"))).toBe("never returned");
+    expect(reads).toBe(1);
   });
 
   it.each(counted)("may die at %s", async (_what, call) => {

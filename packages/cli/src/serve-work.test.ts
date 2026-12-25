@@ -18,7 +18,7 @@ import {
 } from "@boros/application/testing";
 import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLOCK } from "./compose.ts";
+import { CLOCK } from "./clock.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
 import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
@@ -63,7 +63,7 @@ function saidAndWritten(): { written: RecordedTroubles; troubles: Troubles } {
     written.tell(about, wrong);
     spoken.tell(about, wrong);
   };
-  return { written, troubles: { tell } };
+  return { written, troubles: { tell, recorded: () => spoken.recorded() } };
 }
 
 const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);

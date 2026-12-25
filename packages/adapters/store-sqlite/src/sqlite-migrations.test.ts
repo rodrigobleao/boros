@@ -6,6 +6,7 @@ import { START_OF_LOG } from "@boros/application";
 import {
   CommandIdSchema,
   EffectIdSchema,
+  InstantSchema,
   OrganizationIdSchema,
   ProjectIdSchema,
   StreamIdSchema,
@@ -13,6 +14,7 @@ import {
 import { afterAll, describe, expect, it } from "vitest";
 import { MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
 import { SqliteStore } from "./sqlite-store.ts";
+import { TABLE_OF_OPEN_TROUBLES } from "./troubles.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-migrations-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -33,6 +35,8 @@ create table effects (
   failures integer not null default 0, last_failure text
 ) strict;
 `;
+
+const BEFORE_THE_TROUBLES = MIGRATIONS.indexOf(TABLE_OF_OPEN_TROUBLES);
 
 let files = 0;
 const newFile = () => join(folder, `store-${++files}.db`);
@@ -194,6 +198,35 @@ describe("the store on disk, opened over a database of an earlier version", () =
     expect(indexed.all().map((column) => column["name"])).toEqual(["organization", "project", "position"]);
     reopened.close();
     expect(existsSync(`${file}.before-version-${SCHEMA_VERSION}`)).toBe(true);
+  });
+
+  it("brings a database of the seventh version up to date: it keeps no trouble, then keeps the ones it is given", async () => {
+    const file = newFile();
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS.slice(0, BEFORE_THE_TROUBLES).join("\n"));
+    old.exec(`pragma user_version = ${BEFORE_THE_TROUBLES}`);
+    old.close();
+
+    const store = new SqliteStore(file);
+    expect(await store.transaction((tx) => tx.troubles())).toEqual([]);
+    const kept = {
+      about: "the map of shop",
+      words: "No disk.",
+      firstTold: InstantSchema.parse(10),
+      lastTold: InstantSchema.parse(20),
+    };
+    await store.transaction((tx) => tx.keepTroubles(kept.about, [kept]));
+    store.close();
+
+    const reopened = new DatabaseSync(file);
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(reopened.prepare("select * from troubles").all()).toEqual([
+      { about: "the map of shop", words: "No disk.", first_told: 10, last_told: 20 },
+    ]);
+    reopened.close();
+    const before = new DatabaseSync(`${file}.before-version-${SCHEMA_VERSION}`);
+    expect(before.prepare("select name from sqlite_master where name = 'troubles'").all()).toEqual([]);
+    before.close();
   });
 
   it("keeps no copy when there is nothing to change, or nothing to lose", () => {

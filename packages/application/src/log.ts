@@ -81,6 +81,7 @@ export async function logOf(
 ): Promise<Log> {
   try {
     const history = await tx.eventsOf(stream);
+    troubles?.tell(aboutTheLogOf(stream), []);
     return { history, state: stateOf(history) };
   } catch (failure) {
     if (!(failure instanceof UnreadableLog)) throw failure;

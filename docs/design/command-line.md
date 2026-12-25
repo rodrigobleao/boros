@@ -60,7 +60,7 @@ The forms, in `packages/cli/src/format.ts`:
 
 The rest:
 
-- `readFiles` (`doctor-files.ts:114`) is the one reader of a project file and a policy file; `projectFrom` (`main.ts:249`) and the reading inside `problemWith` (`service.ts:161`) go, and its check of a relative path stays.
+- `readFiles` (`doctor-files.ts:114`) is the one reader of a project file and a policy file; `projectFrom` (`main.ts:249`) and the reading inside `problemWithProjectFile` (`service-problems.ts:9`) go, and its check of a relative path stays.
 - A wrong file is printed as `<file>: <field>: <what is wrong>`, by a command as by the look.
 - `boros submit` takes `--key <text>`, and without it the key is a digest of the request file; it reaches the front as `Once` (`packages/application/src/front.ts:66`), as the key of the API does.
 - The line that `boros run` writes when a stream ends is the line that `boros status` prints for that stream, on the error output.

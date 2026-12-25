@@ -14,11 +14,19 @@ import {
   type WorkStore,
   type WorkTransaction,
 } from "@boros/application";
-import { type CommandId, type EffectId, type Instant, type StreamId, StreamIdSchema } from "@boros/kernel";
+import {
+  type CommandId,
+  type EffectId,
+  type Instant,
+  type KeptTrouble,
+  type StreamId,
+  StreamIdSchema,
+} from "@boros/kernel";
 import { z } from "zod";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { eventIn, lookIn, pendingIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
+import { deleteTroublesLastToldBefore, replaceTroublesOfThing, selectKeptTroubles } from "./troubles.ts";
 
 const StreamRowSchema = z.object({ stream: z.string() });
 const CountRowSchema = z.object({ failures: z.number() });
@@ -161,6 +169,18 @@ class SqliteTransaction implements WorkTransaction {
       .all(organization, project)
       .flatMap(lookIn);
   }
+
+  troubles(): KeptTrouble[] {
+    return selectKeptTroubles(this.db);
+  }
+
+  keepTroubles(about: string, troubles: readonly KeptTrouble[]): void {
+    replaceTroublesOfThing(this.db, about, troubles);
+  }
+
+  forgetTroubles(before: Instant): void {
+    deleteTroublesLastToldBefore(this.db, before);
+  }
 }
 
 /**
@@ -206,13 +226,17 @@ export class SqliteStore implements WorkStore {
     if (!existsSync(to)) this.db.prepare("vacuum into ?").run(to);
   }
 
-  /**
-   * Writes a copy of the whole database to a new file, as it is at this instant, while boros goes
-   * on working. The copy is a database like any other, and a file must not be there already.
-   */
   backupTo(path: string): Promise<void> {
     return this.turns.take(() => {
       this.db.prepare("vacuum into ?").run(path);
+      this.db.prepare("attach database ? as copy").run(path);
+      try {
+        this.db.exec("delete from copy.troubles");
+        // why: a row that is deleted leaves its words on a free page of the file; held by "leaves the troubles out of its copy, and keeps them itself"
+        this.db.exec("vacuum copy");
+      } finally {
+        this.db.exec("detach database copy");
+      }
     });
   }
 

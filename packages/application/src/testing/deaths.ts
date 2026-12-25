@@ -50,8 +50,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "inbox.waiting",
   // Reads how much room the disk of the data folder has. Nothing is written for it.
   "disk.freeBytes",
-  // Says a line on the error output of the process, at once. A later process finds nothing changed by it.
   "troubles.tell",
+  "troubles.recorded",
 ]);
 
 /**
@@ -96,7 +96,11 @@ function lifeUntil(death: Death | undefined) {
     if (dead) return never;
     calls += 1;
     if (calls !== death?.atCall) return make(real);
-    if (death.moment === "after") await make(real);
+    if (death.moment === "after")
+      await make(real).then(
+        () => {},
+        () => {},
+      );
     dead = true;
     announce();
     return never;

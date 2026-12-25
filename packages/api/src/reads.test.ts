@@ -1,4 +1,4 @@
-import { type Quotas, ServiceSchema } from "@boros/application";
+import { type Quotas, recordTelling, ServiceSchema } from "@boros/application";
 import { openOwn, TEST_PROJECT } from "@boros/application/testing";
 import { type Instant, InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -115,6 +115,7 @@ describe("what this boros is", () => {
       merged: 2,
       mergedOverHours: 24,
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
+      troubles: [],
     });
     expect(service.at).toBeGreaterThan(service.servingSince);
   });
@@ -138,6 +139,22 @@ describe("what this boros is", () => {
     } finally {
       await watched.close();
     }
+  });
+
+  it("says the troubles that are open, the one told first first, in the words they were told in", async () => {
+    await recordTelling(served.app, "the readings of what is asked", ["GitHub answered 401."]);
+    await recordTelling(served.app, "the quota of claude", ["Claude Code is not signed in."]);
+    await recordTelling(served.app, "the readings of what is asked", ["GitHub answered 401."]);
+
+    const { troubles } = await read("/v1/service", ServiceSchema);
+    expect(troubles.map(({ about, words }) => [about, words])).toEqual([
+      ["the readings of what is asked", "GitHub answered 401."],
+      ["the quota of claude", "Claude Code is not signed in."],
+    ]);
+    const [readings, quota] = troubles;
+    expect(readings?.firstTold).toBeLessThan(quota?.firstTold ?? 0);
+    expect(readings?.lastTold).toBeGreaterThan(quota?.lastTold ?? 0);
+    expect(quota?.lastTold).toBe(quota?.firstTold);
   });
 
   it("names no commit when boros could not tell which one it runs", async () => {

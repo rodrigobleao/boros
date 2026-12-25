@@ -1,3 +1,5 @@
+import type { Awaitable } from "./ports.ts";
+
 /**
  * Where boros says that something went wrong and stopped no work: a notice that nobody received,
  * a map that could not be made, a place where work is asked that could not be read. The work went
@@ -15,6 +17,7 @@ export interface Troubles {
    * for as long as it lasts, and again when it was over and came back. Telling never fails.
    */
   tell(about: string, wrong: readonly string[]): void;
+  recorded(): Awaitable<void>;
 }
 
 /** What a failure said, whatever was thrown. */

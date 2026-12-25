@@ -10,6 +10,7 @@ import type {
   GateOutcome,
   Instant,
   IntegrationOutcome,
+  KeptTrouble,
   OrganizationId,
   Policy,
   ProjectId,
@@ -165,6 +166,9 @@ export interface WorkTransaction {
    * out, and the ones after it are given, as `eventsAfter` does with an event.
    */
   looksOf(origin: Origin): Awaitable<Look[]>;
+  troubles(): Awaitable<KeptTrouble[]>;
+  keepTroubles(about: string, troubles: readonly KeptTrouble[]): Awaitable<void>;
+  forgetTroubles(before: Instant): Awaitable<void>;
 }
 
 /**

@@ -49,7 +49,7 @@ export class ProcessRuntime implements AgentRuntime {
 
   async resume(run: EffectRef): Promise<RunReport | undefined> {
     const end = await waitForJob(this.folderOfRun(run), this.pollMs);
-    if (end.state === "ended") return reportLeftByEndedRun(end.result, this.folderOfRun(run));
+    if (end.state === "ended") return this.reportThatEndsLostRun(run, end.result);
     if (end.state === "lost")
       this.troubles?.tell(runNamedInTroubles(run), [
         describeRunLostWithoutReport(run, this.folderOfRun(run)),
@@ -82,6 +82,12 @@ export class ProcessRuntime implements AgentRuntime {
     await startJob(dir, this.runner(dir));
     const end = await waitForJob(dir, this.pollMs);
     if (end.state !== "ended") throw new Error(`The run ended without a report. Its folder is ${dir}.`);
-    return reportLeftByEndedRun(end.result, dir);
+    return this.reportThatEndsLostRun(request.run, end.result);
+  }
+
+  private reportThatEndsLostRun(run: EffectRef, result: unknown): RunReport {
+    const report = reportLeftByEndedRun(result, this.folderOfRun(run));
+    this.troubles?.tell(runNamedInTroubles(run), []);
+    return report;
   }
 }

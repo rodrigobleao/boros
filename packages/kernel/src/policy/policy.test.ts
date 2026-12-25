@@ -26,6 +26,7 @@ describe("the policy", () => {
       workspaces: { shelveAfterDays: 3 },
       disk: { floorGigabytes: 5 },
       backup: { keepCount: 7 },
+      troubles: { forgetAfterDays: 7 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -72,6 +73,10 @@ describe("the policy", () => {
     refuses({ disk: { floorGigabytes: -1 } });
     refuses({ disk: { floorGigabytes: 1_000_001 } });
     refuses({ disk: { floorGigabytes: 0.5 } });
+    refuses({ troubles: { forgetAfterDays: 0 } });
+    refuses({ troubles: { forgetAfterDays: 91 } });
+    refuses({ troubles: { forgetAfterDays: 1.5 } });
+    refuses({ troubles: { forgetAfter: 7 } });
     refuses({
       routes: {
         ...routes,
@@ -112,6 +117,8 @@ describe("the policy", () => {
     accepts({ backup: { keepCount: 366 } });
     accepts({ effectTries: { firstPauseSeconds: 0, maxPauseSeconds: 1 } });
     accepts({ effectTries: { firstPauseSeconds: 3_600, maxPauseSeconds: 3_600 } });
+    accepts({ troubles: { forgetAfterDays: 1 } });
+    accepts({ troubles: { forgetAfterDays: 90 } });
     accepts({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 120 } });
     accepts({ workspaces: { shelveAfterDays: 0 } });
     accepts({ workspaces: { shelveAfterDays: 365 } });

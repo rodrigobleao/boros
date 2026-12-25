@@ -15,6 +15,7 @@ import type { Awaitable, RecordedCommand, StoredEvent, WorkStore } from "../port
 import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
+import { describeTroublesInStore } from "./store-troubles-contract.ts";
 import { describeUnreadable } from "./store-unreadable-contract.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
@@ -87,7 +88,8 @@ export function describeWorkStore(
   open: () => Awaitable<WorkStore>,
   again: (store: WorkStore) => Awaitable<WorkStore>,
 ): void {
-  for (const part of [describeOpenStreams, describeUnreadable, describeLooks]) part(name, open, again);
+  for (const part of [describeOpenStreams, describeUnreadable, describeLooks, describeTroublesInStore])
+    part(name, open, again);
 
   describe(`${name}, as a log that is followed`, () => {
     it("gives the events of a project after a cursor, in the order they were recorded across its streams", async () => {

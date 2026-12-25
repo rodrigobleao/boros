@@ -1,8 +1,16 @@
-import { CommitIdSchema, HOURS_PER_DAY, type Instant, InstantSchema, TierSchema } from "@boros/kernel";
+import {
+  CommitIdSchema,
+  HOURS_PER_DAY,
+  type Instant,
+  InstantSchema,
+  KeptTroubleSchema,
+  TierSchema,
+} from "@boros/kernel";
 import { z } from "zod";
 import { streamsOf, summaryOver } from "./front.ts";
 import type { Application } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { openTroubles } from "./troubles-kept.ts";
 
 const count = z.number().int().nonnegative();
 
@@ -28,6 +36,7 @@ export const ServiceSchema = z.object({
   mergedOverHours: z.number().positive(),
   /** The bounds of the policy that say how boros works: how many streams at work on this machine at once, and the tier up to which a change enters the trunk by itself. */
   policy: z.object({ maxConcurrentStreams: count, autonomy: TierSchema }),
+  troubles: z.array(KeptTroubleSchema),
 });
 export type Service = z.infer<typeof ServiceSchema>;
 
@@ -65,7 +74,7 @@ export async function standingOf(
 
 /** What this boros is and is doing, over all its projects, with the last days counted back from now. */
 export async function serviceOf(
-  app: Pick<Application, "store" | "clock" | "policy" | "projects">,
+  app: Pick<Application, "store" | "clock" | "policy" | "projects" | "troubles">,
   running: Running,
   days: number,
 ): Promise<Service> {
@@ -91,5 +100,6 @@ export async function serviceOf(
     merged,
     mergedOverHours: days * HOURS_PER_DAY,
     policy: { maxConcurrentStreams: app.policy.maxConcurrentStreams, autonomy: app.policy.risk.autonomy },
+    troubles: await openTroubles(app),
   });
 }

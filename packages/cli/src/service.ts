@@ -1,14 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { saidBy } from "@boros/application";
-import { z } from "zod";
+import type { Clock } from "@boros/application";
+import { CLOCK } from "./clock.ts";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { makeDataFolder } from "./folders.ts";
-import { addressOf, DEFAULT_LISTEN } from "./serve.ts";
+import { DEFAULT_LISTEN } from "./serve.ts";
 import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
+import { problemWithAddress, problemWithProjectFile } from "./service-problems.ts";
+import { readTroublesForServiceStatus } from "./service-troubles.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
@@ -64,6 +66,7 @@ export type Machine = {
   readonly complain: (line: string) => void;
   /** Blocks for that many milliseconds. The command stays synchronous, and a test does not sleep. */
   readonly pause: (ms: number) => void;
+  readonly clock: Clock;
 };
 
 /** What the owner gave on the command line. */
@@ -90,6 +93,7 @@ export function thisMachine(): Machine {
     pause: (ms) => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms);
     },
+    clock: CLOCK,
   };
 }
 
@@ -155,37 +159,9 @@ function serveArguments(settings: ServiceSettings): string[] {
   ];
 }
 
-const RepositorySchema = z.object({ repository: z.string() });
-
-/** What is wrong with a project file for a service, or undefined. The service starts in the data folder, so a relative repository would point somewhere else than it does for the owner. */
-function problemWith(file: string): string | undefined {
-  let written: unknown;
-  try {
-    // unobservable: encoding: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
-    written = JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    return `cannot read the project file ${file}: ${String(error)}`;
-  }
-  const found = RepositorySchema.safeParse(written);
-  if (!found.success) return `the project file ${file} names no repository`;
-  return isAbsolute(found.data.repository)
-    ? undefined
-    : `the repository of ${file} is a relative path, and the service does not start where you are: write it as an absolute path`;
-}
-
 function printServiceUsageAndRefuse(machine: Machine): number {
   machine.complain(USAGE.trimEnd());
   return EXIT_USAGE;
-}
-
-/** Why boros could not listen on the address given, or undefined. */
-export function problemWithAddress(listen: string): string | undefined {
-  try {
-    addressOf(listen);
-    return undefined;
-  } catch (error) {
-    return saidBy(error);
-  }
 }
 
 function install(machine: Machine, settings: ServiceSettings): number {
@@ -196,7 +172,7 @@ function install(machine: Machine, settings: ServiceSettings): number {
     return EXIT_FAILED;
   }
   for (const projectFile of settings.projectFiles) {
-    const problem = problemWith(resolve(projectFile));
+    const problem = problemWithProjectFile(resolve(projectFile));
     if (problem) {
       machine.complain(`boros: ${problem}`);
       return EXIT_FAILED;
@@ -270,16 +246,16 @@ export function agentOf(machine: Machine): Agent {
   return { file, variables: variablesOf(list), listen: listenAddressOf(list) ?? DEFAULT_LISTEN };
 }
 
-function status(machine: Machine): number {
+function printHowLaunchdRunsService(machine: Machine): void {
   const file = agentFile(machine);
   const state = stateOf(machine);
   if (state.status === "absent") {
     machine.say("the service is not installed");
-    return EXIT_OK;
+    return;
   }
   if (state.status === "stopped") {
     machine.say("the service is installed and not running");
-    return EXIT_OK;
+    return;
   }
   machine.say("the service is installed and running");
   if (state.pid !== undefined) {
@@ -290,6 +266,13 @@ function status(machine: Machine): number {
   // unobservable: encoding: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
   const log = logFileOf(readFileSync(file, "utf8"));
   if (log !== undefined) machine.say(`log: ${log}`);
+}
+
+function printServiceStatusWithOpenTroubles(machine: Machine, settings: ServiceSettings): number {
+  printHowLaunchdRunsService(machine);
+  const troubles = readTroublesForServiceStatus(settings, machine.clock);
+  for (const line of troubles.lines) machine.say(line);
+  if (troubles.unread !== undefined) machine.complain(`boros: ${troubles.unread}`);
   return EXIT_OK;
 }
 
@@ -302,5 +285,5 @@ export function service(action: string | undefined, settings: ServiceSettings, m
     return EXIT_FAILED;
   }
   if (action === "install") return install(machine, settings);
-  return action === "remove" ? remove(machine) : status(machine);
+  return action === "remove" ? remove(machine) : printServiceStatusWithOpenTroubles(machine, settings);
 }

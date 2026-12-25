@@ -54,7 +54,7 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many
                           reached the trunk in the last day, then list the streams, where
-                          each one is and what it consumed
+                          each one is and what it consumed, and then the troubles that are open
   report [--days <n>] [--json]
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
@@ -98,7 +98,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                             --project <project.json> ... [--data <folder>] [--policy <policy.yaml>]
                             [--listen <host:port>]; what it prints goes to service.log in the data folder
   service remove          stop that service and delete its file
-  service status          say whether that service is installed and whether it is running, and for how long
+  service status          say whether that service is installed and whether it is running, and for how long,
+                            then the troubles that are open in its data folder [--data <folder>]
 
   The work is kept in a file of the data folder.
 

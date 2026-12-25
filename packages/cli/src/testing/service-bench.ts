@@ -1,11 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type HandClock, handClock } from "@boros/application/testing";
 import { afterEach, beforeEach } from "vitest";
 import { DEFAULT_LISTEN } from "../serve.ts";
 import { type Machine, SERVICE_LABEL, type ServiceSettings, service } from "../service.ts";
 
 export const UID = 501;
+
+export const BENCH_START_MS = 1_790_000_000_000;
 
 export type Answer = { readonly code: number; readonly out?: string; readonly err?: string };
 
@@ -61,6 +64,7 @@ export type ServiceBench = {
     platform?: string,
     path?: string | null,
   ): number;
+  clock: HandClock;
   /** Writes a project file in the temporary folder and answers its path. */
   project(name: string, repository?: string): string;
 };
@@ -78,6 +82,7 @@ export function serviceBench(): ServiceBench {
     paused: [],
     calls: () => linesOf(join(bench.folder, "calls.log")),
     ps: RUNNING_PROCESS,
+    clock: handClock(),
     psCalls: () => linesOf(join(bench.folder, "ps.log")),
     agent: () => join(bench.home, "Library", "LaunchAgents", `${SERVICE_LABEL}.plist`),
     project(name, repository = join(bench.folder, "repository.git")) {
@@ -111,6 +116,7 @@ export function serviceBench(): ServiceBench {
         say: (line) => bench.said.push(line),
         complain: (line) => bench.complained.push(line),
         pause: (ms) => bench.paused.push(ms),
+        clock: bench.clock,
       };
     },
     run(action, settings = {}, answers = {}, platform = "darwin", path = "/usr/bin:/bin") {
@@ -135,6 +141,7 @@ export function serviceBench(): ServiceBench {
     bench.complained = [];
     bench.paused = [];
     bench.ps = RUNNING_PROCESS;
+    bench.clock = handClock(BENCH_START_MS);
     bench.project("project.json");
   });
   afterEach(() => rmSync(bench.folder, { recursive: true, force: true }));

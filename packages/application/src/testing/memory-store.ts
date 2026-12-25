@@ -1,4 +1,11 @@
-import { type CommandId, type EffectId, EffectSchema, type Instant, type StreamId } from "@boros/kernel";
+import {
+  type CommandId,
+  type EffectId,
+  EffectSchema,
+  type Instant,
+  type KeptTrouble,
+  type StreamId,
+} from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import { UnreadableLog, whyNoEvent } from "../log.ts";
 import { type Look, LookSchema } from "../look.ts";
@@ -23,6 +30,7 @@ type Tables = {
   open: Map<StreamId, boolean>;
   /** The looks at the projects, in the order they were recorded. */
   looks: Look[];
+  troubles: KeptTrouble[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -32,6 +40,7 @@ function copyOf(tables: Tables): Tables {
     effects: tables.effects.map((row) => ({ ...row })),
     open: new Map(tables.open),
     looks: [...tables.looks],
+    troubles: [...tables.troubles],
   };
 }
 
@@ -85,6 +94,33 @@ function eventsIn(events: readonly StoredEvent[], stream: StreamId): StoredEvent
   const why = own[first] && whyUnreadable(own[first]);
   if (why === undefined) return own;
   throw new UnreadableLog(stream, own.slice(0, first), why);
+}
+
+// why: a plain comparison looks at the halves an emoji is written in, and the store on disk does not; held by "orders the texts by their code points, whatever characters a program or a forge wrote"
+function compareTextsByCodePoint(one: string, other: string): number {
+  const [ours, theirs] = [[...one], [...other]];
+  const at = ours.findIndex((character, index) => character !== theirs[index]);
+  if (at === -1) return ours.length - theirs.length;
+  return (ours[at]?.codePointAt(0) ?? -1) - (theirs[at]?.codePointAt(0) ?? -1);
+}
+
+function compareTroublesByFirstTold(one: KeptTrouble, other: KeptTrouble): number {
+  return (
+    one.firstTold - other.firstTold ||
+    compareTextsByCodePoint(one.about, other.about) ||
+    compareTextsByCodePoint(one.words, other.words)
+  );
+}
+
+function replaceTroublesOfThingInMemory(
+  kept: readonly KeptTrouble[],
+  about: string,
+  troubles: readonly KeptTrouble[],
+): KeptTrouble[] {
+  const stray = troubles.find((trouble) => trouble.about !== about);
+  if (stray) throw new Error(`A trouble about ${stray.about} is not one about ${about}.`);
+  const unique = new Map(troubles.map((trouble) => [trouble.words, trouble]));
+  return [...kept.filter((trouble) => trouble.about !== about), ...unique.values()];
 }
 
 /** The place of an event is how many events were recorded up to it: the log in memory is one list. */
@@ -149,6 +185,13 @@ function transactionOver(draft: Tables): WorkTransaction {
       if (!draft.looks.some((known) => isOf(known, look) && known.run === look.run)) draft.looks.push(look);
     },
     looksOf: (origin) => draft.looks.filter((look) => isOf(look, origin)).flatMap(readLook),
+    troubles: () => [...draft.troubles].sort(compareTroublesByFirstTold),
+    keepTroubles: (about, troubles) => {
+      draft.troubles = replaceTroublesOfThingInMemory(draft.troubles, about, troubles);
+    },
+    forgetTroubles: (before) => {
+      draft.troubles = draft.troubles.filter((trouble) => trouble.lastTold >= before);
+    },
   };
 }
 
@@ -157,7 +200,14 @@ function transactionOver(draft: Tables): WorkTransaction {
  * suite as the store on disk, which is what makes it a fair substitute.
  */
 export class MemoryStore implements WorkStore {
-  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map(), looks: [] };
+  private tables: Tables = {
+    commands: new Map(),
+    events: [],
+    effects: [],
+    open: new Map(),
+    looks: [],
+    troubles: [],
+  };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;
   private readonly turns = new Turns();
