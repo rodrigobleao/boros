@@ -1,0 +1,152 @@
+{
+  "method": "get",
+  "path": "/v1/service",
+  "operation": {
+    "operationId": "describeService",
+    "summary": "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, and the bounds of its policy.",
+    "parameters": [],
+    "responses": {
+      "200": {
+        "description": "The answer.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "servingSince": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lastPassEndedMsAgo": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "projects": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "underWay": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "merged": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "mergedOverHours": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "policy": {
+                  "type": "object",
+                  "properties": {
+                    "maxConcurrentStreams": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "autonomy": {
+                      "type": "string",
+                      "enum": ["T0", "T1", "T2", "T3"]
+                    }
+                  },
+                  "required": ["maxConcurrentStreams", "autonomy"],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "version",
+                "servingSince",
+                "at",
+                "projects",
+                "underWay",
+                "merged",
+                "mergedOverHours",
+                "policy"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "The request cannot be read.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Who is asking is not known.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "There is no such thing here.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "The request conflicts with what exists.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "421": {
+        "description": "The Host of the request is not this machine.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "500": {
+        "description": "boros failed by itself, and nothing was recorded.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

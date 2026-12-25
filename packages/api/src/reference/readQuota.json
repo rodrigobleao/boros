@@ -1,0 +1,162 @@
+{
+  "method": "get",
+  "path": "/v1/quota",
+  "operation": {
+    "operationId": "readQuota",
+    "summary": "Says how much of the plan of each runtime is used, without spending any of it. A runtime with no quota that boros can read says so.",
+    "parameters": [],
+    "responses": {
+      "200": {
+        "description": "The answer.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "runtimes": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "runtime": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "const": "unreadable"
+                          }
+                        },
+                        "required": ["runtime", "kind"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "runtime": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "const": "read"
+                          },
+                          "windows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "usedPercent": {
+                                  "type": "number"
+                                },
+                                "resetsAt": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["name"],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": ["runtime", "kind", "windows"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "runtime": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "const": "failed"
+                          }
+                        },
+                        "required": ["runtime", "kind"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": ["runtimes"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "The request cannot be read.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Who is asking is not known.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "There is no such thing here.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "The request conflicts with what exists.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "421": {
+        "description": "The Host of the request is not this machine.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "500": {
+        "description": "boros failed by itself, and nothing was recorded.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

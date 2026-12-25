@@ -1,0 +1,176 @@
+{
+  "method": "get",
+  "path": "/v1/projects",
+  "operation": {
+    "operationId": "listProjects",
+    "summary": "Lists the projects that this boros works on, each with what a screen draws with and nothing of the machine.",
+    "parameters": [],
+    "responses": {
+      "200": {
+        "description": "The answer.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                      },
+                      "organization": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                      },
+                      "trunk": {
+                        "type": "string"
+                      },
+                      "followsRemote": {
+                        "type": "boolean"
+                      },
+                      "gates": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        }
+                      },
+                      "issues": {
+                        "type": "object",
+                        "properties": {
+                          "repository": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["repository", "label"],
+                        "additionalProperties": false
+                      },
+                      "checks": {
+                        "type": "object",
+                        "properties": {
+                          "repository": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["repository"],
+                        "additionalProperties": false
+                      },
+                      "pullRequests": {
+                        "type": "object",
+                        "properties": {
+                          "repository": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["repository"],
+                        "additionalProperties": false
+                      },
+                      "improve": {
+                        "readOnly": true,
+                        "type": "object",
+                        "properties": {
+                          "perDay": {
+                            "default": 1,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 6
+                          },
+                          "open": {
+                            "default": 1,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4
+                          }
+                        },
+                        "required": ["perDay", "open"],
+                        "additionalProperties": false
+                      },
+                      "notices": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["id", "organization", "trunk", "followsRemote", "gates", "notices"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["projects"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "The request cannot be read.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Who is asking is not known.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "There is no such thing here.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "The request conflicts with what exists.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "421": {
+        "description": "The Host of the request is not this machine.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "500": {
+        "description": "boros failed by itself, and nothing was recorded.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

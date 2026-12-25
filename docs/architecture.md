@@ -192,6 +192,8 @@ A notice of the end of a stream that waits for its next try is given up once the
 
 Every path is under `/v1`, takes the token in the `Authorization` header, and answers JSON.
 The list of routes in `packages/api/src/routes.ts` is what the server answers from and what `/v1/openapi.json` describes, so the document says nothing that the server does not do.
+What the document says of each route, and of `Card` and `Problem`, the shapes that several routes answer, is held by a file of `packages/api/src/reference/`, which `packages/api/src/reference.test.ts` compares with it and writes again under `-u`.
+The raw event of the log is the shape `StoredEvent` of the document, and no file holds it: it is the log's own shape, and it may gain fields.
 A handler reads and writes nothing by itself: it calls the front of the application.
 
 A request whose `Host` header does not name this machine, or that has none, is answered 421 with a problem document, before its path, its token or its body is looked at.

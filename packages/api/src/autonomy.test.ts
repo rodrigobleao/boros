@@ -32,13 +32,10 @@ const DocumentSchema = z.object({
   ),
 });
 
-/** What the document says a card of a stream holds, in the answer of the operation that shows one. */
 const CardDocumentSchema = z.object({
-  "200": z.object({
-    content: z.object({
-      "application/json": z.object({
-        schema: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()) }),
-      }),
+  components: z.object({
+    schemas: z.object({
+      Card: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()) }),
     }),
   }),
 });
@@ -136,11 +133,10 @@ describe("the card of a stream, as the API shows it", () => {
   });
 
   it("is described in the document of the API with the tier as a field that may be left out", async () => {
-    const document = DocumentSchema.parse(
+    const document = CardDocumentSchema.parse(
       await (await served.call(undefined, "GET", "/v1/openapi.json")).json(),
     );
-    const show = document.paths["/v1/projects/{project}/streams/{stream}"]?.["get"];
-    const card = CardDocumentSchema.parse(show?.responses)["200"].content["application/json"].schema;
+    const card = document.components.schemas.Card;
     expect(card.properties["autonomy"]).toEqual({ type: "string", enum: ["T0", "T1", "T2", "T3"] });
     expect(card.required).toContain("id");
     expect(card.required).not.toContain("autonomy");

@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "detail": {
+      "type": "string"
+    }
+  },
+  "required": ["type", "title", "status", "detail"],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:unreadable-request"
+        },
+        "title": {
+          "const": "The request cannot be read"
+        },
+        "status": {
+          "const": 400
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:unknown-caller"
+        },
+        "title": {
+          "const": "Who is asking is not known"
+        },
+        "status": {
+          "const": 401
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:not-found"
+        },
+        "title": {
+          "const": "Not found"
+        },
+        "status": {
+          "const": 404
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:method-not-allowed"
+        },
+        "title": {
+          "const": "The method is not allowed"
+        },
+        "status": {
+          "const": 405
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:conflict"
+        },
+        "title": {
+          "const": "The request conflicts with what exists"
+        },
+        "status": {
+          "const": 409
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:too-large"
+        },
+        "title": {
+          "const": "The request is too large"
+        },
+        "status": {
+          "const": 413
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:not-json"
+        },
+        "title": {
+          "const": "The request is not JSON"
+        },
+        "status": {
+          "const": 415
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:misdirected-request"
+        },
+        "title": {
+          "const": "The request is addressed to another host"
+        },
+        "status": {
+          "const": 421
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:boros-failed"
+        },
+        "title": {
+          "const": "boros failed"
+        },
+        "status": {
+          "const": 500
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:too-many-followers"
+        },
+        "title": {
+          "const": "Too many clients follow the work"
+        },
+        "status": {
+          "const": 503
+        }
+      }
+    }
+  ]
+}

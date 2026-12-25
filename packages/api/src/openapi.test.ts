@@ -36,7 +36,7 @@ describe("the document of the API", () => {
                       required: ["id", "data"],
                       properties: {
                         id: { type: "string", pattern: "^[0-9]+$" },
-                        data: { type: "object", required: ["meta", "body"] },
+                        data: { $ref: "#/components/schemas/StoredEvent" },
                       },
                     },
                   },
@@ -189,6 +189,21 @@ describe("the document of the API", () => {
       paths: {
         "/v1/projects/{project}/feed": {
           get: { responses: { "200": { content: { "application/json": {} } } } },
+        },
+      },
+    });
+  });
+
+  it("names the raw event StoredEvent and says it is the log's own shape, which may gain fields", () => {
+    expect(document).toMatchObject({
+      components: {
+        schemas: {
+          StoredEvent: {
+            description:
+              "An event as the log records it: its envelope, which says who caused it and when, and what happened. It is the log's own shape and not a promise of the API: it may gain fields, and a client reads those it knows.",
+            type: "object",
+            required: ["meta", "body"],
+          },
         },
       },
     });

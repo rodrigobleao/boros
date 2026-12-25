@@ -17,6 +17,8 @@ import {
   UNSUPPORTED_MEDIA_TYPE,
 } from "./constants.ts";
 import type { Route } from "./route.ts";
+import { EventSchema } from "./routes.ts";
+import { StreamViewSchema } from "./views.ts";
 
 const PROBLEM_KINDS = [
   { kind: "unreadable-request", status: BAD_REQUEST, title: "The request cannot be read" },
@@ -75,8 +77,36 @@ const FEED_PROBLEM = [SERVICE_UNAVAILABLE, "As many clients as boros serves foll
 const MESSAGE =
   "One message of the feed. On the line it is `id: <cursor>`, then `data: <the event as one line of JSON>`, then an empty line. A line that starts with a colon is a comment that carries nothing: it says the line is alive.";
 
-function schemaOf(schema: z.ZodType, io: "input" | "output"): unknown {
-  return z.toJSONSchema(schema, { io, unrepresentable: "any" });
+const NAMED_SCHEMA_POINTER = "#/components/schemas/";
+
+const NAMED_SHAPES: ReadonlyMap<z.core.$ZodType, string> = new Map<z.core.$ZodType, string>([
+  [StreamViewSchema, "Card"],
+  [EventSchema, "StoredEvent"],
+]);
+
+const STORED_EVENT =
+  "An event as the log records it: its envelope, which says who caused it and when, and what happened. It is the log's own shape and not a promise of the API: it may gain fields, and a client reads those it knows.";
+
+function schemaOf(schema: z.ZodType, io: "input" | "output" = "output"): z.core.JSONSchema.BaseSchema {
+  const name = NAMED_SHAPES.get(schema);
+  return name === undefined
+    ? shapeWithNamedPartsPointed(schema, io)
+    : { $ref: `${NAMED_SCHEMA_POINTER}${name}` };
+}
+
+function shapeWithNamedPartsPointed(
+  schema: z.core.$ZodType,
+  io: "input" | "output" = "output",
+): z.core.JSONSchema.BaseSchema {
+  return z.toJSONSchema(schema, {
+    io,
+    override: ({ zodSchema, jsonSchema }) => {
+      const name = zodSchema === schema ? undefined : NAMED_SHAPES.get(zodSchema);
+      if (name === undefined) return;
+      for (const key of Object.keys(jsonSchema)) Reflect.deleteProperty(jsonSchema, key);
+      jsonSchema.$ref = `${NAMED_SCHEMA_POINTER}${name}`;
+    },
+  });
 }
 
 function parametersOf(route: Route): unknown[] {
@@ -153,7 +183,11 @@ export function openApiOf(routes: readonly Route[], version: string): unknown {
     },
     paths,
     components: {
-      schemas: { Problem: schemaOf(ProblemSchema, "output") },
+      schemas: {
+        Card: shapeWithNamedPartsPointed(StreamViewSchema),
+        Problem: schemaOf(ProblemSchema),
+        StoredEvent: { ...shapeWithNamedPartsPointed(EventSchema), description: STORED_EVENT },
+      },
       securitySchemes: { token: { type: "http", scheme: "bearer", description: "A token of boros." } },
     },
     security: [{ token: [] }],

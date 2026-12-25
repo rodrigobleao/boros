@@ -122,8 +122,7 @@ describe("the card of a stream, as to where it is seen outside boros", () => {
 
   it("is described in the document of the API with both places, each an address of the web and a number", async () => {
     const response = await served.call(undefined, "GET", "/v1/openapi.json");
-    const shown = ["get", "responses", "200", "content", "application/json", "schema"];
-    const card = at(await response.json(), ["paths", "/v1/projects/{project}/streams/{stream}", ...shown]);
+    const card = at(await response.json(), ["components", "schemas", "Card"]);
     const { properties, required } = DescribedSchema.parse(card);
     const place = {
       type: "object",
