@@ -1,0 +1,117 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { StreamIdSchema } from "../shared/ids.ts";
+import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { planned, resume } from "../testing/telling.ts";
+import { apply, walk } from "../testing/walk.ts";
+import { type EndingShortOfTrunk, EndingShortOfTrunkSchema, StreamCommandSchema } from "./commands.ts";
+import { decide } from "./decide.ts";
+import { StreamEventSchema } from "./events.ts";
+import { ABSENT, stoppedFor } from "./state.ts";
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+const cameAfter = StreamIdSchema.parse("orders-page");
+const queued = apply(ABSENT, { type: "OpenStream", intent: "a request" }, TEST_POLICY).after;
+const WAITING = [queued, planned()];
+
+const WORDS: Record<EndingShortOfTrunk, string> = {
+  parked: "The stream orders-page, which this one was to come after, is parked.",
+  cancelled: "The stream orders-page, which this one was to come after, was cancelled.",
+  above_tier:
+    "The stream orders-page, which this one was to come after, ended above the tier that its request lets into the trunk.",
+  unreadable: "The stream orders-page, which this one was to come after, has a log that cannot be read.",
+};
+
+const ENDINGS = WAITING.flatMap((state) =>
+  EndingShortOfTrunkSchema.options.map((how) => ({ status: state.status, how, state })),
+);
+
+describe("a stream that waits for its start, when one it was to come after will not enter the trunk", () => {
+  it("is tried both before it has a plan and after", () => {
+    expect(WAITING.map(({ status }) => status)).toEqual(["queued", "ready"]);
+  });
+
+  it.each(ENDINGS)("is parked while $status when the other ended as $how, and names it", ({ state, how }) => {
+    const { events, after } = apply(state, { type: "AfterEnded", cameAfter, how }, TEST_POLICY);
+    const detail = WORDS[how];
+    expect(events).toStrictEqual([{ type: "StreamParked", reason: "after_ended", detail, cameAfter }]);
+    expect(after).toStrictEqual({ status: "parked", reason: "after_ended", detail, at: state });
+  });
+
+  it.each(ENDINGS)("waits as it did while $status once its owner takes it up again", ({ state, how }) => {
+    const parked = apply(state, { type: "AfterEnded", cameAfter, how }, TEST_POLICY).after;
+    expect(apply(parked, resume, TEST_POLICY).after).toStrictEqual(state);
+  });
+});
+
+describe("the end of a stream that another was to come after, whatever that other is doing", () => {
+  it("parks it exactly when it waits for its start, with one event, and is refused at any other moment", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const { before, after } of walk(steps, limits, picks, true)) {
+          for (const state of [before, after]) {
+            const decision = decide(state, { type: "AfterEnded", cameAfter, how: "parked" }, limits);
+            const waits = state.status === "queued" || state.status === "ready";
+            const parked = { type: "StreamParked", reason: "after_ended", detail: WORDS.parked, cameAfter };
+            expect(decision).toEqual(
+              waits
+                ? { ok: true, value: [parked] }
+                : { ok: false, refusal: { reason: "unexpected_command", status: state.status } },
+            );
+          }
+        }
+      }),
+    );
+  });
+
+  it("is the only thing that makes a park name another stream", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const { command, events } of walk(steps, limits, picks, true)) {
+          for (const event of events) {
+            if (event.type !== "StreamParked") continue;
+            const isOfTheOther = command.type === "AfterEnded";
+            expect(event.reason === "after_ended").toBe(isOfTheOther);
+            expect("cameAfter" in event).toBe(isOfTheOther);
+          }
+        }
+      }),
+    );
+  });
+
+  it("changes nothing of where the stream goes on from when it is taken up again", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
+          if (command.type !== "ResumeStream" || events.length === 0) continue;
+          if (before.status !== "parked" || stoppedFor(before) !== "after_ended") continue;
+          expect({ ...after, record: undefined }).toEqual({ ...before.at, record: undefined });
+        }
+      }),
+    );
+  });
+});
+
+describe("what is written of a stream that another was to come after", () => {
+  const parked = { type: "StreamParked", reason: "after_ended", detail: "It is parked." };
+  const ended = { type: "AfterEnded", cameAfter: "orders-page", how: "parked" };
+
+  it("is the name of a stream, which a park written before says nothing of", () => {
+    expect(StreamEventSchema.parse(parked)).toStrictEqual(parked);
+    expect(StreamEventSchema.parse({ ...parked, cameAfter })).toStrictEqual({ ...parked, cameAfter });
+    expect(StreamEventSchema.safeParse({ ...parked, cameAfter: "orders page" }).success).toBe(false);
+  });
+
+  it("is told with the name and one of the four ways to end short of the trunk", () => {
+    expect(EndingShortOfTrunkSchema.options).toEqual(["parked", "cancelled", "above_tier", "unreadable"]);
+    expect(StreamCommandSchema.parse(ended)).toStrictEqual(ended);
+    for (const wrong of [
+      { how: "merged" },
+      { how: undefined },
+      { cameAfter: "" },
+      { cameAfter: undefined },
+    ]) {
+      expect(StreamCommandSchema.safeParse({ ...ended, ...wrong }).success).toBe(false);
+    }
+  });
+});

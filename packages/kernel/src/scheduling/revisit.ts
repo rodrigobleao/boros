@@ -5,11 +5,6 @@ import { MS_PER_MINUTE } from "../shared/units.ts";
 import type { StreamEvent } from "../work/events.ts";
 import type { ParkReason } from "../work/plan.ts";
 
-/**
- * The reasons a stream stops that say nothing of its work: something it needed failed, and may
- * well work the next time. Every other reason is a judgement of the work, or a word of its owner,
- * and waiting changes neither.
- */
 const PASSING: ReadonlySet<ParkReason> = new Set([
   "effect_failed",
   "planning_failed",

@@ -1,4 +1,4 @@
-import type { Actor, Place, Plan, StreamCommand, Tier } from "@boros/kernel";
+import type { Actor, After, Place, Plan, StreamCommand, Tier } from "@boros/kernel";
 
 /** What a request rests on. Only boros says it, of what it asks of itself. */
 export type Resting = { readonly evidence?: string[] | undefined };
@@ -15,6 +15,7 @@ type Brought = Resting &
     readonly intent: string;
     readonly steps?: Plan | undefined;
     readonly autonomy?: Tier | undefined;
+    readonly after?: After | undefined;
   };
 
 /**
@@ -24,8 +25,9 @@ type Brought = Resting &
  * Where a request was asked is said, like what it rests on, of one that boros plans.
  */
 export function commandOf({ intent, steps, evidence, askedIn, ...said }: Brought, by: Actor): StreamCommand {
+  const { after } = said;
   const autonomy = by.kind === "system" ? undefined : said.autonomy;
   return steps
-    ? { type: "PlanStream", intent, plan: steps, autonomy }
-    : { type: "OpenStream", intent, evidence, autonomy, askedIn };
+    ? { type: "PlanStream", intent, plan: steps, autonomy, after }
+    : { type: "OpenStream", intent, evidence, autonomy, askedIn, after };
 }

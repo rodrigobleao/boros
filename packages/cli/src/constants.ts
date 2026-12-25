@@ -52,7 +52,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           enters the trunk by itself, and the policy says it when left out;
                           a step of the request may name in paths the patterns of the files it
                           expects to change: boros counts the files it changed outside them,
-                          lists them to the reviewer, and refuses nothing for them
+                          lists them to the reviewer, and refuses nothing for them;
+                          with after (a list of streams of the project), it starts once they
+                          are in the trunk, and is parked when one of them ends elsewhere
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many

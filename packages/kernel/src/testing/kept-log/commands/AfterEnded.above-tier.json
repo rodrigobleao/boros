@@ -1,0 +1,5 @@
+{
+  "type": "AfterEnded",
+  "cameAfter": "payment-key",
+  "how": "above_tier"
+}

@@ -2,7 +2,7 @@ import type { Policy } from "../policy/policy.ts";
 import { holdsInForce } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
-import type { StreamCommand } from "../work/commands.ts";
+import { EndingShortOfTrunkSchema, type StreamCommand } from "../work/commands.ts";
 import { decide } from "../work/decide.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { evolve } from "../work/evolve.ts";
@@ -108,13 +108,21 @@ function starts(state: StreamState, turn: number): StreamCommand[] {
   return [{ type: "StartWork", held }, { type: "StartWork" }];
 }
 
+const NAMED_BY_THE_WALKED = StreamIdSchema.parse("named-by-the-walked");
+const ENDINGS_SHORT_OF_TRUNK = EndingShortOfTrunkSchema.options;
+
+function endOfNamedStreamAt(turn: number): StreamCommand {
+  const how = ENDINGS_SHORT_OF_TRUNK[turn % ENDINGS_SHORT_OF_TRUNK.length] ?? "parked";
+  return { type: "AfterEnded", cameAfter: NAMED_BY_THE_WALKED, how };
+}
+
 /** The reports that whatever the stream is waiting for could send back. `plan` is what a planner answers. */
 export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN): StreamCommand[] {
   const ask = askOf(state);
   switch (state.status) {
     case "queued":
     case "ready":
-      return starts(state, turn);
+      return [...starts(state, turn), endOfNamedStreamAt(turn)];
     case "planning":
     case "replanning":
       return plannings(ask, turn, plan);
@@ -216,6 +224,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "OpenStream", intent: "the same request again" },
     { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
     { type: "StartWork" },
+    endOfNamedStreamAt(turn),
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },

@@ -1,0 +1,5 @@
+{
+  "type": "OpenStream",
+  "intent": "Let the owner filter the orders of the shop by month.",
+  "after": ["orders-page"]
+}

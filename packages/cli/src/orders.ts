@@ -1,11 +1,21 @@
-import { type Application, type CommandResult, type ProjectConfig, streamOf } from "@boros/application";
+import {
+  type Application,
+  type CommandResult,
+  type ProjectConfig,
+  type RequestResult,
+  streamOf,
+} from "@boros/application";
 import type { StreamId } from "@boros/kernel";
 import { EXIT_FAILED, EXIT_OK, SHORT_COMMIT_CHARS } from "./constants.ts";
 
 type Say = (line: string) => void;
 
 /** Says what came of an order to a stream, and why not when the rules of the stream refused it. */
-export function sayResult(say: Say, stream: string, result: CommandResult): number {
+export function sayResult(say: Say, stream: string, result: RequestResult): number {
+  if (result.kind === "after_refused") {
+    say(`${stream}  refused: it may not come after ${result.name}, which is no other stream of this project`);
+    return EXIT_FAILED;
+  }
   const why =
     result.kind === "rejected"
       ? `: ${result.rejection.reason}, the stream is ${result.rejection.status}`

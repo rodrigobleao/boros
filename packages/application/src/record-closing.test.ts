@@ -193,6 +193,7 @@ describe("the sentence that closes the record of a parked stream", () => {
     review_failed: "its review could not be carried out.",
     needs_authorization: "the change is riskier than its request lets in, and nobody let it in.",
     cancelled: "whoever answers for the work told the stream to stop.",
+    after_ended: "a stream that it was to come after will not enter the trunk.",
   };
 
   it.each(ParkReasonSchema.options)(

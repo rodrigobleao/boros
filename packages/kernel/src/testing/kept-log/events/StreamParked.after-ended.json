@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "orders-by-month-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-by-month",
+    "sequence": 2,
+    "causedBy": "orders-by-month-command-02",
+    "occurredAt": 1767003600000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "after_ended",
+    "detail": "The stream orders-page, which this one was to come after, is parked.",
+    "cameAfter": "orders-page"
+  }
+}

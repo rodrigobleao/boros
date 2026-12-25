@@ -68,6 +68,9 @@ flowchart TD
   beside its title. boros counts the paths that the step changed outside them, in the event of its commit,
   and lists them to the reviewer when the change is read. It refuses nothing for them, and never counts
   what the policy puts at T0, such as a document.
+- A request names the streams it comes after, with `"after": ["books"]` in its file or in the API. Its
+  stream starts once they are in the trunk, and is parked when one of them ends anywhere else. A name
+  that is no other stream of the project is refused at once.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

@@ -1,0 +1,35 @@
+import type { StreamId } from "../shared/ids.ts";
+import type { EndingShortOfTrunk } from "../work/commands.ts";
+import type { ParkReason } from "../work/plan.ts";
+import { isUnfinished, type StreamState } from "../work/state.ts";
+
+export type NamedStream = {
+  readonly id: StreamId;
+  readonly state: StreamState;
+  readonly willBeTakenUpAgain: boolean;
+};
+
+export type Wait =
+  | { readonly kind: "free" }
+  | { readonly kind: "waits"; readonly names: readonly StreamId[] }
+  | { readonly kind: "ended"; readonly cameAfter: StreamId; readonly how: EndingShortOfTrunk };
+
+function endingOfParkReason(reason: ParkReason): EndingShortOfTrunk {
+  if (reason === "cancelled") return "cancelled";
+  return reason === "needs_authorization" ? "above_tier" : "parked";
+}
+
+function endingShortOfTrunkOf({ state, willBeTakenUpAgain }: NamedStream): EndingShortOfTrunk | undefined {
+  if (state.status === "merged" || isUnfinished(state)) return undefined;
+  if (state.status !== "parked") return "unreadable";
+  return willBeTakenUpAgain ? undefined : endingOfParkReason(state.reason);
+}
+
+export function waitOf(namedStreams: readonly NamedStream[]): Wait {
+  for (const named of namedStreams) {
+    const how = endingShortOfTrunkOf(named);
+    if (how !== undefined) return { kind: "ended", cameAfter: named.id, how };
+  }
+  const names = namedStreams.filter(({ state }) => state.status !== "merged").map(({ id }) => id);
+  return names.length === 0 ? { kind: "free" } : { kind: "waits", names };
+}

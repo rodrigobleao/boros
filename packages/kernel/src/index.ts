@@ -38,6 +38,7 @@ export {
   type Routing,
   routesNamedByPolicy,
 } from "./policy/routing.ts";
+export { type NamedStream, waitOf } from "./scheduling/after.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
@@ -78,6 +79,7 @@ export {
   MS_PER_SECOND,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
+export { findFirstRefusedNameInAfter } from "./work/after.ts";
 export {
   type Answer,
   type DiagnosisOutcome,
@@ -108,6 +110,8 @@ export { evolve } from "./work/evolve.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./work/held.ts";
 export { type Place, PlaceSchema } from "./work/place.ts";
 export {
+  type After,
+  AfterSchema,
   AssumptionsSchema,
   type CommitId,
   CommitIdSchema,
@@ -117,6 +121,7 @@ export {
   FIRST_STEP,
   GateNameSchema,
   IntentSchema,
+  MAX_AFTER_STREAMS,
   MAX_ASSUMPTIONS,
   MAX_COMMIT_ID_CHARS,
   MAX_EVIDENCE_LINES,

@@ -137,6 +137,21 @@ describe("the scheduler", () => {
     );
   });
 
+  it("schedules streams that name no other as before: the oldest on a free route, up to the room left", async () => {
+    await fc.assert(
+      fc.property(streams, policy, now, (snapshots, limits, instant) => {
+        const holds = holdsIn(snapshots);
+        const mayStart = snapshots.filter(
+          ({ state }) => waitsForAStart(state) && !bothWait(holds, routingFor(state, limits), instant),
+        );
+        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots, instant));
+        expect(selectStartable(snapshots, limits, instant)).toEqual(
+          mayStart.slice(0, room).map(({ id }) => id),
+        );
+      }),
+    );
+  });
+
   it("never starts a stream whose route, and the one to use while it is held, are both held", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {

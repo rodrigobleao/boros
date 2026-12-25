@@ -1,7 +1,7 @@
 import type { Held } from "../policy/request.ts";
 import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
-import type { StreamCommand } from "./commands.ts";
+import type { EndingShortOfTrunk, StreamCommand } from "./commands.ts";
 import {
   onChangeReport,
   onIntegrationGates,
@@ -16,6 +16,7 @@ import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./de
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import { type Start, startAmong } from "./held.ts";
 import type { Place } from "./place.ts";
+import type { After } from "./plan.ts";
 import type { Tier } from "./risk.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 
@@ -44,6 +45,10 @@ function askedInOf({ askedIn }: CommandOf<"OpenStream">): { askedIn?: Place } {
   return askedIn === undefined ? {} : { askedIn };
 }
 
+function copyAfterWhenGiven({ after }: CommandOf<"OpenStream" | "PlanStream">): { after?: After } {
+  return after === undefined ? {} : { after };
+}
+
 /**
  * The route that the scheduler's go starts work on, chosen as the scheduler chose it from the holds
  * it saw: the own route of the role when it takes work, or else the route that the role names to
@@ -67,6 +72,19 @@ function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: He
   return accept([{ type: "RunStarted", step, attempt, ...start, ...policy.startConditions }]);
 }
 
+const HOW_THE_OTHER_ENDED: Readonly<Record<EndingShortOfTrunk, string>> = {
+  parked: "is parked",
+  cancelled: "was cancelled",
+  above_tier: "ended above the tier that its request lets into the trunk",
+  unreadable: "has a log that cannot be read",
+};
+
+function onAfterEnded(state: StreamState, { cameAfter, how }: CommandOf<"AfterEnded">): Decision {
+  if (state.status !== "queued" && state.status !== "ready") return reject(state, "unexpected_command");
+  const detail = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
+  return accept([{ type: "StreamParked", reason: "after_ended", detail, cameAfter }]);
+}
+
 /**
  * The rules of a stream: given its state and what is asked of it, the events that happen.
  * A pure function. It reads no clock and calls nothing, so the same input always decides the same.
@@ -84,15 +102,24 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
           ...evidenceOf(command),
           ...autonomyOf(command),
           ...askedInOf(command),
+          ...copyAfterWhenGiven(command),
         },
       ]);
     case "PlanStream":
       if (state.status !== "absent") return reject(state, "already_planned");
       return accept([
-        { type: "StreamPlanned", intent: command.intent, plan: command.plan, ...autonomyOf(command) },
+        {
+          type: "StreamPlanned",
+          intent: command.intent,
+          plan: command.plan,
+          ...autonomyOf(command),
+          ...copyAfterWhenGiven(command),
+        },
       ]);
     case "StartWork":
       return onStart(state, command, policy);
+    case "AfterEnded":
+      return onAfterEnded(state, command);
     case "ReportPlan":
       return state.status === "replanning"
         ? onReplanReport(state, command, policy)

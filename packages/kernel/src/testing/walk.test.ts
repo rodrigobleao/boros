@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { EndingShortOfTrunkSchema } from "../work/commands.ts";
 import { StreamEventSchema } from "../work/events.ts";
 import { unreadable } from "../work/evolution.ts";
 import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../work/state.ts";
@@ -73,6 +74,26 @@ describe("the walks that a property draws", () => {
     const produced = new Set(drawnTurns.flatMap(({ events }) => events.map((event) => event.type)));
     const missed = EVENT_TYPES.filter((type) => !produced.has(type));
     expect(missed, "kinds of event that no walk produced").toEqual([]);
+  });
+
+  it("park a stream before and after it has its plan, for each way that one it was to come after may end", () => {
+    const endings = drawnTurns.flatMap(({ before, command, after }) =>
+      command.type === "AfterEnded" && after.status === "parked" && before.status !== "parked"
+        ? [`${before.status}, ${command.how}`]
+        : [],
+    );
+    const expected = ["queued", "ready"].flatMap((status) =>
+      EndingShortOfTrunkSchema.options.map((how) => `${status}, ${how}`),
+    );
+    expect([...new Set(endings)].sort()).toEqual(expected.sort());
+  });
+
+  it("take up again a stream that was parked for the end of another", () => {
+    const takenUp = drawnTurns.filter(
+      ({ before, after }) =>
+        before.status === "parked" && before.reason === "after_ended" && after.status !== "parked",
+    );
+    expect(takenUp.length).toBeGreaterThan(0);
   });
 });
 

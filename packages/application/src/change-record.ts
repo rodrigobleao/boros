@@ -141,6 +141,7 @@ const WHY_PARKED: Readonly<Record<ParkReason, string>> = {
   review_failed: "its review could not be carried out.",
   needs_authorization: "the change is riskier than its request lets in, and nobody let it in.",
   cancelled: "whoever answers for the work told the stream to stop.",
+  after_ended: "a stream that it was to come after will not enter the trunk.",
 };
 
 export function describeParkReason(reason: ParkReason): string {

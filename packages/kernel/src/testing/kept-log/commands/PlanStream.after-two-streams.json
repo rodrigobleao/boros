@@ -1,0 +1,11 @@
+{
+  "type": "PlanStream",
+  "intent": "Let the owner filter the orders of the shop by month.",
+  "plan": [
+    {
+      "title": "Filter the orders by month",
+      "instructions": "Let the owner choose a month on the page of orders, and show only the orders of that month."
+    }
+  ],
+  "after": ["orders-page", "orders-by-date"]
+}

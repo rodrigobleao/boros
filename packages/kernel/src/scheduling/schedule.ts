@@ -4,12 +4,14 @@ import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import { type Holds, holdsFrom, startOn } from "../work/held.ts";
 import { type Hold, type StreamState, type StreamStatus, wantsPlace } from "../work/state.ts";
+import { type NamedStream, waitOf } from "./after.ts";
 
 export { type Holds, heldUntil, type RuntimeHolds } from "../work/held.ts";
 
 export type StreamSnapshot = {
   readonly id: StreamId;
   readonly state: StreamState;
+  readonly after?: readonly NamedStream[];
 };
 
 /**
@@ -89,14 +91,10 @@ export function waitingForPlace(
     .map((stream) => stream.id);
 }
 
-/**
- * Which streams start now: the planning of one that has no plan, or the next step of one that has.
- * Streams come in the order they were created, and the oldest that wait for a start take the places
- * that the streams at work on this machine leave free. A stream starts when its next route takes
- * work, or when the route that the policy names to use while that one is held does. One whose
- * routes are both on hold keeps its turn and waits, and does not keep a stream on another runtime,
- * or on another model of the same runtime, from starting.
- */
+function mayStartAfterNamedStreams({ after }: StreamSnapshot): boolean {
+  return after === undefined || waitOf(after).kind === "free";
+}
+
 export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
@@ -110,7 +108,7 @@ export function selectStartable(
     return routing !== undefined && startOn(routing, holds, now) !== undefined;
   };
   return streams
-    .filter((stream) => takesWork(stream.state))
+    .filter((stream) => mayStartAfterNamedStreams(stream) && takesWork(stream.state))
     .slice(0, free)
     .map((stream) => stream.id);
 }

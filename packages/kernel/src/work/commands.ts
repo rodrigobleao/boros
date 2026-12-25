@@ -3,6 +3,7 @@ import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { PlaceSchema } from "./place.ts";
 import {
+  AfterSchema,
   AskSchema,
   AssumptionsSchema,
   CommitIdSchema,
@@ -114,6 +115,9 @@ export type DiagnosisOutcome = z.infer<typeof DiagnosisOutcomeSchema>;
  */
 const HeldSeenSchema = z.array(HoldSchema);
 
+export const EndingShortOfTrunkSchema = z.enum(["parked", "cancelled", "above_tier", "unreadable"]);
+export type EndingShortOfTrunk = z.infer<typeof EndingShortOfTrunkSchema>;
+
 /** What every report says first: which ask of the stream it answers. */
 const answering = { ask: AskSchema };
 
@@ -147,6 +151,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     autonomy: TierSchema.optional(),
     askedIn: PlaceSchema.optional(),
     corrects: StreamIdSchema.optional(),
+    after: AfterSchema.optional(),
   }),
   z.object({
     type: z.literal("PlanStream"),
@@ -154,8 +159,10 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     plan: PlanSchema,
     autonomy: TierSchema.optional(),
     corrects: StreamIdSchema.optional(),
+    after: AfterSchema.optional(),
   }),
   z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
+  z.object({ type: z.literal("AfterEnded"), cameAfter: StreamIdSchema, how: EndingShortOfTrunkSchema }),
   z.object({
     type: z.literal("ReportPlan"),
     ...answering,

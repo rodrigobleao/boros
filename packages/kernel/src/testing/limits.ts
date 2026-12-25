@@ -1,3 +1,4 @@
+import { ID_MAX_CHARS, StreamIdSchema } from "../shared/ids.ts";
 import type {
   DiagnosisOutcome,
   GateOutcome,
@@ -193,6 +194,8 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, why: summary(command.why) };
     case "CancelStream":
       return command.why === undefined ? command : { ...command, why: summary(command.why) };
+    case "AfterEnded":
+      return { ...command, cameAfter: StreamIdSchema.parse(filled(command.cameAfter, ID_MAX_CHARS)) };
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
     case "ReportSeal":
