@@ -66,7 +66,8 @@ function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningSt
 /**
  * A planning again costs like a run does. With a new plan the stream goes on at the same step,
  * which is now the first of the new ones, and that step starts as a first step does: nothing of the
- * ladder it climbed is carried into it, except that the stream was planned again. What the new plan
+ * ladder it climbed is carried into it, except that the stream was planned again, and nothing that
+ * was let in, since its change will be another. What the new plan
  * takes for granted comes after what the earlier ones did, which are kept first. Without one the
  * stream stays where it is: it waits for the planner, or the next event parks it.
  */
@@ -93,6 +94,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     contender: undefined,
     startsClean: false,
     replans: state.replans + 1,
+    letIn: undefined,
     hold: undefined,
   };
 }

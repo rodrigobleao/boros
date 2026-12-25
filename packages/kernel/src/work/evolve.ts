@@ -38,8 +38,9 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
 }
 
 /**
- * The next step starts clean: nothing of the runs of the step before is carried into it. After the
- * last step, what the stream changed is looked at before anything else.
+ * The next step starts clean: nothing of the runs of the step before is carried into it, and nothing
+ * that was let in, since its change is another. After the last step, what the stream changed is
+ * looked at before anything else.
  */
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
   return from(state, "sealing", event, (sealing) => {
@@ -57,6 +58,7 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
       interrupted: false,
       diagnosis: undefined,
       startsClean: false,
+      letIn: undefined,
       hold: undefined,
     };
   });

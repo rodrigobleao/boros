@@ -8,11 +8,14 @@ import {
   cancel,
   changed,
   clashed,
+  gaveUp,
   letIn,
   movedUnder,
   NAMED_CHANGES,
   ONE_STEP,
   passed,
+  planned,
+  plannedAs,
   ran,
   refusedForGood,
   rejected,
@@ -21,9 +24,10 @@ import {
   SEALED,
   sealed,
   start,
+  TWO_STEPS,
   told,
 } from "../testing/telling.ts";
-import { apply, CHANGES, commitNumber, type Turn, walk, walkFrom } from "../testing/walk.ts";
+import { apply, CHANGES, commitNumber, lastState, type Turn, walk, walkFrom } from "../testing/walk.ts";
 import { type StreamEvent, StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
 import type { LetIn } from "./progress.ts";
@@ -46,12 +50,23 @@ function repaired(limits: Policy, before: StreamState, clash: boolean, change: C
   return told(limits, before, ...movedUnder(limits, clash), ...repair);
 }
 
-/** The events after which a stream holds nothing of what was let in. */
-const LOSES: ReadonlySet<StreamEvent["type"]> = new Set(["ReviewRejected", "StreamParked", "StreamMerged"]);
+/** The events after which a stream holds nothing of what was let in: each makes its change another, or ends it. */
+const LOSES: ReadonlySet<StreamEvent["type"]> = new Set([
+  "ReviewRejected",
+  "StreamParked",
+  "StreamMerged",
+  "StreamReplanned",
+]);
 
-/** The commit that a stream holds as let in after this event. */
-function heldAfter(held: string | undefined, event: StreamEvent): string | undefined {
+/** Whether a seal applied to this state sends the stream on to a next step, whose change is another. */
+function sealsBeforeTheLastStep(state: StreamState): boolean {
+  return state.status === "sealing" && state.step < state.plan.length - 1;
+}
+
+/** The commit that a stream holds as let in after this event, applied to this state. */
+function heldAfter(held: string | undefined, event: StreamEvent, state: StreamState): string | undefined {
   if (event.type === "StreamAuthorized") return event.tier === undefined ? undefined : event.head;
+  if (event.type === "StepSealed" && sealsBeforeTheLastStep(state)) return undefined;
   return LOSES.has(event.type) ? undefined : held;
 }
 
@@ -67,9 +82,11 @@ function isReadUnasked(event: StreamEvent): boolean {
 function expectHeldAsTold(before: string | undefined, turns: readonly Turn[]): void {
   let held = before;
   for (const turn of turns) {
+    let state = turn.before;
     for (const event of turn.events) {
       if (held !== undefined) expect(isReadUnasked(event)).toBe(false);
-      held = heldAfter(held, event);
+      held = heldAfter(held, event, state);
+      state = evolve(state, event);
     }
     expect(heldBy(turn.after)?.head).toBe(held);
   }
@@ -153,6 +170,31 @@ describe("the authorization of a change", () => {
   });
 });
 
+/** What the tests below give by hand to a stream where no decision gives it. */
+const GIVEN: LetIn = { head: SEALED, tier: "T3", judges: undefined };
+
+/** The state as it is, holding what was given when it has a progress of its own: never a parked one. */
+function given(state: StreamState): StreamState {
+  return "letIn" in state ? { ...state, letIn: GIVEN } : state;
+}
+
+const ONE_TRY = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
+
+/** A stream of two steps whose first step waits for its seal. */
+const SEALING_THE_FIRST = told(TEST_POLICY, planned(TEST_POLICY, TWO_STEPS), start, ran, passed).after;
+
+/** A stream of two steps whose second step nothing finished, waiting for a new plan of what is left. */
+const REPLANNING = told(
+  ONE_TRY,
+  planned(ONE_TRY, TWO_STEPS),
+  start,
+  ran,
+  passed,
+  sealed,
+  start,
+  gaveUp,
+).after;
+
 describe("what a stream holds of what was let in", () => {
   it("is nothing that a stream parked before it had a plan was given: it keeps where it stopped as it was", () => {
     const queued = apply(ABSENT, { type: "OpenStream", intent: "a request" }, TEST_POLICY).after;
@@ -189,6 +231,23 @@ describe("what a stream holds of what was let in", () => {
       fc.property(letInPolicy, fc.boolean(), choices, (limits, clash, picks) => {
         const moved = told(limits, letIn(limits, SECRET), ...movedUnder(limits, clash)).after;
         expectHeldAsTold(heldBy(moved)?.head, walkFrom(moved, ONE_STEP, limits, picks, true));
+      }),
+    );
+  });
+
+  it("is lost when its change becomes another, at a next step or a new plan, wherever it is in its plan", async () => {
+    await fc.assert(
+      fc.property(plan, letInPolicy, choices, choices, (steps, limits, before, picks) => {
+        const doors = [
+          [told(limits, given(SEALING_THE_FIRST), sealed), "StepSealed"],
+          [told(limits, given(REPLANNING), plannedAs(ONE_STEP)), "StreamReplanned"],
+        ] as const;
+        for (const [door, reset] of doors) {
+          expect(door.events.map(({ type }) => type)).toContain(reset);
+          expectHeldAsTold(SEALED, [door, ...walkFrom(door.after, TWO_STEPS, limits, picks, true)]);
+        }
+        const anywhere = given(lastState(walk(steps, limits, before, true)));
+        expectHeldAsTold(heldBy(anywhere)?.head, walkFrom(anywhere, steps, limits, picks, true));
       }),
     );
   });
