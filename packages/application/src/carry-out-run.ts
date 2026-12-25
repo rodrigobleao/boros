@@ -1,8 +1,8 @@
 import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
-import { failedAttempts, refusalsOf } from "./history.ts";
-import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
+import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
+import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import {
   RUN_VERDICT_JSON_SCHEMA,
@@ -75,11 +75,9 @@ function opened(
  * What the gates answered to the earlier attempts at the step, read from the log, for a run that
  * starts the step again. A run that goes on from the work of the last one is told that failure alone.
  */
-function refusalsFor(app: Application, pending: PendingEffect, effect: RunEffect): Promise<GateFailure[]> {
-  if (!effect.continues?.clean) return Promise.resolve([]);
-  return app.store.transaction(async (tx) =>
-    refusalsOf(failedAttempts(await tx.eventsOf(pending.stream), effect.step)),
-  );
+function refusalsFor(history: readonly StoredEvent[], effect: RunEffect): GateFailure[] {
+  if (!effect.continues?.clean) return [];
+  return refusalsOf(failedAttempts(history, effect.step));
 }
 
 /** The request of a run, in a workspace opened the way that run needs it. */
@@ -93,6 +91,7 @@ async function requestOf(
   const { step, attempt, title, instructions, intent, steps, route, continues, diagnosis } = effect;
   const workspace = await opened(app, project, stream, continues);
   await setUp(app, project, pending, workspace);
+  const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
   const brief = briefOf({
     intent,
     step,
@@ -105,7 +104,8 @@ async function requestOf(
     guidance: app.skills.implement,
     continues,
     diagnosis,
-    refusals: await refusalsFor(app, pending, effect),
+    refusals: refusalsFor(history, effect),
+    owed: findingsOwed(history),
   });
   return {
     run: { stream, id: pending.id },

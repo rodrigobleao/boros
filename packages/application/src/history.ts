@@ -218,6 +218,13 @@ export function lastFindings(history: readonly StoredEvent[]): readonly Finding[
   return verdict?.body.type === "ReviewRejected" ? verdict.body.findings : [];
 }
 
+export function findingsOwed(history: readonly StoredEvent[]): readonly Finding[] {
+  const last = history.findLast(
+    ({ body }) => body.type === "ReviewRejected" || body.type === "ChangeAssessed",
+  );
+  return last?.body.type === "ReviewRejected" ? last.body.findings : [];
+}
+
 /**
  * Why the last answer to the review that is asked again could not be used, so that the reviewer
  * does not repeat it. Nothing when a verdict, or a new change to review, came after it: that review

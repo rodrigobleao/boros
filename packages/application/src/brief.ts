@@ -1,5 +1,6 @@
 import type { Continuation, Diagnosis, Feedback, Finding, GateFailure } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
+import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
 import type { GateSpec } from "./project.ts";
 import type { Brief } from "./run-contract.ts";
 
@@ -21,6 +22,7 @@ export type BriefInput = {
   readonly diagnosis?: Diagnosis | undefined;
   /** What the gates answered to the earlier attempts at the step, for a run that starts it again. */
   readonly refusals?: readonly GateFailure[] | undefined;
+  readonly owed?: readonly Finding[] | undefined;
 };
 
 /**
@@ -70,23 +72,6 @@ function checksOf(gates: readonly GateSpec[]): string {
 function setupOf(setup: readonly GateSpec[]): string {
   return setup.length === 0 ? "" : [SETUP, ...commandsOf(setup)].join("\n");
 }
-
-/** The problems that a review found, each with what shows it. */
-export function listed(findings: readonly Finding[]): string {
-  return findings
-    .map((finding, index) => {
-      const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
-      return `${index + 1}. ${where}: ${finding.problem}\n   What shows it: ${finding.evidence}`;
-    })
-    .join("\n");
-}
-
-/**
- * A finding shows a mistake in one place. The review that comes next checks what this one found
- * and looks no further, so the same mistake left somewhere else would enter the trunk unseen.
- */
-const FIX_EACH =
-  "Fix each one, in every place where the same mistake appears and not only where it was shown, or say in your report why it is not a problem.";
 
 /** What an agent does with work that was put on top of a trunk that changed the same lines. */
 const SETTLE_EACH = [
@@ -141,9 +126,10 @@ export function failureTold(feedback: Feedback): string {
         feedback.detail,
       ].join("\n");
     case "review_rejected":
-      return ["A review of the work of this step found these problems:", listed(feedback.findings)].join(
-        "\n",
-      );
+      return [
+        "A review of the work of this step found these problems:",
+        listFindingsWithEvidence(feedback.findings),
+      ].join("\n");
     case "conflict":
       return "The work of this step was done, and then the trunk took other work that changed the same lines.";
     case "broken_after_rebase":
@@ -213,7 +199,7 @@ function refusedHere(feedback: Feedback, settle: string): string {
     case "review_rejected":
       return [
         "The work of this step is in this folder and passes the checks. A review of it found these problems:",
-        listed(feedback.findings),
+        listFindingsWithEvidence(feedback.findings),
         FIX_EACH,
       ].join("\n");
     case "conflict":
@@ -235,7 +221,11 @@ function feedbackToldToSameAgent(feedback: Feedback, settle: string): string {
         "Fix it, and run again what of the check can run here.",
       ].join("\n");
     case "review_rejected":
-      return ["A review of your work found these problems:", listed(feedback.findings), FIX_EACH].join("\n");
+      return [
+        "A review of your work found these problems:",
+        listFindingsWithEvidence(feedback.findings),
+        FIX_EACH,
+      ].join("\n");
     case "conflict":
       return `The trunk took other work that changed the same lines as yours.\n${settle}`;
     case "broken_after_rebase":
@@ -252,8 +242,8 @@ function lastRun({ feedback, clean }: Continuation, settle: string): string {
   return `${feedback ? failureTold(feedback) : TRIED}\n${PUT_ASIDE}`;
 }
 
-function earlierRun(continues: Continuation, settle: string): string {
-  const parts = [lastRun(continues, settle), continues.interrupted ? CUT_SHORT_HERE : ""];
+function earlierRun(continues: Continuation, settle: string, owed: string): string {
+  const parts = [lastRun(continues, settle), owed, continues.interrupted ? CUT_SHORT_HERE : ""];
   return parts.filter((part) => part.length > 0).join("\n\n");
 }
 
@@ -261,12 +251,11 @@ function earlierRun(continues: Continuation, settle: string): string {
  * An agent that was cut short already heard the feedback, so it only needs to go on. One that
  * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
  */
-function followUpOf(continues: Continuation, settle: string): string | undefined {
+function followUpOf(continues: Continuation, settle: string, owed: string): string | undefined {
   if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
-  if (continues.clean) return undefined;
-  return continues.feedback
-    ? `${feedbackToldToSameAgent(continues.feedback, settle)}\n\n${REPORT}`
-    : undefined;
+  if (continues.clean || !continues.feedback) return undefined;
+  const told = feedbackToldToSameAgent(continues.feedback, settle);
+  return [told, owed, REPORT].filter((part) => part.length > 0).join("\n\n");
 }
 
 /**
@@ -277,6 +266,7 @@ export function briefOf(input: BriefInput): Brief {
   const { intent, step, steps, title, instructions, gates, setup, guidance, continues, diagnosis } = input;
   const refusals = refusalsTold(input.refusals ?? [], continues?.feedback);
   const settle = settleOf(input.generated ?? [], setup ?? []);
+  const owed = findingsOwedTold(input.owed ?? [], continues?.feedback);
   const opening = [
     FRAME,
     `The goal of the whole work:\n${intent}`,
@@ -284,13 +274,13 @@ export function briefOf(input: BriefInput): Brief {
     checksOf(gates),
     setupOf(setup ?? []),
     guidance.trim(),
-    ...(continues ? [earlierRun(continues, settle)] : []),
+    ...(continues ? [earlierRun(continues, settle, owed)] : []),
     refusals,
     diagnosisTold(diagnosis),
     REPORT,
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");
-  const followUp = continues ? followUpOf(continues, settle) : undefined;
+  const followUp = continues ? followUpOf(continues, settle, owed) : undefined;
   return followUp === undefined ? { opening } : { opening, followUp };
 }

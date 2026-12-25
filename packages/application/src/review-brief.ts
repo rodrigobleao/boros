@@ -1,5 +1,5 @@
 import { type Finding, type GateFailure, type Judges, MAX_FINDINGS, type Tier } from "@boros/kernel";
-import { listed } from "./brief.ts";
+import { listFindingsWithEvidence } from "./findings-told.ts";
 import type { GateSpec } from "./project.ts";
 
 /** A step as the reviewer is shown it. A review asked for before it was told the instructions has its title alone. */
@@ -198,7 +198,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     flakedCheck(input.flaked),
     ownJudges(input.judges),
     guidance.trim(),
-    again ? `The earlier review found these problems:\n${listed(earlier)}` : "",
+    again ? `The earlier review found these problems:\n${listFindingsWithEvidence(earlier)}` : "",
     answer,
     refusedAnswer(input.refused),
   ]

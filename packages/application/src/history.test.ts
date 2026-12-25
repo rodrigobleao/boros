@@ -1,7 +1,24 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { failedAttempts, lastFindings, lastReviewRefusal, madeBy, sessionsInPlace } from "./history.ts";
-import { failed, historyOfBodies, opened, passed, planned, rejected, steps } from "./testing/stored.ts";
+import {
+  failedAttempts,
+  findingsOwed,
+  lastFindings,
+  lastReviewRefusal,
+  madeBy,
+  sessionsInPlace,
+} from "./history.ts";
+import {
+  failed,
+  historyOfBodies,
+  opened,
+  passed,
+  planned,
+  refused,
+  rejected,
+  rescued,
+  steps,
+} from "./testing/stored.ts";
 
 const reviewFailed = {
   type: "ReviewFailed",
@@ -63,6 +80,38 @@ const assessed = {
   files: 2,
   lines: 12,
 };
+
+function owedAfter(...bodies: unknown[]): string[] {
+  const history = historyOfBodies("stream-1", [
+    [1, opened],
+    [2, planned()],
+    ...bodies.map((body, index): [number, unknown] => [index + 3, body]),
+  ]);
+  return findingsOwed(history).map((finding) => finding.path);
+}
+
+describe("the findings that a run of a change sent back by a review is owed", () => {
+  it("are none before any review read the change", () => {
+    expect(owedAfter()).toEqual([]);
+    expect(owedAfter(assessed, failed, refused("tests"))).toEqual([]);
+  });
+
+  it("are those of the last rejection", () => {
+    expect(owedAfter(assessed, rejected("src/a.ts"))).toEqual(["src/a.ts"]);
+    expect(owedAfter(assessed, rejected("src/a.ts"), rejected("src/b.ts"))).toEqual(["src/b.ts"]);
+  });
+
+  it("stay those of the rejection after a run failed, a gate refused and a retry was granted", () => {
+    const retried = { ...rescued, rescue: false };
+    expect(owedAfter(assessed, rejected("src/a.ts"), failed, retried)).toEqual(["src/a.ts"]);
+    expect(owedAfter(assessed, rejected("src/a.ts"), refused("tests"), rescued)).toEqual(["src/a.ts"]);
+  });
+
+  it("are none once the change is assessed again, also when no review approved it since", () => {
+    expect(owedAfter(assessed, rejected("src/a.ts"), assessed)).toEqual([]);
+    expect(owedAfter(assessed, rejected("src/a.ts"), assessed, failed, rescued)).toEqual([]);
+  });
+});
 
 /** Why the earlier answer was refused, as the next review of a stream with these events is told it. */
 function told(...reviews: unknown[]): string | undefined {

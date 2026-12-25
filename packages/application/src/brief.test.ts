@@ -13,6 +13,21 @@ const step: BriefInput = {
   guidance: "Leave your changes uncommitted.\n",
 };
 
+const owedFinding = {
+  path: "src/model.ts",
+  line: 12,
+  problem: "The price is rounded before the discount is applied.",
+  evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
+};
+
+const OWED_TOLD = [
+  "The earlier run was answering a review of the work in this folder, which found these problems:",
+  "1. src/model.ts:12: The price is rounded before the discount is applied.",
+  "   What shows it: priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
+  "That run may have answered some of them and not others, so check each one against what is here.",
+  "Fix each one, in every place where the same mistake appears and not only where it was shown, or say in your report why it is not a problem.",
+].join("\n");
+
 describe("the brief of a run", () => {
   it("says the goal, the step, the checks, how to work and what to answer, and nothing else", async () => {
     expect(briefOf(step)).toEqual({
@@ -184,5 +199,93 @@ describe("the brief of a run", () => {
     expect(opening).toContain("the check lint refused it");
     expect(opening).toContain("was cut short");
     expect(followUp).not.toContain("lint");
+  });
+
+  it.each([
+    [
+      "a run that gave up",
+      { kind: "run_failed", why: "The time ran out." },
+      "An earlier run of this step stopped and said: The time ran out.",
+      "Your last run stopped and said: The time ran out.",
+    ],
+    [
+      "work that a gate refused",
+      { kind: "gate_failed", gate: "lint", detail: "unused import" },
+      "the check lint refused it. The end of what the check printed:\nunused import",
+      "The check lint refused your work. The end of what it printed:\nunused import",
+    ],
+  ] satisfies [string, Feedback, string, string][])(
+    "tells, after %s, the review that the earlier run was answering, in both texts",
+    async (_after, feedback, here, yours) => {
+      const continues = { interrupted: false, feedback, session: "s-1" };
+      const { opening, followUp } = briefOf({ ...step, continues, owed: [owedFinding] });
+      expect(opening).toContain(here);
+      expect(opening).toContain(`\n\n${OWED_TOLD}\n\nEnd with your report`);
+      expect(followUp).toContain(yours);
+      expect(followUp).toContain(`\n\n${OWED_TOLD}\n\nEnd with your report`);
+      expect(opening.split("Fix each one")).toHaveLength(2);
+      expect(followUp?.split("Fix each one")).toHaveLength(2);
+    },
+  );
+
+  it("tells the review a run was answering also when that run was cut short, and its own agent just to go on", async () => {
+    const feedback = { kind: "run_failed", why: "The time ran out." } as const;
+    const continues = { interrupted: true, feedback };
+    const { opening, followUp } = briefOf({ ...step, continues, owed: [owedFinding] });
+    expect(opening).toContain(`${OWED_TOLD}\n\nAn earlier run of this step was cut short.`);
+    expect(followUp).toBe(briefOf({ ...step, continues }).followUp);
+  });
+
+  it("tells the review a run was answering when that run was cut short before any feedback", async () => {
+    const { opening } = briefOf({ ...step, continues: { interrupted: true }, owed: [owedFinding] });
+    expect(opening).toContain(
+      `Leave your changes uncommitted.\n\n${OWED_TOLD}\n\nAn earlier run of this step was cut short.`,
+    );
+    expect(briefOf({ ...step, owed: [owedFinding] })).toEqual(briefOf(step));
+  });
+
+  it("tells the findings once when the feedback is the review itself, word for word as without them", async () => {
+    const feedback: Feedback = { kind: "review_rejected", findings: [owedFinding] };
+    const continues = { interrupted: false, feedback };
+    const brief = briefOf({ ...step, continues, owed: [owedFinding] });
+    expect(brief).toEqual(briefOf({ ...step, continues }));
+    expect(brief.opening.split("The price is rounded")).toHaveLength(2);
+    expect(brief.opening).not.toContain("was answering a review");
+  });
+
+  it("tells every finding of a review, word for word, to a new agent and to the one that did the work", async () => {
+    const second = { path: "src/cart.ts", problem: "The cart is empty.", evidence: "cart.test.ts fails." };
+    const feedback: Feedback = { kind: "review_rejected", findings: [owedFinding, second] };
+    const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
+    const found = [
+      "1. src/model.ts:12: The price is rounded before the discount is applied.",
+      "   What shows it: priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
+      "2. src/cart.ts: The cart is empty.",
+      "   What shows it: cart.test.ts fails.",
+      "Fix each one, in every place where the same mistake appears and not only where it was shown, or say in your report why it is not a problem.",
+    ].join("\n");
+    expect(opening).toContain(
+      `\n\nThe work of this step is in this folder and passes the checks. A review of it found these problems:\n${found}\n\nEnd with your report`,
+    );
+    expect(
+      followUp?.startsWith(`A review of your work found these problems:\n${found}\n\nEnd with your report`),
+    ).toBe(true);
+  });
+
+  it("names a finding that has no line by its file alone", async () => {
+    const feedback: Feedback = { kind: "review_rejected", findings: [{ ...owedFinding, line: undefined }] };
+    const { followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
+    expect(followUp).toContain("\n1. src/model.ts: The price is rounded before the discount is applied.\n");
+  });
+
+  it("changes nothing when no findings are owed", async () => {
+    const feedbacks = [
+      { kind: "run_failed", why: "The time ran out." },
+      { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
+    ] satisfies Feedback[];
+    for (const feedback of feedbacks) {
+      const continues = { interrupted: false, feedback };
+      expect(briefOf({ ...step, continues, owed: [] })).toEqual(briefOf({ ...step, continues }));
+    }
   });
 });
