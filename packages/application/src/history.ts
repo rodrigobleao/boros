@@ -198,6 +198,14 @@ export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
 }
 
 /**
+ * Whether the last thing that happened to a stream is that it was taken up again. What it waits for
+ * now is then what it waited for when it stopped, asked for once more about the same work.
+ */
+export function isStreamJustResumed(history: readonly StoredEvent[]): boolean {
+  return history.at(-1)?.body.type === "StreamResumed";
+}
+
+/**
  * What the last review that sent the change back found, for the review that is asked about it.
  * Nothing when no review did, or when a review approved the change after it: what it found was
  * settled then, and the next review reads the change whole. A review that failed or was put off

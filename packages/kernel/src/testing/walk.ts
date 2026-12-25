@@ -7,15 +7,17 @@ import { decide } from "../work/decide.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
-import type { Change } from "../work/risk.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
+import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
  * the state machine deeply: at each turn the number picks one of the commands that make sense for
  * the current state, or one that does not.
  */
+
+export { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
 
 export type Turn = {
   readonly before: StreamState;
@@ -64,29 +66,6 @@ function refusalAt(turn: number) {
   return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` } as const;
 }
 
-/**
- * What a stream may have changed, from text that nobody runs to a secret. Under the default policy,
- * the first needs no review, and the last two touch what judges a change: a test that lost lines, and
- * the guide for agents.
- */
-export const CHANGES: readonly Change[] = [
-  { paths: ["README.md"], lines: 4 },
-  { paths: ["src/model.ts", "src/model.test.ts"], lines: 60 },
-  { paths: ["src/model.ts", "package.json"], lines: 12 },
-  { paths: [".env.production"], lines: 1 },
-  { paths: ["src/model.ts"], lines: 900 },
-  { paths: ["README.md"], lines: 3, omitted: 2 },
-  { paths: ["src/model.ts", "src/model.test.ts"], lines: 14, tookFrom: ["src/model.test.ts"] },
-  { paths: ["AGENTS.md"], lines: 3 },
-];
-
-export const FINDING = {
-  path: "src/model.ts",
-  line: 12,
-  problem: "The price is rounded before the discount is applied.",
-  evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
-};
-
 /** A walk knows this many places for the record of a change: a stream is told the same one again, and another one. */
 const RECORD_PLACES = 2;
 
@@ -100,13 +79,6 @@ export function recordAt(turn: number): StreamCommand {
 export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
 }
-
-/** What whoever is asked why a step keeps failing answers in a walk. */
-export const DIAGNOSIS = {
-  cause: "The step asks for a price in cents and the model keeps it in dollars.",
-  evidence: "src/model.ts:12 multiplies by 100 and the test at src/model.test.ts:30 expects 5.02.",
-  advice: "Keep the price in cents from the first line, and convert only where it is shown.",
-};
 
 /** The plan that a planner of a walk gives when the test did not say one. */
 const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];
@@ -163,6 +135,8 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return [
         { type: "ReportGates", ask, outcome: { kind: "passed" } },
         { type: "ReportGates", ask, outcome: refusalAt(turn) },
+        // Once the gates of this machine passed, only the checks at the remote are left to answer.
+        ...(state.awaits === "checks" ? [] : [{ type: "ReportLocalGatesPassed", ask } as const]),
       ];
     case "sealing":
       return [{ type: "ReportSeal", ask, commit: commitNumber(turn) }];
@@ -239,6 +213,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportDiagnosis", ask, outcome: { kind: "diagnosed", ...DIAGNOSIS }, usage },
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
+    { type: "ReportLocalGatesPassed", ask },
     recordAt(turn),
     ...lateAnswers(state, turn, plan),
     ...steering(),

@@ -65,6 +65,7 @@ const notCounted: [string, Call][] = [
   ["asking whether a run started", (app) => app.runtime.resume({ stream, id: round })],
   ["locating a workspace", (app) => app.workspaces.locate(TEST_PROJECT, stream)],
   ["reading the marks that are left", (app) => app.workspaces.marksLeft(TEST_PROJECT, stream)],
+  ["asking which candidate is kept", (app) => app.workspaces.keptCandidate(TEST_PROJECT, stream)],
   ["reading what a commit changed", (app) => app.workspaces.changes(TEST_PROJECT, stream, app.world.trunk)],
   ["reading what a candidate adds", (app) => app.workspaces.added(TEST_PROJECT, stream, app.world.trunk)],
   ["making a map", (app) => app.codeMap.describe(mapOf())],

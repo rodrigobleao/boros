@@ -26,7 +26,7 @@ export const ServiceSchema = z.object({
   /** How many reached the trunk in the last hours, and how many hours that is. */
   merged: count,
   mergedOverHours: z.number().positive(),
-  /** The bounds of the policy that say how boros works: how many streams at once, and the tier up to which a change enters the trunk by itself. */
+  /** The bounds of the policy that say how boros works: how many streams at work on this machine at once, and the tier up to which a change enters the trunk by itself. */
   policy: z.object({ maxConcurrentStreams: count, autonomy: TierSchema }),
 });
 export type Service = z.infer<typeof ServiceSchema>;

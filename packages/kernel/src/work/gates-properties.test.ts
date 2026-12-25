@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { plan, policy } from "../testing/arbitraries.ts";
-import { type Turn, walk } from "../testing/walk.ts";
+import { apply, type Turn, walk } from "../testing/walk.ts";
+import type { GateOutcome } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
 import type { GateFailure } from "./run.ts";
 
@@ -64,7 +65,7 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
     );
   });
 
-  it("change nothing of the stream when they are asked again, but what it waits on and what it doubts", async () => {
+  it("change nothing of the stream when they are asked again from the first, but what it waits on and what it doubts", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, events, after } of walk(steps, limits, picks, true)) {
@@ -74,10 +75,31 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
             throw new Error(before.status);
           expect(events).toHaveLength(1);
           const doubts = [...before.doubts, { gate: event.gate, detail: event.detail }];
-          expect(after).toEqual({ ...before, doubts, ask: before.ask + 1 });
+          expect(after).toEqual({ ...before, awaits: "gates", doubts, ask: before.ask + 1 });
         }
       }),
     );
+  });
+
+  it("end a round with the same events whether the ones of this machine answered or the checks at the remote after them", async () => {
+    const refused = { kind: "failed", gate: "tests", detail: "1 failed" } as const;
+    const outcomes: GateOutcome[] = [{ kind: "passed" }, refused, { ...refused, certain: true }];
+    let waited = 0;
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const { after } of walk(steps, limits, picks, true)) {
+          if (!("awaits" in after) || after.awaits !== "checks") continue;
+          waited += 1;
+          for (const outcome of outcomes) {
+            const report = { type: "ReportGates", ask: after.ask, outcome } as const;
+            const { events } = apply({ ...after, awaits: "gates" }, report, limits);
+            expect(events).not.toEqual([]);
+            expect(apply(after, report, limits).events).toEqual(events);
+          }
+        }
+      }),
+    );
+    expect(waited).toBeGreaterThan(0);
   });
 
   it("tell the reviewer of the last refusal that did not repeat, and of none that did", async () => {

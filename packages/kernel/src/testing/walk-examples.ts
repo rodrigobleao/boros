@@ -1,0 +1,33 @@
+import type { Change } from "../work/risk.ts";
+
+/** What the streams of a walk change, and what the agents asked about them answer. */
+
+/**
+ * What a stream may have changed, from text that nobody runs to a secret. Under the default policy,
+ * the first needs no review, and the last two touch what judges a change: a test that lost lines, and
+ * the guide for agents.
+ */
+export const CHANGES: readonly Change[] = [
+  { paths: ["README.md"], lines: 4 },
+  { paths: ["src/model.ts", "src/model.test.ts"], lines: 60 },
+  { paths: ["src/model.ts", "package.json"], lines: 12 },
+  { paths: [".env.production"], lines: 1 },
+  { paths: ["src/model.ts"], lines: 900 },
+  { paths: ["README.md"], lines: 3, omitted: 2 },
+  { paths: ["src/model.ts", "src/model.test.ts"], lines: 14, tookFrom: ["src/model.test.ts"] },
+  { paths: ["AGENTS.md"], lines: 3 },
+];
+
+export const FINDING = {
+  path: "src/model.ts",
+  line: 12,
+  problem: "The price is rounded before the discount is applied.",
+  evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
+};
+
+/** What whoever is asked why a step keeps failing answers in a walk. */
+export const DIAGNOSIS = {
+  cause: "The step asks for a price in cents and the model keeps it in dollars.",
+  evidence: "src/model.ts:12 multiplies by 100 and the test at src/model.test.ts:30 expects 5.02.",
+  advice: "Keep the price in cents from the first line, and convert only where it is shown.",
+};

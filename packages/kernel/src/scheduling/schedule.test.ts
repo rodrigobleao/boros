@@ -8,7 +8,7 @@ import { hold, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, instantAt, lastState, walk } from "../testing/walk.ts";
 import { PlanSchema } from "../work/plan.ts";
 import { NO_USAGE, type Route } from "../work/run.ts";
-import { ABSENT, type Hold, isInFlight, type StreamState } from "../work/state.ts";
+import { ABSENT, type Hold, holdsPlace, type StreamState } from "../work/state.ts";
 import { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./schedule.ts";
 
 /** Streams in states that a real stream can reach, in the order they were created. */
@@ -24,8 +24,7 @@ const streams: fc.Arbitrary<StreamSnapshot[]> = fc
 /** An instant inside the time that the walks cover, so some holds are over and some are not. */
 const now = fc.nat({ max: 30 }).map(instantAt);
 
-const inFlight = (snapshots: readonly StreamSnapshot[]) =>
-  snapshots.filter((s) => isInFlight(s.state)).length;
+const holding = (snapshots: readonly StreamSnapshot[]) => snapshots.filter((s) => holdsPlace(s.state)).length;
 
 /** Whether a stream waits for the scheduler: to plan it, or to start its next step. */
 const waitsForAStart = (state: StreamState) => state.status === "ready" || state.status === "queued";
@@ -92,8 +91,22 @@ describe("the scheduler", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const started = selectStartable(snapshots, limits, at).length;
-        const room = Math.max(0, limits.maxConcurrentStreams - inFlight(snapshots));
+        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots));
         expect(started).toBeLessThanOrEqual(room);
+      }),
+    );
+  });
+
+  it("never makes the streams that hold a place pass the limit of the policy with the ones it starts", async () => {
+    await fc.assert(
+      fc.property(streams, policy, now, (snapshots, limits, at) => {
+        const started = selectStartable(snapshots, limits, at);
+        const after = snapshots.map(({ id, state }) => ({
+          id,
+          state: started.includes(id) ? apply(state, { type: "StartWork" }, limits).after : state,
+        }));
+        expect(holding(after)).toBe(holding(snapshots) + started.length);
+        if (started.length > 0) expect(holding(after)).toBeLessThanOrEqual(limits.maxConcurrentStreams);
       }),
     );
   });
@@ -113,7 +126,7 @@ describe("the scheduler", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const started = selectStartable(snapshots, limits, at);
-        const room = Math.max(0, limits.maxConcurrentStreams - inFlight(snapshots));
+        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots));
         const holds = holdsIn(snapshots);
         for (const { id, state } of snapshots) {
           if (!waitsForAStart(state) || started.includes(id)) continue;

@@ -36,6 +36,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "workspaces.locate",
   // Reads the files that a replanting left marked, in a folder that comes back the same way.
   "workspaces.marksLeft",
+  // Answers which commit the last round of gates took.
+  "workspaces.keptCandidate",
   // Compares two commits.
   "workspaces.changes",
   // Reads the lines that a candidate adds, between the same two commits as its patch.

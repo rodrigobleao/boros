@@ -1,8 +1,21 @@
 import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { StreamId } from "@boros/kernel";
 import { type Bound, gitOutput } from "./git.ts";
 
 /** The variable that tells git to use an index other than the one of the checkout. */
 export const INDEX_VARIABLE = "GIT_INDEX_FILE";
+
+/**
+ * The folder, beside the workspaces, that holds the files of the candidate of each stream. No
+ * stream can have this name: the name of a stream starts with a letter or a digit.
+ */
+const EXPORTS_FOLDER = ".exports";
+
+/** The folder that holds the copy of the files of the candidate of a stream. */
+export function exportOf(workspacesDir: string, stream: StreamId): string {
+  return join(workspacesDir, EXPORTS_FOLDER, stream);
+}
 
 /**
  * Writes the files of a commit into a folder: the ones of a candidate, for the gates that run in a

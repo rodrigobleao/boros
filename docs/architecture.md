@@ -332,6 +332,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    It names the ask it answers, and the report and the completion of the effect are recorded together.
 
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a route that takes work: the planning of a stream that has no plan, or the next step of one that has.
+   What the policy allows is a number of streams at work on this machine, and one that waits only for the checks at its remote is not counted.
    A runtime that refused for the limit of one model holds the routes to that model alone, and its other models still take work.
    A route of the policy may name in `whileHeld` the route to use while it is held: the work goes there, says which route it stands in for, and comes back once the hold ends.
    A role that names none waits, and one whose two routes are held waits for the first.
@@ -384,6 +385,12 @@ A review does the same.
 The budget is checked before every rung.
 Taking a parked stream up again gives it every rung anew.
 
+The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
+A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
+A stream that waits only for the checks at its remote holds no place, because nothing of it runs here, and the scheduler may start another in it.
+When those checks answer, the stream goes on at once and waits for no place: if another took its own meanwhile, more streams than the limit may be at work until one leaves its place, and the scheduler starts none before that.
+Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
+
 A change that is committed is not started again.
 Once every step of a stream was sealed, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
@@ -421,7 +428,7 @@ A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
 The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
 While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis or proposal starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
-Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out.
+Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out, and so is the wait for the checks at the remote.
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
 A reading that fails stops no work and is told as a trouble of the disk too.
 `boros doctor` says the same of the disk: wrong under the floor or when it cannot be read, ok above it, and absent with no floor.
@@ -525,7 +532,8 @@ A project may name checks at its remote: the workflows that its forge runs on ev
 When the gates of this machine passed, which are the cheap ones, boros takes the candidate of the round to a branch of its own at the remote, `boros/checks/` and the name of the stream.
 Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
 A project says which of them are certain.
-The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each other's checks.
+The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each other's checks, and a stream that waits for its own holds no place of the policy.
+The wait is an effect of its own, asked for once the gates of this machine passed: a boros that died during it asks the checks about the same commit again, and runs no gate again.
 
 What goes to the remote is the candidate as it would be in the trunk: put on top of the trunk as the remote holds it at that moment, as one commit that is part of no branch here, and that is the same commit when it is asked again.
 So a check that the trunk cured while the stream was at work, or was parked, does not refuse the stream for it.
@@ -537,7 +545,7 @@ The forge ended it, or never ran it: a run that was cancelled, one that could no
 A stream that was charged for it would spend its attempts and its ladder on code that is fine.
 So when every check has ended, boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
-With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with a new candidate that the forge judges afresh.
+With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new candidate that the forge judges afresh.
 No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log says, and checks that did not end in the time of the project.

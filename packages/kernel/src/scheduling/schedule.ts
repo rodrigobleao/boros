@@ -3,7 +3,7 @@ import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts"
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import { type Holds, holdsFrom, startOn } from "../work/held.ts";
-import { type Hold, isInFlight, type StreamState } from "../work/state.ts";
+import { type Hold, holdsPlace, type StreamState } from "../work/state.ts";
 
 export { type Holds, heldUntil, type RuntimeHolds } from "../work/held.ts";
 
@@ -62,18 +62,22 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
 /**
  * Which streams start now: the planning of one that has no plan, or the next step of one that has.
  * Streams come in the order they were created, and the oldest that wait for a start take the places
- * that the streams in flight leave free. A stream starts when its next route takes work, or when
- * the route that the policy names to use while that one is held does. One whose routes are both on
- * hold keeps its turn and waits, and does not keep a stream on another runtime, or on another model
- * of the same runtime, from starting.
+ * that the streams at work on this machine leave free. A stream starts when its next route takes
+ * work, or when the route that the policy names to use while that one is held does. One whose
+ * routes are both on hold keeps its turn and waits, and does not keep a stream on another runtime,
+ * or on another model of the same runtime, from starting.
+ *
+ * A stream that waited only for the checks at the remote goes on at once when they answer. If
+ * another took its place meanwhile, more streams than the policy says are at work until one of them
+ * leaves its place, and none starts before that.
  */
 export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
   now: Instant,
 ): StreamId[] {
-  const inFlight = streams.filter((stream) => isInFlight(stream.state)).length;
-  const free = Math.max(0, policy.maxConcurrentStreams - inFlight);
+  const held = streams.filter((stream) => holdsPlace(stream.state)).length;
+  const free = Math.max(0, policy.maxConcurrentStreams - held);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {
     const routing = nextRoutingOf(state, policy);

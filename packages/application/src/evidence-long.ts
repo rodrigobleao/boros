@@ -19,8 +19,16 @@ const SESSIONS_BESIDE_THE_STEPS = 2;
  */
 const WAIT_SAID_ABOVE_SHARE = 0.5;
 
-/** The events that end a round of gates: the time since the event before is the time the gates took. */
-const GATE_ENDINGS: ReadonlySet<string> = new Set(["GatesPassed", "GatesFailed", "GatesAskedAgain"]);
+/**
+ * The events that end a round of gates, or the part of it that runs on this machine: the time since
+ * the event before is the time the gates took.
+ */
+const GATE_ENDINGS: ReadonlySet<string> = new Set([
+  "ChecksAwaited",
+  "GatesPassed",
+  "GatesFailed",
+  "GatesAskedAgain",
+]);
 
 /**
  * How long a stream was at work: the time its sessions took, as their usage says, and the time its

@@ -1,6 +1,7 @@
 import type { Answer, GateOutcome } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
+import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
@@ -72,7 +73,10 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
 }
 
 /**
- * Runs the gates of a project on the work of a stream, and reports how they ended.
+ * Runs the gates of a project on the work of a stream, and reports how they ended. Those are the
+ * gates of this machine. When they pass and the project has checks at its remote, the round is not
+ * over: the report says that those checks are next, and `carryOutChecks` waits for them. They come
+ * after the gates because the gates are the cheap ones.
  *
  * The round judges one candidate, taken before anything of it runs: the gates are told what it
  * changes, a container gets a copy of its files, and the checks at the remote are sent that commit.
@@ -112,8 +116,31 @@ export async function carryOutGates(
     ? { inContainer: { container, tree: await app.workspaces.export(project, stream, commit) } }
     : {};
   const here = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
-  // The checks at the remote come after the gates of this machine, which are the cheap ones, passed.
-  const there = here.kind === "passed" && project.checks;
-  const outcome = there ? await remotelyChecked(app, project, stream, commit) : withCertainty(here, gates);
-  return { type: "ReportGates", outcome: withTail(outcome) };
+  if (here.kind === "passed" && project.checks) return { type: "ReportLocalGatesPassed" };
+  return { type: "ReportGates", outcome: withTail(withCertainty(here, gates)) };
+}
+
+/**
+ * Waits for the checks at the remote of a project, once the gates of this machine passed, and
+ * reports how they ended: the end of the same round. Nothing runs on this machine meanwhile.
+ *
+ * They judge the candidate that those gates judged, which the repository keeps, whatever was
+ * written in the workspace since. Asked again after a crash it is the same commit. A stream that
+ * stopped meanwhile and was taken up again sends the same files as a new commit, so a forge that
+ * left the one before unjudged judges them afresh.
+ *
+ * A project whose file names no checks any more has none to wait for.
+ */
+export async function carryOutChecks(
+  app: Application,
+  project: ProjectConfig,
+  { stream, id }: PendingEffect,
+): Promise<Answer> {
+  if (!project.checks) return { type: "ReportGates", outcome: { kind: "passed" } };
+  const history = await app.store.transaction((tx) => tx.eventsOf(stream));
+  const judgedHere = isStreamJustResumed(history)
+    ? undefined
+    : await app.workspaces.keptCandidate(project, stream);
+  const commit = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
+  return { type: "ReportGates", outcome: withTail(await remotelyChecked(app, project, stream, commit)) };
 }

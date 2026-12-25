@@ -7,7 +7,7 @@ import {
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { CandidateRefused } from "./candidate.ts";
-import { carryOutGates } from "./carry-out-gates.ts";
+import { carryOutChecks, carryOutGates } from "./carry-out-gates.ts";
 import type { MarkLeft, PendingEffect } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
@@ -20,6 +20,13 @@ const gatesOf: PendingEffect = {
   stream,
   origin: { organization: TEST_PROJECT.organization, project: TEST_PROJECT.id },
   effect: EffectSchema.parse({ kind: "RunGates", ask: 4, purpose: "step" }),
+};
+
+/** The wait for the checks at the remote that comes once the gates of this machine passed. */
+const checksOf: PendingEffect = {
+  ...gatesOf,
+  id: EffectIdSchema.parse("checks-of-the-step"),
+  effect: EffectSchema.parse({ kind: "AwaitChecks", ask: 5, purpose: "step" }),
 };
 
 /** A world where only the stream under test has marks left, so that the stream is what is asked about. */
@@ -230,16 +237,19 @@ describe("the gates of a step whose candidate adds a key", () => {
     expect(checks.judged).toEqual([]);
   });
 
-  it("go on to the gates of the project as before when the value says it is made up", async () => {
+  it("go on to the gates of the project as before when the value says it is made up, and then to the checks at its remote", async () => {
     const madeUp = ["gh", "p_", "example", "Q".repeat(29)].join("");
-    const { app, answer } = await gatesOfWorkHolding(
+    const { app, checks, answer } = await gatesOfWorkHolding(
       "src/settings.ts",
       `export const token = "${madeUp}";\n`,
     );
 
-    expect(answer).toEqual({ type: "ReportGates", outcome: { kind: "passed" } });
+    expect(answer).toEqual({ type: "ReportLocalGatesPassed" });
     expect(app.world.rounds).toHaveLength(1);
+    const there = await carryOutChecks(app, keyedProject, checksOf);
+    expect(there).toEqual({ type: "ReportGates", outcome: { kind: "passed" } });
     expect(app.world.candidates.offered).toHaveLength(1);
+    expect(checks.judged).toEqual(app.world.candidates.offered);
   });
 
   it("refuse a line too long to check for a key, naming it, and run no gate", async () => {

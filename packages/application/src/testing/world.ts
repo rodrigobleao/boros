@@ -32,7 +32,7 @@ import {
   type RunRequest,
 } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
-import { APPROVED, DIAGNOSED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { APPROVED, DIAGNOSED, DONE, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { type OnGate, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
@@ -80,10 +80,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly maps: CodeMapRequest[] = [];
   /** The map of a project, made from its folder in memory, unless a test says otherwise or makes it fail. */
   onMap: (request: CodeMapRequest) => string = (request) => this.memory.mapOf(request);
-  onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
-    kind: "succeeded",
-    summary: "done",
-  });
+  onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => DONE;
   /** What a reviewer answers, or how its run ends when it does not answer. */
   onReview: (request: RunRequest) => ReviewVerdict | Exclude<RunEnding, { kind: "answered" }> = () =>
     APPROVED;
@@ -156,6 +153,9 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
 
   candidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
     this.candidates.taking(stream, round, this.memory.candidate(stream, round));
+  keptCandidate = async (_project: ProjectConfig, stream: StreamId) => this.memory.keptCandidate(stream);
+  renewCandidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
+    this.memory.renewCandidate(stream, round);
   added = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
     this.memory.added(stream, candidate);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {

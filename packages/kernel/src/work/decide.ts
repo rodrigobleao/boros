@@ -13,7 +13,7 @@ import {
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
-import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
+import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import { type Start, startAmong } from "./held.ts";
 import type { Place } from "./place.ts";
@@ -104,6 +104,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return state.status === "reverifying"
         ? onIntegrationGates(state, command, policy)
         : onStepGates(state, command, policy);
+    case "ReportLocalGatesPassed":
+      return onLocalGatesPassed(state);
     case "ReportSeal":
       return onSealReport(state, command, policy);
     case "ReportChange":

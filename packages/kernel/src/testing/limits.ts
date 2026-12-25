@@ -190,6 +190,7 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
     case "StartWork":
+    case "ReportLocalGatesPassed":
     case "ReportSeal":
     case "ReportIntegration":
     case "ResumeStream":

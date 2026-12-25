@@ -182,6 +182,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `run failed, ${stepShown(event.step, event.attempt)}: ${oneLine(event.why)}`;
     case "RunPostponed":
       return `run postponed, ${stepShown(event.step, event.attempt)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
+    case "ChecksAwaited":
+      return `gates of this machine passed (${event.purpose}), the checks at the remote are next`;
     case "GatesPassed":
       return `gates passed (${event.purpose})`;
     case "GatesFailed":

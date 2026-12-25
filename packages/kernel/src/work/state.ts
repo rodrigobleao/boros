@@ -13,6 +13,13 @@ type Doubted = { readonly doubts: readonly GateFailure[] };
 
 export type { Hold } from "./progress.ts";
 
+/**
+ * A round of gates that is under way. `awaits` says which part of it: the `gates` of this machine
+ * or, once those passed, the `checks` at the remote, which are all that is left of the round and
+ * run on no part of this machine. A round that is asked again starts over, at the gates.
+ */
+type Judged = { readonly awaits: "gates" | "checks" } & Doubted;
+
 /** What a stream with an intent and no plan yet keeps. */
 export type Unplanned = {
   readonly intent: string;
@@ -43,13 +50,15 @@ type Climbing = {
  * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
  * - `running`: an agent, to finish the run
  * - `verifying`: the gates of the step. With `doubts`, once more: they refused the work and are asked again.
+ *   `awaits` says which part of the round is under way: the `gates` of this machine or, once they
+ *   passed, only the `checks` at the remote, for which the stream holds no place.
  * - `diagnosing`: an agent, to say why the step keeps failing. With a `hold`, not before its runtime takes work again.
  * - `replanning`: an agent, to plan again what is left. With a `hold`, not before its runtime takes work again.
  * - `sealing`: the commit of the step
  * - `assessing`: the list of what the stream changed, to know how much proof it needs
  * - `reviewing`: another model, to read the change. With a `hold`, not before its runtime takes work again.
  * - `integrating`: the trunk, to take the stream
- * - `reverifying`: the gates again, because the stream was rebased
+ * - `reverifying`: the gates again, because the stream was rebased. `awaits` says the same as in `verifying`.
  *
  * A stream with a `hold` whose role names a route to use while its own is held does not wait: its
  * work goes to that route, unless that one is held too.
@@ -59,7 +68,7 @@ export type Steady =
   | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
   | ({ readonly status: "running"; readonly route: Route } & Progress)
-  | ({ readonly status: "verifying" } & Doubted & Progress)
+  | ({ readonly status: "verifying" } & Judged & Progress)
   | ({ readonly status: "diagnosing" } & Climbing)
   | ({ readonly status: "replanning" } & Climbing)
   | ({ readonly status: "sealing" } & Progress)
@@ -81,7 +90,7 @@ export type Steady =
       readonly hold: Hold | undefined;
     } & Progress)
   | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
-  | ({ readonly status: "reverifying"; readonly head: CommitId } & Doubted & Progress);
+  | ({ readonly status: "reverifying"; readonly head: CommitId } & Judged & Progress);
 
 /**
  * A stream while an agent works for it: its planning, a run of a step, the diagnosis of a step, a
@@ -154,7 +163,7 @@ export type StreamStatus = StreamState["status"];
 /** The state of a stream that has no event yet. */
 export const ABSENT: StreamState = { status: "absent" };
 
-/** Statuses in which work is under way and holds one of the places the policy allows. */
+/** Statuses in which a stream waits for the answer to something it asked for. */
 const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "planning",
   "running",
@@ -190,6 +199,20 @@ const NOT_UNFINISHED: ReadonlySet<StreamStatus> = new Set(["absent", ...OVER]);
 
 export function isInFlight(state: StreamState): boolean {
   return IN_FLIGHT.has(state.status);
+}
+
+/**
+ * Whether a stream holds one of the places that the policy allows. Every stream in flight does,
+ * except one that waits only for the checks at the remote: nothing of it is at work on this machine.
+ */
+export function holdsPlace(state: StreamState): boolean {
+  switch (state.status) {
+    case "verifying":
+    case "reverifying":
+      return state.awaits === "gates";
+    default:
+      return isInFlight(state);
+  }
 }
 
 export function isOver(state: StreamState): boolean {

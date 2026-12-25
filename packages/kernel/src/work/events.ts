@@ -101,6 +101,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     ...ranFields,
     ...heldFields,
   }),
+  /** The gates of this machine passed, and only the checks at the remote are left of the round. */
+  z.object({ type: z.literal("ChecksAwaited"), purpose: GatePurposeSchema }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema }),
   z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
   /**

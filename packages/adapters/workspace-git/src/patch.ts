@@ -4,6 +4,14 @@ import { dirname, join } from "node:path";
 import { type AddedLine, addedLinesOfPatch } from "@boros/kernel";
 import { type Bound, outputInside } from "./git.ts";
 
+/** How the file that holds the change of a stream is named, beside the copy of its files. */
+const PATCH_SUFFIX = ".patch";
+
+/** The file that holds the change of a stream, beside the folder that holds the copy of its files. */
+export function patchBeside(exported: string): string {
+  return `${exported}${PATCH_SUFFIX}`;
+}
+
 /**
  * How git is asked for the patch. It is the same on every machine: no program of the machine
  * rewrites the files first, paths are written as they are, and a file that moved is said to have

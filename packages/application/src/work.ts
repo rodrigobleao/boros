@@ -22,7 +22,8 @@ export function setupOf(pending: Pick<PendingEffect, "stream" | "id">): EffectRe
 /**
  * What carrying out an effect starts outside boros: a session of an agent, a round of gates, or
  * both, since a run is preceded by the commands that make its workspace ready. The effects that
- * only touch the repository start nothing that goes on by itself.
+ * only touch the repository start nothing that goes on by itself, and neither does the one that
+ * waits for the checks at the remote: those run there, and there is nothing here to stop.
  */
 export function workOf(pending: PendingEffect): Work[] {
   const ref = { stream: pending.stream, id: pending.id };

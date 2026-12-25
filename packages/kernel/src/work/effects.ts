@@ -3,6 +3,7 @@ import { InstantSchema } from "../shared/instant.ts";
 import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
 import { ReviewChangeSchema, review } from "./effects-review.ts";
 import type { StreamEvent } from "./events.ts";
+import type { StateIn } from "./evolution.ts";
 import { evolve } from "./evolve.ts";
 import {
   AskSchema,
@@ -90,6 +91,8 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     diagnosis: DiagnosisSchema.optional(),
   }),
   z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
+  /** Asks for the rest of a round whose gates of this machine passed: what the checks at the remote say. */
+  z.object({ kind: z.literal("AwaitChecks"), ...asked, purpose: GatePurposeSchema }),
   z.object({
     kind: z.literal("SealStep"),
     ...asked,
@@ -169,6 +172,11 @@ function integrate(after: StreamState): Wanted[] {
   return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
 }
 
+/** The part of a round of gates that a stream waits for: the whole round, or only the checks at the remote. */
+function roundOf(after: StateIn<"verifying" | "reverifying">, purpose: GatePurpose): Wanted[] {
+  return [{ kind: after.awaits === "checks" ? "AwaitChecks" : "RunGates", purpose }];
+}
+
 /**
  * What a stream waits for once it is taken up again where it stopped: the same thing as before,
  * asked for again. A stream that goes back to wait for a start asks for nothing here.
@@ -176,7 +184,7 @@ function integrate(after: StreamState): Wanted[] {
 function asBefore(after: StreamState): Wanted[] {
   switch (after.status) {
     case "verifying":
-      return [{ kind: "RunGates", purpose: "step" }];
+      return roundOf(after, "step");
     case "diagnosing":
       return diagnosisOf(after);
     case "replanning":
@@ -190,7 +198,7 @@ function asBefore(after: StreamState): Wanted[] {
     case "integrating":
       return integrate(after);
     case "reverifying":
-      return [{ kind: "RunGates", purpose: "integration" }];
+      return roundOf(after, "integration");
     default:
       return [];
   }
@@ -204,6 +212,8 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
       return runOf(after);
     case "RunSucceeded":
       return [{ kind: "RunGates", purpose: "step" }];
+    case "ChecksAwaited":
+      return [{ kind: "AwaitChecks", purpose: event.purpose }];
     case "GatesPassed":
       return afterGates(after, event.purpose);
     case "GatesAskedAgain":

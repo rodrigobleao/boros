@@ -9,7 +9,7 @@ import {
   keptAtStart,
   towardsTheTrunk,
 } from "./evolution.ts";
-import { afterGatesAskedAgain, afterGatesFailed, afterGatesPassed } from "./evolve-gates.ts";
+import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterNoPlan, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
 import {
@@ -171,6 +171,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return from(state, "running", event, (running) => ({
         ...afterRun(running, event),
         status: "verifying",
+        awaits: "gates",
         doubts: [],
       }));
     case "RunFailed":
@@ -186,12 +187,11 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         interrupted: true,
         hold: holdOf(event),
       }));
+    case "ChecksAwaited":
     case "GatesPassed":
-      return afterGatesPassed(state, event);
     case "GatesFailed":
-      return afterGatesFailed(state, event);
     case "GatesAskedAgain":
-      return afterGatesAskedAgain(state, event);
+      return afterGates(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
     case "DiagnosisStarted":
@@ -217,6 +217,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         ...progressOf(integrating),
         status: "reverifying",
         head: event.head,
+        awaits: "gates",
         doubts: [],
       }));
     case "StreamMerged":
@@ -246,6 +247,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "PlanningStarted",
   "RunStarted",
   "RunSucceeded",
+  "ChecksAwaited",
   "GatesPassed",
   "GatesAskedAgain",
   "DiagnosisStarted",

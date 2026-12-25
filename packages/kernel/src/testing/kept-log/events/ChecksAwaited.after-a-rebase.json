@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "shipping-costs-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "shipping-costs",
+    "sequence": 13,
+    "causedBy": "shipping-costs-command-12",
+    "occurredAt": 1766700900000
+  },
+  "body": {
+    "type": "ChecksAwaited",
+    "purpose": "integration"
+  }
+}

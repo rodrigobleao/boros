@@ -124,6 +124,8 @@ const answering = { ask: AskSchema };
  * `StartWork` comes from the scheduler, with the holds it saw, and the reports from whatever
  * carried out an effect.
  * `ReportPlan` answers the planning of a stream and also a new plan of what is left of one.
+ * `ReportLocalGatesPassed` answers a round of gates whose gates of this machine passed and whose
+ * checks at the remote are next. `ReportGates` ends the round, from either part of it.
  *
  * The last three come from whoever answers for the work, at the moment they choose: boros never
  * waits for one of them. `CancelStream` stops a stream. `ResumeStream` takes a parked one up again.
@@ -169,6 +171,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
+  z.object({ type: z.literal("ReportLocalGatesPassed"), ...answering }),
   z.object({ type: z.literal("ReportSeal"), ...answering, commit: CommitIdSchema }),
   z.object({ type: z.literal("ReportChange"), ...answering, change: ChangeSchema }),
   z.object({

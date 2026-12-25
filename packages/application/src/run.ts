@@ -80,8 +80,8 @@ const STRANDED = "The stream waited for an answer that nothing was going to give
 /**
  * Parks every stream that waits for an answer nobody will give: it is in flight, and no effect of
  * its own is pending. The store records a report and the next effect together, so this cannot
- * happen. It is a net under that rule: a stream left like this would hold one of the places of the
- * policy for ever, and say nothing. Answers how many streams it found.
+ * happen. It is a net under that rule: a stream left like this would wait for ever, most often in
+ * one of the places of the policy, and say nothing. Answers how many streams it found.
  */
 export function releaseStranded(app: Application): Promise<number> {
   return app.store.transaction(async (tx) => {

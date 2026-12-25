@@ -247,6 +247,18 @@ export interface Workspaces {
   candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate>;
   added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]>;
   /**
+   * The candidate that is kept of the stream: the one that its last round of gates took, whatever
+   * was written in the workspace since. Nothing when none is, as after a seal. It changes nothing.
+   */
+  keptCandidate(project: ProjectConfig, stream: StreamId): Promise<CommitId | undefined>;
+  /**
+   * Takes the candidate that is kept anew, for another round: the same files, whatever was written
+   * in the workspace since, as a commit that was not judged yet. It takes the place of the one
+   * before, so it is what sealing commits. Asked again for the same round, it answers the same
+   * commit. With none kept, its files are the ones that the workspace holds.
+   */
+  renewCandidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<CommitId>;
+  /**
    * Writes the files of a candidate of the stream into a folder of its own, and answers that
    * folder. The workspace is not read for it. Asked again, the folder is written again.
    */

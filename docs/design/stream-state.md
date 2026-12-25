@@ -34,7 +34,7 @@ The five families of events, which `#1922` declares and `#1951`, `#1943` and `#1
 | Family   | Type            | Events                                                                                                                                                          |
 | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                       |
-| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunPostponed`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `StepRetryGranted`, `StepSealed`                    |
+| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `StepRetryGranted`, `StepSealed`   |
 | ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed` |
 | change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                        |
 | steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`                                                                            |

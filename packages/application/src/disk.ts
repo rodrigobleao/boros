@@ -69,7 +69,8 @@ export async function lookAtDisk(
 /**
  * Whether an effect waits for room on the disk: it starts work outside boros, a session of an
  * agent or a round of gates, while the disk is short. Such an effect is not tried, so it counts no
- * failure and spends no attempt. The others only touch the repository, and are carried out.
+ * failure and spends no attempt. The others only touch the repository or wait for the checks at the
+ * remote, and are carried out.
  */
 export function waitsForDisk(reading: DiskReading, pending: PendingEffect): boolean {
   return reading.kind === "short" && workOf(pending).length > 0;

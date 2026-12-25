@@ -33,6 +33,23 @@ describe("the time that a long stream took", () => {
     ]);
   });
 
+  it("counts both parts of a round of gates: the ones of this machine, and the checks at the remote after them", () => {
+    const minutes = (count: number) => SINCE + count * MS_PER_MINUTE;
+    const checked = historyOfBodies("checked", [
+      [SINCE, planned()],
+      [minutes(1), ran],
+      [minutes(2), ran],
+      [minutes(3), ran],
+      [minutes(4), ran],
+      [minutes(9), { type: "ChecksAwaited", purpose: "step" }],
+      [minutes(29), { type: "GatesPassed", purpose: "step" }],
+    ]);
+    // Four sessions of a minute, five minutes of gates here and twenty of checks there: nothing was a wait.
+    expect(ofKind("long", checked)).toEqual([
+      "long: checked took 4 sessions and 29 minutes for 1 step, and is inconsistent",
+    ]);
+  });
+
   it("counts no time for a round of gates that no event came before", () => {
     const gatedFirst = historyOfBodies("gated-first", [
       [SINCE, { type: "GatesPassed", purpose: "step" }],

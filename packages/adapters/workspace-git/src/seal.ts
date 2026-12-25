@@ -1,5 +1,5 @@
 import type { CommitId } from "@boros/kernel";
-import { candidateRef, forget, heldBy } from "./candidate.ts";
+import { forget, treeKept } from "./candidate.ts";
 import { headOf } from "./checkout.ts";
 import { type Bound, git, gitOutput, outputInside } from "./git.ts";
 
@@ -113,8 +113,7 @@ export async function settled(checkout: Bound, repository: string, branch: strin
  */
 export async function sealOn(checkout: Bound, repository: string, sealing: Sealing): Promise<CommitId> {
   const { branch, base, message } = sealing;
-  const kept = await git(repository, ["rev-parse", `${candidateRef(branch)}^{tree}`]);
-  const tree = kept.ok ? kept.output : await heldBy(checkout);
+  const tree = await treeKept(checkout, repository, branch);
   const unchanged = tree === (await gitOutput(repository, ["rev-parse", `${base}^{tree}`]));
   const made = await gitOutput(repository, ["commit-tree", tree, "-p", base, "-m", message]);
   await outputInside(checkout, ["reset", unchanged ? base : made]);

@@ -174,15 +174,31 @@ export class MemoryWorkspaces {
     return MemoryWorkspaces.refOf(stream);
   }
 
+  /** What the candidate that is kept of a stream holds or, with none kept, what its folder holds now. */
+  private keptFiles(stream: StreamId): Files {
+    const { kept } = this.existing(stream);
+    return kept ? this.repository.filesOf(kept.commit) : this.heldIn(MemoryWorkspaces.refOf(stream).path);
+  }
+
   /** Only the newest candidate of a stream is kept: the round that took it gets it again. */
-  candidate(stream: StreamId, round: EffectId): CommitId {
+  private takenBy(stream: StreamId, round: EffectId, files: () => Files): CommitId {
     const workspace = this.existing(stream);
     if (workspace.kept?.round !== round) {
-      const held = this.heldIn(MemoryWorkspaces.refOf(stream).path);
-      const commit = this.repository.commit(held, workspace.head);
-      workspace.kept = { round, commit };
+      workspace.kept = { round, commit: this.repository.commit(files(), workspace.head) };
     }
     return workspace.kept.commit;
+  }
+
+  candidate(stream: StreamId, round: EffectId): CommitId {
+    return this.takenBy(stream, round, () => this.heldIn(MemoryWorkspaces.refOf(stream).path));
+  }
+
+  keptCandidate(stream: StreamId): CommitId | undefined {
+    return this.existing(stream).kept?.commit;
+  }
+
+  renewCandidate(stream: StreamId, round: EffectId): CommitId {
+    return this.takenBy(stream, round, () => this.keptFiles(stream));
   }
 
   added(stream: StreamId, candidate: CommitId): AddedLine[] {
@@ -209,8 +225,7 @@ export class MemoryWorkspaces {
     const workspace = this.existing(stream);
     const { repository } = this;
     if (workspace.sealed !== ask) {
-      const held = this.heldIn(MemoryWorkspaces.refOf(stream).path);
-      const files = workspace.kept ? repository.filesOf(workspace.kept.commit) : held;
+      const files = this.keptFiles(stream);
       const changed = changeBetween(repository.filesOf(workspace.head), files).paths.length > 0;
       if (changed) workspace.head = repository.commit(files, workspace.head);
       workspace.sealed = ask;

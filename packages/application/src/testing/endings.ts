@@ -12,6 +12,9 @@ export function endingOf(fake: FakeEnding): RunEnding {
   return { kind: "answered", answer: { status: "done", summary: fake.summary } };
 }
 
+/** How a run of a step ends unless a test says otherwise: its agent says the step is done. */
+export const DONE: FakeEnding = { kind: "succeeded", summary: "done" };
+
 export const APPROVED: ReviewVerdict = { verdict: "approve", findings: [] };
 
 export const ONE_STEP: PlanAnswer = {

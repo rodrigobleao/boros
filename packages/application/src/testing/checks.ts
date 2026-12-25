@@ -57,14 +57,35 @@ export class FakeChecks implements RemoteChecks {
   /** What the checks say of each commit they were not told the checks of. They pass unless a test says otherwise. */
   onChecks: (commit: CommitId) => GateOutcome = () => ({ kind: "passed" });
   private readonly runs = new Map<CommitId, readonly RanCheck[]>();
+  /** How many of the next questions are to be held, and the way to let each held one go. */
+  private toHold = 0;
+  private readonly held: (() => void)[] = [];
 
   /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
     this.runs.set(commit, checks);
   }
 
+  /**
+   * The remote is slow about the next questions, this many: each is written down when it is asked,
+   * and answered only once the test lets them go. The ones after them are answered at once.
+   */
+  holdNext(questions: number): void {
+    this.toHold = questions;
+  }
+
+  /** Answers every question that is held, and holds none from here on. */
+  letGo(): void {
+    this.toHold = 0;
+    for (const answer of this.held) answer();
+  }
+
   async judge(_project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
     this.judged.push(commit);
+    if (this.toHold > 0) {
+      this.toHold -= 1;
+      await new Promise<void>((answer) => this.held.push(answer));
+    }
     const checks = this.runs.get(commit);
     return checks === undefined ? this.onChecks(commit) : outcomeOf(commit, checks);
   }

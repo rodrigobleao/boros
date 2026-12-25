@@ -286,6 +286,12 @@ export const PolicySchema = z
       .min(MIN_ATTEMPTS_PER_STEP)
       .max(MAX_ATTEMPTS_PER_STEP)
       .default(DEFAULT_ATTEMPTS_PER_STEP),
+    /**
+     * The number of streams that may be at work on this machine at once. Each holds one of these
+     * places while a session of an agent, a gate of this machine or the way of its work into the
+     * trunk is under way. A stream that waits only for the checks at its remote holds no place, so
+     * another may start in it.
+     */
     maxConcurrentStreams: z
       .number()
       .int()

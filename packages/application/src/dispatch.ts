@@ -11,7 +11,7 @@ import {
   type StreamCommand,
 } from "@boros/kernel";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
-import { carryOutGates } from "./carry-out-gates.ts";
+import { carryOutChecks, carryOutGates } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
@@ -135,6 +135,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutReplanning(app, project, pending, effect);
     case "RunGates":
       return carryOutGates(app, project, pending);
+    case "AwaitChecks":
+      return carryOutChecks(app, project, pending);
     case "SealStep": {
       const { step, attempt, title } = effect;
       const by = await app.store.transaction(async (tx) => madeBy(await tx.eventsOf(stream), step));

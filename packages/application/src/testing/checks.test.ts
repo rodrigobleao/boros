@@ -82,4 +82,33 @@ describe("the checks in memory", () => {
     expect(await checks.judge(TEST_PROJECT, commitOf(1))).toMatchObject({ gate: "verify" });
     expect(checks.judged).toEqual([commitOf(2), commitOf(1)]);
   });
+
+  it("hold as many of the next questions as a test says, and answer them as they are by the time it lets them go", async () => {
+    const checks = new FakeChecks();
+    checks.holdNext(2);
+    const answered: string[] = [];
+    const ask = async (n: number) => {
+      const { kind } = await checks.judge(TEST_PROJECT, commitOf(n));
+      answered.push(`${n} ${kind}`);
+    };
+    const held = [ask(1), ask(2)];
+    // Only the first two are held: this one is answered while they wait.
+    await ask(3);
+    expect(answered).toEqual(["3 passed"]);
+    expect(checks.judged).toEqual([commitOf(1), commitOf(2), commitOf(3)]);
+
+    checks.onChecks = () => ({ kind: "failed", gate: "verify", detail: "told late" });
+    checks.letGo();
+    await Promise.all(held);
+    expect(answered).toEqual(["3 passed", "1 failed", "2 failed"]);
+  });
+
+  it("hold nothing more once a test let the questions go, however many it had said", async () => {
+    const checks = new FakeChecks();
+    checks.holdNext(2);
+    const held = checks.judge(TEST_PROJECT, commitOf(1));
+    checks.letGo();
+    expect(await held).toEqual({ kind: "passed" });
+    expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({ kind: "passed" });
+  });
 });

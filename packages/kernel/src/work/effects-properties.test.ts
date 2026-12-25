@@ -29,8 +29,12 @@ function askedAfter(turn: Turn): AskedEffect[] {
   );
 }
 
-/** The one effect that a stream waits for. A stream that was told to stop waits for the one of the work that goes on. */
+/**
+ * The one effect that a stream waits for. A stream that was told to stop waits for the one of the
+ * work that goes on, and one whose gates passed on this machine for the checks at the remote.
+ */
 function awaitedBy(state: StreamState): Effect["kind"] | undefined {
+  if ("awaits" in state && state.awaits === "checks") return "AwaitChecks";
   return AWAITED[state.status === "stopping" ? state.at.status : state.status];
 }
 

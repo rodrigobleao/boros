@@ -10,16 +10,16 @@ import type {
 } from "@boros/application";
 import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
-import { candidateOf } from "./candidate.ts";
+import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, restoreLink } from "./checkout.ts";
-import { exportTree } from "./export.ts";
+import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { forgetMarked, marksLeftIn } from "./marks.ts";
 import { offerTo } from "./offer.ts";
 import { onTrunkOf } from "./on-trunk.ts";
-import { addedLinesOf, writePatch } from "./patch.ts";
+import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { removeFolder } from "./remove.ts";
@@ -35,15 +35,6 @@ const BRANCH_PREFIX = "boros/";
 
 /** What ends each entry when git is asked for a list that a program reads. */
 const ENTRY_END = "\0";
-
-/**
- * The folder, beside the workspaces, that holds the files of the candidate of each stream. No
- * stream can have this name: the name of a stream starts with a letter or a digit.
- */
-const EXPORTS_FOLDER = ".exports";
-
-/** How the file that holds the change of a stream is named, beside the copy of its files. */
-const PATCH_SUFFIX = ".patch";
 
 /**
  * Workspaces as git worktrees of the bare repository that boros owns for the project. The trunk is
@@ -254,8 +245,18 @@ export class GitWorkspaces implements Workspaces {
   async candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate> {
     const checkout = await this.existing(project, stream);
     const commit = await candidateOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
-    await writePatch(checkout, commit, trunkOf(project), this.patchOf(stream));
-    return { commit, patch: this.patchOf(stream) };
+    const patch = patchBeside(exportOf(this.workspacesDir, stream));
+    await writePatch(checkout, commit, trunkOf(project), patch);
+    return { commit, patch };
+  }
+
+  async keptCandidate(project: ProjectConfig, stream: StreamId): Promise<CommitId | undefined> {
+    return keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
+  }
+
+  async renewCandidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<CommitId> {
+    const checkout = await this.existing(project, stream);
+    return renewedOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
   }
 
   async added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]> {
@@ -263,7 +264,7 @@ export class GitWorkspaces implements Workspaces {
   }
 
   async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {
-    const into = join(this.workspacesDir, EXPORTS_FOLDER, stream);
+    const into = exportOf(this.workspacesDir, stream);
     await exportTree(await this.existing(project, stream), candidate, into);
     return into;
   }
@@ -280,10 +281,6 @@ export class GitWorkspaces implements Workspaces {
       throw new Error(`The project ${project.id} has no remote to offer the work of ${stream} to.`);
     await this.repositoryReady(project);
     await offerTo(project.repository, remote, stream, candidate);
-  }
-
-  private patchOf(stream: StreamId): string {
-    return join(this.workspacesDir, EXPORTS_FOLDER, `${stream}${PATCH_SUFFIX}`);
   }
 
   /**
@@ -319,8 +316,8 @@ export class GitWorkspaces implements Workspaces {
     if (checkout) await this.workspaceReady(project, stream, checkout);
     const leftovers = {
       workspace: this.pathOf(stream),
-      exported: join(this.workspacesDir, EXPORTS_FOLDER, stream),
-      patch: this.patchOf(stream),
+      exported: exportOf(this.workspacesDir, stream),
+      patch: patchBeside(exportOf(this.workspacesDir, stream)),
       branch: `${BRANCH_PREFIX}${stream}`,
     };
     const { repository, trunk } = project;

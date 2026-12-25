@@ -94,6 +94,11 @@ describe("what each kind of event says in the history of a stream", () => {
       `run postponed, step 2, attempt 2, claude until ${UNTIL}: no quota${CONSUMED}`,
     ],
     [
+      "gates of this machine that passed, for what, and what is waited for next",
+      { type: "ChecksAwaited", purpose: "step" },
+      "gates of this machine passed (step), the checks at the remote are next",
+    ],
+    [
       "gates that passed, and for what",
       { type: "GatesPassed", purpose: "integration" },
       "gates passed (integration)",
