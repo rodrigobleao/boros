@@ -122,9 +122,15 @@ export class RunObserver {
 
     const result = ResultSchema.safeParse(message);
     if (!result.success) return "going";
+    if (this.isAnswerToNoticeLeftQueued(result.data)) return "going";
     this.result = result.data;
     this.session = result.data.session_id ?? this.session;
     return "ended";
+  }
+
+  private isAnswerToNoticeLeftQueued(result: Result): boolean {
+    const noAnswer = (result.structured_output ?? undefined) === undefined;
+    return this.before !== undefined && result.subtype === "success" && result.num_turns === 0 && noAnswer;
   }
 
   /** Notes that the stream of messages broke before the turn was over. */

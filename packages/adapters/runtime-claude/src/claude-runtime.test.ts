@@ -153,6 +153,32 @@ describe("a run with Claude Code", () => {
     expect(readSessionRef(report.session ?? "").id).toBe(SESSION);
   });
 
+  it("answers the follow-up when the resumed session first answered a notice of a stopped background task", async () => {
+    const noticeAnswered = result({
+      num_turns: 0,
+      structured_output: undefined,
+      modelUsage: totals(400, 0, 0, 100),
+    });
+    const { startSession, started } = sessionsThatSay([init, noticeAnswered, result()]);
+    const report = await new ClaudeRuntime({ startSession }).start({ ...request, session: SESSION });
+
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ told: "Only the news." });
+    expect(report.ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Added the model and its test." },
+    });
+  });
+
+  it("starts over clean when a resumed session answered only a notice and then ended", async () => {
+    const noticeAnswered = result({ num_turns: 0, structured_output: undefined, modelUsage: {} });
+    const { startSession, started } = sessionsThatSay([init, noticeAnswered], [init, result()]);
+    const report = await new ClaudeRuntime({ startSession }).start({ ...request, session: SESSION });
+
+    expect(started.map((session) => session.told)).toEqual(["Only the news.", "The whole brief."]);
+    expect(report.ending.kind).toBe("answered");
+  });
+
   it("does not start over when the session it picked up did work and then failed", async () => {
     const failed = result({ subtype: "error_max_turns", is_error: true, structured_output: undefined });
     const { startSession, started } = sessionsThatSay([failed]);
