@@ -82,7 +82,7 @@ describe("what boros measured in a week of work like the one of a real installat
     const { facts } = await anInstallation();
 
     expect(facts.slice(0, 5)).toEqual([
-      "parked: s09, attempts_exhausted » 1 time. The last time: The gate mutation failed. It reported: s09: 1 wrong change went unnoticed",
+      "parked: s09, attempts_exhausted » 1 time. The last time: The gate mutation failed.",
       "gate: mutation » refused work 6 times in 4 streams. The last time: s09: 1 wrong change went unnoticed",
       "gate: verify » refused work 3 times in 2 streams. The last time: s10: 1 wrong change went unnoticed",
       "review: packages/a.ts » 2 findings in 2 streams. The last one: s08 forgets the empty list.",

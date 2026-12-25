@@ -1,4 +1,4 @@
-import type { Notice } from "@boros/application";
+import { describeParkReason, type Notice } from "@boros/application";
 import type { StreamId, Tier } from "@boros/kernel";
 import { AUTONOMY_LABEL } from "./constants.ts";
 
@@ -33,18 +33,6 @@ export function takenComment(stream: StreamId, autonomy?: Tier): string {
   ].join(" ");
 }
 
-/** What starts each line of a text that is shown letter by letter. */
-const VERBATIM = "    ";
-
-/**
- * A text shown as it is. An agent wrote part of what a parked stream says of itself, and shown
- * this way nothing in it calls a person, draws a picture or passes for a mark of boros.
- */
-function verbatim(text: string): string {
-  const lines = text.replaceAll("\r", "").split("\n");
-  return lines.map((line) => `${VERBATIM}${line}`).join("\n");
-}
-
 /**
  * What may be done with a parked stream, by why it is parked. It is said for whoever wants to do
  * it: the stream is over either way, and nothing waits for it. A change above what the request lets
@@ -67,10 +55,10 @@ export function overComment(notice: Notice): string {
     const held = notice.changedNothing ? " The request already held, and nothing was changed." : "";
     return `The work of the stream ${stream} is in the trunk${commit}.${held}`;
   }
-  const detail = notice.detail?.trim() ?? "";
+  const { reason } = notice;
   return [
-    `The stream ${stream} stopped before the trunk, and is parked: \`${notice.reason ?? "unknown"}\`.`,
-    ...(detail === "" ? [] : [verbatim(detail)]),
+    `The stream ${stream} stopped before the trunk, and is parked: \`${reason ?? "unknown"}\`.`,
+    ...(reason === undefined ? [] : [`Why: ${describeParkReason(reason)}`]),
     afterwards(notice),
   ].join("\n\n");
 }

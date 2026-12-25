@@ -1,13 +1,13 @@
 # No key leaves the machine in what boros sends, and what comes in is what a person saw
 
-This group is about the three places where text leaves the machine (a candidate offered to the remote, a notice, what a gate printed), and about text that comes in from an issue or is printed.
-When all of it is in, boros refuses a candidate that adds a key or a shape that is no ordinary file, keeps a key out of a notice and out of the log, keeps out of an intent what the page of an issue does not show, and prints nothing that commands a terminal.
+This group is about two places where a key can go too far (a candidate offered to the remote, and what a gate printed), and about text that comes in from an issue or is printed.
+When all of it is in, boros refuses a candidate that adds a key or a shape that is no ordinary file, keeps a key that a gate printed out of the log, keeps out of an intent what the page of an issue does not show, and prints nothing that commands a terminal.
 
 ## The work
 
 - `#1991` text that the page of an issue does not show is kept out of the intent; T2; no order.
 - `#1985` a candidate that adds a key is refused; two steps, the answer `added` of the port of the workspaces and then the check; the first step names the git adapter, which is T2 since the line of 2026-12-24, so expect T2; **the first of four additions to `carry-out-gates.ts`, one open at a time**.
-- `#1986` a key is not told in a notice or in what a gate printed; T2; after `#1985`.
+- `#1986` a key is not kept in what a gate printed; T2; after `#1985`.
 - `#1987` a candidate that changes what defines the remote checks is not offered, and one function says whether a refusal is certain; T2; after `#1986`.
 - `#1988` a candidate holds ordinary files and visible text; after `#1987`; it reads `added`, and adds to it whether each path is a file or a link, which names the git adapter.
 - `#1942` one function makes text harmless, for every line that boros prints and for the forge adapter; T2; after `#1941`, which makes `text.ts`, and before `#2048`, the pivot of the entry file of the command line.
@@ -39,7 +39,7 @@ boros's own checks of a candidate.
 The key check.
 
 - `findKeysInPatch(patch)` is a pure function of the kernel, in `packages/kernel/src/keys`: it reads the lines that a patch adds, as `git diff` prints one, and for each key it answers the path, the line and the kind, and never the key.
-- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text, for a notice and for what a gate printed.
+- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text, for what a gate printed.
 - The table is fixed, one pattern for each kind, with the length and the alphabet of the provider: GitHub, classic and fine-grained, GitLab, Slack, AWS access key ids, Anthropic, OpenAI, Google API keys, Stripe live secret keys, npm, a private key block, and a token of boros.
 - More kinds of a published table (PyPI, Hugging Face, SendGrid, Shopify and others) can be added, each with its fixture.
 - The format of a token of boros is in the kernel, `BOROS_TOKEN_PREFIX` and `BOROS_TOKEN_RANDOM_CHARS`, and a test of the API holds `TOKEN_PREFIX` and the tokens it makes to them.
@@ -47,9 +47,10 @@ The key check.
 - A line longer than `MAX_CHECKED_LINE_CHARS` is refused by name: "line too long to check" is a kind like the others.
 - The refusal of `keys` says the path, the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
 - For a line too long to check it says instead, or as well: "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work."
-- In a notice and in what a gate printed, a key is replaced by `[a key: <kind>]`.
-- In a notice, `noticeOf` (`notice.ts:51`) does it to `detail`.
-- In what a gate printed, `withTail` (`carry-out-gates.ts:55`) does it before it cuts, so the event of a refusal never holds the key.
+- In what a gate printed, a key is replaced by `[a key: <kind>]`.
+- `withTail` (`carry-out-gates.ts:57`) does it before it cuts, so the event of a refusal never holds the key, nor does anything that is read from it.
+- A notice needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
+- The detail of a parked stream names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
 - No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 
@@ -81,7 +82,7 @@ The other shapes.
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------- |
 | The names `keys`, `shape`, `checks-definition`       | Fixed here                                                                                                                              | A gate name is written in the events of a refusal and quoted in the facts boros keeps of its own work                                       | `events.ts:87`; `evidence.ts:112`                      | one-way for what the log already holds                            |
 | How the application learns what a candidate adds     | One new answer of the port, `added`, built once and read by `keys` and `shape`                                                          | The rule stays in the application, where a second adapter cannot forget it; the adapter reads git, as it does for `marksLeft` and `changes` | `ports.ts:219`, `:256`; the dependency rule of the map | costly: a port, its suite, the fake and the git adapter           |
-| Where the check of keys lives                        | The kernel, in `packages/kernel/src/keys`, a folder of its own that the application calls                                               | One pure rule serves the three places, a candidate, a notice and what a gate printed, and gets property tests as the kernel's rules do      | `AGENTS.md`, "The kernel is pure"                      | cheap                                                             |
+| Where the check of keys lives                        | The kernel, in `packages/kernel/src/keys`, a folder of its own that the application calls                                               | One pure rule serves the two places, a candidate and what a gate printed, and gets property tests as the kernel's rules do                  | `AGENTS.md`, "The kernel is pure"                      | cheap                                                             |
 | A change to what defines the remote checks (`#1987`) | A refusal by a gate of boros's own, not a park; the stream is parked only by the ladder, when the step cannot be done without that file | A round of gates can answer `passed` or `failed` and nothing else; a park by name needs a new outcome in the kernel                         | `commands.ts:34`                                       | cheap to widen later; the park itself would be one-way in the log |
 | What defines the remote checks                       | A fixed list beside the port, `.github/workflows/**` and `.github/actions/**` (planned); no key of the project file                     | The project file already says that the checks are GitHub's; a key can be added later and default to this list                               | `project.ts:238`; `remote-checks.ts:10`                | cheap                                                             |
 | What a line too long to check is                     | A refusal by name                                                                                                                       | A check that did not read a line has not cleared it                                                                                         | judgment                                               | cheap                                                             |
@@ -93,7 +94,7 @@ The other shapes.
 
 - None of them changes the tier of a change or what a reviewer is shown.
 - `#1985` adds `added` and `keys`, and leaves the patch and `BOROS_PATCH` as they are.
-- `#1986` marks `detail` and what a gate printed, and leaves the intent of a notice and the words of a run alone.
+- `#1986` marks what a gate printed, in `withTail`, and leaves the notice and the words of a run alone.
 - `#1987` changes when such a candidate is refused, not the tier that the policy gives it afterwards.
 - `#1988` adds no setting of git: the settings boros gives git are `docs/design/workspace-git.md`.
 - `#1991` changes `intentOf` and no file of the forge adapter.

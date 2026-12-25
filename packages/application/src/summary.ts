@@ -14,7 +14,14 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { changedNothing, ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
+import {
+  changedNothing,
+  gateRefusalBehindPark,
+  ownOpening,
+  refusalsNotRepeated,
+  restingOn,
+  stateOf,
+} from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 
@@ -43,7 +50,14 @@ export const WorkSummarySchema = z.object({
   ),
   /** The streams that are parked now and stopped inside the window, but for the ones of the next list. */
   stopped: z.array(
-    z.object({ stream, intent, reason: ParkReasonSchema, detail: z.string(), at: InstantSchema }),
+    z.object({
+      stream,
+      intent,
+      reason: ParkReasonSchema,
+      detail: z.string(),
+      gatePrinted: z.string().optional(),
+      at: InstantSchema,
+    }),
   ),
   /**
    * The streams that ended inside the window with a change above what their request lets into the
@@ -173,7 +187,9 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   const { stream: id, occurredAt: at } = parked.meta;
   const intent = intentOf(history);
   if (state.reason !== "needs_authorization") {
-    return { stopped: { stream: id, intent, reason: state.reason, detail: state.detail, at } };
+    const { reason, detail } = state;
+    const gatePrinted = gateRefusalBehindPark(history)?.detail;
+    return { stopped: { stream: id, intent, reason, detail, ...(gatePrinted ? { gatePrinted } : {}), at } };
   }
   // Where the stream stopped no longer says the tier of its change: the last time the change was
   // assessed does, and the commit that was assessed is the one that the stream keeps.

@@ -85,8 +85,8 @@ describe("what boros measured in the work of a project", () => {
 
     const facts = [
       "parked: improve-tests, cancelled » 1 time. The last time: The stream was cancelled.",
-      "parked: broken-a, attempts_exhausted » 1 time. The last time: The gate tests failed. It reported: 1 failed",
-      "parked: broken-z, attempts_exhausted » 1 time. The last time: The gate tests failed. It reported: 1 failed",
+      "parked: broken-a, attempts_exhausted » 1 time. The last time: The gate tests failed.",
+      "parked: broken-z, attempts_exhausted » 1 time. The last time: The gate tests failed.",
       "gate: tests » refused work 6 times in 2 streams. The last time: 1 failed",
       "flaky: lint » refused work 1 time in 1 stream, and passed when asked again on the same work",
       "review: src/price.ts » 2 findings in 1 stream. The last one: A negative price is taken.",

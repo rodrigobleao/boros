@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
 import { summaryOf, WorkSummarySchema } from "./summary.ts";
 import { handClock } from "./testing/clocks.ts";
-import { TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, open, plan } from "./testing/requests.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
@@ -99,9 +99,27 @@ describe("the summary of what boros did over a window", () => {
       { stream: id("broken"), intent: "Sell books", reason: "attempts_exhausted", at: at(5_000) },
     ]);
     // The sentence that the stream was parked with, passed on as boros wrote it.
-    expect(summary.stopped[0]?.detail).toBe("The gate tests failed. It reported: no");
+    expect(summary.stopped[0]).toMatchObject({ detail: "The gate tests failed.", gatePrinted: "no" });
+    expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary))).stopped).toEqual(summary.stopped);
     expect(summary.aboveAutonomy).toEqual([]);
     expect(summaryOf(await historiesOf(app, "broken"), at(5_001), FAR_AWAY).stopped).toEqual([]);
+  });
+
+  it.each([
+    ["its gate printed nothing", { kind: "failed", gate: "tests", detail: "" }, "The gate tests failed."],
+    ["its runs gave up", undefined, "It does not build."],
+  ] as const)("says nothing of what a gate printed when %s", async (_why, refusal, detail) => {
+    const app = testApplication({ policy: NO_REPLAN_POLICY, clock: handClock(5_000) });
+    if (refusal) app.world.onGates = () => refusal;
+    else app.world.onRun = () => ({ kind: "failed", why: "It does not build." });
+    await plan(app, id("broken"), oneStep);
+    await runUntilIdle(app);
+
+    const { stopped } = summaryOf(await historiesOf(app, "broken"), BEGINNING, FAR_AWAY);
+    expect(stopped).toStrictEqual([
+      { stream: id("broken"), intent: "Sell books", reason: "attempts_exhausted", detail, at: at(5_000) },
+    ]);
+    expect(WorkSummarySchema.shape.stopped.parse(stopped)).toStrictEqual(stopped);
   });
 
   it("names every check that refused before the same work passed, when the gates are asked more than once", async () => {

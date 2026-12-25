@@ -20,7 +20,7 @@ const MERGED = [
 const PARKED = [
   "The stream `issue-1` stopped before the trunk, and is parked: `attempts_exhausted`.",
   "",
-  "    The gate tests failed.",
+  "Why: the work on one of its steps failed as many times as it may.",
   "",
   "This issue stays open. `boros resume issue-1` takes the stream up again.",
   "",
@@ -68,7 +68,7 @@ describe("the end of the stream of an issue", () => {
     expect(opened.github.calls[2]?.body).toBe('{"state":"closed","state_reason":"completed"}');
   });
 
-  it("is said in the issue with the reason and the detail, and the issue stays open, when the stream is parked", async () => {
+  it("is said in the issue with the reason and the words of boros for it, and the issue stays open, when the stream is parked", async () => {
     const opened = await stage.open();
     const { issues, request } = await taken(opened);
     await issues.announce(opened.project, parked(request));

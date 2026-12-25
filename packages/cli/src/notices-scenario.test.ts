@@ -88,7 +88,7 @@ describe("a project that names where to be told", () => {
     expect(notices.find((notice) => notice.stream === "broken")).toMatchObject({
       ending: "parked",
       reason: "attempts_exhausted",
-      detail: "The gate check failed. It reported: \nexit code 1",
+      detail: "the work on one of its steps failed as many times as it may.",
     });
   });
 });

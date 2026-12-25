@@ -1,6 +1,6 @@
 export { clipTo } from "./ask-runtime.ts";
 export { type Candidate, CandidateRefused } from "./candidate.ts";
-export type { ChangeRecord, ChangeRecords } from "./change-record.ts";
+export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./change-record.ts";
 export {
   canWork,
   checkUp,
@@ -32,7 +32,7 @@ export {
   workUntilTold,
 } from "./front.ts";
 export type { CommandResult } from "./handle-command.ts";
-export { changedNothing, openedAs, stateOf } from "./history.ts";
+export { changedNothing, gateRefusalBehindPark, openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
 export { type Label, labelOf, type Places, placesOf } from "./label.ts";
 export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts";

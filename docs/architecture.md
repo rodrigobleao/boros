@@ -344,6 +344,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    `boros history` and the commit of a step name both routes of work done so, the one that did it and the held one it stood in for, and `boros report` counts the sessions of streams that ran so.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
+   What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
+   What the gate printed stays in the log, and the command line shows it: `boros status` and `boros summary` after the detail of the stream, `boros history` under the refusal.
    It is the one effect that nothing answers.
    boros asks nobody anything, so this is how its owner hears of the work.
 
@@ -664,6 +666,7 @@ One that would be a request but has an empty title is ignored too, and said once
 
 - When the stream reaches the trunk, the issue gets a comment with the commit and is closed.
   When the stream is parked, the issue gets a comment with the reason and stays open.
+  The comment says why in boros's own sentence, made by code from the reason as in the notice, and never holds the detail of the stream or what a gate printed.
   A comment carries a mark and is written once, and a stream that is taken up again says each of its ends.
   The end is told in the issue and to the receiver of notices, and a try again goes only to the one of them that did not take it.
   When the issue still refuses it at the last try, the trouble names the issue and why: what GitHub said, or that the secret of github.com could not be had.

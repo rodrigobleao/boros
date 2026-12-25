@@ -22,13 +22,22 @@ import {
 } from "../testing/telling.ts";
 import { apply, askOf, commitNumber } from "../testing/walk.ts";
 import { StreamEventSchema } from "./events.ts";
-import { MAX_SUMMARY_CHARS } from "./plan.ts";
 import { MAX_GATE_DETAIL_CHARS } from "./run.ts";
 
 const REFUSAL = { gate: "tests", detail: "1 failed" };
 
 /** The refusal of a gate that answers the same whenever it is asked about the same work. */
 const refusedForCertain = { ...refusedByGate, outcome: { ...refusedByGate.outcome, certain: true } };
+
+const PRINT_WITH_KEY_AND_PATH = filled(
+  `/home/ana/shop/src/pay.test.ts: ${["ghp", "a1B2".repeat(9)].join("_")} was refused`,
+  MAX_GATE_DETAIL_CHARS,
+);
+const refusedWithKeyAndPath = {
+  ...refusedForCertain,
+  outcome: { ...refusedForCertain.outcome, detail: PRINT_WITH_KEY_AND_PATH },
+};
+
 const believed = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
 const patient = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 3 } });
 const oneAttempt = PolicySchema.parse({ ...NO_REPLAN_POLICY, maxAttemptsPerStep: 1 });
@@ -55,6 +64,14 @@ describe("gates that refuse the work of a step", () => {
       ask: askOf(before) + 1,
     });
     expect(effectsOfTurn(turn)).toEqual([{ kind: "RunGates", purpose: "step", ask: askOf(before) + 1 }]);
+  });
+
+  it("park the stream with none of what the gate printed, which the event of the refusal holds whole", () => {
+    const turn = told(oneAttempt, verifying(oneAttempt), refusedWithKeyAndPath);
+    expect(turn.events).toEqual([
+      { type: "GatesFailed", purpose: "step", gate: "tests", detail: PRINT_WITH_KEY_AND_PATH },
+      { type: "StreamParked", reason: "attempts_exhausted", detail: "The gate tests failed." },
+    ]);
   });
 
   it("no longer hear the report of the round that refused, once they were asked again", () => {
@@ -253,8 +270,7 @@ describe("gates that refuse a stream that was rebased", () => {
       {
         type: "StreamParked",
         reason: "broken_after_rebase",
-        detail:
-          "The gate tests refused the stream once it was put on top of the trunk. It reported: 1 failed",
+        detail: "The gate tests refused the stream once it was put on top of the trunk.",
       },
     ]);
     expect(turn.after).toMatchObject({
@@ -263,15 +279,16 @@ describe("gates that refuse a stream that was rebased", () => {
     });
   });
 
-  it("park it with the start of what the gate printed, cut to what an event holds", () => {
-    const printed = filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS);
-    const loud = { ...refusedForCertain, outcome: { ...refusedForCertain.outcome, detail: printed } };
-    const turn = told(oneAttempt, reverifying(oneAttempt), loud);
-    const parked = turn.events.find((event) => event.type === "StreamParked");
-    expect(parked).toMatchObject({ reason: "broken_after_rebase" });
-    const detail = parked?.type === "StreamParked" ? parked.detail : "";
-    expect(detail).toContain("It reported: Survived: src/price.ts:12");
-    expect(detail.length).toBeLessThanOrEqual(MAX_SUMMARY_CHARS);
+  it("park it with none of what the gate printed, which the event of the refusal holds whole", () => {
+    const turn = told(oneAttempt, reverifying(oneAttempt), refusedWithKeyAndPath);
+    expect(turn.events).toEqual([
+      { type: "GatesFailed", purpose: "integration", gate: "tests", detail: PRINT_WITH_KEY_AND_PATH },
+      {
+        type: "StreamParked",
+        reason: "broken_after_rebase",
+        detail: "The gate tests refused the stream once it was put on top of the trunk.",
+      },
+    ]);
     for (const event of turn.events) expect(StreamEventSchema.parse(event)).toEqual(event);
   });
 

@@ -11,6 +11,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { describeParkReason } from "./change-record.ts";
 import { changedNothing, openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { PendingEffect, StoredEvent } from "./ports.ts";
 
@@ -64,7 +65,7 @@ export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]
     ...(intent === undefined ? {} : { intent }),
     ...(state.status === "merged"
       ? { commit: state.commit, ...(changedNothing(history) ? { changedNothing: true } : {}) }
-      : { reason: state.reason, detail: state.detail }),
+      : { reason: state.reason, detail: describeParkReason(state.reason) }),
     sessions: sessionsOf(history),
     usage: usageOf(history),
     at: last.meta.occurredAt,

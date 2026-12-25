@@ -37,17 +37,13 @@ describe("what boros writes in an issue, word for word", () => {
     );
   });
 
-  it("says why a stream is parked, with the detail shown as it is, and how to take the stream up again", () => {
-    const detail =
-      "  The gate tests failed.\r\n\r\n@ana see <!-- boros:taken --> ![x](http://example.test/x.png)  ";
-    const parked = noticeOf({ stream, ending: "parked", reason: "attempts_exhausted", detail });
+  it("says why a stream is parked in the words of boros, and how to take the stream up again", () => {
+    const parked = noticeOf({ stream, ending: "parked", reason: "attempts_exhausted" });
     expect(overComment(parked)).toBe(
       [
         "The stream `issue-12` stopped before the trunk, and is parked: `attempts_exhausted`.",
         "",
-        "    The gate tests failed.",
-        "    ",
-        "    @ana see <!-- boros:taken --> ![x](http://example.test/x.png)",
+        "Why: the work on one of its steps failed as many times as it may.",
         "",
         "This issue stays open. `boros resume issue-12` takes the stream up again.",
       ].join("\n"),
@@ -55,35 +51,41 @@ describe("what boros writes in an issue, word for word", () => {
   });
 
   it("says of a change that ended above what the request lets in that nothing waits for it, and the two ways to let it in", () => {
-    const detail =
-      "The change is T3, above the T2 that this request lets into the trunk by itself. .env is T3. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`.";
-    const above = noticeOf({ stream, ending: "parked", reason: "needs_authorization", detail });
-    expect(overComment(above)).toBe(
+    expect(overComment(noticeOf({ stream, ending: "parked", reason: "needs_authorization" }))).toBe(
       [
         "The stream `issue-12` stopped before the trunk, and is parked: `needs_authorization`.",
         "",
-        `    ${detail}`,
+        "Why: the change is riskier than its request lets in, and nobody let it in.",
         "",
         "This issue stays open, and nothing waits for it. `boros authorize issue-12` lets this change into the trunk as it is. A new issue that also carries a label such as `autonomy:T3` asks again, and says what may enter.",
       ].join("\n"),
     );
   });
 
-  it.each([
-    ["none", {}],
-    ["nothing but spaces", { detail: " \n " }],
-  ])("says why a stream is parked and no more, when its detail is %s", (_what, more) => {
-    expect(overComment(noticeOf({ stream, ending: "parked", reason: "cancelled", ...more }))).toBe(
+  it("writes no part of what a gate printed, whatever the detail of the notice holds", () => {
+    const key = ["ghp", "a1B2".repeat(9)].join("_");
+    const printed = [
+      "/home/ana/shop/src/pay.test.ts:12",
+      `Unauthorized: ${key}`,
+      "@ana <!-- boros:taken -->",
+    ];
+    const detail = `The gate tests failed. It reported: ${printed.join("\n")}`;
+    const parts = { stream, ending: "parked", reason: "attempts_exhausted" } as const;
+    const written = overComment(noticeOf({ ...parts, detail }));
+    for (const part of [...printed, key, "ghp", "a1B2", "/home", "pay.test.ts", "Unauthorized", "@ana"]) {
+      expect(written).not.toContain(part);
+    }
+    expect(written).toBe(overComment(noticeOf(parts)));
+  });
+
+  it("says that the reason is not known, and no more, when the notice names none", () => {
+    expect(overComment(noticeOf({ stream, ending: "parked", detail: "1 failed" }))).toBe(
       [
-        "The stream `issue-12` stopped before the trunk, and is parked: `cancelled`.",
+        "The stream `issue-12` stopped before the trunk, and is parked: `unknown`.",
         "",
         "This issue stays open. `boros resume issue-12` takes the stream up again.",
       ].join("\n"),
     );
-  });
-
-  it("says that the reason is not known when the notice names none", () => {
-    expect(overComment(noticeOf({ stream, ending: "parked" }))).toContain("and is parked: `unknown`.");
   });
 });
 

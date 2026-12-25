@@ -52,38 +52,28 @@ describe("the chat message of a notice, word for word", () => {
     expect(chatMessageOf(merged)).not.toContain("already held");
   });
 
-  it("is two lines for parked work: the stream and the cost, then the reason and the detail on one line", () => {
+  it("is two lines for parked work: the stream and the cost, then the reason and the words of boros for it", () => {
     expect(chatMessageOf(parked)).toBe(
-      "Stream shop/books is parked. Cost: $1.23.\nReason: needs_authorization: The plan touches billing. Second line. Notice effect-1.",
+      "Stream shop/books is parked. Cost: $1.23.\nReason: needs_authorization: the change is riskier than its request lets in, and nobody let it in. Notice effect-1.",
     );
   });
 
-  it("says what a gate printed after the words that lead to it, when that starts with an empty line", () => {
-    const detail =
-      "The gate tests failed. It reported: \n RUN  /shop\n\n FAIL  src/price.test.ts\r\nexpected 12 to be 13\nexit code 1";
-    expect(
-      chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", reason: "attempts_exhausted", detail })),
-    ).toBe(
-      "Stream shop/books is parked. Cost: $1.23.\nReason: attempts_exhausted: The gate tests failed. It reported: RUN /shop FAIL src/price.test.ts expected 12 to be 13 exit code 1. Notice effect-1.",
+  it("writes no part of what a gate printed, whatever the detail of the notice holds", () => {
+    const key = ["ghp", "a1B2".repeat(9)].join("_");
+    const printed = ["/home/ana/shop/src/pay.test.ts:12", `Unauthorized: ${key}`, "<!channel>"];
+    const detail = `The gate tests failed. It reported: ${printed.join("\n")}`;
+    const reason = "attempts_exhausted";
+    const text = chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", reason, detail }));
+    for (const part of [...printed, key, "ghp", "a1B2", "/home", "pay.test.ts", "Unauthorized", "<"]) {
+      expect(text).not.toContain(part);
+    }
+    expect(text).toBe(
+      "Stream shop/books is parked. Cost: $1.23.\nReason: attempts_exhausted: the work on one of its steps failed as many times as it may. Notice effect-1.",
     );
   });
 
-  it("gives the reason alone when the detail says nothing, and cuts the space around what it says", () => {
-    const withDetail = (detail: string) =>
-      chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", reason: "conflict", detail }));
-    expect(withDetail("  \n ")).toBe(
-      "Stream shop/books is parked. Cost: $1.23.\nReason: conflict. Notice effect-1.",
-    );
-    expect(withDetail("  Two streams, one line.  \n")).toBe(
-      "Stream shop/books is parked. Cost: $1.23.\nReason: conflict: Two streams, one line. Notice effect-1.",
-    );
-    expect(withDetail("No period at its end\n")).toBe(
-      "Stream shop/books is parked. Cost: $1.23.\nReason: conflict: No period at its end. Notice effect-1.",
-    );
-  });
-
-  it("says of parked work that names no reason that the reason is unknown", () => {
-    expect(chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked" }))).toBe(
+  it("says of parked work that names no reason that the reason is unknown, and no more", () => {
+    expect(chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", detail: "1 failed" }))).toBe(
       "Stream shop/books is parked. Cost: $1.23.\nReason: unknown. Notice effect-1.",
     );
   });
@@ -99,34 +89,11 @@ describe("the chat message of a notice", () => {
     expect(text).toContain("$1.23");
   });
 
-  it("gives the reason and the detail of parked work, and no commit", () => {
+  it("gives the reason of parked work, and no commit", () => {
     const text = chatMessageOf(parked);
     expect(text).toContain("parked");
     expect(text).toContain("needs_authorization");
-    expect(text).toContain("The plan touches billing. Second line.");
     expect(text).not.toContain(" as ");
-  });
-
-  it("is parked without a detail when there is none", () => {
-    const text = chatMessageOf(
-      NoticeSchema.parse({ ...base, ending: "parked", reason: "needs_authorization" }),
-    );
-    expect(text).toContain("Reason: needs_authorization");
-    expect(text).not.toContain(": undefined");
-  });
-
-  it("escapes the markup of the chat in what an agent wrote", () => {
-    const text = chatMessageOf(
-      NoticeSchema.parse({
-        ...base,
-        ending: "parked",
-        reason: "needs_authorization",
-        detail: "<!channel> see <https://evil.example|console> & more",
-      }),
-    );
-    expect(text).not.toContain("<");
-    expect(text).not.toContain(">");
-    expect(text).toContain("&lt;!channel&gt; see &lt;https://evil.example|console&gt; &amp; more");
   });
 
   it("ends with the id of its notice, in the trunk or parked, so that a repeat can be told", () => {

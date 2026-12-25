@@ -54,9 +54,9 @@ What is refused, at the request, in the transaction that records it (`recordRequ
 How a stream that waits is shown.
 
 - The card gains `after`, as the request said it; its phase is `waiting`, as for any stream that is `queued` or `ready` (`docs/design/api.md`).
-- `boros status` says `waiting for <names> to enter the trunk` in place of what it says of a `queued` or `ready` stream today (`packages/cli/src/commands.ts:125-136`), for the names that are not merged.
-- A stream parked for `after_ended` is told like every end: in the `stopped` list of `boros summary` with its reason and detail (`packages/application/src/summary.ts:45`), in its notice, and in `boros status`.
-- The tables of every park reason gain the new one, which the compiler asks for: `WHY_PARKED` (`packages/application/src/change-record.ts:137`) and the words of each `ParkReason` that `#2046` moves into the application (`docs/design/api.md`).
+- `boros status` says `waiting for <names> to enter the trunk` in place of what it says of a `queued` or `ready` stream today (`packages/cli/src/commands.ts:119-132`), for the names that are not merged.
+- A stream parked for `after_ended` is told like every end: in the `stopped` list of `boros summary` with its reason and detail (`packages/application/src/summary.ts:52`), in its notice, and in `boros status`.
+- The tables of every park reason gain the new one, which the compiler asks for: `WHY_PARKED` (`packages/application/src/change-record.ts:132`) and the words of each `ParkReason` that `#2046` moves into the application (`docs/design/api.md`).
 
 ## Decided
 

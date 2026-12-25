@@ -15,8 +15,7 @@ export const START_MS = DAY * MS_PER_DAY + 5_000;
 
 export const improving = (improve: object = {}) => ProjectConfigSchema.parse({ ...TEST_PROJECT, improve });
 
-export const PARKED =
-  "parked: broken, attempts_exhausted » 1 time. The last time: The gate tests failed. It reported: 1 failed";
+export const PARKED = "parked: broken, attempts_exhausted » 1 time. The last time: The gate tests failed.";
 export const REFUSED = "gate: tests » refused work 2 times in 1 stream. The last time: 1 failed";
 
 /** A fact that stays as it is while no step is committed, whatever boros opens for itself meanwhile. */

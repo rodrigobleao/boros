@@ -129,11 +129,6 @@ export async function recordChange(
 /** What every sentence that closes a record starts with: the record says what will not happen. */
 const WILL_NOT_ENTER = "boros will not take this change into the trunk:";
 
-/**
- * Why the change of a parked stream will not enter, for each reason a stream is parked for. It is
- * said by boros alone: the detail of the stream never goes in, because the text of a record holds
- * nothing that a gate printed, that someone wrote, or that names a folder of the machine.
- */
 const WHY_PARKED: Readonly<Record<ParkReason, string>> = {
   attempts_exhausted: "the work on one of its steps failed as many times as it may.",
   conflict: "the trunk refused the change because other work changed the same lines first.",
@@ -147,9 +142,13 @@ const WHY_PARKED: Readonly<Record<ParkReason, string>> = {
   cancelled: "whoever answers for the work told the stream to stop.",
 };
 
+export function describeParkReason(reason: ParkReason): string {
+  return WHY_PARKED[reason];
+}
+
 /** The sentence that closes the record of a stream parked for a reason. */
 export function closingOf(reason: ParkReason): string {
-  return `${WILL_NOT_ENTER} ${WHY_PARKED[reason]}`;
+  return `${WILL_NOT_ENTER} ${describeParkReason(reason)}`;
 }
 
 /**

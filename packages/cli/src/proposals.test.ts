@@ -4,8 +4,7 @@ import { StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 
-const PARKED =
-  "parked: broken, attempts_exhausted » 1 time. The last time: The gate tests failed. It reported: 1 failed";
+const PARKED = "parked: broken, attempts_exhausted » 1 time. The last time: The gate tests failed.";
 const one = [proposal("one", [PARKED]), proposal("opinion", [])];
 const DROPPED =
   "In the project shop: The proposal improve-opinion was dropped: it quotes no fact of what boros measured.";

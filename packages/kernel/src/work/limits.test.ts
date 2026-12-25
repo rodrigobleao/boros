@@ -169,28 +169,22 @@ describe.each([
     sentence: "The gate mutation refused the stream once it was put on top of the trunk.",
   },
 ] as const)("a stream parked by $kind", ({ kind, sentence }) => {
-  const short = "2 mutants survived in src/price.ts.";
-  const long = filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS);
-
-  it("says a short report of the gate whole, after the sentence that names the gate", () => {
-    expect(failureOf({ kind, gate: "mutation", detail: short })).toBe(`${sentence} It reported: ${short}`);
+  it.each([
+    ["nothing", ""],
+    ["a line", "2 mutants survived in src/price.ts."],
+    ["several lines", "\nFAIL src/price.test.ts\n  expected 12\nexit code 1\n"],
+    [
+      "as much as a gate may",
+      filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS),
+    ],
+  ])("says only the sentence that names the gate when the gate printed %s", (_what, detail) => {
+    expect(failureOf({ kind, gate: "mutation", detail })).toBe(sentence);
   });
 
-  it("says the start of a report as long as a gate may print, and no more than an event holds", () => {
-    const said = failureOf({ kind, gate: "mutation", detail: long });
-    expect(said).toHaveLength(MAX_SUMMARY_CHARS);
-    expect(said.startsWith(`${sentence} It reported: Survived: src/price.ts:12`)).toBe(true);
-    expect(`${sentence} It reported: ${long}`.startsWith(said)).toBe(true);
-  });
-
-  it("keeps what the gate printed on several lines as it printed it", () => {
-    const printed = "\nFAIL src/price.test.ts\n  expected 12\nexit code 1\n";
-    expect(failureOf({ kind, gate: "mutation", detail: printed })).toBe(
-      `${sentence} It reported: ${printed}`,
-    );
-  });
-
-  it("says only the sentence that names the gate when the gate reported nothing", () => {
-    expect(failureOf({ kind, gate: "mutation", detail: "" })).toBe(sentence);
+  it("fits in what an event holds with the longest name that a gate may have", () => {
+    const gate = "g".repeat(MAX_GATE_NAME_CHARS);
+    const said = failureOf({ kind, gate, detail: "1 failed" });
+    expect(said).toBe(sentence.replace("mutation", gate));
+    expect(said.length).toBeLessThanOrEqual(MAX_SUMMARY_CHARS);
   });
 });

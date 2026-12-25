@@ -38,7 +38,7 @@ The tests of the loop (`#1998`).
 The tests of the kernel (`#1999`).
 
 - Three names lose `export`: `holdsOf`, `matchesGlob`, `nextRung`; each is used by its own file and by tests, and by nothing else; the export of `effectsOf` is `#1944`'s (`docs/design/stream-state.md`).
-- `holdsOf` is tested through `nextRelease` and `selectStartable` (`schedule.ts:43`, `:57`), `nextRung` through `climb` (`ladder.ts:96`), `matchesGlob` through the function that calls it (`glob.ts:27`).
+- `holdsOf` is tested through `nextRelease` and `selectStartable` (`schedule.ts:43`, `:57`), `nextRung` through `climb` (`ladder.ts:94`), `matchesGlob` through the function that calls it (`glob.ts:27`).
 - No property computes what it expects with the function it tests.
 
 Reading the trunk (`#2000`).
@@ -91,6 +91,6 @@ The fact of a change that was undone (`#2001`).
 
 ## Not settled
 
-- Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary is read from events and nothing else (`summary.ts:26`); meanwhile it is a trouble, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
+- Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary is read from events and nothing else (`summary.ts:33`); meanwhile it is a trouble, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
 - How many commits a look should read, since nobody counted how many enter in a day with every place taken; meanwhile the unit names the number as a constant, with its reason.
 - Whether `#2005` needs the kernel at all, since the rounds a change gets after a clash are the kernel's (`ON_A_MOVED_TRUNK` in `evolve.ts`) and the frame is the application's; either way it is expected at T2, since the line of 2026-12-24 leaves `evolve.ts` to boros, and the unit finds out first.

@@ -224,6 +224,30 @@ describe("a stream whose step nothing finished", () => {
     expect(effectsOfTurn(turn)).toEqual([{ kind: "Announce", ending: "parked" }]);
   });
 
+  it("is parked with none of what the gate that refused its work printed, which stays in the event of the refusal", () => {
+    const printed = `/home/ana/shop/src/pay.test.ts: ${["ghp", "a1B2".repeat(9)].join("_")} was refused`;
+    const refusal = {
+      type: "ReportGates",
+      ask: 0,
+      outcome: { kind: "failed", gate: "tests", detail: printed, certain: true },
+    };
+    const refused = told(DEFAULT, planned(DEFAULT, ONE_STEP), start, ran, refusal);
+    expect(refused.events[0]).toEqual({
+      type: "GatesFailed",
+      purpose: "step",
+      gate: "tests",
+      detail: printed,
+    });
+    expect(told(DEFAULT, refused.after, noPlan).events).toEqual([
+      { type: "ReplanningFailed", why: "nothing", usage: usageAt(1) },
+      {
+        type: "StreamParked",
+        reason: "attempts_exhausted",
+        detail: "A new plan of what was left was asked for, and none came. The gate tests failed.",
+      },
+    ]);
+  });
+
   it("says why it is parked within the size of a summary, however long the failure was", () => {
     const long = { ...gaveUp, outcome: { kind: "failed", why: "x".repeat(MAX_SUMMARY_CHARS) } };
     const failing = told(DEFAULT, planned(DEFAULT, ONE_STEP), start, long);

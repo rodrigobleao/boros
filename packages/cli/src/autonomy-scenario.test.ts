@@ -197,7 +197,7 @@ describe("an issue that says by a label up to which tier its change enters the t
           [
             "^The stream `issue-1` stopped before the trunk, and is parked: `needs_authorization`\\.",
             "",
-            ` {4}${ABOVE.replaceAll(".", "\\.")}`,
+            "Why: the change is riskier than its request lets in, and nobody let it in\\.",
             "",
             "This issue stays open, and nothing waits for it\\. `boros authorize issue-1` lets this change into the trunk as it is\\. A new issue that also carries a label such as `autonomy:T3` asks again, and says what may enter\\.",
             "",

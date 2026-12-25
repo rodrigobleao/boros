@@ -5,7 +5,7 @@ import { runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { NO_REPLAN_POLICY, testApplication } from "./testing/fakes.ts";
 import { runPastPauses } from "./testing/pauses.ts";
-import { oneStep, open, plan, statusOf, stream, tell } from "./testing/requests.ts";
+import { historyOf, oneStep, open, plan, statusOf, stream, tell } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 
 describe("the end of a stream", () => {
@@ -39,11 +39,57 @@ describe("the end of a stream", () => {
       {
         ending: "parked",
         reason: "attempts_exhausted",
-        detail: "The gate tests failed. It reported: expected 2, got 3",
+        detail: "the work on one of its steps failed as many times as it may.",
         sessions: 2,
       },
     ]);
     expect(app.world.notices[0]).not.toHaveProperty("commit");
+  });
+
+  it("holds nothing of what a gate printed, in any field of what is sent", async () => {
+    const key = ["ghp", "a1B2".repeat(9)].join("_");
+    const printed = ["/home/ana/shop/src/pay.test.ts:12", `Unauthorized: ${key}`];
+    const app = testApplication({ policy: NO_REPLAN_POLICY });
+    app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: printed.join("\n") });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const history = await historyOf(app, stream);
+    expect(history.map(({ body }) => body)).toContainEqual(
+      expect.objectContaining({ type: "GatesFailed", detail: printed.join("\n") }),
+    );
+    expect(app.world.notices).toHaveLength(1);
+    const sent = JSON.stringify(app.world.notices[0]);
+    for (const part of [...printed, key, "ghp", "a1B2", "/home", "pay.test.ts", "Unauthorized"]) {
+      expect(sent).not.toContain(part);
+    }
+  });
+
+  it("says why by the reason alone, and not in the words of whoever stopped the stream", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep);
+    await tell(app, stream, { type: "CancelStream", why: "See /home/ana/notes.txt." });
+    await runUntilIdle(app);
+
+    expect(app.world.notices).toMatchObject([
+      { reason: "cancelled", detail: "whoever answers for the work told the stream to stop." },
+    ]);
+  });
+
+  it("names the reason that the stream is parked for, and its sentence, also when the trunk refused it for a clash", async () => {
+    const app = testApplication({ policy: NO_REPLAN_POLICY });
+    app.world.onIntegrate = () => ({ kind: "conflict" });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
+    expect(app.world.notices).toMatchObject([
+      {
+        ending: "parked",
+        reason: "attempts_exhausted",
+        detail: "the work on one of its steps failed as many times as it may.",
+      },
+    ]);
   });
 
   it("is told once for a stream that was parked and then cancelled, as it was when it stopped", async () => {

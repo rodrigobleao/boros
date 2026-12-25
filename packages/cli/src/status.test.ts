@@ -12,7 +12,7 @@ import {
 import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { overview, RequestSchema, status, submit } from "./commands.ts";
-import { DEFAULT_SUMMARY_DAYS } from "./constants.ts";
+import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS } from "./constants.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
 const DAY_MS = 86_400_000;
@@ -100,5 +100,40 @@ describe("boros status", () => {
         "books  parked: attempts_exhausted. The gate tests failed. It reported: FAIL a.test.ts expected 2  (",
       ),
     ]);
+  });
+
+  async function overviewOfStreamRefusedByGate(printed: string, timesReplanned: number) {
+    const policy = PolicySchema.parse({
+      ...TEST_POLICY,
+      maxAttemptsPerStep: 1,
+      replan: { times: timesReplanned },
+    });
+    const app = testApplication({ policy, clock: handClock(START_MS) });
+    app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: printed });
+    app.world.onReplan = () => ({});
+    await plan(app, id("books"), oneStep);
+    await runUntilIdle(app);
+    const [line = ""] = await overview(app);
+    return { app, line };
+  }
+
+  it("shows what the gate printed also when a new plan was asked for and none came", async () => {
+    const { line } = await overviewOfStreamRefusedByGate("1 failed", 1);
+    expect(line).toContain(
+      "books  parked: attempts_exhausted. A new plan of what was left was asked for, and none came. The gate tests failed. It reported: 1 failed  (",
+    );
+  });
+
+  it("cuts the whole of why a stream is parked, what its gate printed included", async () => {
+    const { line } = await overviewOfStreamRefusedByGate("w".repeat(1_000), 0);
+    const told = "The gate tests failed. It reported: ";
+    const room = MAX_STATUS_DETAIL_CHARS - told.length - " [cut]".length;
+    expect(line).toContain(`attempts_exhausted. ${told}${"w".repeat(room)} [cut]  (`);
+  });
+
+  it("does not show what a gate printed as why a stream was cancelled after it was parked", async () => {
+    const { app } = await overviewOfStreamRefusedByGate("1 failed", 0);
+    await tell(app, id("books"), { type: "CancelStream", why: "Dropped." });
+    expect(await overview(app)).toEqual([expect.stringContaining("books  parked: cancelled. Dropped.  (")]);
   });
 });

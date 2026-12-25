@@ -114,6 +114,9 @@
                       "detail": {
                         "type": "string"
                       },
+                      "gatePrinted": {
+                        "type": "string"
+                      },
                       "at": {
                         "type": "integer",
                         "minimum": 0,

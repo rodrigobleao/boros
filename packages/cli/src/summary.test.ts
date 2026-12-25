@@ -1,4 +1,5 @@
 import { WorkSummarySchema } from "@boros/application";
+import { MAX_SUMMARY_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { summaryLines } from "./summary.ts";
 
@@ -71,7 +72,7 @@ describe("a summary, as a person reads it", () => {
     ]);
   });
 
-  it("says on one line why a stream stopped, when what its gate printed spans several", () => {
+  function summaryLineOfStoppedStream(gatePrinted?: string) {
     const found = WorkSummarySchema.parse({
       window,
       merged: [],
@@ -80,8 +81,8 @@ describe("a summary, as a person reads it", () => {
           stream: "broken",
           intent: "Break the shop",
           reason: "attempts_exhausted",
-          detail:
-            "The gate tests failed. It reported: \n\u001b[31mFAIL\u001b[39m a.test.ts\n  expected 2\nexit code 1",
+          detail: "The gate tests failed.",
+          gatePrinted,
           at: window.since + 2,
         },
       ],
@@ -91,8 +92,28 @@ describe("a summary, as a person reads it", () => {
       checksThatChangedTheirMind: [],
       consumed: { usage, sessions: 1 },
     });
-    expect(summaryLines(found)).toContain(
+    return summaryLines(found)[3];
+  }
+
+  it("says on one line why a stream stopped, when what its gate printed spans several", () => {
+    expect(
+      summaryLineOfStoppedStream("\n\u001b[31mFAIL\u001b[39m a.test.ts\n  expected 2\nexit code 1"),
+    ).toBe(
       "  broken (Break the shop)  attempts_exhausted: The gate tests failed. It reported: FAIL a.test.ts expected 2 exit code 1",
+    );
+  });
+
+  it("says of a stream that stopped only its detail when the summary holds nothing that a gate printed", () => {
+    expect(summaryLineOfStoppedStream()).toBe(
+      "  broken (Break the shop)  attempts_exhausted: The gate tests failed.",
+    );
+  });
+
+  it("holds why a stream stopped to as much as an event may say, however much its gate printed", () => {
+    const told = "The gate tests failed. It reported: ";
+    const room = MAX_SUMMARY_CHARS - told.length - " [cut]".length;
+    expect(summaryLineOfStoppedStream("w".repeat(2_000))).toBe(
+      `  broken (Break the shop)  attempts_exhausted: ${told}${"w".repeat(room)} [cut]`,
     );
   });
 

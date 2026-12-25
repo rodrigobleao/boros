@@ -7,9 +7,10 @@ import {
   type CommandResult,
   changedNothing,
   countWithNoun,
-  oneLine,
+  gateRefusalBehindPark,
   type ProjectConfig,
   type Steering,
+  type StoredEvent,
   standingOf,
   streamsOf,
   tellStream,
@@ -31,10 +32,10 @@ import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, looksShown, shortened, tokensShown, usageShown } from "./format.ts";
-import { withoutTerminalSequences } from "./history.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
+import { showWhyParked } from "./why-parked.ts";
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
@@ -111,12 +112,14 @@ function waiting(hold: Hold | undefined): string {
 /** What a merged stream whose change changes no file did: nothing, because the request already held. */
 const HELD_ALREADY = "the request already held, nothing was changed";
 
-function describeState(state: StreamState, nothingChanged: boolean): string {
+function describeState(state: StreamState, history: readonly StoredEvent[]): string {
   switch (state.status) {
     case "merged":
-      return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}${nothingChanged ? `: ${HELD_ALREADY}` : ""}`;
-    case "parked":
-      return `parked: ${state.reason}. ${shortened(withoutTerminalSequences(oneLine(state.detail)), MAX_STATUS_DETAIL_CHARS)}`;
+      return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}${changedNothing(history) ? `: ${HELD_ALREADY}` : ""}`;
+    case "parked": {
+      const why = showWhyParked(state.detail, gateRefusalBehindPark(history)?.detail);
+      return `parked: ${state.reason}. ${shortened(why, MAX_STATUS_DETAIL_CHARS)}`;
+    }
     case "ready":
       return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state.hold)}`;
     case "running":
@@ -149,7 +152,7 @@ export async function overview(app: Application): Promise<string[]> {
   for (const project of app.projects.all()) {
     for (const { id, state, history, sessions, usage } of await streamsOf(app, project)) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
-      lines.push(`${id}  ${describeState(state, changedNothing(history))}${consumed}`);
+      lines.push(`${id}  ${describeState(state, history)}${consumed}`);
     }
   }
   return lines;

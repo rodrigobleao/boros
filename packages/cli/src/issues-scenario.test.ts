@@ -178,7 +178,7 @@ describe("a project whose work is asked in the issues of its repository", () => 
         [
           "^The stream `issue-1` stopped before the trunk, and is parked: `planning_failed`\\.",
           "",
-          " {4}The planning ended 2 times without a plan\\.",
+          "Why: the work could not be planned\\.",
           "",
           "This issue stays open\\. `boros resume issue-1` takes the stream up again\\.",
           "",

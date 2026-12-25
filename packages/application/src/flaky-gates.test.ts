@@ -198,7 +198,7 @@ describe("a stream that was rebased, and that a check refuses once on its new ba
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "broken_after_rebase",
-      detail: `The gate tests refused the stream once it was put on top of the trunk. It reported: ${REFUSAL.detail}`,
+      detail: "The gate tests refused the stream once it was put on top of the trunk.",
     });
     expect(runs).toHaveLength(1);
   });
