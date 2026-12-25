@@ -7,7 +7,26 @@ export type Target = {
   readonly mutants: readonly Mutant[];
 };
 
-export type Result = "noticed" | "timed out" | "unnoticed" | "unreached" | "unheld" | "unjudged";
+export const RESULTS = ["noticed", "timed out", "unnoticed", "unreached", "unheld", "unjudged"] as const;
+
+export type Result = (typeof RESULTS)[number];
+
+const COUNTS_AS_NOTICED: Readonly<Record<Result, boolean>> = {
+  noticed: true,
+  "timed out": true,
+  unnoticed: false,
+  unreached: false,
+  unheld: false,
+  unjudged: false,
+};
+
+export function isNoticedResult(result: Result): boolean {
+  return COUNTS_AS_NOTICED[result];
+}
+
+export function isJudgedResult(result: Result): boolean {
+  return result !== "unjudged";
+}
 
 export type Outcome = { readonly mutant: Mutant; readonly result: Result };
 

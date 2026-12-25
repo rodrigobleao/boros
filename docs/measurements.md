@@ -981,3 +981,31 @@ It ran on a laptop with 8 processors and 8 GB of memory, with two copies (`--cop
 ## The checks of the repository inside the sandbox of a run
 
 On 2026-12-24, inside the sandbox of a real run of boros, with the options boros gives its agents and in a workspace made the way boros makes one, `pnpm rules` ended with 0 in about 1 second ("Repository rules: all hold.") and `pnpm lint` ended with 0 in about 3 seconds.
+
+## Whole packages, tried by the mutation gate
+
+The mutation gate tries the lines of a change, so it does not say how many wrong changes the tests of a whole package fail to notice.
+The workflow `.github/workflows/mutation-whole.yml` measures that: it gives the gate a patch that adds every line of a group of packages, and the gate makes each of its wrong changes to the source of the group and says whether a test of the same package noticed it.
+It runs once a week and when a person starts it, and never on a pull request or on the branch of a stream.
+
+There are three groups, and each one is split into 10 shards, so a run has 30 shards:
+
+- `kernel` is `packages/kernel`.
+
+- `application` is `packages/application` and `packages/adapters/store-sqlite`.
+
+- `rest` is everything else under `packages` and `tools`.
+
+To start it, choose the workflow `mutation-whole` in the Actions tab and press "Run workflow", or run `gh workflow run mutation-whole.yml`.
+
+The last numbers are in the latest run of the workflow: its summary shows the table of wrong changes tried and not noticed for each file, and its artifact `mutation-whole-tally` holds the same table.
+The artifact `mutation-whole-<group>-<shard>` of each shard holds what the gate printed and its file of outcomes, and both name the wrong changes that were not noticed.
+A shard that could tell nothing fails and leaves no file of outcomes, so a table that read fewer than 30 files is not the whole measurement.
+
+To tally the artifacts by hand, from a checkout of this repository with its packages installed:
+
+1. Download them with `gh run download <run> --pattern 'mutation-whole-*' --dir <folder>`.
+
+2. Add them up with `node tools/mutation/src/tally.ts <folder>`.
+
+No numbers are written here yet, because the workflow had not run when this section was written.

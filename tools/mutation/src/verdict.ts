@@ -8,7 +8,7 @@ import {
 } from "./constants.ts";
 import { KINDS } from "./marks.ts";
 import type { Touched } from "./offer.ts";
-import type { Failing, Outcome } from "./outcome.ts";
+import { type Failing, isJudgedResult, isNoticedResult, type Outcome } from "./outcome.ts";
 import { SETTINGS_FILE } from "./settings.ts";
 
 /** A line of the change that says no test can see it go wrong, and so was not tried. */
@@ -43,13 +43,9 @@ export function excusable(lines: number): number {
   return Math.max(MIN_UNOBSERVABLE_LINES, Math.floor((lines * MAX_UNOBSERVABLE_PERCENT) / PERCENT));
 }
 
-const NOTICED = new Set(["noticed", "timed out"]);
-
 export function verdictOf(found: Found): Verdict {
-  const unjudged = found.outcomes.filter((outcome) => outcome.result === "unjudged");
-  const unnoticed = found.outcomes.filter(
-    (outcome) => !NOTICED.has(outcome.result) && !unjudged.includes(outcome),
-  );
+  const unjudged = found.outcomes.filter(({ result }) => !isJudgedResult(result));
+  const unnoticed = found.outcomes.filter(({ result }) => isJudgedResult(result) && !isNoticedResult(result));
   const mayBeExcused = excusable(found.lines);
   // why: one line that wires a part in, wrong and unnoticed, is a defect however many others are held; held by "refuses a change with one wrong change unnoticed, however many others were noticed"
   const passes =

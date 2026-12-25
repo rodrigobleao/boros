@@ -56,14 +56,15 @@ A project may keep that line as a script of its `package.json`:
 { "scripts": { "mutation": "node ../boros/tools/mutation/src/cli.ts" } }
 ```
 
-| Option             | What it does                                                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `--since <commit>` | The change is what the folder holds now and that commit would not: committed or not.                       |
-| `--patch <file>`   | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project. |
-| `--root <folder>`  | The folder of the project, when the tool is started somewhere else.                                        |
-| `--most <n>`       | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.  |
-| `--copies <n>`     | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.     |
-| `--shard <i>/<n>`  | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.    |
+| Option              | What it does                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--since <commit>`  | The change is what the folder holds now and that commit would not: committed or not.                       |
+| `--patch <file>`    | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project. |
+| `--root <folder>`   | The folder of the project, when the tool is started somewhere else.                                        |
+| `--most <n>`        | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.  |
+| `--copies <n>`      | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.     |
+| `--shard <i>/<n>`   | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.    |
+| `--outcomes <file>` | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                 |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
@@ -76,6 +77,28 @@ hash of its file, its place and its kind, so every machine splits it the same wa
 is tried in exactly one part, and the change passes only when every part passes. `--most` counts over
 the whole change, before it is split: a change too large for it is refused in every part that tries
 something, and so is a part that holds none of them.
+
+With `--outcomes` the tool also writes a list to the file named, one entry for each wrong change that it
+tried in this run: its `file`, its `line`, what was done (`shown`) and its `result`. The result is
+`noticed`, `timed out`, `unnoticed`, `unreached` (no test of the package runs that code), `unheld` (the
+tests of the package pass even with the file broken at its top) or `unjudged` (left to the forge, only
+inside a run of boros). The first two count as noticed, and the last as neither. The list is written whether the change passes or is refused, and is empty when there was nothing to try. When the
+tool could tell nothing, it writes no file. What it prints and how it ends are the same with the option
+and without it.
+
+The files of several shards are added up by a script beside the tool, given the folders that hold them:
+
+```sh
+node ../boros/tools/mutation/src/tally.ts <folder>...
+```
+
+It reads every file under those folders, however deep, whose name ends in `.json`, and takes each for a
+file of `--outcomes`: keep no other `.json` there. It prints how many files it read and a table in
+Markdown with, for each source file, how many wrong changes were tried and how many were not noticed, the
+most not noticed first, and a last row with the totals. An `unjudged` one is in neither count. It ends with 0, whatever the counts are. It ends
+with 2, says why and prints no table when no folder is named, when a folder holds no such file, or when a
+file is not one that `--outcomes` writes. It does not know how many shards there were: compare the number
+of files read with it.
 
 ## Run it in a pipeline
 

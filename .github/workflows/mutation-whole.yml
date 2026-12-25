@@ -1,0 +1,132 @@
+name: mutation-whole
+
+# Tries a wrong change on every line of the source, one group of packages at a time, to say how many
+# of them the tests do not notice. It judges nothing: it is a measurement, taken once a week and when a
+# person asks, and it never runs on what a stream offers. `docs/measurements.md` says how to read it.
+on:
+  schedule:
+    - cron: "23 2 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Each group is split into MUTATION_SHARDS shards. The list `shard` of the matrix must match it: it
+# counts from 1 to this number. MOST_WRONG_CHANGES is far above what any group offers, so that the gate
+# leaves none out.
+env:
+  MUTATION_SHARDS: 10
+  MOST_WRONG_CHANGES: 1000000
+
+jobs:
+  shard:
+    name: ${{ matrix.group }} shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [kernel, application, rest]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tests of containers run in this image when it is here, as in the workflow `verify`.
+      - name: Pull the image of the tests
+        run: |
+          for pause in 0 15 45; do
+            sleep "$pause"
+            if docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028; then
+              exit 0
+            fi
+          done
+          echo "The image of the tests could not be pulled, so this shard could tell nothing."
+          exit 1
+      # Against the empty tree every line is an added one, so the gate tries them all.
+      - name: Write the patch of the whole group
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          case "$GROUP" in
+            kernel) paths=(packages/kernel) ;;
+            application) paths=(packages/application packages/adapters/store-sqlite) ;;
+            rest)
+              paths=(
+                packages
+                tools
+                ':(exclude)packages/kernel'
+                ':(exclude)packages/application'
+                ':(exclude)packages/adapters/store-sqlite'
+              )
+              ;;
+            *)
+              echo "The group $GROUP has no paths."
+              exit 1
+              ;;
+          esac
+          empty_tree=$(git hash-object -t tree /dev/null)
+          git diff --no-color --no-ext-diff --no-textconv --text "$empty_tree" HEAD -- "${paths[@]}" \
+            > "$RUNNER_TEMP/group.patch"
+      # The gate ends with 0 when every wrong change was noticed and with 1 when some were not: both are
+      # a measurement. The tally reads every `.json` of the artifact, so what is printed is a `.txt`.
+      - name: Try the wrong changes of the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation-whole"
+          outcomes="$RUNNER_TEMP/mutation-whole/outcomes.json"
+          set +e
+          node tools/mutation/src/cli.ts --patch "$RUNNER_TEMP/group.patch" --shard "$SHARD/$MUTATION_SHARDS" \
+            --outcomes "$outcomes" --most "$MOST_WRONG_CHANGES" | tee "$RUNNER_TEMP/mutation-whole/output.txt"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -gt 1 ] || [ ! -s "$outcomes" ]; then
+            echo "This shard could tell nothing: the mutation gate ended with $status and reached no measurement."
+            exit 1
+          fi
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-whole-${{ matrix.group }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutation-whole
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Adds up the shards that reached a measurement, also when another one did not: the table says how
+  # many files of outcomes it read.
+  tally:
+    if: ${{ !cancelled() }}
+    needs: shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @boros/mutation...
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-whole-*
+          path: ${{ runner.temp }}/shards
+      - name: Tally the shards
+        run: |
+          node tools/mutation/src/tally.ts "$RUNNER_TEMP/shards" > "$RUNNER_TEMP/tally.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/tally.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-whole-tally
+          path: ${{ runner.temp }}/tally.md
+          if-no-files-found: error
+          overwrite: true
