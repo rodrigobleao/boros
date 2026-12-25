@@ -1,8 +1,7 @@
-import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { inspectJob, reapJob } from "@boros/jobs";
-import { isAbsence, MS_PER_SECOND } from "@boros/kernel";
+import { foldersOfJobsUnderWay, reapJob } from "@boros/jobs";
+import { MS_PER_SECOND } from "@boros/kernel";
 import { EVIDENCE_FOLDER, RUNS_FOLDER } from "./constants.ts";
 import { workingIn } from "./instance-lock.ts";
 
@@ -13,21 +12,6 @@ const GATE_DEPTH = 3;
 /** How long the boros that is working has to end after it was asked to, before it is killed. */
 const EXIT_TIMEOUT_MS = 5 * MS_PER_SECOND;
 const EXIT_POLL_MS = 50;
-
-function foldersAt(root: string, depth: number): string[] {
-  if (depth === 0) return [root];
-  let names: string[];
-  try {
-    names = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name);
-  } catch (error) {
-    // A folder that cannot be listed hides jobs that may still run: claiming none would be untrue.
-    if (isAbsence(error)) return [];
-    throw error;
-  }
-  return names.flatMap((name) => foldersAt(join(root, name), depth - 1));
-}
 
 /**
  * Ends the boros that works in the data folder, so that it does not take what comes next for a
@@ -58,15 +42,9 @@ export type Stopped = {
 export async function stopAll(dataDir: string): Promise<Stopped> {
   const worker = await stopWorker(dataDir);
   const folders = [
-    ...foldersAt(join(dataDir, RUNS_FOLDER), RUN_DEPTH),
-    ...foldersAt(join(dataDir, EVIDENCE_FOLDER), GATE_DEPTH),
+    ...(await foldersOfJobsUnderWay(join(dataDir, RUNS_FOLDER), RUN_DEPTH)),
+    ...(await foldersOfJobsUnderWay(join(dataDir, EVIDENCE_FOLDER), GATE_DEPTH)),
   ];
-  let jobs = 0;
-  for (const folder of folders) {
-    const { state } = await inspectJob(folder);
-    if (state !== "running" && state !== "starting") continue;
-    await reapJob(folder);
-    jobs += 1;
-  }
-  return { worker, jobs };
+  for (const folder of folders) await reapJob(folder);
+  return { worker, jobs: folders.length };
 }

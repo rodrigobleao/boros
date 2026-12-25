@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { describeAgentRuntime, RecordedTroubles, runRequest } from "@boros/application/testing";
-import { inspectJob, nodeJob, RESULT_FILE } from "@boros/jobs";
+import { inspectJob, nodeJob, RESULT_FILE, reapJob, startJob } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
+import { REQUEST_FILE } from "./constants.ts";
 import { ProcessRuntime } from "./process-runtime.ts";
+import { writeRequestAllAtOnce } from "./run-folder.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-runs-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -250,5 +252,28 @@ describe("a run that is told to stop", () => {
     await fileIn(kept.workspace.path, "count.txt");
     await runtime.stop(asked("count").run);
     expect((await going).ending.kind).toBe("answered");
+  });
+});
+
+describe("the runs under way", () => {
+  it("leave out a job in a folder whose names are not a stream and a run", async () => {
+    const runsAndOthers = join(root, "runs-and-others");
+    const folders = ["stream-1/run-1", "not a stream/run-1", "stream-1/not a run"].map((name) =>
+      join(runsAndOthers, name),
+    );
+    const runnerIn = (folder: string) => nodeJob(RUNNER, [folder]);
+    try {
+      for (const folder of folders) {
+        mkdirSync(folder, { recursive: true });
+        writeRequestAllAtOnce(join(folder, REQUEST_FILE), runRequest({ path: root, instructions: "hang" }));
+        await startJob(folder, runnerIn(folder));
+      }
+
+      expect(await new ProcessRuntime(runsAndOthers, runnerIn).underWay()).toEqual([
+        { stream: "stream-1", id: "run-1" },
+      ]);
+    } finally {
+      await Promise.all(folders.map(reapJob));
+    }
   });
 });

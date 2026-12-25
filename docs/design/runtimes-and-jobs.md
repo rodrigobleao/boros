@@ -63,7 +63,7 @@ The Claude adapter:
 
 The jobs:
 
-- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/stop.ts:10-12`).
+- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/stop.ts:8-10`).
 - Each caller keeps what is its own: the process runtime reads a stream and a run from the names, the gates adapter groups gates by round, `stop.ts` ends what it finds.
 - What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/at-work.ts:13`).
 

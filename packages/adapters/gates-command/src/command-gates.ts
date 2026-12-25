@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import {
   type EffectRef,
   type GateRequest,
@@ -20,6 +20,7 @@ import {
   type ExecResult,
   type ExecWrapper,
   foldersIn,
+  foldersOfJobsUnderWay,
   isUnderWay,
   markStopped,
   OUTPUT_FILE,
@@ -40,6 +41,8 @@ const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
 
 /** A character takes at most four bytes, so this many bytes hold the end of the output that is kept. */
 const TAIL_BYTES = MAX_GATE_DETAIL_CHARS * 4;
+
+const GATE_DEPTH = 3;
 
 function environment(): Record<string, string> {
   const entries = PASSED_ON.flatMap((name) => {
@@ -252,17 +255,13 @@ export class CommandGates implements GateRunner {
 
   /** The rounds that have a gate under way, whoever started them. */
   async underWay(): Promise<EffectRef[]> {
-    const found: EffectRef[] = [];
-    for (const streamName of foldersIn(this.evidenceDir)) {
-      for (const roundName of foldersIn(join(this.evidenceDir, streamName))) {
-        const stream = StreamIdSchema.safeParse(streamName);
-        const id = EffectIdSchema.safeParse(roundName);
-        if (!stream.success || !id.success) continue;
-        const round = join(this.evidenceDir, streamName, roundName);
-        const gates = await Promise.all(foldersIn(round).map((gate) => isUnderWay(join(round, gate))));
-        if (gates.some(Boolean)) found.push({ stream: stream.data, id: id.data });
-      }
-    }
-    return found;
+    const gates = await foldersOfJobsUnderWay(this.evidenceDir, GATE_DEPTH);
+    const rounds = new Set(gates.map((gate) => dirname(gate)));
+    return [...rounds].flatMap((round) => {
+      const [streamName, roundName] = relative(this.evidenceDir, round).split(sep);
+      const stream = StreamIdSchema.safeParse(streamName);
+      const id = EffectIdSchema.safeParse(roundName);
+      return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
+    });
   }
 }

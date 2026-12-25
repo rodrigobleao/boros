@@ -1,9 +1,13 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inspectJob, nodeJob, reapJob, startJob } from "@boros/jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import { EVIDENCE_FOLDER, RUNS_FOLDER } from "./constants.ts";
 import { stopAll } from "./stop.ts";
+
+const LASTING_JOB = fileURLToPath(new URL("./testing/lasting-job.ts", import.meta.url));
 
 const made: string[] = [];
 
@@ -36,6 +40,23 @@ describe("stopAll", () => {
     mkdirSync(join(folder, RUNS_FOLDER));
     mkdirSync(join(folder, EVIDENCE_FOLDER));
     expect(await stopAll(folder)).toEqual({ worker: false, jobs: 0 });
+  });
+
+  it("ends every run and every gate under way, and counts them", async () => {
+    const folder = dataFolder();
+    const jobs = [
+      join(folder, RUNS_FOLDER, "stream-1", "run-1"),
+      join(folder, EVIDENCE_FOLDER, "stream-1", "round-1", "1-lint"),
+      join(folder, EVIDENCE_FOLDER, "stream-1", "round-1", "2-tests"),
+    ];
+    try {
+      await Promise.all(jobs.map((job) => startJob(job, nodeJob(LASTING_JOB, [job]))));
+
+      expect(await stopAll(folder)).toEqual({ worker: false, jobs: 3 });
+      expect(await Promise.all(jobs.map(inspectJob))).toEqual(jobs.map(() => ({ state: "lost" })));
+    } finally {
+      await Promise.all(jobs.map(reapJob));
+    }
   });
 
   it("fails when the runs folder cannot be listed", async () => {

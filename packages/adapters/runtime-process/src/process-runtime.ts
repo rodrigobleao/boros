@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import {
   type AgentRuntime,
   type EffectRef,
@@ -8,10 +8,12 @@ import {
   type RunRequest,
   type Troubles,
 } from "@boros/application";
-import { foldersIn, isUnderWay, type JobCommand, startJob, stopJob, waitForJob } from "@boros/jobs";
+import { foldersOfJobsUnderWay, type JobCommand, startJob, stopJob, waitForJob } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { writeRequestAllAtOnce } from "./run-folder.ts";
+
+const RUN_DEPTH = 2;
 
 function reportLeftByEndedRun(result: unknown, dir: string): RunReport {
   const report = RunReportSchema.safeParse(result);
@@ -62,17 +64,13 @@ export class ProcessRuntime implements AgentRuntime {
   }
 
   async underWay(): Promise<EffectRef[]> {
-    const found: EffectRef[] = [];
-    for (const streamName of foldersIn(this.runsDir)) {
-      for (const runName of foldersIn(join(this.runsDir, streamName))) {
-        const stream = StreamIdSchema.safeParse(streamName);
-        const id = EffectIdSchema.safeParse(runName);
-        if (!stream.success || !id.success) continue;
-        if (await isUnderWay(join(this.runsDir, streamName, runName)))
-          found.push({ stream: stream.data, id: id.data });
-      }
-    }
-    return found;
+    const folders = await foldersOfJobsUnderWay(this.runsDir, RUN_DEPTH);
+    return folders.flatMap((folder) => {
+      const [streamName, runName] = relative(this.runsDir, folder).split(sep);
+      const stream = StreamIdSchema.safeParse(streamName);
+      const id = EffectIdSchema.safeParse(runName);
+      return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
+    });
   }
 
   async start(request: RunRequest): Promise<RunReport> {
