@@ -185,6 +185,52 @@ describe("a run that picks up a session", () => {
     });
   });
 
+  const noticeAnswered = result({
+    num_turns: 0,
+    result: "No response requested.",
+    structured_output: undefined,
+    modelUsage: totals(600, 0, 10_000, 200),
+    total_cost_usd: 0.02,
+  });
+
+  it("reads past the result that answered a notice the session before left, to the answer to the prompt", () => {
+    const observer = new RunObserver(before, 0, LIMITS);
+    expect(observer.see(noticeAnswered)).toBe("going");
+    expect(observer.see({ ...noticeAnswered, structured_output: null })).toBe("going");
+    expect(observer.see(result({ modelUsage: totals(1_500, 0, 50_000, 900), total_cost_usd: 0.05 }))).toBe(
+      "ended",
+    );
+    const report = observer.report(1);
+    expect(report.ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Added the model and its test." },
+    });
+    expect(report.usage).toMatchObject({
+      inputTokens: 500,
+      outputTokens: 400,
+      costMicroUsd: 20_000,
+      turns: 5,
+    });
+  });
+
+  it.each([
+    ["a turn", { num_turns: 1 }],
+    ["an answer", { structured_output: { status: "done", summary: "Nothing to do." } }],
+    ["an error", { subtype: "error_during_execution", is_error: true }],
+  ])("ends at the first result of a resumed session when it has %s", (_, parts) => {
+    const observer = new RunObserver(before, 0, LIMITS);
+    expect(observer.see({ ...noticeAnswered, ...parts })).toBe("ended");
+  });
+
+  it("ends at a result with no turn and no answer in a session that was not resumed", () => {
+    const observer = new RunObserver(undefined, 0, LIMITS);
+    expect(observer.see(noticeAnswered)).toBe("ended");
+    expect(observer.report(1).ending).toEqual({
+      kind: "failed",
+      why: "The agent ended without the answer that was asked. No response requested.",
+    });
+  });
+
   it("keeps the name of the session, with what it had consumed, when the run left no result", () => {
     const observer = new RunObserver(before, 0, LIMITS);
     observer.broke(new Error("gone"));
