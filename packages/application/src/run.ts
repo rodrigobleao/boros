@@ -8,6 +8,7 @@ import {
   type StreamId,
   type StreamSnapshot,
   selectStartable,
+  waitingForPlace,
 } from "@boros/kernel";
 import { DISK_LOOK_AGAIN_MS, type DiskReading, lookAtDisk, ROOM, waitsForDisk } from "./disk.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
@@ -193,9 +194,7 @@ export async function runUntilIdle(
     const news = asked();
     const disk = await lookAtDisk(app);
     if (disk.kind !== "short") await startReadyStreams(app);
-    const now = app.clock.now();
-    for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
-      if (underWay.has(pending.stream) || !isDue(pending, now) || waitsForDisk(disk, pending)) continue;
+    for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
@@ -208,6 +207,21 @@ export async function runUntilIdle(
       passes.began();
     }
   }
+}
+
+function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
+  const now = app.clock.now();
+  return app.store.transaction(async (tx) => {
+    const pending = await tx.pendingEffects();
+    const waiting = new Set(waitingForPlace(await openIn(tx), app.policy, now, new Set(underWay.keys())));
+    return pending.filter(
+      (each) =>
+        !underWay.has(each.stream) &&
+        !waiting.has(each.stream) &&
+        isDue(each, now) &&
+        !waitsForDisk(disk, each),
+    );
+  });
 }
 
 /**

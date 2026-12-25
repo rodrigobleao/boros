@@ -37,6 +37,7 @@ export {
   nextRelease,
   type StreamSnapshot,
   selectStartable,
+  waitingForPlace,
 } from "./scheduling/schedule.ts";
 export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {
@@ -158,10 +159,10 @@ export {
 export {
   ABSENT,
   type Hold,
-  holdsPlace,
   isInFlight,
   isOver,
   isUnfinished,
   type StreamState,
+  wantsPlace,
 } from "./work/state.ts";
 export { storedEffect, storedEvent } from "./work/stored.ts";

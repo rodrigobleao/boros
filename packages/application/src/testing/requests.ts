@@ -84,3 +84,10 @@ export async function until(holds: () => boolean | Promise<boolean>): Promise<vo
   }
   throw new Error(`What the test waited for did not happen in 10000 turns: ${holds.toString()}`);
 }
+
+const TURNS_FOR_WORK_WITHOUT_A_PLACE_TO_REACH_ITS_REVIEW = 2_000;
+
+export async function letWorkSettle(): Promise<void> {
+  for (let turn = 0; turn < TURNS_FOR_WORK_WITHOUT_A_PLACE_TO_REACH_ITS_REVIEW; turn++)
+    await Promise.resolve();
+}

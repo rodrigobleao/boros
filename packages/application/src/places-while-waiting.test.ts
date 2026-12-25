@@ -1,4 +1,4 @@
-import { holdsPlace, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
+import { InstantSchema, PolicySchema, StreamIdSchema, wantsPlace } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { stateOf } from "./history.ts";
 import type { WorkStore } from "./ports.ts";
@@ -32,7 +32,7 @@ function countingPlaces(store: WorkStore, held: number[]): WorkStore {
       store.transaction(async (tx) => {
         const answer = await work(tx);
         const states = await Promise.all(all.map(async (id) => stateOf(await tx.eventsOf(id))));
-        held.push(states.filter((state) => holdsPlace(state, NO_RUNTIME_HOLDS_THESE_STREAMS_AT)).length);
+        held.push(states.filter((state) => wantsPlace(state, NO_RUNTIME_HOLDS_THESE_STREAMS_AT)).length);
         return answer;
       }),
     close: () => store.close(),

@@ -8,7 +8,7 @@ import { hold, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, instantAt, lastState, walk } from "../testing/walk.ts";
 import { PlanSchema } from "../work/plan.ts";
 import { NO_USAGE, type Route } from "../work/run.ts";
-import { ABSENT, type Hold, holdsPlace, type StreamState } from "../work/state.ts";
+import { ABSENT, type Hold, type StreamState, wantsPlace } from "../work/state.ts";
 import { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./schedule.ts";
 
 /** Streams in states that a real stream can reach, in the order they were created. */
@@ -25,7 +25,7 @@ const streams: fc.Arbitrary<StreamSnapshot[]> = fc
 const now = fc.nat({ max: 30 }).map(instantAt);
 
 const holding = (snapshots: readonly StreamSnapshot[], instant: Instant) =>
-  snapshots.filter((s) => holdsPlace(s.state, instant)).length;
+  snapshots.filter((s) => wantsPlace(s.state, instant)).length;
 
 /** Whether a stream waits for the scheduler: to plan it, or to start its next step. */
 const waitsForAStart = (state: StreamState) => state.status === "ready" || state.status === "queued";

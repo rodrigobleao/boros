@@ -392,7 +392,9 @@ The places of the policy, `maxConcurrentStreams`, are the number of streams at w
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
 A stream that waits only for the checks at its remote holds no place, because nothing of it runs here, and the scheduler may start another in it.
 Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
-When those checks answer, or that hold ends, the stream goes on at once and waits for no place: if another took its own meanwhile, more streams than the limit may be at work until one leaves its place, and the scheduler starts none before that.
+When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
+If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, are not held back.
+So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
 A change that is committed is not started again.

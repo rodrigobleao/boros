@@ -3,7 +3,7 @@ import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts"
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import { type Holds, holdsFrom, startOn } from "../work/held.ts";
-import { type Hold, holdsPlace, type StreamState } from "../work/state.ts";
+import { type Hold, type StreamState, type StreamStatus, wantsPlace } from "../work/state.ts";
 
 export { type Holds, heldUntil, type RuntimeHolds } from "../work/held.ts";
 
@@ -59,6 +59,36 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
   );
 }
 
+const STATUSES_OF_THE_REPOSITORY_ALONE: ReadonlySet<StreamStatus> = new Set(["sealing", "integrating"]);
+
+const takesPlace = (state: StreamState, now: Instant) =>
+  wantsPlace(state, now) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(state.status);
+
+export function placesHeld(
+  streams: readonly StreamSnapshot[],
+  policy: Policy,
+  now: Instant,
+  underWay: ReadonlySet<StreamId>,
+): StreamId[] {
+  const wanting = streams.filter(({ state }) => wantsPlace(state, now));
+  const workGoesOn = (stream: StreamSnapshot) =>
+    underWay.has(stream.id) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(stream.state.status);
+  const first = [...wanting.filter(workGoesOn), ...wanting.filter((stream) => !workGoesOn(stream))];
+  return first.slice(0, policy.maxConcurrentStreams).map((stream) => stream.id);
+}
+
+export function waitingForPlace(
+  streams: readonly StreamSnapshot[],
+  policy: Policy,
+  now: Instant,
+  underWay: ReadonlySet<StreamId>,
+): StreamId[] {
+  const held = new Set(placesHeld(streams, policy, now, underWay));
+  return streams
+    .filter(({ id, state }) => takesPlace(state, now) && !held.has(id))
+    .map((stream) => stream.id);
+}
+
 /**
  * Which streams start now: the planning of one that has no plan, or the next step of one that has.
  * Streams come in the order they were created, and the oldest that wait for a start take the places
@@ -66,18 +96,14 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
  * work, or when the route that the policy names to use while that one is held does. One whose
  * routes are both on hold keeps its turn and waits, and does not keep a stream on another runtime,
  * or on another model of the same runtime, from starting.
- *
- * A stream that waited only for the checks at the remote goes on at once when they answer. If
- * another took its place meanwhile, more streams than the policy says are at work until one of them
- * leaves its place, and none starts before that.
  */
 export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
   now: Instant,
 ): StreamId[] {
-  const held = streams.filter((stream) => holdsPlace(stream.state, now)).length;
-  const free = Math.max(0, policy.maxConcurrentStreams - held);
+  const wanting = streams.filter((stream) => wantsPlace(stream.state, now)).length;
+  const free = Math.max(0, policy.maxConcurrentStreams - wanting);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {
     const routing = nextRoutingOf(state, policy);

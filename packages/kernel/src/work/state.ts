@@ -202,7 +202,7 @@ export function isInFlight(state: StreamState): boolean {
   return IN_FLIGHT.has(state.status);
 }
 
-export function holdsPlace(state: StreamState, now: Instant): boolean {
+export function wantsPlace(state: StreamState, now: Instant): boolean {
   switch (state.status) {
     case "verifying":
     case "reverifying":
