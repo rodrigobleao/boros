@@ -7,7 +7,7 @@ export const MAX_FETCHED_TEXT_CHARS = 20_000;
 // why: four times the fetches of the deepest research planned, and few enough that a report with each at its largest text is still a file read at once; held by "takes as many fetches as its limit, and refuses one more"
 export const MAX_FETCHES = 50;
 
-const WebAddressSchema = PlaceSchema.unwrap().shape.address;
+export const WebAddressSchema = PlaceSchema.unwrap().shape.address;
 
 const FetchSchema = z.discriminatedUnion("status", [
   z.object({
