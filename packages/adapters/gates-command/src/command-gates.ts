@@ -151,7 +151,7 @@ export type ContainerRunner = {
 
 export type GateOptions = {
   /** How each command is held in: a sandbox, for example. Run as it is when not given. */
-  readonly wrap?: ExecWrapper;
+  readonly wrap?: (request: GateRequest) => ExecWrapper;
   /** The way to run a round in a container, for the projects that ask for one. */
   readonly inContainer?: ContainerRunner;
   /** The longest that a round goes without looking at a command it waits for. */
@@ -178,7 +178,7 @@ export class CommandGates implements GateRunner {
    * run: it is never run with less than it asked for.
    */
   private async holdFor(request: GateRequest): Promise<ExecWrapper | undefined> {
-    if (!request.inContainer) return this.options.wrap;
+    if (!request.inContainer) return this.options.wrap?.(request);
     const runner = this.options.inContainer;
     if (!runner)
       throw new Error("The project wants its gates in a container, and boros was given no way to run one.");

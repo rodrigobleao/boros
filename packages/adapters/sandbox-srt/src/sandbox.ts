@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import type { Isolation } from "@boros/application";
+import { dirname, join, relative, sep } from "node:path";
+import type { GateRequest, Isolation } from "@boros/application";
 import { type ExecSpec, type ExecWrapper, runCommand } from "@boros/jobs";
 import { z } from "zod";
 
@@ -45,26 +45,50 @@ function bothNames(path: string): string[] {
   }
 }
 
+function liesInFolder(path: string, folder: string): boolean {
+  const way = relative(folder, path);
+  return way !== ".." && !way.startsWith(`..${sep}`);
+}
+
+function readableOutsideDenied(paths: readonly string[], denied: readonly string[]): string[] {
+  return paths.flatMap((path) => {
+    const names = bothNames(path);
+    const opensDenied = names.some((name) => denied.some((folder) => liesInFolder(name, folder)));
+    return opensDenied ? [] : names;
+  });
+}
+
+export type RoundToHold = Pick<GateRequest, "patch">;
+
 /**
  * Holds a command in the sandbox of the Anthropic Sandbox Runtime, the one Claude Code uses for the
  * shell of an agent. The command writes only in its working folder, in a temporary folder of its
  * own and where the isolation adds, reads nothing the isolation denies, and reaches only the hosts
  * the isolation allows.
  */
-export function sandboxFor(isolation: Isolation): ExecWrapper {
+export function sandboxFor(isolation: Isolation, home: string): (round: RoundToHold) => ExecWrapper {
+  return (round: RoundToHold) => sandboxForRound(isolation, home, round);
+}
+
+function sandboxForRound(isolation: Isolation, home: string, round: RoundToHold): ExecWrapper {
   const cli = runtimeCli();
+  const denied = isolation.deniedReadPaths.flatMap(bothNames);
   return (spec: ExecSpec, dir: string): ExecSpec => {
     const temp = join(dir, TEMP_FOLDER);
     mkdirSync(temp, { recursive: true });
     const settings = join(dir, SETTINGS_FILE);
+    const patch = round.patch === undefined ? [] : [round.patch];
     const writable = [spec.cwd, temp, ...isolation.writablePaths].flatMap(bothNames);
+    const opened = [spec.cwd, temp, ...isolation.readablePaths, ...isolation.writablePaths, ...patch];
+    const unwritable = [join(spec.cwd, WORKSPACE_LINK), ...patch, ...isolation.protectedPaths];
     writeFileSync(
       settings,
       JSON.stringify({
         filesystem: {
-          denyRead: isolation.deniedReadPaths.flatMap(bothNames),
+          denyRead: [...bothNames(home), ...denied],
+          allowRead: readableOutsideDenied(opened, denied),
           allowWrite: writable,
-          denyWrite: [join(spec.cwd, WORKSPACE_LINK), ...isolation.protectedPaths].flatMap(bothNames),
+          denyWrite: unwritable.flatMap(bothNames),
         },
         network: {
           allowedDomains: [...isolation.allowedDomains],
@@ -102,6 +126,6 @@ export async function sandboxWorks(scratch: string, isolation: Isolation): Promi
     timeoutMs: PROBE_TIMEOUT_MS,
   };
   mkdirSync(scratch, { recursive: true });
-  const result = await runCommand(scratch, sandboxFor(isolation)(spec, scratch));
+  const result = await runCommand(scratch, sandboxFor(isolation, scratch)({})(spec, scratch));
   return result?.exitCode === 0;
 }

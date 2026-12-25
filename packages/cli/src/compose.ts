@@ -80,7 +80,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
   const repositories = projects.map((each) => each.repository);
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   // The gates run what an agent wrote, so they are held to the limits of a run.
-  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
+  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation, homedir()) } : {};
   // One for all: the troubles of the issues and of the runs are said on the error output with the others, each once.
   const troubles = new TroublesSaidOnce();
   const runtime = new ProcessRuntime(

@@ -91,6 +91,19 @@ describe("gates that are commands", () => {
     expect(await gates.run(renamed)).toEqual({ kind: "passed" });
   });
 
+  it("hand what holds their commands the round, which names its change", async () => {
+    const patch = join(folder, "held.patch");
+    const told: (string | undefined)[] = [];
+    const wrap = (request: GateRequest) => {
+      told.push(request.patch);
+      return (spec: ExecSpec) => spec;
+    };
+    const held = new CommandGates(evidence, { slowestPollMs: 50, wrap });
+    const request = { ...round([gate("lint", NOTHING), gate("tests", NOTHING)]), patch };
+    expect(await held.run(request)).toEqual({ kind: "passed" });
+    expect(told).toEqual([patch]);
+  });
+
   it("say nothing of a change to the commands of a round that has none", async () => {
     const untold = 'process.exit("BOROS_PATCH" in process.env ? 1 : 0)';
     expect(await gates.run(round([gate("install", untold)]))).toEqual({ kind: "passed" });

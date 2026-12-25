@@ -851,9 +851,12 @@ That description is the isolation.
 Each runtime turns it into its own sandbox.
 The session itself is not in that sandbox, and reaches the hosts that its runtime needs.
 Where the policy opens the ports and the machine is not Linux, a command of a run can call whatever listens on the machine, the API of boros included.
-The commands of the gates, which run what the agent wrote, are held in a sandbox of their own, built from the same description, that holds them less tightly.
+The commands of the gates, which run what the agent wrote, are held in a sandbox of their own, built from the same description.
 They write only in the workspace, in a temporary folder of their own and in the folders the policy adds, and reach only the hosts the policy allows.
-They read the whole machine but the paths that no run may read: `isolation.readablePaths` does not apply to them, and the home of the user is closed only to the shell of an agent.
+They read no more of the home of the user than a run does: it is closed to them but for the workspace, the temporary folder of their job, the paths that the policy opens to read or to write, the installation of the Node that runs boros, and the patch that their round is told of, which they cannot write.
+A path that lies in a denied one is not opened, and a denied path inside an opened folder stays denied.
+The repository of a project is not opened by this: a project whose gates call git on a repository that lies in the home names it in `isolation.readablePaths`.
+Outside the home a gate reads whatever is not denied.
 With `isolation.gates: open` nothing holds the commands of the gates.
 
 A project may name a container, and then its gates run there and not in the workspace.

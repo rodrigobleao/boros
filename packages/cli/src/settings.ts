@@ -43,6 +43,9 @@ const SECRETS_AT_HOME = [
   ".npmrc",
   ".pypirc",
   "Library/Keychains",
+  ".okta",
+  ".vault-token",
+  ".terraform.d/credentials.tfrc.json",
   // Where the agents keep their own sign-in. The agent is started by its program, which reads
   // these itself: nothing that the agent runs or opens has a reason to.
   ".claude/.credentials.json",
