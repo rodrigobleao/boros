@@ -173,6 +173,7 @@ describe("reading the policy file", () => {
     expect(installed.isolation?.deniedReadPaths).toContain("/home/ana/.ssh");
     expect(installed.isolation?.deniedReadPaths).toContain(join(folder, "data", "boros.db"));
     expect(installed.isolation?.readablePaths).toEqual(["/home/ana/.nodes/24"]);
+    expect(installed.policyFile).toBe(join(folder, "data", "policy.yaml"));
   });
 
   it("reads the one of the data folder when none is named, and says where it is", () => {
@@ -192,6 +193,7 @@ describe("reading the policy file", () => {
     const { folder, at } = folderWith({ "data/policy.yaml": "routes: 3\n", "mine.yaml": POLICY });
     const found = read(folder, relative(process.cwd(), at("mine.yaml")));
     expect(found.findings[1]).toMatchObject({ status: "ok", where: at("mine.yaml") });
+    expect(found.installed.policyFile).toBe(at("mine.yaml"));
   });
 
   it("makes a finding of a named file that is not there, and leaves the policy unknown", () => {

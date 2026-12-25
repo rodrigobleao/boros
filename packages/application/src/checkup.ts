@@ -43,18 +43,13 @@ const kept = {
   said: z.string().max(MAX_SAID_CHARS).optional(),
 };
 
-/** What to do about a thing that is wrong, in words that need no knowledge of the code. */
 const advice = z.string().min(1).max(MAX_ADVICE_CHARS);
 
-/**
- * What a look at one thing found. `ok`: it is as boros needs it. `wrong`: boros cannot work, or will
- * fail at that point, and the finding says what to do. `absent`: a part that this installation does
- * not ask for, so nothing is wrong.
- */
 export const FindingSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...common, ...kept, status: z.literal("ok") }),
-  z.strictObject({ ...common, ...kept, status: z.literal("absent") }),
+  z.strictObject({ ...common, ...kept, status: z.literal("warn"), advice }),
   z.strictObject({ ...common, ...kept, status: z.literal("wrong"), advice }),
+  z.strictObject({ ...common, ...kept, status: z.literal("absent") }),
 ]);
 export type Finding = z.infer<typeof FindingSchema>;
 
@@ -65,8 +60,9 @@ export type Finding = z.infer<typeof FindingSchema>;
  */
 export const PublicFindingSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...common, status: z.literal("ok") }),
-  z.strictObject({ ...common, status: z.literal("absent") }),
+  z.strictObject({ ...common, status: z.literal("warn"), advice }),
   z.strictObject({ ...common, status: z.literal("wrong"), advice }),
+  z.strictObject({ ...common, status: z.literal("absent") }),
 ]);
 export type PublicFinding = z.infer<typeof PublicFindingSchema>;
 
@@ -75,6 +71,7 @@ export type Installed = {
   readonly projects: readonly ProjectConfig[];
   readonly policy?: Policy | undefined;
   readonly isolation?: Isolation | undefined;
+  readonly policyFile?: string | undefined;
 };
 
 /**
@@ -106,7 +103,7 @@ function bounded(finding: Finding): Finding {
     ...(where === undefined ? {} : { where: cut(where, MAX_WHERE_CHARS) }),
     ...(said === undefined ? {} : { said: cut(said, MAX_SAID_CHARS) }),
   };
-  return held.status === "wrong" ? { ...held, advice: cut(held.advice, MAX_ADVICE_CHARS) } : held;
+  return "advice" in held ? { ...held, advice: cut(held.advice, MAX_ADVICE_CHARS) } : held;
 }
 
 /** What one part found. A part that fails is itself a thing that is wrong, with what the failure said. */

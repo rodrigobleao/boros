@@ -30,14 +30,16 @@ export const ALL_OK = [
   "--     GitHub (shop)",
   "--     notices (shop)",
   "--     service",
+  "--     service log",
   "ok     listen address",
+  "--     local ports",
 ];
 
 /** The mark and the name at the start of each line of a finding: what was looked at, and how it is. */
 export function marked(output: string): string[] {
   return output
     .split("\n")
-    .filter((line) => /^(ok|WRONG|--) /.test(line))
+    .filter((line) => /^(ok|WARN|WRONG|--) /.test(line))
     .map((line) => line.slice(0, 35).trimEnd());
 }
 

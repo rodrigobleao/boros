@@ -954,25 +954,31 @@ What cannot be known without writing or spending is said as not known.
 | GitHub                        | `issues-github`                    | Readings with the secret, and what GitHub tells of its rights |
 | The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
 | The service of the system     | The command line                   | Its file, and what launchd says of it                         |
+| The log of the service        | The command line                   | The size of the file its file names, against a limit          |
 | Where boros listens           | The command line                   | The address the service or the command line gives             |
+| The local ports of the policy | The command line                   | Open in the policy of a boros that serves, or of the service  |
 
 The command line also reads the project files and the policy file that it is given, and a file that is missing or wrong is the first finding.
 It then looks at everything that does not need that file.
 The API has no such finding: a boros that serves read its files when it started.
 
-A finding is data: a name that is the same every time, the project it is of when it is of one, how the thing is, one sentence that boros wrote, and the advice when it is wrong.
+A finding is data: a name that is the same every time, the project it is of when it is of one, how the thing is, one sentence that boros wrote, and the advice when it warns or is wrong.
 `ok` is as boros needs it.
+`warn` is a thing that boros can work with, but that is past a limit or is a set-up its owner should choose knowingly; it says what to do, and `boros doctor` still ends with 0.
 `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end with 1.
 `absent` is a part that the installation does not ask for, or a data folder, a database or a backup that is not there yet.
 The disk is `absent` when the policy sets its floor to 0.
 The address is the one in the file of the service when the service is installed, and else the one of the command line, and it is `wrong` when boros would refuse to listen on it.
+The service log is the file that the file of the service names, whatever data folder the command line names; only its size is read, and it warns from 100 MB, since boros never cuts it.
+The local ports are judged by the policy of a boros started as `boros serve`, whose command makes the parts it hands to the API as serving, and in `boros doctor` by the policy that it read, when that is the file that the installed service is started with; a service started with another policy file is a warning that names that file and judges nothing, and a `boros serve` started by hand is not seen from another boros, which the finding says.
+When the policy cannot be read, nothing is found of the local ports, and the policy file is told as wrong where it was read.
 A finding may also hold a path of the machine and what a program or a file said, as it said it.
-Those two stay on the machine: the command line shows them under a finding that is wrong, `--json` gives them, and the API never sends them.
+Those two stay on the machine: the command line shows them under a finding that warns or is wrong, `--json` gives them, and the API never sends them.
 
 For whoever builds a front: `GET /v1/checkup` is the set-up screen.
 It is one call for the whole installation, since most of what is looked at is of no project: group the findings by `project`, and show those without one as the machine.
-Show `seen` as it is, and `advice` under what is `wrong`: both are whole sentences.
-`canWork` is false while anything is wrong.
+Show `seen` as it is, and `advice` under what is `warn` or `wrong`: both are whole sentences.
+`canWork` is false only while something is `wrong`: a warning leaves it true.
 The call may take a few seconds, since a remote and GitHub are read, and it may be made again whenever the screen is opened.
 
 ## Dying at any moment

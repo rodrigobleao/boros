@@ -4,7 +4,7 @@ import { type FilesNamed, readFiles } from "./doctor-files.ts";
 import { partsOf } from "./doctor-parts.ts";
 
 /** How each finding is marked at the start of its line, in letters that read without any colour. */
-const MARKS = { ok: "ok", wrong: "WRONG", absent: "--" } as const;
+const MARKS = { ok: "ok", warn: "WARN", wrong: "WRONG", absent: "--" } as const;
 
 /** The width of the mark with the space after it, and of the name of what was looked at with its project. */
 const MARK_COLUMN_CHARS = 7;
@@ -13,15 +13,10 @@ const NAME_COLUMN_CHARS = 28;
 /** What stands before each line under a finding: the width of the mark, so that the names stay in one column. */
 const UNDER = " ".repeat(MARK_COLUMN_CHARS);
 
-/**
- * One finding as the command line shows it: a line with its mark, what was looked at and what was
- * seen. Under a wrong one, where it is on this machine, what a program or a file said of it, and
- * what to do.
- */
 function linesOf(finding: Finding): string[] {
   const label = finding.project === undefined ? finding.name : `${finding.name} (${finding.project})`;
   const line = `${MARKS[finding.status].padEnd(MARK_COLUMN_CHARS)}${label.padEnd(NAME_COLUMN_CHARS)} ${finding.seen}`;
-  if (finding.status !== "wrong") return [line];
+  if (!("advice" in finding)) return [line];
   return [
     line,
     ...(finding.where === undefined ? [] : [`${UNDER}at: ${finding.where}`]),
@@ -33,7 +28,7 @@ function linesOf(finding: Finding): string[] {
 /** What a look found, a line for each finding, and a last line with the counts and what they mean. */
 export function doctorLines(findings: readonly Finding[]): string[] {
   const count = (status: Finding["status"]) => findings.filter((finding) => finding.status === status).length;
-  const counts = `${findings.length} looked at: ${count("ok")} ok, ${count("wrong")} wrong, ${count("absent")} absent.`;
+  const counts = `${findings.length} looked at: ${count("ok")} ok, ${count("warn")} warn, ${count("wrong")} wrong, ${count("absent")} absent.`;
   const verdict = canWork(findings)
     ? "boros has what it needs here."
     : "boros cannot work here until what is WRONG is put right.";

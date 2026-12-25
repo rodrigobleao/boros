@@ -21,6 +21,7 @@ import { IDS } from "./ids.ts";
 import { withGitHub } from "./issues.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
+import { thisMachine } from "./service.ts";
 import {
   deniedOnThisMachine,
   isolationOn,
@@ -126,4 +127,8 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     isolation,
     parts: partsOf(dataDir, listen ?? DEFAULT_LISTEN),
   };
+}
+
+export function withPartsOfServing(app: Application, dataDir: string, listen: string): Application {
+  return { ...app, parts: partsOf(dataDir, listen, thisMachine(), process.env, true) };
 }

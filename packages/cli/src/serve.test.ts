@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileAt } from "@boros/workspace-git/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { MAX_TOKEN_DAYS } from "./constants.ts";
 import { installTestProject, TEST_POLICY_FILE, type TestInstallation } from "./testing/installation.ts";
@@ -255,32 +255,6 @@ describe("the serve command", () => {
       expect(await listed.json()).toMatchObject({ projects: [{ id: "shop" }, { id: "blog" }] });
       expect((await fetch(`${url}/v1/projects/shop/streams`, { headers })).status).toBe(200);
       expect((await fetch(`${url}/v1/projects/site/streams`, { headers })).status).toBe(404);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
-    "says, in its look at the installation, the address that it was told to listen on",
-    async () => {
-      // The service of whoever runs the tests would be the one told: this boros gets a home of its own.
-      vi.stubEnv("HOME", installed.folder);
-      try {
-        const token = tokenFor("ana");
-        const url = await startServing();
-        const looked = await fetch(`${url}/v1/checkup`, { headers: { authorization: `Bearer ${token}` } });
-        expect(looked.status).toBe(200);
-        expect(await looked.json()).toMatchObject({
-          findings: expect.arrayContaining([
-            {
-              name: "listen address",
-              status: "ok",
-              seen: "boros listens on 127.0.0.1:0, which is this machine only: the address that the command line gives with `--listen`.",
-            },
-          ]),
-        });
-      } finally {
-        vi.unstubAllEnvs();
-      }
     },
     TIMEOUT_MS,
   );

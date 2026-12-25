@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { LAUNCHCTL, PS, SERVICE_LABEL, SERVICE_LOG_FILE, thisMachine } from "./service.ts";
-import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
+import { listenAddressOf, logFileOf, propertyList, serviceFilesOf, variablesOf } from "./service-plist.ts";
 
 const SPEC = {
   label: "x.y",
@@ -91,6 +91,41 @@ describe("the address that a property list tells boros to listen on", () => {
     expect(told()).toBeUndefined();
     expect(told("--listener", "127.0.0.1:8787")).toBeUndefined();
     expect(listenAddressOf("<plist/>")).toBeUndefined();
+  });
+});
+
+describe("the data folder and the policy file that a property list starts the service with", () => {
+  const files = (...served: string[]) =>
+    serviceFilesOf(propertyList({ ...SPEC, arguments: ["/node", "serve", ...served] }));
+
+  it("are the ones that follow --data and --policy, in the next argument or after an equals sign", () => {
+    expect(files("--data", "/d&x", "--policy", "/p.yaml")).toEqual({
+      dataDir: "/d&x",
+      policyFile: "/p.yaml",
+    });
+    expect(files("--data=/d", "--policy=/p.yaml")).toEqual({ dataDir: "/d", policyFile: "/p.yaml" });
+  });
+
+  it("are of the folder where launchd starts the service when they are not absolute, and the default data folder when none is named", () => {
+    expect(files("--data", "data", "--policy", "p.yaml")).toEqual({
+      dataDir: "/w/data",
+      policyFile: "/w/p.yaml",
+    });
+    expect(files()).toEqual({ dataDir: "/w/.boros", policyFile: undefined });
+    expect(files("--old--data", "/x", "--no--policy", "/p.yaml")).toEqual({
+      dataDir: "/w/.boros",
+      policyFile: undefined,
+    });
+  });
+
+  it("are of the root when the property list names no folder, since launchd starts the program there", () => {
+    expect(serviceFilesOf("<string>--data</string> <string>d</string>")).toEqual({
+      dataDir: "/d",
+      policyFile: undefined,
+    });
+    const another =
+      "<key>OldWorkingDirectory</key> <string>/x</string> <string>--data</string> <string>d</string>";
+    expect(serviceFilesOf(another)).toEqual({ dataDir: "/d", policyFile: undefined });
   });
 });
 

@@ -13,7 +13,7 @@ import {
 } from "@boros/application";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
 import { overview, RequestSchema, reportLines, status, submit, tell, work } from "./commands.ts";
-import { CLOCK, compose } from "./compose.ts";
+import { CLOCK, compose, withPartsOfServing } from "./compose.ts";
 import {
   ACCESS_FILE,
   DEFAULT_DATA_DIR,
@@ -112,7 +112,8 @@ async function serveUntilTold(asked: Invocation, opening: Opening<Application>):
   // What it is told is read before the installation is opened: an address or an access file that is wrong starts nothing.
   addressOf(asked.listen);
   const access = loadAccess(asked.accessFile);
-  const serving = await serve(opening.open(), asked.dataDir, access, asked.listen);
+  const app = withPartsOfServing(opening.open(), asked.dataDir, asked.listen);
+  const serving = await serve(app, asked.dataDir, access, asked.listen);
   // Until a listener is there, a signal ends the process at once, so it is there before the line that a caller waits for.
   const told = new Promise<void>((resolve) => {
     process.once("SIGTERM", resolve);

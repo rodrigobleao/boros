@@ -28,6 +28,14 @@ const DATABASE: Finding = {
   said: "pragma user_version = 9",
   advice: "Use the boros that made it.",
 };
+const LOG: Finding = {
+  name: "service log",
+  status: "warn",
+  seen: "The service log has grown past 50 MB.",
+  where: "/data/service.log",
+  said: "52428801 bytes",
+  advice: "Move the log aside: the service starts a new one.",
+};
 
 describe("a look at an installation", () => {
   it("gathers what every part found, the parts in the order given and the findings of each in its own", async () => {
@@ -142,6 +150,14 @@ describe("a look at an installation", () => {
     expect(FindingSchema.safeParse(long).success).toBe(false);
   });
 
+  it("cuts the advice of a finding that warns as it cuts that of one that is wrong", async () => {
+    const long: Finding = { ...LOG, advice: "a".repeat(601) };
+    const [cut] = await checkUp([partThatFinds("long", [long])], INSTALLED);
+    expect(cut).toEqual({ ...LOG, advice: "a".repeat(600) });
+    expect(FindingSchema.safeParse(cut).success).toBe(true);
+    expect(FindingSchema.safeParse(long).success).toBe(false);
+  });
+
   it("keeps a finding that fits as it is, with no key it did not have", async () => {
     const atTheLimit: Finding = { name: "n".repeat(60), status: "ok", seen: "s".repeat(400) };
     const [same] = await checkUp([partThatFinds("fits", [atTheLimit])], INSTALLED);
@@ -163,13 +179,15 @@ describe("a look at an installation", () => {
 });
 
 describe("whether boros can work", () => {
-  it("can when nothing is wrong, also when parts are absent or nothing was looked at", () => {
+  it("can when nothing is wrong, also when parts warn, are absent or nothing was looked at", () => {
     expect(canWork([GIT, REMOTE])).toBe(true);
+    expect(canWork([GIT, LOG, REMOTE])).toBe(true);
     expect(canWork([])).toBe(true);
   });
 
   it("cannot as soon as one thing is wrong", () => {
     expect(canWork([GIT, DATABASE, REMOTE])).toBe(false);
+    expect(canWork([LOG, DATABASE])).toBe(false);
   });
 });
 
@@ -182,35 +200,64 @@ describe("a finding that leaves the machine", () => {
       advice: "Use the boros that made it.",
     });
     expect(publicOf(REMOTE)).toStrictEqual(REMOTE);
+    expect(publicOf(LOG)).toStrictEqual({
+      name: "service log",
+      status: "warn",
+      seen: "The service log has grown past 50 MB.",
+      advice: "Move the log aside: the service starts a new one.",
+    });
   });
 
-  it("has no place for a path of the machine or for what a program said", () => {
-    expect(PublicFindingSchema.safeParse(publicOf(DATABASE)).success).toBe(true);
+  it("has no place for a path of the machine or for what a program said, however the thing is", () => {
+    for (const finding of [GIT, LOG, DATABASE, REMOTE]) {
+      const told = publicOf(finding);
+      expect(PublicFindingSchema.safeParse(told).success).toBe(true);
+      expect(PublicFindingSchema.safeParse({ ...told, where: "/home" }).success).toBe(false);
+      expect(PublicFindingSchema.safeParse({ ...told, said: "anything" }).success).toBe(false);
+    }
     expect(PublicFindingSchema.safeParse(DATABASE).success).toBe(false);
-    expect(PublicFindingSchema.safeParse({ ...GIT, where: "/home" }).success).toBe(false);
-    expect(PublicFindingSchema.safeParse({ ...GIT, said: "anything" }).success).toBe(false);
   });
 });
 
 describe("the shape of a finding", () => {
-  it("asks for advice with a wrong one, and takes none with another", () => {
+  it("takes no key that it does not know, however the thing is", () => {
+    for (const finding of [GIT, LOG, DATABASE, REMOTE]) {
+      expect(FindingSchema.safeParse(finding).success).toBe(true);
+      expect(FindingSchema.safeParse({ ...finding, severity: "high" }).success).toBe(false);
+      expect(PublicFindingSchema.safeParse({ ...publicOf(finding), severity: "high" }).success).toBe(false);
+    }
+  });
+
+  it("asks for advice with one that warns or is wrong, and takes none with another", () => {
     const { advice: _advice, ...silent } = DATABASE;
     expect(FindingSchema.safeParse(silent).success).toBe(false);
+    const { advice: _unadvised, ...quiet } = LOG;
+    expect(FindingSchema.safeParse(quiet).success).toBe(false);
+    expect(PublicFindingSchema.safeParse({ ...publicOf(LOG), advice: undefined }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...LOG, advice: "" }).success).toBe(false);
     expect(FindingSchema.safeParse({ ...GIT, advice: "Do something." }).success).toBe(false);
     expect(FindingSchema.safeParse({ ...REMOTE, advice: "Do something." }).success).toBe(false);
     expect(PublicFindingSchema.safeParse({ ...GIT, advice: "Do something." }).success).toBe(false);
   });
 
-  it("takes the three ways a thing can be, and no other", () => {
+  it("takes the four ways a thing can be, and no other", () => {
     for (const status of ["ok", "absent"]) {
       expect(FindingSchema.safeParse({ ...GIT, status }).success).toBe(true);
       expect(PublicFindingSchema.safeParse({ ...GIT, status }).success).toBe(true);
     }
-    expect(FindingSchema.safeParse({ ...GIT, status: "warning" }).success).toBe(false);
+    for (const status of ["warn", "wrong"]) {
+      expect(FindingSchema.safeParse({ ...LOG, status }).success).toBe(true);
+      expect(PublicFindingSchema.safeParse({ ...publicOf(LOG), status }).success).toBe(true);
+    }
+    for (const status of ["warning", "pass", "fail", "WARN"]) {
+      expect(FindingSchema.safeParse({ ...GIT, status }).success).toBe(false);
+      expect(FindingSchema.safeParse({ ...LOG, status }).success).toBe(false);
+      expect(PublicFindingSchema.safeParse({ ...publicOf(LOG), status }).success).toBe(false);
+    }
   });
 
   it("has a place for a path of the machine and for what a program said, however the thing is", () => {
-    for (const finding of [GIT, REMOTE, DATABASE]) {
+    for (const finding of [GIT, REMOTE, LOG, DATABASE]) {
       const whole = { ...finding, where: "/usr/bin/git", said: "git version 2.50.0" };
       expect(FindingSchema.parse(whole)).toEqual(whole);
     }

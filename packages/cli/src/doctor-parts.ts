@@ -10,24 +10,20 @@ import { DATABASE_FILE } from "./constants.ts";
 import { BackupsCheckup } from "./doctor-backups.ts";
 import { DiskCheckup } from "./doctor-disk.ts";
 import { ListenCheckup } from "./doctor-listen.ts";
+import { LocalPortsCheckup } from "./doctor-local-ports.ts";
 import { DataFolderCheckup, LockCheckup, NodeCheckup, OwnFilesCheckup } from "./doctor-machine.ts";
 import { RuntimesCheckup, sandboxedAmong } from "./doctor-runtimes.ts";
 import { ServiceCheckup } from "./doctor-service.ts";
+import { ServiceLogCheckup } from "./doctor-service-log.ts";
 import { apiFrom } from "./issues.ts";
 import { type Machine, thisMachine } from "./service.ts";
 
-/**
- * The parts of an installation that can look at themselves, in the order their findings are told:
- * what boros is run with, then where it keeps the work, then who does the work and what holds it,
- * then what a project asks of the outside, then the service and where boros listens. This is the
- * only place that knows which adapter looks at what, as `compose` is for the work. `listen` is the
- * address of the command line. Making the parts looks at nothing and opens nothing.
- */
 export function partsOf(
   dataDir: string,
   listen: string,
   machine: Machine = thisMachine(),
   environment: Readonly<Record<string, string | undefined>> = process.env,
+  serving = false,
 ): Examinable[] {
   return [
     new NodeCheckup(),
@@ -44,6 +40,8 @@ export function partsOf(
     new GitHubCheckup({ api: apiFrom(environment), machine: environment }),
     new NoticesCheckup(environment),
     new ServiceCheckup(machine),
+    new ServiceLogCheckup(machine),
     new ListenCheckup(listen, machine),
+    new LocalPortsCheckup(serving, machine),
   ];
 }

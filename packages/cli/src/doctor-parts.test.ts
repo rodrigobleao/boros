@@ -1,16 +1,17 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Examinable } from "@boros/application";
 import { credentialProgram, FakeGitHub, reachOnly } from "@boros/issues-github/testing";
 import { createRemote, createRepository } from "@boros/workspace-git/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { compose } from "./compose.ts";
+import { compose, withPartsOfServing } from "./compose.ts";
 import { doctor } from "./doctor.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
-import { TEST_POLICY_FILE } from "./testing/installation.ts";
+import { scenarioSettings, TEST_POLICY_FILE } from "./testing/installation.ts";
 import { serviceBench } from "./testing/service-bench.ts";
 
 const bench = serviceBench();
@@ -57,7 +58,9 @@ describe("the parts of an installation", () => {
     "GitHub",
     "notices",
     "service",
+    "service log",
     "listen address",
+    "local ports",
   ];
   let github: FakeGitHub | undefined;
   afterEach(() => github?.close());
@@ -106,6 +109,36 @@ describe("the parts of an installation", () => {
         { status: "ok", seen: expect.stringContaining(`boros listens on ${DEFAULT_LISTEN},`) },
       ]);
     } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("warn of the local ports that the policy opens in a boros whose parts were made for serving, and in no other", async () => {
+    const repository = await shop();
+    const project = z.any().parse({ id: "shop", organization: "acme", repository, trunk: "main" });
+    vi.stubEnv("HOME", bench.home);
+    const settings = scenarioSettings({ isolation: { gates: "open", localPorts: true } });
+    const dataDir = join(bench.folder, "data");
+    const app = compose({ dataDir, project, settings });
+    const seenBy = async (parts: readonly Examinable[], about: string) => {
+      expect(parts.map((part) => part.about)).toEqual(ABOUTS);
+      return await parts
+        .find((part) => part.about === about)
+        ?.examine({ projects: [], isolation: app.isolation });
+    };
+    try {
+      const serving = withPartsOfServing(app, dataDir, "localhost:9000");
+      expect(await seenBy(serving.parts, "local ports")).toMatchObject([
+        { name: "local ports", status: "warn", advice: expect.stringContaining("isolation.localPorts") },
+      ]);
+      expect(await seenBy(serving.parts, "listen address")).toMatchObject([
+        { status: "ok", seen: expect.stringContaining("boros listens on localhost:9000,") },
+      ]);
+      expect(serving.store).toBe(app.store);
+      expect(serving.isolation).toBe(app.isolation);
+      expect(await seenBy(app.parts, "local ports")).toMatchObject([{ status: "absent" }]);
+    } finally {
+      await app.store.close();
       vi.unstubAllEnvs();
     }
   });

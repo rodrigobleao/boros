@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { DEFAULT_DATA_DIR } from "./constants.ts";
+
 /** The text of the property list of a launch agent, and what is read back from it. */
 
 export type AgentSpec = {
@@ -79,19 +82,35 @@ export function variablesOf(list: string): string[] {
   return [...environment.matchAll(/<key>([^<]*)<\/key>/g)].map((found) => unescapeXml(found[1] ?? ""));
 }
 
-/**
- * The address that an installed service is told to listen on, as its property list says: what follows
- * `--listen` in the arguments of the program, in the next one or after an equals sign.
- */
-export function listenAddressOf(list: string): string | undefined {
-  const found = /<string>--listen(?:=|<\/string>\s*<string>)([^<]*)<\/string>/.exec(list);
+function argumentAfter(list: string, flag: string): string | undefined {
+  const found = list.match(new RegExp(`<string>${flag}(?:=|</string>\\s*<string>)([^<]*)</string>`));
   const written = found?.[1];
   return written === undefined ? undefined : unescapeXml(written);
 }
 
-/** The log file that an installed service writes to, as its property list says. */
-export function logFileOf(list: string): string | undefined {
-  const found = /<key>StandardOutPath<\/key>\s*<string>([^<]*)<\/string>/.exec(list);
+function textOfKey(list: string, key: string): string | undefined {
+  const found = list.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`));
   const written = found?.[1];
   return written === undefined ? undefined : unescapeXml(written);
+}
+
+export function listenAddressOf(list: string): string | undefined {
+  return argumentAfter(list, "--listen");
+}
+
+export function logFileOf(list: string): string | undefined {
+  return textOfKey(list, "StandardOutPath");
+}
+
+const LAUNCHD_WORKING_DIRECTORY = "/";
+
+export type ServiceFiles = { readonly dataDir: string; readonly policyFile: string | undefined };
+
+export function serviceFilesOf(list: string): ServiceFiles {
+  const folder = textOfKey(list, "WorkingDirectory") ?? LAUNCHD_WORKING_DIRECTORY;
+  const policy = argumentAfter(list, "--policy");
+  return {
+    dataDir: resolve(folder, argumentAfter(list, "--data") ?? DEFAULT_DATA_DIR),
+    policyFile: policy === undefined ? undefined : resolve(folder, policy),
+  };
 }

@@ -179,16 +179,23 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   installation and says, part by part, whether boros has what it needs: Node, git, the repository and the
   remote of the project, the data folder, the free space of its disk, its database and whether it is
   whole, when the newest backup was taken, the runtime and its sign-in, the sandbox, GitHub, the service,
-  and where boros listens: at the address in the file of the service when it is installed, or else at the
-  one that `--listen` gives or the default, and `WRONG` when it is not this machine.
-  It changes nothing and spends nothing. Each line starts with `ok`, `WRONG` or `--` (a part the project
-  does not ask for, the disk when the policy sets its floor to 0, or a data folder, a database or a backup
-  that is not there yet), and a `WRONG` one says what to do. On the installation of the trial above, on a
-  Mac where the service is installed, it ended with `16 looked at: 12 ok, 0 wrong, 4 absent. boros has
-  what it needs here.` That was before the disk, the backups and the address had a line: with the default
-  floor and room above it, and an address on this machine, the disk and the address are two more `ok`, and
-  since the trial never served it has no backup yet, so the same installation ends with
-  `19 looked at: 14 ok, 0 wrong, 5 absent.`
+  the size of its log, which boros never cuts (`WARN` from 100 MB), where boros listens: at the address in
+  the file of the service when it is installed, or else at the one that `--listen` gives or the default,
+  and `WRONG` when it is not this machine, and whether the policy that it reads opens the local ports
+  of the installed service (`WARN`, since what the gates and the runs start may then call its API; `WARN`
+  too when the service is started with another policy file, which it then does not judge; `--` when no
+  service is installed, since a `boros serve` started by hand is not seen from there: its own look,
+  `GET /v1/checkup`, says it).
+  It changes nothing and spends nothing. Each line starts with `ok`, `WARN` (boros can work, but something
+  is past a limit or is a set-up to choose knowingly), `WRONG` or `--` (a part the project does not ask
+  for, the disk when the policy sets its floor to 0, or a data folder, a database or a backup that is not
+  there yet), and a `WARN` or `WRONG` one says what to do. Only a `WRONG` one makes it end with 1. On the
+  installation of the trial above, on a Mac where the service is installed, it ended with `16 looked at:
+  12 ok, 0 wrong, 4 absent. boros has what it needs here.` That was before the disk, the backups, the
+  address, the log of the service and the local ports had a line, and before a finding could warn: with
+  the default floor and room above it, an address on this machine, a log under 100 MB and the local ports
+  closed by the default policy, those are four more `ok`, and since the trial never served it has no backup
+  yet, so the same installation would end with `21 looked at: 16 ok, 0 warn, 0 wrong, 5 absent.`
 - **A data folder.** `.boros` where boros is started, or `--data`. `submit`, `run` and `serve` start a
   new installation in a folder that holds no database, and say so on the error output. The commands that
   only read or steer, and `backup`, refuse such a folder, so that the wrong folder is never taken for an

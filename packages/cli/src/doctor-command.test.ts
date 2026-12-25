@@ -29,7 +29,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n19 looked at: 9 ok, 0 wrong, 10 absent\. boros has what it needs here\.\n$/,
+        /\n\n21 looked at: 9 ok, 0 warn, 0 wrong, 12 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -62,12 +62,14 @@ describe("boros doctor, from the command line", () => {
         "ok     runtime scripted",
         "--     sandbox",
         "--     service",
+        "--     service log",
         "ok     listen address",
+        "--     local ports",
       ]);
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
       expect(result.stdout).toMatch(
-        /1 wrong, 6 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
+        /1 wrong, 8 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
       );
     },
     TIMEOUT_MS,
@@ -154,7 +156,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(output.canWork).toBe(true);
       const shown = output.findings.map((finding) => {
-        const mark = { ok: "ok", wrong: "WRONG", absent: "--" }[finding.status];
+        const mark = { ok: "ok", warn: "WARN", wrong: "WRONG", absent: "--" }[finding.status];
         return `${mark.padEnd(7)}${finding.name}${finding.project ? ` (${finding.project})` : ""}`;
       });
       expect(shown).toEqual(ALL_OK);

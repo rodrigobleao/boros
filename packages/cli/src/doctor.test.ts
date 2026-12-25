@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Finding, FindingSchema } from "@boros/application";
 import { partThatFails, partThatFinds } from "@boros/application/testing";
@@ -10,6 +10,8 @@ import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 import { doctor, doctorLines } from "./doctor.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
+import { SERVICE_LABEL } from "./service.ts";
+import { propertyList } from "./service-plist.ts";
 import { TEST_POLICY_FILE } from "./testing/installation.ts";
 import { serviceBench } from "./testing/service-bench.ts";
 
@@ -31,6 +33,24 @@ const DATABASE: Finding = {
   said: "first line\nsecond line",
   advice: "Use the boros that made it.",
 };
+const LOG: Finding = {
+  name: "service log",
+  status: "warn",
+  seen: "The service log has grown past its limit.",
+  where: "/data/service.log",
+  said: "first line\nsecond line",
+  advice: "Move it aside.",
+};
+
+function installServiceIn(folder: string, served: readonly string[]): void {
+  mkdirSync(dirname(bench.agent()), { recursive: true });
+  const spec = { label: SERVICE_LABEL, path: undefined, workingDirectory: folder };
+  const started = ["node", "boros.mjs", "serve", ...served];
+  writeFileSync(
+    bench.agent(),
+    propertyList({ ...spec, logFile: join(folder, "service.log"), arguments: started }),
+  );
+}
 
 describe("what a look found, as the command line shows it", () => {
   it("gives each finding one line, with a mark that reads without colour, and its project beside its name", () => {
@@ -38,7 +58,7 @@ describe("what a look found, as the command line shows it", () => {
       "ok     git                          git 2.50.0 is here.",
       "--     remote (shop)                The project names no remote.",
       "",
-      "2 looked at: 1 ok, 0 wrong, 1 absent. boros has what it needs here.",
+      "2 looked at: 1 ok, 0 warn, 0 wrong, 1 absent. boros has what it needs here.",
     ]);
   });
 
@@ -51,8 +71,25 @@ describe("what a look found, as the command line shows it", () => {
       "       do: Use the boros that made it.",
       "ok     git                          git 2.50.0 is here.",
       "",
-      "2 looked at: 1 ok, 1 wrong, 0 absent. boros cannot work here until what is WRONG is put right.",
+      "2 looked at: 1 ok, 0 warn, 1 wrong, 0 absent. boros cannot work here until what is WRONG is put right.",
     ]);
+  });
+
+  it("marks a warning with a mark of its own, puts under it what it puts under a wrong one, and counts it", () => {
+    expect(doctorLines([LOG, GIT, REMOTE])).toEqual([
+      "WARN   service log                  The service log has grown past its limit.",
+      "       at: /data/service.log",
+      "       said: first line",
+      "       said: second line",
+      "       do: Move it aside.",
+      "ok     git                          git 2.50.0 is here.",
+      "--     remote (shop)                The project names no remote.",
+      "",
+      "3 looked at: 1 ok, 1 warn, 0 wrong, 1 absent. boros has what it needs here.",
+    ]);
+    expect(doctorLines([LOG, DATABASE, LOG]).at(-1)).toBe(
+      "3 looked at: 0 ok, 2 warn, 1 wrong, 0 absent. boros cannot work here until what is WRONG is put right.",
+    );
   });
 
   it("leaves out what a wrong finding does not have, and what one that is not wrong has", () => {
@@ -74,7 +111,7 @@ describe("what a look found, as the command line shows it", () => {
   it("says that boros has what it needs when nothing was looked at", () => {
     expect(doctorLines([])).toEqual([
       "",
-      "0 looked at: 0 ok, 0 wrong, 0 absent. boros has what it needs here.",
+      "0 looked at: 0 ok, 0 warn, 0 wrong, 0 absent. boros has what it needs here.",
     ]);
   });
 });
@@ -119,7 +156,7 @@ describe("the doctor command", () => {
       "ok     git                          git 2.50.0 is here.",
       "--     remote (shop)                The project names no remote.",
       "",
-      "4 looked at: 3 ok, 0 wrong, 1 absent. boros has what it needs here.",
+      "4 looked at: 3 ok, 0 warn, 0 wrong, 1 absent. boros has what it needs here.",
     ]);
   });
 
@@ -131,6 +168,24 @@ describe("the doctor command", () => {
     expect(part.asked[0]?.projects.map((project) => project.id)).toEqual(["shop"]);
     expect(part.asked[0]?.policy?.routes.implement.runtime).toBe("scripted");
     expect(part.asked[0]?.isolation?.gates).toBe("open");
+  });
+
+  it("ends well when a part warns and nothing is wrong, and gives the warning whole with --json", async () => {
+    await shop();
+    const told = await run([partThatFinds("service log", [LOG]), partThatFinds("git", [GIT])]);
+    expect(told.code).toBe(EXIT_OK);
+    expect(told.said).toContain(
+      "WARN   service log                  The service log has grown past its limit.",
+    );
+    expect(told.said.at(-1)).toBe(
+      "4 looked at: 3 ok, 1 warn, 0 wrong, 0 absent. boros has what it needs here.",
+    );
+
+    const { code, said } = await run([partThatFinds("service log", [LOG])], { json: true });
+    expect(code).toBe(EXIT_OK);
+    const output = OutputSchema.parse(JSON.parse(said[0] ?? ""));
+    expect(output.canWork).toBe(true);
+    expect(output.findings[2]).toEqual(LOG);
   });
 
   it("fails when something is wrong, also when it is a part that could not look", async () => {
@@ -190,5 +245,54 @@ describe("the doctor command", () => {
     expect(said[at + 1]).toMatch(/^ {7}do: Read service\.log in the data folder/);
     expect(said.at(-1)).toMatch(/ 1 wrong, .*boros cannot work here until what is WRONG is put right\.$/);
     expect(existsSync(join(bench.folder, "data"))).toBe(false);
+  });
+
+  it("warns of a service log that has grown and of local ports that the policy of the service opens, and ends well", async () => {
+    await shop();
+    const policy = join(bench.folder, "policy.yaml");
+    writeFileSync(policy, TEST_POLICY_FILE.replace("gates: open", "gates: open\n  localPorts: true"));
+    const service = join(bench.folder, "elsewhere");
+    const log = join(service, "service.log");
+    mkdirSync(service, { recursive: true });
+    writeFileSync(log, "");
+    truncateSync(log, 100_000_000);
+    installServiceIn(service, ["--data", service, "--policy", policy]);
+    const machine = bench.machine({ print: { code: 0, out: "state = running\n\tpid = 4711\n" } });
+
+    const { code, said } = await run(partsOf(join(bench.folder, "data"), DEFAULT_LISTEN, machine));
+
+    const logAt = said.indexOf(
+      "WARN   service log                  The service log holds 100 MB, at or past the limit of 100 MB, and boros never cuts this file.",
+    );
+    expect(logAt).toBeGreaterThan(0);
+    expect(said[logAt + 1]).toBe(`       at: ${log}`);
+    expect(said[logAt + 2]).toMatch(
+      /^ {7}do: Move the file aside or remove it, then start the service again/,
+    );
+    const portsAt = said.findIndex((line) => line.startsWith("WARN   local ports"));
+    expect(portsAt).toBeGreaterThan(logAt);
+    expect(said[portsAt]).toContain(
+      "The policy that the installed service is started with opens the local ports",
+    );
+    expect(said[portsAt + 1]).toBe(`       at: ${policy}`);
+    expect(said[portsAt + 2]).toMatch(/^ {7}do: Set `isolation\.localPorts` to false in the policy file/);
+    expect(said.at(-1)).toMatch(/ 2 warn, 0 wrong, .*boros has what it needs here\.$/);
+    expect(code).toBe(EXIT_OK);
+  });
+
+  it("warns that it judges nothing of the local ports of a service started with another policy, and ends well", async () => {
+    await shop();
+    const theirs = join(bench.folder, "elsewhere", "theirs.yaml");
+    installServiceIn(dirname(theirs), ["--policy", theirs]);
+    const machine = bench.machine({ print: { code: 0, out: "state = running\n" } });
+
+    const { code, said } = await run(partsOf(join(bench.folder, "data"), DEFAULT_LISTEN, machine));
+
+    const portsAt = said.findIndex((line) => line.startsWith("WARN   local ports"));
+    expect(said[portsAt]).toContain("is started with another policy file than the one this look read");
+    expect(said[portsAt + 1]).toBe(`       at: ${theirs}`);
+    expect(said[portsAt + 2]).toMatch(/^ {7}do: Look again with `--policy` naming the policy file/);
+    expect(said.at(-1)).toMatch(/ 1 warn, 0 wrong, .*boros has what it needs here\.$/);
+    expect(code).toBe(EXIT_OK);
   });
 });

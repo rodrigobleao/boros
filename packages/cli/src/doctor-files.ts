@@ -98,7 +98,7 @@ function policyAt(
           seen: "No policy file is named and the data folder holds none: boros works under its defaults.",
         }
       : { ...about, where, status: "ok", seen: "The policy file reads as a policy." };
-    return { findings: [finding], policy, isolation: onThisMachine };
+    return { findings: [finding], policy, isolation: onThisMachine, policyFile: where };
   } catch (failure) {
     const seen = "The policy file does not read as a policy.";
     const advice =
