@@ -16,6 +16,15 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     );
   });
 
+  it("says that some were left untried also when another went unnoticed, right before what to do", () => {
+    const outcomes = [...noticed(2), outcome("src/price.ts", 3, "`round();` left out")];
+    const closing = reportOf(verdictOf(found({ outcomes, lines: 3, notTried: 40 }))).split("\n");
+    expect(closing.slice(-3, -1)).toEqual([
+      "1. src/price.ts:3 `round();` left out",
+      "The work is refused: 40 wrong changes that the change offers were not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.",
+    ]);
+  });
+
   it("says how many were noticed only because the tests ran out of time, and passes them", () => {
     const late = (line: number) => outcome("src/loop.ts", line, "`left -= 100;` left out", "timed out");
     const verdict = verdictOf(found({ outcomes: [...noticed(3), late(7), late(9)], lines: 5 }));

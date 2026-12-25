@@ -142,7 +142,7 @@ describe("the mutation tool, on a project that tells what cannot be found", () =
     expect(gateOn(told(2, '{ "source": ["lib/**"] }'))).toMatchObject({
       status: 2,
       printed:
-        'Mutation: nothing can be told. mutation.json is not what this tool reads.\n✖ Unrecognized key: "source"\nIts keys are "sources", "tests", "notTried" and "notCopied", each a list of patterns of paths from the root. Correct what is named above, or take it out.\n',
+        'Mutation: nothing can be told. mutation.json is not what this tool reads.\n✖ Unrecognized key: "source"\nIts keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root. Correct what is named above, or take it out.\n',
       complained: "",
     });
   });

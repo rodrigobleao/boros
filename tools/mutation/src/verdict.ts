@@ -9,6 +9,7 @@ import {
 import { KINDS } from "./marks.ts";
 import type { Touched } from "./offer.ts";
 import type { Failing, Outcome } from "./outcome.ts";
+import { SETTINGS_FILE } from "./settings.ts";
 
 /** A line of the change that says no test can see it go wrong, and so was not tried. */
 export type Excused = { readonly file: string; readonly line: number; readonly reason: string };
@@ -25,11 +26,13 @@ export type Found = {
   /** How many wrong changes the change offered beyond the ones that were tried. */
   readonly notTried: number;
   readonly unheld: readonly string[];
+  readonly notRun: readonly string[];
 };
 
 export type Verdict = Found & {
   /** The wrong changes that no test noticed, in the order of the files. */
   readonly unnoticed: readonly Outcome[];
+  readonly unjudged: readonly Outcome[];
   /** How many lines may say that no test can see them go wrong. */
   readonly mayBeExcused: number;
   readonly passes: boolean;
@@ -43,7 +46,10 @@ export function excusable(lines: number): number {
 const NOTICED = new Set(["noticed", "timed out"]);
 
 export function verdictOf(found: Found): Verdict {
-  const unnoticed = found.outcomes.filter((outcome) => !NOTICED.has(outcome.result));
+  const unjudged = found.outcomes.filter((outcome) => outcome.result === "unjudged");
+  const unnoticed = found.outcomes.filter(
+    (outcome) => !NOTICED.has(outcome.result) && !unjudged.includes(outcome),
+  );
   const mayBeExcused = excusable(found.lines);
   // why: one line that wires a part in, wrong and unnoticed, is a defect however many others are held; held by "refuses a change with one wrong change unnoticed, however many others were noticed"
   const passes =
@@ -51,7 +57,7 @@ export function verdictOf(found: Found): Verdict {
     found.excused.length <= mayBeExcused &&
     found.notTried === 0 &&
     found.unkinded.length === 0;
-  return { ...found, unnoticed, mayBeExcused, passes };
+  return { ...found, unnoticed, unjudged, mayBeExcused, passes };
 }
 
 function counted(count: number, one: string, many: string): string {
@@ -96,14 +102,12 @@ function shortened(list: string): string {
 }
 
 /** The lines of each file where a change went unnoticed: the whole picture in a few lines. */
-function mapOf(unnoticed: readonly Outcome[]): string[] {
+function listLinesOfEachFile(unnoticed: readonly Outcome[], mostFiles: number): string[] {
   const byFile = new Map<string, number[]>();
   for (const { mutant } of unnoticed)
     byFile.set(mutant.file, [...(byFile.get(mutant.file) ?? []), mutant.line]);
   const files = [...byFile.entries()];
-  const named = files
-    .slice(0, MAX_FILES_LISTED)
-    .map(([file, lines]) => `${file}: ${shortened(ranges(lines))}`);
+  const named = files.slice(0, mostFiles).map(([file, lines]) => `${file}: ${shortened(ranges(lines))}`);
   const more = files.length - named.length;
   return more > 0 ? [...named, `and ${counted(more, "more file", "more files")}.`] : named;
 }
@@ -126,15 +130,18 @@ function saidOfThemselves(lines: number): string {
 
 /** How many wrong changes were tried and how many a test noticed, in one line. */
 function headline(verdict: Verdict): string {
-  const { outcomes, unnoticed, excused, notTried } = verdict;
-  const tried = counted(outcomes.length, "wrong change was", "wrong changes were");
+  const { outcomes, unnoticed, unjudged, excused, notTried } = verdict;
+  const made = outcomes.length - unjudged.length;
+  const tried = counted(made, "wrong change was", "wrong changes were");
   const noticed =
     unnoticed.length === 0
       ? "a test noticed every one"
-      : `a test noticed ${outcomes.length - unnoticed.length}. Every one has to be noticed`;
+      : `a test noticed ${made - unnoticed.length}. Every one has to be noticed`;
   const told = excused.length === 0 ? "" : ` ${saidOfThemselves(excused.length)}.`;
   const left = notTried === 0 ? "" : ` ${notTried} more were not tried.`;
-  return `Mutation: ${tried} made to the lines of this change, one at a time, and ${noticed}.${told}${left}`;
+  const beyond =
+    unjudged.length === 0 ? "" : ` ${counted(unjudged.length, "more was", "more were")} not judged here.`;
+  return `Mutation: ${tried} made to the lines of this change, one at a time, and ${noticed}.${told}${left}${beyond}`;
 }
 
 function leftUntried({ notTried }: Verdict): string[] {
@@ -185,6 +192,23 @@ function leftOut({ failing }: Verdict): string[] {
   return [`${files} with the code as it is, and could notice nothing: ${names}`];
 }
 
+function describeTestsNotRun({ notRun }: Verdict): string[] {
+  if (notRun.length === 0) return [];
+  const files = counted(notRun.length, "test file was", "test files were");
+  return [
+    `${files} not run, since ${SETTINGS_FILE} names what cannot pass inside a run. The forge runs what was left out: ${shortened(notRun.join(BETWEEN))}`,
+  ];
+}
+
+function describeUnjudgedChanges({ unjudged }: Verdict): string[] {
+  if (unjudged.length === 0) return [];
+  const changes = counted(unjudged.length, "wrong change is", "wrong changes are");
+  const places = new Set(unjudged.map(({ mutant }) => `${mutant.file}:${mutant.line}`));
+  return [
+    `${changes} in code that no test file run here reaches. That refuses nothing here, and the forge, which runs the test files left out, judges it: ${shortened([...places].join(BETWEEN))}`,
+  ];
+}
+
 /**
  * The lines that close the result. A gate keeps only the end of what it prints, so these say all
  * that whoever has to act needs: the count, where the unnoticed changes are, the first of them
@@ -193,20 +217,32 @@ function leftOut({ failing }: Verdict): string[] {
 function closingOf(verdict: Verdict): string {
   const { unnoticed } = verdict;
   const refused = [...leftUntried(verdict), ...tooManyExcused(verdict), ...withoutKind(verdict)];
-  const first = [headline(verdict), ...outOfTime(verdict), ...leftOut(verdict), ...unheldFiles(verdict)];
-  if (unnoticed.length === 0) return [...first, ...refused].join("\n");
-  const fixed = [
-    ...first,
-    `The work is refused: ${unnoticed.length} went unnoticed, on these lines:`,
-    ...mapOf(unnoticed),
+  const first = [
+    headline(verdict),
+    ...outOfTime(verdict),
+    ...leftOut(verdict),
+    ...describeTestsNotRun(verdict),
+    ...describeUnjudgedChanges(verdict),
+    ...unheldFiles(verdict),
   ];
+  if (unnoticed.length === 0) return [...first, ...refused].join("\n");
+  const fixed = [...first, `The work is refused: ${unnoticed.length} went unnoticed, on these lines:`];
   const examples = unnoticed.map((outcome, index) => `${index + 1}. ${shownOf(outcome)}`);
-  const withFirst = (count: number): string =>
-    [...fixed, FIRST_OF_THEM, ...examples.slice(0, count), ...refused, WHAT_TO_DO].join("\n");
+  const withFirst = (count: number, files: number): string =>
+    [
+      ...fixed,
+      ...listLinesOfEachFile(unnoticed, files),
+      FIRST_OF_THEM,
+      ...examples.slice(0, count),
+      ...refused,
+      WHAT_TO_DO,
+    ].join("\n");
   // As many of the first ones as fit, and always one: without one, nobody knows what to look for.
   let count = examples.length;
-  while (count > 1 && withFirst(count).length > MAX_CLOSING_CHARS) count -= 1;
-  return withFirst(count);
+  while (count > 1 && withFirst(count, MAX_FILES_LISTED).length > MAX_CLOSING_CHARS) count -= 1;
+  let files = MAX_FILES_LISTED;
+  while (files > 1 && withFirst(count, files).length > MAX_CLOSING_CHARS) files -= 1;
+  return withFirst(count, files);
 }
 
 function section(title: string, lines: readonly string[]): string[] {
@@ -242,6 +278,14 @@ export function reportOf(verdict: Verdict): string {
     ...section(
       "Lines that say no test can see them go wrong and name no kind of line, and were tried:",
       verdict.unkinded.map(({ file, line, reason }) => `${file}:${line} ${reason}`),
+    ),
+    ...section(
+      "These test files cannot pass inside a run. They were not run here, and the forge runs them:",
+      verdict.notRun,
+    ),
+    ...section(
+      "Wrong changes in code that no test file run here reaches, which only the forge can judge:",
+      verdict.unjudged.map(shownOf),
     ),
     ...section("Every wrong change that no test noticed:", verdict.unnoticed.map(shownOf)),
   ];

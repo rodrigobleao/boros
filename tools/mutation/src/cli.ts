@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT_COULD_NOT_TELL, EXIT_OK, EXIT_REFUSED, MAX_MUTANTS, PATCH_VARIABLE } from "./constants.ts";
 import { refuseUnfit } from "./fit.ts";
+import { isInsideARun } from "./inside-a-run.ts";
 import { countIn, limited, offeredIn, touchedBy } from "./offer.ts";
 import type { Round } from "./outcome.ts";
 import { readPatch } from "./patch.ts";
@@ -36,12 +37,14 @@ when it left some out. --copies is how many are tried at the same time, each in 
 part i: the change passes when every part passes. --most counts over the whole change, so a change
 too large for it is refused in every part.
 
+Inside a run of boros, the test files that ${SETTINGS_FILE} names under notInARun are not run.
+
 It works on the project in the folder it is started in, or in the one that --root names: a package
 or a workspace of packages, in TypeScript, with tests that vitest runs. In a project other than the
 one this tool is kept in, it is started as node <where the tool is kept>/src/cli.ts. What it does
 not find by itself, the project tells in ${SETTINGS_FILE}: the README beside the tool says how.`;
 
-const NOTHING_TRIED: Round = { outcomes: [], failing: [], unheld: [] };
+const NOTHING_TRIED: Round = { outcomes: [], failing: [], unheld: [], notRun: [] };
 
 const MS_PER_SECOND = 1_000;
 
@@ -112,7 +115,8 @@ async function main(): Promise<number> {
   say(asked.startLine);
   if (asked.targets.length === 0) return passesAsWhole ? EXIT_OK : EXIT_REFUSED;
   const started = performance.now();
-  const round = await tryAll(root, asked.targets, { say, mostCopies, settings });
+  const insideARun = isInsideARun(process.env);
+  const round = await tryAll(root, asked.targets, { say, mostCopies, settings, insideARun });
   say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
   return closed({ ...round, excused, unkinded, lines, notTried });
 }

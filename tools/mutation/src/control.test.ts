@@ -31,6 +31,7 @@ async function roundOf(files: Readonly<Record<string, string>>, tried: readonly 
     patience,
     mostCopies,
     settings,
+    insideARun: false,
   });
   return { root, round, said };
 }

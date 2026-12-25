@@ -11,12 +11,13 @@ import {
   TIMEOUT_FACTOR,
   WORKERS_PER_COPY,
 } from "./constants.ts";
-import { changed, MODULE, type Mutant } from "./mutant.ts";
+import { changed, MODULE } from "./mutant.ts";
 import type { Copy, Failing, Outcome, Passing, Result, Round, Target, Test } from "./outcome.ts";
 import { brokenAtTop, forget, marked, reached, reachKey } from "./reach.ts";
-import type { Settings } from "./settings.ts";
+import { named, type Settings } from "./settings.ts";
 import { type Ending, endAll, type Limits, type Runner, runnerOf, runTests } from "./tests.ts";
 import { copyTree, packageOf, testFilesIn } from "./tree.ts";
+import { isLeftToTestsNotRun, type Wrong, wrongsOf } from "./wrong.ts";
 
 const TEMP_PREFIX = "boros-mutation-";
 
@@ -83,11 +84,6 @@ async function plainRun(copy: Copy, test: Test): Promise<Passing | Failing> {
   return { kind: "failing", file: test.file, output };
 }
 
-/**
- * Runs every test file of the packages that hold the targets, on the code as it is. The targets
- * are marked meanwhile, so that each test file leaves the list of the scopes it ran, and are put
- * back as they were at the end.
- */
 async function plainRound(
   targets: readonly Target[],
   copies: readonly Copy[],
@@ -134,14 +130,7 @@ export type Ways = {
   readonly mostCopies?: number | undefined;
   /** What is true of the project: which files are its tests, and what a copy leaves behind. */
   readonly settings: Settings;
-};
-
-/** A wrong change to try: the change, the text of its file, the place of the file among the targets, its package. */
-type Wrong = {
-  readonly mutant: Mutant;
-  readonly text: string;
-  readonly index: number;
-  readonly inPackage: string;
+  readonly insideARun: boolean;
 };
 
 /** What the round of wrong changes works with. */
@@ -219,9 +208,15 @@ function testsFor({ mutant, index, inPackage }: Wrong, passing: readonly Passing
     .sort((one, other) => near(other) - near(one) || one.ms - other.ms);
 }
 
-async function unheldOf(root: string, targets: readonly Target[], trial: Trial): Promise<Set<string>> {
+async function unheldOf(
+  root: string,
+  targets: readonly Target[],
+  judged: readonly Wrong[],
+  trial: Trial,
+): Promise<Set<string>> {
   const { copies, passing, patience } = trial;
   const controls = targets.flatMap((target, index) => {
+    if (!judged.some((wrong) => wrong.index === index)) return [];
     const inPackage = packageOf(root, target.file);
     const loading = passing.filter(
       (test) => test.inPackage === inPackage && test.reached.has(reachKey(index, MODULE)),
@@ -244,16 +239,11 @@ async function unheldOf(root: string, targets: readonly Target[], trial: Trial):
 
 /** Tries each wrong change of the targets alone, against the test files that could notice it. */
 async function wrongRound(
-  root: string,
-  targets: readonly Target[],
+  wrongs: readonly Wrong[],
   trial: Trial,
   unheld: ReadonlySet<string>,
 ): Promise<Outcome[]> {
   const { copies, passing, patience, say } = trial;
-  const wrongs = targets.flatMap((target, index) => {
-    const inPackage = packageOf(root, target.file);
-    return target.mutants.map((mutant): Wrong => ({ mutant, text: target.text, index, inPackage }));
-  });
   let tried = 0;
   return inTurns(wrongs, copies, async (wrong, copy) => {
     const { mutant } = wrong;
@@ -271,22 +261,19 @@ async function wrongRound(
 /**
  * Tries every wrong change of the targets, each one alone, and answers what became of each.
  *
- * A change is tried against the tests of its own package: a part is to be tested at its own edge,
- * and a test far away that happens to fail is not what keeps the part right. First every test file
- * of those packages runs on the code as it is, marked so that each one leaves the list of the
- * scopes it ran. Then each wrong change meets only the test files that run its scope.
- *
  * Nothing of the repository is written: the changes are made in copies, which are removed at the
  * end. It fails when the test runner cannot be run, or is not there, which says nothing of the code.
  */
 export async function tryAll(root: string, targets: readonly Target[], ways: Ways): Promise<Round> {
-  const { say, patience = PATIENCE, mostCopies = MAX_COPIES, settings } = ways;
+  const { say, patience = PATIENCE, mostCopies = MAX_COPIES, settings, insideARun } = ways;
   const wanted = targets.reduce((sum, target) => sum + target.mutants.length, 0);
   const packages = [...new Set(targets.map((target) => packageOf(root, target.file)))];
   const tests = packages.flatMap((inPackage) => {
     const runner = runnerOf(root, inPackage);
     return testFilesIn(root, inPackage, settings).map((file) => ({ file, inPackage, runner }));
   });
+  const notRun = insideARun ? tests.filter((test) => named(test.file, settings.notInARun)) : [];
+  const toRun = tests.filter((test) => !notRun.includes(test));
   const home = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
   // Told to stop, the round ends the test runs it started and takes its copies with it.
   const stop = (): void => {
@@ -306,15 +293,21 @@ export async function tryAll(root: string, targets: readonly Target[], ways: Way
     say(
       `Running the tests of the packages on the code as it is, in ${many}, to see which code each one runs.`,
     );
-    const plain = await plainRound(targets, copies, tests);
+    const plain = await plainRound(targets, copies, toRun);
     const passing = plain.filter((test) => test.kind === "passing");
     const failing = plain.filter((test) => test.kind === "failing");
     const trial = { copies, passing, patience, say };
-    const unheld = await unheldOf(root, targets, trial);
+    const wrongs = wrongsOf(root, targets);
+    const unjudged = wrongs.filter((wrong) => isLeftToTestsNotRun(wrong, testsFor(wrong, passing), notRun));
+    const judged = wrongs.filter((wrong) => !unjudged.includes(wrong));
+    const unheld = await unheldOf(root, targets, judged, trial);
     for (const file of unheld)
       say(`No test fails when ${file} is broken at its top: its wrong changes are not tried.`);
-    const outcomes = await wrongRound(root, targets, trial, unheld);
-    return { outcomes, failing, unheld: [...unheld] };
+    const outcomes = [
+      ...(await wrongRound(judged, trial, unheld)),
+      ...unjudged.map(({ mutant }): Outcome => ({ mutant, result: "unjudged" })),
+    ];
+    return { outcomes, failing, unheld: [...unheld], notRun: notRun.map(({ file }) => file) };
   } finally {
     for (const signal of STOPS) process.removeListener(signal, stop);
     rmSync(home, { recursive: true, force: true });

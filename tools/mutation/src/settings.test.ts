@@ -16,7 +16,12 @@ function project(files: Readonly<Record<string, string>>): string {
   return root;
 }
 
-const USUAL = { tests: ["**/*.test.ts"], notTried: ["**/testing/**", "**/fixtures/**"], notCopied: [] };
+const USUAL = {
+  tests: ["**/*.test.ts"],
+  notTried: ["**/testing/**", "**/fixtures/**"],
+  notCopied: [],
+  notInARun: [],
+};
 
 describe("a file that patterns name", () => {
   it("is one that any of them names, with a star for a name and two for any folders", () => {
@@ -77,7 +82,13 @@ describe("what is true of a project", () => {
   });
 
   it("is what the project tells, key by key, and the usual for what it does not tell", () => {
-    const all = { sources: ["lib/**"], tests: ["spec/**"], notTried: ["lib/made/**"], notCopied: ["data"] };
+    const all = {
+      sources: ["lib/**"],
+      tests: ["spec/**"],
+      notTried: ["lib/made/**"],
+      notCopied: ["data"],
+      notInARun: ["spec/serving/**"],
+    };
     const whole = project({ "package.json": "{}", "mutation.json": JSON.stringify(all) });
     expect(settingsOf(whole)).toEqual(all);
 
@@ -100,7 +111,7 @@ describe("what is true of a project", () => {
     const root = project({ "package.json": "{}", "mutation.json": '{ "source": ["lib/**"] }' });
     expect(() => settingsOf(root)).toThrow(
       new Error(
-        'mutation.json is not what this tool reads.\n✖ Unrecognized key: "source"\nIts keys are "sources", "tests", "notTried" and "notCopied", each a list of patterns of paths from the root. Correct what is named above, or take it out.',
+        'mutation.json is not what this tool reads.\n✖ Unrecognized key: "source"\nIts keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root. Correct what is named above, or take it out.',
       ),
     );
   });

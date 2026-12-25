@@ -1,5 +1,6 @@
+import { isInsideARun } from "@boros/mutation/inside-a-run.ts";
 import { EXIT_INSIDE_A_RUN } from "./constants.ts";
-import { isInsideARun, WHAT_TO_RUN_INSIDE_A_RUN } from "./run-sandbox.ts";
+import { WHAT_TO_RUN_INSIDE_A_RUN } from "./run-sandbox.ts";
 
 /** Starts the scripts that a run cannot pass, so that they end at once there instead of after minutes. */
 if (isInsideARun(process.env)) {

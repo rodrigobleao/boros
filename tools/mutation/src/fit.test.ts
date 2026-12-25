@@ -22,6 +22,7 @@ const SETTINGS: Settings = {
   tests: ["**/*.test.ts", "**/*.spec.ts"],
   notTried: ["**/testing/**"],
   notCopied: [],
+  notInARun: [],
 };
 
 describe("a project that the tool can judge", () => {

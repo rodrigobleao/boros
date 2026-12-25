@@ -67,7 +67,8 @@ A project may keep that line as a script of its `package.json`:
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
 with 2 when it could tell nothing, with the reason in its last line: a runner that cannot run, a
-project that it cannot judge, settings that it cannot read.
+project that it cannot judge, settings that it cannot read. Inside a run it also ends with 0 over wrong
+changes that it could not judge there: see "Inside a run of boros".
 
 A large change may be split across machines with `--shard`. Each wrong change goes to one part by a
 hash of its file, its place and its kind, so every machine splits it the same way, every wrong change
@@ -139,6 +140,23 @@ boros there, so the image of a container holds it. The packages of the project h
 the workspace before this gate runs. It comes after the gate that runs the tests: a test file that fails
 with the code as it is notices nothing, and is left out and named.
 
+## Inside a run of boros
+
+An agent that boros runs may ask the tool about its own work before it hands the work over. It works in a
+sandbox where a program may not listen on a port nor, on macOS, list the processes of the machine, so
+some test files cannot pass there. The project names them under `notInARun`, and inside a run the tool
+starts none of them: not on the code as it is, not on a file broken at its top, not on a wrong change.
+The closing lines say how many were left out and name them, as many as fit: the list above them has all.
+
+A wrong change in code that no test file run there reaches, in a package with test files left out, is
+not judged. The result names it apart, and it does not refuse the work. A wrong change that a test
+which ran there let pass refuses the work as anywhere else.
+
+The tool takes itself to be inside a run when its environment has both `CLAUDECODE`, with which Claude
+Code marks the shell of its agent, and `SANDBOX_RUNTIME`, with which the sandbox marks every command it
+holds. A gate that boros holds in the same sandbox has only the second, and a session of a person outside
+the sandbox only the first. There, and at the forge, `notInARun` changes nothing: every test file runs.
+
 ## What the tool finds, and what a project tells
 
 | What                        | How it is found                                                                              |
@@ -151,14 +169,15 @@ with the code as it is notices nothing, and is left out and named.
 
 What is not so in a project, the project tells in `mutation.json` at its root. Every key may be left
 out, each is a list of patterns of paths from the root (`*` for a name, `**` for any folders), and a
-key that is not one of these four is refused:
+key that is not one of these five is refused:
 
 ```json
 {
   "sources": ["lib/**"],
   "tests": ["spec/**/*.spec.ts"],
   "notTried": ["lib/generated/**"],
-  "notCopied": ["data"]
+  "notCopied": ["data"],
+  "notInARun": ["spec/serving/**"]
 }
 ```
 
@@ -168,6 +187,7 @@ key that is not one of these four is refused:
 | `tests`     | Which files are tests                      | `["**/*.test.ts"]`                    |
 | `notTried`  | Files among the sources that are not tried | `["**/testing/**", "**/fixtures/**"]` |
 | `notCopied` | What a copy of the project leaves behind   | `[]`                                  |
+| `notInARun` | Test files that cannot pass inside a run   | `[]`                                  |
 
 A key that is told takes the place of what it is when left out, and adds nothing to it. Tests and files
 that only declare types (`.d.ts`) are never tried, whatever `notTried` says. The copies always leave
@@ -236,13 +256,13 @@ layout are left out. The owner of boros decided it on 2026-12-24.
   files that run its function. A test of another package that would notice does not count.
 - **A wrong change that does what the right code does** is not noticed by any test. The code is made
   simpler, or the line is excused by hand.
-- **How long it takes.** Every test file of the packages that the change touches runs once. Then the
-  tests that load each file run once more on it broken at its top: a file whose tests still pass is
-  named, and none of its wrong changes is tried. Then each wrong change costs one run of the nearest
-  test file, and one more of the others when that one did not notice. That is minutes for a change of
-  a hundred lines: boros took four for 113 wrong changes to itself. A run on a wrong change that goes
-  on for a minute, and for four times what the same tests took on the right code, is ended and counts
-  as a notice, and the result says how many were noticed only that way.
+- **How long it takes.** Every test file of the packages that the change touches runs once, but for the
+  ones left out inside a run. Then the tests that load each file run once more on it broken at its top:
+  a file whose tests still pass is named, and none of its wrong changes is tried. Then each wrong change
+  costs one run of the nearest test file, and one more of the others when that one did not notice. That
+  is minutes for a change of a hundred lines: boros took four for 113 wrong changes to itself. A run on
+  a wrong change that goes on for a minute, and for four times what the same tests took on the right
+  code, is ended and counts as a notice, and the result says how many were noticed only that way.
 - **The copies.** The folder of the project is copied up to four times where the system keeps what is
   temporary, and the tests run there at the same time. Tests that share something outside the folder,
   such as a port with a fixed number, get in each other's way: `--copies 1` runs them one at a time.

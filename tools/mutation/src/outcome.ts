@@ -7,7 +7,7 @@ export type Target = {
   readonly mutants: readonly Mutant[];
 };
 
-export type Result = "noticed" | "timed out" | "unnoticed" | "unreached" | "unheld";
+export type Result = "noticed" | "timed out" | "unnoticed" | "unreached" | "unheld" | "unjudged";
 
 export type Outcome = { readonly mutant: Mutant; readonly result: Result };
 
@@ -17,6 +17,7 @@ export type Round = {
   readonly outcomes: readonly Outcome[];
   readonly failing: readonly Failing[];
   readonly unheld: readonly string[];
+  readonly notRun: readonly string[];
 };
 
 export type Test = { readonly file: string; readonly inPackage: string; readonly runner: Runner };

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { isInsideARun } from "./run-sandbox.ts";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 const SENTENCE_INSIDE_A_RUN =
@@ -31,20 +30,6 @@ function startScript(name: keyof typeof scripts, marks: Readonly<Record<string, 
     encoding: "utf8",
   });
 }
-
-describe("a run, told apart by its environment", () => {
-  it("is a shell of Claude Code held in its sandbox", () => {
-    expect(isInsideARun({ CLAUDECODE: "1", SANDBOX_RUNTIME: "1" })).toBe(true);
-  });
-
-  it("is not a command held in the sandbox by another program, such as a gate", () => {
-    expect(isInsideARun({ SANDBOX_RUNTIME: "1" })).toBe(false);
-  });
-
-  it("is not a session of Claude Code outside the sandbox", () => {
-    expect(isInsideARun({ CLAUDECODE: "1" })).toBe(false);
-  });
-});
 
 describe.each(["verify", "test"] as const)("the script %s", (name) => {
   it("ends at once inside a run, with one sentence that says what to run instead", () => {

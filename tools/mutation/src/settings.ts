@@ -31,6 +31,7 @@ export type Settings = {
   readonly notTried: readonly string[];
   /** What a copy of the project leaves behind: what no test reads, and is large. */
   readonly notCopied: readonly string[];
+  readonly notInARun: readonly string[];
 };
 
 const Patterns = z.array(z.string());
@@ -41,12 +42,13 @@ export const ToldSchema = z.strictObject({
   tests: Patterns.optional(),
   notTried: Patterns.optional(),
   notCopied: Patterns.optional(),
+  notInARun: Patterns.optional(),
 });
 
 /** The part of a package file that this tool reads: the packages of a workspace of npm. */
 const PackageSchema = z.object({ workspaces: Patterns.optional() });
 
-const HOW_TO_TELL = `Its keys are "sources", "tests", "notTried" and "notCopied", each a list of patterns of paths from the root. Correct what is named above, or take it out.`;
+const HOW_TO_TELL = `Its keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root. Correct what is named above, or take it out.`;
 
 /** Whether one of the patterns names the file. */
 export function named(file: string, patterns: readonly string[]): boolean {
@@ -135,5 +137,6 @@ export function settingsOf(root: string): Settings {
     tests: told.tests ?? TESTS,
     notTried: told.notTried ?? NOT_TRIED,
     notCopied: told.notCopied ?? [],
+    notInARun: told.notInARun ?? [],
   };
 }

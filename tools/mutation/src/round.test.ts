@@ -44,7 +44,14 @@ async function roundIn(root: string, more: Partial<Ways> = {}): Promise<{ round:
   const settings = settingsOf(root);
   const { targets } = offeredIn(root, changedLines(addingAll(PRICE, text)), settings);
   const said: string[] = [];
-  const ways = { say: (line: string) => said.push(line), patience: SHORT, mostCopies: 2, settings, ...more };
+  const ways = {
+    say: (line: string) => said.push(line),
+    patience: SHORT,
+    mostCopies: 2,
+    settings,
+    insideARun: false,
+    ...more,
+  };
   return { round: await tryAll(root, targets, ways), said };
 }
 

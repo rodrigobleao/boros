@@ -14,7 +14,13 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const LITTLE_WHILE_MS = 20;
 
-const SETTINGS: Settings = { sources: ["src/**"], tests: ["**/*.test.ts"], notTried: [], notCopied: [] };
+const SETTINGS: Settings = {
+  sources: ["src/**"],
+  tests: ["**/*.test.ts"],
+  notTried: [],
+  notCopied: [],
+  notInARun: [],
+};
 
 const FILE = "src/text.ts";
 const TABLE = "tools/sweep/names/src.json";
