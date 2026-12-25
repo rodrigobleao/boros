@@ -242,7 +242,7 @@ function higher(left: Tier, right: Tier): Tier {
 }
 
 /** The tier of one path: the highest among the rules that match it, or the tier of the rest. */
-function tierOfPath(path: string, risk: Risk): Tier {
+export function tierOfPath(path: string, risk: Risk): Tier {
   const matching = risk.rules.filter((rule) => matchesAny(rule.paths, path)).map((rule) => rule.tier);
   return matching.length === 0 ? risk.otherwise : matching.reduce(higher);
 }

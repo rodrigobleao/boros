@@ -82,10 +82,34 @@ export const place = fc
   .filter((raw) => PlaceSchema.safeParse(raw).success)
   .map((raw) => PlaceSchema.parse(raw));
 
-export const step = fc.record({
-  title: fc.string({ minLength: 1, maxLength: 40 }),
-  instructions: fc.string({ minLength: 1, maxLength: 80 }),
-});
+export const stepPathPattern = fc.constantFrom(
+  "packages/api/**",
+  "packages/kernel/src/*.ts",
+  "src/**",
+  "*.md",
+  "docs/**",
+  "**",
+  "README.md",
+);
+
+const STEP_PATH_LISTS: readonly (readonly string[])[] = [
+  ["packages/api/**"],
+  ["src/**", "*.md"],
+  ["packages/kernel/src/*.ts", "docs/**"],
+  ["**"],
+];
+
+// why: a list drawn at random would move every draw after it, and the walks sampled from a fixed seed would reach less; held by "produce every kind of event"
+export const step = fc
+  .record({
+    title: fc.string({ minLength: 1, maxLength: 40 }),
+    instructions: fc.string({ minLength: 1, maxLength: 80 }),
+  })
+  .map((drawn) => {
+    const paths =
+      STEP_PATH_LISTS[(drawn.title.length + drawn.instructions.length) % (2 * STEP_PATH_LISTS.length)];
+    return paths === undefined ? drawn : { ...drawn, paths };
+  });
 
 export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) => PlanSchema.parse(steps));
 

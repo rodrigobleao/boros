@@ -9,7 +9,7 @@ import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
-import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
+import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -17,7 +17,7 @@ import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
  * the current state, or one that does not.
  */
 
-export { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
+export { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 
 export type Turn = {
   readonly before: StreamState;
@@ -73,6 +73,10 @@ const RECORD_PLACES = 2;
 export function recordAt(turn: number): StreamCommand {
   const number = (turn % RECORD_PLACES) + 1;
   return { type: "RecordChange", record: { address: `https://forge.test/shop/pull/${number}`, number } };
+}
+
+function outsideOfSealAt(turn: number) {
+  return turn % 2 === 0 ? { outside: OUTSIDE_OF_A_STEP } : {};
 }
 
 /** The number of the last thing the stream asked for. */
@@ -145,7 +149,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         ...(state.awaits === "checks" ? [] : [{ type: "ReportLocalGatesPassed", ask } as const]),
       ];
     case "sealing":
-      return [{ type: "ReportSeal", ask, commit: commitNumber(turn) }];
+      return [{ type: "ReportSeal", ask, commit: commitNumber(turn), ...outsideOfSealAt(turn) }];
     case "assessing":
       return CHANGES.map((change) => ({ type: "ReportChange", ask, change }));
     case "reviewing": {

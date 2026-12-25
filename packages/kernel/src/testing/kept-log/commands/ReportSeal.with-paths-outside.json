@@ -1,0 +1,9 @@
+{
+  "type": "ReportSeal",
+  "ask": 4,
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "outside": {
+    "count": 3,
+    "paths": ["src/billing/invoice.ts", "src/billing/invoice.test.ts"]
+  }
+}

@@ -64,6 +64,10 @@ flowchart TD
 - A request says up to which tier its change enters by itself, with `"autonomy": "T3"` in its file or in
   the API, or the label `autonomy:T3` on its issue. Left out, the policy says it. A change above that
   ends parked on its branch, and nothing waits for it: `boros authorize` lets it in afterwards.
+- A step that a request brings may name the paths it expects to change, with `"paths": ["packages/api/**"]`
+  beside its title. boros counts the paths that the step changed outside them, in the event of its commit,
+  and lists them to the reviewer when the change is read. It refuses nothing for them, and never counts
+  what the policy puts at T0, such as a document.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

@@ -23,16 +23,9 @@ import type {
   Workspaces,
 } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
-import {
-  type EffectRef,
-  type ReviewVerdict,
-  type RunEnding,
-  RunEndingSchema,
-  type RunReport,
-  type RunRequest,
-} from "../run-contract.ts";
+import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
-import { APPROVED, DIAGNOSED, DONE, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { type OnGate, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
@@ -158,6 +151,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.memory.renewCandidate(stream, round);
   added = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
     this.memory.added(stream, candidate);
+  pathsChangedByStep = async (_project: ProjectConfig, stream: StreamId, step: number) =>
+    this.memory.pathsChangedByStep(stream, step);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
@@ -251,10 +246,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** What a test said of a run that only answers: the answer of the agent, or how its run ended without one. */
   private asked(logged: string, answered: unknown): RunEnding {
     this.log.push(logged);
-    const ended = RunEndingSchema.safeParse(answered);
-    return ended.success && ended.data.kind !== "answered"
-      ? ended.data
-      : { kind: "answered", answer: answered };
+    return endingOfAnswer(answered);
   }
 
   private async work(request: RunRequest): Promise<RunEnding> {
@@ -298,7 +290,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** Like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds. */
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const before = this.memory.headOf(stream);
-    const commit = this.memory.seal(stream, label.ask);
+    const commit = this.memory.seal(stream, label);
     if (commit !== before) {
       this.log.push(`commit ${stream} step ${label.step}`);
       this.madeBy.push(label.madeBy);

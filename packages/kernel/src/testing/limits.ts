@@ -30,6 +30,7 @@ import {
   MAX_GATE_DETAIL_CHARS,
   MAX_SESSION_CHARS,
 } from "../work/run.ts";
+import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../work/step-paths.ts";
 
 /**
  * Commands whose every text is as long as its field holds, and whose lists are as long as theirs
@@ -91,6 +92,11 @@ function fullPaths(paths: readonly string[]): string[] {
       return `${folder}/${path}`;
     }),
   );
+}
+
+function fullOutside(outside: Outside): Outside {
+  const paths = fullPaths(outside.paths).slice(0, MAX_NAMED_OUTSIDE_PATHS);
+  return { count: Math.max(outside.count, paths.length), paths };
 }
 
 function fullChange(change: Change): Change {
@@ -189,9 +195,10 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return command.why === undefined ? command : { ...command, why: summary(command.why) };
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
+    case "ReportSeal":
+      return command.outside === undefined ? command : { ...command, outside: fullOutside(command.outside) };
     case "StartWork":
     case "ReportLocalGatesPassed":
-    case "ReportSeal":
     case "ReportIntegration":
     case "ResumeStream":
     case "AuthorizeStream":

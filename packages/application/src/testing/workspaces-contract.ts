@@ -4,6 +4,7 @@ import { describeKeptCandidates } from "./kept-candidate-contract.ts";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
 import { describeKeepingReviewed } from "./reviewed-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
+import { describePathsChangedByStep } from "./step-paths-contract.ts";
 import { describeTheWayIntoTheTrunk } from "./trunk-contract.ts";
 import { describeReadingTheTrunk } from "./trunk-reading-contract.ts";
 import {
@@ -276,4 +277,5 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeShelving(name, make);
   describeTheWayIntoTheTrunk(name, make);
   describeReadingTheTrunk(name, make);
+  describePathsChangedByStep(name, make);
 }

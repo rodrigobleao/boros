@@ -26,7 +26,7 @@ The `carry-out-*.ts` files are locked as one thing: `#1978`, `#1923`, `#2104` an
 Reading a log (`#1978`):
 
 - Outside the adapters and the testing support, `eventsOf` is called by `logOf` alone (`log.ts:77-90`).
-- The nine other callers at the trunk read through it: `carry-out-diagnosis.ts:57`, `carry-out-replanning.ts:26`, `carry-out-review.ts:71`, `carry-out-run.ts:81`, `change-record.ts:99`, `dispatch.ts:102` and `:140`, `run.ts:62`, `steer.ts:34`.
+- The nine other callers at the trunk read through it: `carry-out-diagnosis.ts:57`, `carry-out-replanning.ts:26`, `carry-out-review.ts:71`, `carry-out-run.ts:81`, `change-record.ts:99`, `dispatch.ts:102`, `carry-out-seal.ts:26`, `run.ts:62`, `steer.ts:34`.
 - A place that meets a stream whose log does not read does nothing more for that stream, and goes on with every other.
 
 Asking an agent (`#1979`), in `ask-runtime.ts`:
@@ -111,7 +111,7 @@ Constants that several packages need (`#1984`):
 ## Not settled
 
 - **Whether one unreadable row stops other streams today.**
-  Seven of the nine places run inside `attempt` (`dispatch.ts:161-167`), which makes what they throw a failed try of one effect, and the other two read a stream that the same transaction just read.
+  Seven of the nine places run inside `attempt` (`dispatch.ts:159-165`), which makes what they throw a failed try of one effect, and the other two read a stream that the same transaction just read.
   `#1978` starts with the test that its issue asks for: at a place where it passes on the trunk, the unit changes the reader and nothing else.
 - **How many lines `#1979` removes.**
   Its issue says about 120, counted before the shared functions of `ask-runtime.ts` were read.

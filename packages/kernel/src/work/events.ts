@@ -26,6 +26,7 @@ import {
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
+import { OutsideSchema } from "./step-paths.ts";
 
 /** What every event about a run that ended says: which run, what it consumed and the session it left. */
 const ranFields = {
@@ -143,7 +144,12 @@ export const stepEventSchemas = [
     /** Whether the next run starts again from the last commit that passed, in a clean workspace. */
     clean: z.boolean().default(false),
   }),
-  z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
+  z.object({
+    type: z.literal("StepSealed"),
+    step: StepIndexSchema,
+    commit: CommitIdSchema,
+    outside: OutsideSchema.optional(),
+  }),
 ] as const;
 export const ladderEventSchemas = [
   /** The attempts at a step are over, and someone is asked why before anyone else tries it. */

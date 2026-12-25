@@ -1,5 +1,5 @@
 import type { AddedLine, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
-import type { CodeMapRequest, MarkLeft, WorkspaceRef } from "../ports.ts";
+import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
 import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
 
 /** What a map of a folder in memory says first when it was cut: a map that is cut says so, as the port asks. */
@@ -25,6 +25,7 @@ type Workspace = {
   marked: readonly string[];
   /** What the folder held when the stream was shelved, until something that needs the folder brings it back. */
   shelf?: Files | undefined;
+  readonly steps: Map<CommitId, number | undefined>;
 };
 
 /**
@@ -47,6 +48,10 @@ export class MemoryWorkspaces {
   /** Writes a file in a folder, as a run does in its workspace. */
   write(folder: string, path: string, content: string): void {
     this.folders.set(folder, new Map([...this.heldIn(folder), [path, content]]));
+  }
+
+  remove(folder: string, path: string): void {
+    this.folders.set(folder, new Map([...this.heldIn(folder)].filter(([held]) => held !== path)));
   }
 
   /** What a file of a folder says, or nothing when it is not there. */
@@ -120,7 +125,7 @@ export class MemoryWorkspaces {
     const found = this.found(stream);
     if (found) return found;
     const { trunk } = this.repository;
-    const created = { head: trunk, marked: [] };
+    const created = { head: trunk, marked: [], steps: new Map() };
     this.streams.set(stream, created);
     this.hold(stream, this.repository.filesOf(trunk));
     return created;
@@ -225,18 +230,28 @@ export class MemoryWorkspaces {
   }
 
   /** A step that changes nothing gets no commit: the branch stays where it was. */
-  seal(stream: StreamId, ask: number): CommitId {
+  seal(stream: StreamId, { ask, step }: Pick<SealLabel, "ask" | "step">): CommitId {
     const workspace = this.existing(stream);
     const { repository } = this;
     if (workspace.sealed !== ask) {
       const files = this.keptFiles(stream);
       const changed = changeBetween(repository.filesOf(workspace.head), files).paths.length > 0;
-      if (changed) workspace.head = repository.commit(files, workspace.head);
+      if (changed) {
+        workspace.head = repository.commit(files, workspace.head);
+        workspace.steps.set(workspace.head, step);
+      }
       workspace.sealed = ask;
     }
     workspace.kept = undefined;
     this.hold(stream, repository.filesOf(workspace.head));
     return workspace.head;
+  }
+
+  pathsChangedByStep(stream: StreamId, step: number): string[] {
+    const { head, steps } = this.existing(stream);
+    const { repository } = this;
+    const began = repository.lineOf(head).findLast((commit) => steps.get(commit) !== step) ?? head;
+    return changeBetween(repository.filesOf(began), repository.filesOf(head)).paths;
   }
 
   /**
@@ -271,10 +286,13 @@ export class MemoryWorkspaces {
       repository.trunk = workspace.head;
       return this.inTheTrunk(stream, workspace.head);
     }
-    const { files, clashing } = repository.onTop(workspace.head);
-    if (clashing.length > 0) return { kind: "conflict" };
-    workspace.head = repository.commit(files, repository.trunk);
-    this.hold(stream, files);
+    const replayed = repository.replayOnTrunk(workspace.head);
+    if (!replayed) return { kind: "conflict" };
+    for (const { was, made } of replayed) {
+      workspace.steps.set(made, workspace.steps.get(was));
+      workspace.head = made;
+    }
+    this.hold(stream, repository.filesOf(workspace.head));
     return { kind: "rebased", head: workspace.head };
   }
 }

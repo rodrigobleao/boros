@@ -25,6 +25,7 @@ import {
   RouteSchema,
 } from "./run.ts";
 import { isOver, type StreamState } from "./state.ts";
+import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "./step-paths.ts";
 
 /** What every effect says first: which ask of the stream it is, for the report to name. */
 const asked = { ask: AskSchema };
@@ -99,6 +100,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     step: StepIndexSchema,
     attempt: AttemptSchema,
     title: TitleSchema,
+    expectedPaths: SealedPathPatternsSchema.optional(),
   }),
   /** Asks what the stream changed, compared with the trunk. */
   z.object({ kind: z.literal("AssessChange"), ...asked, head: CommitIdSchema }),
@@ -165,7 +167,16 @@ function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
   if (after.status !== "sealing") return [];
   const step = after.plan[after.step];
   if (!step) return [];
-  return [{ kind: "SealStep", step: after.step, attempt: after.attempt, title: step.title }];
+  const expectedPaths = pathPatternsExpectedOfSeal(after.plan, step, after.allSealed);
+  return [
+    {
+      kind: "SealStep",
+      step: after.step,
+      attempt: after.attempt,
+      title: step.title,
+      ...(expectedPaths === undefined ? {} : { expectedPaths }),
+    },
+  ];
 }
 
 function integrate(after: StreamState): Wanted[] {

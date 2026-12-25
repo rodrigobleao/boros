@@ -1,0 +1,8 @@
+{
+  "kind": "SealStep",
+  "step": 0,
+  "attempt": 1,
+  "title": "Add the list of orders",
+  "expectedPaths": ["src/orders/**", "docs/orders.md"],
+  "ask": 4
+}

@@ -1,0 +1,31 @@
+{
+  "kind": "ReviewChange",
+  "head": "1111111111111111111111111111111111111111",
+  "round": 1,
+  "tier": "T1",
+  "route": {
+    "runtime": "codex",
+    "model": "model-b"
+  },
+  "intent": "Show the orders of a customer on one page.",
+  "steps": [
+    {
+      "title": "Add the list of orders",
+      "instructions": "Add a page that lists the orders of a customer, newest first.",
+      "outside": {
+        "count": 1,
+        "paths": ["src/billing/invoice.ts"]
+      }
+    },
+    {
+      "title": "Link the page from the menu",
+      "instructions": "Add a link to the page of orders in the menu of the customer.",
+      "outside": {
+        "count": 0,
+        "paths": []
+      }
+    }
+  ],
+  "assumptions": [],
+  "ask": 6
+}

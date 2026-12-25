@@ -147,6 +147,7 @@ It does four things, and each rule below is written there once.
 
 - **Ask for work.**
   A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, and up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not.
+  A step that a request brings may name the `paths` it expects to change, in a request file whether it brings instructions or a script; what boros does with them is under "Before the trunk".
   It gets its envelope and becomes a command there.
   With a key from whoever asks, the same request sent twice is one command to one stream.
   The API has such a key, in a header, and the command line has none.
@@ -462,6 +463,8 @@ A reading that fails stops no work and is told as a trouble of the disk too.
 When the last step of a stream is committed, boros lists what the stream changed and the kernel gives the change a risk tier, from the paths and the size, with the rules of the policy.
 The tier is that of the riskiest path, at least T2 for a change larger than `risk.largeChangeLines`, and raised for a change that touches what judges it, as said below; a change of no file is T0, and a change with a file that could not be listed is T3, since a file that nobody named cannot be known to be safe.
 The tier comes with a reason in words, shown in the history of the stream, in the text of its change and to whoever is asked to let the change in, which says what set the tier, but for a change reported with a test whose version in the trunk fails on it or with a kind of risk in its content, below.
+A step may name the paths it expects to change, and the kernel answers which of the paths it changed are outside them, never counting a path that the policy puts at T0; nothing refuses a step for them.
+When boros commits such a step, it asks the workspace which paths the step changed and records with the commit how many are outside and the first of them; for a step that names none it asks and records nothing more.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
   A change that changes no file is the exception: it is read whatever its tier and whatever the policy says, because it claims that the trunk already does what was asked, and nothing else checks that.
@@ -471,6 +474,7 @@ The tier comes with a reason in words, shown in the history of the stream, in th
   A change that its owner let in and that was then repaired for a trunk that took other work first is read too, whatever its tier: it is no longer the change that was let in.
 
 - From that tier on, a clean session reads it first, against the request, the title and the instructions of each step, and what the planner took for granted.
+  Under each step it is shown the paths that the step changed and its plan did not expect, to look at for work beyond what was asked: such a path is no finding by itself, and it changes neither the tier nor who reviews.
   The reviewer may change nothing, and only a finding with evidence sends the work back.
   The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, reads the whole change again.
   A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
@@ -1082,5 +1086,6 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the workspaces: `describeWorkspaces`
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
+The repository in memory is simpler than git in one thing, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

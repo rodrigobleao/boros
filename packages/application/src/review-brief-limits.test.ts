@@ -1,21 +1,25 @@
 import {
   MAX_ASSUMPTIONS,
+  MAX_CHANGED_PATH_CHARS,
   MAX_FINDING_CHARS,
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
   MAX_GATE_DETAIL_CHARS,
   MAX_GATE_NAME_CHARS,
+  MAX_NAMED_OUTSIDE_PATHS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
+  NO_USAGE,
   PolicySchema,
 } from "@boros/kernel";
 import { atItsLimits, filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
+import { handleCommand } from "./handle-command.ts";
 import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { BriefSchema, RunRequestSchema } from "./run-contract.ts";
-import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
-import { open, statusOf, stream } from "./testing/requests.ts";
+import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { fromOwner, open, statusOf, stream } from "./testing/requests.ts";
 
 const withReviewer = PolicySchema.parse({
   ...TEST_POLICY,
@@ -51,6 +55,23 @@ const project = ProjectConfigSchema.parse({
 });
 const [flakyGate = ""] = gates.map((gate) => gate.name);
 
+const stepsWithPaths = fullPlanOf(MAX_STEPS).map((step) => ({ ...step, paths: ["packages/api/**"] }));
+const pathsOutsideOf = (chars: number) =>
+  Array.from({ length: MAX_NAMED_OUTSIDE_PATHS + 1 }, (_, index) => filled(`src/outside-${index}-`, chars));
+const pathsOutside = pathsOutsideOf(MAX_CHANGED_PATH_CHARS);
+
+async function openWithStepsThatNamePaths(app: TestApplication) {
+  await open(app, stream, INTENT);
+  await app.store.transaction(async (tx) => {
+    await handleCommand(app, tx, fromOwner("start"), stream, { type: "StartWork" });
+    const outcome = { kind: "planned" as const, plan: stepsWithPaths, assumptions };
+    const report = { type: "ReportPlan" as const, ask: 1, outcome, usage: NO_USAGE };
+    const [planning] = await tx.pendingEffects();
+    await handleCommand(app, tx, fromOwner("planned"), stream, report);
+    if (planning) await tx.completeEffect(planning.id);
+  });
+}
+
 function changeOfManyJudges() {
   const test = "src/model.test.ts";
   const change = { paths: ["package.json", test], lines: 12, tookFrom: [test] };
@@ -58,10 +79,10 @@ function changeOfManyJudges() {
   return full.type === "ReportChange" ? full.change : change;
 }
 
-async function lastReviewRequestAtEveryLimit() {
+async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   const tested = testApplication({ policy: withReviewer, project });
   const app = { ...tested, skills: { ...tested.skills, review: GUIDANCE } };
-  app.world.onPlan = () => ({ steps: fullPlanOf(MAX_STEPS), assumptions });
+  app.world.pathsChangedByStep = async () => changedOutside;
   app.world.onChange = changeOfManyJudges;
   app.world.onGates = () =>
     app.world.rounds.length % 2 === 1 ? { ...REFUSAL, gate: flakyGate } : { kind: "passed" };
@@ -71,7 +92,7 @@ async function lastReviewRequestAtEveryLimit() {
     if (reviews === 1) return { verdict: "reject", findings };
     return reviews === 2 ? { kind: "failed", why: NO_VERDICT } : { verdict: "approve", findings: [] };
   };
-  await open(app, stream, INTENT);
+  await openWithStepsThatNamePaths(app);
   await runUntilIdle(app);
   expect((await statusOf(app, stream)).status).toBe("merged");
   return app.world.requests.findLast((request) => request.purpose === "review");
@@ -87,6 +108,7 @@ describe("the largest brief of a review", () => {
       ({ title, instructions }) =>
         `${title}\n${instructions.slice(0, 1_000)}\n[The rest of what this step asked, 19000 more characters,`,
     );
+    const shownOutside = `did not expect:\n- ${pathsOutside[0]}\n- ${pathsOutside[1]}\n[Not named here: 19 more.]\n\n`;
     const parts = [
       INTENT,
       ...shownOfSteps,
@@ -101,7 +123,16 @@ describe("the largest brief of a review", () => {
       ...findings.flatMap(({ path, problem, evidence }) => [`${path}:12: ${problem}`, evidence]),
       `It was refused because: ${NO_VERDICT}`,
     ];
+    expect(opening.split(shownOutside)).toHaveLength(MAX_STEPS + 1);
     expect(parts.filter((part) => !opening.includes(part))).toEqual([]);
+    expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
+    expect(RunRequestSchema.safeParse(request).data).toEqual(request);
+  });
+
+  it("parses as a run request also when the paths outside are short and many", async () => {
+    const request = await lastReviewRequestAtEveryLimit(pathsOutsideOf(50));
+
+    expect(request?.brief.opening).toContain(`did not expect:\n- ${pathsOutsideOf(50)[0]}\n`);
     expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
     expect(RunRequestSchema.safeParse(request).data).toEqual(request);
   });

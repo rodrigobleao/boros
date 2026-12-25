@@ -13,6 +13,7 @@ export type WorkspacesUnderTest = {
   readonly project: ProjectConfig;
   /** Writes a file in a folder that the port answered, as a run does in its workspace. */
   write(folder: string, path: string, content: string): Awaitable<void>;
+  remove(folder: string, path: string): Awaitable<void>;
   /** What a file of such a folder says, or nothing when it is not there. */
   read(folder: string, path: string): Awaitable<string | undefined>;
   /** Other work enters the trunk: someone changes a file of the project, from somewhere else. */

@@ -2,6 +2,7 @@ import type { Instant } from "../shared/instant.ts";
 import type { Assumptions, CommitId, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
 import type { Diagnosis, Feedback, GateFailure, RuntimeName } from "./run.ts";
+import type { Outside } from "./step-paths.ts";
 
 /**
  * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
@@ -83,6 +84,7 @@ export type Progress = {
    * it and broke it, and its step is not started again.
    */
   readonly allSealed: boolean;
+  readonly outsideOfSteps: readonly (Outside | undefined)[];
   /** What the last assessment of the change found. Nothing before the change was first assessed. */
   readonly assessed: Assessed | undefined;
   /**
@@ -98,7 +100,7 @@ export type Progress = {
 export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
-  const { runsWithoutTurnInARow, assessed, letIn, ask, otherHolds } = state;
+  const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds } = state;
   return {
     intent,
     plan,
@@ -118,6 +120,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     replans,
     runsWithoutTurnInARow,
     allSealed,
+    outsideOfSteps,
     assessed,
     letIn,
     ask,

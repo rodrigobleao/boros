@@ -49,13 +49,23 @@ function afterRunWithoutTurn(state: StreamState, event: EventOf<"RunWithoutTurn"
   }));
 }
 
+function outsideOfStepsAfterSeal(
+  sealing: Progress,
+  event: EventOf<"StepSealed">,
+): Progress["outsideOfSteps"] {
+  return sealing.plan.map((_, step) =>
+    step === sealing.step ? event.outside : sealing.outsideOfSteps[step],
+  );
+}
+
 /**
  * The next step starts clean: nothing of the runs of the step before is carried into it, and nothing
  * that was let in, since its change is another. After the last step, what the stream changed is
  * looked at before anything else.
  */
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
-  return from(state, "sealing", event, (sealing) => {
+  return from(state, "sealing", event, (before) => {
+    const sealing = { ...before, outsideOfSteps: outsideOfStepsAfterSeal(before, event) };
     const isLastStep = sealing.step === sealing.plan.length - 1;
     if (isLastStep) {
       return {

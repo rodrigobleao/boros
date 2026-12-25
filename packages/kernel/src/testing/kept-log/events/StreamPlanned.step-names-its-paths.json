@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "id": "orders-api-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "orders-api",
+    "sequence": 1,
+    "causedBy": "orders-api-command-01",
+    "occurredAt": 1766300000000
+  },
+  "body": {
+    "type": "StreamPlanned",
+    "intent": "Add a route of the API that lists the orders of the shop.",
+    "plan": [
+      {
+        "title": "Add the route of the orders",
+        "instructions": "Add a route that lists the orders of the shop, newest first, with its tests.",
+        "paths": ["packages/api/**"]
+      }
+    ]
+  }
+}

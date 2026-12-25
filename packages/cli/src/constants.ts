@@ -49,7 +49,10 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   submit <request.json>   record a request: an intent, and the steps to carry it out when the
                           request brings them; boros plans a request that brings none; with
                           autonomy (T0 to T3), the request says up to which tier its change
-                          enters the trunk by itself, and the policy says it when left out
+                          enters the trunk by itself, and the policy says it when left out;
+                          a step of the request may name in paths the patterns of the files it
+                          expects to change: boros counts the files it changed outside them,
+                          lists them to the reviewer, and refuses nothing for them
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many

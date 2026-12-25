@@ -11,8 +11,8 @@ import type {
 import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
-import { changeSince } from "./changes.ts";
-import { checkoutAt, restoreLink } from "./checkout.ts";
+import { changeSince, pathsChangedBetween } from "./changes.ts";
+import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
@@ -280,6 +280,12 @@ export class GitWorkspaces implements Workspaces {
   async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
     await this.repositoryReady(project);
     return changeSince(project.repository, trunkOf(project), head);
+  }
+
+  async pathsChangedByStep(project: ProjectConfig, stream: StreamId, step: number): Promise<string[]> {
+    const checkout = await this.existing(project, stream);
+    const began = await baseOfStepCommit(checkout, trunkOf(project), stream, step);
+    return pathsChangedBetween(project.repository, began, await headOf(checkout));
   }
 
   async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {

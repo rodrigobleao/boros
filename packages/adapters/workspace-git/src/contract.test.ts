@@ -29,6 +29,7 @@ describeWorkspaces("git worktrees of a project that is kept at a remote", async 
       mkdirSync(dirname(join(into, path)), { recursive: true });
       writeFileSync(join(into, path), content);
     },
+    remove: (from, path) => rmSync(join(from, path)),
     read: (from, path) => {
       try {
         return readFileSync(join(from, path), "utf8");

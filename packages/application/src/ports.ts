@@ -197,7 +197,7 @@ export type SealLabel = {
    * Who did the work, for the record that the commit carries: the runtime and its model, and the
    * held route that it stood in for, when the work went to the route used while its own was held.
    */
-  readonly madeBy?: string;
+  readonly madeBy?: string | undefined;
 };
 
 /** A line that still starts with a conflict mark of git: in which file, at which line from 1, and what it says. */
@@ -287,6 +287,7 @@ export interface Workspaces {
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */
   changes(project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change>;
+  pathsChangedByStep(project: ProjectConfig, stream: StreamId, step: number): Promise<string[]>;
   /**
    * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that
    * passed the gates, may enter. If the branch is at another commit, for example because a process

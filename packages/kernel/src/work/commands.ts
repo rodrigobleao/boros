@@ -23,6 +23,7 @@ import {
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
+import { OutsideSchema } from "./step-paths.ts";
 
 /**
  * A runtime that could not take the work now, as when its quota is used up, until the instant it
@@ -177,7 +178,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
   z.object({ type: z.literal("ReportLocalGatesPassed"), ...answering }),
-  z.object({ type: z.literal("ReportSeal"), ...answering, commit: CommitIdSchema }),
+  z.object({
+    type: z.literal("ReportSeal"),
+    ...answering,
+    commit: CommitIdSchema,
+    outside: OutsideSchema.optional(),
+  }),
   z.object({ type: z.literal("ReportChange"), ...answering, change: ChangeSchema }),
   z.object({
     type: z.literal("ReportReview"),

@@ -44,6 +44,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     replans: 0,
     runsWithoutTurnInARow: 0,
     allSealed: false,
+    outsideOfSteps: [],
     assessed: undefined,
     letIn: undefined,
     ask: planned.ask,

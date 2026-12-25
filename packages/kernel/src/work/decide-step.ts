@@ -114,8 +114,14 @@ export function onLocalGatesPassed(state: StreamState): Decision {
 export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">, policy: Policy): Decision {
   if (state.status !== "sealing") return reject(state, "stale_report");
   const isLastStep = state.step === state.plan.length - 1;
+  const { outside } = command;
   return accept([
-    { type: "StepSealed", step: state.step, commit: command.commit },
+    {
+      type: "StepSealed",
+      step: state.step,
+      commit: command.commit,
+      ...(outside === undefined ? {} : { outside }),
+    },
     ...(isLastStep ? [] : parkedForBudget(state.spentMicroUsd, policy)),
   ]);
 }

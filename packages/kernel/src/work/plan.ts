@@ -32,7 +32,16 @@ export const TitleSchema = z.string().min(1).max(MAX_TITLE_CHARS);
 /** What the agent is asked to do in a step. The kernel carries it and never reads it. */
 export const InstructionsSchema = z.string().min(1).max(MAX_INSTRUCTIONS_CHARS);
 
-export const StepSchema = z.object({ title: TitleSchema, instructions: InstructionsSchema }).readonly();
+export const MAX_STEP_PATH_PATTERNS = 50;
+export const MAX_STEP_PATH_PATTERN_CHARS = 400;
+
+export const StepPathPatternSchema = z.string().min(1).max(MAX_STEP_PATH_PATTERN_CHARS);
+
+export const StepPathsSchema = z.array(StepPathPatternSchema).min(1).max(MAX_STEP_PATH_PATTERNS).readonly();
+
+export const StepSchema = z
+  .object({ title: TitleSchema, instructions: InstructionsSchema, paths: StepPathsSchema.optional() })
+  .readonly();
 export type Step = z.infer<typeof StepSchema>;
 
 export const PlanSchema = z.array(StepSchema).min(1).max(MAX_STEPS).readonly();

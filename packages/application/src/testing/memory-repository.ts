@@ -7,6 +7,8 @@ export type Files = ReadonlyMap<string, string>;
 /** A commit: its files, and the commits it grew from, the oldest first and itself last. */
 type Commit = { readonly files: Files; readonly line: readonly CommitId[] };
 
+type ReplayedCommit = { readonly was: CommitId; readonly made: CommitId };
+
 /** The lines that git writes around the two versions of a file that clashed. */
 const BEFORE_OURS = "<<<<<<< the trunk\n";
 const BETWEEN = "=======\n";
@@ -28,12 +30,24 @@ export function changeBetween(before: Files, after: Files): Change {
   return { paths, lines, tookFrom: paths.filter((path) => removed(path) > 0) };
 }
 
-/**
- * A repository in memory: commits that hold files, and a trunk. It does what the application is
- * owed by a real one and no more. Two things are simpler here than in git, and a test that needs
- * the difference belongs with the real adapter: no file is ever removed, and two changes clash
- * when they are to the same file, where git looks at the lines.
- */
+function putChangeOnTopOf(ours: Files, base: Files, theirs: Files): { files: Files; clashing: string[] } {
+  const files = new Map(ours);
+  const clashing: string[] = [];
+  for (const path of new Set([...theirs.keys(), ...base.keys()])) {
+    const changed = said(theirs, path);
+    if (changed === said(base, path)) continue;
+    const untouched = said(ours, path) === said(base, path);
+    if (!untouched) clashing.push(path);
+    if (untouched && !theirs.has(path)) files.delete(path);
+    else
+      files.set(
+        path,
+        untouched ? changed : `${BEFORE_OURS}${said(ours, path)}${BETWEEN}${changed}${AFTER_THEIRS}`,
+      );
+  }
+  return { files, clashing };
+}
+
 export class MemoryRepository {
   private readonly commits = new Map<CommitId, Commit>();
   /** The commit made of each candidate on each trunk, so that it is the same one when asked again, as git's is. */
@@ -66,6 +80,10 @@ export class MemoryRepository {
 
   filesOf(commit: CommitId): Files {
     return this.known(commit).files;
+  }
+
+  lineOf(commit: CommitId): readonly CommitId[] {
+    return this.known(commit).line;
   }
 
   /** Whether one commit has another among the commits it grew from, or is that commit. */
@@ -106,20 +124,22 @@ export class MemoryRepository {
    * the marks that git writes, and is named among the ones that clash.
    */
   onTop(work: CommitId): { files: Files; clashing: string[] } {
-    const base = this.filesOf(this.forkOf(work));
-    const ours = this.filesOf(this.trunk);
-    const files = new Map(ours);
-    const clashing: string[] = [];
-    for (const [path, theirs] of this.filesOf(work)) {
-      if (theirs === said(base, path)) continue;
-      const untouched = said(ours, path) === said(base, path);
-      if (!untouched) clashing.push(path);
-      files.set(
-        path,
-        untouched ? theirs : `${BEFORE_OURS}${said(ours, path)}${BETWEEN}${theirs}${AFTER_THEIRS}`,
-      );
+    return putChangeOnTopOf(this.filesOf(this.trunk), this.filesOf(this.forkOf(work)), this.filesOf(work));
+  }
+
+  replayOnTrunk(head: CommitId): ReplayedCommit[] | undefined {
+    const line = this.lineOf(head);
+    let before = this.forkOf(head);
+    let onto = this.trunk;
+    const replayed: ReplayedCommit[] = [];
+    for (const was of line.slice(line.indexOf(before) + 1)) {
+      const onTop = putChangeOnTopOf(this.filesOf(onto), this.filesOf(before), this.filesOf(was));
+      if (onTop.clashing.length > 0) return undefined;
+      onto = this.commit(onTop.files, onto);
+      replayed.push({ was, made: onto });
+      before = was;
     }
-    return { files, clashing };
+    return replayed;
   }
 
   /**

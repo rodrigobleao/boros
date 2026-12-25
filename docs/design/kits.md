@@ -29,7 +29,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - Of the entries that are on, a run of a step or a review is given two at most, in this order of trust: those with `gate`, then those with neither, then those with `paths`; inside one kind, the order of the file.
 - The choice is one pure function of the project file and of the paths changed; no planner, no step and no answer of a model names a text.
 - `briefOf` (`packages/application/src/brief.ts:269`) takes the chosen texts as values, a name and its words, and joins them after the step text (`:279`), each under a line that says its name, each cut at 1,500 characters.
-- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review-brief.ts:185`), not by `briefOf`, and it joins the chosen texts the same way.
+- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review-brief.ts:235`), not by `briefOf`, and it joins the chosen texts the same way.
 - Texts go to the runs that carry out a step and to the reviewer of a change; a planner, a diagnosis and a look get none.
 - The reviewer gets the texts that the paths of the change and the gates of the project turn on, by the same rule and with the same limits as the brief of a step: two texts at most, 1,500 characters each, in the same order of trust.
 - The reason is that review is where a mistake of judgment is caught.

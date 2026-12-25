@@ -1,14 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { type CommitId, EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import type { Retries } from "./rebase.ts";
 import { commitAt, createRemote, createRepository, watchingGit } from "./testing/index.ts";
+import { AT_WORK, gone, locked, onRecord } from "./testing/left-at-work.ts";
 
 /** Each of these tests runs a real git a few dozen times, beside the whole suite. */
 vi.setConfig({ testTimeout: 60_000 });
@@ -21,7 +22,6 @@ const second = StreamIdSchema.parse("stream-2");
 const third = StreamIdSchema.parse("stream-3");
 const label = { ask: 1, step: 0, attempt: 1, title: "Add a file" };
 const round = EffectIdSchema.parse("round-1");
-const AT_WORK = "boros-at-work";
 
 let cases = 0;
 let folder: string;
@@ -95,29 +95,6 @@ function gitAtWork(): Promise<ChildProcess> {
   return running("git", ["cat-file", "--batch"]);
 }
 
-/** The number of a process that is gone. */
-async function gone(): Promise<number | undefined> {
-  const child = spawn("true");
-  await once(child, "exit");
-  return child.pid;
-}
-
-/** Leaves the file that a git leaves while it runs, as if the process `by` had started it. Answers the file. */
-function onRecord(place: string, child: ChildProcess, by: number | undefined): string {
-  const record = join(place, AT_WORK, `${child.pid}.${by}`);
-  writeFileSync(record, "");
-  return record;
-}
-
-/** Leaves locks as a git that was ended leaves them, and answers them. */
-function locked(paths: string[]): string[] {
-  for (const path of paths) {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "");
-  }
-  return paths;
-}
-
 /** Puts a program before git that writes down every git that is asked for while a file is there. */
 function watchingBeside(record: string): string {
   const beside = join(folder, "beside.txt");
@@ -140,6 +117,7 @@ const inAWorkspace = {
   "the added lines": (boros: GitWorkspaces) => boros.added(project, second, sealed),
   export: (boros: GitWorkspaces) => boros.export(project, second, sealed),
   seal: (boros: GitWorkspaces) => boros.seal(project, second, label),
+  "the paths of a step": (boros: GitWorkspaces) => boros.pathsChangedByStep(project, second, 0),
   tracked: (boros: GitWorkspaces) => boros.tracked(project, second),
   integrate: (boros: GitWorkspaces) => boros.integrate(project, second, sealed),
 };

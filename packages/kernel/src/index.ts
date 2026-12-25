@@ -123,6 +123,8 @@ export {
   MAX_GATE_NAME_CHARS,
   MAX_INSTRUCTIONS_CHARS,
   MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
+  MAX_STEP_PATH_PATTERN_CHARS,
+  MAX_STEP_PATH_PATTERNS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
   MAX_TITLE_CHARS,
@@ -131,6 +133,7 @@ export {
   ParkReasonSchema,
   type Plan,
   PlanSchema,
+  StepPathsSchema,
   SummarySchema,
 } from "./work/plan.ts";
 export {
@@ -174,4 +177,11 @@ export {
   type StreamState,
   wantsPlace,
 } from "./work/state.ts";
+export {
+  changedPathsOutsideStep,
+  MAX_NAMED_OUTSIDE_PATHS,
+  MAX_SEALED_PATH_PATTERNS,
+  type Outside,
+  OutsideSchema,
+} from "./work/step-paths.ts";
 export { storedEffect, storedEvent } from "./work/stored.ts";

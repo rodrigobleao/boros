@@ -74,7 +74,7 @@ The fact of a change that was undone (`#2001`).
 
 ## What each unit leaves alone
 
-- `#1997` changes when the two rules run, not the rules; it leaves `nextWake` and the pauses between the tries of an effect (`dispatch.ts:213`).
+- `#1997` changes when the two rules run, not the rules; it leaves `nextWake` and the pauses between the tries of an effect (`dispatch.ts:211`).
 - `#1998` changes no behavior, and leaves the use cases that `#1979` folds.
 - `#1999` changes tests and three `export` words; the two assertions of the properties of the ladder that pass for a wrong program are tightened here and nowhere else.
 - `#2000` is done as the stream `trunk-read`; what it left out (`standing`, the trouble while red) is a unit after it, which adds no event.

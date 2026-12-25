@@ -18,6 +18,7 @@ describeWorkspaces("the world in memory", (files) => {
     workspaces: world,
     project: TEST_PROJECT,
     write: (folder, path, content) => world.memory.write(folder, path, content),
+    remove: (folder, path) => world.memory.remove(folder, path),
     read: (folder, path) => world.memory.read(folder, path),
     moveTrunk: (path, content) => world.memory.repository.land(path, content),
     trunk: () => world.trunk,

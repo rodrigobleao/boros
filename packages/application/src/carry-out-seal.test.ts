@@ -1,0 +1,196 @@
+import {
+  MAX_CHANGED_PATH_CHARS,
+  MAX_NAMED_OUTSIDE_PATHS,
+  type Plan,
+  PlanSchema,
+  PolicySchema,
+  type StreamEvent,
+} from "@boros/kernel";
+import { filled } from "@boros/kernel/testing";
+import { describe, expect, it } from "vitest";
+import type { SealLabel } from "./ports.ts";
+import { runUntilIdle } from "./run.ts";
+import { sequentialIds } from "./testing/clocks.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
+import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { MemoryStore } from "./testing/memory-store.ts";
+import { historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
+
+const policy = PolicySchema.parse({ ...TEST_POLICY, review: { fromTier: "T0" } });
+
+const [model, endpoint] = twoSteps;
+const API_ONLY = ["packages/api/**"];
+const apiStep = PlanSchema.parse([{ ...endpoint, paths: API_ONLY }]);
+
+const OUTSIDE_API = "packages/kernel/src/x.ts";
+const CHANGED = ["packages/api/src/books.ts", OUTSIDE_API, "docs/notes.md", "docs/map.svg", "README.md"];
+const SHOWN_OUTSIDE = `2. Add the endpoint\nExpose the books.\nPaths that this step changed and its plan did not expect:\n- ${OUTSIDE_API}\n\n`;
+
+function worldWhereEachStepWrites(...pathsOfSteps: (readonly string[])[]): FakeWorld {
+  const world = new FakeWorld();
+  world.onRun = ({ workspace, step, attempt }) => {
+    world.memory.remove(workspace.path, `src/${workspace.stream}.ts`);
+    for (const path of pathsOfSteps[step] ?? []) {
+      world.memory.write(workspace.path, path, `written by the attempt ${attempt} of step ${step}\n`);
+    }
+    return { kind: "succeeded", summary: "done" };
+  };
+  return world;
+}
+
+type StepSealed = Extract<StreamEvent, { type: "StepSealed" }>;
+
+async function sealedEvents(app: TestApplication): Promise<StepSealed[]> {
+  const events = (await historyOf(app, stream)).map((event) => event.body);
+  return events.flatMap((event) => (event.type === "StepSealed" ? [event] : []));
+}
+
+async function sealWork(world: FakeWorld, steps: Plan) {
+  const app = testApplication({ world, policy });
+  await plan(app, stream, steps);
+  await runUntilIdle(app);
+  return { app, sealed: await sealedEvents(app) };
+}
+
+const reviewBriefsIn = (world: FakeWorld) =>
+  world.requests.filter(({ purpose }) => purpose === "review").map(({ brief }) => brief.opening);
+
+describe("the seal of a step that names the paths it expects to change", () => {
+  it("counts and names the ones outside them, never a document, and the reviewer reads them under that step", async () => {
+    const world = worldWhereEachStepWrites(["packages/kernel/src/model.ts"], CHANGED);
+    const { app, sealed } = await sealWork(world, PlanSchema.parse([model, ...apiStep]));
+
+    expect(sealed.map(({ outside }) => outside)).toEqual([undefined, { count: 1, paths: [OUTSIDE_API] }]);
+    const [brief] = reviewBriefsIn(world);
+    expect(brief).toContain(`1. Add the model\nCreate the book model.\n\n${SHOWN_OUTSIDE}`);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("reports a count of zero when nothing is outside, and the reviewer is told of no path", async () => {
+    const world = worldWhereEachStepWrites(["packages/api/src/books.ts", "docs/notes.md"]);
+    const { sealed } = await sealWork(world, apiStep);
+
+    expect(sealed.map(({ outside }) => outside)).toEqual([{ count: 0, paths: [] }]);
+    expect(reviewBriefsIn(world)).toHaveLength(1);
+    expect(reviewBriefsIn(world)[0]).not.toContain("did not expect");
+  });
+
+  it("goes by the tiers of the policy for what is never counted", async () => {
+    const world = worldWhereEachStepWrites(["notes/today.log", "docs/notes.md"]);
+    const rules = [{ tier: "T0", paths: ["notes/**"] }];
+    const app = testApplication({ world, policy: PolicySchema.parse({ ...policy, risk: { rules } }) });
+    await plan(app, stream, apiStep);
+    await runUntilIdle(app);
+
+    expect((await sealedEvents(app)).map(({ outside }) => outside)).toEqual([
+      { count: 1, paths: ["docs/notes.md"] },
+    ]);
+  });
+
+  it("names the first that fit and counts them all, and a path too long to be named is counted and never cut", async () => {
+    const longest = filled("src/a", MAX_CHANGED_PATH_CHARS);
+    const tooLong = filled("src/b", MAX_CHANGED_PATH_CHARS + 1);
+    const others = Array.from({ length: MAX_NAMED_OUTSIDE_PATHS }, (_, index) => `src/c${index + 100}.ts`);
+    const { sealed } = await sealWork(worldWhereEachStepWrites([longest, tooLong, ...others]), apiStep);
+
+    expect(sealed.map(({ outside }) => outside)).toEqual([
+      { count: MAX_NAMED_OUTSIDE_PATHS + 2, paths: [longest, ...others.slice(0, -1)] },
+    ]);
+  });
+
+  it("refuses nothing: the same work goes the same way, and its change has the same tier, as with no list", async () => {
+    const eventsOf = async (steps: Plan) => {
+      const { app } = await sealWork(worldWhereEachStepWrites(CHANGED), steps);
+      const bodies = (await historyOf(app, stream)).slice(1).map(({ body }) => body);
+      return bodies.map((body) => (body.type === "StepSealed" ? { ...body, outside: undefined } : body));
+    };
+    expect(await eventsOf(apiStep)).toEqual(await eventsOf(PlanSchema.parse([endpoint])));
+  });
+});
+
+describe("the seal of a step that names no paths", () => {
+  it("does not ask the workspace for them, and is reported with the commit alone", async () => {
+    const world = worldWhereEachStepWrites(CHANGED, CHANGED);
+    const asked: number[] = [];
+    world.pathsChangedByStep = async (_project, _stream, step) => {
+      asked.push(step);
+      return CHANGED;
+    };
+    const { sealed } = await sealWork(world, twoSteps);
+
+    expect(asked).toEqual([]);
+    expect(sealed.map((event) => Object.keys(event).sort())).toEqual([
+      ["commit", "step", "type"],
+      ["commit", "step", "type"],
+    ]);
+    expect(reviewBriefsIn(world)[0]).not.toContain("did not expect");
+  });
+});
+
+describe("the label that the workspace is given with a seal", () => {
+  it("says the ask, the step, the attempt that passed, the title of the step and who did the work", async () => {
+    const world = new FakeWorld();
+    world.onRun = ({ step, attempt }) =>
+      step === 0 && attempt === 1
+        ? { kind: "failed", why: "the agent gave up" }
+        : { kind: "succeeded", summary: "done" };
+    const labels: SealLabel[] = [];
+    const { seal } = world;
+    world.seal = (project, id, label) => {
+      labels.push(label);
+      return seal.call(world, project, id, label);
+    };
+    await sealWork(world, twoSteps);
+
+    expect(labels).toEqual([
+      { ask: 4, step: 0, attempt: 2, title: "Add the model", madeBy: "fake" },
+      { ask: 7, step: 1, attempt: 1, title: "Add the endpoint", madeBy: "fake" },
+    ]);
+  });
+});
+
+const CALLS_WITH_A_LIST_AND_A_REVIEW = 10;
+
+describe("the process dying while a step that names its paths is sealed and reviewed", () => {
+  it("dies at every call that the work makes, and asking for the changed paths comes right after the seal", async () => {
+    const world = worldWhereEachStepWrites(CHANGED);
+    const order: string[] = [];
+    const { seal, pathsChangedByStep } = world;
+    world.seal = (...given) => {
+      order.push("seal");
+      return seal.apply(world, given);
+    };
+    world.pathsChangedByStep = (...given) => {
+      order.push("paths");
+      return pathsChangedByStep(...given);
+    };
+    const calls = await callsIn(testApplication({ world, policy }), async (app) => {
+      await plan(app, stream, apiStep);
+      await runUntilIdle(app);
+    });
+    expect(calls).toBe(CALLS_WITH_A_LIST_AND_A_REVIEW);
+    expect(order).toEqual(["seal", "paths"]);
+  });
+
+  it.each(everyDeath(CALLS_WITH_A_LIST_AND_A_REVIEW))(
+    "at call $atCall, $moment it took effect: a new process seals once, with the same count and the same path",
+    async (death) => {
+      const store = new MemoryStore();
+      const world = worldWhereEachStepWrites(CHANGED);
+      const dying = mortal(testApplication({ store, world, policy, ids: sequentialIds("first") }), death);
+      await plan(dying.app, stream, apiStep);
+      await Promise.race([runUntilIdle(dying.app), dying.died]);
+      await dying.atRest();
+
+      const survivor = testApplication({ store, world, policy, ids: sequentialIds("second") });
+      await runUntilIdle(survivor);
+
+      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await sealedEvents(survivor)).toEqual([
+        { type: "StepSealed", step: 0, commit: world.trunk, outside: { count: 1, paths: [OUTSIDE_API] } },
+      ]);
+      expect(world.log.filter((line) => line.startsWith("commit"))).toHaveLength(1);
+      expect(reviewBriefsIn(world)[0]).toContain(SHOWN_OUTSIDE.replace("2. ", "1. "));
+    },
+  );
+});

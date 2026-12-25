@@ -57,6 +57,12 @@ function changeOf(numstat: string, before: ReadonlySet<string>): Change {
   return { paths, lines, tookFrom };
 }
 
+export async function pathsChangedBetween(repository: string, from: string, to: CommitId): Promise<string[]> {
+  const named = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", from, to];
+  const listed = await gitOutput(repository, named);
+  return listed.split(ENTRY_END).filter((path) => path !== "");
+}
+
 /** What a commit changed since its branch left the trunk: the files, and how many lines. */
 export async function changeSince(repository: string, trunk: string, head: CommitId): Promise<Change> {
   // Three dots: what the commit changed since its branch left the trunk, whatever the trunk did since.

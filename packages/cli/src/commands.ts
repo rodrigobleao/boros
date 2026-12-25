@@ -23,6 +23,7 @@ import {
   HOURS_PER_DAY,
   type Hold,
   PlanSchema,
+  StepPathsSchema,
   type StreamId,
   type StreamState,
   timerDelayMs,
@@ -44,11 +45,11 @@ import { showWhyParked } from "./why-parked.ts";
  * instructions of its step.
  */
 const StepSchema = z.union([
-  z.object({ title: z.string(), instructions: z.string() }).strict(),
+  z.object({ title: z.string(), instructions: z.string(), paths: StepPathsSchema.optional() }).strict(),
   z
-    .object({ title: z.string(), script: ScriptSchema })
+    .object({ title: z.string(), script: ScriptSchema, paths: StepPathsSchema.optional() })
     .strict()
-    .transform(({ title, script }) => ({ title, instructions: JSON.stringify(script) })),
+    .transform(({ script, ...step }) => ({ ...step, instructions: JSON.stringify(script) })),
 ]);
 
 /**

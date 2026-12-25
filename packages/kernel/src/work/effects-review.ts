@@ -14,6 +14,7 @@ import {
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import { GateFailureSchema, RouteSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
+import { type Outside, OutsideSchema } from "./step-paths.ts";
 
 /** What the review effect asks: a reading of the change, against what the stream was for. */
 
@@ -28,6 +29,7 @@ const ReviewedStepSchema = z.preprocess(
     instructions: z.string().min(1).max(MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS).optional(),
     /** How many characters were cut off the end of the instructions, when the whole plan was longer than a review is shown. */
     omittedChars: z.number().int().positive().optional(),
+    outside: OutsideSchema.optional(),
   }),
 );
 
@@ -74,15 +76,30 @@ function cutStepForReview({ title, instructions }: Step, mostChars: number): Rev
   };
 }
 
-function fitPlanForReview(plan: Plan): ReviewedStep[] {
+function fitPlanForReview(plan: Plan, outsideOfSteps: readonly (Outside | undefined)[]): ReviewedStep[] {
   const mostChars = mostCharsShownOfEachStep(plan);
-  return plan.map((step) => cutStepForReview(step, mostChars));
+  return plan.map((step, index) => {
+    const outside = outsideOfSteps[index];
+    return { ...cutStepForReview(step, mostChars), ...(outside === undefined ? {} : { outside }) };
+  });
 }
 
 /** A review that was put off waits for the instant its runtime gave. */
 export function review(after: StreamState): Wanted[] {
   if (after.status !== "reviewing") return [];
-  const { head, tier, reviewer, intent, plan, assumptions, reviewRound, hold, judges, flaked } = after;
+  const {
+    head,
+    tier,
+    reviewer,
+    intent,
+    plan,
+    assumptions,
+    reviewRound,
+    hold,
+    judges,
+    flaked,
+    outsideOfSteps,
+  } = after;
   const wanted: Wanted = {
     kind: "ReviewChange",
     head,
@@ -90,7 +107,7 @@ export function review(after: StreamState): Wanted[] {
     tier,
     route: reviewer,
     intent,
-    steps: fitPlanForReview(plan),
+    steps: fitPlanForReview(plan, outsideOfSteps),
     assumptions: [...assumptions],
     ...(judges ? { judges } : {}),
     ...(flaked ? { flaked } : {}),

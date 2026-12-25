@@ -16,9 +16,9 @@ import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
+import { carryOutSeal } from "./carry-out-seal.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
 import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
-import { madeBy } from "./history.ts";
 import { logOf } from "./log.ts";
 import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
@@ -137,12 +137,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutGates(app, project, pending);
     case "AwaitChecks":
       return carryOutChecks(app, project, pending);
-    case "SealStep": {
-      const { step, attempt, title } = effect;
-      const by = await app.store.transaction(async (tx) => madeBy(await tx.eventsOf(stream), step));
-      const label = { ask: effect.ask, step, attempt, title, ...(by === undefined ? {} : { madeBy: by }) };
-      return { type: "ReportSeal", commit: await app.workspaces.seal(project, stream, label) };
-    }
+    case "SealStep":
+      return carryOutSeal(app, project, pending, effect);
     case "AssessChange": {
       const change = await app.workspaces.changes(project, stream, effect.head);
       return { type: "ReportChange", change: runByGates(project, withinLimits(change)) };

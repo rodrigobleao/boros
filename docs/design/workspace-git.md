@@ -33,7 +33,7 @@ The files of `src/`:
 - `git-workspaces.ts` keeps `GitWorkspaces`, the class behind the port `Workspaces`: one method for each order, which finds the checkout and calls the module that does the work.
 - `stream-checkouts.ts`, new, holds what `git-workspaces.ts:87-182` holds today: where the folder of a stream is, the turns of a repository, making a repository and a workspace ready once, and `create`, `found`, `existing`, `opened`.
 - Both fit 300 lines by the linter's count and by a plain count.
-- `baseOf` (`git-workspaces.ts:222-239`) moves to `seal.ts`, its one use.
+- Where a step began is `baseOfStepCommit` of `seal.ts`, which `seal` and `pathsChangedByStep` both use.
 - `tracked.ts` folds into `changes.ts`.
 - The turns are one `Turns` of the application for each repository (`packages/application/src/turns.ts:7`), in place of the map and `inTurn` (`git-workspaces.ts:68`, `:96-104`).
 - "Hold a commit and nothing else" is one function of `checkout.ts`, which takes the checkout and the commit: a hard reset, then a clean forced twice.

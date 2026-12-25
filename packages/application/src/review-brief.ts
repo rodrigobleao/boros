@@ -1,6 +1,19 @@
-import { type Finding, type GateFailure, type Judges, MAX_FINDINGS, type Tier } from "@boros/kernel";
+import {
+  type Finding,
+  type GateFailure,
+  type Judges,
+  MAX_FINDINGS,
+  type Outside,
+  type Tier,
+} from "@boros/kernel";
 import { listFindingsWithEvidence } from "./findings-told.ts";
 import type { GateSpec } from "./project.ts";
+import { oneLine } from "./text.ts";
+
+// why: the lists of paths outside, every line of them counted, leave the rest of a review brief its room, and a brief that is too long never starts; held by "parses as a run request also when the paths outside are short and many"
+const MAX_OUTSIDE_PATHS_SHOWN_CHARS = 20_000;
+
+const LINE_END = "\n";
 
 /** A step as the reviewer is shown it. A review asked for before it was told the instructions has its title alone. */
 export type ReviewedStep = {
@@ -8,6 +21,7 @@ export type ReviewedStep = {
   readonly instructions?: string | undefined;
   /** How many characters were cut off the end of the instructions, when they were too long to show whole. */
   readonly omittedChars?: number | undefined;
+  readonly outside?: Outside | undefined;
 };
 
 export type ReviewBriefInput = {
@@ -157,9 +171,40 @@ function asked({ instructions, omittedChars }: ReviewedStep): string[] {
   return omittedChars === undefined ? [instructions] : [instructions, cutNote(omittedChars)];
 }
 
+const OUTSIDE_PATHS_TITLE = "Paths that this step changed and its plan did not expect:";
+
+const OUTSIDE_PATHS_MEANING =
+  "Where a step lists paths that its plan did not expect, look at them for work beyond what was asked. Such a path is not a problem by itself: one that the step needed and its planner did not foresee is no finding.";
+
+function hasPathsOutside({ outside }: ReviewedStep): boolean {
+  return outside !== undefined && outside.count > 0;
+}
+
+function linesOfPathsOutside(named: readonly string[], count: number): string[] {
+  const unnamed = count - named.length;
+  return [OUTSIDE_PATHS_TITLE, ...named, ...(unnamed > 0 ? [`[Not named here: ${unnamed} more.]`] : [])];
+}
+
+function charsOfLinesUnderStep(lines: readonly string[]): number {
+  return lines.reduce((chars, line) => chars + LINE_END.length + line.length, 0);
+}
+
+function listPathsOutsideStep({ outside }: ReviewedStep, mostChars: number): string[] {
+  if (outside === undefined || outside.count === 0) return [];
+  const named = outside.paths.map((path) => `- ${oneLine(path)}`);
+  const linesShowing = (shown: number) => linesOfPathsOutside(named.slice(0, shown), outside.count);
+  const fitsInRoom = (shown: number) => charsOfLinesUnderStep(linesShowing(shown)) <= mostChars;
+  return linesShowing(named.findLastIndex((_, index) => fitsInRoom(index + 1)) + 1);
+}
+
 /** Each step under its number and title, with what its planner asked of it below. */
 function numbered(steps: readonly ReviewedStep[]): string {
-  return steps.map((step, index) => [`${index + 1}. ${step.title}`, ...asked(step)].join("\n")).join("\n\n");
+  const mostChars = Math.floor(MAX_OUTSIDE_PATHS_SHOWN_CHARS / steps.filter(hasPathsOutside).length);
+  return steps
+    .map((step, index) =>
+      [`${index + 1}. ${step.title}`, ...asked(step), ...listPathsOutsideStep(step, mostChars)].join("\n"),
+    )
+    .join("\n\n");
 }
 
 /**
@@ -197,6 +242,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     frame,
     `What the change is for:\n${intent}`,
     `The steps it was meant to carry out, with what each one asked:\n\n${numbered(steps)}`,
+    steps.some(hasPathsOutside) ? OUTSIDE_PATHS_MEANING : "",
     assumed(input.assumptions ?? []),
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
     changedNothing ? CHANGED_NOTHING : "",

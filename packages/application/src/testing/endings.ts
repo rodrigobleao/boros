@@ -1,5 +1,5 @@
 import type { DiagnosisAnswer } from "../diagnosis-answer.ts";
-import type { PlanAnswer, ReviewVerdict, RunEnding } from "../run-contract.ts";
+import { type PlanAnswer, type ReviewVerdict, type RunEnding, RunEndingSchema } from "../run-contract.ts";
 
 /**
  * How a run of a step ends, in the words of a test. A run that succeeded is an agent that answered
@@ -10,6 +10,13 @@ export type FakeEnding = { readonly kind: "succeeded"; readonly summary: string 
 export function endingOf(fake: FakeEnding): RunEnding {
   if (fake.kind !== "succeeded") return fake;
   return { kind: "answered", answer: { status: "done", summary: fake.summary } };
+}
+
+export function endingOfAnswer(answered: unknown): RunEnding {
+  const ended = RunEndingSchema.safeParse(answered);
+  return ended.success && ended.data.kind !== "answered"
+    ? ended.data
+    : { kind: "answered", answer: answered };
 }
 
 /** How a run of a step ends unless a test says otherwise: its agent says the step is done. */
