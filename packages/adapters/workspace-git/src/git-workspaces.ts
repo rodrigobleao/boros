@@ -29,6 +29,7 @@ import { baseOfStepCommit, isSealed, sealOn, settled } from "./seal.ts";
 import { messageOf, trailerOf } from "./seal-message.ts";
 import { bringBack, isShelved, shelve } from "./shelf.ts";
 import { trackedFiles } from "./tracked.ts";
+import { readTrunkFile, readTrunkHead } from "./trunk-reading.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
@@ -247,6 +248,16 @@ export class GitWorkspaces implements Workspaces {
   async onTrunk(project: ProjectConfig, _stream: StreamId, candidate: CommitId): Promise<CommitId> {
     await this.repositoryReady(project);
     return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteReading));
+  }
+
+  async trunkHead(project: ProjectConfig): Promise<CommitId> {
+    await this.repositoryReady(project);
+    return this.inTurn(project.repository, () => readTrunkHead(project, this.remoteReading));
+  }
+
+  async trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined> {
+    await this.repositoryReady(project);
+    return readTrunkFile(project, path, commit);
   }
 
   async offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void> {

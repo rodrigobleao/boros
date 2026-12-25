@@ -1,0 +1,161 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ProjectConfig, ProjectConfigSchema, type Troubles } from "@boros/application";
+import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { gitOutput } from "./git.ts";
+import { GitWorkspaces } from "./git-workspaces.ts";
+import { REBASE_RETRIES } from "./rebase.ts";
+import { commitAt, createRemote, createRepository, pushedElsewhere } from "./testing/index.ts";
+
+const root = mkdtempSync(join(tmpdir(), "boros-trunk-reading-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const BLANK_ENDS = "\uFEFF\n \t10\n\n  20 \n\n";
+const NOWHERE = "a".repeat(40);
+
+let cases = 0;
+let folder: string;
+let remote: string;
+let project: ProjectConfig;
+let alone: ProjectConfig;
+let lost: ProjectConfig;
+let workspaces: GitWorkspaces;
+let start: CommitId;
+
+beforeEach(async () => {
+  folder = join(root, `case-${++cases}`);
+  const repository = await createRepository(folder, {
+    "README.md": "A shop.\n",
+    "blank.txt": BLANK_ENDS,
+    "empty.txt": "",
+    "docs/prices.txt": "10",
+    "prices.txt": "20\n",
+    ":prices.txt": "30\n",
+  });
+  remote = await createRemote(folder, repository);
+  const kept = { id: "shop", organization: "acme", repository };
+  project = ProjectConfigSchema.parse({ ...kept, remote: { url: remote } });
+  alone = ProjectConfigSchema.parse(kept);
+  lost = ProjectConfigSchema.parse({ ...kept, remote: { url: join(folder, "nowhere.git") } });
+  workspaces = new GitWorkspaces(join(folder, "workspaces"));
+  start = CommitIdSchema.parse(await commitAt(repository, "refs/heads/main"));
+});
+
+async function pushReadme(content: string): Promise<CommitId> {
+  return CommitIdSchema.parse(await pushedElsewhere(folder, remote, "README.md", content));
+}
+
+describe("the head of the trunk", () => {
+  it("is the trunk of the project itself when it names no remote, whatever someone pushed elsewhere", async () => {
+    await pushReadme("Another shop.\n");
+
+    expect(await workspaces.trunkHead(alone)).toBe(start);
+    expect(await workspaces.trunkFile(alone, "README.md")).toBe("A shop.\n");
+    expect(await workspaces.trunkFile(alone, "README.md", start)).toBe("A shop.\n");
+  });
+
+  it("fails when the remote cannot be read, after it asked again as it was told to", async () => {
+    const made: number[] = [];
+    const counted = { pausesMs: [7, 9], pause: async (ms: number) => void made.push(ms) };
+    const patient = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, counted);
+
+    await expect(patient.trunkHead(lost)).rejects.toThrow(
+      /^The branch main of the remote could not be read\. Git said: [\s\S]+$/,
+    );
+    expect(made).toEqual([7, 9]);
+  });
+
+  it("follows a remote that was moved back, and tells it as a trouble of the project", async () => {
+    const told: string[] = [];
+    const troubles: Troubles = { tell: (subject, wrong) => told.push(subject, ...wrong) };
+    const telling = new GitWorkspaces(join(folder, "workspaces"), undefined, undefined, undefined, troubles);
+    const theirs = await pushReadme("Another shop.\n");
+    expect(await telling.trunkHead(project)).toBe(theirs);
+    expect(told).toEqual([]);
+    await gitOutput(remote, ["update-ref", "refs/heads/main", start]);
+
+    expect(await telling.trunkHead(project)).toBe(start);
+    expect(told).toEqual([
+      "the remote of the project shop",
+      `The branch main of the remote was moved back, behind where boros knew it to be: the trunk main of boros was at ${theirs} and follows it to ${start} now, and sends nothing there.`,
+      "the remote of the project shop",
+    ]);
+  });
+
+  it("is read in its turn: after the reading of the same repository that began before it", async () => {
+    const ended: string[] = [];
+    let second: Promise<unknown> = Promise.resolve();
+    const pause = async () => {
+      second = patient.trunkHead(alone).then(() => ended.push("second"));
+      for (let reads = 0; reads < 3; reads++) await patient.trunkFile(alone, "README.md");
+    };
+    const patient = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, { pausesMs: [0], pause });
+
+    await patient.trunkHead(lost).catch(() => ended.push("first"));
+    await second;
+    expect(ended).toEqual(["first", "second"]);
+  });
+});
+
+describe("a file as the trunk has it", () => {
+  it("is read from the copy, which stays where it is until the head of the trunk is asked", async () => {
+    const theirs = await pushReadme("Another shop.\n");
+
+    expect(await workspaces.trunkFile(project, "README.md")).toBe("A shop.\n");
+    expect(await workspaces.trunkFile(project, "README.md")).toBe("A shop.\n");
+    expect(await commitAt(project.repository, "refs/heads/main")).toBe(start);
+    await expect(workspaces.trunkFile(project, "README.md", theirs)).rejects.toThrow(/^git ls-tree /);
+
+    expect(await workspaces.trunkHead(project)).toBe(theirs);
+    expect(await workspaces.trunkFile(project, "README.md", theirs)).toBe("Another shop.\n");
+    expect(await workspaces.trunkFile(project, "README.md")).toBe("Another shop.\n");
+    expect(await workspaces.trunkFile(project, "README.md", start)).toBe("A shop.\n");
+  });
+
+  it("is a failure, and not a file that is missing, at a commit the repository does not hold", async () => {
+    const unknown = CommitIdSchema.parse(NOWHERE);
+    await expect(workspaces.trunkFile(alone, "nothing.txt", unknown)).rejects.toThrow(/^git ls-tree /);
+  });
+
+  it("answers the text exactly as the commit holds it, blank ends and all", async () => {
+    expect(await workspaces.trunkFile(alone, "blank.txt")).toBe(BLANK_ENDS);
+    expect(await workspaces.trunkFile(alone, "empty.txt")).toBe("");
+    expect(await workspaces.trunkFile(alone, "docs/prices.txt")).toBe("10");
+  });
+
+  it("is found by its whole name, also when git would read a pattern in it", async () => {
+    expect(await workspaces.trunkFile(alone, ":prices.txt")).toBe("30\n");
+    expect(await workspaces.trunkFile(alone, "*.txt")).toBeUndefined();
+  });
+
+  it.each([
+    "nothing.txt",
+    "docs",
+    "docs/",
+    "",
+    ".",
+    "./README.md",
+    "../README.md",
+    "docs/../../x",
+    "/README.md",
+  ])("is nothing where the commit has no file of that name: '%s'", async (path) => {
+    expect(await workspaces.trunkFile(alone, path)).toBeUndefined();
+    expect(await workspaces.trunkFile(alone, path, start)).toBeUndefined();
+  });
+
+  it("is a program too, and never a link, which only names another place", async () => {
+    const copy = join(folder, "linking");
+    mkdirSync(copy);
+    await gitOutput(copy, ["clone", "--quiet", alone.repository, "."]);
+    chmodSync(join(copy, "prices.txt"), 0o755);
+    symlinkSync("README.md", join(copy, "link.md"));
+    await gitOutput(copy, ["add", "--all"]);
+    await gitOutput(copy, ["commit", "--quiet", "--message", "Add a link"]);
+    await gitOutput(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+
+    expect(await workspaces.trunkFile(alone, "prices.txt")).toBe("20\n");
+    expect(await workspaces.trunkFile(alone, "link.md")).toBeUndefined();
+  });
+});
