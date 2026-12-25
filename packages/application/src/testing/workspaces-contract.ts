@@ -5,6 +5,7 @@ import { describeOnTrunk } from "./on-trunk-contract.ts";
 import { describeKeepingReviewed } from "./reviewed-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
 import { describeTheWayIntoTheTrunk } from "./trunk-contract.ts";
+import { describeReadingTheTrunk } from "./trunk-reading-contract.ts";
 import {
   first,
   labelOf,
@@ -274,4 +275,5 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeKeepingReviewed(name, make);
   describeShelving(name, make);
   describeTheWayIntoTheTrunk(name, make);
+  describeReadingTheTrunk(name, make);
 }

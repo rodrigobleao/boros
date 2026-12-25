@@ -270,6 +270,8 @@ export interface Workspaces {
    * same candidate on the same trunk is the same commit, also when it is asked again.
    */
   onTrunk(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<CommitId>;
+  trunkHead(project: ProjectConfig): Promise<CommitId>;
+  trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined>;
   /**
    * Takes a commit of the stream to the remote of the project, on a branch of its own there that is
    * no part of the trunk: for the checks that run there, and for the record of a change that is

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { first, type MakeWorkspaces, STARTING_FILES, sealed } from "./workspaces-under-test.ts";
+
+const BLANK_ENDS = "\n \t10\n\n  20 \n\n";
+
+export function describeReadingTheTrunk(name: string, make: MakeWorkspaces): void {
+  describe(`${name}, reading the trunk without a workspace`, () => {
+    it("answers the commit of the trunk", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const start = await workspaces.trunkHead(project);
+      expect(start).toBe(await under.trunk());
+
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      const moved = await workspaces.trunkHead(project);
+      expect(moved).not.toBe(start);
+      expect(moved).toBe(await under.trunk());
+      expect(await workspaces.trunkHead(project)).toBe(moved);
+    });
+
+    it("answers a file as the trunk has it, whatever a workspace holds", async () => {
+      const under = await make({ ...STARTING_FILES, "blank.txt": BLANK_ENDS, "docs/maps.txt": "a map\n" });
+      const { workspaces, project } = under;
+      const start = await workspaces.trunkHead(project);
+      const { path } = await workspaces.prepare(project, first);
+      await under.write(path, "README.md", "A shop of books.\n");
+      expect(await workspaces.trunkFile(project, "README.md")).toBe("A shop.\n");
+      await sealed(under, first, { "README.md": "A shop of books.\n", "model.txt": "a book\n" });
+
+      expect(await workspaces.trunkFile(project, "README.md")).toBe("A shop.\n");
+      expect(await workspaces.trunkFile(project, "README.md")).toBe("A shop.\n");
+      expect(await workspaces.trunkFile(project, "blank.txt")).toBe(BLANK_ENDS);
+      expect(await workspaces.trunkFile(project, "docs/maps.txt")).toBe("a map\n");
+      expect(await workspaces.trunkFile(project, "docs")).toBeUndefined();
+      expect(await workspaces.trunkFile(project, "model.txt")).toBeUndefined();
+      expect(await workspaces.trunkFile(project, "model.txt")).toBeUndefined();
+
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      const moved = await workspaces.trunkHead(project);
+      expect(await workspaces.trunkFile(project, "README.md")).toBe("A shop, with maps.\n");
+      expect(await workspaces.trunkFile(project, "README.md", moved)).toBe("A shop, with maps.\n");
+      expect(await workspaces.trunkFile(project, "README.md", start)).toBe("A shop.\n");
+      expect(await workspaces.trunkFile(project, "README.md", start)).toBe("A shop.\n");
+      expect(await under.read(path, "README.md")).toBe("A shop of books.\n");
+    });
+  });
+}

@@ -216,6 +216,10 @@ export class MemoryWorkspaces {
     return this.repository.onTrunk(candidate);
   }
 
+  trunkFile(path: string, commit: CommitId = this.repository.trunk): string | undefined {
+    return this.repository.filesOf(commit).get(path);
+  }
+
   offer(stream: StreamId, candidate: CommitId): void {
     this.offers.set(stream, candidate);
   }

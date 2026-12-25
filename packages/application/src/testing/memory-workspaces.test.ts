@@ -37,6 +37,9 @@ describe("the world in memory, asked what git would refuse too", () => {
       `The commit ${unknown} is not in the repository.`,
     );
     await expect(world.export(TEST_PROJECT, first, unknown)).rejects.toThrow("is not in the repository");
+    await expect(world.trunkFile(TEST_PROJECT, "README.md", unknown)).rejects.toThrow(
+      `The commit ${unknown} is not in the repository.`,
+    );
   });
 
   it("refuses to take in a stream that has no workspace, when the trunk does not hold its commit", async () => {
