@@ -21,7 +21,7 @@ import { offerTo } from "./offer.ts";
 import { onTrunkOf } from "./on-trunk.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
-import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
+import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./remote.ts";
 import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { keepReviewedCommit } from "./reviewed.ts";
@@ -47,7 +47,7 @@ const ENTRY_END = "\0";
 export class GitWorkspaces implements Workspaces {
   private readonly workspacesDir: string;
   private readonly retries: Retries;
-  private readonly remoteRetries: Retries;
+  private readonly remoteReading: RemoteReading;
   private readonly endingWaits: Retries;
   /** The repositories and the workspaces that this boros already made ready. */
   private readonly readied = new Readied();
@@ -64,10 +64,11 @@ export class GitWorkspaces implements Workspaces {
     retries: Retries = REBASE_RETRIES,
     remoteRetries: Retries = REMOTE_RETRIES,
     endingWaits: Retries = ENDING_WAITS,
+    troubles?: RemoteReading["troubles"],
   ) {
     this.workspacesDir = resolve(workspacesDir);
     this.retries = retries;
-    this.remoteRetries = remoteRetries;
+    this.remoteReading = { retries: remoteRetries, troubles };
     this.endingWaits = endingWaits;
   }
 
@@ -119,7 +120,7 @@ export class GitWorkspaces implements Workspaces {
     const hasBranch = (await git(project.repository, ["rev-parse", branchRef(branch)])).ok;
     // A stream that starts now starts from what the remote holds now.
     const remote = hasBranch ? undefined : remoteOf(project);
-    if (remote) await followRemote(project.repository, project.trunk, remote, this.remoteRetries);
+    if (remote) await followRemoteOfProject(project, remote, this.remoteReading);
     const add = hasBranch
       ? ["worktree", "add", "--quiet", path, branch]
       : ["worktree", "add", "-b", branch, path, trunkOf(project)];
@@ -272,7 +273,7 @@ export class GitWorkspaces implements Workspaces {
   /** Reading the remote may move the trunk, so it waits for its turn. */
   async onTrunk(project: ProjectConfig, _stream: StreamId, candidate: CommitId): Promise<CommitId> {
     await this.repositoryReady(project);
-    return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteRetries));
+    return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteReading));
   }
 
   async offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void> {
@@ -321,10 +322,10 @@ export class GitWorkspaces implements Workspaces {
       branch: `${BRANCH_PREFIX}${stream}`,
     };
     const { repository, trunk } = project;
-    const { retries, remoteRetries } = this;
+    const { retries, remoteReading } = this;
     const remote = remoteOf(project);
     return integrateStream(
-      { repository, trunk, stream, checkout, leftovers, retries, remote, remoteRetries },
+      { repository, trunk, project, stream, checkout, leftovers, retries, remote, remoteReading },
       verified,
     );
   }

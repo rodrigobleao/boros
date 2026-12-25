@@ -21,7 +21,8 @@ was not seen until someone fetched it by hand. A project that people use lives i
   back to the gates.
 - **When each holds what the other does not, it is an error and nothing moves.** Someone wrote the
   history of the remote again, and nothing here can tell which of the two is right. A copy that is
-  only ahead holds work from before the project had a remote, and that work goes there.
+  only ahead holds work from before the project had a remote, and that work goes there, unless the
+  remote is behind a commit that boros knew it to hold: the owner moved it back, and the copy follows.
 - **boros writes to the branch itself, with no pull request.** A pull request that the project asks
   for is a record of the change, and the push is still boros's own. A remote that takes no direct push
   answers with an error that says what it said.

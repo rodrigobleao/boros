@@ -2,8 +2,8 @@ import type { ProjectConfig } from "@boros/application";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { isAncestor } from "./checkout.ts";
 import { branchRef, gitOutput } from "./git.ts";
-import { mergedTree, type Retries } from "./rebase.ts";
-import { followRemote, remoteOf } from "./remote.ts";
+import { mergedTree } from "./rebase.ts";
+import { followRemoteOfProject, type RemoteReading, remoteOf } from "./remote.ts";
 
 /**
  * A candidate as it would be in the trunk as the project holds it now: what the checks at the
@@ -21,11 +21,11 @@ import { followRemote, remoteOf } from "./remote.ts";
 export async function onTrunkOf(
   project: ProjectConfig,
   candidate: CommitId,
-  remoteRetries: Retries,
+  reading: RemoteReading,
 ): Promise<CommitId> {
   const { repository, trunk } = project;
   const remote = remoteOf(project);
-  if (remote) await followRemote(repository, trunk, remote, remoteRetries);
+  if (remote) await followRemoteOfProject(project, remote, reading);
   const top = await gitOutput(repository, ["rev-parse", branchRef(trunk)]);
   if (await isAncestor(repository, top, candidate)) return candidate;
   const failed = `The candidate ${candidate} could not be put on ${top}`;

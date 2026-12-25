@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ProjectConfig } from "@boros/application";
+import type { ProjectConfig, Troubles } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { isAncestor } from "./checkout.ts";
 import { branchRef, type GitResult, git, gitOutput } from "./git.ts";
@@ -42,10 +42,7 @@ export const REMOTE_LIMITS: RemoteLimits = {
   lowSpeedSeconds: HTTP_LOW_SPEED_TIME_SECONDS,
 };
 
-/**
- * Where boros keeps what it last read from the remote. Outside the branches, so that no stream and
- * no command about branches takes it for one.
- */
+// why: outside the branches, so that no stream and no command about branches takes the mark for one; held by "keeps what it read under a name of its own, which is no branch"
 const READ_PREFIX = "refs/boros/remote/";
 
 /**
@@ -120,21 +117,16 @@ function runGitReachingRemote(
   return git(repository, [...settings, ...args], undefined, reach, REMOTE_TIMEOUT_MS);
 }
 
-/**
- * Reads the branch of the remote, and answers the commit it is at. What it read is kept in the
- * repository under a name of its own. A remote that does not answer is asked again, since a
- * network fails for a moment more often than for good.
- */
+// why: a network fails for a moment more often than for good, so a remote that does not answer is asked again; held by "is read at the try when it answers again, and no more is asked"
 async function readBranchOfRemote(
   repository: string,
-  trunk: string,
   remote: Remote,
   retries: Retries,
   limits: RemoteLimits,
 ): Promise<string> {
-  const kept = `${READ_PREFIX}${trunk}`;
-  // The plus: what is kept is what the remote holds now, also when its history was written again.
-  const wanted = `+${branchRef(remote.branch)}:${kept}`;
+  // why: a fetch that wrote the mark would lose how far the remote was known to be before the two are compared; held by "keeps the mark until the trunk is back, so the next read follows it back and sends nothing"
+  const kept = "FETCH_HEAD";
+  const wanted = branchRef(remote.branch);
   let said = "";
   // The first try waits for nothing. Each of the others comes after its wait.
   for (const wait of [undefined, ...retries.pausesMs]) {
@@ -150,6 +142,34 @@ async function readBranchOfRemote(
     said = fetched.output;
   }
   throw new Error(`The branch ${remote.branch} of the remote could not be read. Git said: ${said}`);
+}
+
+type RemoteTroubles = { readonly troubles: Troubles | undefined; readonly project: string };
+
+export type RemoteReading = { readonly retries: Retries; readonly troubles: Troubles | undefined };
+
+export function markRemoteBranchAt(repository: string, trunk: string, commit: string): Promise<string> {
+  return gitOutput(repository, ["update-ref", `${READ_PREFIX}${trunk}`, commit]);
+}
+
+type MovedBack = {
+  readonly trunk: string;
+  readonly branch: string;
+  readonly was: string;
+  readonly theirs: string;
+};
+
+async function followRemoteBack(repository: string, back: MovedBack, told?: RemoteTroubles): Promise<void> {
+  const { trunk, branch, was, theirs } = back;
+  await gitOutput(repository, ["update-ref", branchRef(trunk), theirs]);
+  if (told?.troubles) {
+    const subject = `the remote of the project ${told.project}`;
+    told.troubles.tell(subject, [
+      `The branch ${branch} of the remote was moved back, behind where boros knew it to be: the trunk ${trunk} of boros was at ${was} and follows it to ${theirs} now, and sends nothing there.`,
+    ]);
+    told.troubles.tell(subject, []);
+  }
+  await markRemoteBranchAt(repository, trunk, theirs);
 }
 
 /**
@@ -197,11 +217,6 @@ export function withdraw(repository: string, remote: Remote): Promise<GitResult>
  * Makes the trunk of boros what the branch of the remote holds now. The branch of the remote is the
  * trunk of the project, and the one of boros is its copy: it moves when the remote is read, and
  * when the remote took a commit of boros, and at no other time.
- *
- * A trunk that the remote left behind moves forward, and one that is not there yet is created. A
- * trunk that is ahead holds work that boros verified before it knew the remote, and that work goes
- * there. When each holds what the other does not, someone wrote the history of the remote again,
- * and nothing here can tell which of the two is right: that is an error, and nothing is moved.
  */
 export async function followRemote(
   repository: string,
@@ -209,11 +224,23 @@ export async function followRemote(
   remote: Remote,
   retries: Retries = REMOTE_RETRIES,
   limits: RemoteLimits = REMOTE_LIMITS,
+  told?: RemoteTroubles,
 ): Promise<void> {
-  const theirs = await readBranchOfRemote(repository, trunk, remote, retries, limits);
+  const theirs = await readBranchOfRemote(repository, remote, retries, limits);
   const trunkRef = branchRef(trunk);
   const found = await git(repository, ["rev-parse", trunkRef]);
   const ours = found.ok ? found.output : "";
+  const known = await gitOutput(repository, [
+    "for-each-ref",
+    "--format=%(objectname)",
+    `${READ_PREFIX}${trunk}`,
+  ]);
+  if (known !== theirs && (await isAncestor(repository, theirs, known))) {
+    const was = ours === theirs ? known : ours;
+    await followRemoteBack(repository, { trunk, branch: remote.branch, was, theirs }, told);
+    return;
+  }
+  await markRemoteBranchAt(repository, trunk, theirs);
   if (ours === "" || (await isAncestor(repository, ours, theirs))) {
     await gitOutput(repository, ["update-ref", trunkRef, theirs]);
     return;
@@ -226,4 +253,14 @@ export async function followRemote(
   const sent = await publish(repository, ours, remote);
   if (!sent.ok)
     throw new Error(`The remote did not take the trunk ${trunk} of boros. Git said: ${sent.output}`);
+  await markRemoteBranchAt(repository, trunk, ours);
+}
+
+export function followRemoteOfProject(
+  project: ProjectConfig,
+  remote: Remote,
+  reading: RemoteReading,
+): Promise<void> {
+  const told = { troubles: reading.troubles, project: project.id };
+  return followRemote(project.repository, project.trunk, remote, reading.retries, REMOTE_LIMITS, told);
 }

@@ -427,6 +427,8 @@ Some things go wrong and stop no work:
 
 - a failure of the work of a boros that serves
 
+- a branch of a remote that the owner moved back behind a commit that boros knew it to hold, which the trunk of boros follows
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
@@ -625,6 +627,8 @@ Then the branch there is the trunk, and the trunk in the repository of boros is 
 boros reads the remote before a stream starts and before one enters.
 A stream enters by a push that the remote takes only when the commit grew from what is there, and the copy moves after that.
 When someone else got there first, the stream goes on top of their work and back to the gates, as it does when the trunk moves here.
+boros keeps how far it knows the branch of the remote to have gone, moved when it reads the remote and when the remote takes a commit of boros.
+A trunk that is ahead of the remote is sent there, unless the remote is behind that point: then the owner moved the branch back, as to force out a bad commit, and the trunk of boros follows it back instead, which is told as a trouble once.
 The secret of the remote is handed to git by a program that the project names, and is written nowhere.
 Record 0021 says why.
 

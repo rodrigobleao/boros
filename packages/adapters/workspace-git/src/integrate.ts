@@ -1,10 +1,18 @@
+import type { ProjectConfig } from "@boros/application";
 import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { branchHead, isAncestor } from "./checkout.ts";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { offeredBranch } from "./offer.ts";
 import { backOnBranch, mustBeOnBranch, type Retries, rebaseOn } from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
-import { followRemote, publish, type Remote, withdraw } from "./remote.ts";
+import {
+  followRemoteOfProject,
+  markRemoteBranchAt,
+  publish,
+  type Remote,
+  type RemoteReading,
+  withdraw,
+} from "./remote.ts";
 import { keptOf } from "./replant.ts";
 import { sealedNothing } from "./seal.ts";
 
@@ -19,7 +27,8 @@ export type Integration = {
   readonly retries: Retries;
   /** Where the project is kept besides this repository, when it is, and how reading it is tried again. */
   readonly remote: Remote | undefined;
-  readonly remoteRetries: Retries;
+  readonly remoteReading: RemoteReading;
+  readonly project: ProjectConfig;
 };
 
 /** A stream that is in the trunk gives back what it worked in, and the answer is that it merged. */
@@ -34,12 +43,6 @@ async function inTheTrunk(at: Integration, commit: CommitId): Promise<Integratio
 /**
  * Moves the trunk from where it was read to a commit that grew from there, and answers whether it
  * did. Without a remote, it does not when someone else moved the trunk first.
- *
- * With a remote, the branch there takes the commit first and the trunk of boros follows, so the
- * trunk of boros never holds what the remote does not. When the remote does not take it, reading
- * its branch again tells why. Someone put work there first: the trunk of boros has moved to it,
- * and the answer is no. Or the branch is where it was, and the remote refuses the commit for a
- * reason of its own, which waiting does not change: that is an error, with what git said.
  */
 async function advance(at: Integration, head: CommitId, trunk: string): Promise<boolean> {
   const { repository, remote } = at;
@@ -49,12 +52,14 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
   if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
   const sent = await publish(repository, head, remote);
   if (!sent.ok) {
-    await followRemote(repository, at.trunk, remote, at.remoteRetries);
+    await followRemoteOfProject(at.project, remote, at.remoteReading);
     if ((await gitOutput(repository, ["rev-parse", trunkRef])) !== trunk) return false;
     throw new Error(
       `The remote did not take the commit of the stream ${at.stream}. Git said: ${sent.output}`,
     );
   }
+  // why: a trunk that moved before the mark would be sent again if the owner forced the commit out right then; held by "moves the mark of the remote before the trunk, so a boros that dies between follows a later moving back"
+  await markRemoteBranchAt(repository, at.trunk, head);
   await gitOutput(repository, ["update-ref", trunkRef, head]);
   return true;
 }
@@ -87,11 +92,6 @@ async function backToTheGates(at: Integration, checkout: Bound): Promise<Integra
 }
 
 /**
- * Takes the verified commit of a stream to the trunk, or says why it is not there yet. The trunk
- * moves only forward, to a commit that passed the gates, and only if nobody moved it in the
- * meantime. A stream that the trunk left behind is put on top of it and goes back to the gates.
- * The trunk of a project with a remote moves there first, and the remote says when it is behind.
- *
  * The order may be given twice. Given again after the stream got in, it finds the commit in the
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
  * not in the trunk, the workspace was lost, and there is nothing to take there.
@@ -100,7 +100,7 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
   const { repository, checkout } = at;
   // The remote is read before the stream is judged against the trunk: what the owner or another
   // boros put there is then where a stream that was left behind goes, in one move and not two.
-  if (at.remote) await followRemote(repository, at.trunk, at.remote, at.remoteRetries);
+  if (at.remote) await followRemoteOfProject(at.project, at.remote, at.remoteReading);
   const trunk = await gitOutput(repository, ["rev-parse", branchRef(at.trunk)]);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);

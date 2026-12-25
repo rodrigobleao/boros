@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
 import { StreamIdSchema } from "@boros/kernel";
+import { commitAt, createRemote, pushedElsewhere } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -208,6 +210,33 @@ describe("the issues of a project, once the adapters are put together", () => {
       // The same troubles as the rest of boros: what the issues told is known there, and not said again.
       app.troubles.tell("the issues of the project shop", [words]);
       expect(written).toHaveLength(1);
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
+describe("the workspaces of a project, once the adapters are put together", () => {
+  it("say a remote that was moved back on the error output, as the other troubles of boros", async () => {
+    const written: unknown[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      written.push(chunk);
+      return true;
+    });
+    const remote = await createRemote(installed.folder, installed.project.repository);
+    const project = ProjectConfigSchema.parse({ ...installed.project, remote: { url: remote } });
+    const start = await commitAt(remote, "main");
+    const app = compose({ ...installed, project });
+    try {
+      await app.workspaces.prepare(project, StreamIdSchema.parse("stream-1"));
+      const theirs = await pushedElsewhere(installed.folder, remote, "notes.txt", "from the owner");
+      await app.workspaces.prepare(project, StreamIdSchema.parse("stream-2"));
+      execFileSync("git", ["--git-dir", remote, "update-ref", "refs/heads/main", start], { stdio: "pipe" });
+
+      await app.workspaces.prepare(project, StreamIdSchema.parse("stream-3"));
+      expect(written).toEqual([
+        `boros: The branch main of the remote was moved back, behind where boros knew it to be: the trunk main of boros was at ${theirs} and follows it to ${start} now, and sends nothing there.\n`,
+      ]);
     } finally {
       await app.store.close();
     }
