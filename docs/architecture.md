@@ -860,7 +860,13 @@ Nothing in the log is changed: the row is there for a person to look at.
 
 `boros backup` copies the database and the repositories while boros works.
 `boros rehearse` restores that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and `boros restore` puts it in place where nothing is yet.
-The list of a backup, `backup.json`, names only project ids and bare file names: both commands refuse a list that names a path before they join any of its names to a folder.
+A restore brings back, with the branches and the tags of each repository, every name that boros keeps beside them under `refs/boros/`, such as the candidate of a stream and the shelf of its workspace.
+What lies loose in a folder that was not shelved, and in no candidate, is not in a backup.
+The list of a backup, `backup.json`, names its files by their bare names and its repositories by their project ids: both commands refuse a list that names a path there before they join any of its names to a folder.
+For each repository the list also holds the names that the repository held when it was backed up: its branches, its tags and everything under `refs/boros/`.
+A name that came or went while the backup was made is left out of that list.
+The rehearsal compares those names with the ones of the restored repository, and each one that is missing is a problem, so nothing is put in place.
+They are only compared, never joined to a folder or given to git, and a list written before they were kept is still restored, without that comparison.
 While it serves, boros also backs up the database by itself once a day, into the folder `backups` of the data folder, and keeps the newest of those backups, as many as `backup.keepCount` of the policy says (seven, and none at zero).
 No run and no gate may read that folder, as they may not read the database.
 Those backups hold the database alone: the repositories stay with the remote of their project, or go in what `boros backup` copies, and `boros restore` puts one of them in place beside the repositories that are there.

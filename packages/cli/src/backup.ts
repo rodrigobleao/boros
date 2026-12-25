@@ -11,19 +11,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { logOf, type ProjectConfig } from "@boros/application";
+import { logOf, type ProjectConfig, saidBy } from "@boros/application";
 import { type Instant, ProjectIdSchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
-import { git, gitOutput } from "@boros/workspace-git";
+import { git } from "@boros/workspace-git";
 import { z } from "zod";
+import {
+  bundleRepositoryAndListNames,
+  makeRepositoryFromBundle,
+  namesMissingFromRepository,
+} from "./backup-repositories.ts";
 import { DATABASE_FILE, VERSION } from "./constants.ts";
 import { makeDataFolder } from "./folders.ts";
-
-/**
- * A backup is a folder with a copy of the database, one bundle of git for each repository, and a
- * list of what is there. It is made while boros works. What a run had not committed is not in it:
- * a backup holds what was recorded and what was committed.
- */
 
 const MANIFEST_FILE = "backup.json";
 const BUNDLE_SUFFIX = ".bundle";
@@ -54,7 +53,9 @@ export const ManifestSchema = z.object({
   boros: z.string(),
   madeAt: z.string(),
   database: FileSchema,
-  repositories: z.array(FileSchema.extend({ project: ProjectIdSchema })),
+  repositories: z.array(
+    FileSchema.extend({ project: ProjectIdSchema, names: z.array(z.string()).optional() }),
+  ),
   streams: z.number().int().nonnegative(),
   events: z.number().int().nonnegative(),
 });
@@ -111,8 +112,8 @@ export async function backup(
   const repositories = [];
   for (const project of projects) {
     const file = `${project.id}${BUNDLE_SUFFIX}`;
-    await gitOutput(project.repository, ["bundle", "create", "--quiet", join(to, file), "--all"]);
-    repositories.push({ project: project.id, file, sha256: digestOf(join(to, file)) });
+    const names = await bundleRepositoryAndListNames(project.repository, join(to, file));
+    repositories.push({ project: project.id, file, sha256: digestOf(join(to, file)), names });
   }
   const { streams, events } = await contentsOf(join(to, DATABASE_FILE));
   const manifest: Manifest = {
@@ -171,11 +172,6 @@ async function mergedIn(database: string): Promise<{ stream: string; project: st
   }
 }
 
-/**
- * Restores a backup into a scratch folder and checks it as a whole: the files are the ones that
- * were backed up, this program reads the database, every stream can be replayed, and every stream
- * that the database says is in the trunk is in the trunk of the restored repository.
- */
 export async function rehearse(from: string, trunks: Readonly<Record<string, string>>): Promise<Rehearsal> {
   const manifest = manifestIn(from);
   const problems = damaged(from, manifest);
@@ -193,11 +189,14 @@ export async function rehearse(from: string, trunks: Readonly<Record<string, str
     }
     let found = 0;
     const merged = await mergedIn(database);
-    for (const { project, file } of manifest.repositories) {
+    for (const { project, file, names = [] } of manifest.repositories) {
       const repository = join(scratch, `${project}.git`);
-      const cloned = await git(scratch, ["clone", "--quiet", "--bare", join(from, file), repository]);
-      if (!cloned.ok) {
-        problems.push(`The repository of ${project} cannot be restored: ${cloned.output}`);
+      try {
+        await makeRepositoryFromBundle(join(from, file), repository);
+        const missing = await namesMissingFromRepository(repository, names);
+        problems.push(...missing.map((name) => `The restored repository of ${project} lacks ${name}.`));
+      } catch (failure) {
+        problems.push(`The repository of ${project} cannot be restored: ${saidBy(failure)}`);
         continue;
       }
       const trunk = trunks[project] ?? "main";
@@ -230,11 +229,9 @@ export async function restore(
   const manifest = manifestIn(from);
   const database = join(dataDir, DATABASE_FILE);
   if (existsSync(database)) throw new Error(`There is already a database in ${dataDir}.`);
-  const bundled = projects.filter((project) =>
-    manifest.repositories.some((each) => each.project === project.id),
-  );
+  const bundles = new Map(manifest.repositories.map(({ project, file }) => [project, join(from, file)]));
   for (const project of projects) {
-    const held = bundled.includes(project);
+    const held = bundles.has(project.id);
     if (held && existsSync(project.repository))
       throw new Error(`There is already something at ${project.repository}.`);
     if (!held && !existsSync(project.repository)) {
@@ -248,11 +245,9 @@ export async function restore(
   if (rehearsal.problems.length > 0) return rehearsal;
   makeDataFolder(dataDir);
   copyFileSync(join(from, DATABASE_FILE), database);
-  for (const project of bundled) {
-    const bundle = join(from, `${project.id}${BUNDLE_SUFFIX}`);
-    await gitOutput(dataDir, ["clone", "--quiet", "--bare", bundle, project.repository]);
-    // The bundle was where the repository came from, not a place it should ever fetch from again.
-    await gitOutput(project.repository, ["remote", "remove", "origin"]);
+  for (const project of projects) {
+    const bundle = bundles.get(project.id);
+    if (bundle !== undefined) await makeRepositoryFromBundle(bundle, project.repository);
   }
   return rehearsal;
 }

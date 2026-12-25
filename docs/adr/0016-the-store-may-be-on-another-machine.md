@@ -35,7 +35,8 @@ replicated by people whose job that is. And a backup that nobody ever restored i
   and an order of events that does not depend on one writer.
 - The backup covers the store in a file. A database in PostgreSQL is backed up with its own tools, and
   the repositories still have to be.
-- Work that a run had not committed is not in a backup. After a restore its stream is parked, saying
-  that its workspace is missing, and is never taken for done.
+- What boros kept of uncommitted work, in a candidate or a shelf, is in a backup and is restored. What
+  lies loose in a folder that was not shelved, and in no candidate, is not. After a restore the stream
+  of such a folder is parked, saying that its workspace is missing, and is never taken for done.
 - The runs, the workspaces and the evidence stay on the machine of boros. Runners on other machines,
   a container for each run, a vault for secrets and a chart to deploy boros are not built.
