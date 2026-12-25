@@ -51,7 +51,7 @@ export type ReviewBriefInput = {
 const FRAME =
   "You are reviewing a change before it enters the trunk of this repository. Someone else wrote it. You may read and run anything here, and change nothing.";
 
-const ANSWER = `Answer approve when you found no problem that has evidence. Otherwise answer reject, with one finding for each problem: only the first ${MAX_FINDINGS} are kept.`;
+export const ANSWER_OF_WHOLE_READING = `Answer approve when you found no problem that has evidence. Otherwise answer reject, with one finding for each problem: only the first ${MAX_FINDINGS} are kept.`;
 
 const AGAIN_FRAME =
   "You are reviewing a change for another time before it enters the trunk of this repository. An earlier review found problems in it, and its author changed the work to answer them. You may read and run anything here, and change nothing.";
@@ -154,7 +154,9 @@ function frameOf(again: boolean, changedNothing: boolean): { frame: string; answ
       ? { frame: CHANGED_NOTHING_AGAIN_FRAME, answer: `${CHANGED_NOTHING_AGAIN} ${CHANGED_NOTHING_ANSWER}` }
       : { frame: FRAME, answer: CHANGED_NOTHING_ANSWER };
   }
-  return again ? { frame: AGAIN_FRAME, answer: AGAIN_ANSWER } : { frame: FRAME, answer: ANSWER };
+  return again
+    ? { frame: AGAIN_FRAME, answer: AGAIN_ANSWER }
+    : { frame: FRAME, answer: ANSWER_OF_WHOLE_READING };
 }
 
 /**
@@ -198,7 +200,7 @@ function listPathsOutsideStep({ outside }: ReviewedStep, mostChars: number): str
 }
 
 /** Each step under its number and title, with what its planner asked of it below. */
-function numbered(steps: readonly ReviewedStep[]): string {
+export function listStepsWithWhatEachAsked(steps: readonly ReviewedStep[]): string {
   const mostChars = Math.floor(MAX_OUTSIDE_PATHS_SHOWN_CHARS / steps.filter(hasPathsOutside).length);
   return steps
     .map((step, index) =>
@@ -211,7 +213,7 @@ function numbered(steps: readonly ReviewedStep[]): string {
  * What the planners took for granted. A change can follow every step and still miss the request
  * where a planner understood it wrongly, so the reviewer is shown how it was understood.
  */
-function assumed(assumptions: readonly string[]): string {
+export function listWhatPlannerTookForGranted(assumptions: readonly string[]): string {
   if (assumptions.length === 0) return "";
   const lines = assumptions.map((assumption) => `- ${assumption}`).join("\n");
   return `What the planner took for granted, where the request did not say:\n${lines}`;
@@ -241,9 +243,9 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
   return [
     frame,
     `What the change is for:\n${intent}`,
-    `The steps it was meant to carry out, with what each one asked:\n\n${numbered(steps)}`,
+    `The steps it was meant to carry out, with what each one asked:\n\n${listStepsWithWhatEachAsked(steps)}`,
     steps.some(hasPathsOutside) ? OUTSIDE_PATHS_MEANING : "",
-    assumed(input.assumptions ?? []),
+    listWhatPlannerTookForGranted(input.assumptions ?? []),
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
     changedNothing ? CHANGED_NOTHING : "",
     checked(gates),

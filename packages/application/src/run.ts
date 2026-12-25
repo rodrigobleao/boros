@@ -163,10 +163,6 @@ const never = () => new Promise<never>(() => {});
  * the scheduler, not here.
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
- * Streams that wait for a runtime on hold, and effects that wait for the next try after a failed
- * one, are left waiting: `nextWake` says until when. Nothing of their stream comes after them to be
- * overtaken: a stream that waits for an effect asks for no other, and the notice of its end is
- * given up once it is taken up again.
  *
  * The disk of the data folder is looked at, and told as a trouble, each time the store is. While it
  * is under the floor of the policy, no stream starts and no effect that starts a run or a round of
@@ -211,18 +207,28 @@ export async function runUntilIdle(
   }
 }
 
+function needsPlace({ effect }: PendingEffect): boolean {
+  return effect.kind !== "Announce";
+}
+
+function oldestEffectOfEachStream(oldestFirst: readonly PendingEffect[]): PendingEffect[] {
+  const firstPlaces = new Map(oldestFirst.map(({ stream }, place) => [stream, place] as const).reverse());
+  return oldestFirst.filter(({ stream }, place) => firstPlaces.get(stream) === place);
+}
+
 function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
     const waiting = new Set(waitingForPlace(await openIn(tx), app.policy, now, new Set(underWay.keys())));
-    return pending.filter(
+    const ready = pending.filter(
       (each) =>
         !underWay.has(each.stream) &&
-        !waiting.has(each.stream) &&
+        !(waiting.has(each.stream) && needsPlace(each)) &&
         isDue(each, now) &&
         !waitsForDisk(disk, each),
     );
+    return oldestEffectOfEachStream(ready);
   });
 }
 

@@ -16,11 +16,6 @@ const DEFAULT_OWN_STREAMS_OPEN = 1;
 /** Past this the changes that boros asked for clash with each other more than they improve anything. */
 const MAX_OWN_STREAMS_OPEN = 4;
 
-/**
- * How much boros may ask of a project by itself. It is bounded by counting, and by nothing else:
- * `perDay` is the most requests it makes in any 24 hours, and `open` is how many of them may have
- * work ahead at once. While that many are neither in the trunk nor parked, it proposes nothing.
- */
 export const ImproveSchema = z
   .strictObject({
     perDay: z

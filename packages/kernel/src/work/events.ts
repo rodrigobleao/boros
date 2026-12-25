@@ -17,6 +17,7 @@ import {
 } from "./plan.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
+  DefectsReportSchema,
   DiagnosisSchema,
   FeedbackSchema,
   FindingsSchema,
@@ -25,6 +26,7 @@ import {
   HoldSchema,
   RouteSchema,
   RunUsageSchema,
+  SecondReadingVerdictSchema,
   SessionRefSchema,
 } from "./run.ts";
 import { OutsideSchema } from "./step-paths.ts";
@@ -242,6 +244,19 @@ const changeEventsUpToTheMerge = [
   }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
+  z.object({
+    type: z.literal("SecondReadingAsked"),
+    head: CommitIdSchema,
+    tier: TierSchema,
+    route: RouteSchema,
+  }),
+  z.object({ type: z.literal("SecondReadingPostponed"), ...heldFields, usage: RunUsageSchema }),
+  z.object({
+    type: z.literal("SecondReadingRecorded"),
+    verdict: SecondReadingVerdictSchema,
+    usage: RunUsageSchema.optional(),
+  }),
+  z.object({ type: z.literal("DefectsReported"), report: DefectsReportSchema }),
 ] as const;
 export const steeringEventSchemas = [
   /** The stream was told to stop while an agent worked for it. It waits for the last word of that work. */

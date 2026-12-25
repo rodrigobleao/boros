@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { RouteSchema } from "../work/run.ts";
+import { hasRouteForEverySecondReading, SecondReadingSchema } from "./second-reading.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
@@ -325,10 +326,16 @@ export const PolicySchema = z
     risk: RiskSchema.default(RiskSchema.parse({})),
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),
+    secondReading: SecondReadingSchema.default(SecondReadingSchema.parse({})),
     replan: ReplanSchema.default(ReplanSchema.parse({})),
     workspaces: WorkspacesSchema.default(WorkspacesSchema.parse({})),
     disk: DiskSchema.default(DiskSchema.parse({})),
     backup: BackupSchema.default(BackupSchema.parse({})),
+  })
+  .refine(hasRouteForEverySecondReading, {
+    message:
+      "Every route of this policy is the same one, and a change is never read again by the route that reviewed it: name another route in `secondReading.route`.",
+    path: ["secondReading", "route"],
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;

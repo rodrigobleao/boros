@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/summary",
   "operation": {
     "operationId": "summarizeWork",
-    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, and what it consumed.",
+    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the second readings of what reached the trunk with their verdicts, the checks that changed their mind, and what it consumed.",
     "parameters": [
       {
         "name": "project",
@@ -160,6 +160,239 @@
                       }
                     },
                     "required": ["stream", "detail", "at"],
+                    "additionalProperties": false
+                  }
+                },
+                "secondReadings": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "stream": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                      },
+                      "intent": {
+                        "type": "string"
+                      },
+                      "commit": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "tier": {
+                        "type": "string",
+                        "enum": ["T0", "T1", "T2", "T3"]
+                      },
+                      "route": {
+                        "readOnly": true,
+                        "type": "object",
+                        "properties": {
+                          "runtime": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          },
+                          "model": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "effort": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high", "xhigh", "max"]
+                          },
+                          "variant": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          }
+                        },
+                        "required": ["runtime"],
+                        "additionalProperties": false
+                      },
+                      "verdict": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "waiting"
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "no_defect_found"
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "defects_found"
+                              },
+                              "count": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "findings": {
+                                "minItems": 1,
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "path": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 400
+                                    },
+                                    "line": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "problem": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 600
+                                    },
+                                    "evidence": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 600
+                                    }
+                                  },
+                                  "required": ["path", "problem", "evidence"],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": ["kind", "count", "findings"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "no_verdict"
+                              },
+                              "why": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["kind", "why"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "no_other_route"
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "defectsReport": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "issue"
+                              },
+                              "place": {
+                                "readOnly": true,
+                                "type": "object",
+                                "properties": {
+                                  "address": {
+                                    "type": "string",
+                                    "maxLength": 2000,
+                                    "format": "uri"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["address"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["kind", "place"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "request"
+                              },
+                              "stream": {
+                                "type": "string",
+                                "maxLength": 64,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                              }
+                            },
+                            "required": ["kind", "stream"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "nowhere"
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "failed"
+                              },
+                              "why": {
+                                "type": "string",
+                                "maxLength": 500
+                              }
+                            },
+                            "required": ["kind", "why"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["stream", "commit", "tier", "verdict", "at"],
                     "additionalProperties": false
                   }
                 },
@@ -521,6 +754,7 @@
                 "merged",
                 "stopped",
                 "aboveAutonomy",
+                "secondReadings",
                 "assumptions",
                 "checksThatChangedTheirMind",
                 "proposed",

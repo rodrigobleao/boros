@@ -161,6 +161,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.onTrunk(candidate);
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
+  patchBroughtIntoTrunk = async (project: ProjectConfig, stream: StreamId, merged: CommitId) =>
+    this.memory.patchBroughtIntoTrunk(project.id, stream, merged);
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);

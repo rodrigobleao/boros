@@ -1,4 +1,6 @@
 import {
+  type DefectIssues,
+  type DefectsInTrunk,
   type Inbox,
   type Notice,
   type Notifier,
@@ -7,7 +9,7 @@ import {
   type Troubles,
   type WaitingRequest,
 } from "@boros/application";
-import { ActorIdSchema, type Tier, TierSchema } from "@boros/kernel";
+import { ActorIdSchema, type Place, type Tier, TierSchema } from "@boros/kernel";
 import { z } from "zod";
 import { markOf, overComment, TAKEN_MARK, takenComment } from "./comments.ts";
 import {
@@ -18,6 +20,7 @@ import {
   MAX_PAGES,
   PAGE_SIZE,
 } from "./constants.ts";
+import { openDefectIssueOnce } from "./defect-issues.ts";
 import { commandOf, issueOf, streamOf } from "./names.ts";
 import { call, listOf, type Paging, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
@@ -132,7 +135,7 @@ async function say(reach: Reach & Paging, place: string, mark: string, text: str
  * carries a mark and is not written where its mark is, and closing an issue that is closed changes
  * nothing.
  */
-export class GitHubIssues implements Inbox, Notifier {
+export class GitHubIssues implements Inbox, Notifier, DefectIssues {
   private readonly ways: Ways;
   private readonly troubles: Troubles | undefined;
   /** The issues that are known to say that they were taken. GitHub is not asked about them again. */
@@ -228,5 +231,10 @@ export class GitHubIssues implements Inbox, Notifier {
     } catch (error) {
       throw new Error(`The issue ${issue} of ${asked.repository} was not answered: ${saidBy(error)}`);
     }
+  }
+
+  async openDefectIssue(project: ProjectConfig, defects: DefectsInTrunk): Promise<Place | undefined> {
+    if (project.issues === undefined) return undefined;
+    return openDefectIssueOnce(await this.reach(project), project.issues.repository, defects);
   }
 }

@@ -10,6 +10,7 @@ import type {
 } from "@boros/application";
 import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
+import { patchOfStreamOnTrunk } from "./brought.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince, pathsChangedBetween } from "./changes.ts";
 import { checkoutAt, commitWhereCheckoutLeftTrunk, headOf, restoreLink } from "./checkout.ts";
@@ -292,6 +293,11 @@ export class GitWorkspaces implements Workspaces {
     return pathsChangedBetween(project.repository, began, await headOf(checkout));
   }
 
+  async patchBroughtIntoTrunk(project: ProjectConfig, stream: StreamId, merged: CommitId): Promise<string> {
+    await this.repositoryReady(project);
+    return patchOfStreamOnTrunk(project, stream, merged);
+  }
+
   async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
     // Before its turn: making the repository ready, and bringing a folder back, take turns of their own.
     await this.found(project, stream);
@@ -309,18 +315,12 @@ export class GitWorkspaces implements Workspaces {
   private async integrateInTurn(project: ProjectConfig, stream: StreamId, verified: CommitId) {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
     if (checkout) await this.workspaceReady(project, stream, checkout);
-    const leftovers = {
-      workspace: this.pathOf(stream),
-      exported: exportOf(this.workspacesDir, stream),
-      patch: patchBeside(exportOf(this.workspacesDir, stream)),
-      branch: `${BRANCH_PREFIX}${stream}`,
-    };
+    const branch = `${BRANCH_PREFIX}${stream}`;
+    const exported = exportOf(this.workspacesDir, stream);
+    const leftovers = { workspace: this.pathOf(stream), exported, patch: patchBeside(exported), branch };
     const { repository, trunk } = project;
     const { retries, remoteReading } = this;
-    const remote = remoteOf(project);
-    return integrateStream(
-      { repository, trunk, project, stream, checkout, leftovers, retries, remote, remoteReading },
-      verified,
-    );
+    const integration = { repository, trunk, project, stream, checkout, leftovers, retries, remoteReading };
+    return integrateStream({ ...integration, remote: remoteOf(project) }, verified);
   }
 }

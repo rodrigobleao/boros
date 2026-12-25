@@ -8,12 +8,13 @@ import {
   type Tier,
 } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
-import { type Asker, recordRequest } from "./front.ts";
+import type { Asker } from "./front.ts";
 import { autonomyNamed } from "./history.ts";
 import { MAX_INTENT_CHARS } from "./interview-answer.ts";
 import { logOf } from "./log.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { recordRequest } from "./request.ts";
 import { saidBy } from "./troubles.ts";
 
 /**

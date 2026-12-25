@@ -1,6 +1,6 @@
 import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
 import { writeFact } from "./evidence-fact.ts";
-import { sessionsOf, stateOf, usageOf } from "./history.ts";
+import { historyUpToMerge, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { countWithNoun } from "./text.ts";
 
@@ -53,7 +53,7 @@ function timeSpentWorking(history: History, first: number): number {
  */
 export function longIn(histories: readonly History[], since: Instant): Ranked {
   return new Map(
-    histories.flatMap((history): [string, number][] => {
+    histories.map(historyUpToMerge).flatMap((history): [string, number][] => {
       const [opening] = history;
       if (opening === undefined) return [];
       const { stream } = opening.meta;

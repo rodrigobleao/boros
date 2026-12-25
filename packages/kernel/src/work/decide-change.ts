@@ -2,6 +2,7 @@ import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { reviewerOf, reviewRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
+import { askSecondReadingAtMerge } from "./decide-second-reading.ts";
 import { askedAgain, gatesPassedAsReported } from "./decide-step.ts";
 import {
   type CommandOf,
@@ -233,7 +234,10 @@ export function onIntegrationReport(
   if (state.status !== "integrating") return reject(state, "stale_report");
   switch (command.outcome.kind) {
     case "merged":
-      return accept([{ type: "StreamMerged", commit: command.outcome.commit }]);
+      return accept([
+        ...askSecondReadingAtMerge(state, policy),
+        { type: "StreamMerged", commit: command.outcome.commit },
+      ]);
     case "rebased":
       return accept([{ type: "StreamRebased", head: command.outcome.head }]);
     case "conflict":

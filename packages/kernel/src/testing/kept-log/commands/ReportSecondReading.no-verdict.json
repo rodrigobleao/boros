@@ -1,0 +1,17 @@
+{
+  "type": "ReportSecondReading",
+  "ask": 9,
+  "outcome": {
+    "kind": "no_verdict",
+    "why": "The reviewer ended without the verdict that was asked."
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "id": "payment-address-event-11",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-address",
+    "sequence": 11,
+    "causedBy": "payment-address-command-11",
+    "occurredAt": 1766800660000
+  },
+  "body": {
+    "type": "SecondReadingRecorded",
+    "verdict": {
+      "kind": "defects_found",
+      "findings": [
+        {
+          "path": "src/price.ts",
+          "line": 12,
+          "problem": "The price is rounded before the discount is applied.",
+          "evidence": "A price of 10.05 with half off gives 5.03, and the test expects 5.02."
+        }
+      ]
+    },
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

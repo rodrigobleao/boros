@@ -35,6 +35,8 @@ function askedAfter(turn: Turn): AskedEffect[] {
  */
 function awaitedBy(state: StreamState): Effect["kind"] | undefined {
   if ("awaits" in state && state.awaits === "checks") return "AwaitChecks";
+  if ("secondReading" in state && state.status === "merged") return "ReadMergedChange";
+  if ("defects" in state && state.status === "merged") return "ReportDefects";
   return AWAITED[state.status === "stopping" ? state.at.status : state.status];
 }
 

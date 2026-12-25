@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
+import { PlaceSchema } from "./place.ts";
 import { CommitIdSchema, GateNameSchema, SummarySchema } from "./plan.ts";
 
 /** Names travel in files and logs, so they stay short. */
@@ -34,6 +36,12 @@ export const RouteSchema = z
   })
   .readonly();
 export type Route = z.infer<typeof RouteSchema>;
+
+const FIELDS_KEPT_OF_A_ROUTE = RouteSchema.unwrap().keyof().options;
+
+export function isSameRoute(one: Route, other: Route): boolean {
+  return FIELDS_KEPT_OF_A_ROUTE.every((field) => one[field] === other[field]);
+}
 
 /**
  * A runtime that could not take work before an instant: which runtime, until when and what it said.
@@ -132,6 +140,30 @@ export const FindingSchema = z.object({
 export type Finding = z.infer<typeof FindingSchema>;
 
 export const FindingsSchema = z.array(FindingSchema).min(1).max(MAX_FINDINGS);
+
+export const secondReadingAnswerSchemas = [
+  z.object({ kind: z.literal("no_defect_found") }),
+  z.object({ kind: z.literal("defects_found"), findings: FindingsSchema }),
+  z.object({ kind: z.literal("no_verdict"), why: SummarySchema }),
+] as const;
+
+export const SecondReadingVerdictSchema = z.discriminatedUnion("kind", [
+  ...secondReadingAnswerSchemas,
+  z.object({ kind: z.literal("no_other_route") }),
+]);
+export type SecondReadingVerdict = z.infer<typeof SecondReadingVerdictSchema>;
+
+export const defectsTakenSchemas = [
+  z.object({ kind: z.literal("issue"), place: PlaceSchema }),
+  z.object({ kind: z.literal("request"), stream: StreamIdSchema }),
+  z.object({ kind: z.literal("nowhere") }),
+] as const;
+
+export const DefectsReportSchema = z.discriminatedUnion("kind", [
+  ...defectsTakenSchemas,
+  z.object({ kind: z.literal("failed"), why: SummarySchema }),
+]);
+export type DefectsReport = z.infer<typeof DefectsReportSchema>;
 
 /** What a gate said when it refused the work: which gate, and the end of what it printed. */
 export const GateFailureSchema = z.object({

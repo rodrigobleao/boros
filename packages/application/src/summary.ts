@@ -24,15 +24,12 @@ import {
 } from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
+import { SecondReadingToldSchema, secondReadingToldOf } from "./summary-second-readings.ts";
 
 const count = z.number().int().nonnegative();
 const stream = StreamIdSchema;
 const intent = z.string().optional();
 
-/**
- * What boros did over a window of time, for a person to read from top to bottom. It is read from
- * the events that happened inside the window and nothing else, and every list is in time order.
- */
 export const WorkSummarySchema = z.object({
   window: z.object({ since: InstantSchema, until: InstantSchema }),
   /**
@@ -74,6 +71,7 @@ export const WorkSummarySchema = z.object({
       at: InstantSchema,
     }),
   ),
+  secondReadings: z.array(SecondReadingToldSchema).default([]),
   /** What each planner took for granted, word for word, in the plans written inside the window. */
   assumptions: z.array(z.object({ stream, intent, assumptions: AssumptionsSchema, at: InstantSchema })),
   /** The checks that refused work once and passed when asked again on the same work, by name. */
@@ -129,7 +127,6 @@ function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
 
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {
   const intent = intentOf(history);
-  // A stream merges once and its events end there, so its last assessment is of the merged change.
   const nothing = changedNothing(history) ? { changedNothing: true as const } : {};
   return history.filter(inWindow).flatMap((event) =>
     event.body.type === "StreamMerged"
@@ -249,6 +246,9 @@ export function summaryOf(
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),
     aboveAutonomy: parked.flatMap(({ aboveAutonomy }) => aboveAutonomy ?? []).sort(byTime),
+    secondReadings: histories
+      .flatMap((history) => secondReadingToldOf(history, intentOf(history), { since, until }))
+      .sort(byTime),
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),

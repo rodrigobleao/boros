@@ -10,7 +10,14 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "./history.ts";
+import {
+  changedNothing,
+  historyUpToMerge,
+  refusalsNotRepeated,
+  sessionsInPlace,
+  stateOf,
+  usageOf,
+} from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
@@ -210,7 +217,7 @@ function sortStreamsByEnding(inTime: readonly (readonly StoredEvent[])[]) {
   let open = 0;
   for (const history of inTime) {
     const state = stateOf(history);
-    if (state.status === "merged") merged.push(history);
+    if (state.status === "merged") merged.push(historyUpToMerge(history));
     else if (state.status === "parked") parked[state.reason] = (parked[state.reason] ?? 0) + 1;
     else open += 1;
   }

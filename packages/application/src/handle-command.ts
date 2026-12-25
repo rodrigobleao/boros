@@ -9,7 +9,6 @@ import {
   eventMetaFor,
   FIRST_SEQUENCE,
   isOpen,
-  isOver,
   policyOfStream,
   type Rejection,
   SequenceSchema,
@@ -189,9 +188,7 @@ export async function handleCommand(
   // Said with the events, in their transaction: the work reads the open streams only, so a stream
   // that is in the trunk costs it nothing more, and one that is taken up again is found again.
   await tx.setOpen(stream, isOpen(after));
-  // A stream that is over takes a command only to leave its end, whose notice then tells nothing.
-  // unobservable: duration: a stream that is not over has no notice waiting; this spares reading the effects at every other command
-  if (isOver(before)) await giveUpNotices(tx, stream);
+  if (before.status === "parked") await giveUpNotices(tx, stream);
   await tx.enqueue(effects);
   return { kind: "accepted", events };
 }

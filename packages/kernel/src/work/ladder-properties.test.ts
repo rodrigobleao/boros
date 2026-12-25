@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, withRoutes } from "../testing/arbitraries.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { parkedForBudget } from "./decision.ts";
@@ -179,11 +179,7 @@ function rungOf(event: StreamEvent): string | undefined {
 /** The policy with none of the rungs that were added to the ladder: only the attempts and the rescue. */
 function asBefore(limits: Policy): Policy {
   const { implement, plan: planner, review, rescue } = limits.routes;
-  return PolicySchema.parse({
-    ...limits,
-    routes: { implement, plan: planner, review, rescue },
-    replan: { times: 0 },
-  });
+  return withRoutes({ ...limits, replan: { times: 0 } }, { implement, plan: planner, review, rescue });
 }
 
 /**

@@ -205,7 +205,7 @@ describe("the route to use while the own route of a role is held", () => {
           Array.isArray(held) ? held.map((each) => routingOf(each).own) : held && routingOf(held).own,
         ]),
       );
-      return PolicySchema.parse({ ...limits, routes });
+      return PolicySchema.parse({ ...limits, routes, secondReading: {} });
     });
     await fc.assert(
       fc.property(plan, plainly, choices, (steps, limits, picks) => {

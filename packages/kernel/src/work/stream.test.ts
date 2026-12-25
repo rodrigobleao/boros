@@ -9,7 +9,7 @@ import { effectsOf } from "./effects.ts";
 import { evolve } from "./evolve.ts";
 import { CommitIdSchema, PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
-import { ABSENT, isInFlight, isOver } from "./state.ts";
+import { ABSENT, isInFlight, isOver, isWaitingAfterMerge, isWaitingForDefectsReport } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -83,12 +83,25 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("never moves again once it is merged, and once parked moves only when it is taken up again", async () => {
+  it("stays in the trunk once it is merged, where only its second reading and what became of its defects are told", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
+          if (before.status !== "merged" || events.length === 0) continue;
+          const report = isWaitingForDefectsReport(before) ? "ReportDefectsTaken" : "ReportSecondReading";
+          expect(isWaitingAfterMerge(before)).toBe(true);
+          expect([report, "ReportEffectFailure"]).toContain(command.type);
+          expect(after).toMatchObject({ status: "merged", commit: before.commit });
+        }
+      }),
+    );
+  });
+
+  it("once parked moves only when it is taken up again", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
-          if (!isOver(turn.before) || turn.events.length === 0) continue;
-          expect(turn.before.status).toBe("parked");
+          if (turn.before.status !== "parked" || turn.events.length === 0) continue;
           // A cancel leaves a parked stream where it is: only its reason changes.
           if (turn.command.type === "CancelStream") {
             expect(turn.after).toMatchObject({ status: "parked", reason: "cancelled" });

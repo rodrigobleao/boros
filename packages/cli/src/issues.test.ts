@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Notice, NoticeSchema, type Notifier, ProjectConfigSchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
 import { credentialProgram } from "@boros/issues-github/testing";
+import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiFrom, GITHUB_API_VARIABLE, type Receiver, toEvery, withGitHub } from "./issues.ts";
 
@@ -218,6 +219,43 @@ describe("the issues of GitHub, put together", () => {
           "The notice effect-1 was not taken everywhere. the receiver of notices failed with: The receiver is away. And the issues of GitHub failed with: The issue 7 of acme/shop was not answered: GitHub answered 503 to GET /repos/acme/shop/issues/7/comments?per_page=100&page=1",
         ),
       );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("are where the defects of a change in the trunk are told, with the secret of the remote", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "boros-issues-"));
+    try {
+      const helper = credentialProgram(folder, "a-secret");
+      const project = ProjectConfigSchema.parse({
+        ...TEST_PROJECT,
+        remote: { url: "https://github.com/acme/shop.git", credentials: helper.program },
+        issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
+      });
+      const page = "https://github.com/acme/shop/issues/8";
+      const asked: string[] = [];
+      vi.stubGlobal("fetch", async (address: string, { method, headers }: RequestInit) => {
+        asked.push(
+          `${method} ${address.split("?", 1).join("")} ${new Headers(headers).get("authorization")}`,
+        );
+        const answer = method === "POST" ? { number: 8, html_url: page } : [];
+        return new Response(JSON.stringify(answer), { status: 200 });
+      });
+      const { defectIssues } = withGitHub(listening(), { tell: () => {} }, {});
+      const place = await defectIssues.openDefectIssue(project, {
+        stream: StreamIdSchema.parse("books"),
+        commit: CommitIdSchema.parse("a".repeat(40)),
+        tier: "T3",
+        readBy: { runtime: "claude" },
+        findings: [{ path: "src/price.ts", problem: "It refuses zero.", evidence: "priceOf(0) throws." }],
+      });
+
+      expect(place).toStrictEqual({ address: page, number: 8 });
+      expect(asked).toStrictEqual([
+        "GET https://api.github.com/repos/acme/shop/issues Bearer a-secret",
+        "POST https://api.github.com/repos/acme/shop/issues Bearer a-secret",
+      ]);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

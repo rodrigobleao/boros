@@ -1,10 +1,12 @@
 import { ID_MAX_CHARS, StreamIdSchema } from "../shared/ids.ts";
 import type {
+  DefectsTaken,
   DiagnosisOutcome,
   GateOutcome,
   PlanningOutcome,
   ReviewOutcome,
   RunOutcome,
+  SecondReadingOutcome,
   StreamCommand,
 } from "../work/commands.ts";
 import { MAX_WEB_ADDRESS_CHARS, type Place } from "../work/place.ts";
@@ -155,11 +157,31 @@ function fullGates(outcome: GateOutcome): GateOutcome {
   };
 }
 
+function fullFindings(findings: readonly Finding[]): Finding[] {
+  const found = every(MAX_FINDINGS, () => findings).flat();
+  return found.slice(0, MAX_FINDINGS).map(fullFinding);
+}
+
 function fullReview(outcome: ReviewOutcome): ReviewOutcome {
   if (outcome.kind === "approved") return outcome;
   if (outcome.kind !== "rejected") return { ...outcome, why: summary(outcome.why) };
-  const found = every(MAX_FINDINGS, () => outcome.findings).flat();
-  return { kind: "rejected", findings: found.slice(0, MAX_FINDINGS).map(fullFinding) };
+  return { kind: "rejected", findings: fullFindings(outcome.findings) };
+}
+
+function fullSecondReading(outcome: SecondReadingOutcome): SecondReadingOutcome {
+  switch (outcome.kind) {
+    case "no_defect_found":
+      return outcome;
+    case "defects_found":
+      return { ...outcome, findings: fullFindings(outcome.findings) };
+    case "no_verdict":
+    case "postponed":
+      return { ...outcome, why: summary(outcome.why) };
+  }
+}
+
+function fullDefectsTaken(outcome: DefectsTaken): DefectsTaken {
+  return outcome.kind === "issue" ? { ...outcome, place: fullPlace(outcome.place) } : outcome;
 }
 
 /**
@@ -196,6 +218,10 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, change: fullChange(command.change) };
     case "ReportReview":
       return { ...command, outcome: fullReview(command.outcome) };
+    case "ReportSecondReading":
+      return { ...command, outcome: fullSecondReading(command.outcome) };
+    case "ReportDefectsTaken":
+      return { ...command, outcome: fullDefectsTaken(command.outcome) };
     case "ReportEffectFailure":
       return { ...command, why: summary(command.why) };
     case "CancelStream":

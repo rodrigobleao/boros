@@ -2,6 +2,7 @@ import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
 import { ReviewChangeSchema, review } from "./effects-review.ts";
+import { ReadMergedChangeSchema, ReportDefectsSchema, wantedAfterMergeBy } from "./effects-second-reading.ts";
 import type { StreamEvent } from "./events.ts";
 import type { StateIn } from "./evolution.ts";
 import { evolve } from "./evolve.ts";
@@ -24,7 +25,7 @@ import {
   FeedbackSchema,
   RouteSchema,
 } from "./run.ts";
-import { isOver, type StreamState } from "./state.ts";
+import { isOver, isWaitingAfterMerge, type StreamState } from "./state.ts";
 import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "./step-paths.ts";
 
 /** What every effect says first: which ask of the stream it is, for the report to name. */
@@ -106,6 +107,8 @@ export const EffectSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("AssessChange"), ...asked, head: CommitIdSchema }),
   ReviewChangeSchema,
   z.object({ kind: z.literal("Integrate"), ...asked, head: CommitIdSchema }),
+  ReadMergedChangeSchema,
+  ReportDefectsSchema,
   /**
    * Says that the stream is over, to whoever wants to hear of it. It is the one effect that asks
    * nothing: no report answers it, and the stream waits for none.
@@ -255,18 +258,24 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
   }
 }
 
+function announcementOfEnd(after: StreamState, event: StreamEvent): Effect[] {
+  if (event.type === "StreamMerged" && after.status === "merged")
+    return [{ kind: "Announce", ending: "merged" }];
+  if (event.type === "StreamParked" && after.status === "parked")
+    return [{ kind: "Announce", ending: "parked" }];
+  return [];
+}
+
 /**
  * What an event calls for, given the state it led to. Most events call for nothing.
  * The effects are stored together with the events, so none is lost and none is invented on replay.
  */
 export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
-  if (event.type === "StreamMerged" && after.status === "merged")
-    return [{ kind: "Announce", ending: "merged" }];
-  if (event.type === "StreamParked" && after.status === "parked")
-    return [{ kind: "Announce", ending: "parked" }];
-  if (!("ask" in after)) return [];
+  const announced = announcementOfEnd(after, event);
+  if (!("ask" in after)) return announced;
   const { ask } = after;
-  return wantedAfter(after, event).map((wanted) => ({ ...wanted, ask }));
+  const wanted = isWaitingAfterMerge(after) ? [wantedAfterMergeBy(after)] : wantedAfter(after, event);
+  return [...announced, ...wanted.map((each) => ({ ...each, ask }))];
 }
 
 /**
@@ -280,6 +289,7 @@ export function effectsAfter(
   events: readonly StreamEvent[],
 ): { readonly state: StreamState; readonly effects: Effect[] } {
   const state = events.reduce(evolve, before);
-  const last = isOver(before) && isOver(state) ? undefined : events.at(-1);
+  const asksNothingMore = isOver(before) && isOver(state) && !isWaitingAfterMerge(state);
+  const last = asksNothingMore ? undefined : events.at(-1);
   return { state, effects: last ? effectsOf(state, last) : [] };
 }

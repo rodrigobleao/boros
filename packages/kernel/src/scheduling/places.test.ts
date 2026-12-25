@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { apply, instantAt, walk } from "../testing/walk.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import {
+  ABSENT,
+  isWaitingForDefectsReport,
+  isWaitingForSecondReading,
+  type StreamState,
+} from "../work/state.ts";
 import { selectStartable } from "./schedule.ts";
 
 /** Later than any hold of a walk, so that no runtime keeps a stream from starting. */
@@ -21,10 +26,12 @@ function underWay(state: StreamState): string {
     case "absent":
     case "queued":
     case "ready":
-    case "merged":
     case "parked":
     case "inconsistent":
       return "nothing";
+    case "merged":
+      if (isWaitingForDefectsReport(state)) return "report of defects";
+      return isWaitingForSecondReading(state) ? "second reading" : "nothing";
     default:
       return state.status;
   }
@@ -34,13 +41,13 @@ function underWay(state: StreamState): string {
 const WALKS_THAT_REACH_A_DIAGNOSIS = 300;
 
 /** What keeps nothing of this machine busy, of what `underWay` answers. */
-const NOT_ON_THIS_MACHINE = new Set(["checks", "nothing"]);
+const NOT_ON_THIS_MACHINE = new Set(["checks", "report of defects", "nothing"]);
 
 /** Whether a stream waits for the scheduler: to plan it, or to start its next step. */
 const waitsForAStart = (state: StreamState) => state.status === "ready" || state.status === "queued";
 
 describe("the only place of one machine", () => {
-  it("gives the only place to another stream while the first waits only for the checks at the remote, and not while a run, a round of gates here, a diagnosis or a review is under way", async () => {
+  it("gives the only place to another stream while the first waits only for the checks at the remote, and not while a run, a round of gates here, a diagnosis, a review or a second reading is under way", async () => {
     const [first, other] = [StreamIdSchema.parse("first"), StreamIdSchema.parse("other")];
     const seen = new Set<string>();
     await fc.assert(
@@ -61,7 +68,7 @@ describe("the only place of one machine", () => {
       { numRuns: WALKS_THAT_REACH_A_DIAGNOSIS },
     );
     expect([...seen]).toEqual(
-      expect.arrayContaining(["checks", "running", "gates", "diagnosing", "reviewing"]),
+      expect.arrayContaining(["checks", "running", "gates", "diagnosing", "reviewing", "second reading"]),
     );
   });
 });

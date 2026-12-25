@@ -37,6 +37,7 @@ export {
   proposerOf,
   type Routing,
   routesNamedByPolicy,
+  secondReaderOf,
 } from "./policy/routing.ts";
 export { type NamedStream, waitOf } from "./scheduling/after.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
@@ -67,6 +68,7 @@ export {
   StreamIdSchema,
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
+export { mostCharsOfEachText } from "./shared/room.ts";
 export { isThisMachine } from "./shared/this-machine.ts";
 export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
 export {
@@ -89,6 +91,7 @@ export {
   type Postponed,
   type ReviewOutcome,
   type RunOutcome,
+  type SecondReadingOutcome,
   type StreamCommand,
   StreamCommandSchema,
 } from "./work/commands.ts";
@@ -152,6 +155,8 @@ export {
 export {
   addUsage,
   type Continuation,
+  type DefectsReport,
+  DefectsReportSchema,
   type Diagnosis,
   type Feedback,
   type Finding,

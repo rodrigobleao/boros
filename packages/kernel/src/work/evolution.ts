@@ -48,7 +48,12 @@ export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reve
 }
 
 type PostponedEvent = EventOf<
-  "PlanningPostponed" | "RunPostponed" | "DiagnosisPostponed" | "ReplanningPostponed" | "ReviewPostponed"
+  | "PlanningPostponed"
+  | "RunPostponed"
+  | "DiagnosisPostponed"
+  | "ReplanningPostponed"
+  | "ReviewPostponed"
+  | "SecondReadingPostponed"
 >;
 
 /** The hold that work put off leaves: of the model that the event names, or of the whole runtime. */

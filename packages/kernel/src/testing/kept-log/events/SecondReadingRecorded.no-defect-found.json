@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "id": "payment-address-event-11",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-address",
+    "sequence": 11,
+    "causedBy": "payment-address-command-11",
+    "occurredAt": 1766800660000
+  },
+  "body": {
+    "type": "SecondReadingRecorded",
+    "verdict": {
+      "kind": "no_defect_found"
+    },
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

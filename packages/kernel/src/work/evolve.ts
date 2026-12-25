@@ -12,6 +12,7 @@ import {
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterNoPlanBackInQueue, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
+import { afterSecondReadingEvent, mergedAt } from "./evolve-second-reading.ts";
 import {
   afterAuthorizationHeld,
   afterAuthorized,
@@ -97,7 +98,8 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
  */
 function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed">): StreamState {
   return from(state, "assessing", event, (before) => {
-    const assessing = { ...before, assessed: { tier: event.tier, judges: event.judges } };
+    const assessed = { tier: event.tier, judges: event.judges };
+    const assessing = { ...before, assessed, assessedChangeWasLetIn: false };
     if (!event.reviewer) return towardsTheTrunk(assessing);
     return {
       ...progressWithoutStatusFields(assessing),
@@ -125,13 +127,15 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
 function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   return from(state, "reviewing", event, (reviewing) => {
     const spentMicroUsd = reviewing.spentMicroUsd + event.usage.costMicroUsd;
-    if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd });
+    const reviewedBy = [...reviewing.reviewedBy, reviewing.reviewer];
+    if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd, reviewedBy });
     if (event.type === "ReviewRejected") {
       const feedback = { kind: "review_rejected", findings: event.findings } as const;
-      return { ...reviewing, spentMicroUsd, feedback, letIn: undefined };
+      return { ...reviewing, spentMicroUsd, reviewedBy, feedback, letIn: undefined };
     }
     if (event.type === "ReviewFailed") {
-      return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };
+      const failures = reviewing.failures + 1;
+      return { ...reviewing, spentMicroUsd, reviewedBy, failures, hold: undefined };
     }
     const { asked = reviewing.reviewer, ...after } = afterPutOff(reviewing.otherHolds, event);
     return { ...reviewing, spentMicroUsd, reviewer: asked, ...after };
@@ -252,7 +256,12 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         doubts: [],
       }));
     case "StreamMerged":
-      return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit }));
+      return from(state, "integrating", event, (integrating) => mergedAt(integrating, event.commit));
+    case "SecondReadingAsked":
+    case "SecondReadingPostponed":
+    case "SecondReadingRecorded":
+    case "DefectsReported":
+      return afterSecondReadingEvent(state, event);
     case "StreamStopping":
       return afterStopping(state, event);
     case "WorkStopped":
@@ -291,6 +300,9 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "ReviewPostponed",
   "ReviewPassed",
   "StreamRebased",
+  "StreamMerged",
+  "SecondReadingPostponed",
+  "SecondReadingRecorded",
   "StreamResumed",
   "StreamAuthorized",
   "AuthorizationHeld",

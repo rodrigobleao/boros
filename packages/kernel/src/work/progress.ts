@@ -1,7 +1,7 @@
 import type { Instant } from "../shared/instant.ts";
 import type { Assumptions, CommitId, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Diagnosis, Feedback, GateFailure, RuntimeName } from "./run.ts";
+import type { Diagnosis, Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
 import type { Outside } from "./step-paths.ts";
 
 /**
@@ -93,6 +93,8 @@ export type Progress = {
    * let in by a log that did not say what it let in.
    */
   readonly letIn: LetIn | undefined;
+  readonly assessedChangeWasLetIn: boolean;
+  readonly reviewedBy: readonly Route[];
 } & Asked &
   Aside;
 
@@ -100,7 +102,8 @@ export type Progress = {
 export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
-  const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds } = state;
+  const { runsWithoutTurnInARow, outsideOfSteps, ask, otherHolds } = state;
+  const { assessed, letIn, assessedChangeWasLetIn, reviewedBy } = state;
   return {
     intent,
     plan,
@@ -123,6 +126,8 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     outsideOfSteps,
     assessed,
     letIn,
+    assessedChangeWasLetIn,
+    reviewedBy,
     ask,
     otherHolds,
   };

@@ -10,6 +10,7 @@ import {
   type Place,
   type StreamCommand,
 } from "@boros/kernel";
+import { carryOutDefectsReport } from "./carry-out-defects-report.ts";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
 import { carryOutChecks, carryOutGates } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
@@ -17,8 +18,10 @@ import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { carryOutSeal } from "./carry-out-seal.ts";
+import { carryOutSecondReading } from "./carry-out-second-reading.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
 import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
+import { historyUpToMerge } from "./history.ts";
 import { logOf } from "./log.ts";
 import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
@@ -101,7 +104,7 @@ async function announce(
 ): Promise<undefined> {
   const history = await app.store.transaction((tx) => tx.eventsOf(pending.stream));
   await closeRecord(app, project, pending.stream, history);
-  const notice = noticeOf(pending, history);
+  const notice = noticeOf(pending, historyUpToMerge(history));
   if (notice) await app.notifier.announce(project, notice);
   return undefined;
 }
@@ -145,6 +148,10 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     }
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
+    case "ReadMergedChange":
+      return carryOutSecondReading(app, project, pending, effect);
+    case "ReportDefects":
+      return carryOutDefectsReport(app, project, pending, effect);
     case "Integrate": {
       const record = await recordChange(app, project, stream, effect.head);
       if (record) await noteRecord(app, pending, record);

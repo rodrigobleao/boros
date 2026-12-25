@@ -27,6 +27,8 @@ const startedInPlace = {
 };
 const succeeded = { type: "RunSucceeded", step: 0, attempt: 1, usage: NO_USAGE, summary: "Done." };
 
+const secondReadingAsked = { type: "SecondReadingAsked", head, tier: "T3", route: { runtime: "fake" } };
+
 const eventsThatEndNoSession = [
   opened,
   planned(),
@@ -37,7 +39,9 @@ const eventsThatEndNoSession = [
   rescued,
   { type: "StepSealed", step: 0, commit: head },
   { type: "StreamRebased", head },
-  { type: "StreamMerged", commit: head },
+  secondReadingAsked,
+  { type: "SecondReadingRecorded", verdict: { kind: "no_other_route" } },
+  { type: "DefectsReported", report: { kind: "nowhere" } },
   { type: "ChangeRecorded", record: { address: "https://forge.test/shop/pull/7", number: 7 } },
   { type: "StreamStopping", why },
   parked("It gave up."),
@@ -61,6 +65,8 @@ const eventsThatEndASession = [
   rejected("src/a.ts"),
   { type: "ReviewFailed", round: 1, why, usage: NO_USAGE },
   { type: "WorkStopped", usage: NO_USAGE },
+  { type: "SecondReadingPostponed", ...putOff },
+  { type: "SecondReadingRecorded", verdict: { kind: "no_defect_found" }, usage: NO_USAGE },
 ];
 
 function countSessionsInPlaceAround(event: unknown): number {
@@ -80,5 +86,19 @@ describe("a session that ends after an event that leaves the work on the route u
 
   it.each(eventsThatEndASession)("is counted with the session that ended at $type", (event) => {
     expect(countSessionsInPlaceAround(event)).toBe(2);
+  });
+});
+
+describe("a second reading, which is never asked of the route used while another is held", () => {
+  it("is not counted among the sessions on that route, whatever came before the merge", () => {
+    const history = historyOfBodies("stream-1", [
+      [1, startedInPlace],
+      [2, succeeded],
+      [3, secondReadingAsked],
+      [4, { type: "StreamMerged", commit: head }],
+      [5, { type: "SecondReadingPostponed", ...putOff }],
+      [6, { type: "SecondReadingRecorded", verdict: { kind: "no_defect_found" }, usage: NO_USAGE }],
+    ]);
+    expect(sessionsInPlace(history)).toBe(1);
   });
 });

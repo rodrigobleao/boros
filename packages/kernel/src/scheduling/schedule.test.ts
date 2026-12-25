@@ -4,7 +4,7 @@ import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { planRoutingOf, type Routing, routeOf, runRoutingOf } from "../policy/routing.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
-import { hold, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { hold, plan, policy, TEST_POLICY, withRoutes } from "../testing/arbitraries.ts";
 import { apply, askOf, instantAt, lastState, walk } from "../testing/walk.ts";
 import { PlanSchema } from "../work/plan.ts";
 import { NO_USAGE, type Route } from "../work/run.ts";
@@ -51,9 +51,9 @@ const bothWait = (holds: readonly Hold[], { own, whileHeld }: Routing, instant: 
 
 /** The same policy, with a route that implements and names no other route to use while it is held. */
 const ownOnly = (limits: Policy) =>
-  PolicySchema.parse({
-    ...limits,
-    routes: { ...limits.routes, implement: routeOf(limits, { rescued: false, contender: undefined }) },
+  withRoutes(limits, {
+    ...limits.routes,
+    implement: routeOf(limits, { rescued: false, contender: undefined }),
   });
 
 /** Whether a hold keeps a route waiting at an instant: one of its whole runtime, or of its exact model. */

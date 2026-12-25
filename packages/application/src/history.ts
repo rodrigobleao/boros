@@ -69,6 +69,11 @@ export function openingOf(history: readonly StoredEvent[]): CommandId | undefine
   return history[0]?.meta.causedBy;
 }
 
+export function historyUpToMerge(history: readonly StoredEvent[]): readonly StoredEvent[] {
+  const merge = history.findIndex(({ body }) => body.type === "StreamMerged");
+  return merge < 0 ? history : history.slice(0, merge + 1);
+}
+
 /** What the work of a stream consumed: its planning, its runs and its reviews, also the ones that failed. */
 export function usageOf(history: readonly StoredEvent[]): RunUsage {
   return history.reduce(
@@ -127,6 +132,10 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "ReviewFailed":
     case "StreamRebased":
     case "StreamMerged":
+    case "SecondReadingAsked":
+    case "SecondReadingPostponed":
+    case "SecondReadingRecorded":
+    case "DefectsReported":
     case "ChangeRecorded":
     case "StreamStopping":
     case "WorkStopped":
@@ -146,7 +155,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
 export function sessionsInPlace(history: readonly StoredEvent[]): number {
   let inPlace = false;
   let sessions = 0;
-  for (const { body } of history) {
+  for (const { body } of historyUpToMerge(history)) {
     if (inPlace && "usage" in body && body.usage !== undefined) sessions += 1;
     inPlace = inPlaceAfter(body, inPlace);
   }
@@ -288,6 +297,11 @@ export function lastReviewRefusal(history: readonly StoredEvent[]): string | und
     ["ReviewFailed", "ReviewPassed", "ReviewRejected", "ChangeAssessed"].includes(body.type),
   );
   return last?.body.type === "ReviewFailed" ? last.body.why : undefined;
+}
+
+export function wasLastAssessedChangeReviewed(history: readonly StoredEvent[]): boolean {
+  const last = history.findLast(({ body }) => body.type === "ChangeAssessed" || body.type === "ReviewPassed");
+  return last?.body.type === "ReviewPassed";
 }
 
 /**

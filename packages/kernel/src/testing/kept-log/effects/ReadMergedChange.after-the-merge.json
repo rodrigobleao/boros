@@ -1,0 +1,19 @@
+{
+  "kind": "ReadMergedChange",
+  "head": "2222222222222222222222222222222222222222",
+  "commit": "3333333333333333333333333333333333333333",
+  "tier": "T3",
+  "route": {
+    "runtime": "codex",
+    "model": "model-b"
+  },
+  "intent": "Read the key of the payment service from the environment.",
+  "steps": [
+    {
+      "title": "Read the key from the environment",
+      "instructions": "Read the key of the payment service from the environment, and stop when it is missing."
+    }
+  ],
+  "assumptions": ["The key keeps the name it has now."],
+  "ask": 9
+}

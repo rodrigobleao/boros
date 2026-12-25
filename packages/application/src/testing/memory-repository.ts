@@ -91,6 +91,10 @@ export class MemoryRepository {
     return this.known(descendant).line.includes(ancestor);
   }
 
+  newestCommitNotAmong(commits: ReadonlySet<CommitId>, from: CommitId): CommitId {
+    return this.known(from).line.reduce((newest, commit) => (commits.has(commit) ? newest : commit), from);
+  }
+
   /** Where the line of a commit left the trunk: the newest commit that both grew from. */
   forkOf(commit: CommitId): CommitId {
     const ofTrunk = this.known(this.trunk).line;

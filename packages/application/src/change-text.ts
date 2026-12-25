@@ -26,7 +26,7 @@ const IN_PLACE_OF_CODE_MARK = "'";
  * A text of several lines, shown letter by letter. Someone outside boros wrote what was asked, and
  * shown this way nothing in it calls a person, points at another issue or passes for words of boros.
  */
-function verbatim(text: string): string {
+export function showLinesLetterByLetter(text: string): string {
   const lines = text.replaceAll("\r", "").split("\n");
   return lines.map((line) => `${VERBATIM}${line}`).join("\n");
 }
@@ -154,10 +154,6 @@ function askedByItself(history: readonly StoredEvent[]): string[] {
  * The title and the text of the record of a change, made from the log of its stream by this code
  * and by no model: the same log gives the same text. It says what was asked, the steps, what the
  * gates, the checks and the review said, and what the work consumed.
- *
- * A record is read by whoever reads the repository of the project. It never holds what a gate
- * printed, what a reviewer wrote, who asked, or a folder of this machine. Every word that boros
- * did not choose is shown letter by letter.
  */
 export function recordTextOf(
   project: ProjectConfig,
@@ -172,7 +168,7 @@ export function recordTextOf(
     "",
     "What was asked:",
     "",
-    verbatim(clipTo(intent.trim(), MAX_ASKED_CHARS)),
+    showLinesLetterByLetter(clipTo(intent.trim(), MAX_ASKED_CHARS)),
     "",
     ...askedByItself(history),
     "The steps:",

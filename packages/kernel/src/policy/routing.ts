@@ -1,4 +1,4 @@
-import type { Route } from "../work/run.ts";
+import { isSameRoute, type Route } from "../work/run.ts";
 import { type Policy, type PolicyRoute, PolicySchema } from "./policy.ts";
 
 /** Who does each kind of work under a policy, and who does it while that route is held. */
@@ -96,4 +96,17 @@ function routesUnderName(routes: Routes, name: RouteName): NamedRoute[] {
 
 export function routesNamedByPolicy(policy: Policy): NamedRoute[] {
   return ROUTE_NAMES_IN_POLICY_ORDER.flatMap((name) => routesUnderName(policy.routes, name));
+}
+
+function plainRoutesNamedByPolicy(policy: Policy): Route[] {
+  return routesNamedByPolicy(policy).flatMap(({ route }) => {
+    const { own, whileHeld } = routingOf(route);
+    return whileHeld === undefined ? [own] : [own, whileHeld];
+  });
+}
+
+export function secondReaderOf(policy: Policy, reviewers: readonly Route[]): Route | undefined {
+  const { route } = policy.secondReading;
+  const inOrder = [...(route === undefined ? [] : [route]), ...plainRoutesNamedByPolicy(policy)];
+  return inOrder.find((candidate) => !reviewers.some((reviewer) => isSameRoute(candidate, reviewer)));
 }

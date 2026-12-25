@@ -164,7 +164,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/summary",
     id: "summarizeWork",
     summary:
-      "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, and what it consumed.",
+      "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the second readings of what reached the trunk with their verdicts, the checks that changed their mind, and what it consumed.",
     query: SummaryQuerySchema,
     status: OK,
     answers: WorkSummarySchema,

@@ -34,7 +34,7 @@ A file named without a folder is in `packages/application/src/`.
 - `counted(count, thing)`: a count with its noun, one or several; `some` (`evidence-room.ts:33`) goes, and the private `counted` of `evidence.ts:65`, which groups what was seen, takes another name.
 - `clipTo(text, length)`: a text cut to a length with its mark, moved from `ask-runtime.ts:23` under the name it has.
 - `sum(values)`, from `report.ts:187` and `report-ladder.ts:143`.
-- `CountSchema`, the whole number that is not negative, from `report.ts:16`, `report-ladder.ts:4`, `summary.ts:28` and `service.ts:7`.
+- `CountSchema`, the whole number that is not negative, from `report.ts:16`, `report-ladder.ts:4`, `summary.ts:29` and `service.ts:7`.
 - The one function that makes text plain is added to this file by `#1942`, not by this group.
 
 A history:
@@ -59,7 +59,7 @@ The opening of a stream:
 Sessions, and the types of three readings:
 
 - `history.ts` of the application owns the sessions: `sessionsOf` and `usageOf` keep their names, and one more function says what the session behind one event consumed.
-- `sessionsIn` (`report.ts:149`), the loop of `consumedIn` (`summary.ts:119`) and the list of seventeen names in `packages/cli/src/history.ts:248` go.
+- `sessionsIn` (`report.ts:149`), the loop of `consumedIn` (`summary.ts:117`) and the list of seventeen names in `packages/cli/src/history.ts:248` go.
 - A `Notice` is a union by `ending`; the JSON that a notice is sent as does not change by one key.
 - The `status` and the `gate` of a summary are the kernel's types, and an outcome is named, never told by a key that is missing.
 - `evidenceOf` (`evidence.ts:202`) fits forty lines, cut by the five families of events of `#1922`.

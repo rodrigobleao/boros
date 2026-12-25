@@ -1,9 +1,10 @@
 import { ActorIdSchema, CommandIdSchema, PolicySchema, StreamIdSchema, type Tier } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type Asker, askForWork, recordRequest, WorkRequestSchema } from "./front.ts";
+import { type Asker, askForWork, WorkRequestSchema } from "./front.ts";
 import { autonomyNamed, openedAs } from "./history.ts";
 import type { WaitingRequest } from "./inbox.ts";
 import { takeIn } from "./inbox.ts";
+import { recordRequest } from "./request.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";

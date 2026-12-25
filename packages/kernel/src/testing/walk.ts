@@ -9,6 +9,7 @@ import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
+import { answersAfterMerge, reportsOutOfPlaceAfterMerge } from "./walk-after-merge.ts";
 import { baseReportedAt, passedAt } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 import { endOfNamedStreamAt } from "./walk-named-stream.ts";
@@ -179,8 +180,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];
-    case "absent":
     case "merged":
+      return answersAfterMerge(state, ask, usageAt(turn), postponedAt(turn));
+    case "absent":
     case "parked":
     case "inconsistent":
       return [];
@@ -228,6 +230,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },
     { type: "ReportReview", ask, outcome: { kind: "approved" }, usage },
+    ...reportsOutOfPlaceAfterMerge(ask, usage),
     { type: "ReportDiagnosis", ask, outcome: { kind: "diagnosed", ...DIAGNOSIS }, usage },
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },

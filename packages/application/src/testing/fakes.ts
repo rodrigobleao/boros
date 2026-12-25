@@ -1,6 +1,7 @@
 import type { Policy, StartConditions } from "@boros/kernel";
 import type { ChangeRecords } from "../change-record.ts";
 import type { Examinable } from "../checkup.ts";
+import type { DefectIssues } from "../defect-issue.ts";
 import type { Inbox } from "../inbox.ts";
 import type { Application, Clock, Disk, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
@@ -10,6 +11,7 @@ import { IsolationSchema } from "../run-contract.ts";
 import type { Troubles } from "../troubles.ts";
 import { FakeChecks } from "./checks.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
+import { FakeDefectIssues } from "./defect-issues.ts";
 import { FakeDisk } from "./disk.ts";
 import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
@@ -37,6 +39,7 @@ export function testApplication(parts: {
   inbox?: Inbox;
   checks?: RemoteChecks;
   records?: ChangeRecords;
+  defectIssues?: DefectIssues;
   troubles?: Troubles;
   quotas?: Quotas;
   disk?: Disk;
@@ -58,6 +61,7 @@ export function testApplication(parts: {
     inbox: parts.inbox ?? new FakeInbox(),
     checks: parts.checks ?? new FakeChecks(),
     records: parts.records ?? new FakeRecords(),
+    defectIssues: parts.defectIssues ?? new FakeDefectIssues(),
     troubles: parts.troubles ?? new RecordedTroubles(),
     // The runtime of these tests has no quota that anything reads, unless a test hands one in.
     quotas: parts.quotas ?? { read: async () => undefined },
