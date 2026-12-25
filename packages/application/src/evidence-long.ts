@@ -54,8 +54,10 @@ function timeSpentWorking(history: History, first: number): number {
 export function longIn(histories: readonly History[], since: Instant): Ranked {
   return new Map(
     histories.flatMap((history): [string, number][] => {
+      const [opening] = history;
+      if (opening === undefined) return [];
+      const { stream } = opening.meta;
       const instants = history.map((event) => event.meta.occurredAt);
-      const [stream] = history.map((event) => event.meta.stream);
       const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
       const steps = planned?.type === "StreamPlanned" ? planned.plan.length : 0;
       const sessions = sessionsOf(history);

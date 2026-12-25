@@ -96,4 +96,8 @@ describe("the time that a long stream took", () => {
       "long: quick » took 4 sessions and 0 minutes for 1 step after a wait of 1 minute, and is inconsistent",
     ]);
   });
+
+  it("says nothing of a stream with no event", () => {
+    expect(ofKind("long", [])).toEqual([]);
+  });
 });

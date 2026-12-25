@@ -34,7 +34,7 @@ const RETURN = "\r";
 const NEXT_PIECE = new RegExp(`[${ESCAPE}\\n\\r\\u2028\\u2029]`, "g");
 
 /** What is counted of a line once it is not that line: past its end, where nothing more matches it. */
-const NOT_TOLD = Math.max(...LINES_THAT_TELL_NOTHING.map((line) => line.length)) + RETURN.length + 1;
+const NOT_TOLD = Number.POSITIVE_INFINITY;
 
 type LineBeingMatched = { readonly withReturn: string; matchedChars: number };
 
