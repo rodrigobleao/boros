@@ -88,7 +88,10 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     undefined,
     troubles,
   );
-  const workspaces = new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER));
+  const workspaces = new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER), undefined, undefined, undefined, {
+    troubles,
+    clock: CLOCK,
+  });
   // The map of a project is made from the files that git tracks in a workspace: nothing that the project ignores.
   const codeMap = new BuiltinCodeMap((of, workspace) => workspaces.tracked(of, workspace.stream));
   // A project that names a container has its gates run in it, whatever holds the gates of the others.

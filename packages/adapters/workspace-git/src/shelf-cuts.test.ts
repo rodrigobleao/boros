@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { RecordedTroubles } from "@boros/application/testing";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { git, gitOutput } from "./git.ts";
@@ -20,13 +21,15 @@ let cases = 0;
 let folder: string;
 let project: ProjectConfig;
 let path: string;
+let troubles: RecordedTroubles;
 /** Takes away the program that a test put before git. */
 let unwatch = () => {};
 afterEach(() => unwatch());
+afterEach(() => expect(troubles.told).toEqual([]));
 
 /** A boros that works on the workspaces of this case: each one stands for a process, and the next for the one after it died. */
 function boros(): GitWorkspaces {
-  return new GitWorkspaces(join(folder, "workspaces"));
+  return new GitWorkspaces(join(folder, "workspaces"), undefined, undefined, undefined, { troubles });
 }
 
 beforeEach(async () => {
@@ -34,6 +37,7 @@ beforeEach(async () => {
   const repository = await createRepository(folder, { "README.md": "A shop.\n", "prices.txt": "10\n" });
   project = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository });
   path = join(folder, "workspaces", first);
+  troubles = new RecordedTroubles();
 });
 
 /** The first stream in the middle of a step: a file changed, a file removed and a new one, in no commit. */

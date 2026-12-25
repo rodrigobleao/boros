@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
-import { StreamIdSchema } from "@boros/kernel";
+import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
-import { compose } from "./compose.ts";
+import { CLOCK, compose } from "./compose.ts";
 import { installTestProject, type TestInstallation } from "./testing/installation.ts";
 
 /**
@@ -208,6 +208,32 @@ describe("the issues of a project, once the adapters are put together", () => {
       // The same troubles as the rest of boros: what the issues told is known there, and not said again.
       app.troubles.tell("the issues of the project shop", [words]);
       expect(written).toHaveLength(1);
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
+describe("the workspaces of a project, once the adapters are put together", () => {
+  it("say on the error output, at the moment of the clock of boros, a folder they moved aside", async () => {
+    const written: unknown[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      written.push(chunk);
+      return true;
+    });
+    vi.spyOn(CLOCK, "now").mockReturnValue(InstantSchema.parse(Date.parse("2026-12-25T10:30:00.000Z")));
+    const books = StreamIdSchema.parse("books");
+    const workspacesDir = join(installed.dataDir, "workspaces");
+    const path = join(workspacesDir, "books");
+    mkdirSync(path, { recursive: true });
+    const app = compose(installed);
+    try {
+      expect(await app.workspaces.prepare(installed.project, books)).toEqual({ stream: books, path });
+      const aside = join(workspacesDir, ".moved-aside-books-2026-12-25T10-30-00.000Z");
+      expect(existsSync(aside)).toBe(true);
+      expect(written).toEqual([
+        `boros: The folder ${path} was found at the place of the workspace of the stream books of the project shop, and the repository did not know it. It is now at ${aside}, where boros leaves it for its owner to look at and remove.\n`,
+      ]);
     } finally {
       await app.store.close();
     }

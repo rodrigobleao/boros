@@ -12,11 +12,12 @@ import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamI
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
-import { checkoutAt, removeFolderAndItsRecord, restoreLink } from "./checkout.ts";
+import { checkoutAt, restoreLink } from "./checkout.ts";
 import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { forgetMarked, marksLeftIn } from "./marks.ts";
+import { clearPlaceUnlessWorkspaceIsThere, type FoldersMovedAside } from "./moved-aside.ts";
 import { offerTo } from "./offer.ts";
 import { onTrunkOf } from "./on-trunk.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
@@ -48,6 +49,7 @@ export class GitWorkspaces implements Workspaces {
   private readonly retries: Retries;
   private readonly remoteRetries: Retries;
   private readonly endingWaits: Retries;
+  private readonly aside: FoldersMovedAside;
   /** The repositories and the workspaces that this boros already made ready. */
   private readonly readied = new Readied();
   /** The last operation on each repository that the others must not overlap. */
@@ -63,16 +65,16 @@ export class GitWorkspaces implements Workspaces {
     retries: Retries = REBASE_RETRIES,
     remoteRetries: Retries = REMOTE_RETRIES,
     endingWaits: Retries = ENDING_WAITS,
+    aside: FoldersMovedAside = {},
   ) {
     this.workspacesDir = resolve(workspacesDir);
     this.retries = retries;
     this.remoteRetries = remoteRetries;
     this.endingWaits = endingWaits;
+    this.aside = aside;
   }
 
-  private pathOf(stream: StreamId): string {
-    return join(this.workspacesDir, stream);
-  }
+  private readonly pathOf = (stream: StreamId): string => join(this.workspacesDir, stream);
 
   /**
    * Runs an operation that changes what the workspaces of a repository share: the list of
@@ -82,10 +84,8 @@ export class GitWorkspaces implements Workspaces {
   private inTurn<Value>(repository: string, operation: () => Promise<Value>): Promise<Value> {
     const before = this.turns.get(repository) ?? Promise.resolve();
     const mine = before.then(operation, operation);
-    this.turns.set(
-      repository,
-      mine.catch(() => undefined),
-    );
+    const settled = mine.catch(() => undefined);
+    this.turns.set(repository, settled);
     return mine;
   }
 
@@ -111,10 +111,11 @@ export class GitWorkspaces implements Workspaces {
   }
 
   private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<Bound> {
-    await removeFolderAndItsRecord(project.repository, path);
+    const branch = `${BRANCH_PREFIX}${stream}`;
+    const there = await clearPlaceUnlessWorkspaceIsThere({ project, stream, path, branch }, this.aside);
+    if (there) return there;
     await mkdir(this.workspacesDir, { recursive: true });
     await git(project.repository, ["worktree", "prune"]);
-    const branch = `${BRANCH_PREFIX}${stream}`;
     const hasBranch = (await git(project.repository, ["rev-parse", branchRef(branch)])).ok;
     // A stream that starts now starts from what the remote holds now.
     const remote = hasBranch ? undefined : remoteOf(project);

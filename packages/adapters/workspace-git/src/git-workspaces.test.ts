@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -60,10 +68,14 @@ describe("a workspace", () => {
     expect(await gitOutput(path, ["rev-parse", "HEAD"])).toBe(sealed);
   });
 
-  it("is created again when its folder was left half created", async () => {
-    mkdirSync(join(root, `case-${cases}`, "workspaces", "stream-1"), { recursive: true });
+  it("is created again when its folder was left half created, and that empty folder is moved aside like any other", async () => {
+    const workspacesDir = join(root, `case-${cases}`, "workspaces");
+    mkdirSync(join(workspacesDir, "stream-1"), { recursive: true });
     const { path } = await workspaces.prepare(project, first);
     expect(readFileSync(join(path, "README.md"), "utf8")).toBe("A shop.\n");
+    const aside = readdirSync(workspacesDir).filter((name) => name.startsWith(".moved-aside-stream-1-"));
+    expect(aside).toHaveLength(1);
+    expect(readdirSync(join(workspacesDir, aside[0] ?? ""))).toEqual([]);
   });
 
   it("is not blocked by a lock that a dead process left behind", async () => {

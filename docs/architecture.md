@@ -416,6 +416,8 @@ Some things go wrong and stop no work:
 
 - a failure of the work of a boros that serves
 
+- a folder found at the place of a workspace that the repository did not know, which boros moved aside
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
@@ -978,6 +980,13 @@ Everything boros knows is in the store, so the process may be killed and started
 - Putting the work of a stream on top of the trunk again may also stop midway for good, as when git cannot carry it out.
   The folder then holds the trunk with none of that work, or part of it.
   A run that goes on from the last one keeps what it finds in the folder, so such a replanting is done again first: it is told by the commits it kept aside, a branch still at them or already in the trunk, and nothing written down of what it left marked, which is written last.
+
+- A folder found at the place of a workspace that the repository does not know is never deleted, since it may hold work that no commit holds.
+  It is moved aside whole in one rename, beside the workspaces, under a name that starts with `.moved-aside-` and says the stream and the moment, and the workspace is made again on the branch of the stream.
+  That is told once as a trouble, and boros leaves the folder there for its owner to look at and remove; a folder that cannot be moved fails the order and stays where it is.
+  A folder that the repository knows is what is left of a stream that was shelved, and is removed, since the shelf holds its work; for a stream that is not shelved it is its workspace, come back while the order waited its turn, and is opened as it is.
+  A record of a workspace of the stream whose folder is gone, as when the data folder was moved, is forgotten before the workspace is made, since git lets only one workspace hold a branch; one whose folder is still there is kept, and the order fails with what git said.
+  It is known by the name of the folder, which is the stream, and not by the branch it is on: git counts the branch as held also in the middle of a rebase or a bisect, when the record names none.
 
 - A stream that was put on top of the trunk again holds its work in its folder until it is sealed.
   If it then seals nothing, none of that work is in a commit of its branch, and the order to enter the trunk fails instead of answering that it entered: the commits it had are still kept aside.

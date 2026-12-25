@@ -1,7 +1,7 @@
 import { existsSync, lstatSync } from "node:fs";
 import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, type StreamId } from "@boros/kernel";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { removeFolder } from "./remove.ts";
 
@@ -51,15 +51,20 @@ async function realAsFarAsThere(path: string): Promise<string> {
   return (await real(path)) ?? join(await realAsFarAsThere(dirname(path)), basename(path));
 }
 
-export async function removeFolderAndItsRecord(repository: string, path: string): Promise<void> {
-  await removeFolder(path);
-  await forgetRecordAt(repository, path);
-}
-
 export async function forgetRecordAt(repository: string, path: string): Promise<void> {
   const wanted = await realAsFarAsThere(path);
   for (const { gitDir, folder } of await recordsOf(repository)) {
     if ((await realAsFarAsThere(folder)) === wanted) await removeFolder(gitDir);
+  }
+}
+
+// why: git counts a branch as held also in the middle of a rebase or a bisect, when the record names no branch; held by "lets a stream be opened again whose run left %s half done at the old path"
+export async function forgetRecordsOfStreamWithoutFolder(
+  repository: string,
+  stream: StreamId,
+): Promise<void> {
+  for (const { gitDir, folder } of await recordsOf(repository)) {
+    if (basename(folder) === stream && (await real(folder)) === undefined) await removeFolder(gitDir);
   }
 }
 
