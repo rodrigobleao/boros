@@ -146,8 +146,12 @@ They say who asks and of which project, and call the front of the application, `
 It does four things, and each rule below is written there once.
 
 - **Ask for work.**
-  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, and up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not.
+  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not, and the streams it comes after, `after`.
   A step that a request brings may name the `paths` it expects to change, in a request file whether it brings instructions or a script; what boros does with them is under "Before the trunk".
+  A request that names in `after` its own stream, or one that the project does not have, is refused with that name, in the transaction that would have recorded it, and nothing is recorded.
+  A stream of another project gets the same answer as one that does not exist.
+  So a request comes only after streams that were there before it, and no cycle can be built.
+  A request from the inbox, or one of boros's own, names none.
   It gets its envelope and becomes a command there.
   With a key from whoever asks, the same request sent twice is one command to one stream.
   The API has such a key, in a header, and the command line has none.
@@ -350,6 +354,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A runtime that refused for the limit of one model holds the routes to that model alone, and its other models still take work.
    A route of the policy may name in `whileHeld` the route to use while it is held: the work goes there, says which route it stands in for, and comes back once the hold ends.
    A role that names none waits, and one whose two routes are held waits for the first.
+   A stream that waits for a route keeps its turn, and keeps no stream on a free route from starting.
    `boros history` and the commit of a step name both routes of work done so, the one that did it and the held one it stood in for, and `boros report` counts the sessions of streams that ran so.
    The event that starts a planning, a run, a diagnosis or a review says the hash of the policy in force and the commit of boros that runs the work, each one only when the decision was given it.
    The entry point makes both once, as it puts the application together, and `GET /service` answers that same commit.
@@ -358,6 +363,9 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    `boros report` and `GET /projects/{project}/report` give the numbers of the streams once more for each hash and for each commit.
    A stream counts under the first ones that its events say, and its approval at the first reading counts under those of the assessment that started that reading, so an entry may count a review of a stream that another entry counts.
    What was recorded without a hash or a commit is one entry that names none.
+   A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
+   One that it names is still on its way while it is unfinished, or parked for a reason for which boros will still take it up again by itself; any other that is not merged has ended elsewhere.
+   Each pass reads the streams that a stream names in its first event, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
@@ -816,7 +824,12 @@ Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
 The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.
 What a revisit repeats without moving the work, such as the gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream taken up for ever.
-A stream that stopped for what its work was judged to be, or by a word of its owner, is never taken up that way: waiting changes neither.
+A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after will not enter the trunk, is never taken up that way: waiting changes none of them.
+
+The reason of a park says what would have to change: `cancelled` is a word of its owner, and `after_ended` is the end of another stream.
+The rules of a stream park one that waits for its start as `after_ended` when they are told, by the command `AfterEnded`, that a stream it was to come after was parked, was cancelled, ended above what its request lets in, or has a log that cannot be read.
+The park names that stream, in its words and as `cameAfter`, and a stream that its owner takes up again waits for its start as it did.
+The pass that finds that end sends the command, before it starts any stream.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
@@ -909,7 +922,7 @@ Its tables have versions, and a file that holds work is copied before its tables
 Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether boros may still do something for it with no word from outside.
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
-So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only.
+So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 

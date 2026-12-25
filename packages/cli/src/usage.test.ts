@@ -39,6 +39,12 @@ describe("the usage text", () => {
     expect(USAGE).not.toMatch(/waits to be let in|commit that waits/);
   });
 
+  it("says that a request may name the streams it comes after, and what becomes of its own", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "with after (a list of streams of the project), it starts once they are in the trunk, and is parked when one of them ends elsewhere",
+    );
+  });
+
   it("says that quota tells of every runtime the routes of the policy send work to, in the layout of the commands", () => {
     const start = LINES.findIndex((line) => line.startsWith("  quota "));
     expect(start).toBeGreaterThan(0);

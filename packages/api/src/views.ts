@@ -82,7 +82,7 @@ function progressOf(state: StreamState): Part {
   return { step: state.step + 1, steps: state.plan.length, attempt: state.attempt };
 }
 
-function waitOf(state: StreamState): Part {
+function runtimeWaitedForBy(state: StreamState): Part {
   if (!("hold" in state) || !state.hold) return {};
   const { runtime, until, why } = state.hold;
   return { waitingFor: { runtime, until, why } };
@@ -152,7 +152,7 @@ export function viewOf(reading: StreamReading): StreamView {
     status: state.status,
     ...askedOf(history),
     ...progressOf(state),
-    ...waitOf(state),
+    ...runtimeWaitedForBy(state),
     ...endOf(state),
     ...cancelOf(state, history),
     ...headOf(state),

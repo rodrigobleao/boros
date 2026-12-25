@@ -77,13 +77,14 @@ describe("the streams that are open", () => {
     },
   );
 
-  it("include no stream that stopped for a judgement of its work or a word of its owner", () => {
+  it("include no stream that stopped for a reason that waiting does not change", () => {
     // With a turn left, only the reason decides whether boros takes the stream up again.
     const left = ParkReasonSchema.options.filter(
       (reason) => revisitAt({ reason, at: instantAt(5), revisits: 0 }, TEST_POLICY) === undefined,
     );
     expect(left).toContain("cancelled");
     expect(left).toContain("needs_authorization");
+    expect(left).toContain("after_ended");
     expect(left).toHaveLength(ParkReasonSchema.options.length - 4);
     for (const reason of left) expect(isOpen(stoppedFor(reason))).toBe(false);
   });

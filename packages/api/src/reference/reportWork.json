@@ -69,7 +69,8 @@
                       "review_not_converging",
                       "review_failed",
                       "needs_authorization",
-                      "cancelled"
+                      "cancelled",
+                      "after_ended"
                     ]
                   },
                   "additionalProperties": {
@@ -535,7 +536,8 @@
                             "review_not_converging",
                             "review_failed",
                             "needs_authorization",
-                            "cancelled"
+                            "cancelled",
+                            "after_ended"
                           ]
                         },
                         "additionalProperties": {
@@ -918,7 +920,8 @@
                             "review_not_converging",
                             "review_failed",
                             "needs_authorization",
-                            "cancelled"
+                            "cancelled",
+                            "after_ended"
                           ]
                         },
                         "additionalProperties": {

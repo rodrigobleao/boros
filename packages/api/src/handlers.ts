@@ -50,6 +50,9 @@ export async function submitWork(call: Call): Promise<Reply> {
   const asker = askerOf(call);
   const request = WorkRequestSchema.parse(call.body);
   const { stream, result } = await askForWork(call.app, asker, request, onceOf(call));
+  if (result.kind === "after_refused") {
+    throw notFound(`stream ${result.name} that this request may come after`);
+  }
   if (result.kind === "refused" || result.kind === "rejected") {
     throw conflict(`There is already a stream named ${stream}. Choose another name, or leave the name out.`);
   }

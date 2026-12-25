@@ -1,0 +1,5 @@
+{
+  "type": "AfterEnded",
+  "cameAfter": "prices-in-cents",
+  "how": "unreadable"
+}

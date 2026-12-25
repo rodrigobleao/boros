@@ -20,6 +20,7 @@ export {
   type Asker,
   askForWork,
   type Once,
+  type RequestResult,
   reportOn,
   type Shift,
   type StreamReading,

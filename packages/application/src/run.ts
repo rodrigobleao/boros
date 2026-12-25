@@ -10,6 +10,7 @@ import {
   selectStartable,
   waitingForPlace,
 } from "@boros/kernel";
+import { addNamedStreamsToSnapshots, parkStreamsWhoseNamedOneEnded } from "./after.ts";
 import { DISK_LOOK_AGAIN_MS, type DiskReading, lookAtDisk, ROOM, waitsForDisk } from "./disk.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
@@ -63,9 +64,10 @@ async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStr
  * scheduler saw, so that it starts on the route that the scheduler found free: its own, or the one
  * that its role names to use while its own is held. Answers how many it started.
  */
-export function startReadyStreams(app: Application): Promise<number> {
+export function startReadyStreams(app: Application, seen: DiskReading = ROOM): Promise<number> {
   return app.store.transaction(async (tx) => {
-    const open = await openIn(tx, app.troubles);
+    const open = await parkStreamsWhoseNamedOneEnded(app, tx, await openIn(tx, app.troubles));
+    if (seen.kind === "short") return 0;
     const at = app.clock.now();
     const startable = selectStartable(open, app.policy, at);
     const start = { type: "StartWork", held: holdsInForce(open, at) } as const;
@@ -193,7 +195,7 @@ export async function runUntilIdle(
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
     const disk = await lookAtDisk(app);
-    if (disk.kind !== "short") await startReadyStreams(app);
+    await startReadyStreams(app, disk);
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
@@ -251,7 +253,7 @@ export function nextWake(
   const since = looked ?? now;
   const short = seen.kind === "short";
   return app.store.transaction(async (tx) => {
-    const open = await openIn(tx);
+    const open = await addNamedStreamsToSnapshots(tx, await openIn(tx), app.policy);
     const pending = await tx.pendingEffects();
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.

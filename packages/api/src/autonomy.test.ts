@@ -95,7 +95,7 @@ describe("a request for work that says, through the API, up to which tier its ch
       },
     });
     expect(submit?.summary).toBe(
-      "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With an Idempotency-Key header, the same request sent twice is taken once.",
+      "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With `after`, the stream does not start before the streams it names are in the trunk, and is parked when one of them ends anywhere else; a name that is no other stream of the project is not found, and nothing is recorded. With an Idempotency-Key header, the same request sent twice is taken once.",
     );
   });
 });

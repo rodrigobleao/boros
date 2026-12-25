@@ -3,6 +3,7 @@ import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { PlaceSchema } from "./place.ts";
 import {
+  AfterSchema,
   AssumptionsSchema,
   AttemptSchema,
   CommitIdSchema,
@@ -80,6 +81,7 @@ export const planningEventSchemas = [
     /** Where the request was asked, when that was a place outside boros, such as an issue. */
     askedIn: PlaceSchema.optional(),
     corrects: StreamIdSchema.optional(),
+    after: AfterSchema.optional(),
   }),
   z.object({
     type: z.literal("PlanningStarted"),
@@ -104,6 +106,7 @@ export const planningEventSchemas = [
     /** Up to which tier the request lets its change into the trunk by itself, when it brought its steps and says. */
     autonomy: TierSchema.optional(),
     corrects: StreamIdSchema.optional(),
+    after: AfterSchema.optional(),
   }),
 ] as const;
 export const stepEventSchemas = [
@@ -249,7 +252,12 @@ export const steeringEventSchemas = [
     usage: RunUsageSchema,
     session: SessionRefSchema.optional(),
   }),
-  z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),
+  z.object({
+    type: z.literal("StreamParked"),
+    reason: ParkReasonSchema,
+    detail: SummarySchema,
+    cameAfter: StreamIdSchema.optional(),
+  }),
   /**
    * A parked stream was taken up again, from where it stopped. `repair` says that its work, which its
    * gates refused once it was put on top of the trunk, goes to a run. A log written before boros

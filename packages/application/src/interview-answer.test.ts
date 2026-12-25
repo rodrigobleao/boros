@@ -1,5 +1,6 @@
+import { MAX_AFTER_STREAMS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { INTERVIEW_JSON_SCHEMA, InterviewAnswerSchema } from "./interview-answer.ts";
+import { INTERVIEW_JSON_SCHEMA, InterviewAnswerSchema, MAX_UNITS } from "./interview-answer.ts";
 import { givenInterviewAnswer, givenInterviewPoint, givenInterviewUnit } from "./testing/interviews.ts";
 import { zodSays } from "./testing/zod-says.ts";
 
@@ -239,5 +240,11 @@ describe("the answer of an interview as it is read", () => {
     { field: "unsettled.0.taken", changed: { unsettled: [{ what: "a", why: "a", taken: " " }] } },
   ])("is refused when $field is blank", ({ field, changed }) => {
     expect(zodSays(InterviewAnswerSchema, givenInterviewAnswer(changed), field)).toBe(BLANK);
+  });
+});
+
+describe("a request opened for a unit of an accepted answer", () => {
+  it("may name as many streams as an accepted answer of an interview opens units", () => {
+    expect(MAX_AFTER_STREAMS).toBeGreaterThanOrEqual(MAX_UNITS);
   });
 });

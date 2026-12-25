@@ -11,6 +11,7 @@ import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 import { baseReportedAt, passedAt } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
+import { endOfNamedStreamAt } from "./walk-named-stream.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -115,7 +116,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
   switch (state.status) {
     case "queued":
     case "ready":
-      return starts(state, turn);
+      return [...starts(state, turn), endOfNamedStreamAt(turn)];
     case "planning":
     case "replanning":
       return plannings(ask, turn, plan);
@@ -222,6 +223,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "OpenStream", intent: "the same request again" },
     { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
     { type: "StartWork" },
+    endOfNamedStreamAt(turn),
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StreamIdSchema } from "../shared/ids.ts";
 
 /** A stream is one feature. A plan longer than this is several streams. */
 export const MAX_STEPS = 20;
@@ -71,6 +72,16 @@ export const EvidenceSchema = z
   .min(1)
   .max(MAX_EVIDENCE_LINES);
 
+// why: an accepted answer of an interview opens at most eight units; held by "may name as many streams as an accepted answer of an interview opens units"
+export const MAX_AFTER_STREAMS = 8;
+
+export const AfterSchema = z
+  .array(StreamIdSchema)
+  .min(1)
+  .max(MAX_AFTER_STREAMS)
+  .refine((names) => new Set(names).size === names.length, { error: "a stream is named twice" });
+export type After = z.infer<typeof AfterSchema>;
+
 export const StepIndexSchema = z.number().int().min(FIRST_STEP);
 
 /**
@@ -111,11 +122,6 @@ export const CommitPrefixSchema = z
 export const GatePurposeSchema = z.enum(["step", "integration"]);
 export type GatePurpose = z.infer<typeof GatePurposeSchema>;
 
-/**
- * Why a stream stopped without being merged. A parked stream is never delivered half done:
- * what it proved stays on its branch, and the reason says what would have to change. `cancelled`
- * is the one reason that is not of the work: someone who answers for it told the stream to stop.
- */
 export const ParkReasonSchema = z.enum([
   "attempts_exhausted",
   "runs_without_turn",
@@ -128,5 +134,6 @@ export const ParkReasonSchema = z.enum([
   "review_failed",
   "needs_authorization",
   "cancelled",
+  "after_ended",
 ]);
 export type ParkReason = z.infer<typeof ParkReasonSchema>;
