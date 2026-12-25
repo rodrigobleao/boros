@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,10 +15,10 @@ import { join } from "node:path";
 import { handClock, RecordedTroubles, testApplication } from "@boros/application/testing";
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backup, ManifestSchema } from "./backup.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { backup, MANIFEST_FILE, ManifestSchema } from "./backup.ts";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "./constants.ts";
-import { BACKUP_LOOK_EVERY_MS, backupsOf, DailyBackups } from "./daily-backups.ts";
+import { backupsOf, DailyBackups } from "./daily-backups.ts";
 
 /** The time of the first round, and the name of the folder of a backup taken then. */
 const START_MS = Date.UTC(2026, 11, 23, 9);
@@ -25,7 +26,10 @@ const FIRST = "2026-12-23T090000.000Z";
 
 /** What the troubles of the backups are about, as they are told. */
 const THE_BACKUP = "the backup of the database";
-const THE_LOOKS = "the looks for a backup of the database that is due";
+
+const DATABASE_NOT_BACKED_UP: unknown = expect.stringMatching(/^No backup of the database was taken\. ./);
+
+const mayBeRefused = process.getuid?.() !== 0;
 
 let dataDir: string;
 beforeEach(() => {
@@ -46,6 +50,12 @@ const backupsFolder = () => join(dataDir, BACKUPS_FOLDER);
 const folders = () => readdirSync(backupsFolder()).sort();
 const manifestOf = (name: string): unknown =>
   JSON.parse(readFileSync(join(backupsFolder(), name, "backup.json"), "utf8"));
+
+const listOf = (name: string) => join(backupsFolder(), name, MANIFEST_FILE);
+const unreadableList = (name: string, code: string): unknown =>
+  expect.stringContaining(
+    `The list of the backup in ${join(backupsFolder(), name)} cannot be read, so that backup is neither counted nor deleted. ${code}`,
+  );
 
 /** Puts a database where there was a file that is not one, so that a backup fails until it is put back. */
 function breakTheDatabase(): void {
@@ -91,7 +101,10 @@ describe("the daily backup of the database", () => {
     await backups.backUp();
     await backups.backUp();
     expect(folders()).toEqual([FIRST]);
-    expect(told()).toEqual([{ about: THE_BACKUP, wrong: [] }]);
+    expect(told()).toEqual([
+      { about: THE_BACKUP, wrong: [] },
+      { about: THE_BACKUP, wrong: [] },
+    ]);
 
     rmSync(backupsFolder(), { recursive: true });
     breakTheDatabase();
@@ -99,7 +112,8 @@ describe("the daily backup of the database", () => {
     mendTheDatabase();
     await backups.backUp();
     expect(existsSync(backupsFolder()) ? folders() : []).toEqual([]);
-    expect(told()).toHaveLength(2);
+    expect(told()).toHaveLength(4);
+    expect(told().at(-1)).toEqual({ about: THE_BACKUP, wrong: [DATABASE_NOT_BACKED_UP] });
   });
 
   it("is not taken where there is no database, and tells nothing", async () => {
@@ -112,7 +126,7 @@ describe("the daily backup of the database", () => {
   });
 
   it("keeps the newest ones, and never deletes a folder that is not a backup", async () => {
-    const { clock, backups } = backingUp(2);
+    const { clock, backups, told } = backingUp(2);
     const foreign = ["notes", "half", "undated"];
     for (const name of foreign) mkdirSync(join(backupsFolder(), name), { recursive: true });
     writeFileSync(join(backupsFolder(), "notes", "mine.txt"), "kept\n");
@@ -135,24 +149,73 @@ describe("the daily backup of the database", () => {
       START_MS + 3 * MS_PER_DAY,
       START_MS + 4 * MS_PER_DAY,
     ]);
+    expect(told().flatMap(({ wrong }) => wrong)).toEqual([]);
   });
 
-  it("that fails is told once, leaves nothing behind, and is tried again only a day later", async () => {
+  it.runIf(mayBeRefused)(
+    "whose list cannot be read is told at each look, and is neither counted nor deleted until it can be",
+    async () => {
+      const { clock, backups, told } = backingUp(1);
+      const listShut = { about: THE_BACKUP, wrong: [unreadableList(FIRST, "EACCES")] };
+      await backups.backUp();
+      chmodSync(listOf(FIRST), 0o000);
+      try {
+        for (let day = 1; day <= 3; day++) {
+          clock.advance(MS_PER_DAY);
+          await backups.backUp();
+        }
+        expect(folders()).toEqual([FIRST, "2026-12-26T090000.000Z"]);
+        expect(existsSync(join(backupsFolder(), FIRST, DATABASE_FILE))).toBe(true);
+        expect(backupsOf(dataDir).map(({ madeAtMs }) => madeAtMs)).toEqual([START_MS + 3 * MS_PER_DAY]);
+        await backups.backUp();
+        expect(told()).toEqual([{ about: THE_BACKUP, wrong: [] }, listShut, listShut, listShut, listShut]);
+      } finally {
+        chmodSync(listOf(FIRST), 0o600);
+      }
+
+      await backups.backUp();
+      expect(told().at(-1)).toEqual({ about: THE_BACKUP, wrong: [] });
+      clock.advance(MS_PER_DAY);
+      await backups.backUp();
+      expect(folders()).toEqual(["2026-12-27T090000.000Z"]);
+    },
+  );
+
+  it("that fails is told beside each one whose list cannot be read, until one is taken", async () => {
+    const { clock, backups, told } = backingUp();
+    const shut = ["shut-1", "shut-2"];
+    for (const name of shut) mkdirSync(join(backupsFolder(), name, MANIFEST_FILE), { recursive: true });
+    const unreadable = shut.map((name) => unreadableList(name, "EISDIR"));
+    breakTheDatabase();
+    await backups.backUp();
+    await backups.backUp();
+    mendTheDatabase();
+    clock.advance(MS_PER_DAY);
+    await backups.backUp();
+
+    const inAnyOrder = told().map(({ wrong }) => [...wrong].sort());
+    expect(inAnyOrder).toEqual([
+      [DATABASE_NOT_BACKED_UP, ...unreadable],
+      [DATABASE_NOT_BACKED_UP, ...unreadable],
+      unreadable,
+    ]);
+  });
+
+  it("that fails is told at each look while it stands, leaves nothing behind, and is tried again only a day later", async () => {
     const { clock, backups, told } = backingUp();
     breakTheDatabase();
     await backups.backUp();
 
     expect(folders()).toEqual([]);
-    expect(told()).toEqual([
-      { about: THE_BACKUP, wrong: [expect.stringMatching(/^No backup of the database was taken\. ./)] },
-    ]);
+    expect(told()).toEqual([{ about: THE_BACKUP, wrong: [DATABASE_NOT_BACKED_UP] }]);
 
     // Mended now, the backup would be taken: it is not, as the day since the failure has not passed.
     mendTheDatabase();
     clock.advance(MS_PER_DAY - 1);
     await backups.backUp();
     expect(folders()).toEqual([]);
-    expect(told()).toHaveLength(1);
+    expect(told()).toHaveLength(2);
+    expect(told().at(-1)).toEqual(told()[0]);
 
     clock.advance(1);
     await backups.backUp();
@@ -226,38 +289,5 @@ describe("the daily backup of the database", () => {
     expect(told()).toEqual([
       { about: THE_BACKUP, wrong: [expect.stringMatching(/^No backup of the database was taken\. ./)] },
     ]);
-  });
-});
-
-describe("the looks for a daily backup that is due", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("are an hour apart when boros serves", () => {
-    expect(BACKUP_LOOK_EVERY_MS).toBe(3_600_000);
-  });
-
-  it("start at once, tell a look that failed outright, come again when the pace has passed, and stop", async () => {
-    const troubles = new RecordedTroubles();
-    const backups = new DailyBackups(testApplication({ clock: handClock(START_MS), troubles }), dataDir, 3);
-    // A file where the folder of backups should be: a look cannot read what is in it.
-    writeFileSync(backupsFolder(), "not a folder\n");
-    const looks = () => troubles.told.filter(({ about }) => about === THE_LOOKS);
-
-    const pace = backups.every(1_000);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(looks()).toEqual([{ about: THE_LOOKS, wrong: [expect.stringContaining("ENOTDIR")] }]);
-    await vi.advanceTimersByTimeAsync(999);
-    expect(looks()).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(looks()).toHaveLength(2);
-
-    await pace.stop();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(looks()).toHaveLength(2);
   });
 });

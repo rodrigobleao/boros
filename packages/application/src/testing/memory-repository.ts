@@ -89,7 +89,9 @@ export class MemoryRepository {
     const after = this.filesOf(head);
     const paths = changeBetween(before, after).paths;
     return paths.flatMap((path) =>
-      compareLinesOfTexts(said(before, path), said(after, path)).added.map((added) => ({ path, ...added })),
+      compareLinesOfTexts(said(before, path), said(after, path)).added.map(
+        (added): AddedLine => ({ file: { kind: "named", path }, ...added }),
+      ),
     );
   }
 

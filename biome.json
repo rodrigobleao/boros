@@ -19,7 +19,31 @@
     "./lint-rules/no-type-assertion.grit",
     "./lint-rules/no-ambient-randomness.grit",
     "./lint-rules/no-clock-bound.grit",
-    "./lint-rules/no-swallowed-failure.grit"
+    "./lint-rules/no-swallowed-failure.grit",
+    {
+      "path": "./lint-rules/no-swallowed-failure.bare-answer.grit",
+      "includes": [
+        "**",
+        "!packages/adapters/gates-command/src/contract.test.ts",
+        "!packages/adapters/issues-github/src/testing/fake-github.ts",
+        "!packages/adapters/runtime-claude/src/guide.ts",
+        "!packages/adapters/runtime-claude/src/testing/processes.ts",
+        "!packages/adapters/runtime-process/src/process-runtime.test.ts",
+        "!packages/adapters/store-sqlite/src/rows.ts",
+        "!packages/adapters/workspace-git/src/at-work.ts",
+        "!packages/adapters/workspace-git/src/checkout.ts",
+        "!packages/adapters/workspace-git/src/contract.test.ts",
+        "!packages/adapters/workspace-git/src/git.ts",
+        "!packages/adapters/workspace-git/src/marks.ts",
+        "!packages/api/src/feed-ends.test.ts",
+        "!packages/cli/src/doctor-machine.ts",
+        "!packages/cli/src/instance-lock.ts",
+        "!packages/cli/src/kill.test.ts",
+        "!packages/cli/src/pull-requests-parked-scenario.test.ts",
+        "!packages/cli/src/pull-requests-scenario.test.ts",
+        "!packages/jobs/src/process-table.ts"
+      ]
+    }
   ],
   "formatter": {
     "enabled": true,

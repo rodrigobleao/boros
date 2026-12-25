@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isAbsence } from "@boros/kernel";
 import { CANDIDATE_INDEX_LOCK, candidateRef } from "./candidate.ts";
 import { AT_WORK, branchRef, STARTED_BY } from "./git.ts";
 import type { Retries } from "./rebase.ts";
@@ -73,6 +74,15 @@ async function end(place: string, pid: string, waits: Retries): Promise<void> {
   throw new Error(`A git that an earlier boros left at work in ${place} could not be ended: process ${pid}.`);
 }
 
+async function namesInFolderIfThere(folder: string): Promise<string[]> {
+  try {
+    return await readdir(folder);
+  } catch (error) {
+    if (isAbsence(error)) return [];
+    throw error;
+  }
+}
+
 /**
  * Ends every git that a boros which is gone left at work in a place, the data of a workspace or a
  * repository, and forgets them. A git whose boros is still there is left alone, with its file: it
@@ -81,7 +91,7 @@ async function end(place: string, pid: string, waits: Retries): Promise<void> {
  */
 async function endLeftAtWork(place: string, waits: Retries): Promise<void> {
   const records = join(place, AT_WORK);
-  for (const record of await readdir(records).catch(() => [])) {
+  for (const record of await namesInFolderIfThere(records)) {
     const [pid = "", starter = ""] = record.split(STARTED_BY);
     if (isThere(Number(starter))) continue;
     if (await isGit(pid)) await end(place, pid, waits);
@@ -107,7 +117,7 @@ export function workspaceLocks(repository: string, gitDir: string, branch: strin
 
 async function locksOnReviewedNames(place: string): Promise<string[]> {
   const folder = join(place, REVIEWED_PREFIX);
-  const files = await readdir(folder).catch(() => []);
+  const files = await namesInFolderIfThere(folder);
   return files.filter((file) => file.endsWith(LOCK_SUFFIX)).map((lock) => join(folder, lock));
 }
 

@@ -1,8 +1,15 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, saidBy } from "@boros/application";
-import { type Instant, MINUTES_PER_HOUR, MS_PER_DAY, MS_PER_MINUTE } from "@boros/kernel";
-import { backup, manifestIn } from "./backup.ts";
+import {
+  failedWith,
+  type Instant,
+  isAbsence,
+  MINUTES_PER_HOUR,
+  MS_PER_DAY,
+  MS_PER_MINUTE,
+} from "@boros/kernel";
+import { backup, MANIFEST_FILE, ManifestSchema } from "./backup.ts";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "./constants.ts";
 import { atAPace, type Paced } from "./readings.ts";
 
@@ -24,17 +31,65 @@ const THE_BACKUP = "the backup of the database";
 /** What the trouble of a look that failed outright is about, before any backup was tried. */
 const THE_LOOKS = "the looks for a backup of the database that is due";
 
+const NOT_A_FOLDER_CODE = "ENOTDIR";
+const LINK_IN_A_CIRCLE_CODE = "ELOOP";
+
 /** A backup that boros took by itself: its folder, and when it was taken. */
 export type Taken = { readonly folder: string; readonly madeAtMs: number };
 
-/** When the backup in a folder was taken, as its list says, or nothing when the list cannot be read. */
-function madeAtOf(folder: string): number | undefined {
+type UnreadableBackup = { readonly kind: "unreadable"; readonly folder: string; readonly said: string };
+
+type BackupFolder =
+  ({ readonly kind: "backup" } & Taken) | { readonly kind: "not-a-backup" } | UnreadableBackup;
+
+function parseBackupList(folder: string, list: string): BackupFolder {
   try {
-    const madeAtMs = Date.parse(manifestIn(folder).madeAt);
-    return Number.isNaN(madeAtMs) ? undefined : madeAtMs;
+    const madeAtMs = Date.parse(ManifestSchema.parse(JSON.parse(list)).madeAt);
+    return Number.isNaN(madeAtMs) ? { kind: "not-a-backup" } : { kind: "backup", folder, madeAtMs };
   } catch {
-    return undefined;
+    return { kind: "not-a-backup" };
   }
+}
+
+function isNoListThere(failure: unknown): boolean {
+  return (
+    isAbsence(failure) || failedWith(failure, NOT_A_FOLDER_CODE) || failedWith(failure, LINK_IN_A_CIRCLE_CODE)
+  );
+}
+
+function lookAtBackupFolder(folder: string): BackupFolder {
+  let list: string;
+  try {
+    list = readFileSync(join(folder, MANIFEST_FILE)).toString();
+  } catch (failure) {
+    if (isNoListThere(failure)) return { kind: "not-a-backup" };
+    return { kind: "unreadable", folder, said: saidBy(failure) };
+  }
+  return parseBackupList(folder, list);
+}
+
+function unreadableBackupsIn(folder: BackupFolder): UnreadableBackup[] {
+  switch (folder.kind) {
+    case "backup":
+    case "not-a-backup":
+      return [];
+    case "unreadable":
+      return [folder];
+  }
+}
+
+type LookAtBackups = { readonly taken: Taken[]; readonly unreadable: UnreadableBackup[] };
+
+function lookAtEveryBackupFolder(dataDir: string): LookAtBackups {
+  const backups = join(dataDir, BACKUPS_FOLDER);
+  if (!existsSync(backups)) return { taken: [], unreadable: [] };
+  const folders = readdirSync(backups).map((name) => lookAtBackupFolder(join(backups, name)));
+  return {
+    taken: folders
+      .filter((folder) => folder.kind === "backup")
+      .sort((one, other) => one.madeAtMs - other.madeAtMs),
+    unreadable: folders.flatMap(unreadableBackupsIn),
+  };
 }
 
 /**
@@ -42,16 +97,7 @@ function madeAtOf(folder: string): number | undefined {
  * cannot be read is not one of them: it is not counted, and it is never deleted.
  */
 export function backupsOf(dataDir: string): Taken[] {
-  const backups = join(dataDir, BACKUPS_FOLDER);
-  if (!existsSync(backups)) return [];
-  const taken: Taken[] = [];
-  // A file there is no folder of a backup, and has no list to read either.
-  for (const name of readdirSync(backups)) {
-    const folder = join(backups, name);
-    const madeAtMs = madeAtOf(folder);
-    if (madeAtMs !== undefined) taken.push({ folder, madeAtMs });
-  }
-  return taken.sort((one, other) => one.madeAtMs - other.madeAtMs);
+  return lookAtEveryBackupFolder(dataDir).taken;
 }
 
 /** The name of the folder of a backup taken at an instant. The names sort as the instants do. */
@@ -69,11 +115,7 @@ export class DailyBackups {
   private readonly app: Application;
   private readonly dataDir: string;
   private readonly keepCount: number;
-  /**
-   * When the last backup failed, or never. A backup taken since is newer, and counts instead. A boros
-   * that is started again tries at once.
-   */
-  private failedAtMs = NEVER;
+  private standingFailure: { readonly atMs: number; readonly said: string } | undefined;
 
   constructor(app: Application, dataDir: string, keepCount: number) {
     this.app = app;
@@ -87,8 +129,20 @@ export class DailyBackups {
    * or that was set back since. It is neither counted nor deleted until the clock reaches its time:
    * counted, it would keep the next from being taken, and take the place of one taken since.
    */
-  private sofar(now: number): Taken[] {
-    return backupsOf(this.dataDir).filter(({ madeAtMs }) => madeAtMs <= now);
+  private lookAtBackupsUntil(now: number): LookAtBackups {
+    const { taken, unreadable } = lookAtEveryBackupFolder(this.dataDir);
+    return { taken: taken.filter(({ madeAtMs }) => madeAtMs <= now), unreadable };
+  }
+
+  private tellWhatIsWrong(unreadable: readonly UnreadableBackup[]): void {
+    const wrong = unreadable.map(
+      ({ folder, said }) =>
+        `The list of the backup in ${folder} cannot be read, so that backup is neither counted nor deleted. ${said}`,
+    );
+    if (this.standingFailure !== undefined) {
+      wrong.push(`No backup of the database was taken. ${this.standingFailure.said}`);
+    }
+    this.app.troubles.tell(THE_BACKUP, wrong);
   }
 
   /** Takes a backup when one is due, and then deletes the oldest backups past the ones kept. Answers no stream opened. */
@@ -97,9 +151,14 @@ export class DailyBackups {
     // A data folder with no database has no work to lose yet. One that serves opened its database.
     if (!existsSync(join(this.dataDir, DATABASE_FILE))) return 0;
     // A failure later than now is as a backup later than now: it says nothing of when the next is due.
-    const failed = this.failedAtMs > now ? NEVER : this.failedAtMs;
-    const last = Math.max(this.sofar(now).at(-1)?.madeAtMs ?? NEVER, failed);
-    if (now - last < BACKUP_EVERY_MS) return 0;
+    const failedAtMs = this.standingFailure?.atMs ?? NEVER;
+    const failed = failedAtMs > now ? NEVER : failedAtMs;
+    const before = this.lookAtBackupsUntil(now);
+    const last = Math.max(before.taken.at(-1)?.madeAtMs ?? NEVER, failed);
+    if (now - last < BACKUP_EVERY_MS) {
+      this.tellWhatIsWrong(before.unreadable);
+      return 0;
+    }
     const to = join(this.dataDir, BACKUPS_FOLDER, folderNameAt(now));
     const there = existsSync(to);
     try {
@@ -108,15 +167,16 @@ export class DailyBackups {
       // A backup half written is none, and would be taken for the newest. What was there before is
       // not this one's, and a backup that failed before it made its folder left none.
       if (!there) rmSync(to, { recursive: true, force: true });
-      this.failedAtMs = now;
-      this.app.troubles.tell(THE_BACKUP, [`No backup of the database was taken. ${saidBy(failure)}`]);
+      this.standingFailure = { atMs: now, said: saidBy(failure) };
+      this.tellWhatIsWrong(before.unreadable);
       return 0;
     }
-    const kept = this.sofar(now);
-    for (const old of kept.slice(0, Math.max(0, kept.length - this.keepCount))) {
+    this.standingFailure = undefined;
+    const { taken, unreadable } = this.lookAtBackupsUntil(now);
+    for (const old of taken.slice(0, Math.max(0, taken.length - this.keepCount))) {
       rmSync(old.folder, { recursive: true });
     }
-    this.app.troubles.tell(THE_BACKUP, []);
+    this.tellWhatIsWrong(unreadable);
     return 0;
   }
 

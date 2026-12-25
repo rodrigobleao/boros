@@ -10,6 +10,7 @@ export {
 export {
   type AddedLine,
   addedLinesOfPatch,
+  type FileOfAddedLine,
   type HunkOfFile,
   PATH_OF_UNNAMED_FILE,
   type PatchByFile,

@@ -112,6 +112,12 @@ rename to new/name.ts
     expect(read(quoted)).toEqual({ 'say "hi".ts': [1] });
   });
 
+  it("leave out a file whose name in the patch could not be read, and go on to the next one", () => {
+    const unreadable = '--- "a/not utf-8 \\377.ts"\n+++ "b/not utf-8 \\377.ts"\n@@ -1 +1 @@\n-a\n+b\n';
+    const named = "--- a/a.ts\n+++ b/a.ts\n@@ -3 +3 @@\n-a\n+b\n";
+    expect(read(`${unreadable}${named}`)).toEqual({ "a.ts": [3] });
+  });
+
   it("are none for a file that only lost lines, for a file that is not text, and for no patch at all", () => {
     const lost = "--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,2 @@\n keep\n-gone\n keep\n";
     const binary = "diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n";
@@ -156,7 +162,9 @@ diff --git a/logo.png b/logo.png
   it("are the ones that the generator of patches wrote, under each path that it writes", async () => {
     await fc.assert(
       fc.property(patchWithLines(plainLineText), ({ text, added }) => {
-        const linesOfEachPath = [...Map.groupBy(added, ({ path }) => path)];
+        const linesOfEachPath = [
+          ...Map.groupBy(added, ({ file }) => (file.kind === "named" ? file.path : file.kind)),
+        ];
         expect(changedLines(text)).toEqual(
           new Map(linesOfEachPath.map(([path, lines]) => [path, new Set(lines.map(({ line }) => line))])),
         );

@@ -1,0 +1,37 @@
+pattern bareLiteral() {
+  or {
+    JsStringLiteralExpression(),
+    JsNumberLiteralExpression(),
+    JsBigintLiteralExpression(),
+    JsUnaryExpression() as $negative where { $negative <: r"^-[0-9][0-9a-zA-Z_.]*$" },
+    JsBooleanLiteralExpression(),
+    JsNullLiteralExpression(),
+    JsTemplateExpression() as $template where { not $template <: contains JsTemplateElement() },
+    JsArrayExpression() as $list where { $list <: r"^\[\s*\]$" },
+    JsObjectExpression() as $record where { $record <: r"^\{\s*\}$" }
+  }
+}
+or {
+  JsCatchClause(body=JsBlockStatement(statements=[JsReturnStatement(argument=$answer)])) where {
+    $answer <: or {
+      .,
+      `undefined`,
+      bareLiteral()
+    }
+  },
+  JsCallExpression(callee=JsStaticMemberExpression(member=`catch`), arguments=JsCallArguments(args=[
+    $callback
+  ])) where {
+    $callback <: or {
+      JsArrowFunctionExpression(body=$body),
+      JsFunctionExpression(body=$body)
+    },
+    $body <: or {
+      bareLiteral(),
+      JsParenthesizedExpression(expression=bareLiteral()),
+      JsFunctionBody(statements=[JsReturnStatement(argument=bareLiteral())])
+    }
+  }
+} as $caught where {
+  register_diagnostic(span=$caught, message="boros/no-swallowed-failure: this catch throws the failure away, with an empty block or with the same bare answer to every failure, and nothing can tell that it happened. Test the failure with isAbsence and let the rest go up, or return a value whose kind names what happened, so that the caller and a test can see it.", severity="error")
+}

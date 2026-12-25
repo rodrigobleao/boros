@@ -98,7 +98,12 @@ function writeFileOfPatch(file: FileOfPatch, added: GeneratedAddedLine[], notAdd
     for (const line of hunk.lines) {
       written.push(`${MARK_OF_SIDE[line.side]}${line.text}`);
       if (line.side === "added")
-        added.push({ path: file.path, line: newLine, text: line.text, keyKind: line.keyKind });
+        added.push({
+          file: { kind: "named", path: file.path },
+          line: newLine,
+          text: line.text,
+          keyKind: line.keyKind,
+        });
       else notAdded.push(line);
       if (line.side !== "removed") newLine += 1;
       if (line.side !== "added") oldLine += 1;

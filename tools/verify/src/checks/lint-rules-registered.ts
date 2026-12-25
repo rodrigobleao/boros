@@ -9,12 +9,16 @@ export const FIXTURE_CONFIGURATION_PATH = "lint-rules/fixture-config/biome.json"
 const FOLDER_OF_THE_FIXTURE_CONFIGURATION = posix.dirname(FIXTURE_CONFIGURATION_PATH);
 const FOLDER_OF_THE_ROOT = posix.dirname(BIOME_CONFIGURATION_PATH);
 
-const PLUGIN_FILE = /^lint-rules\/([a-z0-9-]+)\.grit$/;
+const PLUGIN_FILE = /^lint-rules\/([a-z0-9-]+)(?:\.[a-z0-9-]+)?\.grit$/;
 const RULE_THAT_STARTS_A_MESSAGE_OF_BIOME = /"(boros\/[a-z0-9-]+):/g;
 const RULE_THAT_STARTS_A_ROW_OF_THE_README = /^\| `(boros\/[a-z0-9-]+)`/gm;
 const PREFIX_OF_A_RULE_OF_BOROS = "boros/";
 
-const BiomePluginsSchema = z.object({ plugins: z.array(z.string()).optional() });
+const PluginSchema = z.union([
+  z.string(),
+  z.object({ path: z.string() }).transform((heldForSomeFiles) => heldForSomeFiles.path),
+]);
+const BiomePluginsSchema = z.object({ plugins: z.array(PluginSchema).optional() });
 
 export type PlacesOfTheLintRules = Readonly<{
   repositoryPaths: readonly string[];
@@ -86,16 +90,15 @@ function readmeFindings(rules: ReadonlySet<string>, rows: ReadonlySet<string>): 
   ];
 }
 
-const ENDING_OF_A_PLUGIN_FILE = ".grit";
-
 export function lintRuleIdsOfRepository(
   repositoryPaths: readonly string[],
   biomeConfigurationJson: string,
 ): Set<string> {
   return new Set([
-    ...repositoryPaths
-      .filter((path) => PLUGIN_FILE.test(path))
-      .map((file) => `${PREFIX_OF_A_RULE_OF_BOROS}${posix.basename(file, ENDING_OF_A_PLUGIN_FILE)}`),
+    ...repositoryPaths.flatMap((path) => {
+      const ruleOfThePlugin = PLUGIN_FILE.exec(path)?.[1];
+      return ruleOfThePlugin === undefined ? [] : [`${PREFIX_OF_A_RULE_OF_BOROS}${ruleOfThePlugin}`];
+    }),
     ...namesFound(biomeConfigurationJson, RULE_THAT_STARTS_A_MESSAGE_OF_BIOME),
   ]);
 }

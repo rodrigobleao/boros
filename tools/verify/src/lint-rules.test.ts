@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -102,11 +103,20 @@ const PackageSchema = z.object({ scripts: z.object({ lint: z.string() }) });
 
 const LEVEL_THAT_REFUSES = "error";
 const BIOME_CONFIGURATION = "biome.json";
-const PLUGIN_FILE_NAME = /([a-z0-9-]+)\.grit$/;
+const RULE_NAMED_BY_A_PLUGIN_FILE = /([a-z0-9-]+)(?:\.[a-z0-9-]+)?\.grit$/;
+const PLUGIN_THAT_HOLDS_FEWER_FILES = "lint-rules/no-swallowed-failure.bare-answer.grit";
+const MOST_FILES_HELD_OFF_THE_BARE_ANSWER = 18;
+const FILE_HELD_OFF_A_PLUGIN = /^!(.+)$/;
+const HELD_OFF_FILE_LISTED_IN_THE_README = /^- `([^`]+)`$/gm;
 
 const RulesSchema = z.record(z.string(), z.unknown());
 const BiomeSchema = z.object({
-  plugins: z.array(z.string()),
+  plugins: z.array(
+    z.union([
+      z.string().transform((path) => ({ path, includes: [] })),
+      z.object({ path: z.string(), includes: z.array(z.string()) }),
+    ]),
+  ),
   linter: z.object({ rules: RulesSchema }),
   overrides: z.array(z.object({ linter: z.object({ rules: RulesSchema }).optional() })),
 });
@@ -122,13 +132,44 @@ function rulesNamedToRefuse(rules: Record<string, unknown>): string[] {
   });
 }
 
+function biomeConfiguration(): z.infer<typeof BiomeSchema> {
+  return BiomeSchema.parse(JSON.parse(readFileSync(join(REPO_ROOT, BIOME_CONFIGURATION), "utf8")));
+}
+
+function filesHeldOffTheBareAnswer(): string[] {
+  return biomeConfiguration()
+    .plugins.filter(({ path }) => join(path) === PLUGIN_THAT_HOLDS_FEWER_FILES)
+    .flatMap(({ includes }) => includes.flatMap((glob) => FILE_HELD_OFF_A_PLUGIN.exec(glob)?.[1] ?? []));
+}
+
+function filesRefusedByPluginAlone(plugin: string, files: readonly string[]): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "boros-plugin-alone-"));
+  try {
+    writeFileSync(
+      join(dir, BIOME_CONFIGURATION),
+      JSON.stringify({ plugins: [join(REPO_ROOT, plugin)], linter: { rules: { preset: "none" } } }),
+    );
+    const run = spawnSync(
+      BIOME_BIN,
+      ["lint", `--config-path=${dir}`, "--reporter=json", "--max-diagnostics=none", ...files],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    );
+    const found = ReportSchema.parse(JSON.parse(run.stdout)).diagnostics;
+    return [...new Set(found.map(({ location }) => location.path))].sort();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function rulesThatRefuse(): string[] {
-  const biome = BiomeSchema.parse(JSON.parse(readFileSync(join(REPO_ROOT, BIOME_CONFIGURATION), "utf8")));
+  const biome = biomeConfiguration();
   const named = [
     biome.linter.rules,
     ...biome.overrides.flatMap((block) => (block.linter ? [block.linter.rules] : [])),
   ];
-  const plugins = biome.plugins.map((plugin) => `boros/${PLUGIN_FILE_NAME.exec(plugin)?.[1] ?? plugin}`);
+  const plugins = biome.plugins.map(
+    ({ path }) => `boros/${RULE_NAMED_BY_A_PLUGIN_FILE.exec(path)?.[1] ?? path}`,
+  );
   return [...new Set([...named.flatMap(rulesNamedToRefuse), ...plugins])].sort();
 }
 
@@ -229,6 +270,19 @@ describe("the lint rules", () => {
       `lint/${CYCLE_RULE}`,
     ]);
     expect(rulesThatRefuse().filter((rule) => !tested.has(rule))).toEqual([]);
+  });
+
+  it("hold off the bare answer only files that still give one, and never more of them", () => {
+    const heldOff = filesHeldOffTheBareAnswer();
+    expect(heldOff.length).toBeGreaterThan(0);
+    expect(heldOff.length).toBeLessThanOrEqual(MOST_FILES_HELD_OFF_THE_BARE_ANSWER);
+    expect(filesRefusedByPluginAlone(PLUGIN_THAT_HOLDS_FEWER_FILES, heldOff)).toEqual([...heldOff].sort());
+  });
+
+  it("name in their README each file held off the bare answer, and no other", () => {
+    const readme = readFileSync(join(REPO_ROOT, "lint-rules", "README.md"), "utf8");
+    const listed = [...readme.matchAll(HELD_OFF_FILE_LISTED_IN_THE_README)].map(([, file]) => file);
+    expect(listed.sort()).toEqual(filesHeldOffTheBareAnswer().sort());
   });
 
   it("report a promise that nobody waits for, such as an assertion that is not awaited", () => {

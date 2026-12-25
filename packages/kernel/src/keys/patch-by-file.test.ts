@@ -77,8 +77,8 @@ describe("the lines that a patch removes", () => {
 
     expect(removedCountsIn(patch)).toEqual({ "a.ts": 2, "gone.ts": 2, "old/name.ts": 1 });
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "a.ts", line: 3, text: "new" },
-      { path: "new/name.ts", line: 5, text: "after" },
+      { file: { kind: "named", path: "a.ts" }, line: 3, text: "new" },
+      { file: { kind: "named", path: "new/name.ts" }, line: 5, text: "after" },
     ]);
   });
 
@@ -116,8 +116,8 @@ describe("the lines that a patch removes", () => {
 
     expect(removedCountsIn(patch)).toEqual({ "first.ts": 4, "second.ts": 1 });
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "first.ts", line: 2, text: "added" },
-      { path: "second.ts", line: 7, text: "new" },
+      { file: { kind: "named", path: "first.ts" }, line: 2, text: "added" },
+      { file: { kind: "named", path: "second.ts" }, line: 7, text: "new" },
     ]);
   });
 
@@ -235,7 +235,18 @@ describe("the hunks of a patch", () => {
 
     expect(hunksIn(patch)).toEqual({ "a.ts": [{ newStart: 1, newCount: 1, rows: ["-old", "+new"] }] });
     expect(removedCountsIn(patch)).toEqual({ "a.ts": 1 });
-    expect(addedLinesOfPatch(patch)).toEqual([{ path: "a.ts", line: 1, text: "new" }]);
+    expect(addedLinesOfPatch(patch)).toEqual([
+      { file: { kind: "named", path: "a.ts" }, line: 1, text: "new" },
+    ]);
+  });
+
+  it("are kept under the header as git wrote it when the name in it could not be read", () => {
+    const patch = patchOfLines("--- /dev/null", '+++ "b/not utf-8 \\377.txt"\t', "@@ -0,0 +1 @@", "+text");
+
+    expect(hunksIn(patch)).toEqual({
+      '"b/not utf-8 \\377.txt"': [{ newStart: 1, newCount: 1, rows: ["+text"] }],
+    });
+    expect(addedLinesOfPatch(patch)).toEqual([{ file: { kind: "unreadable" }, line: 1, text: "text" }]);
   });
 
   it("are none for a part of the patch that names no file after the change", () => {

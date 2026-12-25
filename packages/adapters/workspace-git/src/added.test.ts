@@ -46,8 +46,8 @@ describe("the lines that a candidate adds, read by git", () => {
     const told = readFileSync(patch, "utf8");
 
     expect(await workspaces.added(project, stream, commit)).toEqual([
-      { path: "prices.txt", line: 2, text: "20" },
-      { path: "prices.txt", line: 3, text: "10" },
+      { file: { kind: "named", path: "prices.txt" }, line: 2, text: "20" },
+      { file: { kind: "named", path: "prices.txt" }, line: 3, text: "10" },
     ]);
     expect(tmpdir()).toBe(temporary);
     expect(readdirSync(temporary)).toEqual([]);
@@ -80,7 +80,9 @@ describe("the lines that a candidate adds, read by git", () => {
     const { commit } = await workspaces.candidate(project, stream, round);
     const added = await workspaces.added(project, stream, commit);
 
-    expect(new Set(added.map((line) => line.path))).toEqual(new Set(PATHS_OF_PATCHES));
+    expect(new Set(added.map((line) => line.file))).toEqual(
+      new Set(PATHS_OF_PATCHES.map((name) => ({ kind: "named", path: name }))),
+    );
     expect(added).toHaveLength(PATHS_OF_PATCHES.length);
   });
 

@@ -10,7 +10,7 @@ const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 function linesOfFileAsAdded(repository: RepositoryFiles, path: string): AddedLine[] {
   return readTextOfRepositoryFile(repository, path)
     .split("\n")
-    .map((text, index) => ({ path, line: index + 1, text }));
+    .map((text, index) => ({ file: { kind: "named", path }, line: index + 1, text }));
 }
 
 describe("the test files of this repository", () => {

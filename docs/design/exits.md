@@ -23,7 +23,7 @@ What a candidate adds.
 
 - The application reads no file, and is handed the patch as the name of one (`candidate.ts:15`), so a new answer of the port gives it the lines.
 - `Workspaces.added(project, stream, candidate)` answers what the candidate adds against where the stream left the trunk, between the same two commits as the patch (`patch.ts:44`).
-- It answers each line it adds with the path as the tree has it and its number; for a link the one line is where it points, as the patch has it. Whether a path is a file or a link is `#1988`'s to add.
+- It answers each line it adds with its file, named by the path as the tree has it or told as one whose name could not be read, and its number; for a link the one line is where it points, as the patch has it. Whether a path is a file or a link is `#1988`'s to add.
 - The git adapter reads the whole patch, however long; a line too long to check is named by the check, and never left out.
 - The fake and the git adapter pass the same cases of `describeWorkspaces` for it.
 
@@ -38,14 +38,14 @@ boros's own checks of a candidate.
 
 The key check.
 
-- `findKeysInPatch(patch)` is a pure function of the kernel, in `packages/kernel/src/keys`: it reads the lines that a patch adds, as `git diff` prints one, and for each key it answers the path, the line and the kind, and never the key.
+- `findKeysInPatch(patch)` is a pure function of the kernel, in `packages/kernel/src/keys`: it reads the lines that a patch adds, as `git diff` prints one, and for each key it answers the file, the line and the kind, and never the key; the file is named by its path, or is one whose name could not be read.
 - `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text, for what a gate printed.
 - The table is fixed, one pattern for each kind, with the length and the alphabet of the provider: GitHub, classic and fine-grained, GitLab, Slack, AWS access key ids, Anthropic, OpenAI, Google API keys, Stripe live secret keys, npm, a private key block, and a token of boros.
 - More kinds of a published table (PyPI, Hugging Face, SendGrid, Shopify and others) can be added, each with its fixture.
 - The format of a token of boros is in the kernel, `BOROS_TOKEN_PREFIX` and `BOROS_TOKEN_RANDOM_CHARS`, and a test of the API holds `TOKEN_PREFIX` and the tokens it makes to them.
 - A value that says it is made up is not a key: it holds, in any case, a word of `MADE_UP_WORDS`, such as `example`, `fake`, `dummy`, `test`, `placeholder`, `not-a-real`, `redacted`, `xxxx` or `changeme`.
 - A line longer than `MAX_CHECKED_LINE_CHARS` is refused by name: "line too long to check" is a kind like the others.
-- The refusal of `keys` says the path, the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
+- The refusal of `keys` says the path, or "a file whose name git could not write", the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
 - For a line too long to check it says instead, or as well: "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work."
 - In what a gate printed, a key is replaced by `[a key: <kind>]`.
 - `withTail` (`carry-out-gates.ts:57`) does it before it cuts, so the event of a refusal never holds the key, nor does anything that is read from it.

@@ -1,4 +1,5 @@
 import {
+  addedLinesOfPatch,
   EffectIdSchema,
   EffectSchema,
   MAX_CHECKED_LINE_CHARS,
@@ -271,6 +272,18 @@ describe("the gates of a step whose candidate adds a key", () => {
     });
     expect(app.world.rounds).toEqual([]);
     expect(app.world.candidates.exported).toEqual([]);
+  });
+
+  it("refuse it in a file whose name could not be read, saying so in place of the path", async () => {
+    const app = testApplication({});
+    await app.workspaces.prepare(TEST_PROJECT, stream);
+    const patch = `+++ "b/not utf-8 \\377.txt"\t\n@@ -0,0 +1 @@\n+${keyOfGitHub}\n`;
+    app.world.added = async () => addedLinesOfPatch(patch);
+    const told = "\na file whose name git could not write, line 1: GitHub token\n";
+
+    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toMatchObject({
+      outcome: { kind: "failed", gate: "keys", detail: expect.stringContaining(told) },
+    });
   });
 
   it("refuse it for any project, also one that names no remote and no container", async () => {

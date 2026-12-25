@@ -498,7 +498,7 @@ A stream that is put on top of the trunk is cleared the same way first, so the r
 Once the candidate is taken, and before the setup, any gate of the project, the copy for a container or the checks at the remote, boros checks the lines that it adds for a key, for every project and whatever the project configures.
 The workspace answers those lines from the commit, as the patch has them, and the kernel looks in them for the formats of a fixed table of keys.
 A line that holds one, or a line too long to check, refuses the candidate for certain under the gate `keys`, and nothing of it is copied or offered.
-The refusal names the file, the line and the kind of key, and never the key.
+The refusal names the file, the line and the kind of key, and never the key; a file whose name could not be read is told as "a file whose name git could not write".
 
 A round that is asked again after a crash gets the candidate it took before, whatever was written in the workspace since: the candidate names its round.
 A new round takes a new one.
@@ -916,7 +916,10 @@ They are only compared, never joined to a folder or given to git, and a list wri
 While it serves, boros also backs up the database by itself once a day, into the folder `backups` of the data folder, and keeps the newest of those backups, as many as `backup.keepCount` of the policy says (seven, and none at zero).
 No run and no gate may read that folder, as they may not read the database.
 Those backups hold the database alone: the repositories stay with the remote of their project, or go in what `boros backup` copies, and `boros restore` puts one of them in place beside the repositories that are there.
-A backup that fails is told as a trouble and tried again the next day.
+A backup that fails is told as a trouble until one is taken, and tried again the next day, or at once by a boros that was started again.
+A folder there with no list, or whose list is not one of a backup, is no backup, and is left alone.
+So is anything there that is not a folder, as a file or a link to one, and none of it is told as a trouble; a link to a backup counts as that backup.
+One whose list is there and cannot be read is told as a trouble for as long as that lasts, and is neither counted nor deleted meanwhile.
 One that says it was taken later than now, as when the clock of the machine was ahead, keeps no other from being taken and takes the place of none that is kept: it is left as it is, and counts once the clock reaches its time.
 `boros doctor` says when the newest of them was taken, and whether the database itself is whole.
 
@@ -1016,6 +1019,7 @@ Everything boros knows is in the store, so the process may be killed and started
   A git whose boros is gone is ended and waited for, until the system no longer knows it, and only then are the locks removed that such a git may have left.
   One that will not end fails the order, which names the place and the process: boros does not work beside it.
   A git whose boros is still there is left alone, as the one of a backup that runs meanwhile.
+  A folder of those files, or of the names of reviewed commits, that is there and cannot be read fails the order before any lock is removed, and the next order that comes tries again.
 
 - That is done once for each place.
   A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.

@@ -13,10 +13,10 @@ export type ReadPatch = {
 
 function lineNumbersOfNamedFiles(addedLines: readonly AddedLine[]): ChangedLines {
   const numbersOfEachFile = new Map<string, Set<number>>();
-  for (const { path, line } of addedLines) {
-    if (path === PATH_OF_UNNAMED_FILE) continue;
-    const numbers = numbersOfEachFile.get(path) ?? new Set<number>();
-    numbersOfEachFile.set(path, numbers.add(line));
+  for (const { file, line } of addedLines) {
+    if (file.kind === "unreadable" || file.path === PATH_OF_UNNAMED_FILE) continue;
+    const numbers = numbersOfEachFile.get(file.path) ?? new Set<number>();
+    numbersOfEachFile.set(file.path, numbers.add(line));
   }
   return numbersOfEachFile;
 }

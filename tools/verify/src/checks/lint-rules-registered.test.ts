@@ -51,6 +51,51 @@ describe("the lint rules of the repository", () => {
     ).toEqual([]);
   });
 
+  it("hold when a second rule file of one rule is a plugin that holds fewer files, under the row of the rule", () => {
+    const repositoryPaths = [...REPOSITORY_PATHS, "lint-rules/no-clock-bound.wider-part.grit"];
+    const biomeConfigurationJson = JSON.stringify({
+      plugins: [
+        "./lint-rules/no-loose-number.grit",
+        "./lint-rules/no-clock-bound.grit",
+        { path: "./lint-rules/no-clock-bound.wider-part.grit", includes: ["**", "!packages/a.ts"] },
+      ],
+      overrides: [{ message: "boros/kernel-purity: the kernel never reads the clock." }],
+    });
+
+    expect(lintRuleIdsOfRepository(repositoryPaths, biomeConfigurationJson)).toEqual(
+      new Set(["boros/no-loose-number", "boros/no-clock-bound", "boros/kernel-purity"]),
+    );
+    expect(
+      lintRuleRegisteredFindings({
+        repositoryPaths,
+        biomeConfigurationJson,
+        fixtureConfigurationJson: "{}",
+        lintRulesReadme: README,
+      }),
+    ).toEqual([]);
+  });
+
+  it("refuse a second rule file of one rule that no configuration runs, and a plugin with files that is none", () => {
+    const findings = lintRuleRegisteredFindings({
+      repositoryPaths: [...REPOSITORY_PATHS, "lint-rules/no-clock-bound.wider-part.grit"],
+      biomeConfigurationJson: JSON.stringify({
+        plugins: [
+          "./lint-rules/no-loose-number.grit",
+          "./lint-rules/no-clock-bound.grit",
+          { path: "./lint-rules/gone.grit", includes: ["**"] },
+        ],
+        overrides: [{ message: "boros/kernel-purity: the kernel never reads the clock." }],
+      }),
+      fixtureConfigurationJson: "{}",
+      lintRulesReadme: README,
+    });
+
+    expect(findings.map(({ problem }) => problem)).toEqual([
+      "lint-rules/no-clock-bound.wider-part.grit is not among its plugins, so Biome never runs it.",
+      "It runs the plugin lint-rules/gone.grit, which is not a rule file of lint-rules.",
+    ]);
+  });
+
   it("refuse a plugin of the configuration of the fixtures that is not a rule file", () => {
     const findings = lintRuleRegisteredFindings({
       repositoryPaths: REPOSITORY_PATHS,

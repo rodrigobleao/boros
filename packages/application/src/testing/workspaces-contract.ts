@@ -187,9 +187,9 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
       await under.write(path, "late.txt", "written after the candidate was taken\n");
       await under.moveTrunk("trunk.txt", "other work\n");
       const added = [
-        { path: "README.md", line: 2, text: "With maps." },
-        { path: "model.txt", line: 1, text: "a book" },
-        { path: "prices.txt", line: 1, text: "12" },
+        { file: { kind: "named", path: "README.md" }, line: 2, text: "With maps." },
+        { file: { kind: "named", path: "model.txt" }, line: 1, text: "a book" },
+        { file: { kind: "named", path: "prices.txt" }, line: 1, text: "12" },
       ];
 
       expect(await workspaces.added(project, first, taken.commit)).toEqual(added);
@@ -205,8 +205,8 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
       await under.write(path, "prices.txt", "10\n20\n10\n");
       const { commit } = await workspaces.candidate(project, first, roundOf(1));
       const added = [
-        { path: "prices.txt", line: 2, text: "20" },
-        { path: "prices.txt", line: 3, text: "10" },
+        { file: { kind: "named", path: "prices.txt" }, line: 2, text: "20" },
+        { file: { kind: "named", path: "prices.txt" }, line: 3, text: "10" },
       ];
 
       expect(await workspaces.added(project, first, commit)).toEqual(added);

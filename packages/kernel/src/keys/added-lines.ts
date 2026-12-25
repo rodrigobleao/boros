@@ -1,4 +1,6 @@
-export type AddedLine = Readonly<{ path: string; line: number; text: string }>;
+export type FileOfAddedLine = Readonly<{ kind: "named"; path: string }> | Readonly<{ kind: "unreadable" }>;
+
+export type AddedLine = Readonly<{ file: FileOfAddedLine; line: number; text: string }>;
 
 export type HunkOfFile = Readonly<{ newStart: number; newCount: number; rows: readonly string[] }>;
 
@@ -9,6 +11,7 @@ export type PatchByFile = Readonly<{
 }>;
 
 export const PATH_OF_UNNAMED_FILE = "";
+const UNNAMED_FILE: FileOfAddedLine = { kind: "named", path: PATH_OF_UNNAMED_FILE };
 
 const LINES_OF_HUNK_WITHOUT_COUNT = 1;
 const OCTAL_ESCAPE_DIGITS = 3;
@@ -42,12 +45,14 @@ type HunkReading = {
   newLinesLeft: number;
 };
 
+type PathOfHeader = Readonly<{ written: string; file: FileOfAddedLine }>;
+
 type PatchReading = {
   readonly addedLines: AddedLine[];
   readonly removedCountByOldPath: Map<string, number>;
   readonly hunksByNewPath: Map<string, HunkOfFile[]>;
-  oldPath: string | undefined;
-  newPath: string | undefined;
+  oldPath: PathOfHeader | undefined;
+  newPath: PathOfHeader | undefined;
   hunk?: HunkReading;
 };
 
@@ -60,30 +65,41 @@ function percentEncodedByte(byte: number): string {
   return `%${byte.toString(HEX_RADIX).padStart(HEX_DIGITS_OF_BYTE, "0")}`;
 }
 
-function unquoteGitPath(quoted: string): string {
+function fileNamedOnSide(written: string, sidePrefix: string): FileOfAddedLine {
+  const path = written.startsWith(sidePrefix) ? written.slice(sidePrefix.length) : written;
+  return { kind: "named", path };
+}
+
+function unquoteGitPath(quoted: string, sidePrefix: string): FileOfAddedLine {
   try {
     const pieces = [...quoted.slice(QUOTE.length, -QUOTE.length).matchAll(PIECE_OF_QUOTED_PATH)];
-    return decodeURIComponent(
-      pieces
-        .map(([piece, escaped]) =>
-          escaped === undefined ? encodeURIComponent(piece) : percentEncodedByte(byteOfEscape(escaped)),
-        )
-        .join(""),
-    );
+    const encoded = pieces
+      .map(([piece, escaped]) =>
+        escaped === undefined ? encodeURIComponent(piece) : percentEncodedByte(byteOfEscape(escaped)),
+      )
+      .join("");
+    return fileNamedOnSide(decodeURIComponent(encoded), sidePrefix);
   } catch {
-    return quoted;
+    return { kind: "unreadable" };
   }
 }
 
-function pathNamedByHeader(patchLine: string, header: string, sidePrefix: string): string {
-  const named = patchLine.slice(header.length).replace(TAB_AND_ALL_AFTER_PATH, "");
-  const written = named.startsWith(QUOTE) ? unquoteGitPath(named) : named;
-  return written.startsWith(sidePrefix) ? written.slice(sidePrefix.length) : written;
+function readPathOfHeader(patchLine: string, header: string, sidePrefix: string): PathOfHeader {
+  const written = patchLine.slice(header.length).replace(TAB_AND_ALL_AFTER_PATH, "");
+  const file = written.startsWith(QUOTE)
+    ? unquoteGitPath(written, sidePrefix)
+    : fileNamedOnSide(written, sidePrefix);
+  return { written, file };
+}
+
+function pathOrHeaderAsWritten({ written, file }: PathOfHeader): string {
+  return file.kind === "named" ? file.path : written;
 }
 
 function countRemovedLine({ oldPath, newPath, removedCountByOldPath }: PatchReading): void {
   if (oldPath === undefined || newPath === undefined) return;
-  removedCountByOldPath.set(oldPath, (removedCountByOldPath.get(oldPath) ?? 0) + 1);
+  const path = pathOrHeaderAsWritten(oldPath);
+  removedCountByOldPath.set(path, (removedCountByOldPath.get(path) ?? 0) + 1);
 }
 
 function readLineOfHunk(reading: PatchReading, hunk: HunkReading, patchLine: string): void {
@@ -95,8 +111,8 @@ function readLineOfHunk(reading: PatchReading, hunk: HunkReading, patchLine: str
     return;
   }
   if (patchLine.startsWith("+")) {
-    const path = reading.newPath ?? PATH_OF_UNNAMED_FILE;
-    reading.addedLines.push({ path, line: hunk.nextNewLine, text: patchLine.slice(1) });
+    const file = reading.newPath?.file ?? UNNAMED_FILE;
+    reading.addedLines.push({ file, line: hunk.nextNewLine, text: patchLine.slice(1) });
   } else hunk.oldLinesLeft -= 1;
   hunk.nextNewLine += 1;
   hunk.newLinesLeft -= 1;
@@ -108,9 +124,9 @@ function readPathHeader(reading: PatchReading, patchLine: string): void {
     reading.newPath = undefined;
   }
   if (patchLine.startsWith(OLD_PATH_HEADER))
-    reading.oldPath = pathNamedByHeader(patchLine, OLD_PATH_HEADER, OLD_SIDE_PREFIX);
+    reading.oldPath = readPathOfHeader(patchLine, OLD_PATH_HEADER, OLD_SIDE_PREFIX);
   if (patchLine.startsWith(NEW_PATH_HEADER))
-    reading.newPath = pathNamedByHeader(patchLine, NEW_PATH_HEADER, NEW_SIDE_PREFIX);
+    reading.newPath = readPathOfHeader(patchLine, NEW_PATH_HEADER, NEW_SIDE_PREFIX);
 }
 
 function readHunkHeader(reading: PatchReading, patchLine: string): void {
@@ -122,8 +138,9 @@ function readHunkHeader(reading: PatchReading, patchLine: string): void {
   const rows: string[] = [];
   reading.hunk = { rows, nextNewLine: newStart, oldLinesLeft, newLinesLeft: newCount };
   if (reading.newPath === undefined) return;
-  const hunksBefore = reading.hunksByNewPath.get(reading.newPath) ?? [];
-  reading.hunksByNewPath.set(reading.newPath, [...hunksBefore, { newStart, newCount, rows }]);
+  const path = pathOrHeaderAsWritten(reading.newPath);
+  const hunksBefore = reading.hunksByNewPath.get(path) ?? [];
+  reading.hunksByNewPath.set(path, [...hunksBefore, { newStart, newCount, rows }]);
 }
 
 export function readPatchByFile(patch: string): PatchByFile {

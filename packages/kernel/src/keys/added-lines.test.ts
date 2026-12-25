@@ -28,15 +28,17 @@ describe("the lines that a patch adds", () => {
     );
 
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "src/a.ts", line: 13, text: "new" },
-      { path: "src/a.ts", line: 14, text: "newer" },
+      { file: { kind: "named", path: "src/a.ts" }, line: 13, text: "new" },
+      { file: { kind: "named", path: "src/a.ts" }, line: 14, text: "newer" },
     ]);
   });
 
   it("count one line on a side of a hunk whose header gives no count", () => {
     const patch = patchOfOneFile("b/a.ts", "@@ -3 +3 @@", "-old", "+new", "+++ b/looks like a header");
 
-    expect(addedLinesOfPatch(patch)).toEqual([{ path: "a.ts", line: 3, text: "new" }]);
+    expect(addedLinesOfPatch(patch)).toEqual([
+      { file: { kind: "named", path: "a.ts" }, line: 3, text: "new" },
+    ]);
   });
 
   it("hold a line that starts like a header when the hunk has room for it", () => {
@@ -50,8 +52,8 @@ describe("the lines that a patch adds", () => {
     );
 
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "a.ts", line: 1, text: "++ b/added" },
-      { path: "a.ts", line: 2, text: "@@ -1 +1 @@" },
+      { file: { kind: "named", path: "a.ts" }, line: 1, text: "++ b/added" },
+      { file: { kind: "named", path: "a.ts" }, line: 2, text: "@@ -1 +1 @@" },
     ]);
   });
 
@@ -66,15 +68,17 @@ describe("the lines that a patch adds", () => {
     );
 
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "a.ts", line: 1, text: "new" },
-      { path: "a.ts", line: 2, text: "newer" },
+      { file: { kind: "named", path: "a.ts" }, line: 1, text: "new" },
+      { file: { kind: "named", path: "a.ts" }, line: 2, text: "newer" },
     ]);
   });
 
   it("take a line with no mark inside a hunk for a line both sides keep", () => {
     const patch = patchOfOneFile("b/a.ts", "@@ -1,2 +1,3 @@", "", "-old", "+new", " kept");
 
-    expect(addedLinesOfPatch(patch)).toEqual([{ path: "a.ts", line: 2, text: "new" }]);
+    expect(addedLinesOfPatch(patch)).toEqual([
+      { file: { kind: "named", path: "a.ts" }, line: 2, text: "new" },
+    ]);
   });
 
   it("are none in a file that the change deletes", () => {
@@ -84,7 +88,9 @@ describe("the lines that a patch adds", () => {
   });
 
   it("are under no path in a patch that names no file", () => {
-    expect(addedLinesOfPatch("@@ -0,0 +1 @@\n+text\n")).toEqual([{ path: "", line: 1, text: "text" }]);
+    expect(addedLinesOfPatch("@@ -0,0 +1 @@\n+text\n")).toEqual([
+      { file: { kind: "named", path: "" }, line: 1, text: "text" },
+    ]);
   });
 
   it("are under no path, and not under the one before, in a part of the patch that names no file", () => {
@@ -94,8 +100,8 @@ describe("the lines that a patch adds", () => {
     ].join("");
 
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "a.ts", line: 1, text: "new" },
-      { path: "", line: 5, text: "y" },
+      { file: { kind: "named", path: "a.ts" }, line: 1, text: "new" },
+      { file: { kind: "named", path: "" }, line: 5, text: "y" },
     ]);
   });
 
@@ -114,8 +120,8 @@ describe("the lines that a patch adds", () => {
     ].join("");
 
     expect(addedLinesOfPatch(patch)).toEqual([
-      { path: "one.ts", line: 1, text: "first" },
-      { path: "two.ts", line: 6, text: "second" },
+      { file: { kind: "named", path: "one.ts" }, line: 1, text: "first" },
+      { file: { kind: "named", path: "two.ts" }, line: 6, text: "second" },
     ]);
   });
 
@@ -139,10 +145,21 @@ describe("the lines that a patch adds", () => {
     ['"b/form\\ffeed.txt"', "form\ffeed.txt"],
     ['"b/carriage\\rreturn.txt"', "carriage\rreturn.txt"],
     ['"b/start\\001.txt"', "start\u0001.txt"],
-    ['"b/not utf-8 \\377.txt"\t', '"b/not utf-8 \\377.txt"'],
   ])("are under the path that git writes as %s", (headerPath, path) => {
     expect(addedLinesOfPatch(patchOfOneFile(headerPath, "@@ -0,0 +1 @@", "+text"))).toEqual([
-      { path, line: 1, text: "text" },
+      { file: { kind: "named", path }, line: 1, text: "text" },
+    ]);
+  });
+
+  it("are in a file whose name could not be read when git writes bytes that are no text, and only in that file", () => {
+    const patch = [
+      patchOfOneFile('"b/not utf-8 \\377.txt"\t', "@@ -0,0 +1 @@", "+text"),
+      patchOfOneFile("b/named.ts", "@@ -0,0 +1 @@", "+more text"),
+    ].join("");
+
+    expect(addedLinesOfPatch(patch)).toEqual([
+      { file: { kind: "unreadable" }, line: 1, text: "text" },
+      { file: { kind: "named", path: "named.ts" }, line: 1, text: "more text" },
     ]);
   });
 
@@ -150,7 +167,7 @@ describe("the lines that a patch adds", () => {
     await fc.assert(
       fc.property(patchWithLines(plainLineText), (patch) => {
         expect(addedLinesOfPatch(patch.text)).toEqual(
-          patch.added.map(({ path, line, text }) => ({ path, line, text })),
+          patch.added.map(({ file, line, text }) => ({ file, line, text })),
         );
       }),
     );

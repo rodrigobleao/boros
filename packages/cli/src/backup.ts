@@ -24,7 +24,7 @@ import {
 import { DATABASE_FILE, VERSION } from "./constants.ts";
 import { makeDataFolder } from "./folders.ts";
 
-const MANIFEST_FILE = "backup.json";
+export const MANIFEST_FILE = "backup.json";
 const BUNDLE_SUFFIX = ".bundle";
 
 /** The characters that part the folders of a path, on any system a backup may have been made on. */
