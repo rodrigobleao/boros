@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type Options, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
-import { INTERRUPT_GRACE_MS } from "./constants.ts";
+import { INTERRUPT_GRACE_MS, RESEARCH_FOLDER_PREFIX } from "./constants.ts";
 import { guideIn } from "./guide.ts";
 import { RunObserver } from "./observer.ts";
 import { optionsFor } from "./options.ts";
@@ -68,6 +71,12 @@ function consumedNothing(report: RunReport): boolean {
   return inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens === 0;
 }
 
+type SessionPlace = {
+  readonly workingFolder: string;
+  readonly guide?: string | undefined;
+  readonly before?: SessionRef | undefined;
+};
+
 /**
  * A runtime that carries out a run with Claude Code. It runs inside the process of the run, so it
  * remembers nothing by itself: finding a run that already happened is the job of whoever started
@@ -85,30 +94,62 @@ export class ClaudeRuntime implements VendorRuntime {
   }
 
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
+    switch (request.access) {
+      case "write":
+      case "read":
+        return this.runInWorkspace(request, stop);
+      case "web":
+        return this.researchInEmptyFolder(request, stop);
+    }
+  }
+
+  private async runInWorkspace(request: RunRequest, stop: AbortSignal | undefined): Promise<RunReport> {
+    const workspace = request.workspace.path;
     const before = request.session === undefined ? undefined : readSessionRef(request.session);
-    const report = await this.session(request, before, stop);
+    // why: a reviewer takes no instruction from the change it reads, and the guide is part of it; held by "hands no guide to a reviewer: the guide of the folder is part of the change it reads"
+    const place = {
+      workingFolder: workspace,
+      guide: request.purpose === "review" ? undefined : guideIn(workspace),
+    };
+    const report = await this.session(request, { ...place, before }, stop);
     // A session that could not be picked up left nothing. The run starts over in a new one, told everything.
     const lostSession = before !== undefined && report.ending.kind === "failed" && consumedNothing(report);
-    return lostSession && !stop?.aborted ? this.session(request, undefined, stop) : report;
+    return lostSession && !stop?.aborted ? this.session(request, place, stop) : report;
+  }
+
+  private async researchInEmptyFolder(
+    request: RunRequest,
+    stop: AbortSignal | undefined,
+  ): Promise<RunReport> {
+    const folder = mkdtempSync(join(tmpdir(), RESEARCH_FOLDER_PREFIX));
+    try {
+      const { session: _goneWithItsFolder, ...report } = await this.session(
+        request,
+        { workingFolder: folder },
+        stop,
+      );
+      return report;
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   }
 
   /** One session from its first message to its result. `before` is the session it picks up, if any. */
   private async session(
     request: RunRequest,
-    before: SessionRef | undefined,
+    { before, guide, workingFolder }: SessionPlace,
     stop: AbortSignal | undefined,
   ): Promise<RunReport> {
     const abort = new AbortController();
     const told = before ? (request.brief.followUp ?? request.brief.opening) : request.brief.opening;
     const input = new OneMessage(told);
-    const observer = new RunObserver(before, this.now(), request.limits, request.route.model);
+    const observer = new RunObserver(before, this.now(), request.limits, request.access, request.route.model);
     const options = optionsFor(request, {
       abort,
       environment: this.environment,
-      // A reviewer takes no instruction from the change it reads, and the guide of the folder is part
-      // of that change. It can still read the file, as it reads everything else.
-      guide: request.purpose === "review" ? undefined : guideIn(request.workspace.path),
+      guide,
       resume: before?.id,
+      workingFolder,
     });
     const session = opened(() => this.startSession({ prompt: input, options }));
 

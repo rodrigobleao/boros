@@ -1,8 +1,9 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
+import type { RunRequest } from "@boros/application";
 import { z } from "zod";
-import { WORKSPACE_LINK } from "./constants.ts";
+import { WEB_TOOLS, WORKSPACE_LINK } from "./constants.ts";
 
 /**
  * Who answers when Claude Code would ask a person. A run has no person. Left alone, Claude Code
@@ -39,6 +40,12 @@ const READS_ONLY: PermissionResult = {
   message: "This run only reads: it may change no file, and nobody can approve a change while it goes on.",
 };
 
+const WEB_ONLY: PermissionResult = {
+  behavior: "deny",
+  message:
+    "This run reaches the web and nothing else: it may only search the web and fetch a page, and nobody can approve another call while it goes on.",
+};
+
 const NOT_FOR_A_RUN: PermissionResult = {
   behavior: "deny",
   message: "This call is not allowed in a run, and nobody can approve it while the run goes on.",
@@ -62,24 +69,42 @@ export function isWorkOf(workspace: string, path: string): boolean {
   return inside.split(sep)[0] !== WORKSPACE_LINK;
 }
 
-export type Access = "write" | "read";
-
 /** The answer of boros to one call of a tool that Claude Code would ask a person about. */
 export function answerFor(
   workspace: string,
   tool: string,
   input: unknown,
-  access: Access = "write",
+  access: RunRequest["access"],
+): PermissionResult {
+  switch (access) {
+    case "web":
+      return WEB_TOOLS.includes(tool) ? APPROVED : WEB_ONLY;
+    case "write":
+    case "read":
+      return answerForRunOfCode(workspace, tool, input, access);
+  }
+}
+
+function answerForRunOfCode(
+  workspace: string,
+  tool: string,
+  input: unknown,
+  access: Exclude<RunRequest["access"], "web">,
 ): PermissionResult {
   if (tool === SHELL) return APPROVED;
   if (!FILE_WRITERS.has(tool)) return NOT_FOR_A_RUN;
-  if (access === "read") return READS_ONLY;
-  const target = TargetSchema.safeParse(input);
-  const path = target.success ? (target.data.file_path ?? target.data.notebook_path) : undefined;
-  return path !== undefined && isWorkOf(workspace, path) ? APPROVED : OUTSIDE;
+  switch (access) {
+    case "write": {
+      const target = TargetSchema.safeParse(input);
+      const path = target.success ? (target.data.file_path ?? target.data.notebook_path) : undefined;
+      return path !== undefined && isWorkOf(workspace, path) ? APPROVED : OUTSIDE;
+    }
+    case "read":
+      return READS_ONLY;
+  }
 }
 
 /** What Claude Code calls in the place of a person, for a run in this workspace. */
-export function approverFor(workspace: string, access: Access = "write"): CanUseTool {
+export function approverFor(workspace: string, access: RunRequest["access"]): CanUseTool {
   return async (tool, input) => answerFor(workspace, tool, input, access);
 }

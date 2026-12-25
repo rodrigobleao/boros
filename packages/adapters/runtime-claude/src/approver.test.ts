@@ -16,7 +16,8 @@ writeFileSync(join(outside, "target.txt"), "not yours");
 symlinkSync(outside, join(workspace, "way-out"));
 symlinkSync(join(outside, "target.txt"), join(workspace, "linked.txt"));
 
-const approved = (tool: string, input: unknown) => answerFor(workspace, tool, input).behavior === "allow";
+const approved = (tool: string, input: unknown) =>
+  answerFor(workspace, tool, input, "write").behavior === "allow";
 
 describe("the answer of boros to a tool call that Claude Code would ask about", () => {
   it("approves every shell command, which the sandbox holds", () => {
@@ -58,11 +59,11 @@ describe("the answer of boros to a tool call that Claude Code would ask about", 
   });
 
   it("refuses a tool that a run does not have, and a call it cannot read, saying why", () => {
-    expect(answerFor(workspace, "WebFetch", { url: "https://example.com" })).toMatchObject({
+    expect(answerFor(workspace, "WebFetch", { url: "https://example.com" }, "write")).toMatchObject({
       behavior: "deny",
       message: expect.stringContaining("not allowed in a run"),
     });
-    expect(answerFor(workspace, "Edit", { path: "no file_path here" })).toMatchObject({
+    expect(answerFor(workspace, "Edit", { path: "no file_path here" }, "write")).toMatchObject({
       behavior: "deny",
       message: expect.stringContaining("only inside its own workspace"),
     });
@@ -83,9 +84,48 @@ describe("the answer of boros in a run that only reads", () => {
   });
 });
 
+describe("the answer of boros in a run that reaches the web", () => {
+  const webOnly = {
+    behavior: "deny",
+    message:
+      "This run reaches the web and nothing else: it may only search the web and fetch a page, and nobody can approve another call while it goes on.",
+  };
+
+  it("approves a search of the web and the fetch of a page", () => {
+    expect(answerFor(workspace, "WebSearch", { query: "how others sell books" }, "web")).toEqual({
+      behavior: "allow",
+    });
+    expect(
+      answerFor(workspace, "WebFetch", { url: "https://example.com", prompt: "Quote it." }, "web"),
+    ).toEqual({ behavior: "allow" });
+  });
+
+  it.each([
+    ["a shell command", "Bash", { command: "cat ~/.ssh/id_ed25519" }],
+    ["the reading of a file", "Read", { file_path: join(workspace, "src", "model.ts") }],
+    ["a search of files by name", "Glob", { pattern: "**/*" }],
+    ["a search of files by content", "Grep", { pattern: "TOKEN" }],
+    ["the change of a file", "Edit", { file_path: join(workspace, "src", "model.ts") }],
+    ["the writing of a file", "Write", { file_path: join(workspace, "new.txt") }],
+    ["the change of a notebook", "NotebookEdit", { notebook_path: join(workspace, "analysis.ipynb") }],
+    ["a tool nobody knows", "Teleport", { to: "anywhere" }],
+  ])("refuses %s, saying why", (_call, tool, input) => {
+    expect(answerFor(workspace, tool, input, "web")).toEqual(webOnly);
+  });
+
+  it.each(["write", "read"] as const)("refuses the web tools to a run with the access %s", (access) => {
+    const notForRun = {
+      behavior: "deny",
+      message: "This call is not allowed in a run, and nobody can approve it while the run goes on.",
+    };
+    expect(answerFor(workspace, "WebSearch", { query: "books" }, access)).toEqual(notForRun);
+    expect(answerFor(workspace, "WebFetch", { url: "https://example.com" }, access)).toEqual(notForRun);
+  });
+});
+
 describe("what Claude Code calls in the place of a person", () => {
   it("gives the same answers", async () => {
-    const ask = approverFor(workspace);
+    const ask = approverFor(workspace, "write");
     const options = { signal: new AbortController().signal, toolUseID: "tool-1", requestId: "request-1" };
     expect(await ask("Bash", { command: "ls" }, options)).toEqual({ behavior: "allow" });
     expect(await ask("Write", { file_path: join(outside, "escaped.txt") }, options)).toMatchObject({

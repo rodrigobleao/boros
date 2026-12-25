@@ -244,4 +244,12 @@ describe("the scripted runtime", () => {
     expect(report.usage.costMicroUsd).toBe(0);
     expect(report).not.toHaveProperty("session");
   });
+
+  it("says a duration no longer than the run was seen to take from outside it", async () => {
+    const before = Date.now();
+    const report = await runtime.start(request([{ kind: "wait", ms: 1 }]));
+    const seen = Date.now() - before;
+    expect(report.usage.durationMs).toBeGreaterThanOrEqual(0);
+    expect(seen).toBeGreaterThanOrEqual(report.usage.durationMs);
+  });
 });

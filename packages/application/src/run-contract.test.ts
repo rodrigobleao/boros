@@ -1,3 +1,4 @@
+import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import {
   BriefSchema,
@@ -5,7 +6,10 @@ import {
   ReviewVerdictSchema,
   RUN_VERDICT_JSON_SCHEMA,
   RunEndingSchema,
+  RunReportSchema,
+  RunRequestSchema,
 } from "./run-contract.ts";
+import { runRequest } from "./testing/runtime-contract.ts";
 
 const finding = {
   path: "src/model.ts",
@@ -88,4 +92,59 @@ describe("the brief of a run", () => {
       expect(BriefSchema.safeParse(briefWith(80_001)).success).toBe(false);
     },
   );
+});
+
+describe("the access of a run, by what the run is for", () => {
+  const asked = (fields: Record<string, unknown>) =>
+    RunRequestSchema.safeParse({ ...runRequest({ path: "/w" }), ...fields });
+  const refusedAtAccess = (message: string) => [expect.objectContaining({ path: ["access"], message })];
+  const researchOnlyWithWeb = "Research reaches the web and nothing else: ask for it with the access `web`.";
+  const webOnlyForResearch =
+    "Only research may reach the web: ask for this run with the access `write` or `read`.";
+
+  it("takes research that reaches the web", () => {
+    expect(asked({ purpose: "research", access: "web" }).data).toMatchObject({
+      purpose: "research",
+      access: "web",
+    });
+  });
+
+  it.each(["write", "read"])(
+    "refuses research with the access %s, at the access, saying what to ask",
+    (access) => {
+      expect(asked({ purpose: "research", access }).error?.issues).toEqual(
+        refusedAtAccess(researchOnlyWithWeb),
+      );
+    },
+  );
+
+  it.each(["plan", "implement", "review", "propose", "diagnose", "replan"])(
+    "refuses the web for a run that is to %s, at the access, saying what to ask",
+    (purpose) => {
+      expect(asked({ purpose, access: "web" }).error?.issues).toEqual(refusedAtAccess(webOnlyForResearch));
+    },
+  );
+
+  it("refuses the web for an interview, which reads, saying both what it may ask", () => {
+    expect(asked({ purpose: "interview", access: "web" }).error?.issues).toEqual([
+      ...refusedAtAccess("An interview may not write: ask for it with the access `read`."),
+      ...refusedAtAccess(webOnlyForResearch),
+    ]);
+  });
+
+  it("refuses the web for a run whose purpose is left out", () => {
+    const { purpose: _left, ...request } = runRequest({ path: "/w", access: "web" });
+    expect(RunRequestSchema.safeParse(request).error?.issues).toEqual(refusedAtAccess(webOnlyForResearch));
+  });
+});
+
+describe("the report of a run", () => {
+  it("keeps the session that the run can be picked up from", () => {
+    const report = {
+      ending: { kind: "failed", why: "Out of turns." },
+      usage: NO_USAGE,
+      session: "session-a",
+    };
+    expect(RunReportSchema.parse(report)).toEqual(report);
+  });
 });

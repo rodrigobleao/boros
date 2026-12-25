@@ -21,6 +21,16 @@ export const LEAN_PROMPT = [
   "Say what you did plainly and briefly.",
 ].join("\n");
 
+export const FETCH_TOOL = "WebFetch";
+
+export const WEB_TOOLS = ["WebSearch", FETCH_TOOL];
+
+export const FIRST_ANSWERED_HTTP_STATUS = 200;
+
+export const FIRST_HTTP_STATUS_PAST_ANSWERED = 300;
+
+export const RESEARCH_FOLDER_PREFIX = "boros-research-";
+
 /** The tools that change files. A run that only reads, such as a review, does not have them. */
 export const FILE_WRITERS = ["Edit", "Write"];
 

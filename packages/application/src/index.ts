@@ -105,6 +105,13 @@ export {
   RunVerdictSchema,
 } from "./run-contract.ts";
 export {
+  type Fetch,
+  type FetchAsSeen,
+  fitFetchesToReport,
+  MAX_FETCHED_TEXT_CHARS,
+  MAX_FETCHES,
+} from "./run-fetches.ts";
+export {
   type Running,
   type Service,
   ServiceSchema,

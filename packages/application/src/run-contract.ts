@@ -7,6 +7,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { FetchesSchema } from "./run-fetches.ts";
 
 /**
  * What crosses the line between boros and whatever carries out a run. A run may happen in another
@@ -119,6 +120,7 @@ export const RunPurposeSchema = z.enum([
   "diagnose",
   "replan",
   "interview",
+  "research",
 ]);
 
 export const RunRequestSchema = z
@@ -142,13 +144,21 @@ export const RunRequestSchema = z
      * Whether the run may change its workspace. One that only reads, such as a review, may not. The
      * request must say it: left out, it would give a run write access that nobody chose.
      */
-    access: z.enum(["write", "read"]),
+    access: z.enum(["write", "read", "web"]),
     /** The JSON Schema that the answer of the agent is held to. */
     answer: z.record(z.string(), z.unknown()),
   })
   .refine(({ purpose, access }) => purpose !== "interview" || access === "read", {
     path: ["access"],
     message: "An interview may not write: ask for it with the access `read`.",
+  })
+  .refine(({ purpose, access }) => purpose !== "research" || access === "web", {
+    path: ["access"],
+    message: "Research reaches the web and nothing else: ask for it with the access `web`.",
+  })
+  .refine(({ purpose, access }) => access !== "web" || purpose === "research", {
+    path: ["access"],
+    message: "Only research may reach the web: ask for this run with the access `write` or `read`.",
   })
   .readonly();
 export type RunRequest = z.infer<typeof RunRequestSchema>;
@@ -177,7 +187,12 @@ export const RunEndingSchema = z.discriminatedUnion("kind", [
 export type RunEnding = z.infer<typeof RunEndingSchema>;
 
 export const RunReportSchema = z
-  .object({ ending: RunEndingSchema, usage: RunUsageSchema, session: SessionRefSchema.optional() })
+  .object({
+    ending: RunEndingSchema,
+    usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
+    fetched: FetchesSchema.optional(),
+  })
   .readonly();
 export type RunReport = z.infer<typeof RunReportSchema>;
 

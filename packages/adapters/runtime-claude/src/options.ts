@@ -11,6 +11,7 @@ import {
   MODEL_CREDENTIAL_VARIABLES,
   PASSED_ON,
   TOOLS,
+  WEB_TOOLS,
   WORKSPACE_LINK,
 } from "./constants.ts";
 
@@ -23,6 +24,7 @@ export type SessionParts = {
   readonly guide: string | undefined;
   /** The session to pick up, when the run goes on from another. */
   readonly resume: string | undefined;
+  readonly workingFolder: string;
 };
 
 /** The part of the environment of boros that the process of the agent gets. */
@@ -53,7 +55,24 @@ function promptFor(
 /** The tools of a run: those of its variant, without the ones that change files when it only reads. */
 function toolsFor(request: RunRequest): string[] {
   const all = request.route.variant === LEAN_VARIANT ? LEAN_TOOLS : TOOLS;
-  return request.access === "write" ? [...all] : all.filter((tool) => !FILE_WRITERS.includes(tool));
+  switch (request.access) {
+    case "write":
+      return [...all];
+    case "read":
+      return all.filter((tool) => !FILE_WRITERS.includes(tool));
+    case "web":
+      return [...WEB_TOOLS];
+  }
+}
+
+function toolsApprovedWithoutAsking(request: RunRequest): string[] {
+  switch (request.access) {
+    case "write":
+      return [...APPROVED];
+    case "read":
+    case "web":
+      return [];
+  }
 }
 
 /**
@@ -62,15 +81,19 @@ function toolsFor(request: RunRequest): string[] {
  * A run that only reads writes nowhere: its commands still run, and what they would change in the
  * workspace is refused.
  */
-function writableFor(request: RunRequest): { allowWrite: string[]; denyWrite: string[] } {
-  const workspace = request.workspace.path;
+function writableFor(request: RunRequest, folder: string): { allowWrite: string[]; denyWrite: string[] } {
   // Named again here, because Claude Code lets git write the repository of the folder it works in.
   const never = request.isolation.protectedPaths;
-  if (request.access === "read") return { allowWrite: [], denyWrite: [workspace, ...never] };
-  return {
-    allowWrite: [workspace, ...request.isolation.writablePaths],
-    denyWrite: [join(workspace, WORKSPACE_LINK), ...never],
-  };
+  switch (request.access) {
+    case "write":
+      return {
+        allowWrite: [folder, ...request.isolation.writablePaths],
+        denyWrite: [join(folder, WORKSPACE_LINK), ...never],
+      };
+    case "read":
+    case "web":
+      return { allowWrite: [], denyWrite: [folder, ...never] };
+  }
 }
 
 /**
@@ -80,7 +103,23 @@ function writableFor(request: RunRequest): { allowWrite: string[]; denyWrite: st
  * can be written and not read is of no use.
  */
 function readableFor(request: RunRequest): string[] {
-  return [...new Set([...request.isolation.readablePaths, ...request.isolation.writablePaths])];
+  switch (request.access) {
+    case "write":
+    case "read":
+      return [...new Set([...request.isolation.readablePaths, ...request.isolation.writablePaths])];
+    case "web":
+      return [];
+  }
+}
+
+function variablesFor(request: RunRequest, parts: SessionParts): Record<string, string> {
+  switch (request.access) {
+    case "write":
+    case "read":
+      return { ...environmentFor(parts.environment), ...request.environment };
+    case "web":
+      return environmentFor(parts.environment);
+  }
 }
 
 /**
@@ -92,24 +131,22 @@ function readableFor(request: RunRequest): string[] {
  * Inside those limits nothing is left for a person to answer: boros answers in their place.
  */
 export function optionsFor(request: RunRequest, parts: SessionParts): Options {
-  const workspace = request.workspace.path;
   const { isolation, route, limits } = request;
-  const writes = request.access === "write";
   return {
     abortController: parts.abort,
-    cwd: workspace,
-    env: { ...environmentFor(parts.environment), ...request.environment },
+    cwd: parts.workingFolder,
+    env: variablesFor(request, parts),
     ...(route.model === undefined ? {} : { model: route.model }),
     ...(route.effort === undefined ? {} : { effort: route.effort }),
     systemPrompt: promptFor(route.variant, parts.guide),
     settingSources: [],
     strictMcpConfig: true,
     tools: toolsFor(request),
-    allowedTools: writes ? [...APPROVED] : [],
+    allowedTools: toolsApprovedWithoutAsking(request),
     disallowedTools: isolation.deniedReadPaths.flatMap(neverRead),
     // What would be asked of a person is asked of boros. Nothing is left to the session to decide.
     permissionMode: "default",
-    canUseTool: approverFor(workspace, request.access),
+    canUseTool: approverFor(parts.workingFolder, request.access),
     settings: {
       permissions: {
         blockReadsOutsideWorkingDirectories: true,
@@ -122,7 +159,7 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
       filesystem: {
-        ...writableFor(request),
+        ...writableFor(request, parts.workingFolder),
         denyRead: [...isolation.deniedReadPaths],
         allowRead: readableFor(request),
       },

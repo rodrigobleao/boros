@@ -24,7 +24,7 @@ What changed from the accepted draft, which listed fourteen units:
 - Its units 8 and 11 are one, `#2110`, which comes after the edge between streams: at no time does an accepted answer open units without their order.
 - Its unit 10, the edge, is `#2109`, and its unit 14, research on the internet, is `#2111`; each has a note of its own.
 - Its unit 12, the documents, is gone: each unit corrects what its own change makes untrue.
-- Its unit 3 put the purpose of a run in the kernel; the purposes are in the application (`packages/application/src/run-contract.ts:114`).
+- Its unit 3 put the purpose of a run in the kernel; the purposes are in the application (`packages/application/src/run-contract.ts:115`).
 - Its unit 4 came after unit 3, and `#1916` needs nothing of `#1915`; its unit 9 was T1, and an entry that changes what is printed edits a test that exists, so it is T2.
 
 ## The shape when it is done
@@ -70,14 +70,14 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 
 **The run** (`#1915`, `#1916`, `#1918`).
 
-- Its purpose is `interview`, and the contract refuses a request of that purpose whose `access` is not `read` (`run-contract.ts:149`).
+- Its purpose is `interview`, and the contract refuses a request of that purpose whose `access` is not `read` (`run-contract.ts:151`).
 - It stands where a look stands: in the repository of the project, with no file checked out (`propose.ts:251`), and reads the trunk through git at the commit its brief names; it gets no workspace and no branch.
 - It is named `interview-<id>-<attempt>` under the id of the project, as a look is named (`propose.ts:87`), and a boros that starts does not end it as a stray (`work.ts:10`, `:69`).
 - Its route is `routes.interview` of the policy, or whoever plans when none is named: `interviewerOf` beside `proposerOf` (`packages/kernel/src/policy/policy.ts:324`).
 - The text is `packages/cli/skills/interview.md` (planned), the field is `Skills.interview` (`ports.ts:292`), and `boros doctor` names the file in `OWN_FILES` (`packages/cli/src/doctor-machine.ts:69`); `doctor-runtimes.ts:13`, beside it, already walks every route the policy gains.
 - Its brief holds, in this order: the frame, which says to answer in English and to ask nothing; how to read the trunk at the commit; the guide as the trunk has it; the streams that are open and what entered lately, by title and state; the command, as data; the earlier answer, as data, when the command corrects one; the text; what to answer.
 - The command and an earlier answer are handed over each under a line that says it is data, in the form of `printedBy` of `#2104` (`docs/design/agent-texts.md`), with what a person cannot see taken out by `harmless` (`docs/design/exits.md`), when those are in the trunk; `#1918` waits for neither.
-- The brief never passes 40,000 characters, half of what a run request takes (`run-contract.ts:23`): the command, the text and an earlier answer go whole, and the guide is cut to the room left, with a sentence on how to read the rest.
+- The brief never passes 40,000 characters, half of what a run request takes (`run-contract.ts:24`): the command, the text and an earlier answer go whole, and the guide is cut to the room left, with a sentence on how to read the rest.
 - A command of more than 4,000 characters is refused before any run.
 - An interview leaves no stream, no effect and no timer, and holds no place of the policy; when its runtime takes no work, the command says until when, and ends.
 

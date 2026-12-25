@@ -24,6 +24,7 @@ const parts = {
   environment: { PATH: "/usr/bin", HOME: "/home/ana" },
   guide: undefined,
   resume: undefined,
+  workingFolder: "/data/workspaces/books",
 };
 
 describe("how Claude Code is started for a run", () => {
@@ -246,5 +247,17 @@ describe("how Claude Code is started for a run that only reads, such as a review
     const asked = { signal: new AbortController().signal, toolUseID: "tool-1", requestId: "request-1" };
     const answer = await reading.canUseTool?.("Write", { file_path: "/data/workspaces/books/a.txt" }, asked);
     expect(answer).toMatchObject({ behavior: "deny", message: expect.stringContaining("only reads") });
+  });
+});
+
+describe("the tools of a research run, which reaches the web", () => {
+  const research = { ...request, purpose: "research" as const, access: "web" as const };
+  const lean = { ...research, route: { ...research.route, variant: "lean" } };
+
+  it.each([
+    ["its route", research],
+    ["the lean variant of its route", lean],
+  ])("has the tools that search the web and fetch a page, and nothing else, in %s", (_variant, asked) => {
+    expect(optionsFor(asked, parts).tools).toEqual(["WebSearch", "WebFetch"]);
   });
 });

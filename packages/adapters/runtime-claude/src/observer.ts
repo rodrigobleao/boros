@@ -1,6 +1,13 @@
-import { MAX_ENDING_CHARS, type RunEnding, type RunLimits, type RunReport } from "@boros/application";
+import {
+  MAX_ENDING_CHARS,
+  type RunEnding,
+  type RunLimits,
+  type RunReport,
+  type RunRequest,
+} from "@boros/application";
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
+import { FetchesSeen } from "./fetches-seen.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
 import { cannotTakeWork, isQuotaRefusal, isServedOnExtraUsage, modelRefused } from "./refusal.ts";
 import { type SessionRef, writeSessionRef } from "./session-ref.ts";
@@ -83,6 +90,8 @@ export class RunObserver {
   private readonly startedAtMs: number;
   private readonly limits: RunLimits;
   private readonly model: string | undefined;
+  private readonly access: RunRequest["access"];
+  private readonly fetches = new FetchesSeen();
   private session: string | undefined;
   private refusal: Refusal | undefined;
   private result: Result | undefined;
@@ -94,17 +103,25 @@ export class RunObserver {
    * `before` is the session that this run picks up, with what it had consumed, when there is one.
    * `model` is the model of the route of the run, which a refusal may say is the one held.
    */
-  constructor(before: SessionRef | undefined, startedAtMs: number, limits: RunLimits, model?: string) {
+  constructor(
+    before: SessionRef | undefined,
+    startedAtMs: number,
+    limits: RunLimits,
+    access: RunRequest["access"],
+    model?: string,
+  ) {
     this.before = before;
     this.startedAtMs = startedAtMs;
     this.limits = limits;
     this.model = model;
+    this.access = access;
     this.session = before?.id;
   }
 
   /** Takes in one message. Answers whether the turn is over. */
   see(message: unknown): "going" | "ended" {
     this.spoke = true;
+    this.fetches.followMessageOfSession(message);
     const init = InitSchema.safeParse(message);
     if (init.success) this.session = init.data.session_id;
 
@@ -214,6 +231,16 @@ export class RunObserver {
     };
     const session =
       this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals }) };
-    return { ending: this.ending(), usage, ...session };
+    return this.addFetchesOfWebRun({ ending: this.ending(), usage, ...session });
+  }
+
+  private addFetchesOfWebRun(report: RunReport): RunReport {
+    switch (this.access) {
+      case "web":
+        return { ...report, fetched: this.fetches.listFetchesForReport() };
+      case "write":
+      case "read":
+        return report;
+    }
   }
 }

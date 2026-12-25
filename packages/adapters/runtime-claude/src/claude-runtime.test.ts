@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Options, query } from "@anthropic-ai/claude-agent-sdk";
+import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { RunReport } from "@boros/application";
 import { describeVendorRuntime, runRequest } from "@boros/application/testing";
 import { NO_USAGE } from "@boros/kernel";
@@ -9,48 +9,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { ClaudeRuntime, type StartSession } from "./claude-runtime.ts";
 import { readSessionRef, writeSessionRef } from "./session-ref.ts";
 import { assistant, init, MODEL_REFUSAL, result, SESSION, totals } from "./testing/messages.ts";
+import { sessionsThatSay } from "./testing/sessions-that-say.ts";
 
 const workspace = mkdtempSync(join(tmpdir(), "boros-claude-"));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
-
-type Started = { told: string; options: Options; interrupted: boolean; closed: boolean };
-
-/**
- * Sessions of Claude Code that say what a test wrote for them, one list of messages per session
- * started. A session with no result waits until it is interrupted, and then ends as one that was.
- */
-function sessionsThatSay(...scripts: unknown[][]): { startSession: StartSession; started: Started[] } {
-  const started: Started[] = [];
-  const startSession: StartSession = ({ prompt, options }) => {
-    const script = scripts[started.length] ?? [];
-    const record: Started = { told: "", options, interrupted: false, closed: false };
-    started.push(record);
-    let interrupt: () => void = () => {};
-    const interrupted = new Promise<void>((resolve) => {
-      interrupt = resolve;
-    });
-    async function* messages() {
-      const first = await prompt[Symbol.asyncIterator]().next();
-      const content = first.done ? "" : first.value.message.content;
-      record.told = typeof content === "string" ? content : "";
-      yield* script;
-      const hasResult = script.some((message) => JSON.stringify(message).includes('"type":"result"'));
-      if (hasResult) return;
-      await interrupted;
-      yield result({ subtype: "error_during_execution", is_error: true, structured_output: undefined });
-    }
-    return Object.assign(messages(), {
-      interrupt: async () => {
-        record.interrupted = true;
-        interrupt();
-      },
-      close: () => {
-        record.closed = true;
-      },
-    });
-  };
-  return { startSession, started };
-}
 
 const request = runRequest({
   path: workspace,
@@ -177,6 +139,30 @@ describe("a run with Claude Code", () => {
 
     expect(started.map((session) => session.told)).toEqual(["Only the news.", "The whole brief."]);
     expect(report.ending.kind).toBe("answered");
+  });
+
+  it("asks the new session to end too, when the run is told to stop as it starts over", async () => {
+    const lost = result({
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["No conversation found with session ID"],
+      structured_output: undefined,
+      modelUsage: {},
+      total_cost_usd: 0,
+    });
+    const { startSession, started } = sessionsThatSay([lost], [init, result()]);
+    const stop = new AbortController();
+    const stopAtSecond: StartSession = (params) => {
+      if (started.length === 1) stop.abort();
+      return startSession(params);
+    };
+    await new ClaudeRuntime({ startSession: stopAtSecond }).start(
+      { ...request, session: SESSION },
+      stop.signal,
+    );
+
+    expect(started).toHaveLength(2);
+    expect(started[1]).toMatchObject({ interrupted: true });
   });
 
   it("does not start over when the session it picked up did work and then failed", async () => {

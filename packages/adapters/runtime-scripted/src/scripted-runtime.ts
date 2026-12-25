@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { RunEnding, RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { z } from "zod";
+import { researchAsScripted, type ScriptedOutcome } from "./research.ts";
 import { type Action, parseScript } from "./script.ts";
 
 const TOLD_TO_STOP = "The script was told to stop.";
@@ -149,32 +150,35 @@ function answerNewPlanHeldByIntent(request: RunRequest): RunEnding {
   }
 }
 
-function endingOfRequestByPurpose(
+async function outcomeOfRequestByPurpose(
   request: RunRequest,
   stop: AbortSignal | undefined,
-): RunEnding | Promise<RunEnding> {
+): Promise<ScriptedOutcome> {
   switch (request.purpose) {
     case "plan":
-      return answerInstructionsWrittenInJson(request, NO_PLAN);
+      return { ending: answerInstructionsWrittenInJson(request, NO_PLAN) };
     case "interview":
-      return answerInstructionsWrittenInJson(request, NO_INTERVIEW_ANSWER);
+      return { ending: answerInstructionsWrittenInJson(request, NO_INTERVIEW_ANSWER) };
     case "replan":
-      return answerNewPlanHeldByIntent(request);
+      return { ending: answerNewPlanHeldByIntent(request) };
     case "propose":
-      return answerProposalsWrittenInProject(request);
+      return { ending: answerProposalsWrittenInProject(request) };
     case "diagnose":
-      return answerDiagnosisWithScriptedDiagnoser(request);
+      return { ending: answerDiagnosisWithScriptedDiagnoser(request) };
     case "review":
-      return answerReviewWithScriptedReviewer(request);
+      return { ending: answerReviewWithScriptedReviewer(request) };
     case "implement":
-      return followScriptOfStep(request, stop);
+      return { ending: await followScriptOfStep(request, stop) };
+    case "research":
+      return researchAsScripted(request);
   }
 }
 
 export class ScriptedRuntime implements VendorRuntime {
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
     const startedAt = Date.now();
-    const ending = await endingOfRequestByPurpose(request, stop);
-    return { ending, usage: { ...NO_USAGE, durationMs: Date.now() - startedAt } };
+    const { ending, fetched } = await outcomeOfRequestByPurpose(request, stop);
+    const usage = { ...NO_USAGE, durationMs: Date.now() - startedAt };
+    return { ending, usage, ...(fetched === undefined ? {} : { fetched }) };
   }
 }

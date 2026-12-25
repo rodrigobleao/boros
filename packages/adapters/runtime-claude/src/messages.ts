@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FETCH_TOOL } from "./constants.ts";
 
 /**
  * What boros reads of the messages that Claude Code sends while it works. They come from another
@@ -7,6 +8,8 @@ import { z } from "zod";
  */
 
 const count = z.number().nonnegative().catch(0);
+
+const BLOCK_SEPARATOR = "\n";
 
 /** What one model consumed in the session so far. */
 const ModelUsageSchema = z.object({
@@ -58,3 +61,41 @@ export const ResultSchema = z.object({
   modelUsage: z.record(z.string(), ModelUsageSchema).catch({}),
 });
 export type Result = z.infer<typeof ResultSchema>;
+
+export const SaidBlocksSchema = z.object({
+  type: z.literal("assistant"),
+  message: z.object({ content: z.array(z.unknown()) }),
+});
+
+export const FetchCallSchema = z.object({
+  type: z.literal("tool_use"),
+  id: z.string(),
+  name: z.literal(FETCH_TOOL),
+  input: z.object({ url: z.string() }),
+});
+
+export const ToolResultsSchema = z.object({
+  type: z.literal("user"),
+  message: z.object({ content: z.array(z.unknown()) }),
+  tool_use_result: z.unknown().optional(),
+});
+
+const TextBlockSchema = z.object({ type: z.literal("text"), text: z.string() });
+
+const TextOfBlocksSchema = z.array(z.unknown()).transform((blocks) =>
+  blocks
+    .flatMap((block) => {
+      const text = TextBlockSchema.safeParse(block);
+      return text.success ? [text.data.text] : [];
+    })
+    .join(BLOCK_SEPARATOR),
+);
+
+export const ToolResultSchema = z.object({
+  type: z.literal("tool_result"),
+  tool_use_id: z.string(),
+  is_error: z.boolean().optional(),
+  content: z.union([z.string(), TextOfBlocksSchema]).default(""),
+});
+
+export const FetchOutputSchema = z.object({ code: z.number() });

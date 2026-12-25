@@ -82,3 +82,59 @@ export const QUOTA_REFUSAL = "You've hit your 5-hour limit · resets 4:50pm (Ame
 
 /** The refusal of a plan that holds one model while its other models still take work. */
 export const MODEL_REFUSAL = "You've hit your Opus limit · resets 4:50pm (America/Fortaleza)";
+
+export function toolCall(id: string, name: string, input: Record<string, unknown>) {
+  return {
+    type: "assistant",
+    session_id: SESSION,
+    parent_tool_use_id: null,
+    message: {
+      role: "assistant",
+      model: "claude-sonnet-5-5",
+      content: [{ type: "tool_use", id, name, input }],
+    },
+  };
+}
+
+export function fetchCall(id: string, url: string) {
+  return toolCall(id, "WebFetch", { url, prompt: "Quote what it says about caching builds." });
+}
+
+export function searchCall(id: string, query: string) {
+  return toolCall(id, "WebSearch", { query });
+}
+
+type ToolResultParts = { is_error?: boolean; tool_use_result?: unknown; content?: unknown };
+
+export function toolResult(id: string, parts: ToolResultParts = {}) {
+  const { tool_use_result, ...block } = parts;
+  return {
+    type: "user",
+    session_id: SESSION,
+    parent_tool_use_id: null,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, ...block }] },
+    ...(tool_use_result === undefined ? {} : { tool_use_result }),
+  };
+}
+
+export function fetchOutput(url: string, code: number, text: string) {
+  return {
+    bytes: 18_204,
+    code,
+    codeText: code === 200 ? "OK" : "Not Found",
+    result: text,
+    durationMs: 950,
+    url,
+  };
+}
+
+export function fetchResult(id: string, url: string, text: string, code = 200) {
+  return toolResult(id, { content: text, tool_use_result: fetchOutput(url, code, text) });
+}
+
+export const REFUSED_CALL =
+  "Only the tools that search the web and fetch a page may be used in a run of research.";
+
+export function refusedResult(id: string) {
+  return toolResult(id, { is_error: true, content: REFUSED_CALL, tool_use_result: `Error: ${REFUSED_CALL}` });
+}
