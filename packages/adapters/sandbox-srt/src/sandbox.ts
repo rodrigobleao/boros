@@ -58,7 +58,7 @@ function readableOutsideDenied(paths: readonly string[], denied: readonly string
   });
 }
 
-export type RoundToHold = Pick<GateRequest, "patch">;
+export type RoundToHold = Pick<GateRequest, "patch" | "repository">;
 
 /**
  * Holds a command in the sandbox of the Anthropic Sandbox Runtime, the one Claude Code uses for the
@@ -66,11 +66,20 @@ export type RoundToHold = Pick<GateRequest, "patch">;
  * own and where the isolation adds, reads nothing the isolation denies, and reaches only the hosts
  * the isolation allows.
  */
-export function sandboxFor(isolation: Isolation, home: string): (round: RoundToHold) => ExecWrapper {
-  return (round: RoundToHold) => sandboxForRound(isolation, home, round);
+export function sandboxFor(
+  isolation: Isolation,
+  home: string,
+  platform: NodeJS.Platform = process.platform,
+): (round: RoundToHold) => ExecWrapper {
+  return (round: RoundToHold) => sandboxForRound(isolation, home, platform, round);
 }
 
-function sandboxForRound(isolation: Isolation, home: string, round: RoundToHold): ExecWrapper {
+function sandboxForRound(
+  isolation: Isolation,
+  home: string,
+  platform: NodeJS.Platform,
+  round: RoundToHold,
+): ExecWrapper {
   const cli = runtimeCli();
   const denied = isolation.deniedReadPaths.flatMap(bothNames);
   return (spec: ExecSpec, dir: string): ExecSpec => {
@@ -79,13 +88,23 @@ function sandboxForRound(isolation: Isolation, home: string, round: RoundToHold)
     const settings = join(dir, SETTINGS_FILE);
     const patch = round.patch === undefined ? [] : [round.patch];
     const writable = [spec.cwd, temp, ...isolation.writablePaths].flatMap(bothNames);
-    const opened = [spec.cwd, temp, ...isolation.readablePaths, ...isolation.writablePaths, ...patch];
-    const unwritable = [join(spec.cwd, WORKSPACE_LINK), ...patch, ...isolation.protectedPaths];
+    // why: bubblewrap mounts a folder opened to read above a writable one inside it, and binds the writable one again only over a denial of its own; held by "denies the temporary folder on Linux, and there only, so that it is bound to write above the folder of the job"
+    const boundAgainAboveItsJob = platform === "linux" ? [temp] : [];
+    const { repository } = round;
+    const opened = [
+      spec.cwd,
+      dir,
+      repository,
+      ...isolation.readablePaths,
+      ...isolation.writablePaths,
+      ...patch,
+    ];
+    const unwritable = [join(spec.cwd, WORKSPACE_LINK), repository, ...patch, ...isolation.protectedPaths];
     writeFileSync(
       settings,
       JSON.stringify({
         filesystem: {
-          denyRead: [...bothNames(home), ...denied],
+          denyRead: [...bothNames(home), ...denied, ...boundAgainAboveItsJob],
           allowRead: readableOutsideDenied(opened, denied),
           allowWrite: writable,
           denyWrite: unwritable.flatMap(bothNames),
@@ -126,6 +145,7 @@ export async function sandboxWorks(scratch: string, isolation: Isolation): Promi
     timeoutMs: PROBE_TIMEOUT_MS,
   };
   mkdirSync(scratch, { recursive: true });
-  const result = await runCommand(scratch, sandboxFor(isolation, scratch)({})(spec, scratch));
+  const hold = sandboxFor(isolation, scratch)({ repository: join(scratch, WORKSPACE_LINK) });
+  const result = await runCommand(scratch, hold(spec, scratch));
   return result?.exitCode === 0;
 }

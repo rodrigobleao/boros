@@ -50,6 +50,7 @@ export function harness() {
     return {
       ref: { stream, id: EffectIdSchema.parse(`round-${jobs}`) },
       workspace: { stream, path: tree },
+      repository: join(root, "shop.git"),
       gates: [],
       environment: environment ?? {},
       inContainer: { container: ContainerSchema.parse({ image: TEST_IMAGE, ...container }), tree },

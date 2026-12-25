@@ -117,7 +117,7 @@ export async function carryOutGates(
   if (marks.length > 0) return { type: "ReportGates", outcome: withTail(marksRefusal(marks)) };
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
-  const { environment, container } = project;
+  const { repository, environment, container } = project;
   const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
   if ("kind" in taken) return { type: "ReportGates", outcome: withTail(taken) };
   const { commit, patch } = taken;
@@ -128,7 +128,7 @@ export async function carryOutGates(
   const inContainer = container
     ? { inContainer: { container, tree: await app.workspaces.export(project, stream, commit) } }
     : {};
-  const here = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
+  const here = await app.gates.run({ ref, workspace, repository, gates, environment, patch, ...inContainer });
   if (here.kind === "passed" && project.checks) return { type: "ReportLocalGatesPassed" };
   const outcome = namingWhatPassed(withCertainty(here, gates), project, { commit });
   return { type: "ReportGates", outcome: withTail(outcome) };

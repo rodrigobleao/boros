@@ -11,10 +11,11 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IsolationSchema } from "@boros/application";
-import { type ExecSpec, type ExecWrapper, OUTPUT_FILE, runCommand } from "@boros/jobs";
+import type { ExecWrapper } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { sandboxFor, sandboxWorks } from "./sandbox.ts";
+import { runnerOfHeldCommands, scriptThatPrintsFile, scriptThatWritesFile } from "./testing/held-commands.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-sandbox-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -28,6 +29,7 @@ const keysInCache = join(cache, "keys");
 const tools = join(home, "tools");
 const repository = join(cache, "project.git");
 const origin = join(home, "origin.git");
+const repositoryOfTheRound = join(home, "shop.git");
 const patch = join(home, "workspaces", "stream-1.patch");
 const folders = [
   workspace,
@@ -38,6 +40,7 @@ const folders = [
   tools,
   repository,
   origin,
+  repositoryOfTheRound,
   join(home, "workspaces"),
 ];
 for (const folder of folders) mkdirSync(folder, { recursive: true });
@@ -56,34 +59,19 @@ const isolation = IsolationSchema.parse({
   writablePaths: [cache],
   protectedPaths: [repository, origin],
 });
-const wrap = sandboxFor(isolation, home)({ patch });
+const round = { patch, repository: repositoryOfTheRound };
+const wrap = sandboxFor(isolation, home)(round);
 /** The same isolation, with the ports of the machine opened. */
-const wrapOpen = sandboxFor({ ...isolation, localPorts: true }, home)({ patch });
-const toldOfNoPatch = sandboxFor(isolation, home)({});
+const wrapOpen = sandboxFor({ ...isolation, localPorts: true }, home)(round);
+const toldOfNoPatch = sandboxFor(isolation, home)({ repository: repositoryOfTheRound });
 const namedByTheProject: ExecWrapper = (spec, dir) =>
   toldOfNoPatch({ ...spec, env: { ...spec.env, BOROS_PATCH: join(home, "notes.txt") } }, dir);
 
-let jobs = 0;
-/** Runs a script with Node in a sandbox, as a gate would run a command. Answers how it ended and what it printed. */
-async function held(by: ExecWrapper, script: string, ...args: string[]) {
-  const dir = join(home, "jobs", `job-${++jobs}`);
-  const spec: ExecSpec = {
-    program: process.execPath,
-    args: ["-e", script, ...args],
-    cwd: workspace,
-    env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "" },
-    timeoutMs: 30_000,
-  };
-  const result = await runCommand(dir, by(spec, dir), 50);
-  const output = existsSync(join(dir, OUTPUT_FILE)) ? readFileSync(join(dir, OUTPUT_FILE), "utf8") : "";
-  return { result, output };
-}
+const runHeld = runnerOfHeldCommands(join(home, "jobs"), workspace);
+const held = (by: ExecWrapper, script: string, ...args: string[]) =>
+  runHeld(by, [process.execPath, "-e", script, ...args]);
 const sandboxed = (script: string, ...args: string[]) => held(wrap, script, ...args);
 const withPorts = (script: string, ...args: string[]) => held(wrapOpen, script, ...args);
-
-const readOut = (path: string) =>
-  `process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(path)}, "utf8"))`;
-const write = (path: string) => `require("node:fs").writeFileSync(${JSON.stringify(path)}, "written")`;
 
 const ON_LINUX = process.platform === "linux";
 const LOOPBACK = "127.0.0.1";
@@ -136,17 +124,21 @@ describe("whether this machine can hold a command in the sandbox", () => {
   it("is asked by a command in the folder of the probe, which is also the only home that it closes", async () => {
     const scratch = join(root, "probe");
     expect(await sandboxWorks(scratch, isolation)).toBe(available);
-    const asked = z.object({ filesystem: z.object({ denyRead: z.array(z.string()) }) });
+    const paths = z.array(z.string());
+    const asked = z.object({ filesystem: z.object({ denyRead: paths, denyWrite: paths }) });
     const { filesystem } = asked.parse(JSON.parse(readFileSync(join(scratch, "sandbox.json"), "utf8")));
-    expect(filesystem.denyRead).toEqual([scratch, denied, keysInCache]);
+    const temporary = ON_LINUX ? [join(scratch, "tmp")] : [];
+    expect(filesystem.denyRead).toEqual([scratch, denied, keysInCache, ...temporary]);
+    const link = join(scratch, ".git");
+    expect(filesystem.denyWrite).toEqual([link, link, repository, origin]);
   });
 });
 
 describe.skipIf(!available)("a command in the sandbox", () => {
   it("writes in its working folder, in its own temporary folder and where the isolation adds", async () => {
     const script = [
-      write(join(workspace, "built.txt")),
-      write(join(cache, "stored.txt")),
+      scriptThatWritesFile(join(workspace, "built.txt")),
+      scriptThatWritesFile(join(cache, "stored.txt")),
       `require("node:fs").writeFileSync(require("node:path").join(process.env.TMPDIR, "scratch.txt"), "x")`,
     ].join(";");
     expect((await sandboxed(script)).result).toEqual({ exitCode: 0, timedOut: false });
@@ -155,19 +147,19 @@ describe.skipIf(!available)("a command in the sandbox", () => {
   });
 
   it("cannot write anywhere else", async () => {
-    const { result } = await sandboxed(write(join(outside, "escaped.txt")));
+    const { result } = await sandboxed(scriptThatWritesFile(join(outside, "escaped.txt")));
     expect(result?.exitCode).not.toBe(0);
     expect(existsSync(join(outside, "escaped.txt"))).toBe(false);
   });
 
   it("cannot write the link between a workspace and its repository", async () => {
-    const { result } = await sandboxed(write(join(workspace, ".git")));
+    const { result } = await sandboxed(scriptThatWritesFile(join(workspace, ".git")));
     expect(result?.exitCode).not.toBe(0);
     expect(existsSync(join(workspace, ".git"))).toBe(false);
   });
 
   it("cannot write what the isolation protects, also inside a folder that it may write", async () => {
-    const { result } = await sandboxed(write(join(repository, "HEAD")));
+    const { result } = await sandboxed(scriptThatWritesFile(join(repository, "HEAD")));
     expect(result?.exitCode).not.toBe(0);
     expect(existsSync(join(repository, "HEAD"))).toBe(false);
   });
@@ -181,13 +173,13 @@ describe.skipIf(!available)("a command in the sandbox", () => {
 
   it("reads in the home its workspace, its temporary folder, what the isolation opens and its patch", async () => {
     const script = [
-      readOut(join(workspace, "source.txt")),
+      scriptThatPrintsFile(join(workspace, "source.txt")),
       'const scratch = require("node:path").join(process.env.TMPDIR, "scratch.txt")',
       'require("node:fs").writeFileSync(scratch, "in its temporary folder;")',
       'process.stdout.write(require("node:fs").readFileSync(scratch, "utf8"))',
-      readOut(join(tools, "tool.txt")),
-      readOut(join(cache, "kept.txt")),
-      readOut(patch),
+      scriptThatPrintsFile(join(tools, "tool.txt")),
+      scriptThatPrintsFile(join(cache, "kept.txt")),
+      scriptThatPrintsFile(patch),
     ].join(";");
     const { result, output } = await sandboxed(script);
     expect(result).toEqual({ exitCode: 0, timedOut: false });
@@ -195,25 +187,25 @@ describe.skipIf(!available)("a command in the sandbox", () => {
   });
 
   it("cannot read a file of the home that no list names", async () => {
-    const { result, output } = await sandboxed(readOut(join(home, "notes.txt")));
+    const { result, output } = await sandboxed(scriptThatPrintsFile(join(home, "notes.txt")));
     expect(result?.exitCode).not.toBe(0);
     expect(output).not.toContain("a note of the home");
   });
 
   it("cannot read a repository it is kept from, which nothing opens", async () => {
-    const { result, output } = await sandboxed(readOut(join(origin, "HEAD")));
+    const { result, output } = await sandboxed(scriptThatPrintsFile(join(origin, "HEAD")));
     expect(result?.exitCode).not.toBe(0);
     expect(output).not.toContain("refs/heads/main");
   });
 
   it("cannot read what the isolation denies inside a folder that it opens", async () => {
-    const { result, output } = await sandboxed(readOut(join(keysInCache, "token.txt")));
+    const { result, output } = await sandboxed(scriptThatPrintsFile(join(keysInCache, "token.txt")));
     expect(result?.exitCode).not.toBe(0);
     expect(output).not.toContain("a token in the cache");
   });
 
   it("cannot write the patch that it reads", async () => {
-    const { result } = await sandboxed(write(patch));
+    const { result } = await sandboxed(scriptThatWritesFile(patch));
     expect(result?.exitCode).not.toBe(0);
     expect(readFileSync(patch, "utf8")).toBe("+a line;");
   });
@@ -255,7 +247,8 @@ describe.skipIf(!available)("a command in a sandbox whose isolation opens the po
   it("still reaches no host outside the machine, and still writes nowhere else", async () => {
     const script = `fetch("https://example.com").then(() => process.exit(0), () => process.exit(9))`;
     expect((await withPorts(script)).result?.exitCode).toBe(9);
-    expect((await withPorts(write(join(outside, "by-port.txt")))).result?.exitCode).not.toBe(0);
+    const escaping = scriptThatWritesFile(join(outside, "by-port.txt"));
+    expect((await withPorts(escaping)).result?.exitCode).not.toBe(0);
     expect(existsSync(join(outside, "by-port.txt"))).toBe(false);
   });
 

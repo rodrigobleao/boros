@@ -83,7 +83,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     denied: deniedOnThisMachine(homedir(), dataDir),
     readable: readableOnThisMachine(process.execPath, homedir()),
   });
-  // The gates run in a sandbox built once, so every repository is kept out of their reach here.
+  // why: a round names only the repository of its own project, and a gate may not write the one of another project either; held by "are each opened the repository of their own project to read and not the one of another, and may write neither"
   const repositories = projects.map((each) => each.repository);
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   // The gates run what an agent wrote, so they are held to the limits of a run.

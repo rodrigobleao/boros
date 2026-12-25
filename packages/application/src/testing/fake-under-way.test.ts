@@ -18,7 +18,7 @@ describeUnderWay("the world in memory", () => {
         return;
       }
       // The gates of this world run at once: what goes on is what a boros that died left under way.
-      await world.run({ ref, workspace, gates: [], environment: {} });
+      await world.run({ ref, workspace, repository: "/repositories/shop.git", gates: [], environment: {} });
       world.left.push({ kind, ref });
     },
     again: () => world,

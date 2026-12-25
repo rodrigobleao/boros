@@ -137,6 +137,18 @@ describe("a project whose workspace has to be made ready", () => {
     ]);
   });
 
+  it("has its repository named to the commands of its setup and to its gates", async () => {
+    const app = testApplication({ project });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const named = app.world.rounds.map(({ ref, repository }) => [ref.id.endsWith("-setup"), repository]);
+    expect(named).toEqual([
+      [true, "/repositories/shop.git"],
+      [false, "/repositories/shop.git"],
+    ]);
+  });
+
   it("gives its variables to the commands and to the agent, and tells the agent how the folder was made ready", async () => {
     const app = testApplication({ project });
     await plan(app, stream, oneStep);

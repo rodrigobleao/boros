@@ -2,6 +2,7 @@ import { EffectIdSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/ke
 import { describe, expect, it } from "vitest";
 import { type GateRequest, type GateRunner, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
+import { TEST_PROJECT } from "./projects.ts";
 
 /** A runner of gates, a workspace to run them in, and the ways to make gates that behave in a given way. */
 export type GatesUnderTest = {
@@ -38,6 +39,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
   ): GateRequest => ({
     ref: { stream: workspace.stream, id: EffectIdSchema.parse(`round-${++rounds}`) },
     workspace,
+    repository: TEST_PROJECT.repository,
     gates,
     environment: {},
     ...parts,

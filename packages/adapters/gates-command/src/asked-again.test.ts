@@ -20,6 +20,7 @@ let rounds = 0;
 const round = (specs: GateSpec[], id = `round-${++rounds}`): GateRequest => ({
   ref: { stream: workspace.stream, id: EffectIdSchema.parse(id) },
   workspace,
+  repository: "/repositories/shop.git",
   gates: specs,
   environment: { STORE_DIR: "/caches/store" },
 });

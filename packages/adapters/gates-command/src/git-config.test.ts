@@ -42,6 +42,7 @@ const roundOfOneGate = (
 ): GateRequest => ({
   ref: { stream: StreamIdSchema.parse("stream-1"), id: EffectIdSchema.parse(id) },
   workspace: { stream: StreamIdSchema.parse("stream-1"), path: folder },
+  repository: "/repositories/shop.git",
   gates: [only],
   environment,
 });

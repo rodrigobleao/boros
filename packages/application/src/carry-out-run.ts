@@ -45,8 +45,9 @@ async function setUp(
   workspace: WorkspaceRef,
 ): Promise<void> {
   if (project.setup.length === 0) return;
-  const { setup: gates, environment } = project;
-  const outcome = await app.gates.run({ ref: setupOf(pending), workspace, gates, environment });
+  const { repository, setup: gates, environment } = project;
+  const ref = setupOf(pending);
+  const outcome = await app.gates.run({ ref, workspace, repository, gates, environment });
   if (outcome.kind === "failed") {
     throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
   }

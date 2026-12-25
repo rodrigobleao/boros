@@ -80,6 +80,7 @@ function gatesOf(app: TestApplication) {
   const ref = { stream, id: round };
   return {
     ref,
+    repository: TEST_PROJECT.repository,
     workspace: { stream, path: "/w" },
     gates: [],
     environment: app.projects.all()[0]?.environment ?? {},

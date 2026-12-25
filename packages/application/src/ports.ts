@@ -343,6 +343,7 @@ export type GateRequest = {
   /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */
   readonly ref: EffectRef;
   readonly workspace: WorkspaceRef;
+  readonly repository: ProjectConfig["repository"];
   readonly gates: readonly GateSpec[];
   /** Variables of the project that every command gets. */
   readonly environment: Readonly<Record<string, string>>;

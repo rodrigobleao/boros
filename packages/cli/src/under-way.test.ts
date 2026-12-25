@@ -77,7 +77,13 @@ describeUnderWay("the runs in processes and the gates as commands, as the cli wi
         await underWayOnce(started, async () => (await runtime.underWay()).some((each) => same(each, ref)));
         return;
       }
-      const started = gates.run({ ref, workspace, gates: [LASTING_GATE], environment: {} });
+      const started = gates.run({
+        ref,
+        workspace,
+        repository: "/nowhere.git",
+        gates: [LASTING_GATE],
+        environment: {},
+      });
       await underWayOnce(started, async () => (await gates.underWay()).some((each) => same(each, ref)));
     },
     again: () => underWayOf(newRuntime(), newGates()),

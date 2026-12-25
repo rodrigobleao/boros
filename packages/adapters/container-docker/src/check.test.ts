@@ -63,6 +63,17 @@ describe("the Docker that a gate talks to", () => {
   });
 });
 
+describe("the repository of the project, which a round of gates names", () => {
+  it("is told to no container, on its command line or in the file that says how it is run", () => {
+    const dir = newFolder();
+    const spec = { program: "true", args: [], cwd: root, env: {}, timeoutMs: 1_000 };
+    const request = requestFor({});
+    const wrapped = containerFor(request)(spec, dir);
+    expect(JSON.stringify(wrapped)).not.toContain(request.repository);
+    expect(readFileSync(join(dir, "container.json"), "utf8")).not.toContain(request.repository);
+  });
+});
+
 describe("who runs the commands when the project does not say", () => {
   it("is the user that runs boros, and never the administrator", () => {
     expect(userFor(501, 20)).toBe("501:20");

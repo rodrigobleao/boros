@@ -930,9 +930,12 @@ The session itself is not in that sandbox, and reaches the hosts that its runtim
 Where the policy opens the ports and the machine is not Linux, a command of a run can call whatever listens on the machine, the API of boros included.
 The commands of the gates, which run what the agent wrote, are held in a sandbox of their own, built from the same description.
 They write only in the workspace, in a temporary folder of their own and in the folders the policy adds, and reach only the hosts the policy allows.
-They read no more of the home of the user than a run does: it is closed to them but for the workspace, the temporary folder of their job, the paths that the policy opens to read or to write, the installation of the Node that runs boros, and the patch that their round is told of, which they cannot write.
+The home of the user is closed to them but for the workspace, the folder of their job, the repository of their project, the paths that the policy opens to read or to write, the installation of the Node that runs boros, and the patch that their round is told of.
+The folder of the job is opened because the output of the gate goes to a file there, and Node does not start when it may not read that file; the repository, because git in the workspace reads it.
+The round names that repository, and the `.git` file of the workspace, which an agent could rewrite, is never asked.
+They write neither the repository nor the patch, whatever the policy opens to write, and the rest of the folder of their job, beside the temporary folder in it, is opened for reading alone.
+The folders of other jobs and the repositories of other projects stay closed.
 A path that lies in a denied one is not opened, and a denied path inside an opened folder stays denied.
-The repository of a project is not opened by this: a project whose gates call git on a repository that lies in the home names it in `isolation.readablePaths`.
 Outside the home a gate reads whatever is not denied.
 With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
