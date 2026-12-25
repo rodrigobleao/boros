@@ -1,5 +1,8 @@
 const MAX_FITTED_NAME_CHARS = 40;
 
+// why: a shorter quote is found in almost any text, and says nothing of which one was meant; held by "makes a judgment of a quote just under the least length, and keeps one exactly on it"
+export const MIN_QUOTE_CHARS = 12;
+
 export function oneLine(text: string): string {
   return text.replaceAll(/\s+/g, " ").trim();
 }

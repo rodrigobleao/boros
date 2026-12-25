@@ -9,19 +9,25 @@ import {
 
 const REFUSED = "The interview ended without the answer that was asked. What was wrong:";
 
+const FILES = new Map([["src/export.ts", `${"\n".repeat(11)}const SEPARATOR = ",";\n`]]);
+
 const FOUR_STATEMENTS = ["First", "Second", "Third", "Fourth"];
 
 function whyRefused(given: GivenInterviewAnswer, streams: string[] = []): string {
-  const checked = checkInterviewAnswer({ answer: fittedInterviewAnswerFrom(given), streams });
+  const checked = checkInterviewAnswer({ answer: fittedInterviewAnswerFrom(given), streams, files: FILES });
   if (checked.kind !== "refused") throw new Error("The answer was not refused.");
   return checked.why;
 }
 
 function expectPassed(given: GivenInterviewAnswer, streams: string[] = []) {
   const answer = fittedInterviewAnswerFrom(given);
-  const checked = checkInterviewAnswer({ answer, streams });
-  expect(checked).toEqual({ kind: "passed", answer });
-  expect(checked.kind === "passed" && checked.answer).toBe(answer);
+  const checked = checkInterviewAnswer({ answer, streams, files: FILES });
+  expect(checked).toEqual({
+    kind: "passed",
+    answer,
+    pointsWithSourceNotFound: [],
+    unitsWithManyPoints: [],
+  });
 }
 
 describe("the coverage of an answer", () => {

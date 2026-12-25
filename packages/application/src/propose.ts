@@ -32,7 +32,7 @@ import {
 } from "./proposal.ts";
 import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
 import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
-import { fitNameOfStream, oneLine } from "./text.ts";
+import { fitNameOfStream, MIN_QUOTE_CHARS, oneLine } from "./text.ts";
 import { PROPOSING } from "./work.ts";
 
 /**
@@ -53,9 +53,6 @@ const NOTHING: Proposed = { opened: [], problems: [] };
 
 /** What starts the name of every stream that boros opens for itself, so that a person sees it in any list. */
 const OWN_PREFIX = "improve-";
-
-/** A quote shorter than this is found in almost any fact, and says nothing of which one was meant. */
-const MIN_QUOTE_CHARS = 12;
 
 /**
  * How many runs a round may take: a second one when the first ended without an answer, as when

@@ -1,19 +1,28 @@
 import { clipTo, type ProblemOfAnswer, refusalOf } from "./ask-runtime.ts";
 import {
   type FittedInterviewAnswer,
+  type InterviewPoint,
   type InterviewUnit,
   MAX_TOLD_NAME_CHARS,
   NO_ANSWER,
 } from "./interview-fitting.ts";
-import { fitNameOfStream } from "./text.ts";
+import { fitNameOfStream, MIN_QUOTE_CHARS, oneLine } from "./text.ts";
+
+type TextsByPath = ReadonlyMap<string, string>;
 
 export type InterviewAnswerToCheck = {
   readonly answer: FittedInterviewAnswer;
   readonly streams: readonly string[];
+  readonly files: TextsByPath;
 };
 
 export type InterviewCheck =
-  | { readonly kind: "passed"; readonly answer: FittedInterviewAnswer }
+  | {
+      readonly kind: "passed";
+      readonly answer: FittedInterviewAnswer;
+      readonly pointsWithSourceNotFound: readonly string[];
+      readonly unitsWithManyPoints: readonly string[];
+    }
   | { readonly kind: "refused"; readonly why: string };
 
 type UnitsOfAnswer = {
@@ -21,7 +30,13 @@ type UnitsOfAnswer = {
   readonly streams: ReadonlySet<string>;
 };
 
+type SourceInProject = Exclude<InterviewPoint["source"], { readonly kind: "judgment" }>;
+
 const NAMES_JOINED_BY = " and ";
+const LINE_END = "\n";
+
+// why: no plan that took this many things for granted was approved at first review, and eight plans are too few to refuse on; held by "marks a unit of seven points and not one of six, and refuses neither"
+export const MIN_POINTS_TO_MARK_UNIT = 7;
 
 function cutNameToTell(name: string): string {
   return clipTo(name, MAX_TOLD_NAME_CHARS);
@@ -117,7 +132,45 @@ function findCyclesOfAfter(ofAnswer: UnitsOfAnswer): ProblemOfAnswer[] {
   });
 }
 
-export function checkInterviewAnswer({ answer, streams }: InterviewAnswerToCheck): InterviewCheck {
+function countCharsThatAreNotSpace(text: string): number {
+  return (text.match(/\S/g) ?? []).length;
+}
+
+function findLineOfSource({ path, quote }: SourceInProject, files: TextsByPath): number | undefined {
+  const text = files.get(path);
+  if (text === undefined || quote.length < MIN_QUOTE_CHARS) return undefined;
+  const joined = oneLine(text);
+  const start = joined.indexOf(quote);
+  if (start === -1) return undefined;
+  const charsBefore = countCharsThatAreNotSpace(joined.slice(0, start));
+  let charsRead = 0;
+  const index = text.split(LINE_END).findIndex((line) => {
+    charsRead += countCharsThatAreNotSpace(line);
+    return charsRead > charsBefore;
+  });
+  return index + 1;
+}
+
+function turnSourcesNotFoundIntoJudgments(decided: readonly InterviewPoint[], files: TextsByPath) {
+  const pointsWithSourceNotFound: string[] = [];
+  const points = decided.map((point): InterviewPoint => {
+    const { source } = point;
+    if (source.kind === "judgment") return point;
+    const line = findLineOfSource(source, files);
+    if (line !== undefined) return { ...point, source: { ...source, line } };
+    pointsWithSourceNotFound.push(point.id);
+    return { ...point, source: { kind: "judgment" } };
+  });
+  return { points, pointsWithSourceNotFound };
+}
+
+function namesOfUnitsWithManyPoints({ decided, units }: FittedInterviewAnswer): string[] {
+  return units
+    .filter(({ holds }) => decided.filter(({ id }) => holds.includes(id)).length >= MIN_POINTS_TO_MARK_UNIT)
+    .map(({ name }) => name);
+}
+
+export function checkInterviewAnswer({ answer, streams, files }: InterviewAnswerToCheck): InterviewCheck {
   const ofAnswer = { units: answer.units, streams: new Set(streams) };
   const problems = [
     ...findStatementsNotHeldOnce(answer),
@@ -129,5 +182,11 @@ export function checkInterviewAnswer({ answer, streams }: InterviewAnswerToCheck
     ...findCyclesOfAfter(ofAnswer),
   ];
   if (problems.length > 0) return { kind: "refused", why: refusalOf(NO_ANSWER, { issues: problems }) };
-  return { kind: "passed", answer };
+  const { points, pointsWithSourceNotFound } = turnSourcesNotFoundIntoJudgments(answer.decided, files);
+  return {
+    kind: "passed",
+    answer: { ...answer, decided: points },
+    pointsWithSourceNotFound,
+    unitsWithManyPoints: namesOfUnitsWithManyPoints(answer),
+  };
 }
