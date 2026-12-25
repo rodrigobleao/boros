@@ -57,7 +57,94 @@ describe("the document of the API", () => {
     const paths: unknown = Reflect.get(Object(document), "paths");
     const feed: unknown = Reflect.get(Object(paths), "/v1/projects/{project}/feed");
     const responses: unknown = Reflect.get(Object(Reflect.get(Object(feed), "get")), "responses");
-    expect(Object.keys(Object(responses)).sort()).toEqual(["200", "400", "401", "404", "409", "421", "503"]);
+    expect(Object.keys(Object(responses)).sort()).toEqual([
+      "200",
+      "400",
+      "401",
+      "404",
+      "409",
+      "421",
+      "500",
+      "503",
+    ]);
+  });
+
+  it("says of each operation the problems its request may be answered with, and 413 and 415 only where it takes a body", () => {
+    const statusesOf = (path: string, method: string) => {
+      const paths: unknown = Reflect.get(Object(document), "paths");
+      const operation: unknown = Reflect.get(Object(Reflect.get(Object(paths), path)), method);
+      return Object.keys(Object(Reflect.get(Object(operation), "responses"))).sort();
+    };
+    const readOnly = ["400", "401", "404", "409", "421", "500"];
+    const withBody = ["400", "401", "404", "409", "413", "415", "421", "500"];
+    expect(statusesOf("/v1/service", "get")).toEqual(["200", ...readOnly]);
+    expect(statusesOf("/v1/projects/{project}/streams/{stream}/resume", "post")).toEqual([
+      "200",
+      ...readOnly,
+    ]);
+    expect(statusesOf("/v1/projects/{project}/requests", "post")).toEqual(["202", ...withBody]);
+    expect(statusesOf("/v1/projects/{project}/streams/{stream}/cancel", "post")).toEqual([
+      "200",
+      ...withBody,
+    ]);
+    expect(statusesOf("/v1/projects/{project}/streams/{stream}/authorize", "post")).toEqual([
+      "200",
+      ...withBody,
+    ]);
+    expect(document).toMatchObject({
+      paths: {
+        "/v1/projects/{project}/requests": {
+          post: {
+            responses: {
+              "413": { description: "The body is larger than a request for work may be." },
+              "415": { description: "The body is not sent as application/json." },
+              "500": {
+                description: "boros failed by itself, and nothing was recorded.",
+                content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } },
+              },
+            },
+          },
+        },
+      },
+    });
+    for (const route of ROUTES) {
+      const statuses = statusesOf(`/v1${route.path}`, route.method.toLowerCase());
+      expect(statuses).toContain("500");
+      expect(statuses.includes("413"), route.id).toBe(route.body !== undefined);
+      expect(statuses.includes("415"), route.id).toBe(route.body !== undefined);
+      expect(statuses, route.id).not.toContain("405");
+    }
+  });
+
+  it("lists every kind of problem once, by the type a client reads, with its status and its title", () => {
+    const kind = (name: string, status: number, title: string) => ({
+      properties: {
+        type: { const: `urn:boros:problem:${name}` },
+        title: { const: title },
+        status: { const: status },
+      },
+    });
+    expect(document).toMatchObject({
+      components: {
+        schemas: {
+          Problem: {
+            properties: { status: { type: "integer" } },
+            oneOf: [
+              kind("unreadable-request", 400, "The request cannot be read"),
+              kind("unknown-caller", 401, "Who is asking is not known"),
+              kind("not-found", 404, "Not found"),
+              kind("method-not-allowed", 405, "The method is not allowed"),
+              kind("conflict", 409, "The request conflicts with what exists"),
+              kind("too-large", 413, "The request is too large"),
+              kind("not-json", 415, "The request is not JSON"),
+              kind("misdirected-request", 421, "The request is addressed to another host"),
+              kind("boros-failed", 500, "boros failed"),
+              kind("too-many-followers", 503, "Too many clients follow the work"),
+            ],
+          },
+        },
+      },
+    });
   });
 
   it("says of every route that a request whose Host is not this machine is refused", () => {

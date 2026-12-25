@@ -4,22 +4,56 @@ import {
   BAD_REQUEST,
   CONFLICT,
   EVENT_STREAM_TYPE,
+  INTERNAL_ERROR,
   JSON_TYPE,
+  METHOD_NOT_ALLOWED,
   MISDIRECTED_REQUEST,
   NOT_FOUND,
+  PAYLOAD_TOO_LARGE,
+  PROBLEM_KIND_PREFIX,
   PROBLEM_TYPE,
   SERVICE_UNAVAILABLE,
   UNAUTHORIZED,
+  UNSUPPORTED_MEDIA_TYPE,
 } from "./constants.ts";
 import type { Route } from "./route.ts";
 
+const PROBLEM_KINDS = [
+  { kind: "unreadable-request", status: BAD_REQUEST, title: "The request cannot be read" },
+  { kind: "unknown-caller", status: UNAUTHORIZED, title: "Who is asking is not known" },
+  { kind: "not-found", status: NOT_FOUND, title: "Not found" },
+  { kind: "method-not-allowed", status: METHOD_NOT_ALLOWED, title: "The method is not allowed" },
+  { kind: "conflict", status: CONFLICT, title: "The request conflicts with what exists" },
+  { kind: "too-large", status: PAYLOAD_TOO_LARGE, title: "The request is too large" },
+  { kind: "not-json", status: UNSUPPORTED_MEDIA_TYPE, title: "The request is not JSON" },
+  {
+    kind: "misdirected-request",
+    status: MISDIRECTED_REQUEST,
+    title: "The request is addressed to another host",
+  },
+  { kind: "boros-failed", status: INTERNAL_ERROR, title: "boros failed" },
+  { kind: "too-many-followers", status: SERVICE_UNAVAILABLE, title: "Too many clients follow the work" },
+] as const;
+
 /** The problem that every failed request is answered with. Its `type` names the kind of problem, the same every time. */
-const ProblemSchema = z.object({
-  type: z.string(),
-  title: z.string(),
-  status: z.number().int(),
-  detail: z.string(),
-});
+const ProblemSchema = z
+  .object({
+    type: z.string(),
+    title: z.string(),
+    status: z.number().int(),
+    detail: z.string(),
+  })
+  .meta({ oneOf: describeEachKindOfProblem() });
+
+function describeEachKindOfProblem(): unknown[] {
+  return PROBLEM_KINDS.map(({ kind, status, title }) => ({
+    properties: {
+      type: { const: `${PROBLEM_KIND_PREFIX}${kind}` },
+      title: { const: title },
+      status: { const: status },
+    },
+  }));
+}
 
 const PROBLEMS: readonly (readonly [number, string])[] = [
   [BAD_REQUEST, "The request cannot be read."],
@@ -27,6 +61,12 @@ const PROBLEMS: readonly (readonly [number, string])[] = [
   [NOT_FOUND, "There is no such thing here."],
   [CONFLICT, "The request conflicts with what exists."],
   [MISDIRECTED_REQUEST, "The Host of the request is not this machine."],
+  [INTERNAL_ERROR, "boros failed by itself, and nothing was recorded."],
+];
+
+const BODY_PROBLEMS: readonly (readonly [number, string])[] = [
+  [PAYLOAD_TOO_LARGE, "The body is larger than a request for work may be."],
+  [UNSUPPORTED_MEDIA_TYPE, "The body is not sent as application/json."],
 ];
 
 /** What a feed answers besides, when as many clients as it serves follow already. */
@@ -70,7 +110,7 @@ function contentOf(route: Route): unknown {
 }
 
 function operationOf(route: Route): unknown {
-  const told = route.feed ? [...PROBLEMS, FEED_PROBLEM] : PROBLEMS;
+  const told = [...PROBLEMS, ...(route.body ? BODY_PROBLEMS : []), ...(route.feed ? [FEED_PROBLEM] : [])];
   const problems = told.map(([status, description]) => [
     String(status),
     { description, content: { [PROBLEM_TYPE]: { schema: { $ref: "#/components/schemas/Problem" } } } },

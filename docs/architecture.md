@@ -248,6 +248,7 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 
 - **A request that cannot be served** is answered with a problem document: a `type` that names the kind of problem and never changes, such as `urn:boros:problem:not-found`, a `title`, the `status` and a `detail`.
   The `type` is a name to tell the kinds apart by, not an address.
+  `/v1/openapi.json` lists every kind, each with its status and its title, in its shape `Problem`, and each operation lists by status the problems it may be answered with.
 
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the program of the vendor.
   Readings asked together share one program, and one that the program does not answer in half a minute fails, and that program and everything it started are ended.
