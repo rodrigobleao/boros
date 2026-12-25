@@ -68,7 +68,7 @@ See `packages/kernel/src/envelope`.
 The log of an installation is kept for ever, so every shape of event, command and effect that some boros wrote stays readable.
 The kept log in `packages/kernel/src/testing/kept-log` holds one file for each such shape and whole streams with the status each ended in, all of their values made up, and a test of the kernel replays them.
 A stored event or effect passes through `packages/kernel/src/work/stored.ts` before its schema: it is the one place where an older shape becomes today's, and a shape that stops reading is mended there, never in the kept log.
-`pnpm rules` refuses a change that edits, moves or removes a file of the kept log, compared with where the change left the trunk or with the patch that boros hands to the gates of a stream, and refuses a kind of event, command or effect that has no file there.
+`pnpm rules` refuses a change that edits, moves or removes a file of the kept log, compared with where the change left the trunk or with the patch that boros hands to the gates of a stream, and refuses a kind of event, command or effect that has no file there, or that has an optional field at its top level that none of its files holds.
 
 ## Where each kind of rule lives
 

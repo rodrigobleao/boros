@@ -1,15 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { KEPT_LOG_DIR } from "../constants.ts";
-import { keptLogFindings, kindsOfTheLog, recordedLinesTouchedByPatch } from "./kept-log.ts";
+import {
+  folderOfRecordedLine,
+  keptLogFindings,
+  kindsOfTheLog,
+  type RecordedLine,
+  recordedLinesTouchedByPatch,
+} from "./kept-log.ts";
 
-const KINDS = { events: ["StreamOpened"], commands: ["OpenStream"], effects: ["PlanWork"] };
+const KINDS = {
+  events: [{ name: "StreamOpened", optionalKeys: [] }],
+  commands: [{ name: "OpenStream", optionalKeys: [] }],
+  effects: [{ name: "PlanWork", optionalKeys: [] }],
+};
+
+function recordedLineHolding(path: string, keys: readonly string[]): RecordedLine {
+  return { status: "read", path, keys };
+}
 
 const EVERY_KIND_RECORDED = [
   `${KEPT_LOG_DIR}/events/StreamOpened.intent-only.json`,
   `${KEPT_LOG_DIR}/commands/OpenStream.intent-only.json`,
   `${KEPT_LOG_DIR}/effects/PlanWork.intent.json`,
-  `${KEPT_LOG_DIR}/streams/first-delivery.jsonl`,
-];
+].map((path) => recordedLineHolding(path, []));
 
 const RECORDED_LINE = `${KEPT_LOG_DIR}/events/StreamOpened.intent-only.json`;
 
@@ -118,7 +131,11 @@ describe("the kept log of the repository rules", () => {
   });
 
   it("refuses a kind of event, of command and of effect that has no recorded line, and says where to add one", () => {
-    const kinds = { events: ["RunRefused"], commands: ["AfterEnded"], effects: ["Announce"] };
+    const kinds = {
+      events: [{ name: "RunRefused", optionalKeys: [] }],
+      commands: [{ name: "AfterEnded", optionalKeys: [] }],
+      effects: [{ name: "Announce", optionalKeys: [] }],
+    };
 
     expect(keptLogFindings(kinds, EVERY_KIND_RECORDED, undefined)).toEqual([
       {
@@ -150,21 +167,127 @@ describe("the kept log of the repository rules", () => {
       `${KEPT_LOG_DIR}/commands/StreamOpened.intent-only.json`,
       `${KEPT_LOG_DIR}/events/StreamOpenedTwice.intent-only.json`,
       `${KEPT_LOG_DIR}/events/StreamOpened.intent-only.txt`,
-    ];
-    const kinds = { events: ["StreamOpened"], commands: [], effects: [] };
+    ].map((path) => recordedLineHolding(path, []));
+    const kinds = { events: [{ name: "StreamOpened", optionalKeys: [] }], commands: [], effects: [] };
 
     expect(keptLogFindings(kinds, wherever, undefined).map(({ problem }) => problem)).toEqual([
       "The event StreamOpened has no recorded line. Without one, nothing holds a later change of its schema to what boros writes today.",
     ]);
   });
 
+  it("refuses an optional field that no recorded line of its kind holds, names it, and says where to record it", () => {
+    const kinds = {
+      events: [{ name: "PlanningStarted", optionalKeys: ["standsInFor"] }],
+      commands: [],
+      effects: [],
+    };
+    const lines = [
+      recordedLineHolding(`${KEPT_LOG_DIR}/events/PlanningStarted.planner-route.json`, ["type", "route"]),
+      recordedLineHolding(`${KEPT_LOG_DIR}/events/RunStarted.stands-in.json`, ["type", "standsInFor"]),
+    ];
+
+    expect(keptLogFindings(kinds, lines, undefined)).toEqual([
+      {
+        rule: "boros/kept-log",
+        where: `${KEPT_LOG_DIR}/events`,
+        problem:
+          "No recorded line of the event PlanningStarted holds its optional field standsInFor. Without one, a later change that renames or tightens the field stops reading what boros writes today, and no test fails.",
+        fix: `Add ${KEPT_LOG_DIR}/events/PlanningStarted.<what it shows>.json holding standsInFor: one event as the store keeps it, { "meta": ..., "body": ... }, with plain values made up for it. Never drop the field from the schema to quiet this check.`,
+      },
+    ]);
+  });
+
+  it("takes an optional field that one recorded line of its kind holds, though another line does not", () => {
+    const kinds = {
+      events: [{ name: "PlanningStarted", optionalKeys: ["standsInFor"] }],
+      commands: [],
+      effects: [],
+    };
+    const lines = [
+      recordedLineHolding(`${KEPT_LOG_DIR}/events/PlanningStarted.planner-route.json`, ["type", "route"]),
+      recordedLineHolding(`${KEPT_LOG_DIR}/events/PlanningStarted.stands-in.json`, ["type", "standsInFor"]),
+    ];
+
+    expect(keptLogFindings(kinds, lines, undefined)).toEqual([]);
+  });
+
+  it("gives a finding for each field that is missing, of a command and of an effect as of an event", () => {
+    const kinds = {
+      events: [],
+      commands: [{ name: "OpenStream", optionalKeys: ["askedIn", "evidence", "corrects"] }],
+      effects: [{ name: "PlanWork", optionalKeys: ["notBefore"] }],
+    };
+    const lines = [
+      recordedLineHolding(`${KEPT_LOG_DIR}/commands/OpenStream.with-evidence.json`, ["type", "evidence"]),
+      recordedLineHolding(`${KEPT_LOG_DIR}/effects/PlanWork.intent.json`, ["kind"]),
+    ];
+
+    expect(keptLogFindings(kinds, lines, undefined).map(({ where, problem }) => [where, problem])).toEqual([
+      [
+        `${KEPT_LOG_DIR}/commands`,
+        "No recorded line of the command OpenStream holds its optional field askedIn. Without one, a later change that renames or tightens the field stops reading what boros writes today, and no test fails.",
+      ],
+      [
+        `${KEPT_LOG_DIR}/commands`,
+        "No recorded line of the command OpenStream holds its optional field corrects. Without one, a later change that renames or tightens the field stops reading what boros writes today, and no test fails.",
+      ],
+      [
+        `${KEPT_LOG_DIR}/effects`,
+        "No recorded line of the effect PlanWork holds its optional field notBefore. Without one, a later change that renames or tightens the field stops reading what boros writes today, and no test fails.",
+      ],
+    ]);
+  });
+
+  it("refuses a recorded line that cannot be read, and does not take it for one that holds a field", () => {
+    const kinds = { ...KINDS, events: [{ name: "StreamOpened", optionalKeys: ["corrects"] }] };
+    const unread: RecordedLine = { status: "unread", path: RECORDED_LINE, why: "it ends too soon" };
+    const lines = [...EVERY_KIND_RECORDED.filter(({ path }) => path !== RECORDED_LINE), unread];
+
+    expect(keptLogFindings(KINDS, lines, undefined)).toEqual([
+      {
+        rule: "boros/kept-log",
+        where: RECORDED_LINE,
+        problem: "The check cannot read this recorded line: it ends too soon",
+        fix: "If this change adds the file, write it as one document of JSON, in the shape of the other files of its folder. If the file was there before, put it back as it was.",
+      },
+    ]);
+    expect(keptLogFindings(kinds, lines, undefined).map(({ where }) => where)).toEqual([
+      RECORDED_LINE,
+      `${KEPT_LOG_DIR}/events`,
+    ]);
+  });
+
+  it.each([
+    [`${KEPT_LOG_DIR}/events/StreamOpened.intent-only.json`, "events"],
+    [`${KEPT_LOG_DIR}/commands/OpenStream.intent-only.json`, "commands"],
+    [`${KEPT_LOG_DIR}/effects/PlanWork.intent.json`, "effects"],
+    [`${KEPT_LOG_DIR}/events/StreamOpened.intent-only.txt`, undefined],
+    [`${KEPT_LOG_DIR}/events-notes/StreamOpened.intent-only.json`, undefined],
+    [`${KEPT_LOG_DIR}/streams/first-delivery.ends.json`, undefined],
+    ["docs/events/StreamOpened.intent-only.json", undefined],
+  ])("takes %s for a recorded line of the folder %s", (path, folder) => {
+    expect(folderOfRecordedLine(path)).toBe(folder);
+  });
+
   it("knows every kind of event, command and effect from the schemas of the kernel", () => {
     const kinds = kindsOfTheLog();
-    expect(kinds.events).toContain("StreamOpened");
-    expect(kinds.events).toContain("ChangeRecorded");
-    expect(kinds.commands).toContain("OpenStream");
-    expect(kinds.commands).toContain("RecordChange");
-    expect(kinds.effects).toContain("PlanWork");
-    expect(kinds.effects).toContain("Announce");
+    const events = kinds.events.map(({ name }) => name);
+    const commands = kinds.commands.map(({ name }) => name);
+    const effects = kinds.effects.map(({ name }) => name);
+    expect(events).toContain("StreamOpened");
+    expect(events).toContain("ChangeRecorded");
+    expect(commands).toContain("OpenStream");
+    expect(commands).toContain("RecordChange");
+    expect(effects).toContain("PlanWork");
+    expect(effects).toContain("Announce");
+  });
+
+  it("knows which fields each kind may leave out, those with a default too, and no field it requires", () => {
+    const { events, commands, effects } = kindsOfTheLog();
+
+    expect(events).toContainEqual({ name: "PlanningStarted", optionalKeys: ["standsInFor"] });
+    expect(events.find(({ name }) => name === "StepRetryGranted")?.optionalKeys).toContain("rescue");
+    expect(commands).toContainEqual({ name: "StartWork", optionalKeys: ["held"] });
+    expect(effects).toContainEqual({ name: "DiagnoseStep", optionalKeys: ["notBefore"] });
   });
 });

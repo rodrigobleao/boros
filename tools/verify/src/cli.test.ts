@@ -167,10 +167,28 @@ describe("the command of the repository rules", () => {
     );
   });
 
+  it("refuses an optional field that no file of the kept log holds, and each file that it cannot read", () => {
+    const repositoryRoot = makeFixtureRepository();
+    const pathInKeptLog = (name: string) => join(repositoryRoot, KEPT_LOG_DIR, name);
+    rmSync(pathInKeptLog("events/PlanningStarted.stands-in.json"));
+    writeFileSync(pathInKeptLog("events/StreamMerged.cut-short.json"), '{ "body": {');
+    writeFileSync(pathInKeptLog("events/StreamMerged.with-no-body.json"), "{}");
+
+    const { stdout, stderr } = runRulesIn(repositoryRoot);
+
+    expect(stdout).toBe("Repository rules: 4 broken.\n");
+    expect(stderr).toContain("event PlanningStarted holds its optional field standsInFor.");
+    expect(stderr.match(/[\w.-]+(?= {2}boros\/kept-log\n {2}The check cannot read)/g)).toEqual([
+      "StreamMerged.cut-short.json",
+      "StreamMerged.with-no-body.json",
+    ]);
+    expect(stderr).toContain("The check cannot read this recorded line: SyntaxError: ");
+  });
+
   it("compares the kept log with where the change left the trunk, when boros hands over no patch", () => {
     const repositoryRoot = makeFixtureRepository();
     commitAsTheTrunk(repositoryRoot);
-    writeFileSync(join(repositoryRoot, RECORDED_LINE), "{}\n");
+    writeFileSync(join(repositoryRoot, RECORDED_LINE), '{ "meta": {}, "body": {} }\n');
     writeFileSync(join(repositoryRoot, "docs/glossary.md"), "# Glossary of the shop\n");
 
     const rules = runRulesIn(repositoryRoot);

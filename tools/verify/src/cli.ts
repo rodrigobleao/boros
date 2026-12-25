@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { z } from "zod";
 import {
   PATCH_VARIABLE,
   patchOfChangeUnderReview,
@@ -6,7 +7,13 @@ import {
 } from "./change-under-review.ts";
 import { capabilityFindings } from "./checks/capabilities.ts";
 import { agentGuideFindings, decisionRecordFindings, glossaryFindings } from "./checks/docs-limits.ts";
-import { keptLogFindings, kindsOfTheLog } from "./checks/kept-log.ts";
+import {
+  type FolderOfRecordedLines,
+  folderOfRecordedLine,
+  keptLogFindings,
+  kindsOfTheLog,
+  type RecordedLine,
+} from "./checks/kept-log.ts";
 import { SWEPT_LIST_PATH, SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
 import {
   AGENT_GUIDE_PATH,
@@ -30,6 +37,7 @@ import { listMessagesOfCommitsOfHead } from "./git-commits.ts";
 import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 import { languageFindings } from "./language.ts";
 import { namesNotCommentsFindings } from "./names-not-comments.ts";
+import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
 
 const FLAG_OF_PREFIXES_READ_AS_IF_SWEPT = "--as-if-swept";
 
@@ -42,6 +50,34 @@ const USAGE = `Usage: pnpm rules [${FLAG_OF_PREFIXES_READ_AS_IF_SWEPT} <prefix o
 Checks the rules of the repository. With ${FLAG_OF_PREFIXES_READ_AS_IF_SWEPT}, the files under each prefix are also
 held to the rule of names and no comments, as if they were enrolled in the sweep.
 `;
+
+const TopLevelKeysSchema = z.record(z.string(), z.unknown()).transform((fields) => Object.keys(fields));
+
+const SCHEMA_OF_THE_KEYS_HELD_IN_EACH_FOLDER = {
+  events: z.object({ body: TopLevelKeysSchema }).transform(({ body }) => body),
+  commands: TopLevelKeysSchema,
+  effects: TopLevelKeysSchema,
+} as const;
+
+function readRecordedLine(
+  repository: RepositoryFiles,
+  path: string,
+  folder: FolderOfRecordedLines,
+): RecordedLine {
+  try {
+    const written: unknown = JSON.parse(readTextOfRepositoryFile(repository, path));
+    return { status: "read", path, keys: SCHEMA_OF_THE_KEYS_HELD_IN_EACH_FOLDER[folder].parse(written) };
+  } catch (error) {
+    return { status: "unread", path, why: String(error) };
+  }
+}
+
+function readRecordedLinesOfRepository(repository: RepositoryFiles): RecordedLine[] {
+  return repository.paths.flatMap((path) => {
+    const folder = folderOfRecordedLine(path);
+    return folder === undefined ? [] : [readRecordedLine(repository, path, folder)];
+  });
+}
 
 function prefixesAskedAsIfSwept(commandArguments: readonly string[]): string[] | undefined {
   const [flag, ...prefixes] = commandArguments;
@@ -62,7 +98,7 @@ function collectFindings(prefixesReadAsIfSwept: readonly string[], patchOfChange
     ...everyFileFindings(repository),
     ...keptLogFindings(
       kindsOfTheLog(),
-      repository.paths,
+      readRecordedLinesOfRepository(repository),
       patchOfChangeUnderReview(".", process.env, KEPT_LOG_DIR),
     ),
     ...documentFindings(repository),
