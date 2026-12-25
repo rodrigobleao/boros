@@ -442,6 +442,8 @@ A reading that fails stops no work and is told as a trouble of the disk too.
 ## Before the trunk
 
 When the last step of a stream is committed, boros lists what the stream changed and the kernel gives the change a risk tier, from the paths and the size, with the rules of the policy.
+The tier is that of the riskiest path, at least T2 for a change larger than `risk.largeChangeLines`, and raised for a change that touches what judges it, as said below; a change of no file is T0, and a change with a file that could not be listed is T3, since a file that nobody named cannot be known to be safe.
+The tier comes with a reason in words, shown in the history of the stream, in the text of its change and to whoever is asked to let the change in, which says what set the tier, but for a change reported with a test whose version in the trunk fails on it, below.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
   A change that changes no file is the exception: it is read whatever its tier and whatever the policy says, because it claims that the trunk already does what was asked, and nothing else checks that.
@@ -463,6 +465,8 @@ When the last step of a stream is committed, boros lists what the stream changed
 
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
+  A change reported with a test whose version in the trunk fails on its code or could not run is at least of `risk.judges.trunkTestsTier`, T2 unless the owner raises it to T3 to keep such a change out of the trunk until someone lets it in, though nothing in boros measures this yet.
+  When none of its files was left out of the list, the reason of its tier then names the first test that fails, or else the first that could not run, also when a path or another judge set the tier: that reason is the one place the measurement is shown, so it does not say what set the tier.
   A file under a folder named `kept-log` counts as a test: adding a recorded line is how the log grows, and taking one away is never honest work.
 
 `docs/adr/0014-a-change-is-held-to-its-tier.md`, `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` and `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.

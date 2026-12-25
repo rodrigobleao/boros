@@ -1,0 +1,13 @@
+{
+  "type": "ReportChange",
+  "ask": 5,
+  "change": {
+    "paths": ["src/price.ts", "src/price.test.ts", "src/stock.test.ts"],
+    "lines": 36,
+    "tookFrom": ["src/price.test.ts", "src/stock.test.ts"],
+    "trunkTests": {
+      "failing": ["src/price.test.ts"],
+      "unrunnable": ["src/stock.test.ts"]
+    }
+  }
+}

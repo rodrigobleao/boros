@@ -78,7 +78,6 @@ export type Steady =
       readonly status: "reviewing";
       readonly head: CommitId;
       readonly tier: Tier;
-      /** What set the tier, for whoever is asked to let the change in. */
       readonly because: string;
       /** What of its own judges the change touches, for the reviewer to look at first. */
       readonly judges: Judges | undefined;

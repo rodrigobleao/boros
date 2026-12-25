@@ -47,6 +47,13 @@ export const ChangeSchema = z
      * project whatever it is called, so a change to it changes what judges the change.
      */
     runByGates: z.array(PathSchema).max(MAX_CHANGED_PATHS).optional(),
+    trunkTests: z
+      .object({
+        failing: z.array(PathSchema).max(MAX_CHANGED_PATHS),
+        unrunnable: z.array(PathSchema).max(MAX_CHANGED_PATHS),
+      })
+      .readonly()
+      .optional(),
   })
   .readonly();
 export type Change = z.infer<typeof ChangeSchema>;
@@ -191,6 +198,7 @@ const JudgesRuleSchema = z.strictObject({
    * may so have every such change read, and keep a change to the checks out of the trunk until let in.
    */
   testsTier: TierSchema.default("T2"),
+  trunkTestsTier: TierSchema.default("T2"),
   /** What decides how a change is checked, or tells an agent how to work. Any change to these counts. */
   paths: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_JUDGE_PATHS),
   /** The tests. Adding to them judges more, so only a change that takes something away from them counts. */
@@ -236,7 +244,6 @@ function tierOfPath(path: string, risk: Risk): Tier {
 
 export type Assessment = {
   readonly tier: Tier;
-  /** What set the tier, in words for whoever reads why a change was reviewed or held. */
   readonly because: string;
   /** What of its own judges the change touches. Absent when it touches none. */
   readonly judges?: Judges;
@@ -275,13 +282,23 @@ export function filesOf(change: Change): number {
   return change.paths.length + (change.omitted ?? 0);
 }
 
-/**
- * The tier of a change: that of its riskiest path, raised to T2 when the change is large, and to
- * the tiers of the policy when it touches what judges it. A change that touches nothing is T0. A
- * change with files that are not named is of the highest tier: a file that nobody named cannot be
- * known to be safe.
- */
 export function assess(change: Change, risk: Risk): Assessment {
+  const assessed = assessWithoutTrunkTests(change, risk);
+  const isEveryFileNamed = filesOf(change) === change.paths.length;
+  const measured = isEveryFileNamed ? describeFirstTrunkTestNotPassing(change) : undefined;
+  if (measured === undefined) return assessed;
+  return { ...assessed, tier: higher(assessed.tier, risk.judges.trunkTestsTier), because: measured };
+}
+
+function describeFirstTrunkTestNotPassing(change: Change): string | undefined {
+  const [failing] = change.trunkTests?.failing ?? [];
+  if (failing !== undefined) return `The trunk's version of ${failing} fails on the code of the change.`;
+  const [unrunnable] = change.trunkTests?.unrunnable ?? [];
+  if (unrunnable === undefined) return undefined;
+  return `The trunk's version of ${unrunnable} could not run on the code of the change.`;
+}
+
+function assessWithoutTrunkTests(change: Change, risk: Risk): Assessment {
   const byPaths = assessPaths(change, risk);
   const judges = (change.omitted ?? 0) > 0 ? undefined : judgesOf(change, risk);
   if (!judges) return byPaths;
