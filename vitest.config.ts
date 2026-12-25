@@ -1,5 +1,4 @@
 import { defineConfig } from "vitest/config";
-import { TestsPassedOnRetryReporter } from "./tools/verify/src/tests-tried-again.ts";
 
 /**
  * How long a test, or what prepares one, may take. Many tests run a real git or start programs, and a
@@ -14,6 +13,5 @@ export default defineConfig({
     testTimeout: TEST_TIMEOUT_MS,
     hookTimeout: TEST_TIMEOUT_MS,
     allowOnly: false,
-    reporters: ["default", new TestsPassedOnRetryReporter()],
   },
 });

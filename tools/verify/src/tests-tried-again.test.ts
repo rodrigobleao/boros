@@ -29,7 +29,7 @@ afterEach(() => {
 
 function runRepositoryTestsRetryingIn(root: string) {
   const vitest = join(REPOSITORY_ROOT, "node_modules", "vitest", "vitest.mjs");
-  const config = join(REPOSITORY_ROOT, "vitest.config.ts");
+  const config = join(REPOSITORY_ROOT, "vitest.forge.config.ts");
   const options = ["--config", config, "--root", root, "--globals", "--retry=1"];
   return spawnSync(process.execPath, [vitest, "run", ...options], {
     env: { PATH: process.env["PATH"] },

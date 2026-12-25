@@ -444,7 +444,7 @@
       }
     },
     {
-      "includes": ["vitest.config.ts"],
+      "includes": ["vitest.config.ts", "vitest.forge.config.ts"],
       "linter": {
         "rules": {
           "style": {

@@ -69,7 +69,7 @@ jobs:
       # A test that fails is tried once more, and the check passes when it passes then. The report of
       # the tests says so in a fixed line for each such test, so that a test that answers by chance is
       # named, and the whole check is not asked again.
-      - run: pnpm test --retry=1
+      - run: pnpm test --retry=1 --config vitest.forge.config.ts
 
   # Looks for a key in the commits that a push brings, with a published scanner: work pushed by hand
   # never passes through boros, which looks for one itself before it offers a stream. Go checks the
