@@ -2,7 +2,7 @@ import { isAbsolute, normalize, sep } from "node:path";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { z } from "zod";
 
-/** A script is a handful of steps written by hand. More than this is not a test fixture. */
+// why: a script is a handful of actions written by hand, and more than that is no test fixture; held by "takes a script of 50 actions and refuses one of 51, which is no longer a handful written by hand"
 const MAX_ACTIONS = 50;
 const MAX_PATH_CHARS = 300;
 const MAX_CONTENT_CHARS = 100_000;
@@ -25,16 +25,13 @@ const ActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("append"), path: PathSchema, content: z.string().max(MAX_CONTENT_CHARS) }),
   z.object({ kind: z.literal("remove"), path: PathSchema }),
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(MAX_WAIT_MS) }),
-  /**
-   * Ends the run as one that the runtime could not take, to be tried again after `ms`. It does so
-   * once: it leaves `marker` in the workspace, and the run that finds the marker removes it and goes on.
-   */
+  // why: a postponement happens once, since the run that finds the marker it left in the workspace removes it and goes on; held by "puts a run off once, by a marker it leaves in the workspace, and goes on the next time"
   z.object({
     kind: z.literal("postpone"),
     ms: z.number().int().min(0).max(MAX_WAIT_MS),
     marker: PathSchema,
   }),
-  /** Fails the run. With `untilAttempt`, it fails only the attempts before that one. */
+  // why: with `untilAttempt` the script fails only the attempts before that one, and not that one; held by "fails only the attempts before the one the script names"
   z.object({
     kind: z.literal("fail"),
     why: z.string().min(1),

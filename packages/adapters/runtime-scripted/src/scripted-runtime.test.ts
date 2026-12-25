@@ -37,8 +37,7 @@ describe("the scripted runtime", () => {
     const ended = runtime.start(request(actions), told.signal);
     told.abort();
 
-    // No clock is read to see that it ended at once: the wait is a minute, the longest that a
-    // script may ask for, and a runtime that waited it out would outlive the time limit of a test.
+    // why: no clock is read to see that it ended at once, since waiting out a minute, the longest wait of a script, outlives the time limit of a test; held by "takes a wait of a minute, the longest a script may ask for, and refuses a longer one"
     expect((await ended).ending).toEqual({ kind: "failed", why: "The script was told to stop." });
     expect(existsSync(join(workspace, "after-the-wait.txt"))).toBe(false);
   });
@@ -73,6 +72,41 @@ describe("the scripted runtime", () => {
     },
   );
 
+  it("removes a whole folder, and a path that is not there, as done", async () => {
+    await endingOf([{ kind: "write", path: "gone/deep/file.txt", content: "x" }]);
+    const ending = await endingOf([
+      { kind: "remove", path: "gone" },
+      { kind: "remove", path: "never-there.txt" },
+    ]);
+    expect(ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Carried out 2 actions." },
+    });
+    expect(existsSync(join(workspace, "gone"))).toBe(false);
+  });
+
+  it("goes on after a wait when it is not told to stop, whether or not it could be", async () => {
+    const actions = [{ kind: "wait", ms: 0 }];
+    const done = { kind: "answered", answer: { status: "done", summary: "Carried out 1 actions." } };
+    expect((await runtime.start(request(actions))).ending).toEqual(done);
+    expect((await runtime.start(request(actions), new AbortController().signal)).ending).toEqual(done);
+  });
+
+  it("says each thing that is wrong when the instructions are JSON but not a script", async () => {
+    const outside = { kind: "write", path: "../escaped.txt", content: "x" };
+    expect(await endingOf([outside, { ...outside, path: ".git/config" }])).toEqual({
+      kind: "failed",
+      why: "Not a script. A script may only touch files inside the workspace. A script may only touch files inside the workspace.",
+    });
+  });
+
+  it("leaves a marker in a folder of the workspace that is not there yet", async () => {
+    const actions = [{ kind: "postpone", ms: 0, marker: "markers/deep/come-back.marker" }];
+    expect((await endingOf(actions)).kind).toBe("postponed");
+    expect(existsSync(join(workspace, "markers/deep/come-back.marker"))).toBe(true);
+    expect((await endingOf(actions)).kind).toBe("answered");
+  });
+
   it("fails the run when the script says so, and stops there", async () => {
     const ending = await endingOf([
       { kind: "fail", why: "the tests do not pass" },
@@ -93,14 +127,15 @@ describe("the scripted runtime", () => {
     expect(report.ending).toEqual({ kind: "failed", why: "Not a script. The instructions are not JSON." });
   });
 
-  it("puts a run off once when the script says so, and goes on the next time", async () => {
+  it("puts a run off once, by a marker it leaves in the workspace, and goes on the next time", async () => {
     const actions = [
       { kind: "postpone", ms: 5_000, marker: "come-back.marker" },
       { kind: "write", path: "after.txt", content: "done" },
     ];
     const before = Date.now();
     const first = await endingOf(actions);
-    expect(first).toMatchObject({ kind: "postponed" });
+    expect(first).toMatchObject({ kind: "postponed", why: "The script says to come back later." });
+    expect(existsSync(join(workspace, "come-back.marker"))).toBe(true);
     expect(first.kind === "postponed" && first.until).toBeGreaterThanOrEqual(before + 5_000);
     expect(existsSync(join(workspace, "after.txt"))).toBe(false);
 
@@ -127,7 +162,16 @@ describe("the scripted runtime", () => {
     };
 
     expect(await verdictOf(undefined)).toEqual({ verdict: "approve", findings: [] });
-    expect(await verdictOf("reject")).toMatchObject({ verdict: "reject", findings: [{ path: "README.md" }] });
+    expect(await verdictOf("reject")).toEqual({
+      verdict: "reject",
+      findings: [
+        {
+          path: "README.md",
+          problem: "The scripted reviewer was told to find a problem.",
+          evidence: "The route of the review names a reviewer that rejects.",
+        },
+      ],
+    });
     expect(await verdictOf("reject-once", 1)).toMatchObject({ verdict: "reject" });
     expect(await verdictOf("reject-once", 2)).toMatchObject({ verdict: "approve" });
     expect(await verdictOf("nobody")).toEqual({
@@ -241,8 +285,10 @@ describe("the scripted runtime", () => {
   });
 
   it("says how long it took and that it cost nothing", async () => {
+    const before = Date.now();
     const report = await runtime.start(request([{ kind: "wait", ms: 30 }]));
     expect(report.usage.durationMs).toBeGreaterThanOrEqual(25);
+    expect(report.usage.durationMs).toBeLessThanOrEqual(Date.now() - before);
     expect(report.usage.costMicroUsd).toBe(0);
     expect(report).not.toHaveProperty("session");
   });

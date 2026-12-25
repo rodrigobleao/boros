@@ -801,6 +801,13 @@ The application asks for it at the first, `AgentRuntime`: what starts a run, or 
 One adapter stands behind it, and makes each run a job.
 Inside the process of that job the run is carried out at the second, `VendorRuntime`: by Claude, or by the runtime that follows a script.
 It can be told to stop there, and it remembers nothing.
+
+The runtime that follows a script carries out only the steps of a stream as scripts, and answers every other purpose with no model behind it.
+It answers a review by the reviewer, and a diagnosis by the diagnoser, that the route names as its model, and touches nothing.
+It answers a planning with the plan that the intent already is in JSON, and a new plan of what is left with the plan that the intent holds under `replan`.
+It answers an interview with the JSON that its instructions are, never followed as a script.
+It proposes what the project wrote in JSON in its variable `BOROS_SCRIPTED_PROPOSALS`, and nothing for a project that wrote none.
+What it answers is written as it is, and whoever asked reads what the answer holds.
 The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/runtimes.ts`.
 
 Reading how much of a plan is used is behind no port.

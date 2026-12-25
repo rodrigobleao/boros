@@ -32,6 +32,7 @@ async function carryOut(
       await rm(inWorkspace(action.path), { force: true, recursive: true });
       return undefined;
     case "wait":
+      // why: a wait ends at once when the run is told to stop, and the run ends there; held by "ends at once when it is told to stop in the middle of a wait, and does nothing of what came next"
       await sleep(action.ms, undefined, { signal: stop }).catch(() => undefined);
       return stop?.aborted ? { kind: "failed", why: TOLD_TO_STOP } : undefined;
     case "postpone": {
