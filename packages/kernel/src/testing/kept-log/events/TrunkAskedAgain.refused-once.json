@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "orders-page-event-11",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 11,
+    "causedBy": "orders-page-command-10",
+    "occurredAt": 1766301080000
+  },
+  "body": {
+    "type": "TrunkAskedAgain",
+    "gate": "verify",
+    "detail": "2 tests failed on main"
+  }
+}

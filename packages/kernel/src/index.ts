@@ -166,3 +166,4 @@ export {
   wantsPlace,
 } from "./work/state.ts";
 export { storedEffect, storedEvent } from "./work/stored.ts";
+export { isTrunkRead, type TrunkOutcome } from "./work/trunk.ts";

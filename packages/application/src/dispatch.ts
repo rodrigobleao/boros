@@ -3,15 +3,18 @@ import {
   type Change,
   CommandIdSchema,
   type CommandMeta,
+  type CommitId,
+  type Effect,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   MAX_SUMMARY_CHARS,
   nextEffectTryAt,
   type Place,
   type StreamCommand,
+  type TrunkOutcome,
 } from "@boros/kernel";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
-import { carryOutChecks, carryOutGates } from "./carry-out-gates.ts";
+import { carryOutChecks, carryOutGates, withTail } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
@@ -117,6 +120,37 @@ function noteRecord(app: Application, pending: PendingEffect, record: Place): Pr
   );
 }
 
+async function judgeTrunkAtCommit(
+  app: Application,
+  project: ProjectConfig,
+  commit: CommitId,
+): Promise<TrunkOutcome> {
+  try {
+    // why: a refusal longer than the log holds would never be recorded; held by "is red when a check printed more than the log holds, with its first line and the end of what it printed"
+    const outcome = withTail(await app.checks.judge(project, commit));
+    if (outcome.kind === "passed") return outcome;
+    return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
+  } catch (error) {
+    return { kind: "unread", why: saidBy(error).slice(0, MAX_SUMMARY_CHARS) };
+  }
+}
+
+async function readTrunkAfterEntry(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  effect: Extract<Effect, { kind: "ReadTrunk" }>,
+): Promise<undefined> {
+  if (!project.checks) return undefined;
+  const outcome = await judgeTrunkAtCommit(app, project, effect.commit);
+  const meta = systemCommandMeta(app, pending.origin);
+  const { commit, reading } = effect;
+  await app.store.transaction((tx) =>
+    handleCommand(app, tx, meta, pending.stream, { type: "ReportTrunk", commit, reading, outcome }),
+  );
+  return undefined;
+}
+
 /** Carries out one effect through the ports, and says what it found. An announcement finds nothing. */
 async function perform(app: Application, pending: PendingEffect): Promise<Answer | undefined> {
   const project = app.projects.find(pending.origin.project);
@@ -125,6 +159,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
   switch (effect.kind) {
     case "Announce":
       return announce(app, project, pending);
+    case "ReadTrunk":
+      return readTrunkAfterEntry(app, project, pending, effect);
     case "PlanWork":
       return carryOutPlanning(app, project, pending, effect);
     case "ExecuteRun":
@@ -178,14 +214,15 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
   return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
 }
 
-/**
- * Says that an effect was given up which asked nothing, so that no stream is told of it: the
- * notice that a stream is over. Nothing else would ever say that nobody received it, or why. It is
- * a trouble of that one effect, which stays given up: it is said once.
- */
+function describeLostEffect(pending: PendingEffect): string {
+  return pending.effect.kind === "ReadTrunk"
+    ? `The reading of the trunk after the stream ${pending.stream} entered it`
+    : `The notice that the stream ${pending.stream} is over`;
+}
+
 function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, why: string): void {
   app.troubles.tell(`the effect ${pending.id}`, [
-    `The notice that the stream ${pending.stream} is over was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
+    `${describeLostEffect(pending)} was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
   ]);
 }
 

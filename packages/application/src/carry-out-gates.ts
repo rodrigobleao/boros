@@ -54,7 +54,7 @@ function untaken(thrown: unknown): GateOutcome {
  * first line is kept too when it is short: a check at a forge says there which check it is, how it
  * ended and where it is seen, and whoever mends the work needs that as much as the end.
  */
-function withTail(outcome: GateOutcome): GateOutcome {
+export function withTail(outcome: GateOutcome): GateOutcome {
   if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
   const { detail } = outcome;
   // Nothing, for output of one line: no line ends in it.

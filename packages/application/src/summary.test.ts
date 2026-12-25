@@ -12,6 +12,7 @@ const BEGINNING = at(0);
 const FAR_AWAY = at(1_000_000);
 const FAR_FUTURE = at(1_000_000_000_000);
 const DAY_MS = 86_400_000;
+const UNREAD = { kind: "unread" };
 
 async function historiesOf(app: TestApplication, ...names: string[]) {
   return Promise.all(names.map((name) => historyOf(app, id(name))));
@@ -37,7 +38,7 @@ describe("the summary of what boros did over a window", () => {
 
     const summary = summaryOf(await historiesOf(app, "good"), BEGINNING, FAR_AWAY);
     expect(summary.merged).toEqual([
-      { stream: id("good"), intent: "Sell books", commit: app.world.trunk, at: at(5_000) },
+      { stream: id("good"), intent: "Sell books", commit: app.world.trunk, trunk: UNREAD, at: at(5_000) },
     ]);
     expect(summary.stopped).toEqual([]);
   });
@@ -53,8 +54,15 @@ describe("the summary of what boros did over a window", () => {
     const summary = summaryOf(await historiesOf(app, "empty", "full"), BEGINNING, FAR_AWAY);
     const commit = expect.any(String);
     expect(summary.merged).toEqual([
-      { stream: id("empty"), intent: "Sell books", commit, changedNothing: true, at: at(5_000) },
-      { stream: id("full"), intent: "Sell books", commit, at: at(5_000) },
+      {
+        stream: id("empty"),
+        intent: "Sell books",
+        commit,
+        changedNothing: true,
+        trunk: UNREAD,
+        at: at(5_000),
+      },
+      { stream: id("full"), intent: "Sell books", commit, trunk: UNREAD, at: at(5_000) },
     ]);
     // The summary is a document that the API answers: its schema reads back all of what it says.
     expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary))).merged).toEqual(summary.merged);

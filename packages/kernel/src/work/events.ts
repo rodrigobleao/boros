@@ -262,6 +262,10 @@ export const changeEventSchemas = [
    * this is where it is seen. It is said again only when the record is somewhere else.
    */
   z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
+  z.object({ type: z.literal("TrunkAskedAgain"), ...GateFailureSchema.shape }),
+  z.object({ type: z.literal("TrunkPassed") }),
+  z.object({ type: z.literal("TrunkFailed"), ...GateFailureSchema.shape }),
+  z.object({ type: z.literal("TrunkUnread"), why: SummarySchema }),
 ] as const;
 
 export type PlanningEvent = z.infer<(typeof planningEventSchemas)[number]>;

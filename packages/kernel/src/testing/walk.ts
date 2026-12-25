@@ -9,6 +9,8 @@ import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
+import { FIRST_READING } from "../work/trunk.ts";
+import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
 
 /**
@@ -64,15 +66,6 @@ function postponedAt(turn: number) {
 /** What gates that refuse the work say, different at each turn so that one refusal is told from another. */
 function refusalAt(turn: number) {
   return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` } as const;
-}
-
-/** A walk knows this many places for the record of a change: a stream is told the same one again, and another one. */
-const RECORD_PLACES = 2;
-
-/** Where whoever opened the record of the change says it is seen, decided by the turn. */
-export function recordAt(turn: number): StreamCommand {
-  const number = (turn % RECORD_PLACES) + 1;
-  return { type: "RecordChange", record: { address: `https://forge.test/shop/pull/${number}`, number } };
 }
 
 /** The number of the last thing the stream asked for. */
@@ -162,8 +155,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];
-    case "absent":
     case "merged":
+      return trunkReports(state, turn);
+    case "absent":
     case "parked":
     case "inconsistent":
       return [];
@@ -215,6 +209,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     { type: "ReportLocalGatesPassed", ask },
     recordAt(turn),
+    { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),
   ];

@@ -27,6 +27,8 @@ const lives = fc.array(fc.tuple(plan, policy, fc.array(fc.nat(), { maxLength: 30
 
 let databases = 0;
 
+const isEventFromBeforeTrunkReadings = (body: { type: string }) => !body.type.startsWith("Trunk");
+
 describe("the change of the tables that fills the open streams", () => {
   it("says of every stream what the rule of the kernel says of its events", async () => {
     let ended = 0;
@@ -45,6 +47,7 @@ describe("the change of the tables that fills the open streams", () => {
           const turns = walk(steps, limits, picks, true);
           turns
             .flatMap((turn) => turn.events)
+            .filter(isEventFromBeforeTrunkReadings)
             .forEach((body, at) => {
               insert.run(stream, at + 1, "acme", "shop", "{}", JSON.stringify(body));
             });

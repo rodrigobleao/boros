@@ -148,6 +148,7 @@ describe("where the record of the change of a stream is seen", () => {
     expect(told(TEST_POLICY, recorded, merged).after).toStrictEqual({
       status: "merged",
       commit: recorded.head,
+      trunk: { kind: "asked", reading: 1 },
       record: PULL,
     });
   });

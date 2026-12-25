@@ -73,13 +73,59 @@
                         "type": "boolean",
                         "const": true
                       },
+                      "trunk": {
+                        "default": {
+                          "kind": "unread"
+                        },
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "green"
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "red"
+                              },
+                              "gate": {
+                                "type": "string"
+                              },
+                              "detail": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["kind", "gate", "detail"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "unread"
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
                       "at": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
                       }
                     },
-                    "required": ["stream", "commit", "at"],
+                    "required": ["stream", "commit", "trunk", "at"],
                     "additionalProperties": false
                   }
                 },

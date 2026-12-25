@@ -87,7 +87,8 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
-          if (!isOver(turn.before) || turn.events.length === 0) continue;
+          const merged = turn.before.status === "merged";
+          if (!isOver(turn.before) || merged || turn.events.length === 0) continue;
           expect(turn.before.status).toBe("parked");
           // A cancel leaves a parked stream where it is: only its reason changes.
           if (turn.command.type === "CancelStream") {
@@ -95,6 +96,18 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
             continue;
           }
           expect(["ResumeStream", "AuthorizeStream"]).toContain(turn.command.type);
+        }
+      }),
+    );
+  });
+
+  it("stays in the trunk once it is merged, and is told only what the checks said of the trunk after it", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const turn of walk(steps, limits, picks, true)) {
+          if (turn.before.status !== "merged" || turn.events.length === 0) continue;
+          expect(turn.command.type).toBe("ReportTrunk");
+          expect(turn.after).toMatchObject({ status: "merged", commit: turn.before.commit });
         }
       }),
     );

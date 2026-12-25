@@ -40,8 +40,7 @@ describe("the checks of a project that run where its remote is", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
     const order = app.world.log.filter((line) => /^(gates|offer)/.test(line));
     expect(order).toEqual(["gates stream-1", "offer stream-1"]);
-    expect(checks.judged).toHaveLength(1);
-    expect(checks.judged[0]).toMatch(/^[0-9a-f]{40}$/);
+    expect(checks.judged).toEqual([expect.stringMatching(/^[0-9a-f]{40}$/), app.world.trunk]);
   });
 
   it("judge the candidate as it would be in the trunk, when the trunk moved while the stream was at work", async () => {
@@ -99,7 +98,7 @@ describe("the checks of a project that run where its remote is", () => {
     const [, again] = app.world.requests.filter((request) => request.purpose === "implement");
     expect(`${again?.brief.opening}\n${again?.brief.followUp}`).toContain("the check verify refused it");
     expect(`${again?.brief.opening}\n${again?.brief.followUp}`).toContain("2 tests failed");
-    expect(checks.judged).toHaveLength(2);
+    expect(checks.judged).toHaveLength(3);
   });
 
   it("are asked again like any gate when one refuses, unless the project says that one is certain", async () => {
@@ -149,8 +148,10 @@ describe("the checks of a project that run where its remote is", () => {
     // The agent was asked for the work once: no attempt was spent on checks that did not judge it.
     expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
     // The question was asked three times of the first candidate, and once of the one that the forge judged.
-    expect(checks.judged).toHaveLength(4);
-    expect(new Set(checks.judged).size).toBe(2);
+    const judgedBeforeEntry = checks.judged.slice(0, -1);
+    expect(judgedBeforeEntry).toHaveLength(4);
+    expect(new Set(judgedBeforeEntry).size).toBe(2);
+    expect(checks.judged.at(-1)).toBe(app.world.trunk);
   });
 
   it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
@@ -178,6 +179,9 @@ describe("the checks of a project that run where its remote is", () => {
 /** A refusal counts at once, so that the round after it follows another run and takes another candidate. */
 const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
 
+const readGreen = { kind: "read", verdict: "green" };
+const CALLS_THAT_READ_TRUNK_AFTER_ENTRY = 1;
+
 /**
  * The work on one step of a project with checks at its remote, and where in its calls to the
  * outside world each round of gates offers its candidate and asks the checks about it.
@@ -195,7 +199,7 @@ function checkedWorld(refusals: number) {
   const world = new FakeWorld();
   const checks = new FakeChecks();
   checks.onChecks = (commit) =>
-    world.candidates.taken.findIndex((taken) => taken.commit === commit) < refusals
+    world.candidates.taken.slice(0, refusals).some((taken) => taken.commit === commit)
       ? { kind: "failed", gate: "verify", detail: "2 tests failed" }
       : { kind: "passed" };
   return { world, checks };
@@ -203,7 +207,8 @@ function checkedWorld(refusals: number) {
 
 describe.each([passing, refusedOnce])(
   "the process dying at any call, with checks at the remote that $checks",
-  ({ calls, offers, judgments }) => {
+  ({ calls: callsBeforeTrunkIsRead, offers, judgments }) => {
+    const calls = callsBeforeTrunkIsRead + CALLS_THAT_READ_TRUNK_AFTER_ENTRY;
     const rounds = judgments.length;
 
     it("dies at every call that the work makes: none is left out", async () => {
@@ -229,7 +234,11 @@ describe.each([passing, refusedOnce])(
         const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
         await runUntilIdle(survivor);
 
-        expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+        expect(await statusOf(survivor, stream)).toEqual({
+          status: "merged",
+          commit: world.trunk,
+          trunk: readGreen,
+        });
         expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
         const kinds = (await historyOf(survivor, stream)).map((event) => event.body.type);
         expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(rounds - 1);
@@ -245,9 +254,13 @@ describe.each([passing, refusedOnce])(
         expect(world.candidates.offered).toEqual(
           candidates.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
         );
-        expect(checks.judged).toEqual(
-          candidates.flatMap((commit, round) => (diedAfter(judgments[round]) ? [commit, commit] : [commit])),
-        );
+        const trunkReadLast = diedAfter(calls) ? [world.trunk, world.trunk] : [world.trunk];
+        expect(checks.judged).toEqual([
+          ...candidates.flatMap((commit, round) =>
+            diedAfter(judgments[round]) ? [commit, commit] : [commit],
+          ),
+          ...trunkReadLast,
+        ]);
       },
     );
   },

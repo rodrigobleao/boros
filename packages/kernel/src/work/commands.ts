@@ -23,6 +23,7 @@ import {
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
+import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
 
 /**
  * A runtime that could not take the work now, as when its quota is used up, until the instant it
@@ -191,6 +192,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ResumeStream") }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
+  z.object({
+    type: z.literal("ReportTrunk"),
+    commit: CommitIdSchema,
+    reading: ReadingSchema,
+    outcome: TrunkOutcomeSchema,
+  }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;
 

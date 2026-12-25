@@ -146,7 +146,9 @@ function mustBeReadable(
  * the stream was taken up again. The notices and the work of the other streams stay as they are. Told later they would say nothing, and the notice that waits for
  * its next try would hold back the work of the stream that follows it, which is asked for after it.
  */
-async function giveUpNotices(tx: WorkTransaction, stream: StreamId): Promise<void> {
+async function giveUpNotices(tx: WorkTransaction, stream: StreamId, after: StreamState): Promise<void> {
+  // why: nobody received the notice of an end that still holds; held by "keeps the notice that the stream is in the trunk when what was read of the trunk is told first"
+  if (isOver(after)) return;
   for (const { id, stream: of, effect } of await tx.pendingEffects()) {
     if (of === stream && effect.kind === "Announce") await tx.completeEffect(id);
   }
@@ -188,9 +190,8 @@ export async function handleCommand(
   // Said with the events, in their transaction: the work reads the open streams only, so a stream
   // that is in the trunk costs it nothing more, and one that is taken up again is found again.
   await tx.setOpen(stream, isOpen(after));
-  // A stream that is over takes a command only to leave its end, whose notice then tells nothing.
   // unobservable: duration: a stream that is not over has no notice waiting; this spares reading the effects at every other command
-  if (isOver(before)) await giveUpNotices(tx, stream);
+  if (isOver(before)) await giveUpNotices(tx, stream, after);
   await tx.enqueue(effects);
   return { kind: "accepted", events };
 }

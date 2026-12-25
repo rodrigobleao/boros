@@ -12,6 +12,8 @@ const CUT_MARK = "...";
 
 const instant = (at: number) => new Date(at).toISOString();
 
+const showOutsideTextOnOneLine = (text: string) => withoutTerminalSequences(oneLine(text));
+
 /** A section: its title, then its lines indented, or one line that says nothing is in it. */
 function section(title: string, empty: string, lines: readonly string[]): string[] {
   return lines.length === 0 ? [`${title}: ${empty}`] : [`${title}:`, ...lines.map((line) => `  ${line}`)];
@@ -23,7 +25,7 @@ function section(title: string, empty: string, lines: readonly string[]): string
  */
 function about(intent: string): string {
   const [sentence = ""] = intent.trim().split(/(?<=\.)\s|\n/);
-  const shown = sentence.trim();
+  const shown = showOutsideTextOnOneLine(sentence);
   return shown.length <= INTENT_SHOWN_CHARS ? shown : `${shown.slice(0, INTENT_SHOWN_CHARS)}${CUT_MARK}`;
 }
 
@@ -36,31 +38,41 @@ const short = (commit: string | undefined) => commit?.slice(0, SHORT_COMMIT_CHAR
 const letIn = (stream: string, head: string | undefined) =>
   head === undefined ? `boros authorize ${stream}` : `boros authorize ${stream} --commit ${head}`;
 
+function describeTrunkAfterEntry(trunk: WorkSummary["merged"][number]["trunk"]): string {
+  switch (trunk.kind) {
+    case "green":
+      return "trunk green after it";
+    case "red":
+      return `trunk red after it, gate ${showOutsideTextOnOneLine(trunk.gate)}`;
+    case "unread":
+      return "trunk not read after it";
+  }
+}
+
 /** A summary as a person reads it, from top to bottom. What was consumed is the total of the window, with the looks. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
   const merged = found.merged.map(
     (each) =>
-      `${named(each.stream, each.intent)}  commit ${short(each.commit)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
+      `${named(each.stream, each.intent)}  commit ${short(each.commit)}, ${describeTrunkAfterEntry(each.trunk)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
   );
   const stopped = found.stopped.map(
-    (each) =>
-      `${named(each.stream, each.intent)}  ${each.reason}: ${withoutTerminalSequences(oneLine(each.detail))}`,
+    (each) => `${named(each.stream, each.intent)}  ${each.reason}: ${showOutsideTextOnOneLine(each.detail)}`,
   );
   const above = found.aboveAutonomy.flatMap((each) => [
-    `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${each.detail}`,
+    `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${showOutsideTextOnOneLine(each.detail)}`,
     `  to let it in: ${letIn(each.stream, each.head)}`,
   ]);
   const assumed = found.assumptions.flatMap((each) => [
     named(each.stream, each.intent),
-    ...each.assumptions.map((assumption) => `  - ${assumption}`),
+    ...each.assumptions.map((assumption) => `  - ${showOutsideTextOnOneLine(assumption)}`),
   ]);
   const proposed = found.proposed.flatMap((each) => [
     `${named(each.stream, each.intent)}  ${each.reason === undefined ? each.status : `${each.status}, ${each.reason}`}`,
-    ...each.evidence.map((fact) => `  - ${fact}`),
+    ...each.evidence.map((fact) => `  - ${showOutsideTextOnOneLine(fact)}`),
   ]);
   const changed = found.checksThatChangedTheirMind.map(
-    (each) => `${each.gate}  ${each.times} times, in ${each.streams.join(", ")}`,
+    (each) => `${showOutsideTextOnOneLine(each.gate)}  ${each.times} times, in ${each.streams.join(", ")}`,
   );
   const { usage, sessions } = found.consumed;
   return [

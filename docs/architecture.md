@@ -185,7 +185,9 @@ Work that is asked while other work is under way does not wait for it.
 The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log, which it reads every second, has moved: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else.
 The work that is under way then looks at once at what is new.
 The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time.
+What a stream asked for after an effect that waits for its next try waits behind it, as the reading of the trunk waits behind the notice that the stream is in it.
 A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
+A stream that is still over keeps its notice: one in the trunk that is told what was read of the trunk after it, and a parked one that is cancelled while the notice waits, which then says that it was cancelled.
 `boros run` has no such signal: it looks again each time an effect ends.
 
 ## The API
@@ -344,8 +346,13 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    `boros history` and the commit of a step name both routes of work done so, the one that did it and the held one it stood in for, and `boros report` counts the sessions of streams that ran so.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
-   It is the one effect that nothing answers.
+   Nothing answers it.
    boros asks nobody anything, so this is how its owner hears of the work.
+
+6. When a stream entered the trunk, the trunk is read after it, behind its notice: the checks at the remote, when the project names some, are asked about the commit that took the change.
+   What they say is written in the log of that stream, which stays in the trunk whatever it is.
+   The stream waits for nothing, so what they say answers no ask of it: it names the commit and the number of the reading instead.
+   A notice or a reading that is given up after its tries is told once as a trouble, because no stream is told of it and nothing else would say that it was lost.
 
 Gates that refuse the work are asked again on the same work before the refusal counts, as many times as the policy says: once, unless it says otherwise.
 A check that fails now and then is not the work being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the trunk.
@@ -571,6 +578,17 @@ A run that refused the work refuses it whatever a later run of the same commit s
 A run that has not ended is waited for, since it may still refuse the work.
 A run that was skipped ran nothing: it passes a check only when every run of the check was skipped, and it is not counted as a time the check was run.
 A detail that is cut keeps its first line, which names the check and where to see it, and its end.
+
+The checks are asked once more after a stream entered the trunk, about the commit that took it: the trunk as the remote holds it after the entry.
+Red means red twice.
+A first refusal is not red: the log says that the trunk was asked again, and only a second refusal records it as red.
+A pass at either reading records it as green.
+A question that nothing answered records it as unread, which is neither, and fails nothing.
+Each reading is numbered, so the answer of an earlier one that comes back after a crash counts no more, and once the trunk is read any answer adds nothing.
+What was read of the trunk is no part of the work of the stream, whose time ends at its entry in the report, in its notice and in what is said of the longest streams.
+A project without checks at its remote has nothing to read the trunk with, and its log says nothing of it.
+The summary is made from the events inside its window, but for one thing.
+It says of each entry how the trunk read after it, even when the reading came after its window: green, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 
 ## A pull request as the record of a change
 

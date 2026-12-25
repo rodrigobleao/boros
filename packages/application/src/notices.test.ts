@@ -93,7 +93,11 @@ describe("the end of a stream", () => {
 
     expect(attempts).toBe(3);
     expect(app.world.notices).toEqual([]);
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
+    });
     expect(await app.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
   });
 

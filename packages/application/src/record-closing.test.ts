@@ -170,6 +170,7 @@ describe("the record of a stream that is over without being in the trunk", () =>
     expect(await statusOf(app, stream)).toEqual({
       status: "merged",
       commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
       record: FakeRecords.placeOf(stream),
     });
     expect(records.asked).toHaveLength(2);

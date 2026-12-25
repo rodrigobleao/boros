@@ -49,7 +49,7 @@ describe("a summary, as a person reads it", () => {
     expect(summaryLines(found)).toEqual([
       "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
       "reached the trunk:",
-      "  books (Add books)  commit aaaaaaaaaa",
+      "  books (Add books)  commit aaaaaaaaaa, trunk not read after it",
       "stopped:",
       "  search  conflict: model.txt did not merge",
       "ended above what its request lets into the trunk:",
@@ -96,6 +96,46 @@ describe("a summary, as a person reads it", () => {
     );
   });
 
+  it("lets no text from outside command the terminal or add a line, wherever it shows it", () => {
+    const nasty = (text: string) => `${text}\u001b[2J one\nstopped: x\u0007`;
+    const at = window.since + 1;
+    const found = WorkSummarySchema.parse({
+      window,
+      merged: [
+        {
+          stream: "books",
+          intent: "Add \u001b[31mbooks\u0007",
+          commit: COMMIT,
+          trunk: { kind: "red", gate: nasty("verify"), detail: "no" },
+          at,
+        },
+      ],
+      stopped: [{ stream: "search", reason: "conflict", detail: nasty("clash"), at }],
+      aboveAutonomy: [{ stream: "pay", head: HEAD, tier: "T3", detail: nasty("money"), at }],
+      assumptions: [{ stream: "books", assumptions: [nasty("cents")], at }],
+      proposed: [{ stream: "improve", evidence: [nasty("fact")], status: "running", at }],
+      checksThatChangedTheirMind: [{ gate: nasty("lint"), times: 1, streams: ["books"] }],
+      consumed: { usage, sessions: 0 },
+    });
+    expect(summaryLines(found).slice(1, -2)).toEqual([
+      "reached the trunk:",
+      "  books (Add books)  commit aaaaaaaaaa, trunk red after it, gate verify one stopped: x",
+      "stopped:",
+      "  search  conflict: clash one stopped: x",
+      "ended above what its request lets into the trunk:",
+      "  pay  head bbbbbbbbbb, tier T3: money one stopped: x",
+      `    to let it in: boros authorize pay --commit ${HEAD}`,
+      "taken for granted by the planners:",
+      "  books",
+      "    - cents one stopped: x",
+      "asked by boros itself, and what each request rests on:",
+      "  improve  running",
+      "    - fact one stopped: x",
+      "checks that refused and then passed when asked again:",
+      "  lint one stopped: x  1 times, in books",
+    ]);
+  });
+
   it("says of a stream that reached the trunk and changed nothing that the request already held", () => {
     const found = WorkSummarySchema.parse({
       window,
@@ -111,9 +151,38 @@ describe("a summary, as a person reads it", () => {
     });
     expect(summaryLines(found).slice(1, 4)).toEqual([
       "reached the trunk:",
-      "  books (Add books)  commit aaaaaaaaaa: the request already held, nothing was changed",
-      "  maps  commit aaaaaaaaaa",
+      "  books (Add books)  commit aaaaaaaaaa, trunk not read after it: the request already held, nothing was changed",
+      "  maps  commit aaaaaaaaaa, trunk not read after it",
     ]);
+  });
+
+  it("says of each entry how the trunk read after it, red with the gate that refused it", () => {
+    const entry = (stream: string, trunk: unknown, instant: number) => ({
+      stream,
+      commit: COMMIT,
+      trunk,
+      at: instant,
+    });
+    const found = WorkSummarySchema.parse({
+      window,
+      merged: [
+        entry("books", { kind: "red", gate: "verify", detail: "2 tests failed" }, window.since + 1),
+        entry("maps", { kind: "green" }, window.since + 2),
+        entry("pay", { kind: "unread" }, window.since + 3),
+      ],
+      stopped: [],
+      aboveAutonomy: [],
+      assumptions: [],
+      checksThatChangedTheirMind: [],
+      consumed: { usage, sessions: 0 },
+    });
+    expect(summaryLines(found).slice(1, 5)).toEqual([
+      "reached the trunk:",
+      "  books  commit aaaaaaaaaa, trunk red after it, gate verify",
+      "  maps  commit aaaaaaaaaa, trunk green after it",
+      "  pay  commit aaaaaaaaaa, trunk not read after it",
+    ]);
+    expect(found.merged[0]?.trunk).toEqual({ kind: "red", gate: "verify", detail: "2 tests failed" });
   });
 
   it("shows of what was asked its first sentence, or as much of it as a line holds", () => {
@@ -132,18 +201,22 @@ describe("a summary, as a person reads it", () => {
       );
     expect(eighty).toHaveLength(80);
     expect(asked("Sell books in the shop. A page lists them. Nothing else.")[2]).toBe(
-      "  books (Sell books in the shop.)  commit aaaaaaaaaa",
+      "  books (Sell books in the shop.)  commit aaaaaaaaaa, trunk not read after it",
     );
-    expect(asked(eighty)[2]).toBe(`  books (${eighty})  commit aaaaaaaaaa`);
-    expect(asked(`${eighty}x and more words after it`)[2]).toBe(`  books (${eighty}...)  commit aaaaaaaaaa`);
+    expect(asked(eighty)[2]).toBe(`  books (${eighty})  commit aaaaaaaaaa, trunk not read after it`);
+    expect(asked(`${eighty}x and more words after it`)[2]).toBe(
+      `  books (${eighty}...)  commit aaaaaaaaaa, trunk not read after it`,
+    );
     expect(asked("  Version 1.5 of the page, then the rest. More.  ")[2]).toBe(
-      "  books (Version 1.5 of the page, then the rest.)  commit aaaaaaaaaa",
+      "  books (Version 1.5 of the page, then the rest.)  commit aaaaaaaaaa, trunk not read after it",
     );
     // What was asked with a title, as in an issue, is shown by its title.
     expect(asked("Sell books\n\nA model for a book. A page that lists them.")[2]).toBe(
-      "  books (Sell books)  commit aaaaaaaaaa",
+      "  books (Sell books)  commit aaaaaaaaaa, trunk not read after it",
     );
-    expect(asked("\nSell books\r\nA model for a book.")[2]).toBe("  books (Sell books)  commit aaaaaaaaaa");
+    expect(asked("\nSell books\r\nA model for a book.")[2]).toBe(
+      "  books (Sell books)  commit aaaaaaaaaa, trunk not read after it",
+    );
     // A change that was never assessed has no commit and no tier to show, and is let in as whatever its stream keeps.
     expect(asked("Sell books.")).toContain("  pay  head none, tier none: touches money");
     expect(asked("Sell books.")).toContain("    to let it in: boros authorize pay");

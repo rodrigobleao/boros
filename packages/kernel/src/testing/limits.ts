@@ -30,6 +30,7 @@ import {
   MAX_GATE_DETAIL_CHARS,
   MAX_SESSION_CHARS,
 } from "../work/run.ts";
+import type { TrunkOutcome } from "../work/trunk.ts";
 
 /**
  * Commands whose every text is as long as its field holds, and whose lists are as long as theirs
@@ -142,6 +143,16 @@ function fullGates(outcome: GateOutcome): GateOutcome {
   };
 }
 
+function fullTrunk(outcome: TrunkOutcome): TrunkOutcome {
+  if (outcome.kind === "passed") return outcome;
+  if (outcome.kind === "unread") return { ...outcome, why: summary(outcome.why) };
+  return {
+    ...outcome,
+    gate: filled(outcome.gate, MAX_GATE_NAME_CHARS),
+    detail: filled(outcome.detail, MAX_GATE_DETAIL_CHARS),
+  };
+}
+
 function fullReview(outcome: ReviewOutcome): ReviewOutcome {
   if (outcome.kind === "approved") return outcome;
   if (outcome.kind !== "rejected") return { ...outcome, why: summary(outcome.why) };
@@ -189,6 +200,8 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return command.why === undefined ? command : { ...command, why: summary(command.why) };
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
+    case "ReportTrunk":
+      return { ...command, outcome: fullTrunk(command.outcome) };
     case "StartWork":
     case "ReportLocalGatesPassed":
     case "ReportSeal":

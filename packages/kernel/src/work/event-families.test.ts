@@ -47,6 +47,10 @@ const MEMBERS_OF_EACH_FAMILY = {
     "StreamRebased",
     "StreamMerged",
     "ChangeRecorded",
+    "TrunkAskedAgain",
+    "TrunkPassed",
+    "TrunkFailed",
+    "TrunkUnread",
   ],
   steering: [
     "StreamStopping",
