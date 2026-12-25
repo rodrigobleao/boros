@@ -33,11 +33,16 @@ describe("the tier of a change", () => {
   });
 
   it("is at least T2 when the change is large, whatever it touches", () => {
-    expect(assess({ paths: ["README.md"], lines: 401 }, risk)).toEqual({
+    const { largeChangeLines } = risk;
+    expect(assess({ paths: ["README.md"], lines: largeChangeLines }, risk)).toEqual({
+      tier: "T0",
+      because: "README.md is T0.",
+    });
+    expect(assess({ paths: ["README.md"], lines: largeChangeLines + 1 }, risk)).toEqual({
       tier: "T2",
       because: "It changes 401 lines, more than 400.",
     });
-    expect(assess({ paths: ["infra/main.tf"], lines: 401 }, risk).tier).toBe("T3");
+    expect(assess({ paths: ["infra/main.tf"], lines: largeChangeLines + 1 }, risk).tier).toBe("T3");
   });
 
   it("is the highest when some of its files could not be named, whatever the ones that were", () => {

@@ -173,7 +173,10 @@ describe("a stream refuses", () => {
       ok: false,
       refusal: { reason: "unexpected_command", status: "running" },
     });
-    expect(decide(ABSENT, { type: "StartWork" }, TEST_POLICY).ok).toBe(false);
+    expect(decide(ABSENT, { type: "StartWork" }, TEST_POLICY)).toEqual({
+      ok: false,
+      refusal: { reason: "unexpected_command", status: "absent" },
+    });
   });
 
   it("the report of an ask other than the one it waits on", () => {
@@ -188,9 +191,10 @@ describe("a stream refuses", () => {
     const ask = askOf(running);
     const merged = { kind: "merged", commit } as const;
     const passed = { kind: "passed" } as const;
-    expect(decide(running, { type: "ReportSeal", ask, commit }, TEST_POLICY).ok).toBe(false);
-    expect(decide(running, { type: "ReportIntegration", ask, outcome: merged }, TEST_POLICY).ok).toBe(false);
-    expect(decide(running, { type: "ReportGates", ask, outcome: passed }, TEST_POLICY).ok).toBe(false);
+    const stale = { ok: false, refusal: { reason: "stale_report", status: "running" } };
+    expect(decide(running, { type: "ReportSeal", ask, commit }, TEST_POLICY)).toEqual(stale);
+    expect(decide(running, { type: "ReportIntegration", ask, outcome: merged }, TEST_POLICY)).toEqual(stale);
+    expect(decide(running, { type: "ReportGates", ask, outcome: passed }, TEST_POLICY)).toEqual(stale);
   });
 
   it("to go on when what it waits for cannot be carried out: it is parked, and says why", () => {
@@ -209,8 +213,9 @@ describe("a stream refuses", () => {
 
   it("any report while it waits for nothing", () => {
     const passed = { kind: "passed" } as const;
-    expect(decide(planned, { type: "ReportGates", ask: 1, outcome: passed }, TEST_POLICY).ok).toBe(false);
-    expect(decide(planned, { type: "ReportEffectFailure", ask: 1, why: "late" }, TEST_POLICY).ok).toBe(false);
+    const stale = { ok: false, refusal: { reason: "stale_report", status: "ready" } };
+    expect(decide(planned, { type: "ReportGates", ask: 1, outcome: passed }, TEST_POLICY)).toEqual(stale);
+    expect(decide(planned, { type: "ReportEffectFailure", ask: 1, why: "late" }, TEST_POLICY)).toEqual(stale);
   });
 });
 
