@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "stock-count-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 3,
+    "causedBy": "stock-count-command-03",
+    "occurredAt": 1766700180000
+  },
+  "body": {
+    "type": "PlanningPostponed",
+    "runtime": "claude",
+    "model": "model-c",
+    "until": 1766703600000,
+    "why": "The quota of the model is used up.",
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

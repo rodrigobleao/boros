@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "id": "stock-count-event-20",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 20,
+    "causedBy": "stock-count-command-20",
+    "occurredAt": 1766701200000
+  },
+  "body": {
+    "type": "ReviewPostponed",
+    "round": 1,
+    "runtime": "codex",
+    "model": "model-b",
+    "until": 1766707000000,
+    "why": "The quota of the model is used up.",
+    "movesTo": {
+      "route": {
+        "runtime": "claude",
+        "model": "model-c"
+      },
+      "standsInFor": {
+        "runtime": "codex",
+        "model": "model-b",
+        "effort": "high"
+      }
+    },
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

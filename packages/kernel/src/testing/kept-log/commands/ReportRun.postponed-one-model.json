@@ -1,0 +1,20 @@
+{
+  "type": "ReportRun",
+  "ask": 2,
+  "outcome": {
+    "kind": "postponed",
+    "until": 1766704000000,
+    "why": "The quota of the model is used up.",
+    "model": "model-c"
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  },
+  "session": "session-c1"
+}

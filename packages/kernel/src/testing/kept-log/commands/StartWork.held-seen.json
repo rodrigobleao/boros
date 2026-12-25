@@ -1,0 +1,16 @@
+{
+  "type": "StartWork",
+  "held": [
+    {
+      "runtime": "codex",
+      "until": 1766703600000,
+      "why": "The quota of the runtime is used up."
+    },
+    {
+      "runtime": "claude",
+      "model": "model-a",
+      "until": 1766704000000,
+      "why": "The quota of the model is used up."
+    }
+  ]
+}

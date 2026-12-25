@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "id": "stock-count-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 2,
+    "causedBy": "stock-count-command-02",
+    "occurredAt": 1766700120000
+  },
+  "body": {
+    "type": "PlanningStarted",
+    "route": {
+      "runtime": "claude",
+      "model": "model-c"
+    },
+    "standsInFor": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

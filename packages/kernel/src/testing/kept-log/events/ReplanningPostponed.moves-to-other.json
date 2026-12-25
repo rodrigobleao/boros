@@ -1,0 +1,41 @@
+{
+  "meta": {
+    "id": "stock-count-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 14,
+    "causedBy": "stock-count-command-14",
+    "occurredAt": 1766700840000
+  },
+  "body": {
+    "type": "ReplanningPostponed",
+    "runtime": "claude",
+    "model": "model-a",
+    "until": 1766706000000,
+    "why": "The quota of the model is used up.",
+    "movesTo": {
+      "route": {
+        "runtime": "claude",
+        "model": "model-c"
+      },
+      "standsInFor": {
+        "runtime": "claude",
+        "model": "model-a",
+        "effort": "high"
+      }
+    },
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}
