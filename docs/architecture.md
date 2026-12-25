@@ -935,6 +935,7 @@ A path that lies in a denied one is not opened, and a denied path inside an open
 The repository of a project is not opened by this: a project whose gates call git on a repository that lies in the home names it in `isolation.readablePaths`.
 Outside the home a gate reads whatever is not denied.
 With `isolation.gates: open` nothing holds the commands of the gates.
+Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
 
 A project may name a container, and then its gates run there and not in the workspace.
 Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.

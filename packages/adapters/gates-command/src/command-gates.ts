@@ -39,6 +39,9 @@ import {
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
 
+// why: the sandbox closes the home, and git ends with an error at a config there that it may not read; held by "does not find a setting that only the config of the home holds"
+const NO_GLOBAL_GIT_CONFIG = { GIT_CONFIG_GLOBAL: "/dev/null" };
+
 /** A character takes at most four bytes, so this many bytes hold the end of the output that is kept. */
 const TAIL_BYTES = MAX_GATE_DETAIL_CHARS * 4;
 
@@ -227,7 +230,12 @@ export class CommandGates implements GateRunner {
         program,
         args,
         cwd: request.workspace.path,
-        env: { ...environment(), ...request.environment, ...changeOf(request) },
+        env: {
+          ...environment(),
+          ...NO_GLOBAL_GIT_CONFIG,
+          ...request.environment,
+          ...changeOf(request),
+        },
         timeoutMs: gate.timeoutMs,
       };
       mkdirSync(dir, { recursive: true });
