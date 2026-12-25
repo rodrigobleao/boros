@@ -300,7 +300,8 @@ function assessWithoutContentRisks(change: Change, risk: Risk): Assessment {
   const isEveryFileNamed = filesOf(change) === change.paths.length;
   const measured = isEveryFileNamed ? describeFirstTrunkTestNotPassing(change) : undefined;
   if (measured === undefined) return assessed;
-  return { ...assessed, tier: higher(assessed.tier, risk.judges.trunkTestsTier), because: measured };
+  if (isAtLeast(assessed.tier, risk.judges.trunkTestsTier)) return assessed;
+  return { ...assessed, tier: risk.judges.trunkTestsTier, because: measured };
 }
 
 function describeFirstTrunkTestNotPassing(change: Change): string | undefined {

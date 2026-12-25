@@ -189,6 +189,7 @@ const rules = fc.oneof(
 const judges = fc.record({
   tier,
   testsTier: tier,
+  trunkTestsTier: tier,
   paths: fc.subarray(["AGENTS.md", "package.json"]),
   tests: fc.subarray(["*.test.*"]),
 });

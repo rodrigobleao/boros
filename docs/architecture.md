@@ -475,7 +475,7 @@ The tier comes with a reason in words, shown in the history of the stream, in th
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
   A change reported with a test whose version in the trunk fails on its code or could not run is at least of `risk.judges.trunkTestsTier`, T2 unless the owner raises it to T3 to keep such a change out of the trunk until someone lets it in, though nothing in boros measures this yet.
-  When none of its files was left out of the list, the reason of its tier then names the first test that fails, or else the first that could not run, also when a path or another judge set the tier: that reason is the one place the measurement is shown, so it does not say what set the tier.
+  When none of its files was left out of the list, the reason of its tier names the first test that fails, or else the first that could not run, only when that raised the tier: when its paths, its size or another judge already asked for as much, the reason stays the one that set the tier.
   A file under a folder named `kept-log` counts as a test: adding a recorded line is how the log grows, and taking one away is never honest work.
 
 - A change reported with a kind of risk that its content shows, among `removes-validation`, `authentication`, `cryptography` and `outside-call`, is at least of `risk.content.tier`, T2 unless the owner says otherwise, when `risk.content.kinds` counts that kind, as it counts all four unless the owner says otherwise; nothing in boros reports such a kind yet.

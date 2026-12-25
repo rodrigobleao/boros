@@ -54,6 +54,10 @@ describe("the policies that a property draws", () => {
     expect(pairs.size).toBe(TIERS.length * TIERS.length);
   });
 
+  it("ask for every tier of a change on which a test of the trunk does not pass", () => {
+    expect(inOrder(drawn.map(({ risk }) => risk.judges.trunkTestsTier))).toEqual(TIERS);
+  });
+
   it("count as large any number of the sizes that a change of a walk has, but for the smallest", () => {
     const large = drawn.map(({ risk }) => {
       const tierOf = (lines: number) => assess({ paths: ["src/model.ts"], lines }, bySizeAlone(risk)).tier;
@@ -96,6 +100,25 @@ describe("the policies that a property draws", () => {
         expect(assess(long(change), risk).tier).toBe(assess(change, risk).tier);
       }),
     );
+  });
+});
+
+describe("the changes that a walk reports", () => {
+  it.each([
+    {
+      list: "failing",
+      sentence: "The trunk's version of src/model.test.ts fails on the code of the change.",
+    },
+    {
+      list: "unrunnable",
+      sentence: "The trunk's version of src/model.test.ts could not run on the code of the change.",
+    },
+  ] as const)("name $list tests of the trunk, the reason under some policies and not under others", (row) => {
+    const reported = CHANGES.filter(({ trunkTests }) => trunkTests?.[row.list].length);
+    expect(reported).toHaveLength(1);
+    const reasons = reported.flatMap((change) => drawn.map(({ risk }) => assess(change, risk).because));
+    expect(reasons).toContain(row.sentence);
+    expect(reasons).toContain("src/model.ts is T3.");
   });
 });
 

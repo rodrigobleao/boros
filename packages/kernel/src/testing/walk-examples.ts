@@ -2,11 +2,6 @@ import type { Change } from "../work/risk.ts";
 
 /** What the streams of a walk change, and what the agents asked about them answer. */
 
-/**
- * What a stream may have changed, from text that nobody runs to a secret. Under the default policy,
- * the first needs no review, and the last two touch what judges a change: a test that lost lines, and
- * the guide for agents.
- */
 export const CHANGES: readonly Change[] = [
   { paths: ["README.md"], lines: 4 },
   { paths: ["src/model.ts", "src/model.test.ts"], lines: 60 },
@@ -16,6 +11,8 @@ export const CHANGES: readonly Change[] = [
   { paths: ["README.md"], lines: 3, omitted: 2 },
   { paths: ["src/model.ts", "src/model.test.ts"], lines: 14, tookFrom: ["src/model.test.ts"] },
   { paths: ["AGENTS.md"], lines: 3 },
+  { paths: ["src/model.ts"], lines: 12, trunkTests: { failing: ["src/model.test.ts"], unrunnable: [] } },
+  { paths: ["src/model.ts"], lines: 14, trunkTests: { failing: [], unrunnable: ["src/model.test.ts"] } },
 ];
 
 export const FINDING = {

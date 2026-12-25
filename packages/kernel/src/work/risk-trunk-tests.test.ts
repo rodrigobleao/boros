@@ -1,14 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import {
-  assess,
-  ChangeSchema,
-  isAtLeast,
-  MAX_CHANGED_PATHS,
-  RiskSchema,
-  type Tier,
-  TierSchema,
-} from "./risk.ts";
+import { assess, ChangeSchema, MAX_CHANGED_PATHS, RiskSchema, type Tier, TierSchema } from "./risk.ts";
 
 const usual = RiskSchema.parse({});
 const tier = fc.constantFrom<Tier>(...TierSchema.options);
@@ -65,15 +57,16 @@ describe("a change reported with the tests whose version in the trunk fails on i
     );
   });
 
-  it("is at least of the tier of failing trunk tests, never below its own, and names the first such test", async () => {
+  it("takes the higher of its own tier and the one of such tests, and names the first test only when that raised it", async () => {
     await fc.assert(
       fc.property(change, policy, measured, (given, risk, trunkTests) => {
         const whole = { ...given, omitted: 0 };
         const plain = assess(whole, risk);
         const assessed = assess({ ...whole, trunkTests }, risk);
-        expect(isAtLeast(assessed.tier, risk.judges.trunkTestsTier)).toBe(true);
-        expect(isAtLeast(assessed.tier, plain.tier)).toBe(true);
-        expect(assessed.because).toBe(sentenceTypedByHand(trunkTests.failing, trunkTests.unrunnable));
+        const isRaised = risk.judges.trunkTestsTier > plain.tier;
+        const sentence = sentenceTypedByHand(trunkTests.failing, trunkTests.unrunnable);
+        expect(assessed.tier).toBe(isRaised ? risk.judges.trunkTestsTier : plain.tier);
+        expect(assessed.because).toBe(isRaised ? sentence : plain.because);
         expect(assessed.judges).toEqual(plain.judges);
       }),
     );
@@ -130,20 +123,37 @@ describe("a change reported with the tests whose version in the trunk fails on i
     });
   });
 
-  it("keeps a higher tier that a path or a judge set, and still names the test", () => {
+  it("keeps a higher tier that a path or a judge set, with the reason that set it", () => {
     const trunkTests = { failing: ["src/a.test.ts"], unrunnable: [] };
-    const because = "The trunk's version of src/a.test.ts fails on the code of the change.";
     expect(assess({ paths: [".env.production", "biome.json"], lines: 2, trunkTests }, usual)).toEqual({
       tier: "T3",
-      because,
+      because: ".env.production is T3.",
       judges: { checks: ["biome.json"], tests: [] },
     });
     const testsAtT3 = RiskSchema.parse({ judges: { testsTier: "T3" } });
     const edited = { paths: ["src/a.test.ts"], lines: 2, tookFrom: ["src/a.test.ts"], trunkTests };
     expect(assess(edited, testsAtT3)).toEqual({
       tier: "T3",
-      because,
+      because: "src/a.test.ts is a test, and the change takes lines away from it.",
       judges: { checks: [], tests: ["src/a.test.ts"] },
+    });
+  });
+
+  it("keeps the reason of a path, of a judge or of its size that asks for the same tier as the tests", () => {
+    const trunkTests = { failing: ["src/a.test.ts"], unrunnable: [] };
+    expect(assess({ paths: ["package.json"], lines: 2, trunkTests }, usual)).toEqual({
+      tier: "T2",
+      because: "package.json is T2.",
+      judges: { checks: ["package.json"], tests: [] },
+    });
+    expect(assess({ paths: ["biome.json"], lines: 2, trunkTests }, usual)).toEqual({
+      tier: "T2",
+      because: "biome.json decides how a change is judged.",
+      judges: { checks: ["biome.json"], tests: [] },
+    });
+    expect(assess({ paths: ["src/price.ts"], lines: 401, trunkTests }, usual)).toEqual({
+      tier: "T2",
+      because: "It changes 401 lines, more than 400.",
     });
   });
 
