@@ -103,7 +103,35 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "ReplanningPostponed":
     case "ReviewPostponed":
       return body.movesTo === undefined ? before : body.movesTo.standsInFor !== undefined;
-    default:
+    case "StreamOpened":
+    case "PlanningFailed":
+    case "PlanningPostponed":
+    case "StreamPlanned":
+    case "RunSucceeded":
+    case "RunFailed":
+    case "RunPostponed":
+    case "ChecksAwaited":
+    case "GatesPassed":
+    case "GatesFailed":
+    case "GatesAskedAgain":
+    case "StepRetryGranted":
+    case "StepSealed":
+    case "StepDiagnosed":
+    case "DiagnosisFailed":
+    case "StreamReplanned":
+    case "ReplanningFailed":
+    case "ReviewPassed":
+    case "ReviewRejected":
+    case "ReviewFailed":
+    case "StreamRebased":
+    case "StreamMerged":
+    case "ChangeRecorded":
+    case "StreamStopping":
+    case "WorkStopped":
+    case "StreamParked":
+    case "StreamResumed":
+    case "StreamAuthorized":
+    case "AuthorizationHeld":
       return before;
   }
 }
