@@ -90,6 +90,7 @@ function standingAfterJudgement(outcome: GateOutcome): CommitStanding {
   return outcome.kind === "failed" ? { kind: "refused", check: outcome.gate, runs: 1 } : { kind: "passed" };
 }
 
+/** Checks at a remote that exist only in memory: they say what a test tells them to, and write down what they were asked. */
 export class FakeChecks implements RemoteChecks {
   /** The commits that were judged, in order. */
   readonly judged: CommitId[] = [];
@@ -101,6 +102,7 @@ export class FakeChecks implements RemoteChecks {
   private readonly held: (() => void)[] = [];
   private readonly standingOnceJudged = new Map<CommitId, CommitStanding>();
 
+  /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
     this.runs.set(commit, checks);
   }

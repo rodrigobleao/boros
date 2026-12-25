@@ -585,7 +585,7 @@ The same holds for a check that ran and said it could tell nothing: the mutation
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log says, and checks that did not end in the time of the project.
 When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
 A check may have several runs on one commit: a job that the forge ran again, or the same job in another workflow run.
-For `judge`, a run that refused the work refuses it whatever a later run of the same commit says, since an honest run again makes a new commit.
+For `judge`, a run that refused the work refuses it whatever a later run of the same commit says; `standing`, below, goes by the newest run instead.
 A run that has not ended is waited for, since it may still refuse the work.
 A run that was skipped ran nothing: it passes a check only when every run of the check was skipped, and it is not counted as a time the check was run.
 A detail that is cut keeps its first line, which names the check and where to see it, and its end.

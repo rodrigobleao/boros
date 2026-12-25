@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { describeStandingOfRemoteChecks } from "./checks-standing-contract.ts";
 import {
   type ChecksUnderTest,
-  failureOf,
-  LONG_NAME,
-  LONG_NAME_GATE,
-  refusalOf,
-  WHY,
+  GATE_NAME_OF_MATRIX_JOB_WRITTEN_OUT,
+  gateAndDetailOfRefusal,
+  MATRIX_JOB_NAME_LONGER_THAN_GATE_NAMES,
+  messageOfFailedJudgement,
+  REFUSAL_AS_A_CHECK_PRINTS_IT,
 } from "./checks-under-test.ts";
 
 export type { ChecksUnderTest } from "./checks-under-test.ts";
@@ -35,28 +35,28 @@ export function describeRemoteChecks(
       const { checks, project, commit } = await make();
       const refused = await commit([
         { kind: "ended-well", name: "lint" },
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
-      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      const { gate, detail } = gateAndDetailOfRefusal(await checks.judge(project, refused));
       expect(gate).toBe("verify");
-      expect(detail).toContain(WHY);
+      expect(detail).toContain(REFUSAL_AS_A_CHECK_PRINTS_IT);
     });
 
     it("name the same check whichever order they are listed in, when several refused the work", async () => {
       // A use case marks a refusal certain by the name of its gate, so every side must name the same one.
       const { checks, project, commit } = await make();
       const refused = await commit([
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
         { kind: "ended-well", name: "lint" },
-        { kind: "refused", name: "mutation", why: WHY },
+        { kind: "refused", name: "mutation", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
-      expect(refusalOf(await checks.judge(project, refused)).gate).toBe("mutation");
+      expect(gateAndDetailOfRefusal(await checks.judge(project, refused)).gate).toBe("mutation");
     });
 
     it("fail, and refuse nothing, for a commit that no check was started for: nothing judged it", async () => {
       const { checks, project, commit } = await make();
       const unjudged = await commit([]);
-      expect(await failureOf(checks.judge(project, unjudged))).toContain(
+      expect(await messageOfFailedJudgement(checks.judge(project, unjudged))).toContain(
         `The checks at the remote did not judge the commit ${unjudged}`,
       );
     });
@@ -67,7 +67,7 @@ export function describeRemoteChecks(
         { kind: "ended-well", name: "lint" },
         { kind: "not-judged", name: "verify" },
       ]);
-      const said = await failureOf(checks.judge(project, dropped));
+      const said = await messageOfFailedJudgement(checks.judge(project, dropped));
       expect(said).toContain(`The checks at the remote did not judge the commit ${dropped}`);
       expect(said).toContain("verify");
     });
@@ -76,21 +76,21 @@ export function describeRemoteChecks(
       const { checks, project, commit } = await make();
       const refused = await commit([
         { kind: "not-judged", name: "audit" },
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
-      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      const { gate, detail } = gateAndDetailOfRefusal(await checks.judge(project, refused));
       expect(gate).toBe("verify");
-      expect(detail).toContain(WHY);
+      expect(detail).toContain(REFUSAL_AS_A_CHECK_PRINTS_IT);
     });
 
     it("fail the same when asked again about a commit that was not judged, and start nothing more over", async () => {
       const { checks, project, commit, startedOver } = await make();
       const dropped = await commit([{ kind: "not-judged", name: "verify" }]);
-      const said = await failureOf(checks.judge(project, dropped));
+      const said = await messageOfFailedJudgement(checks.judge(project, dropped));
       expect(said).toContain("did not judge");
       // Whatever the first question had run again, the second one finds it done and asks for no more.
       const before = await startedOver?.();
-      expect(await failureOf(checks.judge(project, dropped))).toBe(said);
+      expect(await messageOfFailedJudgement(checks.judge(project, dropped))).toBe(said);
       expect(await startedOver?.()).toBe(before);
     });
 
@@ -101,7 +101,7 @@ export function describeRemoteChecks(
         { kind: "ended-well", name: "verify" },
       ]);
       const refused = await commit([
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
         { kind: "ended-well", name: "lint" },
       ]);
 
@@ -116,13 +116,15 @@ export function describeRemoteChecks(
     it("refuse under the start of its name, and say the name whole, a check whose name no gate name holds", async () => {
       // The log of a stream holds no longer name: one that was written there could never be read again.
       const { checks, project, commit } = await make();
-      const refused = await commit([{ kind: "refused", name: LONG_NAME, why: WHY }]);
-      const endless = await commit([{ kind: "never-ends", name: LONG_NAME }]);
+      const refused = await commit([
+        { kind: "refused", name: MATRIX_JOB_NAME_LONGER_THAN_GATE_NAMES, why: REFUSAL_AS_A_CHECK_PRINTS_IT },
+      ]);
+      const endless = await commit([{ kind: "never-ends", name: MATRIX_JOB_NAME_LONGER_THAN_GATE_NAMES }]);
       for (const judged of [refused, endless]) {
-        const { gate, detail } = refusalOf(await checks.judge(project, judged));
-        expect(gate).toBe(LONG_NAME_GATE);
+        const { gate, detail } = gateAndDetailOfRefusal(await checks.judge(project, judged));
+        expect(gate).toBe(GATE_NAME_OF_MATRIX_JOB_WRITTEN_OUT);
         expect(GateNameSchema.safeParse(gate).success).toBe(true);
-        expect(detail).toContain(LONG_NAME);
+        expect(detail).toContain(MATRIX_JOB_NAME_LONGER_THAN_GATE_NAMES);
       }
     });
 
@@ -132,7 +134,7 @@ export function describeRemoteChecks(
         { kind: "ended-well", name: "lint" },
         { kind: "never-ends", name: "verify" },
       ]);
-      expect(refusalOf(await checks.judge(project, slow)).gate).toBe("verify");
+      expect(gateAndDetailOfRefusal(await checks.judge(project, slow)).gate).toBe("verify");
     });
   });
   describeStandingOfRemoteChecks(name, make);

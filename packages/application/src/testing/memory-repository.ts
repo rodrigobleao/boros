@@ -36,7 +36,7 @@ export function changeBetween(before: Files, after: Files): Change {
  */
 export class MemoryRepository {
   private readonly commits = new Map<CommitId, Commit>();
-  private readonly onTrunks = new Map<string, CommitId>();
+  private readonly commitOfFilesOnEachTrunk = new Map<string, CommitId>();
   /** The commit that the trunk is at. The first one holds no file. */
   trunk: CommitId = this.commit(new Map());
 
@@ -124,8 +124,8 @@ export class MemoryRepository {
     if (clashing.length > 0) return candidate;
     const inOrder = [...files.keys()].sort().map((path) => [path, said(files, path)]);
     const key = JSON.stringify([this.trunk, inOrder]);
-    const made = this.onTrunks.get(key) ?? this.commit(files, this.trunk);
-    this.onTrunks.set(key, made);
+    const made = this.commitOfFilesOnEachTrunk.get(key) ?? this.commit(files, this.trunk);
+    this.commitOfFilesOnEachTrunk.set(key, made);
     return made;
   }
 }

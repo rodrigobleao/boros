@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { CommitStanding } from "../remote-checks.ts";
-import { type ChecksUnderTest, LONG_NAME, LONG_NAME_GATE, refusalOf, WHY } from "./checks-under-test.ts";
+import {
+  type ChecksUnderTest,
+  GATE_NAME_OF_MATRIX_JOB_WRITTEN_OUT,
+  gateAndDetailOfRefusal,
+  MATRIX_JOB_NAME_LONGER_THAN_GATE_NAMES,
+  REFUSAL_AS_A_CHECK_PRINTS_IT,
+} from "./checks-under-test.ts";
 
 export function describeStandingOfRemoteChecks(
   name: string,
@@ -19,9 +25,9 @@ export function describeStandingOfRemoteChecks(
     it("say refused, with the first by name of the checks that refused the work and its one run", async () => {
       const { checks, project, commit } = await make();
       const refused = await commit([
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
         { kind: "ended-well", name: "lint" },
-        { kind: "refused", name: "mutation", why: WHY },
+        { kind: "refused", name: "mutation", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
       expect(await checks.standing(project, refused)).toEqual({
         kind: "refused",
@@ -55,7 +61,7 @@ export function describeStandingOfRemoteChecks(
         { kind: "not-judged", name: "verify" },
       ]);
       const refusedBefore = await commit([
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
         { kind: "not-judged", name: "verify" },
       ]);
       expect(await checks.standing(project, dropped)).toEqual({ kind: "unfinished" });
@@ -68,7 +74,7 @@ export function describeStandingOfRemoteChecks(
       const refused = await commit([
         { kind: "never-ends", name: "audit" },
         { kind: "not-judged", name: "lint" },
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
       expect(await checks.standing(project, refused)).toEqual({ kind: "refused", check: "verify", runs: 1 });
     });
@@ -76,15 +82,15 @@ export function describeStandingOfRemoteChecks(
     it("count two refusing runs of one check, and no run that passed, did not judge or is of another check", async () => {
       const { checks, project, commit } = await make();
       const twice = await commit([
-        { kind: "refused", name: "verify", why: WHY },
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
       const amongOthers = await commit([
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
         { kind: "ended-well", name: "verify" },
         { kind: "not-judged", name: "verify" },
-        { kind: "refused", name: "zip", why: WHY },
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "zip", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
       const refusedTwice = { kind: "refused", check: "verify", runs: 2 };
       expect(await checks.standing(project, twice)).toEqual(refusedTwice);
@@ -94,12 +100,12 @@ export function describeStandingOfRemoteChecks(
     it("say passed by the newest run when a check that refused the work ran again and ended well, where a judgement still goes by the refusal", async () => {
       const { checks, project, commit } = await make();
       const cured = await commit([
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
         { kind: "ended-well", name: "lint" },
         { kind: "ended-well", name: "verify" },
       ]);
       expect(await checks.standing(project, cured)).toEqual({ kind: "passed" });
-      expect(refusalOf(await checks.judge(project, cured)).gate).toBe("verify");
+      expect(gateAndDetailOfRefusal(await checks.judge(project, cured)).gate).toBe("verify");
     });
 
     it("say refused by the newest run when a check that passed ran again and refused the work, counting no run that passed", async () => {
@@ -107,7 +113,7 @@ export function describeStandingOfRemoteChecks(
       const broken = await commit([
         { kind: "ended-well", name: "verify" },
         { kind: "ended-well", name: "lint" },
-        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT },
       ]);
       expect(await checks.standing(project, broken)).toEqual({ kind: "refused", check: "verify", runs: 1 });
     });
@@ -125,20 +131,24 @@ export function describeStandingOfRemoteChecks(
 
     it("name a check whose name no gate name holds the way a judgement names it", async () => {
       const { checks, project, commit } = await make();
-      const refused = await commit([{ kind: "refused", name: LONG_NAME, why: WHY }]);
+      const refused = await commit([
+        { kind: "refused", name: MATRIX_JOB_NAME_LONGER_THAN_GATE_NAMES, why: REFUSAL_AS_A_CHECK_PRINTS_IT },
+      ]);
       expect(await checks.standing(project, refused)).toEqual({
         kind: "refused",
-        check: LONG_NAME_GATE,
+        check: GATE_NAME_OF_MATRIX_JOB_WRITTEN_OUT,
         runs: 1,
       });
-      expect(refusalOf(await checks.judge(project, refused)).gate).toBe(LONG_NAME_GATE);
+      expect(gateAndDetailOfRefusal(await checks.judge(project, refused)).gate).toBe(
+        GATE_NAME_OF_MATRIX_JOB_WRITTEN_OUT,
+      );
     });
 
     it("answer the same when asked twice, whatever the answer, and start nothing over", async () => {
       const { checks, project, commit, startedOver } = await make();
       const commits = [
         await commit([{ kind: "ended-well", name: "verify" }]),
-        await commit([{ kind: "refused", name: "verify", why: WHY }]),
+        await commit([{ kind: "refused", name: "verify", why: REFUSAL_AS_A_CHECK_PRINTS_IT }]),
         await commit([{ kind: "never-ends", name: "verify" }]),
         await commit([{ kind: "not-judged", name: "verify" }]),
         await commit([]),

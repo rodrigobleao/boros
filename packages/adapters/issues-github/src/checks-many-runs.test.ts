@@ -40,7 +40,7 @@ describe("a check that GitHub ran more than once on a commit", () => {
     expect(await checks.judge(project, COMMIT)).toEqual({ kind: "passed" });
   });
 
-  it("refuses the work when a run of it failed, though it ran again on the same commit and passed: an honest run again makes a new commit", async () => {
+  it("refuses the work when a run of it failed, though it ran again on the same commit and passed", async () => {
     const again = [failed("verify", 3), passed("verify", 9)];
     const one = checksOf(await stage.open(), [again]);
     expect(await one.checks.judge(one.project, COMMIT)).toEqual(refusalWithoutLog("verify", 3));
