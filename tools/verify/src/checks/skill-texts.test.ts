@@ -53,6 +53,12 @@ describe("the front matter of a skill text", () => {
     ]);
   });
 
+  it("is refused when a front matter stands below the first line", () => {
+    expect(problemsOfText(`# Tests\n${textWith(GOOD_FRONT_MATTER)}`)).toEqual([
+      "boros/skill-header: It does not start with a front matter.",
+    ]);
+  });
+
   it("is refused when it is not YAML, with the first line of what the reader of YAML said", () => {
     expect(problemsOfText(textWith("name: [tests\ndescription: x"))).toEqual([
       "boros/skill-header: Its front matter is not YAML: YAMLParseError: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:",
@@ -182,7 +188,10 @@ describe("the In short section of a skill text", () => {
   });
 
   it("is found only as a heading of its own line", () => {
-    const text = textWith(`${GOOD_FRONT_MATTER}\nhand-only: false`, "# Tests\n\nSee ## In short below.\n");
+    const text = textWith(
+      `${GOOD_FRONT_MATTER}\nhand-only: false`,
+      "# Tests\n\nThe part named ## In short\n",
+    );
 
     expect(problemsOfText(text)).toHaveLength(1);
   });

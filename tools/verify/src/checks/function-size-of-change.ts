@@ -43,9 +43,12 @@ function reportOfFunctionSize(repositoryRoot: string, paths: readonly string[]) 
 export function functionSizeFindingsOnLines(repositoryRoot: string, linesHeld: LinesOfEachPath): Finding[] {
   const paths = [...linesHeld.keys()].filter((path) => !canFileDeclareTests(path));
   if (paths.length === 0) return [];
+  const placesHeld = new Set(
+    [...linesHeld].flatMap(([path, lines]) => [...lines].map((line) => `${path}:${line}`)),
+  );
   return reportOfFunctionSize(repositoryRoot, paths)
     .filter((diagnostic) => diagnostic.category.endsWith(RULE_OF_FUNCTION_SIZE))
-    .filter(({ location }) => linesHeld.get(location.path)?.has(location.start.line) === true)
+    .filter(({ location }) => placesHeld.has(`${location.path}:${location.start.line}`))
     .map(({ message, location }) => ({
       rule: "boros/function-size",
       where: `${location.path}:${location.start.line}`,

@@ -76,7 +76,8 @@ export function ruleIdsReportedByChecks(sourcesOfChecks: readonly TextOfFile[]):
 }
 
 function folderOfSkillText(path: string): string {
-  return path.slice(FOLDER_OF_THE_SKILL_TEXTS.length).split(FOLDER_SEPARATOR)[0] ?? "";
+  const [folder = ""] = path.slice(FOLDER_OF_THE_SKILL_TEXTS.length).split(FOLDER_SEPARATOR);
+  return folder;
 }
 
 function parseYamlOfFrontMatter(yaml: string): unknown {
