@@ -1,3 +1,4 @@
+import { cutTextBeforeSplitKey } from "../keys/cut-keys.ts";
 import type { Policy } from "../policy/policy.ts";
 import { diagnoseRoutingOf, plannerOf } from "../policy/routing.ts";
 import { parkedForBudget } from "./decision.ts";
@@ -25,7 +26,7 @@ const IT_REPORTED = " It reported: ";
  */
 function refusal(sentence: string, detail: string): string {
   if (detail === "") return sentence;
-  return `${sentence}${IT_REPORTED}${detail}`.slice(0, MAX_SUMMARY_CHARS);
+  return cutTextBeforeSplitKey(`${sentence}${IT_REPORTED}${detail}`, MAX_SUMMARY_CHARS);
 }
 
 /**
@@ -40,7 +41,10 @@ export function failureOf(feedback: Feedback): string {
     case "gate_failed":
       return refusal(`The gate ${feedback.gate} failed.`, feedback.detail);
     case "review_rejected":
-      return `${STILL_FINDS}${feedback.findings[0]?.problem ?? ""}`.slice(0, MAX_SUMMARY_CHARS);
+      return cutTextBeforeSplitKey(
+        `${STILL_FINDS}${feedback.findings.slice(0, 1).map((finding) => finding.problem)}`,
+        MAX_SUMMARY_CHARS,
+      );
     case "conflict":
       return CONFLICT;
     case "broken_after_rebase":

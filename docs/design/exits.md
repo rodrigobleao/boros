@@ -51,6 +51,10 @@ The key check.
 - In a notice and in what a gate printed, a key is replaced by `[a key: <kind>]`.
 - In a notice, `noticeOf` (`notice.ts:51`) does it to `detail`.
 - In what a gate printed, `withTail` (`carry-out-gates.ts:55`) does it before it cuts, so the event of a refusal never holds the key.
+- The adapter of the gates that are commands keeps the end of what a command printed with `endOfTextAfterSplitKey`, which starts it after a key that the cut would split, and `withTail` names the keys of what is kept; a line is not marked as too long to check there, since the port promises the end of what was printed.
+- A text that boros cuts to its start on the way to a notice or a refusal is cut by `cutTextBeforeSplitKey`, which ends it before a key that the cut would split: the last words of a run, why an effect failed, why a stream is parked.
+- A private key block is named with its body and its end line also when its lines are indented, marked by a diff, end in spaces, are written as escapes in JSON or as strings of a program, or carry the headers of an encrypted key; without an end line, only lines that look like a body go with it, and words stay.
+- A body and an end line whose first line was cut off are named as a block too.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
 - No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 

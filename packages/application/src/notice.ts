@@ -9,6 +9,7 @@ import {
   ProjectIdSchema,
   RunUsageSchema,
   StreamIdSchema,
+  withKeysNamed,
 } from "@boros/kernel";
 import { z } from "zod";
 import { changedNothing, openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
@@ -64,7 +65,7 @@ export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]
     ...(intent === undefined ? {} : { intent }),
     ...(state.status === "merged"
       ? { commit: state.commit, ...(changedNothing(history) ? { changedNothing: true } : {}) }
-      : { reason: state.reason, detail: state.detail }),
+      : { reason: state.reason, detail: withKeysNamed(state.detail) }),
     sessions: sessionsOf(history),
     usage: usageOf(history),
     at: last.meta.occurredAt,

@@ -1,11 +1,10 @@
 import { isMadeUpValue, LINE_TOO_LONG_TO_CHECK, MAX_CHECKED_LINE_CHARS } from "./find-keys.ts";
 import { KEY_KINDS, type KeyKind, PATTERN_OF_KEY_KIND } from "./formats.ts";
+import { type SpanOfText, spansOfPrivateKeyBlocks } from "./private-key-blocks.ts";
 
 const KEY_MARK_WORDS = "a key";
 
 const LINE_END = "\n";
-const PRIVATE_KEY_BODY_AND_END =
-  /(?:\r?\n[A-Za-z0-9+/=]+(?=\r?\n|$))*(?:\r?\n-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----)?/;
 
 function markInPlaceOf(words: string): string {
   return `[${words}]`;
@@ -22,18 +21,19 @@ function markLinesTooLongToCheck(text: string): string {
     .join(LINE_END);
 }
 
-function endOfKeyStartingBlock(text: string, kind: KeyKind, matchEnd: number): number {
-  if (kind !== "private key block") return matchEnd;
-  return text.length - text.slice(matchEnd).replace(PRIVATE_KEY_BODY_AND_END, "").length;
+function spansOfKeysOfKind(text: string, kind: KeyKind): SpanOfText[] {
+  if (kind === "private key block") return spansOfPrivateKeyBlocks(text);
+  return [...text.matchAll(PATTERN_OF_KEY_KIND[kind])]
+    .filter((match) => !isMadeUpValue(match[0]))
+    .map((match) => ({ start: match.index, end: match.index + match[0].length }));
 }
 
 function nameKeysOfKind(text: string, kind: KeyKind): string {
   const pieces: string[] = [];
   let copiedUpTo = 0;
-  for (const match of text.matchAll(PATTERN_OF_KEY_KIND[kind])) {
-    if (isMadeUpValue(match[0])) continue;
-    pieces.push(text.slice(copiedUpTo, match.index), markOfKeyKind(kind));
-    copiedUpTo = endOfKeyStartingBlock(text, kind, match.index + match[0].length);
+  for (const span of spansOfKeysOfKind(text, kind)) {
+    pieces.push(text.slice(copiedUpTo, span.start), markOfKeyKind(kind));
+    copiedUpTo = span.end;
   }
   pieces.push(text.slice(copiedUpTo));
   return pieces.join("");

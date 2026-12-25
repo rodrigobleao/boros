@@ -46,6 +46,19 @@ describe("the end of a stream", () => {
     expect(app.world.notices[0]).not.toHaveProperty("commit");
   });
 
+  it("names the kind of a key that the last words of a run held, and never the key", async () => {
+    const keyOfGitHub = ["gh", "p_", "Q7w".repeat(12)].join("");
+    const app = testApplication({ policy: NO_REPLAN_POLICY });
+    app.world.onRun = () => ({ kind: "failed", why: `the agent printed ${keyOfGitHub} and gave up` });
+    await open(app, stream, "Read the token from the environment.");
+    await runUntilIdle(app);
+
+    const [notice] = app.world.notices;
+    expect(notice).toMatchObject({ ending: "parked", intent: "Read the token from the environment." });
+    expect(notice?.detail).toContain("the agent printed [a key: GitHub token] and gave up");
+    expect(JSON.stringify(notice)).not.toContain(keyOfGitHub);
+  });
+
   it("is told once for a stream that was parked and then cancelled, as it was when it stopped", async () => {
     const clock = handClock();
     const app = testApplication({ clock });

@@ -1,3 +1,4 @@
+import { cutTextBeforeSplitKey } from "../keys/cut-keys.ts";
 import type { Policy } from "../policy/policy.ts";
 import { diagnoseRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
@@ -27,7 +28,7 @@ const NO_NEW_PLAN = "A new plan of what was left was asked for, and none came.";
  * that a failure the park cut short is still known as its own.
  */
 export function saidWithoutNewPlan(failure: string): string {
-  return `${NO_NEW_PLAN} ${failure}`.slice(0, MAX_SUMMARY_CHARS);
+  return cutTextBeforeSplitKey(`${NO_NEW_PLAN} ${failure}`, MAX_SUMMARY_CHARS);
 }
 
 /**

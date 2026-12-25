@@ -8,6 +8,7 @@ export {
   SequenceSchema,
 } from "./envelope/event.ts";
 export { type AddedLine, addedLinesOfPatch } from "./keys/added-lines.ts";
+export { cutTextBeforeSplitKey, endOfTextAfterSplitKey } from "./keys/cut-keys.ts";
 export {
   findKeysInAddedLines,
   findKeysInPatch,

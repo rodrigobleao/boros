@@ -160,6 +160,14 @@ describe("a stream whose reviews do not converge, when the first problem is as l
     expect(failureOf(short)).toBe(`The review still finds problems. The first one: ${FINDING.problem}`);
     expect(failureOf({ kind: "review_rejected", findings })).toHaveLength(MAX_SUMMARY_CHARS);
   });
+
+  it("says only the first of several problems", () => {
+    const several: Feedback = {
+      kind: "review_rejected",
+      findings: [FINDING, { ...FINDING, problem: "The total is not rounded." }],
+    };
+    expect(failureOf(several)).toBe(`The review still finds problems. The first one: ${FINDING.problem}`);
+  });
 });
 
 describe.each([

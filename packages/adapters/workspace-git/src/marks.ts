@@ -1,6 +1,7 @@
 import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { MarkLeft } from "@boros/application";
+import { cutTextBeforeSplitKey } from "@boros/kernel";
 import { z } from "zod";
 import { type Bound, outputInside } from "./git.ts";
 
@@ -109,7 +110,7 @@ export async function marksLeftIn(checkout: Bound): Promise<MarkLeft[]> {
       marked.map(([index, line]) => ({
         path,
         line: index + 1,
-        text: line.trimEnd().slice(0, MAX_MARK_TEXT_CHARS),
+        text: cutTextBeforeSplitKey(line.trimEnd(), MAX_MARK_TEXT_CHARS),
       })),
     );
   }

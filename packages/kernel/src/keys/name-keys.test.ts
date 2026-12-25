@@ -13,7 +13,7 @@ const END = "-----END ";
 const PRIVATE_KEY_END = "PRIVATE KEY-----";
 const PRIVATE_KEY_BEGIN_LINE = `${BEGIN}RSA ${PRIVATE_KEY_END}`;
 const PRIVATE_KEY_END_LINE = `${END}RSA ${PRIVATE_KEY_END}`;
-const BODY_LINES = ["MIIEowIBAAKCAQEA7vQ2+k/9Lm", "bXq4Rt8Wz1Yp0Cd==="];
+const BODY_LINES = ["MIIEowIBAAKCAQEA7vQ2+k/9Lm".padEnd(64, "bXq4Rt8Wz1Yp0Cd"), "bXq4Rt8Wz1Yp0Cd==="];
 const TOKEN = `${BOROS_TOKEN_PREFIX}${URL_SAFE.repeat(4).slice(0, 43)}`;
 const MARK_OF_TOKEN = "[a key: boros token]";
 const MARK_OF_BLOCK = "[a key: private key block]";
@@ -181,9 +181,9 @@ describe("a private key block with each key named by its kind", () => {
       [MARK_OF_BLOCK, "between", MARK_OF_BLOCK],
     ],
     [
-      "a line after a key of another kind is no body",
+      "a line that holds a key of another kind is no body, and the body and the end line after it go together",
       [`token ${TOKEN}`, ...BODY_LINES, PRIVATE_KEY_END_LINE],
-      [`token ${MARK_OF_TOKEN}`, ...BODY_LINES, PRIVATE_KEY_END_LINE],
+      [`token ${MARK_OF_TOKEN}`, MARK_OF_BLOCK],
     ],
     [
       "a block that says it is made up stays, body and all",

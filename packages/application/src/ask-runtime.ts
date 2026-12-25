@@ -1,4 +1,11 @@
-import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE, type Postponed } from "@boros/kernel";
+import {
+  cutTextBeforeSplitKey,
+  type Instant,
+  InstantSchema,
+  MAX_SUMMARY_CHARS,
+  MS_PER_MINUTE,
+  type Postponed,
+} from "@boros/kernel";
 import type { z } from "zod";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -22,7 +29,7 @@ const CUT_MARK = " [cut]";
 /** Cuts a text to a length, with a mark where it was cut. */
 export function clipTo(text: string, length: number): string {
   if (text.length <= length) return text;
-  return `${text.slice(0, length - CUT_MARK.length)}${CUT_MARK}`;
+  return `${cutTextBeforeSplitKey(text, length - CUT_MARK.length)}${CUT_MARK}`;
 }
 
 export function clip(text: string): string {

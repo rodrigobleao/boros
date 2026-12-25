@@ -1,3 +1,4 @@
+import { cutTextBeforeSplitKey } from "@boros/kernel";
 import { z } from "zod";
 
 /** How boros names itself to GitHub, which answers no program that gives no name. */
@@ -57,7 +58,7 @@ async function saidBy(response: Response): Promise<string> {
     return detail.success ? [detail.data.message] : [];
   });
   const said = [refusal.data.message, ...found].join(": ");
-  return `: ${said.replaceAll(/\s+/g, " ").trim().slice(0, MAX_SAID_CHARS)}`;
+  return `: ${cutTextBeforeSplitKey(said.replaceAll(/\s+/g, " ").trim(), MAX_SAID_CHARS)}`;
 }
 
 /** What is said of why a call got no answer when nothing that failed said why. */

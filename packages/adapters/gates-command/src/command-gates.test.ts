@@ -57,6 +57,13 @@ describe("gates that are commands", () => {
     expect(outcome.kind === "failed" && outcome.detail.length).toBeLessThanOrEqual(2_000);
   });
 
+  it("keep no piece of a key that the cut of what the command printed falls inside", async () => {
+    const key = ["gh", "p_", "Q7w".repeat(12)].join("");
+    const printed = `console.log(${JSON.stringify(`the token ${key}`)} + "\\n" + "y".repeat(1967)); process.exitCode = 1`;
+    const outcome = await gates.run(round([gate("tests", printed)]));
+    expect(outcome).toMatchObject({ kind: "failed", detail: `\n${"y".repeat(1_967)}\nexit code 1` });
+  });
+
   it("run in the workspace", async () => {
     writeFileSync(join(folder, "present.txt"), "here");
     const script = 'require("node:fs").readFileSync("present.txt")';

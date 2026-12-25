@@ -27,7 +27,13 @@ import {
   stopJob,
   stopMarkOf,
 } from "@boros/jobs";
-import { EffectIdSchema, type GateOutcome, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
+import {
+  EffectIdSchema,
+  endOfTextAfterSplitKey,
+  type GateOutcome,
+  MAX_GATE_DETAIL_CHARS,
+  StreamIdSchema,
+} from "@boros/kernel";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
@@ -91,7 +97,7 @@ function endingOf(gate: GateSpec, result: ExecResult): string {
 /** What a failed gate printed last, and how it ended, within what an event may hold. */
 function detailOf(output: string, ending: string): string {
   const room = MAX_GATE_DETAIL_CHARS - ending.length - 1;
-  return `${output.trimEnd().slice(-room)}\n${ending}`;
+  return `${endOfTextAfterSplitKey(output.trimEnd(), room)}\n${ending}`;
 }
 
 function folderNameOf(position: number, gate: GateSpec): string {

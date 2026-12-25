@@ -1,5 +1,5 @@
 import type { Answer, GateOutcome } from "@boros/kernel";
-import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { GateNameSchema, MAX_GATE_DETAIL_CHARS, withKeysNamed } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
 import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
@@ -55,8 +55,9 @@ function untaken(thrown: unknown): GateOutcome {
  * ended and where it is seen, and whoever mends the work needs that as much as the end.
  */
 function withTail(outcome: GateOutcome): GateOutcome {
-  if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
-  const { detail } = outcome;
+  if (outcome.kind === "passed") return outcome;
+  const detail = withKeysNamed(outcome.detail);
+  if (detail.length <= MAX_GATE_DETAIL_CHARS) return { ...outcome, detail };
   // Nothing, for output of one line: no line ends in it.
   const heading = detail.slice(0, detail.indexOf("\n") + 1);
   const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;

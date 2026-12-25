@@ -3,6 +3,7 @@ import {
   type Change,
   CommandIdSchema,
   type CommandMeta,
+  cutTextBeforeSplitKey,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   MAX_SUMMARY_CHARS,
@@ -173,7 +174,11 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
   const { effect } = pending;
   if (!("ask" in effect)) return undefined;
   if (result.kind === "failed") {
-    return { type: "ReportEffectFailure", ask: effect.ask, why: result.why.slice(0, MAX_SUMMARY_CHARS) };
+    return {
+      type: "ReportEffectFailure",
+      ask: effect.ask,
+      why: cutTextBeforeSplitKey(result.why, MAX_SUMMARY_CHARS),
+    };
   }
   return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
 }

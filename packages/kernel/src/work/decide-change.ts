@@ -1,3 +1,4 @@
+import { cutTextBeforeSplitKey } from "../keys/cut-keys.ts";
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { reviewerOf, reviewRoutingOf } from "../policy/routing.ts";
@@ -24,7 +25,7 @@ export const MAX_NAMED_PATH_CHARS = 120;
 
 /** The text, or as much of its beginning as fits in `chars` with the mark of the cut. */
 function cut(text: string, chars: number): string {
-  return text.length > chars ? `${text.slice(0, chars - CUT_MARK.length)}${CUT_MARK}` : text;
+  return text.length > chars ? `${cutTextBeforeSplitKey(text, chars - CUT_MARK.length)}${CUT_MARK}` : text;
 }
 
 /** The first file of its judges that a change touches and that the change that was let in did not. */

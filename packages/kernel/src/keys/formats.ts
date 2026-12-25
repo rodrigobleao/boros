@@ -54,6 +54,8 @@ export const MADE_UP_WORDS: readonly string[] = [
   "changeme",
 ];
 
+export const CHARACTER_OF_STANDING_KEY = new RegExp(`[${BASE64URL}]`);
+
 function standingAlone(body: string): RegExp {
   return new RegExp(`(?<![${BASE64URL}])${body}(?![${BASE64URL}])`, "g");
 }
