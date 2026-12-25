@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { matchesAny } from "../shared/glob.ts";
+import { contentRisksSchemaOf, contentRuleSchemaOf, describeContentRisk } from "./content-risk.ts";
 
 /**
  * How much proof a change needs before it enters the trunk. T0 is text nobody runs. T1 is ordinary
@@ -54,6 +55,7 @@ export const ChangeSchema = z
       })
       .readonly()
       .optional(),
+    contentRisks: contentRisksSchemaOf(PathSchema).optional(),
   })
   .readonly();
 export type Change = z.infer<typeof ChangeSchema>;
@@ -205,6 +207,8 @@ const JudgesRuleSchema = z.strictObject({
   tests: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_TEST_PATHS),
 });
 
+const ContentRuleSchema = contentRuleSchemaOf(TierSchema);
+
 export const RiskSchema = z
   .strictObject({
     /** The tier of a path that no rule names. */
@@ -224,6 +228,7 @@ export const RiskSchema = z
      */
     autonomy: TierSchema.default("T2"),
     judges: JudgesRuleSchema.default(JudgesRuleSchema.parse({})),
+    content: ContentRuleSchema.default(ContentRuleSchema.parse({})),
   })
   .readonly();
 export type Risk = z.infer<typeof RiskSchema>;
@@ -283,6 +288,14 @@ export function filesOf(change: Change): number {
 }
 
 export function assess(change: Change, risk: Risk): Assessment {
+  const assessed = assessWithoutContentRisks(change, risk);
+  const counted = change.contentRisks?.find(({ kind }) => risk.content.kinds.includes(kind));
+  if (counted === undefined) return assessed;
+  const tier = higher(assessed.tier, risk.content.tier);
+  return { ...assessed, tier, because: describeContentRisk(counted) };
+}
+
+function assessWithoutContentRisks(change: Change, risk: Risk): Assessment {
   const assessed = assessWithoutTrunkTests(change, risk);
   const isEveryFileNamed = filesOf(change) === change.paths.length;
   const measured = isEveryFileNamed ? describeFirstTrunkTestNotPassing(change) : undefined;

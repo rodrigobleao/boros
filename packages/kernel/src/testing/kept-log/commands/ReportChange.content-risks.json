@@ -1,0 +1,12 @@
+{
+  "type": "ReportChange",
+  "ask": 5,
+  "change": {
+    "paths": ["src/form.ts", "src/session.ts"],
+    "lines": 30,
+    "contentRisks": [
+      { "kind": "removes-validation", "firstPath": "src/form.ts" },
+      { "kind": "authentication", "firstPath": "src/session.ts" }
+    ]
+  }
+}
