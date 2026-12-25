@@ -17,6 +17,10 @@ export function exportOf(workspacesDir: string, stream: StreamId): string {
   return join(workspacesDir, EXPORTS_FOLDER, stream);
 }
 
+export function indexBesideExport(exported: string): string {
+  return `${exported}.index`;
+}
+
 /**
  * Writes the files of a commit into a folder: the ones of a candidate, for the gates that run in a
  * container. The folder is emptied first.
@@ -25,7 +29,7 @@ export function exportOf(workspacesDir: string, stream: StreamId): string {
  * workspace are not read for it, and its index and its branch are left as they are.
  */
 export async function exportTree(checkout: Bound, commit: string, into: string): Promise<void> {
-  const index = `${into}.index`;
+  const index = indexBesideExport(into);
   const own = { [INDEX_VARIABLE]: index };
   await rm(into, { recursive: true, force: true });
   await rm(index, { force: true });

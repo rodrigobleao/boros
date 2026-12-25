@@ -28,6 +28,7 @@
     "packages/adapters/notices-webhook/src/webhook-notifier.test.ts",
     "packages/adapters/runtime-process/**",
     "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+    "packages/adapters/workspace-git/src/at-work-beside.test.ts",
     "packages/adapters/workspace-git/src/at-work.test.ts",
     "packages/adapters/workspace-git/src/remote-silent.test.ts",
     "packages/adapters/workspace-git/src/remote.test.ts",

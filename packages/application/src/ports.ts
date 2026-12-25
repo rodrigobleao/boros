@@ -304,6 +304,7 @@ export interface Workspaces {
    * is left as it is. It fails, and changes nothing, for a workspace where something is at work.
    */
   shelve(project: ProjectConfig, stream: StreamId): Promise<void>;
+  discard(project: ProjectConfig, stream: StreamId): Promise<void>;
 }
 
 /**

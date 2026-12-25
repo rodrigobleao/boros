@@ -12,6 +12,10 @@ export function patchBeside(exported: string): string {
   return `${exported}${PATCH_SUFFIX}`;
 }
 
+export function draftBesidePatch(patch: string): string {
+  return `${patch}.draft`;
+}
+
 /**
  * How git is asked for the patch. It is the same on every machine: no program of the machine
  * rewrites the files first, paths are written as they are, and a file that moved is said to have
@@ -48,7 +52,7 @@ export async function writePatch(
   trunk: string,
   into: string,
 ): Promise<void> {
-  const draft = `${into}.draft`;
+  const draft = draftBesidePatch(into);
   await mkdir(dirname(into), { recursive: true });
   try {
     const fork = await outputInside(checkout, ["merge-base", candidate, trunk]);

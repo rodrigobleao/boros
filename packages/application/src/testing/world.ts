@@ -171,6 +171,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.memory.shelve(stream);
   };
 
+  discard: Workspaces["discard"] = async (_, stream) => this.memory.discard(stream);
+
   resume = async (run: EffectRef) => (this.remembers ? this.reports.get(keyOf(run)) : undefined);
 
   /** Like the real adapters: work that was told to stop never starts. */

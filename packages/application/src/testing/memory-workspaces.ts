@@ -45,6 +45,10 @@ export class MemoryWorkspaces {
     return { stream, path: `memory://${stream}` };
   }
 
+  private static folderOfCopy(stream: StreamId): string {
+    return `${MemoryWorkspaces.refOf(stream).path}/tree`;
+  }
+
   /** Writes a file in a folder, as a run does in its workspace. */
   write(folder: string, path: string, content: string): void {
     this.folders.set(folder, new Map([...this.heldIn(folder), [path, content]]));
@@ -216,7 +220,7 @@ export class MemoryWorkspaces {
   }
 
   export(stream: StreamId, candidate: CommitId): string {
-    const into = `${MemoryWorkspaces.refOf(stream).path}/tree`;
+    const into = MemoryWorkspaces.folderOfCopy(stream);
     this.folders.set(into, this.repository.filesOf(candidate));
     return into;
   }
@@ -273,9 +277,14 @@ export class MemoryWorkspaces {
 
   /** A stream that is in the trunk gives its workspace back, as with git: it never works again. */
   private inTheTrunk(stream: StreamId, commit: CommitId): IntegrationOutcome {
+    this.discard(stream);
+    return { kind: "merged", commit };
+  }
+
+  discard(stream: StreamId): void {
     this.streams.delete(stream);
     this.folders.delete(MemoryWorkspaces.refOf(stream).path);
-    return { kind: "merged", commit };
+    this.folders.delete(MemoryWorkspaces.folderOfCopy(stream));
   }
 
   integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {

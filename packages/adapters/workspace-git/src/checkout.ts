@@ -8,10 +8,10 @@ import { type Bound, branchRef, git, gitOutput, outputInside } from "./git.ts";
 const LINK = ".git";
 
 /** Where a repository keeps the data of each of its workspaces, and in each the path of its link. */
-const REGISTRY = "worktrees";
-const LINK_PATH_FILE = "gitdir";
+export const REGISTRY = "worktrees";
+export const LINK_PATH_FILE = "gitdir";
 
-async function real(path: string): Promise<string | undefined> {
+export async function realPathIfThere(path: string): Promise<string | undefined> {
   try {
     return await realpath(path);
   } catch {
@@ -24,13 +24,13 @@ async function real(path: string): Promise<string | undefined> {
  * the folder is where an agent writes, and the repository is out of its reach.
  */
 export async function checkoutAt(repository: string, path: string): Promise<Bound | undefined> {
-  const wanted = await real(path);
+  const wanted = await realPathIfThere(path);
   if (wanted === undefined) return undefined;
   const registry = join(repository, REGISTRY);
   const names = await readdir(registry).catch(() => []);
   for (const name of names) {
     const link = (await readFile(join(registry, name, LINK_PATH_FILE), "utf8").catch(() => "")).trim();
-    if (link !== "" && (await real(dirname(link))) === wanted) {
+    if (link !== "" && (await realPathIfThere(dirname(link))) === wanted) {
       return { gitDir: join(registry, name), workTree: path };
     }
   }

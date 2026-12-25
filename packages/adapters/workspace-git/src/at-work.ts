@@ -2,14 +2,13 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { ProjectConfig } from "@boros/application";
 import { isAbsence } from "@boros/kernel";
-import { CANDIDATE_INDEX_LOCK, candidateRef } from "./candidate.ts";
+import { CANDIDATE_INDEX_LOCK } from "./candidate.ts";
 import { AT_WORK, branchRef, STARTED_BY } from "./git.ts";
 import type { Retries } from "./rebase.ts";
-import { keptOf } from "./replant.ts";
 import { REVIEWED_PREFIX } from "./reviewed.ts";
-import { sealedRef } from "./seal.ts";
-import { shelfRef } from "./shelf.ts";
+import { namesKeptOfStream } from "./stream-names.ts";
 
 /** The program that says what a process is. */
 const PS = "/bin/ps";
@@ -21,7 +20,7 @@ const GIT = "git";
 const ENDED_AT_ONCE = "SIGKILL";
 
 /** What git adds to the name of a file while it holds it. A git that was ended leaves it behind. */
-const LOCK_SUFFIX = ".lock";
+export const LOCK_SUFFIX = ".lock";
 
 /**
  * How long a git that was ended is waited for until the system no longer knows it. It is gone in a
@@ -74,7 +73,7 @@ async function end(place: string, pid: string, waits: Retries): Promise<void> {
   throw new Error(`A git that an earlier boros left at work in ${place} could not be ended: process ${pid}.`);
 }
 
-async function namesInFolderIfThere(folder: string): Promise<string[]> {
+export async function namesInFolderIfThere(folder: string): Promise<string[]> {
   try {
     return await readdir(folder);
   } catch (error) {
@@ -95,24 +94,31 @@ async function endLeftAtWork(place: string, waits: Retries): Promise<void> {
     const [pid = "", starter = ""] = record.split(STARTED_BY);
     if (isThere(Number(starter))) continue;
     if (await isGit(pid)) await end(place, pid, waits);
-    await rm(join(records, record));
+    await rm(join(records, record), { force: true });
   }
   await mkdir(records, { recursive: true });
 }
 
 /** The locks that a git which was ended may have left on what the workspaces of a repository share. */
-export function repositoryLocks(repository: string, trunk: string): string[] {
+function repositoryLocks(repository: string, trunk: string): string[] {
   return ["packed-refs", branchRef(trunk)].map((held) => join(repository, `${held}${LOCK_SUFFIX}`));
 }
 
+export function locksOnNamesOfStream(repository: string, branch: string): string[] {
+  return namesKeptOfStream(branch).map((name) => join(repository, `${name}${LOCK_SUFFIX}`));
+}
+
 /** The locks that a git which was ended may have left in the data of a workspace, and on what the repository keeps of its stream. */
-export function workspaceLocks(repository: string, gitDir: string, branch: string): string[] {
-  const kept = [branchRef(branch), candidateRef(branch), sealedRef(branch), keptOf(branch), shelfRef(branch)];
+function workspaceLocks(repository: string, gitDir: string, branch: string): string[] {
   return [
     ...["index", "HEAD"].map((held) => join(gitDir, `${held}${LOCK_SUFFIX}`)),
     join(gitDir, CANDIDATE_INDEX_LOCK),
-    ...kept.map((ref) => join(repository, `${ref}${LOCK_SUFFIX}`)),
+    ...locksOnNamesOfStream(repository, branch),
   ];
+}
+
+export async function removeLocks(locks: readonly string[]): Promise<void> {
+  await Promise.all(locks.map((lock) => rm(lock, { force: true })));
 }
 
 async function locksOnReviewedNames(place: string): Promise<string[]> {
@@ -128,8 +134,18 @@ async function locksOnReviewedNames(place: string): Promise<string[]> {
  */
 export async function madeReady(place: string, locks: readonly string[], waits: Retries): Promise<void> {
   await endLeftAtWork(place, waits);
-  const left = [...locks, ...(await locksOnReviewedNames(place))];
-  await Promise.all(left.map((lock) => rm(lock, { force: true })));
+  await removeLocks([...locks, ...(await locksOnReviewedNames(place))]);
+}
+
+export type OtherBoros = "none" | "may be at work";
+
+export async function makeRepositoryReady(
+  { repository, trunk }: ProjectConfig,
+  otherBoros: OtherBoros,
+  waits: Retries,
+): Promise<void> {
+  if (otherBoros === "none") return madeReady(repository, repositoryLocks(repository, trunk), waits);
+  return endLeftAtWork(repository, waits);
 }
 
 /** The places that one boros made ready, each once. */
@@ -150,4 +166,15 @@ export class Readied {
   forget(place: string): void {
     this.places.delete(place);
   }
+}
+
+type PlaceOfWorkspace = { readonly repository: string; readonly gitDir: string; readonly branch: string };
+
+export function makeWorkspaceReady(
+  { repository, gitDir, branch }: PlaceOfWorkspace,
+  readied: Readied,
+  waits: Retries,
+): Promise<void> {
+  const locks = workspaceLocks(repository, gitDir, branch);
+  return readied.once(gitDir, () => madeReady(gitDir, locks, waits));
 }

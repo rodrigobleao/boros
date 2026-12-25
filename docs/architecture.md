@@ -967,6 +967,12 @@ The name is made once the reviewer has ended, and before the stream is told what
 Nothing takes that name away, also when a review rejected the commit and a fix took its place, so that the trunk never holds it.
 Whoever measures how often an approval is wrong needs those commits, and git deletes in time a commit that no name holds.
 
+A stream whose work is never to enter the trunk can be discarded, by the operation `discard` of the port of the workspaces.
+It gives back the same as a stream that entered, whatever a boros that died left of it: its folder and what the repository knows of that folder, the copy and the patch that its gates read, its branch, and every name that the repository keeps of the stream.
+The trunk stays where it is, no other stream is touched, and the same stream made ready again starts from the trunk as it is then.
+When git cannot take one of the names away, as while another git holds it, the order fails and says which are left, and it can be given again.
+What the stream offered to the checks at the remote stays there, and so do the names of the commits that its reviews read.
+
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside its branch and the folder is removed, without what the project ignores, which its setup makes again, and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
 
@@ -1056,10 +1062,16 @@ Everything boros knows is in the store, so the process may be killed and started
   A git whose boros is gone is ended and waited for, until the system no longer knows it, and only then are the locks removed that such a git may have left.
   One that will not end fails the order, which names the place and the process: boros does not work beside it.
   A git whose boros is still there is left alone, as the one of a backup that runs meanwhile.
+  The workspaces can be told, when they are built, that another boros may be at work in the same repositories: then no lock is removed on what the workspaces of a repository share, which is its packed names, its trunk and the names of reviewed commits, since a git of the other may hold it.
+  A git whose boros is gone is still ended then, and the locks on a workspace and on the names of its stream are still removed.
   A folder of those files, or of the names of reviewed commits, that is there and cannot be read fails the order before any lock is removed, and the next order that comes tries again.
 
 - That is done once for each place.
   A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.
+  Only a stream that is discarded and has no workspace has the locks on its names removed each time, since no git works on the names of a stream that has none.
+
+- What changes what the workspaces of a repository share, their list or the trunk, waits for its turn in the boros that does it: one at a time for each repository, in the order they were asked.
+  Work inside one workspace needs no turn.
 
 - A git that is ended midway may leave a folder half written.
   Every order that writes a folder is asked again after a death and starts by putting the folder right, and the ones that only read it come after one that did.
