@@ -1,4 +1,5 @@
 import {
+  type CommitId,
   EffectIdSchema,
   MAX_GATE_DETAIL_CHARS,
   MS_PER_MINUTE,
@@ -59,6 +60,10 @@ async function passedHere(app: TestApplication, steps: Plan = oneStep) {
   return taken.commit;
 }
 
+function sentToTheRemote(app: TestApplication, candidate: CommitId): CommitId {
+  return app.world.memory.repository.onTrunk(candidate);
+}
+
 const kindsOf = async (app: TestApplication) => (await historyOf(app, stream)).map(({ body }) => body.type);
 
 describe("a stream whose gates passed on this machine, waiting for the checks at the remote", () => {
@@ -66,6 +71,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     const checks = new FakeChecks();
     const app = testApplication({ project: checked, checks });
     const candidate = await passedHere(app);
+    const sent = sentToTheRemote(app, candidate);
     expect(await onlyPending(app)).toMatchObject({ effect: { kind: "AwaitChecks", purpose: "step" } });
     await runUntilIdle(app);
 
@@ -79,9 +85,10 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
       "StreamMerged",
     ]);
     const { repository } = app.world.memory;
-    expect(checks.judged).toEqual([candidate]);
-    expect(app.world.candidates.offered).toEqual([candidate]);
+    expect(checks.judged).toEqual([sent]);
+    expect(app.world.candidates.offered).toEqual([sent]);
     expect(repository.filesOf(candidate).has(WRITTEN_BY_A_GATE)).toBe(false);
+    expect(repository.filesOf(sent).has(WRITTEN_BY_A_GATE)).toBe(false);
     expect(repository.filesOf(app.world.trunk).has(WRITTEN_BY_A_GATE)).toBe(false);
     // No gate of this machine runs again for them.
     expect(app.world.rounds).toHaveLength(1);
@@ -137,7 +144,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     expect(world.candidates.offered).toEqual([]);
   });
 
-  it("asks for the checks alone, with the same files as a new commit, each time it is taken up again after a forge that judged nothing", async () => {
+  it("asks for the checks alone each time it is taken up again after a forge that judged nothing, about one commit while the files and the trunk are the same", async () => {
     const clock = handClock();
     const checks = new FakeChecks();
     let forge: "down" | "back" = "down";
@@ -147,6 +154,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     };
     const app = testApplication({ project: checked, checks, clock });
     const candidate = await passedHere(app);
+    const sent = sentToTheRemote(app, candidate);
     await runPastPauses(app, clock);
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
     clock.advance(TEST_POLICY.revisit.afterMinutes * MS_PER_MINUTE);
@@ -158,14 +166,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     await runUntilIdle(app);
     expect((await statusOf(app, stream)).status).toBe("merged");
     expect(app.world.rounds).toHaveLength(1);
-    // Three tries about the candidate, three about a commit that the forge had never seen, and one about another.
-    const [renewed, fresh] = [checks.judged[3], checks.judged[6]];
-    if (!renewed || !fresh) throw new Error("The checks were not asked again.");
-    expect(checks.judged).toEqual([candidate, candidate, candidate, renewed, renewed, renewed, fresh]);
-    expect(new Set(checks.judged).size).toBe(3);
-    const { repository } = app.world.memory;
-    expect(repository.filesOf(renewed)).toEqual(repository.filesOf(candidate));
-    expect(repository.filesOf(fresh)).toEqual(repository.filesOf(candidate));
+    expect(checks.judged).toEqual(Array.from({ length: 7 }, () => sent));
   });
 
   it("has the work of a later step judged on its own candidate again, though the stream was taken up again before", async () => {
@@ -185,13 +186,14 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     const [, second, ...others] = app.world.candidates.taken;
     expect(others).toEqual([]);
     expect(checks.judged).toHaveLength(5);
-    expect(checks.judged.at(-1)).toBe(second?.commit);
+    expect(checks.judged.at(-1)).toBe(second && app.world.candidates.commitOnTrunkOf(second.commit));
   });
 
-  it("has the same files judged as a new commit when no candidate is kept any more", async () => {
+  it("has the same files judged, as the same commit on the trunk, when no candidate is kept any more", async () => {
     const checks = new FakeChecks();
     const app = testApplication({ project: checked, checks });
     const candidate = await passedHere(app);
+    const sent = sentToTheRemote(app, candidate);
     app.world.keptCandidate = async () => undefined;
     await runUntilIdle(app);
 
@@ -199,9 +201,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     const [judged, ...others] = checks.judged;
     if (!judged) throw new Error("Nothing was judged.");
     expect(others).toEqual([]);
-    expect(judged).not.toBe(candidate);
-    const { repository } = app.world.memory;
-    expect(repository.filesOf(judged)).toEqual(repository.filesOf(candidate));
+    expect(judged).toBe(sent);
   });
 
   it("leaves its place to another stream, and has no work of this machine to be kept or stopped", async () => {
@@ -244,7 +244,7 @@ describe("the process dying at any call, while a stream waits for the checks at 
     async (death) => {
       const parts = { store: new MemoryStore(), world: new FakeWorld(), checks: new FakeChecks() };
       const first = testApplication({ ...parts, project: checked, ids: sequentialIds("first") });
-      const candidate = await passedHere(first);
+      const sent = sentToTheRemote(first, await passedHere(first));
       const dying = mortal(first, death);
       await Promise.race([runUntilIdle(dying.app), dying.died]);
       await dying.atRest();
@@ -253,7 +253,7 @@ describe("the process dying at any call, while a stream waits for the checks at 
       await runUntilIdle(survivor);
 
       expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: parts.world.trunk });
-      expect(new Set(parts.checks.judged)).toEqual(new Set([candidate]));
+      expect(new Set(parts.checks.judged)).toEqual(new Set([sent]));
       expect(new Set(parts.world.candidates.offered)).toEqual(new Set(parts.checks.judged));
       expect((await kindsOf(survivor)).filter((kind) => kind === "GatesPassed")).toHaveLength(1);
       expect(parts.world.rounds).toHaveLength(1);

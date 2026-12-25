@@ -8,9 +8,9 @@ import type { Candidate } from "../candidate.ts";
 export class FakeCandidates {
   /** Every candidate that was taken, in order, with the round that asked for it. */
   readonly taken: (Candidate & { readonly round: EffectId })[] = [];
-  /** The candidate that each copy for a container was made of, and the one that each offer took to the remote. */
   readonly exported: CommitId[] = [];
   readonly offered: CommitId[] = [];
+  private readonly putOnTrunk = new Map<CommitId, CommitId>();
   private readonly log: string[];
   private readonly opened: string[];
 
@@ -39,8 +39,19 @@ export class FakeCandidates {
     this.exported.push(candidate);
   }
 
-  offering(stream: StreamId, candidate: CommitId): void {
+  puttingOnTrunk(candidate: CommitId, made: CommitId): CommitId {
+    this.putOnTrunk.set(candidate, made);
+    return made;
+  }
+
+  commitOnTrunkOf(candidate: CommitId): CommitId {
+    const made = this.putOnTrunk.get(candidate);
+    if (made === undefined) throw new Error(`The candidate ${candidate} was never put on the trunk.`);
+    return made;
+  }
+
+  offering(stream: StreamId, commit: CommitId): void {
     this.log.push(`offer ${stream}`);
-    this.offered.push(candidate);
+    this.offered.push(commit);
   }
 }

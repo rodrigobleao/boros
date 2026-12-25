@@ -9,16 +9,16 @@ import {
 import { StreamIdSchema } from "@boros/kernel";
 import { branchesOf, commitAt, createRemote, fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { overview, submit, work } from "./commands.ts";
+import { overview, type Request, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
+import { answerChecksOfCommitsHeldAt } from "./testing/forge-checks.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
 /** These tests run real git, a real database, real commands and a server that plays GitHub. */
 const TIMEOUT_MS = 60_000;
 
 const REPOSITORY = "acme/shop";
-const CHECKED = /^\/repos\/acme\/shop\/commits\/([0-9a-f]{40})\/check-runs/;
 
 let installed: TestInstallation;
 let github: FakeGitHub;
@@ -26,9 +26,7 @@ let helper: CredentialProgram;
 let remote: string;
 let project: ProjectConfig;
 let unguard: () => void;
-/** The commits whose checks GitHub was asked for, in order. */
 let judged: string[];
-/** How the check of each commit ends, by how many were asked for before it. */
 let conclusions: string[];
 
 beforeEach(async () => {
@@ -38,16 +36,11 @@ beforeEach(async () => {
   remote = await createRemote(installed.folder, installed.project.repository);
   judged = [];
   conclusions = ["success"];
-  github.answer = (call) => {
-    const [, commit] = CHECKED.exec(call.path) ?? [];
-    if (commit === undefined) return undefined;
+  github.answer = answerChecksOfCommitsHeldAt(remote, (commit) => {
     const conclusion = conclusions[Math.min(judged.length, conclusions.length - 1)] ?? "success";
     judged.push(commit);
-    return {
-      status: 200,
-      body: { check_runs: [{ id: judged.length, name: "verify", status: "completed", conclusion }] },
-    };
-  };
+    return conclusion;
+  });
   project = ProjectConfigSchema.parse({
     ...installed.project,
     remote: { url: remote, credentials: helper.program },
@@ -66,11 +59,22 @@ afterEach(async () => {
 
 const books = requestOf("books", { title: "Add the book model", path: "model.txt", content: "a book\n" });
 
+const booksAddedByEachRun = RequestSchema.parse({
+  stream: "books",
+  intent: "Sell books in the shop.",
+  steps: [
+    {
+      title: "Add the book model",
+      script: { actions: [{ kind: "append", path: "model.txt", content: "a book\n" }] },
+    },
+  ],
+});
+
 /** A boros over the data folder takes the request and works until idle, as `boros run` does. */
-async function deliver(): Promise<{ lines: string[]; kinds: string[] }> {
+async function deliver(request: Request): Promise<{ lines: string[]; kinds: string[] }> {
   const app = compose({ ...installed, project });
   try {
-    await submit(app, project, books);
+    await submit(app, project, request);
     await work(app, installed.dataDir);
     const events = (await streamOf(app, project, StreamIdSchema.parse("books")))?.history ?? [];
     return { lines: await overview(app), kinds: events.map((event) => event.body.type) };
@@ -83,10 +87,15 @@ describe("a project whose checks run at its remote", () => {
   it(
     "has the work of a stream judged there, on the commit that boros took to a branch of its own",
     async () => {
-      const { lines } = await deliver();
+      const { lines } = await deliver(books);
 
       expect(lines).toEqual([expect.stringMatching(/^books {2}merged at /)]);
       expect(judged).toHaveLength(1);
+      const askedOfJudged = `GET /repos/${REPOSITORY}/commits/${judged[0]}/check-runs?per_page=100&filter=all`;
+      const [askedBeforeItWasOffered, askedOnceOffered, ...askedMore] = github.asked();
+      expect(askedBeforeItWasOffered).toBe(askedOfJudged);
+      expect(askedOnceOffered).toBe(askedOfJudged);
+      expect(askedMore).toEqual([]);
       // The remote held what was judged, on a branch of boros that is gone now that the stream is in.
       expect(await fileAt(remote, judged[0] ?? "", "model.txt")).toBe("a book");
       expect(await branchesOf(remote, "boros/checks/*")).toBe("");
@@ -101,13 +110,22 @@ describe("a project whose checks run at its remote", () => {
     "sends the work back to its agent when a check there refuses it, and takes it in when the check passes",
     async () => {
       conclusions = ["failure", "success"];
-      const { lines, kinds } = await deliver();
+      const { lines, kinds } = await deliver(booksAddedByEachRun);
 
       expect(lines).toEqual([expect.stringMatching(/^books {2}merged at /)]);
-      expect(
-        kinds.filter((kind) => kind === "GatesFailed" || kind === "GatesAskedAgain").length,
-      ).toBeGreaterThan(0);
-      expect(judged.length).toBeGreaterThanOrEqual(2);
+      const runsAndGates = kinds.filter((kind) => kind === "RunStarted" || kind.startsWith("Gates"));
+      expect(runsAndGates).toEqual([
+        "RunStarted",
+        "GatesAskedAgain",
+        "GatesFailed",
+        "RunStarted",
+        "GatesPassed",
+      ]);
+      const [refused = "", passed = "", ...others] = judged;
+      expect(others).toEqual([]);
+      expect(await fileAt(remote, refused, "model.txt")).toBe("a book");
+      expect(await fileAt(remote, passed, "model.txt")).toBe("a book\na book");
+      expect(await fileAt(remote, "main", "model.txt")).toBe("a book\na book");
     },
     TIMEOUT_MS,
   );

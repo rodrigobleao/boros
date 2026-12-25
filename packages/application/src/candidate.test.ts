@@ -30,12 +30,14 @@ describe("a round of gates", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
     const [taken, ...others] = app.world.candidates.taken;
     const [round] = app.world.rounds;
+    if (!taken) throw new Error("No candidate was taken.");
     expect(others).toEqual([]);
-    expect(taken?.round).toBe(round?.ref.id);
-    expect(round?.patch).toBe(taken?.patch);
-    expect(app.world.candidates.exported).toEqual([taken?.commit]);
-    expect(app.world.candidates.offered).toEqual([taken?.commit]);
-    expect(checks.judged).toEqual([taken?.commit]);
+    expect(taken.round).toBe(round?.ref.id);
+    expect(round?.patch).toBe(taken.patch);
+    expect(app.world.candidates.exported).toEqual([taken.commit]);
+    const onTrunk = app.world.candidates.commitOnTrunkOf(taken.commit);
+    expect(app.world.candidates.offered).toEqual([onTrunk]);
+    expect(checks.judged).toEqual([onTrunk]);
   });
 
   it("takes no candidate of a step whose files still hold conflict marks: it is refused before that", async () => {
@@ -65,13 +67,15 @@ describe("a round of gates", () => {
     await runUntilIdle(app);
 
     const [first, second] = app.world.candidates.taken;
+    if (!first || !second) throw new Error("Two candidates were not taken.");
     expect(app.world.candidates.taken).toHaveLength(2);
-    expect(second?.commit).not.toBe(first?.commit);
-    expect(app.world.rounds.map((round) => round.ref.id)).toEqual([first?.round, second?.round]);
-    expect(app.world.candidates.exported).toEqual([first?.commit, second?.commit]);
+    expect(second.commit).not.toBe(first.commit);
+    expect(app.world.rounds.map((round) => round.ref.id)).toEqual([first.round, second.round]);
+    expect(app.world.candidates.exported).toEqual([first.commit, second.commit]);
     // Only the round that passed on this machine went to the remote.
-    expect(app.world.candidates.offered).toEqual([second?.commit]);
-    expect(checks.judged).toEqual([second?.commit]);
+    const onTrunk = app.world.candidates.commitOnTrunkOf(second.commit);
+    expect(app.world.candidates.offered).toEqual([onTrunk]);
+    expect(checks.judged).toEqual([onTrunk]);
   });
 
   it("reads the same candidate when a boros that died after the gates ran asks it again", async () => {
@@ -92,9 +96,10 @@ describe("a round of gates", () => {
 
     expect((await statusOf(survivor, stream)).status).toBe("merged");
     const [taken] = world.candidates.taken;
+    if (!taken) throw new Error("No candidate was taken.");
     expect(world.candidates.taken).toHaveLength(1);
-    expect(world.rounds.map((round) => round.patch)).toEqual([taken?.patch, taken?.patch]);
-    expect(world.candidates.exported).toEqual([taken?.commit, taken?.commit]);
-    expect(checks.judged).toEqual([taken?.commit]);
+    expect(world.rounds.map((round) => round.patch)).toEqual([taken.patch, taken.patch]);
+    expect(world.candidates.exported).toEqual([taken.commit, taken.commit]);
+    expect(checks.judged).toEqual([world.candidates.commitOnTrunkOf(taken.commit)]);
   });
 });

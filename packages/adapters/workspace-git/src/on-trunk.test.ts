@@ -26,9 +26,21 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const stream = StreamIdSchema.parse("stream-1");
 const BRANCH = "refs/heads/boros/stream-1";
-/** Dates long past, and not the same, so that a commit made now that bears them took them from the candidate. */
-const WRITTEN = "2001-02-03T04:05:06+02:00";
-const COMMITTED = "2002-03-04T05:06:07-03:00";
+const MESSAGE = "What the checks at the remote judge: these files on this trunk";
+const AUTHOR_AND_COMMITTER = "boros <boros@localhost>\nboros <boros@localhost>";
+type Dates = { readonly written: string; readonly committed: string };
+const DATES_OF_CANDIDATE: Dates = {
+  written: "2001-02-03T04:05:06+02:00",
+  committed: "2002-03-04T05:06:07-03:00",
+};
+const DATES_OF_OTHER_CANDIDATE: Dates = {
+  written: "2003-04-05T06:07:08+01:00",
+  committed: "2004-05-06T07:08:09-04:00",
+};
+const DATES_OF_TRUNK: Dates = {
+  written: "2005-06-07T08:09:10+05:30",
+  committed: "2006-07-08T09:10:11-02:00",
+};
 
 let cases = 0;
 let folder: string;
@@ -53,6 +65,17 @@ beforeEach(async () => {
 
 afterEach(() => unwatch());
 
+async function sameCommitSaying(
+  repository: string,
+  commit: string,
+  message: string,
+  { written, committed }: Dates,
+): Promise<CommitId> {
+  const made = ["commit-tree", `${commit}^{tree}`, "-p", `${commit}^`, "-m", message];
+  const dated = { GIT_AUTHOR_DATE: written, GIT_COMMITTER_DATE: committed };
+  return CommitIdSchema.parse(await gitOutput(repository, made, undefined, dated));
+}
+
 /**
  * The candidate of a stream that wrote one file, made again with dates of its own: what a round
  * takes bears the date of the trunk, which is the moment the test started.
@@ -61,9 +84,22 @@ async function candidateWith(file: string, content: string, of = project): Promi
   const { path } = await workspaces.prepare(of, stream);
   writeFileSync(join(path, file), content);
   const taken = await workspaces.candidate(of, stream, EffectIdSchema.parse("round-1"));
-  const made = ["commit-tree", `${taken.commit}^{tree}`, "-p", `${taken.commit}^`, "-m", "The candidate"];
-  const dated = { GIT_AUTHOR_DATE: WRITTEN, GIT_COMMITTER_DATE: COMMITTED };
-  return CommitIdSchema.parse(await gitOutput(of.repository, made, undefined, dated));
+  return sameCommitSaying(of.repository, taken.commit, "The candidate", DATES_OF_CANDIDATE);
+}
+
+async function pushTrunkWithOwnDates(file: string, content: string): Promise<string> {
+  const pushed = await pushedElsewhere(folder, remote, file, content);
+  const moved = await sameCommitSaying(remote, pushed, "Other work", DATES_OF_TRUNK);
+  await gitOutput(remote, ["update-ref", "refs/heads/main", moved]);
+  return moved;
+}
+
+function datesOf(repository: string, commit: string): Promise<string> {
+  return gitOutput(repository, ["log", "-1", "--format=%aI%n%cI", commit]);
+}
+
+function authorAndCommitterOf(repository: string, commit: string): Promise<string> {
+  return gitOutput(repository, ["log", "-1", "--format=%an <%ae>%n%cn <%ce>", commit]);
 }
 
 function refsOf(repository: string): Promise<string> {
@@ -82,10 +118,10 @@ describe("a candidate put on the trunk as it is now", () => {
     expect(made).toEqual([7, 9]);
   });
 
-  it("is one commit on what the remote holds, read first, with the files of both, the dates of the candidate and no name", async () => {
+  it("is one commit on what the remote holds, read first, with the files of both, the dates of the trunk and no name", async () => {
     const candidate = await candidateWith("model.txt", "a book\n");
     const branch = await commitAt(project.repository, BRANCH);
-    const theirs = await pushedElsewhere(folder, remote, "notes.txt", "from the owner\n");
+    const theirs = await pushTrunkWithOwnDates("notes.txt", "from the owner\n");
     const answer = await workspaces.onTrunk(project, stream, candidate);
 
     expect(await parentsIn(project.repository, `${answer}^!`)).toEqual([[answer, theirs]]);
@@ -93,11 +129,11 @@ describe("a candidate put on the trunk as it is now", () => {
     expect(await fileAt(project.repository, answer, "model.txt")).toBe("a book");
     expect(await fileAt(project.repository, answer, "notes.txt")).toBe("from the owner");
     expect(await fileAt(project.repository, answer, "README.md")).toBe("A shop.");
-    const dates = await gitOutput(project.repository, ["log", "-1", "--format=%aI%n%cI", answer]);
-    expect(dates).toBe(`${WRITTEN}\n${COMMITTED}`);
-    expect(await messageAt(project.repository, answer)).toBe(
-      `The candidate ${candidate} on the trunk at ${theirs}`,
+    expect(await datesOf(project.repository, answer)).toBe(
+      `${DATES_OF_TRUNK.written}\n${DATES_OF_TRUNK.committed}`,
     );
+    expect(await messageAt(project.repository, answer)).toBe(MESSAGE);
+    expect(await authorAndCommitterOf(project.repository, answer)).toBe(AUTHOR_AND_COMMITTER);
 
     // Asked again, as after a crash: the same commit, and no name was written for it.
     const refs = await refsOf(project.repository);
@@ -105,6 +141,61 @@ describe("a candidate put on the trunk as it is now", () => {
     expect(await refsOf(project.repository)).toBe(refs);
     expect(refs).not.toContain(answer);
     expect(await commitAt(project.repository, BRANCH)).toBe(branch);
+  });
+
+  it("is one commit on a trunk that did not move, also when the candidate stands on several sealed commits", async () => {
+    const { repository } = project;
+    const trunk = await commitAt(repository, "refs/heads/main");
+    for (const ask of [1, 2]) {
+      const { path } = await workspaces.reopen(project, stream);
+      writeFileSync(join(path, `step-${ask}.txt`), "done\n");
+      await workspaces.seal(project, stream, { ask, step: ask - 1, attempt: 1, title: `Do the step ${ask}` });
+    }
+    const branch = await commitAt(repository, BRANCH);
+    const candidate = await candidateWith("model.txt", "a book\n");
+    const refs = await refsOf(repository);
+    const answer = await workspaces.onTrunk(project, stream, candidate);
+
+    expect(await parentsIn(repository, `main..${candidate}`)).toHaveLength(3);
+    expect(await parentsIn(repository, `main..${answer}`)).toEqual([[answer, trunk]]);
+    expect(await commitAt(repository, `${answer}^{tree}`)).toBe(
+      await commitAt(repository, `${candidate}^{tree}`),
+    );
+    expect(await datesOf(repository, answer)).toBe(await datesOf(repository, trunk));
+    expect(await messageAt(repository, answer)).toBe(MESSAGE);
+    expect(await refsOf(repository)).toBe(refs);
+    expect(refs).not.toContain(answer);
+    expect(await commitAt(repository, BRANCH)).toBe(branch);
+  });
+
+  it("bears the dates of the trunk of the project, also when the repository is at another branch", async () => {
+    const { repository } = project;
+    const candidate = await candidateWith("model.txt", "a book\n");
+    const trunk = await commitAt(repository, "refs/heads/main");
+    await gitOutput(repository, ["update-ref", "refs/heads/another", candidate]);
+    await gitOutput(repository, ["symbolic-ref", "HEAD", "refs/heads/another"]);
+    const answer = await workspaces.onTrunk(project, stream, candidate);
+
+    expect(await datesOf(repository, answer)).toBe(await datesOf(repository, trunk));
+    expect(await datesOf(repository, answer)).not.toBe(await datesOf(repository, candidate));
+  });
+
+  it("is the same commit for two candidates that differ in message and dates and not in files", async () => {
+    const candidate = await candidateWith("model.txt", "a book\n");
+    const other = await sameCommitSaying(
+      project.repository,
+      candidate,
+      "The candidate of a later round",
+      DATES_OF_OTHER_CANDIDATE,
+    );
+    expect(other).not.toBe(candidate);
+
+    const unmoved = await workspaces.onTrunk(project, stream, candidate);
+    expect(await workspaces.onTrunk(project, stream, other)).toBe(unmoved);
+    await pushTrunkWithOwnDates("notes.txt", "from the owner\n");
+    const moved = await workspaces.onTrunk(project, stream, candidate);
+    expect(await workspaces.onTrunk(project, stream, other)).toBe(moved);
+    expect(moved).not.toBe(unmoved);
   });
 
   it("is the candidate itself when it and the remote changed the same lines", async () => {

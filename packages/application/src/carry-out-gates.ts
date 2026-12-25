@@ -120,17 +120,6 @@ export async function carryOutGates(
   return { type: "ReportGates", outcome: withTail(withCertainty(here, gates)) };
 }
 
-/**
- * Waits for the checks at the remote of a project, once the gates of this machine passed, and
- * reports how they ended: the end of the same round. Nothing runs on this machine meanwhile.
- *
- * They judge the candidate that those gates judged, which the repository keeps, whatever was
- * written in the workspace since. Asked again after a crash it is the same commit. A stream that
- * stopped meanwhile and was taken up again sends the same files as a new commit, so a forge that
- * left the one before unjudged judges them afresh.
- *
- * A project whose file names no checks any more has none to wait for.
- */
 export async function carryOutChecks(
   app: Application,
   project: ProjectConfig,

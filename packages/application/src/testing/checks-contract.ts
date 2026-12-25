@@ -1,41 +1,16 @@
-import { type CommitId, GateNameSchema, type GateOutcome } from "@boros/kernel";
+import { GateNameSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { ProjectConfig } from "../project.ts";
-import type { RemoteChecks } from "../remote-checks.ts";
-import type { RanCheck } from "./checks.ts";
+import { describeStandingOfRemoteChecks } from "./checks-standing-contract.ts";
+import {
+  type ChecksUnderTest,
+  failureOf,
+  LONG_NAME,
+  LONG_NAME_GATE,
+  refusalOf,
+  WHY,
+} from "./checks-under-test.ts";
 
-export type ChecksUnderTest = {
-  readonly checks: RemoteChecks;
-  /** A project that names checks at its remote, and lets a check that was not judged be run again. */
-  readonly project: ProjectConfig;
-  /** A commit is taken to the remote, which runs these checks on it, or none. Answers the commit. */
-  commit(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
-  /** How many times anything was started again at the remote, so far, where that can be told. */
-  readonly startedOver?: () => number | Promise<number>;
-};
-
-/** The why of a refusal, the way a check would print it. */
-const WHY = "3 tests failed in the cart";
-
-/** The name of a job of a matrix, as a forge gives them: far longer than a gate name holds. */
-const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
-
-/** The gate name the long name is reported under, written out: worked out, it would be wrong with the sides. */
-const LONG_NAME_GATE = "build / test (ubuntu-latest, node 22, pnpm 9, postgres [cut]";
-
-/** The detail of a refusal, which only says something of a gate that refused. */
-function refusalOf(outcome: GateOutcome): { gate: string; detail: string } {
-  if (outcome.kind !== "failed") throw new Error("The checks did not refuse the work.");
-  return { gate: outcome.gate, detail: outcome.detail };
-}
-
-/** What a judgement said when it failed, or nothing when it answered. */
-function failureOf(judgement: Promise<GateOutcome>): Promise<string | undefined> {
-  return judgement.then(
-    () => undefined,
-    (thrown: unknown) => String(thrown),
-  );
-}
+export type { ChecksUnderTest } from "./checks-under-test.ts";
 
 /**
  * What all checks at a remote owe the application, whatever stands behind them. An adapter calls this
@@ -160,4 +135,5 @@ export function describeRemoteChecks(
       expect(refusalOf(await checks.judge(project, slow)).gate).toBe("verify");
     });
   });
+  describeStandingOfRemoteChecks(name, make);
 }

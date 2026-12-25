@@ -9,7 +9,14 @@ import { isAncestor } from "./checkout.ts";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import { REBASE_RETRIES } from "./rebase.ts";
-import { commitAt, createRemote, createRepository, pushedElsewhere, watchingGit } from "./testing/index.ts";
+import {
+  commitAt,
+  createRemote,
+  createRepository,
+  parentsIn,
+  pushedElsewhere,
+  watchingGit,
+} from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-remote-moved-back-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -82,7 +89,11 @@ describe("a remote whose branch the owner moved back", () => {
     expect(await commitAt(project.repository, "main")).toBe(theirs);
     await ownerMovesRemoteBackTo(start);
 
-    expect(await workspaces.onTrunk(project, first, candidate)).toBe(candidate);
+    const answer = await workspaces.onTrunk(project, first, candidate);
+    expect(await parentsIn(project.repository, `${answer}^!`)).toEqual([[answer, start]]);
+    expect(await commitAt(project.repository, `${answer}^{tree}`)).toBe(
+      await commitAt(project.repository, `${candidate}^{tree}`),
+    );
     expect(await commitAt(project.repository, "main")).toBe(start);
     expect(await commitAt(remote, "main")).toBe(start);
     expect(told).toEqual([

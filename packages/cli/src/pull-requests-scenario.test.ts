@@ -15,6 +15,7 @@ import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
+import { answerChecksOfCommitsHeldAt } from "./testing/forge-checks.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 import { seenOf } from "./testing/seen.ts";
 
@@ -23,7 +24,6 @@ const TIMEOUT_MS = 60_000;
 
 const REPOSITORY = "acme/shop";
 const PULLS = `/repos/${REPOSITORY}/pulls`;
-const CHECKED = /^\/repos\/acme\/shop\/commits\/([0-9a-f]{40})\/check-runs/;
 
 let installed: TestInstallation;
 let github: FakeGitHub;
@@ -113,14 +113,7 @@ describe("a project that asks for a pull request for each stream", () => {
   it(
     "has one opened from the branch that holds the verified commit onto the trunk of the remote, which GitHub then shows as merged",
     async () => {
-      // The checks of the remote pass whatever they are asked.
-      github.answer = (call) =>
-        CHECKED.test(call.path)
-          ? {
-              status: 200,
-              body: { check_runs: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }] },
-            }
-          : undefined;
+      github.answer = answerChecksOfCommitsHeldAt(remote, () => "success");
       const project = shopWith({
         checks: { repository: REPOSITORY },
         pullRequests: { repository: REPOSITORY },

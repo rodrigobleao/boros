@@ -111,4 +111,34 @@ describe("the checks in memory", () => {
     expect(await held).toEqual({ kind: "passed" });
     expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({ kind: "passed" });
   });
+
+  it("say that a commit they were not told the checks of stands at none until it is judged, and then as that ended", async () => {
+    const checks = new FakeChecks();
+    checks.onChecks = (commit) => {
+      if (commit === commitOf(3)) throw new Error("nothing judged it");
+      return commit === commitOf(2)
+        ? { kind: "failed", gate: "lint", detail: "a line too long" }
+        : { kind: "passed" };
+    };
+    const commits = [commitOf(1), commitOf(2), commitOf(3)];
+    const standings = () => Promise.all(commits.map((commit) => checks.standing(TEST_PROJECT, commit)));
+    expect(await standings()).toEqual([{ kind: "none" }, { kind: "none" }, { kind: "none" }]);
+
+    await checks.judge(TEST_PROJECT, commitOf(1));
+    await checks.judge(TEST_PROJECT, commitOf(2));
+    await expect(checks.judge(TEST_PROJECT, commitOf(3))).rejects.toThrow("nothing judged it");
+    expect(await standings()).toEqual([
+      { kind: "passed" },
+      { kind: "refused", check: "lint", runs: 1 },
+      { kind: "unfinished" },
+    ]);
+  });
+
+  it("do not write down a question of how a commit stands among the ones that were judged", async () => {
+    const checks = new FakeChecks();
+    checks.ran(commitOf(1), [{ kind: "ended-well", name: "verify" }]);
+    await checks.standing(TEST_PROJECT, commitOf(1));
+    await checks.standing(TEST_PROJECT, commitOf(2));
+    expect(checks.judged).toEqual([]);
+  });
 });

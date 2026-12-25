@@ -1,7 +1,7 @@
 import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS } from "@boros/kernel";
 import { clipTo } from "../ask-runtime.ts";
 import type { ProjectConfig } from "../project.ts";
-import type { RemoteChecks } from "../remote-checks.ts";
+import type { CommitStanding, RemoteChecks } from "../remote-checks.ts";
 
 /**
  * A check that the remote ran on a commit, and how it ended: well, refusing the work and why, or
@@ -24,6 +24,27 @@ function gateOf(check: RanCheck): string {
   return clipTo(check.name, MAX_GATE_NAME_CHARS);
 }
 
+const WEIGHT_OF_RUN_AS_THE_ADAPTER_READS_IT: Readonly<Record<RanCheck["kind"], number>> = {
+  "ended-well": 1,
+  "not-judged": 1,
+  "never-ends": 2,
+  refused: 3,
+};
+
+function answeringCheckOfEachName(checks: readonly RanCheck[]): RanCheck[] {
+  const byName = new Map<string, RanCheck>();
+  for (const check of checks) {
+    const kept = byName.get(check.name);
+    if (
+      !kept ||
+      WEIGHT_OF_RUN_AS_THE_ADAPTER_READS_IT[check.kind] >= WEIGHT_OF_RUN_AS_THE_ADAPTER_READS_IT[kept.kind]
+    )
+      byName.set(check.name, check);
+  }
+  // why: the adapter reads the checks in the order of their names, so the fake names the first by name too; held by "name the same check whichever order they are listed in, when several refused the work"
+  return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
+}
+
 /**
  * What the port promises of checks that ended as they did. A check that never ends is refused at
  * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
@@ -31,8 +52,7 @@ function gateOf(check: RanCheck): string {
  */
 function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
   if (checks.length === 0) throw notJudged(commit, "no check was started for it.");
-  // The adapter reads the checks in the order of their names, so the one named is the first by name.
-  const named = [...checks].sort((one, other) => one.name.localeCompare(other.name));
+  const named = answeringCheckOfEachName(checks);
   for (const check of named) {
     if (check.kind === "refused") {
       return {
@@ -50,7 +70,26 @@ function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
   return { kind: "passed" };
 }
 
-/** Checks at a remote that exist only in memory: they say what a test tells them to, and write down what they were asked. */
+function newestCheckOfEachName(checks: readonly RanCheck[]): RanCheck[] {
+  const byName = new Map(checks.map((check) => [check.name, check]));
+  return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
+}
+
+function standingOfRanChecks(checks: readonly RanCheck[]): CommitStanding {
+  const newest = newestCheckOfEachName(checks);
+  if (newest.length === 0) return { kind: "none" };
+  const refused = newest.find((check) => check.kind === "refused");
+  if (refused) {
+    const refusals = checks.filter((check) => check.kind === "refused" && check.name === refused.name);
+    return { kind: "refused", check: gateOf(refused), runs: refusals.length };
+  }
+  return { kind: newest.every((check) => check.kind === "ended-well") ? "passed" : "unfinished" };
+}
+
+function standingAfterJudgement(outcome: GateOutcome): CommitStanding {
+  return outcome.kind === "failed" ? { kind: "refused", check: outcome.gate, runs: 1 } : { kind: "passed" };
+}
+
 export class FakeChecks implements RemoteChecks {
   /** The commits that were judged, in order. */
   readonly judged: CommitId[] = [];
@@ -60,8 +99,8 @@ export class FakeChecks implements RemoteChecks {
   /** How many of the next questions are to be held, and the way to let each held one go. */
   private toHold = 0;
   private readonly held: (() => void)[] = [];
+  private readonly standingOnceJudged = new Map<CommitId, CommitStanding>();
 
-  /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
     this.runs.set(commit, checks);
   }
@@ -87,6 +126,16 @@ export class FakeChecks implements RemoteChecks {
       await new Promise<void>((answer) => this.held.push(answer));
     }
     const checks = this.runs.get(commit);
-    return checks === undefined ? this.onChecks(commit) : outcomeOf(commit, checks);
+    if (checks !== undefined) return outcomeOf(commit, checks);
+    this.standingOnceJudged.set(commit, { kind: "unfinished" });
+    const outcome = this.onChecks(commit);
+    this.standingOnceJudged.set(commit, standingAfterJudgement(outcome));
+    return outcome;
+  }
+
+  async standing(_project: ProjectConfig, commit: CommitId): Promise<CommitStanding> {
+    const checks = this.runs.get(commit);
+    if (checks !== undefined) return standingOfRanChecks(checks);
+    return this.standingOnceJudged.get(commit) ?? { kind: "none" };
   }
 }

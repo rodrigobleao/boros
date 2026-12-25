@@ -1,17 +1,18 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { clipTo, type ProjectConfig, type RemoteChecks } from "@boros/application";
+import type { CommitStanding, ProjectConfig, RemoteChecks } from "@boros/application";
+import { type CommitId, type GateOutcome, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
 import {
-  type CommitId,
-  type GateOutcome,
-  MAX_GATE_NAME_CHARS,
-  MS_PER_MINUTE,
-  MS_PER_SECOND,
-} from "@boros/kernel";
-import { z } from "zod";
+  findFirstRefusingRun,
+  gateNameOfRun,
+  parseCheckRuns,
+  pathOfCheckRuns,
+  type RefusingRun,
+  type Run,
+  sortAnsweringRuns,
+} from "./check-runs.ts";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
-import type { LogReading } from "./log-tail.ts";
-import { fetchLogOfActionsJob } from "./logs.ts";
 import { attempt, call, type Reach } from "./rest.ts";
+import { standingOfCheckRuns } from "./standing.ts";
 import { tokenFrom } from "./token.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
@@ -20,32 +21,7 @@ const POLL_MS = 15 * MS_PER_SECOND;
 /** A forge starts the checks of a commit within seconds. Past this, no workflow is going to start one. */
 const START_GRACE_MS = 3 * MS_PER_MINUTE;
 
-/** The most checks of one commit that are read: the most GitHub gives at a time. */
-const MAX_CHECKS = 100;
-
-/** The ways a check ends that do not refuse the work. */
-const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
-
-/**
- * The ways a check ends that say nothing of the work: the forge ended it, or never ran it. The
- * work is not refused for them: the forge is asked to run the check again.
- */
-const NOT_JUDGED: ReadonlySet<string | null> = new Set(["cancelled", "startup_failure", "stale"]);
-
-const SKIPPED_RUN_WEIGHT = 0;
-const ENDED_RUN_WEIGHT = 1;
-const UNFINISHED_RUN_WEIGHT = 2;
-const REFUSING_RUN_WEIGHT = 3;
-
-const RunSchema = z.object({
-  id: z.number().int(),
-  name: z.string().min(1),
-  status: z.string(),
-  conclusion: z.string().nullable(),
-  html_url: z.string().nullish(),
-});
-type Run = z.infer<typeof RunSchema>;
-const RunsSchema = z.object({ check_runs: z.array(RunSchema) });
+const STATUSES_OF_UNKNOWN_COMMIT: ReadonlySet<number> = new Set([404, 422]);
 
 export type GitHubChecksOptions = {
   /** Where the API of GitHub is. A test names a server of its own. */
@@ -59,41 +35,9 @@ export type GitHubChecksOptions = {
   readonly pause?: (ms: number) => Promise<unknown>;
 };
 
-function weightOfRun(run: Run): number {
-  if (run.status !== "completed") return UNFINISHED_RUN_WEIGHT;
-  if (run.conclusion === "skipped") return SKIPPED_RUN_WEIGHT;
-  return PASSING.has(run.conclusion) || NOT_JUDGED.has(run.conclusion)
-    ? ENDED_RUN_WEIGHT
-    : REFUSING_RUN_WEIGHT;
-}
-
-function answeringRunOfEachCheck(runs: readonly Run[]): Run[] {
-  const byName = new Map<string, Run>();
-  // GitHub numbers the runs as it makes them, so the one that comes last by number is the newest.
-  for (const run of [...runs].sort((one, other) => one.id - other.id)) {
-    const kept = byName.get(run.name);
-    if (!kept || weightOfRun(run) >= weightOfRun(kept)) byName.set(run.name, run);
-  }
-  return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
-}
-
 /** Where a check is seen, after a space, when GitHub says where. */
 function whereOf(run: Run): string {
   return run.html_url ? ` ${run.html_url}` : "";
-}
-
-/**
- * The name that a check has as a gate: its own when a gate name holds it, and otherwise its start,
- * with a mark where it was cut. A job of a matrix has a name longer than that, and a name that the
- * log of a stream does not hold could never be read again. The detail says the name whole.
- */
-function gateOf(run: Run): string {
-  return clipTo(run.name, MAX_GATE_NAME_CHARS);
-}
-
-function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): Run[] {
-  const isCertain = (run: Run) => certain.includes(gateOf(run));
-  return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
 }
 
 /**
@@ -103,12 +47,10 @@ function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): R
  * nobody asked whether they judged it.
  */
 function outcomeOfRefusedCheck(
-  run: Run,
-  log: LogReading,
+  { run, log: { tail } }: RefusingRun,
   others: readonly Run[],
   dropped: readonly Run[],
 ): GateOutcome {
-  const { tail } = log;
   const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
   const too = others.map((other) => other.name).join(", ");
   const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
@@ -116,7 +58,7 @@ function outcomeOfRefusedCheck(
   const beside = rest === "" ? "" : `\nThese checks did not end well either: ${rest}.`;
   return {
     kind: "failed",
-    gate: gateOf(run),
+    gate: gateNameOfRun(run),
     detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${also}${beside}`,
   };
 }
@@ -129,12 +71,20 @@ function notJudged(commit: CommitId, how: string): Error {
   return new Error(`The checks at the remote did not judge the commit ${commit}: ${how}`);
 }
 
+type ChecksNamed = NonNullable<ProjectConfig["checks"]>;
+
+function checksNamedBy(project: ProjectConfig): ChecksNamed {
+  if (project.checks === undefined)
+    throw new Error(`The project ${project.id} names no checks at its remote.`);
+  return project.checks;
+}
+
 /** One look at the checks of a commit: what it needs, and what the judgement it is part of keeps. */
 type Look = {
   /** How GitHub is reached this time. */
   readonly reach: Reach;
   /** What the project says of its checks. */
-  readonly asked: NonNullable<ProjectConfig["checks"]>;
+  readonly asked: ChecksNamed;
   readonly commit: CommitId;
   /** The runs that the judgement had run again. Each is waited for until GitHub lists the run that follows it. */
   readonly rerun: Set<number>;
@@ -196,10 +146,10 @@ export class GitHubChecks implements RemoteChecks {
     blind: readonly Run[],
   ): Promise<GateOutcome | undefined> {
     const { reach, asked, commit } = look;
-    for (const run of dropped) {
-      const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
-      const beside = dropped.filter((each) => each !== run);
-      if (log.ranOutOfTime) return outcomeOfRefusedCheck(run, log, [], beside);
+    const refusal = await findFirstRefusingRun({ reach, repository: asked.repository }, dropped);
+    if (refusal) {
+      const beside = dropped.filter((each) => each !== refusal.run);
+      return outcomeOfRefusedCheck(refusal, [], beside);
     }
     const [unsure] = blind;
     if (unsure) {
@@ -228,23 +178,16 @@ export class GitHubChecks implements RemoteChecks {
   private async look(look: Look): Promise<GateOutcome | undefined> {
     const { reach, commit, waitedMs } = look;
     const { repository, timeoutMinutes } = look.asked;
-    // Every run of each check and not only its newest: how many there are is how many times it was run.
-    const path = `/repos/${repository}/commits/${commit}/check-runs?per_page=${MAX_CHECKS}&filter=all`;
-    const every = RunsSchema.parse(await call(reach, "GET", path)).check_runs;
-    const runs = answeringRunOfEachCheck(every);
-    const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
-    const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
-    const failed = certainChecksFirst(
-      unpassed.filter((run) => !dropped.includes(run)),
-      look.asked.certain,
-    );
+    const every = parseCheckRuns(await call(reach, "GET", pathOfCheckRuns(repository, commit)));
+    const { answering: runs, failed, dropped } = sortAnsweringRuns(every, look.asked.certain);
     // A check that failed and said it could tell nothing refuses nothing: the next one may.
-    const blind: Run[] = [];
-    for (const [index, refused] of failed.entries()) {
-      const log = await fetchLogOfActionsJob(reach, repository, refused.id);
-      if (!log.couldTellNothing)
-        return outcomeOfRefusedCheck(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
-      blind.push(refused);
+    const refusal = await findFirstRefusingRun({ reach, repository }, failed);
+    if (refusal) {
+      const position = failed.indexOf(refusal.run);
+      return outcomeOfRefusedCheck(refusal, failed.slice(position + 1), [
+        ...failed.slice(0, position),
+        ...dropped,
+      ]);
     }
     const patienceMs = timeoutMinutes * MS_PER_MINUTE;
     // Nothing judged a commit that no check was started for, however little time the project gives.
@@ -254,15 +197,14 @@ export class GitHubChecks implements RemoteChecks {
     const slow = runs.find((run) => run.status !== "completed" || look.rerun.has(run.id));
     if (slow && waitedMs >= patienceMs) {
       const detail = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
-      return { kind: "failed", gate: gateOf(slow), detail };
+      return { kind: "failed", gate: gateNameOfRun(slow), detail };
     }
     if (slow || runs.length === 0) return undefined;
-    return this.settle(look, every, dropped, blind);
+    return this.settle(look, every, dropped, failed);
   }
 
   async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
-    const asked = project.checks;
-    if (asked === undefined) throw new Error(`The project ${project.id} names no checks at its remote.`);
+    const asked = checksNamedBy(project);
     const started = this.now();
     const rerun = new Set<number>();
     for (;;) {
@@ -271,5 +213,15 @@ export class GitHubChecks implements RemoteChecks {
       if (outcome) return outcome;
       await this.pause(POLL_MS);
     }
+  }
+
+  async standing(project: ProjectConfig, commit: CommitId): Promise<CommitStanding> {
+    const { repository, certain } = checksNamedBy(project);
+    const reach = await this.reach(project);
+    const listed = await attempt(reach, "GET", pathOfCheckRuns(repository, commit));
+    if (listed.kind === "answered")
+      return standingOfCheckRuns({ reach, repository }, parseCheckRuns(listed.body), certain);
+    if (STATUSES_OF_UNKNOWN_COMMIT.has(listed.status)) return { kind: "none" };
+    throw listed.failure;
   }
 }
