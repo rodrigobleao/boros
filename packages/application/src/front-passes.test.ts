@@ -37,10 +37,13 @@ function openIn(seen: readonly string[]): number {
   return seen.filter((what) => what === "began").length - seen.filter((what) => what === "ended").length;
 }
 
-/** Whether the passes began and ended in turn, starting with a beginning: no pass inside another, and none ended twice. */
+/**
+ * Whether at least one pass began, and the passes began and ended in turn, starting with a beginning: no pass
+ * inside another, and none ended twice.
+ */
 function inTurn(seen: readonly string[]): boolean {
   const passes = seen.filter((what) => what === "began" || what === "ended");
-  return passes.every((what, place) => what === (place % 2 === 0 ? "began" : "ended"));
+  return passes.length > 0 && passes.every((what, place) => what === (place % 2 === 0 ? "began" : "ended"));
 }
 
 /** A store that answers until it is told to stick, and then never answers again: work that is stuck. */

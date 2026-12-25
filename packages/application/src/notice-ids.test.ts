@@ -124,12 +124,14 @@ describe("the id of a notice", () => {
     await plan(app, stream, oneStep);
     await tell(app, stream, cancel);
     await runUntilIdle(app);
+    const told = app.world.notices.map(({ id }) => id);
+    expect(told).toHaveLength(1);
     await tell(app, stream, resume);
     await tell(app, stream, cancel);
 
     const next = (await waiting(app)).map(({ id }) => id);
     expect(next).toHaveLength(1);
-    expect(next).not.toContain(app.world.notices[0]?.id);
+    expect(next).not.toEqual(told);
     await runUntilIdle(app);
     expect(app.world.notices).toMatchObject([
       { ending: "parked", reason: "cancelled" },

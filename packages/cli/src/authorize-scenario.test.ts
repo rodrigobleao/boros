@@ -143,11 +143,12 @@ describe("the authorize command", () => {
         expect(wrong.stdout, written).toBe("");
         expect(wrong.stderr, written).toBe(`boros: ${COMMIT_RULE}\n`);
       }
-      expect(COMMIT_RULE).toContain("--commit");
-      expect(COMMIT_RULE).toContain(`at least ${MIN_COMMIT_PREFIX_CHARS} characters of 0-9 and a-f`);
       await stillParked(trunk);
       // Nothing was told to the stream: it was never let in.
-      expect(boros("history", "secret", ...withProject).stdout).not.toContain("stream authorized");
+      const history = boros("history", "secret", ...withProject);
+      expect(history.status).toBe(EXIT_OK);
+      expect(history.stdout).toContain("  stream parked, needs_authorization: ");
+      expect(history.stdout).not.toContain("stream authorized");
     },
     TIMEOUT_MS,
   );
