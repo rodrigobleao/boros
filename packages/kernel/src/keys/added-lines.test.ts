@@ -87,6 +87,26 @@ describe("the lines that a patch adds", () => {
     expect(addedLinesOfPatch("@@ -0,0 +1 @@\n+text\n")).toEqual([{ path: "", line: 1, text: "text" }]);
   });
 
+  it("are under no path, and not under the one before, in a part of the patch that names no file", () => {
+    const patch = [
+      patchOfOneFile("b/a.ts", "@@ -1 +1 @@", "-old", "+new"),
+      "diff --git a/logo.png b/logo.png\n@@ -5 +5 @@\n-x\n+y\n",
+    ].join("");
+
+    expect(addedLinesOfPatch(patch)).toEqual([
+      { path: "a.ts", line: 1, text: "new" },
+      { path: "", line: 5, text: "y" },
+    ]);
+  });
+
+  it("are none in a file that only loses lines, in a file that is not text and in no patch at all", () => {
+    const binary = "diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n";
+
+    expect(addedLinesOfPatch(patchOfOneFile("b/a.ts", "@@ -1,2 +1 @@", " kept", "-gone"))).toEqual([]);
+    expect(addedLinesOfPatch(binary)).toEqual([]);
+    expect(addedLinesOfPatch("")).toEqual([]);
+  });
+
   it("are read from each file of the patch under its own path", () => {
     const patch = [
       patchOfOneFile("b/one.ts", "@@ -0,0 +1 @@", "+first"),
@@ -104,6 +124,9 @@ describe("the lines that a patch adds", () => {
     ["b/b/in a folder named b.ts\t", "b/in a folder named b.ts"],
     ["no-prefix.ts", "no-prefix.ts"],
     ['"b/caf\\303\\251.ts"', "café.ts"],
+    ["b/dated.ts\t2026-12-22 10:01:00", "dated.ts"],
+    ["one.ts\t2026-12-22 10:01:00\tand more", "one.ts"],
+    ['"b/caf\\303\\251.ts"\t2026-12-22 10:01:00', "café.ts"],
     ['"b/say \\"hi\\".txt"\t', 'say "hi".txt'],
     ['"b/\\"hi\\".txt"', '"hi".txt'],
     ['"b/back\\\\slash.txt"', "back\\slash.txt"],

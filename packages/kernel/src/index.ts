@@ -7,7 +7,14 @@ export {
   FIRST_SEQUENCE,
   SequenceSchema,
 } from "./envelope/event.ts";
-export { type AddedLine, addedLinesOfPatch } from "./keys/added-lines.ts";
+export {
+  type AddedLine,
+  addedLinesOfPatch,
+  type HunkOfFile,
+  PATH_OF_UNNAMED_FILE,
+  type PatchByFile,
+  readPatchByFile,
+} from "./keys/added-lines.ts";
 export {
   findKeysInAddedLines,
   findKeysInPatch,
