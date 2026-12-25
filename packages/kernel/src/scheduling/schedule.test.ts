@@ -24,7 +24,8 @@ const streams: fc.Arbitrary<StreamSnapshot[]> = fc
 /** An instant inside the time that the walks cover, so some holds are over and some are not. */
 const now = fc.nat({ max: 30 }).map(instantAt);
 
-const holding = (snapshots: readonly StreamSnapshot[]) => snapshots.filter((s) => holdsPlace(s.state)).length;
+const holding = (snapshots: readonly StreamSnapshot[], instant: Instant) =>
+  snapshots.filter((s) => holdsPlace(s.state, instant)).length;
 
 /** Whether a stream waits for the scheduler: to plan it, or to start its next step. */
 const waitsForAStart = (state: StreamState) => state.status === "ready" || state.status === "queued";
@@ -91,7 +92,7 @@ describe("the scheduler", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const started = selectStartable(snapshots, limits, at).length;
-        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots));
+        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots, at));
         expect(started).toBeLessThanOrEqual(room);
       }),
     );
@@ -105,8 +106,8 @@ describe("the scheduler", () => {
           id,
           state: started.includes(id) ? apply(state, { type: "StartWork" }, limits).after : state,
         }));
-        expect(holding(after)).toBe(holding(snapshots) + started.length);
-        if (started.length > 0) expect(holding(after)).toBeLessThanOrEqual(limits.maxConcurrentStreams);
+        expect(holding(after, at)).toBe(holding(snapshots, at) + started.length);
+        if (started.length > 0) expect(holding(after, at)).toBeLessThanOrEqual(limits.maxConcurrentStreams);
       }),
     );
   });
@@ -126,7 +127,7 @@ describe("the scheduler", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const started = selectStartable(snapshots, limits, at);
-        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots));
+        const room = Math.max(0, limits.maxConcurrentStreams - holding(snapshots, at));
         const holds = holdsIn(snapshots);
         for (const { id, state } of snapshots) {
           if (!waitsForAStart(state) || started.includes(id)) continue;

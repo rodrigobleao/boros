@@ -76,7 +76,7 @@ export function selectStartable(
   policy: Policy,
   now: Instant,
 ): StreamId[] {
-  const held = streams.filter((stream) => holdsPlace(stream.state)).length;
+  const held = streams.filter((stream) => holdsPlace(stream.state, now)).length;
   const free = Math.max(0, policy.maxConcurrentStreams - held);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {

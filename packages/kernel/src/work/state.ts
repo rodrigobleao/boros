@@ -1,3 +1,4 @@
+import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Place } from "./place.ts";
 import type { CommitId, ParkReason } from "./plan.ts";
@@ -201,15 +202,15 @@ export function isInFlight(state: StreamState): boolean {
   return IN_FLIGHT.has(state.status);
 }
 
-/**
- * Whether a stream holds one of the places that the policy allows. Every stream in flight does,
- * except one that waits only for the checks at the remote: nothing of it is at work on this machine.
- */
-export function holdsPlace(state: StreamState): boolean {
+export function holdsPlace(state: StreamState, now: Instant): boolean {
   switch (state.status) {
     case "verifying":
     case "reverifying":
       return state.awaits === "gates";
+    case "diagnosing":
+    case "replanning":
+    case "reviewing":
+      return state.hold === undefined || state.hold.until <= now;
     default:
       return isInFlight(state);
   }
@@ -225,6 +226,11 @@ export function isUnfinished(state: StreamState): state is Unfinished {
 
 export function isAtWork(state: StreamState): state is AtWork {
   return AT_WORK.has(state.status);
+}
+
+export function holdWaitedOutBy(state: AtWork): Hold | undefined {
+  const workThatMayCarryAHold: { readonly status: StreamStatus; readonly hold?: Hold | undefined } = state;
+  return workThatMayCarryAHold.hold;
 }
 
 type Parked = Extract<StreamState, { status: "parked" }>;

@@ -4,7 +4,7 @@ import type { Report } from "./commands.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { repairedOnTop, resumed, spentBy, startsASession } from "./resume.ts";
-import { isAtWork, isUnfinished, needsAuthorization, type StreamState } from "./state.ts";
+import { holdWaitedOutBy, isAtWork, isUnfinished, needsAuthorization, type StreamState } from "./state.ts";
 
 /**
  * The rules of what whoever answers for the work may tell a stream: stop, go on, and enter the
@@ -13,21 +13,14 @@ import { isAtWork, isUnfinished, needsAuthorization, type StreamState } from "./
 
 const CANCELLED = "The stream was cancelled.";
 
-/**
- * A stream with work ahead of it stops where it is. One that is entering the trunk does not: the
- * trunk may have taken it already, and a stream that is in the trunk was not cancelled. One that an
- * agent is working for is not parked yet: the agent is stopped, and says what it consumed first.
- * A parked stream stays where it is, now cancelled, so that boros never takes it up again by
- * itself. One that is cancelled already changes nothing: an order may be given twice, and the
- * first words stay.
- */
 export function onCancel(state: StreamState, command: CommandOf<"CancelStream">): Decision {
   if (state.status === "integrating") return reject(state, "too_late");
   if (state.status === "parked" && state.reason === "cancelled") return accept([]);
   const parkable = isUnfinished(state) || state.status === "parked";
   if (!parkable || state.status === "stopping") return reject(state, "unexpected_command");
   const why = command.why ?? CANCELLED;
-  if (isAtWork(state)) return accept([{ type: "StreamStopping", why }]);
+  if (isAtWork(state) && holdWaitedOutBy(state) === undefined)
+    return accept([{ type: "StreamStopping", why }]);
   return accept([{ type: "StreamParked", reason: "cancelled", detail: why }]);
 }
 

@@ -29,7 +29,7 @@ describe("a stream that is told to stop, whatever it is doing", () => {
     );
   });
 
-  it("is parked where it was, or waits there for the last word of the agent that works for it", async () => {
+  it("is parked where it was, or waits there for the last word of the agent that works for it, unless that work was put off and carries its hold, whatever the hour", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
@@ -37,9 +37,11 @@ describe("a stream that is told to stop, whatever it is doing", () => {
           if (command.type !== "CancelStream" || events.length === 0 || before.status === "parked") continue;
           // Where the record of its change is seen is no part of where it was: the stream keeps that beside it.
           const { record, ...doing } = before;
-          const expected = isAtWork(before)
-            ? { status: "stopping", at: doing, ask: askOf(before) }
-            : { status: "parked", reason: "cancelled", at: keptOf(doing) };
+          const waitsOutAHold = "hold" in before && before.hold !== undefined;
+          const expected =
+            isAtWork(before) && !waitsOutAHold
+              ? { status: "stopping", at: doing, ask: askOf(before) }
+              : { status: "parked", reason: "cancelled", at: keptOf(doing) };
           expect(after).toMatchObject(expected);
           expect(after.record).toStrictEqual(record);
         }

@@ -18,12 +18,14 @@ import {
   start,
   told,
 } from "../testing/telling.ts";
-import { apply, askOf, commitNumber } from "../testing/walk.ts";
+import { apply, askOf, commitNumber, instantAt } from "../testing/walk.ts";
 import { decide } from "./decide.ts";
 import { evolve } from "./evolve.ts";
 import { ABSENT, holdsPlace, isInFlight } from "./state.ts";
 
 const REFUSAL = { gate: "tests", detail: "1 failed" };
+
+const NOW = instantAt(0);
 
 /** A round of the gates of a step, and one of a stream that was rebased, each at its start. */
 const rounds = [
@@ -54,8 +56,8 @@ describe.each(rounds)("a round of gates for the $purpose", ({ purpose, judged, s
   });
 
   it("holds a place while the gates of this machine run, and none while only the checks are left, though in flight", () => {
-    expect([isInFlight(judged), holdsPlace(judged)]).toEqual([true, true]);
-    expect([isInFlight(waiting.after), holdsPlace(waiting.after)]).toEqual([true, false]);
+    expect([isInFlight(judged), holdsPlace(judged, NOW)]).toEqual([true, true]);
+    expect([isInFlight(waiting.after), holdsPlace(waiting.after, NOW)]).toEqual([true, false]);
   });
 
   it("no longer hears the gates of this machine once it waits for the checks, however they answered", () => {
@@ -78,7 +80,7 @@ describe.each(rounds)("a round of gates for the $purpose", ({ purpose, judged, s
     const turn = told(TEST_POLICY, waiting.after, refusedByGate);
     expect(turn.events).toEqual([{ type: "GatesAskedAgain", purpose, ...REFUSAL }]);
     expect(turn.after).toMatchObject({ status, awaits: "gates", doubts: [REFUSAL] });
-    expect(holdsPlace(turn.after)).toBe(true);
+    expect(holdsPlace(turn.after, NOW)).toBe(true);
     expect(effectsOfTurn(turn)).toEqual([{ kind: "RunGates", purpose, ask: askOf(waiting.after) + 1 }]);
   });
 

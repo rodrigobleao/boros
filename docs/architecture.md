@@ -382,13 +382,17 @@ A gate that it cannot execute in its sandbox does not block it: it finishes the 
 
 A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened, or go at once to the route that their role names to use while its own is held.
 A review does the same.
+Once one of them was put off, it holds no place until the instant its hold ends, from which its work is due.
+A cancel parks its stream at once and ends its work, with no last word to wait for, and also after that instant, when its agent may have started, since the rules of a stream read no clock.
+What that agent consumed is then on no record, and does not count against the budget of the stream.
 The budget is checked before every rung.
 Taking a parked stream up again gives it every rung anew.
 
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
 A stream that waits only for the checks at its remote holds no place, because nothing of it runs here, and the scheduler may start another in it.
-When those checks answer, the stream goes on at once and waits for no place: if another took its own meanwhile, more streams than the limit may be at work until one leaves its place, and the scheduler starts none before that.
+Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
+When those checks answer, or that hold ends, the stream goes on at once and waits for no place: if another took its own meanwhile, more streams than the limit may be at work until one leaves its place, and the scheduler starts none before that.
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
 A change that is committed is not started again.
@@ -731,10 +735,13 @@ There are three orders, on the command line and in the API.
 - **Cancel** parks a stream where it is.
   What it was waiting for is given up in the same transaction, and the gates under way are ended.
   A stream that an agent works for is told to stop first: the run says what it consumed and ends, and that last word is what parks the stream.
+  Not one whose diagnosis, planning of what is left or review was put off by its runtime: it is parked at once and its work is ended, whether the hold is still in force or has ended and its agent started.
+  The rules of a stream read no clock, so they go by the hold being set, and what such an agent consumed is then on no record and does not count against the budget of the stream.
   A run that ends with no word, or that waited for its next try after a failed one, is not tried after a pause: its failure is that last word at once.
-  A stream that is entering the trunk is not cancelled.
+  A stream that is entering the trunk is not cancelled: the trunk may hold it already.
   A parked stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled one that needed authorization still needs it.
   The cancel gave that change up, so authorize refuses it too, and only a new request brings it again.
+  A stream that was cancelled already changes nothing when it is cancelled again, and keeps the first words.
   While the stream stops, and while it stays parked for the cancel, its card says who cancelled it, in `cancelledBy`.
 
 - **Resume** takes a parked stream up again.
