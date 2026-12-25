@@ -18,6 +18,7 @@ export {
   MAX_CHECKED_LINE_CHARS,
 } from "./keys/find-keys.ts";
 export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind } from "./keys/formats.ts";
+export { withKeysNamed } from "./keys/name-keys.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";

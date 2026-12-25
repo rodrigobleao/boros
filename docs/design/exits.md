@@ -39,7 +39,8 @@ boros's own checks of a candidate.
 The key check.
 
 - `findKeysInPatch(patch)` is a pure function of the kernel, in `packages/kernel/src/keys`: it reads the lines that a patch adds, as `git diff` prints one, and for each key it answers the path, the line and the kind, and never the key.
-- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text, for a notice and for what a gate printed.
+- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text.
+- `withKeysNamed(text)`, for a notice and for what a gate printed, answers the text with each key replaced by `[a key: <kind>]`, read from the same table and the same rule of made-up values; the body and the end line of a private key block go with its first line, and a line longer than `MAX_CHECKED_LINE_CHARS` becomes `[line too long to check]`.
 - The table is fixed, one pattern for each kind, with the length and the alphabet of the provider: GitHub, classic and fine-grained, GitLab, Slack, AWS access key ids, Anthropic, OpenAI, Google API keys, Stripe live secret keys, npm, a private key block, and a token of boros.
 - More kinds of a published table (PyPI, Hugging Face, SendGrid, Shopify and others) can be added, each with its fixture.
 - The format of a token of boros is in the kernel, `BOROS_TOKEN_PREFIX` and `BOROS_TOKEN_RANDOM_CHARS`, and a test of the API holds `TOKEN_PREFIX` and the tokens it makes to them.
