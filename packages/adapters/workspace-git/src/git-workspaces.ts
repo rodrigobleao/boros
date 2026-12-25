@@ -12,7 +12,7 @@ import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamI
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
-import { checkoutAt, restoreLink } from "./checkout.ts";
+import { checkoutAt, removeFolderAndItsRecord, restoreLink } from "./checkout.ts";
 import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
@@ -22,7 +22,6 @@ import { onTrunkOf } from "./on-trunk.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
-import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { keepReviewedCommit } from "./reviewed.ts";
 import { isSealed, sealOn, settled } from "./seal.ts";
@@ -112,7 +111,7 @@ export class GitWorkspaces implements Workspaces {
   }
 
   private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<Bound> {
-    await removeFolder(path);
+    await removeFolderAndItsRecord(project.repository, path);
     await mkdir(this.workspacesDir, { recursive: true });
     await git(project.repository, ["worktree", "prune"]);
     const branch = `${BRANCH_PREFIX}${stream}`;
@@ -121,8 +120,8 @@ export class GitWorkspaces implements Workspaces {
     const remote = hasBranch ? undefined : remoteOf(project);
     if (remote) await followRemote(project.repository, project.trunk, remote, this.remoteRetries);
     const add = hasBranch
-      ? ["worktree", "add", "--quiet", path, branch]
-      : ["worktree", "add", "-b", branch, path, trunkOf(project)];
+      ? ["worktree", "add", "--lock", path, branch]
+      : ["worktree", "add", "--lock", "-b", branch, path, trunkOf(project)];
     await gitOutput(project.repository, add);
     const created = await checkoutAt(project.repository, path);
     if (!created) throw new Error(`The workspace of the stream ${stream} could not be created at ${path}.`);

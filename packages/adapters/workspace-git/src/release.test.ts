@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -120,6 +120,30 @@ describe("a stream that reaches the trunk", () => {
 
     expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
     expect(await leftOf(first)).toEqual(NOTHING);
+  });
+
+  it("gives back what a boros left behind when it died right after it removed the folder of the workspace", async () => {
+    const sealed = await work(first, "model.txt");
+    await judged(first);
+    await gitOutput(project.repository, ["update-ref", "refs/heads/main", sealed]);
+    rmSync(join(folder, "workspaces", first), { recursive: true, force: true });
+    expect((await leftOf(first)).registered).toBe(true);
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await leftOf(first)).toEqual(NOTHING);
+  });
+
+  it("leaves the record of another stream whose folder is away at that moment, and its work in no commit", async () => {
+    const sealed = await work(first, "model.txt");
+    const { path } = await workspaces.prepare(project, second);
+    writeFileSync(join(path, "notes.txt"), "left by a run\n");
+    renameSync(path, join(folder, "away"));
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect((await leftOf(second)).registered).toBe(true);
+    renameSync(join(folder, "away"), path);
+    expect(await workspaces.reopen(project, second)).toEqual({ stream: second, path });
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("left by a run\n");
   });
 
   it("leaves another stream as it is: the one that was only put on top of the trunk keeps everything", async () => {

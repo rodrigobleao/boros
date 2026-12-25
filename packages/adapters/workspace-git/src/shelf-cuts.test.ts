@@ -126,6 +126,7 @@ describe("a boros that dies while it shelves a workspace", () => {
     // What the repository kept of the folder is still there, as far as the next boros can tell.
     mkdirSync(data, { recursive: true });
     writeFileSync(join(data, "gitdir"), `${join(path, ".git")}\n`);
+    writeFileSync(join(data, "locked"), "");
 
     // Nothing of the folder is left to remove, so the order given again leaves all as it is.
     await boros().shelve(project, first);

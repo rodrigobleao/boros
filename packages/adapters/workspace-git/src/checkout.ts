@@ -1,8 +1,9 @@
 import { existsSync, lstatSync } from "node:fs";
 import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
+import { removeFolder } from "./remove.ts";
 
 /** The file that ties a workspace to its data in the repository. */
 const LINK = ".git";
@@ -26,15 +27,40 @@ async function real(path: string): Promise<string | undefined> {
 export async function checkoutAt(repository: string, path: string): Promise<Bound | undefined> {
   const wanted = await real(path);
   if (wanted === undefined) return undefined;
-  const registry = join(repository, REGISTRY);
-  const names = await readdir(registry).catch(() => []);
-  for (const name of names) {
-    const link = (await readFile(join(registry, name, LINK_PATH_FILE), "utf8").catch(() => "")).trim();
-    if (link !== "" && (await real(dirname(link))) === wanted) {
-      return { gitDir: join(registry, name), workTree: path };
-    }
+  for (const { gitDir, folder } of await recordsOf(repository)) {
+    if ((await real(folder)) === wanted) return { gitDir, workTree: path };
   }
   return undefined;
+}
+
+type WorkspaceRecord = { readonly gitDir: string; readonly folder: string };
+
+async function recordsOf(repository: string): Promise<WorkspaceRecord[]> {
+  const registry = join(repository, REGISTRY);
+  const names = await readdir(registry).catch(() => []);
+  const records: WorkspaceRecord[] = [];
+  for (const name of names) {
+    const link = (await readFile(join(registry, name, LINK_PATH_FILE), "utf8").catch(() => "")).trim();
+    const gitDir = join(registry, name);
+    records.push({ gitDir, folder: resolve(gitDir, dirname(link)) });
+  }
+  return records;
+}
+
+async function realAsFarAsThere(path: string): Promise<string> {
+  return (await real(path)) ?? join(await realAsFarAsThere(dirname(path)), basename(path));
+}
+
+export async function removeFolderAndItsRecord(repository: string, path: string): Promise<void> {
+  await removeFolder(path);
+  await forgetRecordAt(repository, path);
+}
+
+export async function forgetRecordAt(repository: string, path: string): Promise<void> {
+  const wanted = await realAsFarAsThere(path);
+  for (const { gitDir, folder } of await recordsOf(repository)) {
+    if ((await realAsFarAsThere(folder)) === wanted) await removeFolder(gitDir);
+  }
 }
 
 /**

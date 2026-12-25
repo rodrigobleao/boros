@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { forget } from "./candidate.ts";
+import { forgetRecordAt } from "./checkout.ts";
 import { branchRef, git } from "./git.ts";
 import { keptOf } from "./replant.ts";
 import { forgetSealed } from "./seal.ts";
@@ -28,8 +29,7 @@ export async function release(repository: string, left: Leftovers): Promise<void
   await rm(left.workspace, { recursive: true, force: true });
   await rm(left.exported, { recursive: true, force: true });
   await rm(left.patch, { force: true });
-  // The repository forgets a workspace whose folder is gone.
-  await git(repository, ["worktree", "prune"]);
+  await forgetRecordAt(repository, left.workspace);
   await git(repository, ["update-ref", "-d", branchRef(left.branch)]);
   await git(repository, ["update-ref", "-d", keptOf(left.branch)]);
   await forget(repository, left.branch);
