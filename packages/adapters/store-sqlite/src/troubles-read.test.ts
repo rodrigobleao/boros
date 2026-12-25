@@ -42,8 +42,8 @@ describe("the troubles of a database, read by whoever does not own it", () => {
   it("are the ones it keeps, told first first, and reading them writes nothing", async () => {
     const file = newFile();
     const store = new SqliteStore(file);
-    await store.transaction((tx) => tx.keepTroubles(QUOTA.about, [QUOTA]));
-    await store.transaction((tx) => tx.keepTroubles(READINGS.about, [READINGS]));
+    await store.transaction((tx) => tx.replaceTroublesAbout(QUOTA.about, [QUOTA]));
+    await store.transaction((tx) => tx.replaceTroublesAbout(READINGS.about, [READINGS]));
     store.close();
     const before = filesBeside(file);
 
@@ -55,9 +55,9 @@ describe("the troubles of a database, read by whoever does not own it", () => {
     const file = newFile();
     const store = new SqliteStore(file);
     try {
-      await store.transaction((tx) => tx.keepTroubles(QUOTA.about, [QUOTA]));
+      await store.transaction((tx) => tx.replaceTroublesAbout(QUOTA.about, [QUOTA]));
       expect(readTroublesWithoutChangingDatabase(file)).toEqual({ kind: "kept", troubles: [QUOTA] });
-      await store.transaction((tx) => tx.keepTroubles(QUOTA.about, []));
+      await store.transaction((tx) => tx.replaceTroublesAbout(QUOTA.about, []));
       expect(readTroublesWithoutChangingDatabase(file)).toEqual({ kind: "kept", troubles: [] });
     } finally {
       store.close();

@@ -8,11 +8,6 @@ const LOG_TROUBLES = "the log of the stream ";
 
 type Telling = { readonly about: string; readonly wrong: readonly string[] };
 
-/**
- * Troubles that are only written down, each telling in order as it was told. Every run that is
- * started tells of its runtime, and every pass of the work tells of the disk, so those tellings are
- * kept apart: a case about anything else reads `told` and does not see them.
- */
 export class RecordedTroubles implements Troubles {
   readonly told: Telling[] = [];
   /** Every telling about a runtime. */
@@ -21,11 +16,12 @@ export class RecordedTroubles implements Troubles {
   readonly ofDisk: Telling[] = [];
   readonly ofLogs: Telling[] = [];
 
+  // why: every run, every pass of the work and every reading of a log tell of a runtime, the disk or a log, which a case about anything else must not see in `told`; held by "keeps apart what runs, passes and readings of logs tell, from what a case about anything else reads"
   tell(about: string, wrong: readonly string[]): void {
     if (about === TROUBLE_SUBJECT_OF_THE_DISK) this.ofDisk.push({ about, wrong });
     else if (about.startsWith(LOG_TROUBLES)) this.ofLogs.push({ about, wrong });
     else (about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told).push({ about, wrong });
   }
 
-  recorded(): void {}
+  everyTellingKept(): void {}
 }

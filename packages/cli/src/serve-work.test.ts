@@ -63,7 +63,7 @@ function saidAndWritten(): { written: RecordedTroubles; troubles: Troubles } {
     written.tell(about, wrong);
     spoken.tell(about, wrong);
   };
-  return { written, troubles: { tell, recorded: () => spoken.recorded() } };
+  return { written, troubles: { tell, everyTellingKept: () => spoken.everyTellingKept() } };
 }
 
 const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);

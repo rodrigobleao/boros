@@ -24,7 +24,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - An entry has a `name` (lower case, digits and dashes), a `path` in the repository of the project, and at most one of `gate` (a name) and `paths` (patterns, written as the policy writes them).
 - An entry with `gate` is on while the project has a gate of that name, in `gates` or in `checks.certain`.
 - An entry with neither is on for every step and for every review: the key alone turned it on.
-- An entry with `paths` is on when a file that the sealed steps of the stream changed matches (`Workspaces.changes`, `packages/application/src/ports.ts:256`); so it is never on in the first step of a stream.
+- An entry with `paths` is on when a file that the sealed steps of the stream changed matches (`Workspaces.changes`, `packages/application/src/ports.ts:260`); so it is never on in the first step of a stream.
 - At the review those files are the whole change.
 - Of the entries that are on, a run of a step or a review is given two at most, in this order of trust: those with `gate`, then those with neither, then those with `paths`; inside one kind, the order of the file.
 - The choice is one pure function of the project file and of the paths changed; no planner, no step and no answer of a model names a text.

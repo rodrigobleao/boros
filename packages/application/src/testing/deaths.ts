@@ -50,8 +50,10 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "inbox.waiting",
   // Reads how much room the disk of the data folder has. Nothing is written for it.
   "disk.freeBytes",
+  // why: a telling keeps what is wrong in one transaction of its own, all of it or nothing, and the next pass tells it again; held by "tells a trouble at once while it lives, which is no moment of death, and tells none once it is dead"
   "troubles.tell",
-  "troubles.recorded",
+  // why: it only waits for the tellings to be kept, which go on by themselves whether or not anyone waits; held by "does not die at %s, which is no moment of death"
+  "troubles.everyTellingKept",
 ]);
 
 /**

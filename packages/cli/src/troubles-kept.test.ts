@@ -31,7 +31,8 @@ function troublesKeptInGatedStore(store: WorkStore = new MemoryStore()) {
   };
   const keeper = { store: gated, clock: handClock(), policy: TEST_POLICY };
   const troubles = new TroublesSaidOnce((words) => said.push(words), keeper);
-  const kept = async () => (await store.transaction((tx) => tx.troubles())).map((t) => [t.about, t.words]);
+  const kept = async () =>
+    (await store.transaction((tx) => tx.troublesOldestFirst())).map((t) => [t.about, t.words]);
   return { said, troubles, store: gated, hold, open: () => opened(), kept };
 }
 
@@ -40,7 +41,7 @@ describe("the troubles of boros, as they are kept", () => {
     const { said, troubles, kept } = troublesKeptInGatedStore();
     troubles.tell(MAP_OF_SHOP, ["no  git\n", "y".repeat(1_001), "no git"]);
     troubles.tell(MAP_OF_BLOG, [noDisk]);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     const cut = `${"y".repeat(994)} [cut]`;
     expect(said).toEqual(["no git", cut, noDisk]);
     expect(await kept()).toEqual([
@@ -49,18 +50,26 @@ describe("the troubles of boros, as they are kept", () => {
       [MAP_OF_SHOP, cut],
     ]);
     troubles.tell(MAP_OF_SHOP, []);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(await kept()).toEqual([[MAP_OF_BLOG, noDisk]]);
+  });
+
+  it("keep and say the words of a program without the sequences that command a terminal", async () => {
+    const { said, troubles, kept } = troublesKeptInGatedStore();
+    troubles.tell(MAP_OF_SHOP, ["\u001b]0;owned\u0007no \u001b[31m git \u001b[0m"]);
+    await troubles.everyTellingKept();
+    expect(said).toEqual(["no git"]);
+    expect(await kept()).toEqual([[MAP_OF_SHOP, "no git"]]);
   });
 
   it("keep the same when the same thing is told twice", async () => {
     const { troubles, store } = troublesKeptInGatedStore();
     troubles.tell(MAP_OF_SHOP, [noGit, noDisk]);
-    await troubles.recorded();
-    const once = await store.transaction((tx) => tx.troubles());
+    await troubles.everyTellingKept();
+    const once = await store.transaction((tx) => tx.troublesOldestFirst());
     troubles.tell(MAP_OF_SHOP, [noGit, noDisk]);
-    await troubles.recorded();
-    expect(await store.transaction((tx) => tx.troubles())).toEqual(once);
+    await troubles.everyTellingKept();
+    expect(await store.transaction((tx) => tx.troublesOldestFirst())).toEqual(once);
   });
 
   it("are recorded one after another, in the order they were told", async () => {
@@ -70,7 +79,7 @@ describe("the troubles of boros, as they are kept", () => {
     troubles.tell(MAP_OF_BLOG, [noDisk]);
     troubles.tell(MAP_OF_SHOP, []);
     open();
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(await kept()).toEqual([[MAP_OF_BLOG, noDisk]]);
   });
 
@@ -86,14 +95,14 @@ describe("the troubles of boros, as they are kept", () => {
     const lost = "The troubles could not be kept, and are only said here: the disk is full";
     expect(() => troubles.tell(MAP_OF_SHOP, [noGit])).not.toThrow();
     troubles.tell(MAP_OF_SHOP, [noGit]);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(said).toEqual([noGit, lost]);
     broken = false;
     troubles.tell(MAP_OF_SHOP, [noGit]);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     broken = true;
     troubles.tell(MAP_OF_SHOP, [noGit]);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(said).toEqual([noGit, lost, lost]);
   });
 
@@ -102,7 +111,7 @@ describe("the troubles of boros, as they are kept", () => {
     const closed: unknown[] = [];
     const watched: WorkStore = {
       transaction: (work) => memory.transaction(work),
-      close: async () => void closed.push(await memory.transaction((tx) => tx.troubles())),
+      close: async () => void closed.push(await memory.transaction((tx) => tx.troublesOldestFirst())),
     };
     const { troubles, store, hold, open } = troublesKeptInGatedStore(watched);
     hold();
@@ -118,7 +127,7 @@ describe("the troubles of boros, as they are kept", () => {
     const closed: unknown[] = [];
     const watched: WorkStore = {
       transaction: (work) => memory.transaction(work),
-      close: async () => void closed.push(await memory.transaction((tx) => tx.troubles())),
+      close: async () => void closed.push(await memory.transaction((tx) => tx.troublesOldestFirst())),
     };
     const { said, troubles, store, hold, open } = troublesKeptInGatedStore(watched);
     hold();
@@ -142,9 +151,9 @@ describe("the troubles of boros, as they are kept", () => {
     const { said, troubles, store } = troublesKeptInGatedStore(watched);
     await storeClosedAfterTroublesAreRecorded(store, troubles).close();
     troubles.tell(MAP_OF_SHOP, [noGit]);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(said).toEqual([noGit]);
-    expect(await memory.transaction((tx) => tx.troubles())).toEqual([]);
+    expect(await memory.transaction((tx) => tx.troublesOldestFirst())).toEqual([]);
   });
 
   it("record nothing wrong each time, so that a trouble that another boros told since of that thing is over", async () => {
@@ -154,14 +163,15 @@ describe("the troubles of boros, as they are kept", () => {
     try {
       const [serving, beside] = stores.map((store) => troublesKeptInGatedStore(store).troubles);
       if (!serving || !beside) throw new Error("There are two of them.");
-      const kept = async () => (await stores[0].transaction((tx) => tx.troubles())).map((t) => t.words);
+      const kept = async () =>
+        (await stores[0].transaction((tx) => tx.troublesOldestFirst())).map((t) => t.words);
       serving.tell(MAP_OF_SHOP, []);
-      await serving.recorded();
+      await serving.everyTellingKept();
       beside.tell(MAP_OF_SHOP, [noGit]);
-      await beside.recorded();
+      await beside.everyTellingKept();
       expect(await kept()).toEqual([noGit]);
       serving.tell(MAP_OF_SHOP, []);
-      await serving.recorded();
+      await serving.everyTellingKept();
       expect(await kept()).toEqual([]);
     } finally {
       for (const store of stores) store.close();
@@ -175,9 +185,9 @@ describe("the troubles of boros, as they are kept", () => {
     troubles.tell(MAP_OF_SHOP, []);
     troubles.tell(MAP_OF_SHOP, [noGit]);
     open();
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     troubles.tell(MAP_OF_SHOP, []);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(await kept()).toEqual([]);
   });
 
@@ -191,13 +201,13 @@ describe("the troubles of boros, as they are kept", () => {
     };
     const { troubles, kept } = troublesKeptInGatedStore(failing);
     troubles.tell(MAP_OF_SHOP, [noGit]);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     broken = true;
     troubles.tell(MAP_OF_SHOP, []);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     broken = false;
     troubles.tell(MAP_OF_SHOP, []);
-    await troubles.recorded();
+    await troubles.everyTellingKept();
     expect(await kept()).toEqual([]);
   });
 });

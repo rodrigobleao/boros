@@ -46,7 +46,7 @@ askAgent<Outcome>(app: Asking, project: ProjectConfig, pending: PendingEffect, a
 - The session in which boros proposes work (`propose.ts:131-150,239-263`) is not a caller: it answers no effect, names its runs by round and tries a round again by itself; it shares the one function that makes a `RunRequest` from what differs.
 - `Asking` and every use case that `#1979` rewrites name their ports with `Pick<Application, ...>`, as `Proposer` does (`propose.ts:68`).
 
-Recording (`#1981`), in `WorkTransaction` (`ports.ts:85-155`):
+Recording (`#1981`), in `WorkTransaction` (`ports.ts:86-156`):
 
 ```ts
 record(entry:
@@ -60,17 +60,17 @@ record(entry:
 ): Awaitable<void>;
 ```
 
-- It takes the place of `recordCommand`, `append` and `enqueue` (`ports.ts:87`, `:99`, `:113`), and of the four writes of `handleCommand` (`handle-command.ts:186-194`).
-- `setOpen` (`ports.ts:107`) stays, for the one use that says a mark again with no event (`#2009`).
+- It takes the place of `recordCommand`, `append` and `enqueue` (`ports.ts:88`, `:99`, `:113`), and of the four writes of `handleCommand` (`handle-command.ts:186-194`).
+- `setOpen` (`ports.ts:108`) stays, for the one use that says a mark again with no event (`#2009`).
 - `handleCommand` checks that every event and effect can be read again, and gives up the notices that wait (`handle-command.ts:193`), before it calls `record`, so that call never meets an effect of its own command.
-- `describeWorkStore` gains the case that replaces the comment at `ports.ts:100-106`: a stream that gets events is in `openStreams` or not as the same call says, and a transaction that fails after the call leaves no command, event, mark or effect of it.
+- `describeWorkStore` gains the case that replaces the comment at `ports.ts:101-107`: a stream that gets events is in `openStreams` or not as the same call says, and a transaction that fails after the call leaves no command, event, mark or effect of it.
 - The adapter, the fake (`testing/memory-store.ts`), the four suites of the store and `testing/unreadable.ts` change in the same unit.
 
 The projects (`#1982`):
 
 - `Application.projects` is `readonly ProjectConfig[]`, and one function of the application finds a project by its id.
-- `ProjectDirectory` (`ports.ts:383-387`), its wiring (`packages/cli/src/compose.ts:97`) and its double (`testing/projects.ts:25`) go.
-- `projects` stays among the parts that answer from memory (`testing/deaths.ts:55`), so the death tests count the same calls.
+- `ProjectDirectory` (`ports.ts:387-391`), its wiring (`packages/cli/src/compose.ts:95`) and its double (`testing/projects.ts:25`) go.
+- `projects` stays among the parts that answer from memory (`testing/deaths.ts:57`), so the death tests count the same calls.
 
 Constants that several packages need (`#1984`):
 
@@ -82,8 +82,8 @@ Constants that several packages need (`#1984`):
 
 | The point                      | What is taken                                                                                     | Why                                                                                                               | It rests on                                                                                    | To change later                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| What `record` replaces         | Three methods, and `setOpen` stays                                                                | `#2009` says a mark again with `setOpen` and changes no adapter; the two units may enter in either order          | `ports.ts:107`; `docs/design/store.md`                                                         | Costly: the port, the adapter, the fake and the suites change together |
-| Whether a stream is open       | A parameter of `record`, not a second call                                                        | A stream cannot get events without the mark being said, and a suite can now hold it                               | `ports.ts:100-106`; `handle-command.ts:187-190`                                                | Costly, as above                                                       |
+| What `record` replaces         | Three methods, and `setOpen` stays                                                                | `#2009` says a mark again with `setOpen` and changes no adapter; the two units may enter in either order          | `ports.ts:108`; `docs/design/store.md`                                                         | Costly: the port, the adapter, the fake and the suites change together |
+| Whether a stream is open       | A parameter of `record`, not a second call                                                        | A stream cannot get events without the mark being said, and a suite can now hold it                               | `ports.ts:101-107`; `handle-command.ts:187-190`                                                | Costly, as above                                                       |
 | When the workspace is opened   | Inside `opened`, which runs only when the run is not found again                                  | A run that is found again after a death must not have its workspace touched or be paid twice                      | `ask-runtime.ts:110-115`                                                                       | Costly: it is what the death tests hold                                |
 | The grace of a stop            | The two values are two graces, and both are right; the one of the process takes a name of its own | The job waits longer than the run is given to say what it consumed, by design                                     | `packages/jobs/src/constants.ts:26-30`; `packages/adapters/runtime-process/src/constants.ts:7` | Cheap                                                                  |
 | Where a shared constant lives  | The kernel when the kernel needs it, else the application                                         | The kernel imports only its own files, and every adapter already depends on the application                       | `AGENTS.md`, "The kernel is pure"; the owner's decision on shared helpers                      | Cheap                                                                  |

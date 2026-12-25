@@ -40,7 +40,7 @@ class KeptInStore implements Troubles {
     );
   }
 
-  recorded(): Promise<void> {
+  everyTellingKept(): Promise<void> {
     return this.recording;
   }
 }
@@ -80,7 +80,7 @@ async function passTwiceOverQuotas(
 ) {
   for (let pass = 0; pass < 2; pass++) {
     await quotasOf(app);
-    await Promise.race([troubles.recorded(), died]);
+    await Promise.race([troubles.everyTellingKept(), died]);
     clock.advance(MS_PER_MINUTE);
   }
 }

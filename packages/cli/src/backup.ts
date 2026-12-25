@@ -105,7 +105,7 @@ export async function backup(
   if (!existsSync(source)) throw new Error(`There is no database in ${dataDir}.`);
   const live = new SqliteStore(source);
   try {
-    await live.backupTo(join(to, DATABASE_FILE));
+    await live.backupWithoutTroublesTo(join(to, DATABASE_FILE));
   } finally {
     live.close();
   }

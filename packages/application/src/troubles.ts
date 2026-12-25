@@ -17,7 +17,7 @@ export interface Troubles {
    * for as long as it lasts, and again when it was over and came back. Telling never fails.
    */
   tell(about: string, wrong: readonly string[]): void;
-  recorded(): Awaitable<void>;
+  everyTellingKept(): Awaitable<void>;
 }
 
 /** What a failure said, whatever was thrown. */

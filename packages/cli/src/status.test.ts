@@ -17,7 +17,7 @@ import {
 } from "@boros/application/testing";
 import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { overview, RequestSchema, status, submit } from "./commands.ts";
+import { overview, RequestSchema, status, statusWithTroubles, submit } from "./commands.ts";
 import { DEFAULT_SUMMARY_DAYS } from "./constants.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
@@ -118,7 +118,7 @@ describe("boros status", () => {
     clock.advance(60_000);
     await recordTelling(app, "the quota of claude", ["Claude Code is not signed in."]);
 
-    const lines = await status(app, TEST_PROJECT);
+    const lines = await statusWithTroubles(app, TEST_PROJECT);
     expect(lines.slice(0, 2)).toEqual([
       "1 under way, 0 merged in the last 24 hours",
       ...(await overview(app)),
@@ -129,11 +129,11 @@ describe("boros status", () => {
       "  what is asked of the project shop: GitHub answered 401. (first told 1970-01-01T00:01:01.000Z, last told 1970-01-01T00:01:01.000Z)",
     ]);
     await recordTelling(app, "the quota of claude", []);
-    expect((await status(app, TEST_PROJECT)).slice(2)).toEqual([
+    expect((await statusWithTroubles(app, TEST_PROJECT)).slice(2)).toEqual([
       "1 open trouble, the oldest first:",
       "  what is asked of the project shop: GitHub answered 401. (first told 1970-01-01T00:01:01.000Z, last told 1970-01-01T00:01:01.000Z)",
     ]);
     clock.advance(app.policy.troubles.forgetAfterDays * DAY_MS);
-    expect(await status(app, TEST_PROJECT)).toHaveLength(2);
+    expect(await statusWithTroubles(app, TEST_PROJECT)).toHaveLength(2);
   });
 });

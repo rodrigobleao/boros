@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { type Instant, type KeptTrouble, KeptTroubleSchema } from "@boros/kernel";
 import { z } from "zod";
 
+// why: a database of an earlier version has no table of troubles, and keeps none until it is brought up to date; held by "brings a database of the seventh version up to date: it keeps no trouble, then keeps the ones it is given"
 export const TABLE_OF_OPEN_TROUBLES = `
 create table troubles (
   about text not null,

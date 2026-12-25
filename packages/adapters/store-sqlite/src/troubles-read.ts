@@ -1,5 +1,5 @@
 import type { KeptTrouble } from "@boros/kernel";
-import { openDatabaseWithoutChangingIt, schemaVersionOfDatabase } from "./as-it-lies.ts";
+import { openDatabaseWithoutChangingIt, schemaVersionOfDatabase } from "./checkup.ts";
 import { MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
 import { selectKeptTroubles, TABLE_OF_OPEN_TROUBLES } from "./troubles.ts";
 

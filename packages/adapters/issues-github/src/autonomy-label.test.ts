@@ -12,7 +12,7 @@ const ABOUT = "the issues of the project shop";
 /** Troubles that write down every telling, as it was told. */
 function recording(): Troubles & { readonly told: [string, readonly string[]][] } {
   const told: [string, readonly string[]][] = [];
-  return { told, tell: (about, wrong) => told.push([about, [...wrong]]), recorded: () => {} };
+  return { told, tell: (about, wrong) => told.push([about, [...wrong]]), everyTellingKept: () => {} };
 }
 
 /** What is told of a label of the first issue that names no tier. */

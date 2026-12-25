@@ -23,8 +23,8 @@ afterEach(() => store.close());
 
 async function tellAndReadKeptTroubles(about: string, wrong: readonly string[]): Promise<KeptTrouble[]> {
   troubles.tell(about, wrong);
-  await troubles.recorded();
-  return store.transaction((tx) => tx.troubles());
+  await troubles.everyTellingKept();
+  return store.transaction((tx) => tx.troublesOldestFirst());
 }
 
 describe("a trouble that was told no more for the days of the policy", () => {

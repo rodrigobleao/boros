@@ -15,7 +15,7 @@ import {
 import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { status } from "./commands.ts";
+import { statusWithTroubles } from "./commands.ts";
 import { storeClosedAfterTroublesAreRecorded, TroublesSaidOnce } from "./troubles.ts";
 
 const MANY_STREAMS = Array.from({ length: 30 }, (_, index) => StreamIdSchema.parse(`stream-${index + 1}`));
@@ -71,7 +71,7 @@ function mendLogOfLastStream(): void {
 }
 
 const countTroublesInStatus = async (app: Application) =>
-  (await status(app, TEST_PROJECT)).filter((line) => line.startsWith(`  ${ABOUT}: `)).length;
+  (await statusWithTroubles(app, TEST_PROJECT)).filter((line) => line.startsWith(`  ${ABOUT}: `)).length;
 const countTroublesInService = async (app: Application) =>
   (await serviceOf(app, { version: "0.5.0-test", since: InstantSchema.parse(0) }, 1)).troubles.filter(
     ({ about }) => about === ABOUT,

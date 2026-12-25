@@ -45,6 +45,7 @@ The other two are held by what each package may depend on.
 
 It may not read the clock, the environment or randomness, and it may not log, schedule or do I/O.
 It takes those values as parameters, and it returns values and events.
+The command line gives the application the clock of the machine from one place, `CLOCK` in `packages/cli/src/clock.ts`, and `boros service` and the troubles go by the same clock.
 This is what makes four things true:
 
 - A test passes values and checks values.
@@ -441,7 +442,7 @@ A thing told again with nothing wrong, as most are at every pass, is recorded ea
 A trouble is open from when it is told until its thing is told again with nothing wrong, which whoever tells a trouble does as soon as what it tried works, the log of a stream as soon as it is read whole, or until `troubles.forgetAfterDays` of the policy pass with no new telling of it.
 A notice that was given up is never tried again, so its trouble is open until those days pass.
 `openTroubles` reads the open ones, the one told first first, and the owner sees them in three places that all read them that way: `boros status`, after the streams; `boros service status`, after what launchd says; and `GET /v1/service`.
-`openTroubles` waits first until what its own process told is recorded, with `recorded` of the port, so that a log that `boros status` just read whole is not shown as one that cannot be read.
+`openTroubles` waits first until what its own process told is recorded, with `everyTellingKept` of the port, so that a log that `boros status` just read whole is not shown as one that cannot be read.
 Each shows what a trouble is about, its words as they were told, and when it was told first and last.
 `boros service status` reads them from the database of the data folder it is given without opening it as the store does: the service may be running there, or an older or a newer boros, so it changes nothing, and what it cannot read it says and goes on.
 
@@ -893,6 +894,8 @@ A run is recorded once, under its name, and a look that opened streams is record
 And it has room for one more thing that the log does not say: the troubles that are open, each with what it is about, its words, and when it was told first and last, so that a boros that starts again still has them.
 Rules of the kernel, in `packages/kernel/src/troubles`, merge a telling into them: a trouble told again keeps when it was told first, and one of that thing that is told no more is dropped.
 One not told again for `troubles.forgetAfterDays` of the policy is no longer open, and told after that it is a new one, open since then.
+A transaction reaches them through three operations: `troublesOldestFirst` reads them, the one told first first, then by what they are about and by their words; `replaceTroublesAbout` keeps the troubles of one thing in place of those it had, and refuses one about anything else; `forgetTroublesLastToldBefore` forgets those last told before an instant.
+Each of them, repeated, leaves the same troubles, as after a crash, and the contract suite of the store, `describeTroublesInStore`, holds every one of these promises.
 A backup leaves them out: they say what was wrong on one machine at one instant, and a boros restored from it tells again whatever is still wrong where it works.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
@@ -1036,7 +1039,7 @@ A number that keeps growing says that the work stopped making passes, even while
 The tests hold boros to this, with nothing kept in step by hand.
 `mortal`, in the testing support of the application, lets the process die before and after every call of every port, and a new process go on over the same store and the same world, once what the dead one had asked for has ended.
 No call is named there: a method that a port gets is died at from then on, and the only calls that are listed are the ones that read, as the exception, each with its reason.
-Two of the port `Troubles` are listed with them: a telling is kept in one transaction, whole or not at all, and told again by the next pass, and `recorded` only waits for that.
+Two of the port `Troubles` are listed with them: a telling is kept in one transaction, whole or not at all, and told again by the next pass, and `everyTellingKept` only waits for that.
 A test that dies at every call says how many calls its work makes, so that a call that is added is not left out.
 
 These ports each have one contract suite, which the adapter and the fake of the tests both pass, in the order of the names of the suites:

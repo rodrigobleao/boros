@@ -185,11 +185,11 @@ function transactionOver(draft: Tables): WorkTransaction {
       if (!draft.looks.some((known) => isOf(known, look) && known.run === look.run)) draft.looks.push(look);
     },
     looksOf: (origin) => draft.looks.filter((look) => isOf(look, origin)).flatMap(readLook),
-    troubles: () => [...draft.troubles].sort(compareTroublesByFirstTold),
-    keepTroubles: (about, troubles) => {
+    troublesOldestFirst: () => [...draft.troubles].sort(compareTroublesByFirstTold),
+    replaceTroublesAbout: (about, troubles) => {
       draft.troubles = replaceTroublesOfThingInMemory(draft.troubles, about, troubles);
     },
-    forgetTroubles: (before) => {
+    forgetTroublesLastToldBefore: (before) => {
       draft.troubles = draft.troubles.filter((trouble) => trouble.lastTold >= before);
     },
   };

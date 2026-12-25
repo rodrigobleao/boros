@@ -12,9 +12,9 @@ export async function recordTelling(app: Keeper, about: string, wrong: readonly 
   const now = app.clock.now();
   await app.store.transaction(async (tx) => {
     // why: a trouble that was over and is told again is a new one, open since now; held by "starts again a trouble that was over because the days passed, though the store still kept it"
-    await tx.forgetTroubles(instantBeforeWhichTroublesAreForgotten(now, app.policy));
-    const merged = mergeTellingIntoKeptTroubles(await tx.troubles(), about, wrong, now);
-    await tx.keepTroubles(
+    await tx.forgetTroublesLastToldBefore(instantBeforeWhichTroublesAreForgotten(now, app.policy));
+    const merged = mergeTellingIntoKeptTroubles(await tx.troublesOldestFirst(), about, wrong, now);
+    await tx.replaceTroublesAbout(
       about,
       merged.filter((trouble) => trouble.about === about),
     );
@@ -23,8 +23,8 @@ export async function recordTelling(app: Keeper, about: string, wrong: readonly 
 
 export async function openTroubles(app: Keeper & Pick<Application, "troubles">): Promise<KeptTrouble[]> {
   // why: whoever shows the troubles has often just told how their things are; held by "are read only once what was told before is recorded"
-  await app.troubles.recorded();
-  return troublesStillOpenAmong(await app.store.transaction((tx) => tx.troubles()), app);
+  await app.troubles.everyTellingKept();
+  return troublesStillOpenAmong(await app.store.transaction((tx) => tx.troublesOldestFirst()), app);
 }
 
 export function troublesStillOpenAmong(

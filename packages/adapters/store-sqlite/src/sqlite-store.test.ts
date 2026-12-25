@@ -158,12 +158,12 @@ describe("the store on disk", () => {
     const words = "The secret ghp_kept-only-on-this-machine was refused.";
     const told = { about: "the quota of claude", words, firstTold: 1, lastTold: 2 };
     const trouble = KeptTroubleSchema.parse(told);
-    await store.transaction((tx) => tx.keepTroubles(trouble.about, [trouble]));
-    await store.backupTo(copy);
+    await store.transaction((tx) => tx.replaceTroublesAbout(trouble.about, [trouble]));
+    await store.backupWithoutTroublesTo(copy);
     const again = newFile();
-    await store.backupTo(again);
+    await store.backupWithoutTroublesTo(again);
 
-    expect(await store.transaction((tx) => tx.troubles())).toEqual([trouble]);
+    expect(await store.transaction((tx) => tx.troublesOldestFirst())).toEqual([trouble]);
     store.close();
     for (const made of [copy, again]) {
       expect(readFileSync(made).includes(words)).toBe(false);
@@ -172,7 +172,7 @@ describe("the store on disk", () => {
         basename(made),
       ]);
       const restored = new SqliteStore(made);
-      expect(await restored.transaction((tx) => tx.troubles())).toEqual([]);
+      expect(await restored.transaction((tx) => tx.troublesOldestFirst())).toEqual([]);
       restored.close();
     }
   });

@@ -208,14 +208,14 @@ describe("the store on disk, opened over a database of an earlier version", () =
     old.close();
 
     const store = new SqliteStore(file);
-    expect(await store.transaction((tx) => tx.troubles())).toEqual([]);
+    expect(await store.transaction((tx) => tx.troublesOldestFirst())).toEqual([]);
     const kept = {
       about: "the map of shop",
       words: "No disk.",
       firstTold: InstantSchema.parse(10),
       lastTold: InstantSchema.parse(20),
     };
-    await store.transaction((tx) => tx.keepTroubles(kept.about, [kept]));
+    await store.transaction((tx) => tx.replaceTroublesAbout(kept.about, [kept]));
     store.close();
 
     const reopened = new DatabaseSync(file);

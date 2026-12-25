@@ -18,7 +18,7 @@ function keeper(store: WorkStore = new MemoryStore()) {
   return { store, clock, policy: TWO_DAYS, troubles: new RecordedTroubles() };
 }
 
-const kept = (store: WorkStore) => store.transaction((tx) => tx.troubles());
+const kept = (store: WorkStore) => store.transaction((tx) => tx.troublesOldestFirst());
 
 describe("a telling that is recorded", () => {
   it("is kept with what it is about, its words, and when it was told first and last", async () => {
@@ -129,7 +129,7 @@ describe("the open troubles", () => {
   it("are read only once what was told before is recorded", async () => {
     const app = keeper();
     await recordTelling(app, QUOTA, ["Not signed in."]);
-    const troubles: Troubles = { tell: () => {}, recorded: () => recordTelling(app, QUOTA, []) };
+    const troubles: Troubles = { tell: () => {}, everyTellingKept: () => recordTelling(app, QUOTA, []) };
     expect(await openTroubles({ ...app, troubles })).toEqual([]);
   });
 

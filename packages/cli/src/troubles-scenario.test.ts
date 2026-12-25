@@ -5,7 +5,7 @@ import { credentialProgram, FakeGitHub, reachOnly } from "@boros/issues-github/t
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { createRemote } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { status, work } from "./commands.ts";
+import { statusWithTroubles, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { serve } from "./serve.ts";
@@ -91,7 +91,7 @@ describe("a trouble told while boros works", () => {
 
       const again = openBorosAgain();
       try {
-        const lines = await status(again, project);
+        const lines = await statusWithTroubles(again, project);
         expect(lines.slice(0, 2)).toEqual([NOTHING_UNDER_WAY, "1 open trouble, the oldest first:"]);
         expect(lines[2]).toMatch(
           /^ {2}what is asked of the project shop: In the project shop: .* Bad credentials /,
@@ -110,7 +110,7 @@ describe("a trouble told while boros works", () => {
       await workUntilIdle();
       const fixed = openBorosAgain();
       try {
-        expect(await status(fixed, project)).toEqual([NOTHING_UNDER_WAY]);
+        expect(await statusWithTroubles(fixed, project)).toEqual([NOTHING_UNDER_WAY]);
         expect((await askServiceRoute(fixed)).troubles).toEqual([]);
       } finally {
         await fixed.store.close();
@@ -128,13 +128,13 @@ describe("a trouble told while boros works", () => {
 
       const soon = openBorosAgain(() => Date.now() + (days - 1) * MS_PER_DAY);
       try {
-        expect(await status(soon, project)).toHaveLength(3);
+        expect(await statusWithTroubles(soon, project)).toHaveLength(3);
       } finally {
         await soon.store.close();
       }
       const later = openBorosAgain(() => Date.now() + days * MS_PER_DAY);
       try {
-        expect(await status(later, project)).toEqual([NOTHING_UNDER_WAY]);
+        expect(await statusWithTroubles(later, project)).toEqual([NOTHING_UNDER_WAY]);
         expect((await askServiceRoute(later)).troubles).toEqual([]);
       } finally {
         await later.store.close();

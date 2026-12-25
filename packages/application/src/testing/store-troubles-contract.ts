@@ -14,11 +14,11 @@ function trouble(about: string, words: string, firstTold: number, lastTold = fir
   };
 }
 
-const troublesIn = (store: WorkStore) => store.transaction((tx) => tx.troubles());
+const troublesIn = (store: WorkStore) => store.transaction((tx) => tx.troublesOldestFirst());
 const keep = (store: WorkStore, about: string, troubles: readonly KeptTrouble[]) =>
-  store.transaction((tx) => tx.keepTroubles(about, troubles));
+  store.transaction((tx) => tx.replaceTroublesAbout(about, troubles));
 const forget = (store: WorkStore, before: number) =>
-  store.transaction((tx) => tx.forgetTroubles(InstantSchema.parse(before)));
+  store.transaction((tx) => tx.forgetTroublesLastToldBefore(InstantSchema.parse(before)));
 
 export function describeTroublesInStore(
   name: string,

@@ -171,7 +171,7 @@ describe("the issues of GitHub, put together", () => {
       const told: [string, readonly string[]][] = [];
       const { inbox } = withGitHub(
         listening(),
-        { tell: (about, wrong) => told.push([about, wrong]), recorded: () => {} },
+        { tell: (about, wrong) => told.push([about, wrong]), everyTellingKept: () => {} },
         {},
       );
       const [request] = await inbox.waiting(project);
@@ -209,7 +209,7 @@ describe("the issues of GitHub, put together", () => {
       vi.stubGlobal("fetch", async () => new Response(JSON.stringify([issue]), { status: 200 }));
       const { inbox, notifier } = withGitHub(
         listening(new Error("The receiver is away.")),
-        { tell: () => {}, recorded: () => {} },
+        { tell: () => {}, everyTellingKept: () => {} },
         {},
       );
       const [request] = await inbox.waiting(project);

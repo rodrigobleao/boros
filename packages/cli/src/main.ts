@@ -13,7 +13,7 @@ import {
 } from "@boros/application";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
 import { CLOCK } from "./clock.ts";
-import { overview, RequestSchema, reportLines, status, submit, tell, work } from "./commands.ts";
+import { overview, RequestSchema, reportLines, statusWithTroubles, submit, tell, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import {
   ACCESS_FILE,
@@ -197,7 +197,7 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     return sayOverview(opening.open());
   },
   async status({ project, opening }) {
-    for (const line of await status(opening.open(), project)) say(line);
+    for (const line of await statusWithTroubles(opening.open(), project)) say(line);
     return EXIT_OK;
   },
   async stop({ asked, opening }) {

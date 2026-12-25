@@ -34,7 +34,7 @@ A file named without a folder is in `packages/application/src/`.
 - `counted(count, thing)`: a count with its noun, one or several; `some` (`evidence-room.ts:33`) goes, and the private `counted` of `evidence.ts:65`, which groups what was seen, takes another name.
 - `clipTo(text, length)`: a text cut to a length with its mark, moved from `ask-runtime.ts:23` under the name it has.
 - `sum(values)`, from `report.ts:187` and `report-ladder.ts:143`.
-- `CountSchema`, the whole number that is not negative, from `report.ts:16`, `report-ladder.ts:4`, `summary.ts:21` and `service.ts:7`.
+- `CountSchema`, the whole number that is not negative, from `report.ts:16`, `report-ladder.ts:4`, `summary.ts:21` and `service.ts:15`.
 - The one function that makes text plain is added to this file by `#1942`, not by this group.
 
 A history:
@@ -68,7 +68,7 @@ Sessions, and the types of three readings:
 
 | The point                             | What is taken                                                                   | Why                                                                                                         | It rests on, under `packages/application/src/`       | To change later                                  |
 | ------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------ |
-| Where a `History` is made             | One narrowing function of `log.ts`; `logOf` and the store port stay as they are | A log may hold no event: a command to a stream that does not exist yet, and a first row that cannot be read | `handle-command.ts:170`; `log.ts:88`; `ports.ts:93`  | Cheap                                            |
+| Where a `History` is made             | One narrowing function of `log.ts`; `logOf` and the store port stay as they are | A log may hold no event: a command to a stream that does not exist yet, and a first row that cannot be read | `handle-command.ts:170`; `log.ts:89`; `ports.ts:94`  | Cheap                                            |
 | The home of the helpers               | `text.ts` of the application                                                    | Every adapter and the command line already depend on the application: no new edge between packages          | The owner's decision; `index.ts:1`                   | Costly: every importer moves                     |
 | The names of the helpers              | The names the trunk has; `counted` and `clipTo` where two names meet            | Fewer lines change in the files that most units edit                                                        | `packages/cli/src/format.ts:26`; `ask-runtime.ts:23` | Cheap until the sweep of names, which may rename |
 | The type of an opening                | The application's, wider than the kernel's `Opening`                            | A change of the kernel's type waits for the owner and buys nothing                                          | `packages/kernel/src/policy/request.ts:6`            | Cheap                                            |

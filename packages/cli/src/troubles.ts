@@ -2,6 +2,7 @@ import {
   type Awaitable,
   countWithNoun,
   type Keeper,
+  oneLine,
   recordTelling,
   saidBy,
   type Troubles,
@@ -9,6 +10,7 @@ import {
 } from "@boros/application";
 import { type Instant, instantBeforeWhichTroublesAreForgotten, type KeptTrouble } from "@boros/kernel";
 import { instantShown } from "./format.ts";
+import { withoutTerminalSequences } from "./history.ts";
 
 /**
  * The longest trouble that is said. What a program answered can run to pages, and a trouble is one
@@ -24,7 +26,7 @@ const NULL_CHARACTER = "\0";
 /** A trouble as it is said: on one line, whatever the program it quotes wrote over several, and short. */
 function lineOf(words: string): string {
   // why: a file keeps no null character and no half of an emoji, and a trouble told again must be found in the words that were kept; held by "are kept as they are said, and found again when told again, when they %s"
-  const line = words.replaceAll(NULL_CHARACTER, " ").replaceAll(/\s+/g, " ").trim();
+  const line = oneLine(withoutTerminalSequences(oneLine(words.replaceAll(NULL_CHARACTER, " "))));
   const short =
     line.length <= MAX_TROUBLE_CHARS
       ? line
@@ -79,7 +81,7 @@ export class TroublesSaidOnce implements Troubles {
     this.lastFailureSaid = words;
   }
 
-  recorded(): Promise<void> {
+  everyTellingKept(): Promise<void> {
     return this.recordings;
   }
 
@@ -121,7 +123,7 @@ export function describeOpenTroublesAsLines(open: readonly KeptTrouble[]): strin
     `${countWithNoun(open.length, "open trouble")}, the oldest first:`,
     ...open.map(
       ({ about, words, firstTold, lastTold }) =>
-        `  ${about}: ${words} (first told ${instantShown(firstTold)}, last told ${instantShown(lastTold)})`,
+        `  ${withoutTerminalSequences(about)}: ${withoutTerminalSequences(words)} (first told ${instantShown(firstTold)}, last told ${instantShown(lastTold)})`,
     ),
   ];
 }

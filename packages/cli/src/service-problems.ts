@@ -16,6 +16,7 @@ export function problemWithProjectFile(file: string): string | undefined {
   }
   const found = RepositorySchema.safeParse(written);
   if (!found.success) return `the project file ${file} names no repository`;
+  // why: the service starts in the data folder, so a relative repository would name another folder than it does for the owner; held by "refuses a project whose repository is a relative path, and changes nothing"
   return isAbsolute(found.data.repository)
     ? undefined
     : `the repository of ${file} is a relative path, and the service does not start where you are: write it as an absolute path`;

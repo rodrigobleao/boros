@@ -1,9 +1,9 @@
 import { askForWork, ProjectConfigSchema, runUntilIdle, WorkRequestSchema } from "@boros/application";
 import { FakeInbox, TEST_PROJECT, testApplication } from "@boros/application/testing";
-import { ActorIdSchema } from "@boros/kernel";
+import { ActorIdSchema, KeptTroubleSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Readings } from "./readings.ts";
-import { TroublesSaidOnce } from "./troubles.ts";
+import { describeOpenTroublesAsLines, TroublesSaidOnce } from "./troubles.ts";
 
 const MAP_OF_SHOP = "the map of the project shop";
 const MAP_OF_BLOG = "the map of the project blog";
@@ -178,5 +178,20 @@ describe("what boros writes on its error output, word for word", () => {
       expect(String(line).startsWith("boros: ")).toBe(true);
       expect(String(line).startsWith("boros: boros: ")).toBe(false);
     }
+  });
+});
+
+describe("the open troubles, as the owner reads them", () => {
+  it("are shown without the sequences that command a terminal, in what they are about and in their words", () => {
+    const kept = KeptTroubleSchema.parse({
+      about: "the map of \u001b[1mshop\u001b[0m",
+      words: "\u001b]0;owned\u0007No git.",
+      firstTold: 0,
+      lastTold: 1,
+    });
+    expect(describeOpenTroublesAsLines([kept])).toEqual([
+      "1 open trouble, the oldest first:",
+      "  the map of shop: No git. (first told 1970-01-01T00:00:00.000Z, last told 1970-01-01T00:00:00.001Z)",
+    ]);
   });
 });
