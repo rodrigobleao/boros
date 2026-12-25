@@ -25,7 +25,7 @@ import { historyOf, oneStep, plan, statusOf, tell } from "./testing/requests.ts"
 describe("a project that lets boros ask work of it", () => {
   it("gets a request from what was measured: a stream that the system opened, which says what it rests on", async () => {
     const { app, project, asked } = await measured({}, [
-      proposal("Fix The  Tests!", ["tests refused work 2 times"], "  Make the tests pass.\n"),
+      proposal("Fix The  Tests!", ["refused work 2 times"], "  Make the tests pass.\n"),
     ]);
     expect(await propose(app, project)).toEqual(opened("improve-fix-the-tests"));
 

@@ -29,7 +29,7 @@ describe("the time that a long stream took", () => {
     ]);
     // Four sessions of a minute, and gates of two, three and four minutes: the rest of the 59 minutes was a wait.
     expect(ofKind("long", waited)).toEqual([
-      "long: waited took 4 sessions and 13 minutes for 1 step after a wait of 46 minutes, and is inconsistent",
+      "long: waited » took 4 sessions and 13 minutes for 1 step after a wait of 46 minutes, and is inconsistent",
     ]);
   });
 
@@ -46,7 +46,7 @@ describe("the time that a long stream took", () => {
     ]);
     // Four sessions of a minute, five minutes of gates here and twenty of checks there: nothing was a wait.
     expect(ofKind("long", checked)).toEqual([
-      "long: checked took 4 sessions and 29 minutes for 1 step, and is inconsistent",
+      "long: checked » took 4 sessions and 29 minutes for 1 step, and is inconsistent",
     ]);
   });
 
@@ -58,7 +58,7 @@ describe("the time that a long stream took", () => {
       [SINCE + 3 * MS_PER_MINUTE, ran],
     ]);
     expect(ofKind("long", gatedFirst)[0]).toMatch(
-      /^long: gated-first took 3 sessions and 3 minutes for 0 steps, and is /,
+      /^long: gated-first » took 3 sessions and 3 minutes for 0 steps, and is /,
     );
   });
 
@@ -72,10 +72,10 @@ describe("the time that a long stream took", () => {
         [SINCE + last, ran],
       ]);
     expect(ofKind("long", spanning(8 * MS_PER_MINUTE))).toEqual([
-      "long: busy took 4 sessions and 4 minutes for 1 step, and is inconsistent",
+      "long: busy » took 4 sessions and 4 minutes for 1 step, and is inconsistent",
     ]);
     expect(ofKind("long", spanning(8 * MS_PER_MINUTE + 1))).toEqual([
-      "long: busy took 4 sessions and 4 minutes for 1 step after a wait of 4 minutes, and is inconsistent",
+      "long: busy » took 4 sessions and 4 minutes for 1 step after a wait of 4 minutes, and is inconsistent",
     ]);
   });
 
@@ -87,13 +87,13 @@ describe("the time that a long stream took", () => {
       ]);
     // Its sessions say they took no time: all of its time was a wait.
     expect(ofKind("long", quick(4))).toEqual([
-      "long: quick took 4 sessions and 0 minutes for 1 step, and is inconsistent",
+      "long: quick » took 4 sessions and 0 minutes for 1 step, and is inconsistent",
     ]);
     expect(ofKind("long", quick(MS_PER_MINUTE / 2 - 4))).toEqual([
-      "long: quick took 4 sessions and 0 minutes for 1 step, and is inconsistent",
+      "long: quick » took 4 sessions and 0 minutes for 1 step, and is inconsistent",
     ]);
     expect(ofKind("long", quick(MS_PER_MINUTE / 2))).toEqual([
-      "long: quick took 4 sessions and 0 minutes for 1 step after a wait of 1 minute, and is inconsistent",
+      "long: quick » took 4 sessions and 0 minutes for 1 step after a wait of 1 minute, and is inconsistent",
     ]);
   });
 });

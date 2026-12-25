@@ -34,11 +34,6 @@ export function some(count: number, thing: string): string {
   return `${count} ${thing}${count === 1 ? "" : "s"}`;
 }
 
-/** A whole fact, on one line and no longer than a fact may be. */
-export function fact(text: string): string {
-  return clipTo(text.replaceAll(/\s+/g, " ").trim(), MAX_FACT_CHARS);
-}
-
 /** The first words of what somebody or something said, on one line, and fewer when a fact has less room. */
 export function said(text: string, room = MAX_SAID_CHARS): string {
   return clipTo(text.replaceAll(/\s+/g, " ").trim(), Math.min(room, MAX_SAID_CHARS));

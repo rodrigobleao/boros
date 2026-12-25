@@ -78,12 +78,12 @@ describe("the shares of the kinds of fact", () => {
         ]),
       ),
     ).toEqual({
-      parked: 5,
+      parked: 6,
       gate: 8,
       review: 8,
-      ladder: 6,
+      ladder: 5,
       long: 6,
-      again: 7,
+      again: 6,
       own: 6,
       numbers: 3,
       assumed: 2,
@@ -144,6 +144,6 @@ describe("the size of what boros measured", () => {
     expect(kinds).toEqual(["parked", "gate", "review", "ladder", "own", "numbers", "assumed"]);
     expect(text.length).toBeLessThanOrEqual(MAX_EVIDENCE_CHARS);
     expect(text.split("\n").at(-1)).toMatch(/^\(\d+ more facts did not fit\)$/);
-    expect(facts[0]).toBe(`parked: p95, attempts_exhausted, 1 time. The last time: ${"d".repeat(20)}`);
+    expect(facts[0]).toBe(`parked: p95, attempts_exhausted » 1 time. The last time: ${"d".repeat(20)}`);
   });
 });

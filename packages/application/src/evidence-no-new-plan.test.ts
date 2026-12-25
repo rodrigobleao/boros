@@ -29,7 +29,7 @@ describe("a run of a stream that was parked when no new plan came", () => {
     ]);
     expect(ofKind("again", noPlan)).toEqual([]);
     expect(ofKind("parked", noPlan)).toEqual([
-      `parked: no-plan, attempts_exhausted, 1 time. The last time: ${NONE_CAME} It gave up.`,
+      `parked: no-plan, attempts_exhausted » 1 time. The last time: ${NONE_CAME} It gave up.`,
     ]);
   });
 
@@ -43,7 +43,7 @@ describe("a run of a stream that was parked when no new plan came", () => {
     expect(ofKind("parked", cut)).toHaveLength(1);
     const again = ofKind("again", cut);
     expect(again).toHaveLength(1);
-    expect(again[0]).toMatch(/^again: 1 time in 1 stream, a run ended without its work: vvvv/);
+    expect(again[0]).toMatch(/^again: a run ended without its work: vvvv.* » 1 time in 1 stream$/);
   });
 
   it("is still told when the park says the words of no run after saying that no plan came", () => {
@@ -53,7 +53,7 @@ describe("a run of a stream that was parked when no new plan came", () => {
       [SINCE + 20, parkedWithoutPlan("The gate tests failed.")],
     ]);
     expect(ofKind("again", other)).toEqual([
-      "again: 1 time in 1 stream, a run ended without its work: It gave up.",
+      "again: a run ended without its work: It gave up. » 1 time in 1 stream",
     ]);
   });
 });

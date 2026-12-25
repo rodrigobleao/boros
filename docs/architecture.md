@@ -684,6 +684,8 @@ A project that does not say so is never asked anything.
   Each kind has its share of the text, so the kind with the most facts does not crowd out the others, and a kind that does not use its share leaves it to the next.
   Within a kind the most frequent or the most recent comes first.
   No model writes any of it.
+  Each fact starts with its key, up to the mark, `»` with a space on each side: its kind and what it is about, such as the stream and the reason of a park, a gate or the file of a finding.
+  What moves between two looks at the same trouble, a count, the last words or where a stream is now, comes after the mark.
   The same log gives the same text all through a day, and the text never passes its size.
   Troubles are not among the facts: nothing keeps them.
 

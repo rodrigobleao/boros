@@ -77,9 +77,9 @@ describe("what boros measured of the ladder", () => {
     const { facts } = await aClimb();
 
     expect(ofLadder(facts)).toEqual([
-      `ladder: contended was diagnosed: ${CAUSE.slice(0, 154)} [cut], then handed to the rescue, then handed to contender 2, and is merged`,
-      `ladder: hopeless was diagnosed: ${CAUSE.slice(0, 133)} [cut], then handed to the rescue, then handed to contender 2, then planned again, with no plan back, and is parked, attempts_exhausted`,
-      "ladder: replanned was diagnosed: The model keeps the prices in dollars, then handed to the rescue, then handed to contender 2, then planned again, and is merged",
+      `ladder: contended » was diagnosed: ${CAUSE.slice(0, 154)} [cut], then handed to the rescue, then handed to contender 2, and is merged`,
+      `ladder: hopeless » was diagnosed: ${CAUSE.slice(0, 131)} [cut], then handed to the rescue, then handed to contender 2, then planned again, with no plan back, and is parked, attempts_exhausted`,
+      "ladder: replanned » was diagnosed: The model keeps the prices in dollars, then handed to the rescue, then handed to contender 2, then planned again, and is merged",
     ]);
     expect(facts.join("\n")).not.toContain("smooth was");
   });
@@ -100,9 +100,9 @@ describe("what boros measured of the ladder", () => {
     const { facts, signals } = await aClimb();
 
     expect(facts.filter((fact) => fact.startsWith("assumed: "))).toEqual([
-      `assumed: contended: ${taken("contended")[0]}`,
-      `assumed: hopeless: ${taken("hopeless")[0]}`,
-      `assumed: replanned: ${taken("replanned")[0]}`,
+      `assumed: contended: ${taken("contended")[0]} » its planner took this for granted`,
+      `assumed: hopeless: ${taken("hopeless")[0]} » its planner took this for granted`,
+      `assumed: replanned: ${taken("replanned")[0]} » its planner took this for granted`,
     ]);
     // Three streams climbed, and the numbers and what was taken for granted are not signals.
     expect(signals).toBe(facts.filter((fact) => !/^(numbers|assumed): /.test(fact)).length);
@@ -165,8 +165,8 @@ describe("a line of the ladder", () => {
         ],
       ),
     ).toEqual([
-      "ladder: s0 was diagnosed: The last cause",
-      "ladder: s1 was diagnosed, with no answer, then planned again, with no plan back",
+      "ladder: s0 » was diagnosed: The last cause",
+      "ladder: s1 » was diagnosed, with no answer, then planned again, with no plan back",
     ]);
   });
 
@@ -177,11 +177,11 @@ describe("a line of the ladder", () => {
         [SINCE, granted(1)],
         [SINCE, granted()],
       ]),
-    ).toEqual(["ladder: s0 was handed to contender 2"]);
+    ).toEqual(["ladder: s0 » was handed to contender 2"]);
   });
 
   it("reads a rung from the first instant of the window, and none from the instant before", () => {
-    expect(ladderOf([[SINCE, rescued]])).toEqual(["ladder: s0 was handed to the rescue"]);
+    expect(ladderOf([[SINCE, rescued]])).toEqual(["ladder: s0 » was handed to the rescue"]);
     expect(ladderOf([[SINCE - 1, rescued]])).toEqual([]);
     expect(ladderOf([[SINCE, granted()]])).toEqual([]);
   });

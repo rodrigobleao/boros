@@ -6,9 +6,10 @@ import {
   type ProjectId,
   saidWithoutNewPlan,
 } from "@boros/kernel";
+import { writeFact } from "./evidence-fact.ts";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
 import { longIn } from "./evidence-long.ts";
-import { FACT_MARK, fact, fitted, SHARE_PERCENT, said, some } from "./evidence-room.ts";
+import { FACT_MARK, fitted, SHARE_PERCENT, said, some } from "./evidence-room.ts";
 import { ownOpening } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { reportOf } from "./report.ts";
@@ -28,6 +29,8 @@ export const EVIDENCE_DAYS = 7;
 
 /** What a planner took for granted is a lead and no more: a few of them are enough. */
 const MAX_ASSUMED = 6;
+
+const TAKEN_FOR_GRANTED = "its planner took this for granted";
 
 /**
  * What boros measured in the work of a project, for whoever proposes what to improve: facts that a
@@ -134,8 +137,8 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
 }
 
 /** The facts of the things that were counted, ranked by how many times each happened. */
-function byTimes(seen: readonly Seen[], told: (each: Counted) => string): [string, number][] {
-  return counted(seen).map((each) => [fact(told(each)), each.times]);
+function byTimes(kind: string, seen: readonly Seen[], told: (each: Counted) => string): [string, number][] {
+  return counted(seen).map((each) => [writeFact(`${kind}: ${each.what}`, told(each)), each.times]);
 }
 
 /** The streams that boros opened for itself in the window, the newest first, and where each one is now. */
@@ -144,8 +147,8 @@ function ownIn(histories: readonly History[], since: Instant): Ranked {
     histories.flatMap((history): [string, number][] => {
       const opened = ownOpening(history);
       if (opened === undefined || opened.meta.occurredAt < since) return [];
-      const told = `own: boros asked for ${opened.meta.stream} by itself, and it is ${whereIs(history)}`;
-      return [[fact(told), opened.meta.occurredAt]];
+      const told = `boros asked for it by itself, and it is ${whereIs(history)}`;
+      return [[writeFact(`own: ${opened.meta.stream}`, told), opened.meta.occurredAt]];
     }),
   );
 }
@@ -154,18 +157,24 @@ function ownIn(histories: readonly History[], since: Instant): Ranked {
 function numbersOf(histories: readonly History[], since: Instant): string[] {
   const report = reportOf(histories, since);
   const { sessionsPerMerged: sessions, msToMerge } = report;
-  const median =
-    msToMerge === undefined
-      ? []
-      : [
-          `numbers: a stream took ${some(sessions ?? 0, "session")} and ${some(Math.round(msToMerge / MS_PER_MINUTE), "minute")} to the trunk, at the median`,
-        ];
-  return [
-    `numbers: ${some(report.streams, "stream")}, ${report.merged} in the trunk, ${report.open} under way`,
-    ...median,
-    `numbers: ${some(report.steps, "step")} committed, ${report.stepsAtFirstRun} at their first run`,
-    `numbers: ${some(report.reviewed, "change")} read, ${report.approvedAtFirstReading} approved at the first reading`,
+  const tookToTheTrunk = [
+    ...(sessions === undefined ? [] : [some(sessions, "session")]),
+    ...(msToMerge === undefined ? [] : [some(Math.round(msToMerge / MS_PER_MINUTE), "minute")]),
   ];
+  const median: [string, string][] =
+    tookToTheTrunk.length === 0
+      ? []
+      : [["time to the trunk", `a stream took ${tookToTheTrunk.join(" and ")}, at the median`]];
+  const lines: [string, string][] = [
+    ["streams", `${some(report.streams, "stream")}, ${report.merged} in the trunk, ${report.open} under way`],
+    ...median,
+    ["steps", `${some(report.steps, "step")} committed, ${report.stepsAtFirstRun} at their first run`],
+    [
+      "readings",
+      `${some(report.reviewed, "change")} read, ${report.approvedAtFirstReading} approved at the first reading`,
+    ],
+  ];
+  return lines.map(([which, told]) => writeFact(`numbers: ${which}`, told));
 }
 
 /** What says, at the end of the text, how many facts are not in it. */
@@ -212,35 +221,39 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     climbed,
   );
   const parked = counted(seen.parked).map((each): [string, number] => [
-    fact(`parked: ${each.what}, ${some(each.times, "time")}. The last time: ${said(each.said)}`),
+    writeFact(`parked: ${each.what}`, `${some(each.times, "time")}. The last time: ${said(each.said)}`),
     each.at,
   ]);
   const gates = byTimes(
+    "gate",
     seen.refused,
     (each) =>
-      `gate: ${each.what} refused work ${some(each.times, "time")} in ${some(each.streams.size, "stream")}. The last time: ${said(each.said)}`,
+      `refused work ${some(each.times, "time")} in ${some(each.streams.size, "stream")}. The last time: ${said(each.said)}`,
   );
   const flaky = summary.checksThatChangedTheirMind.map((each): [string, number] => [
-    fact(
-      `flaky: ${each.gate} refused work ${some(each.times, "time")} in ${some(each.streams.length, "stream")}, and passed when asked again on the same work`,
+    writeFact(
+      `flaky: ${each.gate}`,
+      `refused work ${some(each.times, "time")} in ${some(each.streams.length, "stream")}, and passed when asked again on the same work`,
     ),
     each.times,
   ]);
   const reviews = byTimes(
+    "review",
     seen.found,
     (each) =>
-      `review: ${some(each.times, "finding")} in ${each.what}, in ${some(each.streams.size, "stream")}. The last one: ${said(each.said)}`,
+      `${some(each.times, "finding")} in ${some(each.streams.size, "stream")}. The last one: ${said(each.said)}`,
   );
   const repeated = byTimes(
+    "again",
     seen.repeated,
-    (each) => `again: ${some(each.times, "time")} in ${some(each.streams.size, "stream")}, ${each.what}`,
+    (each) => `${some(each.times, "time")} in ${some(each.streams.size, "stream")}`,
   );
   // The first thing that each planner took for granted comes before the second of any: a few lines tell of several streams.
   const assumed = summary.assumptions
     .filter((each) => seen.troubled.has(each.stream))
     .flatMap((each) =>
       each.assumptions.map((taken, index): [string, number] => [
-        fact(`assumed: ${each.stream}: ${taken}`),
+        writeFact(`assumed: ${each.stream}: ${taken}`, TAKEN_FOR_GRANTED),
         -index,
       ]),
     );

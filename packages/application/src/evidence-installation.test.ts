@@ -82,11 +82,11 @@ describe("what boros measured in a week of work like the one of a real installat
     const { facts } = await anInstallation();
 
     expect(facts.slice(0, 5)).toEqual([
-      "parked: s09, attempts_exhausted, 1 time. The last time: The gate mutation failed. It reported: s09: 1 wrong change went unnoticed",
-      "gate: mutation refused work 6 times in 4 streams. The last time: s09: 1 wrong change went unnoticed",
-      "gate: verify refused work 3 times in 2 streams. The last time: s10: 1 wrong change went unnoticed",
-      "review: 2 findings in packages/a.ts, in 2 streams. The last one: s08 forgets the empty list.",
-      "review: 1 finding in packages/b.ts, in 1 stream. The last one: An error is swallowed.",
+      "parked: s09, attempts_exhausted » 1 time. The last time: The gate mutation failed. It reported: s09: 1 wrong change went unnoticed",
+      "gate: mutation » refused work 6 times in 4 streams. The last time: s09: 1 wrong change went unnoticed",
+      "gate: verify » refused work 3 times in 2 streams. The last time: s10: 1 wrong change went unnoticed",
+      "review: packages/a.ts » 2 findings in 2 streams. The last one: s08 forgets the empty list.",
+      "review: packages/b.ts » 1 finding in 1 stream. The last one: An error is swallowed.",
     ]);
   });
 
@@ -106,24 +106,26 @@ describe("what boros measured in a week of work like the one of a real installat
     expect(text.length).toBeLessThanOrEqual(MAX_EVIDENCE_CHARS);
     expect(text).not.toContain("did not fit");
     expect(facts.filter((fact) => fact.startsWith("ladder: "))).toEqual([
-      "ladder: s09 was handed to the rescue, and is parked, attempts_exhausted",
-      "ladder: s10 was handed to the rescue, and is merged",
+      "ladder: s09 » was handed to the rescue, and is parked, attempts_exhausted",
+      "ladder: s10 » was handed to the rescue, and is merged",
     ]);
     expect(facts).toContain(
-      "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",
+      "again: a run ended without its work: The run passed its time limit of 30 minutes. » 1 time in 1 stream",
     );
     // The sessions of the fake runtime say they took no time: the minutes of work are rounds of gates, each counted from the event before it.
     expect(facts.filter((fact) => fact.startsWith("long: "))).toEqual([
-      "long: s07 took 5 sessions and 0 minutes for 1 step after a wait of 45 minutes, and is merged",
-      "long: s08 took 5 sessions and 3 minutes for 1 step after a wait of 45 minutes, and is merged",
-      "long: s09 took 4 sessions and 0 minutes for 1 step after a wait of 60 minutes, and is parked",
-      "long: s10 took 4 sessions and 3 minutes for 1 step after a wait of 63 minutes, and is merged",
+      "long: s07 » took 5 sessions and 0 minutes for 1 step after a wait of 45 minutes, and is merged",
+      "long: s08 » took 5 sessions and 3 minutes for 1 step after a wait of 45 minutes, and is merged",
+      "long: s09 » took 4 sessions and 0 minutes for 1 step after a wait of 60 minutes, and is parked",
+      "long: s10 » took 4 sessions and 3 minutes for 1 step after a wait of 63 minutes, and is merged",
     ]);
     // The first thing that the planner of each troubled stream took for granted, and then the second of the first two.
     expect(facts.slice(-6)).toEqual([
-      ...["s07", "s08", "s09", "s10"].map((stream) => `assumed: ${stream}: ${taken(stream)[0]}`),
-      `assumed: s07: ${taken("s07")[1]}`,
-      `assumed: s08: ${taken("s08")[1]}`,
+      ...["s07", "s08", "s09", "s10"].map(
+        (stream) => `assumed: ${stream}: ${taken(stream)[0]} » its planner took this for granted`,
+      ),
+      `assumed: s07: ${taken("s07")[1]} » its planner took this for granted`,
+      `assumed: s08: ${taken("s08")[1]} » its planner took this for granted`,
     ]);
     expect(facts.join("\n")).not.toContain("s05");
     expect(signals).toBe(facts.length - 6 - 4);

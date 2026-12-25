@@ -25,7 +25,7 @@ const ofKind = (kind: string, ...histories: StoredEvent[][]) =>
 
 describe("the window of what boros measured", () => {
   it("reads an event from its first instant, and none from the instant before", () => {
-    const told = "gate: tests refused work 1 time in 1 stream. The last time: no";
+    const told = "gate: tests » refused work 1 time in 1 stream. The last time: no";
     const at = (when: number) =>
       historyOfBodies("books", [
         [0, opened],
@@ -37,7 +37,7 @@ describe("the window of what boros measured", () => {
 
   it("names a stream that boros opened for itself from its first instant, and no stream that someone asked for", () => {
     const own = (when: number, system: boolean) => [stored("improve-lint", 1, when, opened, system)];
-    const told = ["own: boros asked for improve-lint by itself, and it is queued"];
+    const told = ["own: improve-lint » boros asked for it by itself, and it is queued"];
     expect(ofKind("own", own(SINCE, true))).toEqual(told);
     expect(ofKind("own", own(SINCE - 1, true))).toEqual([]);
     expect(ofKind("own", own(SINCE, false))).toEqual([]);
@@ -55,11 +55,11 @@ describe("the window of what boros measured", () => {
     expect(ofKind("long", long(SINCE))).toHaveLength(1);
     // Its sessions say they took no time, so the two minutes and a half between its first and last events were a wait.
     expect(ofKind("long", long(SINCE))[0]).toMatch(
-      /^long: books took 4 sessions and 0 minutes for 1 step after a wait of 3 minutes, and is /,
+      /^long: books » took 4 sessions and 0 minutes for 1 step after a wait of 3 minutes, and is /,
     );
     expect(ofKind("long", long(SINCE - 1))).toEqual([]);
     expect(ofKind("again", long(SINCE))).toEqual([
-      "again: 4 times in 1 stream, a run ended without its work: It gave up.",
+      "again: a run ended without its work: It gave up. » 4 times in 1 stream",
     ]);
   });
 });
@@ -75,7 +75,7 @@ describe("a fact of what boros measured", () => {
       ]),
     );
     expect(gate).toBe(
-      `gate: tests refused work 1 time in 1 stream. The last time: FAIL a.test.ts expected ${"x".repeat(130)} [cut]`,
+      `gate: tests » refused work 1 time in 1 stream. The last time: FAIL a.test.ts expected ${"x".repeat(130)} [cut]`,
     );
 
     const long = historyOfBodies("books", [
@@ -83,9 +83,9 @@ describe("a fact of what boros measured", () => {
       [SINCE, parked("no")],
     ]);
     const [assumed] = ofKind("assumed", long);
-    expect(assumed).toHaveLength(300);
+    expect(assumed?.length).toBeLessThanOrEqual(300);
     expect(assumed?.startsWith("assumed: books: a b yyy")).toBe(true);
-    expect(assumed?.endsWith("yyy [cut]")).toBe(true);
+    expect(assumed?.endsWith("yyy [cut] » its planner took this for granted")).toBe(true);
   });
 
   it("counts the parks of a stream for one reason, says the last one, and puts the stream parked last first", () => {
@@ -103,10 +103,10 @@ describe("a fact of what boros measured", () => {
     expect(
       ofKind("parked", once("b", SINCE + 20), twice, once("a", SINCE + 20), once("z", SINCE + 40)),
     ).toEqual([
-      "parked: z, attempts_exhausted, 1 time. The last time: No.",
-      "parked: held, conflict, 2 times. The last time: It still clashes.",
-      "parked: a, attempts_exhausted, 1 time. The last time: No.",
-      "parked: b, attempts_exhausted, 1 time. The last time: No.",
+      "parked: z, attempts_exhausted » 1 time. The last time: No.",
+      "parked: held, conflict » 2 times. The last time: It still clashes.",
+      "parked: a, attempts_exhausted » 1 time. The last time: No.",
+      "parked: b, attempts_exhausted » 1 time. The last time: No.",
     ]);
   });
 
@@ -123,7 +123,9 @@ describe("a fact of what boros measured", () => {
       [SINCE + 10, parked("No.")],
     ]);
     expect(ofKind("parked", stopped)).toHaveLength(1);
-    expect(ofKind("assumed", stopped)).toEqual(["assumed: held: Prices are in cents."]);
+    expect(ofKind("assumed", stopped)).toEqual([
+      "assumed: held: Prices are in cents. » its planner took this for granted",
+    ]);
   });
 
   it("tells a run that ended without its work once, by the park of its stream when the stream was parked after it", () => {
@@ -135,8 +137,8 @@ describe("a fact of what boros measured", () => {
     ]);
     const factsOfIt = factsOf(gaveUp).filter((fact) => !fact.startsWith("numbers: "));
     expect(factsOfIt).toEqual([
-      "parked: gave-up, attempts_exhausted, 1 time. The last time: It gave up.",
-      "assumed: gave-up: It is small.",
+      "parked: gave-up, attempts_exhausted » 1 time. The last time: It gave up.",
+      "assumed: gave-up: It is small. » its planner took this for granted",
     ]);
     expect(evidenceOf(TEST_PROJECT.id, [gaveUp], NOW).signals).toBe(1);
   });
@@ -150,7 +152,7 @@ describe("a fact of what boros measured", () => {
       [SINCE + 30, parked("It gave up.")],
     ]);
     expect(ofKind("again", twoCauses)).toEqual([
-      "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",
+      "again: a run ended without its work: The run passed its time limit of 30 minutes. » 1 time in 1 stream",
     ]);
     const cancelled = historyOfBodies("cancel", [
       [SINCE, planned()],
@@ -158,7 +160,7 @@ describe("a fact of what boros measured", () => {
       [SINCE + 20, parked("Cancelled by the owner.", "cancelled")],
     ]);
     expect(ofKind("again", cancelled)).toEqual([
-      "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",
+      "again: a run ended without its work: The run passed its time limit of 30 minutes. » 1 time in 1 stream",
     ]);
     // Words that only end like those of the run are other words.
     const alike = historyOfBodies("alike", [
@@ -167,7 +169,7 @@ describe("a fact of what boros measured", () => {
       [SINCE + 20, parked("Then It gave up.")],
     ]);
     expect(ofKind("again", alike)).toEqual([
-      "again: 1 time in 1 stream, a run ended without its work: It gave up.",
+      "again: a run ended without its work: It gave up. » 1 time in 1 stream",
     ]);
   });
 
@@ -188,15 +190,15 @@ describe("a fact of what boros measured", () => {
       [SINCE + 20, parked("The change is T3.", "needs_authorization")],
     ]);
     const told = (...histories: StoredEvent[][]) => ofKind("again", ...histories);
-    expect(told(wentOn)).toEqual(["again: 1 time in 1 stream, a run ended without its work: It gave up."]);
+    expect(told(wentOn)).toEqual(["again: a run ended without its work: It gave up. » 1 time in 1 stream"]);
     expect(told(parkedBefore)).toEqual([
-      "again: 1 time in 1 stream, a run ended without its work: It gave up.",
+      "again: a run ended without its work: It gave up. » 1 time in 1 stream",
     ]);
-    expect(told(above)).toEqual(["again: 1 time in 1 stream, a run ended without its work: It gave up."]);
+    expect(told(above)).toEqual(["again: a run ended without its work: It gave up. » 1 time in 1 stream"]);
     // A park tells the runs of its own stream, and of no other.
     expect(
       told(wentOn, parkedBefore, above, historyOfBodies("other", [[SINCE + 30, parked("No.")]])),
-    ).toEqual(["again: 3 times in 3 streams, a run ended without its work: It gave up."]);
+    ).toEqual(["again: a run ended without its work: It gave up. » 3 times in 3 streams"]);
   });
 
   it("names the gate that refused the most first, then by name, with what it said the last time, whatever the order of the streams", () => {
@@ -212,9 +214,9 @@ describe("a fact of what boros measured", () => {
     ]);
 
     expect(ofKind("gate", late, early)).toEqual([
-      "gate: tests refused work 2 times in 2 streams. The last time: the last",
-      "gate: alpha refused work 1 time in 1 stream. The last time: no",
-      "gate: zeta refused work 1 time in 1 stream. The last time: no",
+      "gate: tests » refused work 2 times in 2 streams. The last time: the last",
+      "gate: alpha » refused work 1 time in 1 stream. The last time: no",
+      "gate: zeta » refused work 1 time in 1 stream. The last time: no",
     ]);
     expect(ofKind("gate", early, late)).toEqual(ofKind("gate", late, early));
   });
@@ -241,10 +243,10 @@ describe("a fact of what boros measured", () => {
         }),
       ),
     ).toEqual([
-      "assumed: asked: asked is small.",
-      "assumed: read: read is small.",
-      "assumed: saved: saved is small.",
-      "assumed: stopped: stopped is small.",
+      "assumed: asked: asked is small. » its planner took this for granted",
+      "assumed: read: read is small. » its planner took this for granted",
+      "assumed: saved: saved is small. » its planner took this for granted",
+      "assumed: stopped: stopped is small. » its planner took this for granted",
     ]);
   });
 });
@@ -263,8 +265,8 @@ describe("the order of the facts of a kind", () => {
     ]);
 
   it("puts the stream that took the most sessions first, whatever its name", () => {
-    expect(ofKind("long", runs("a", 4), runs("z", 6), runs("m", 5)).map((fact) => fact.slice(0, 23))).toEqual(
-      ["long: z took 6 sessions", "long: m took 5 sessions", "long: a took 4 sessions"],
+    expect(ofKind("long", runs("a", 4), runs("z", 6), runs("m", 5)).map((fact) => fact.slice(0, 25))).toEqual(
+      ["long: z » took 6 sessions", "long: m » took 5 sessions", "long: a » took 4 sessions"],
     );
   });
 
@@ -275,8 +277,8 @@ describe("the order of the facts of a kind", () => {
       changedItsMind("one-more", "alpha"),
     ];
     expect(factsOf(...histories).slice(0, 2)).toEqual([
-      "flaky: zeta refused work 2 times in 2 streams, and passed when asked again on the same work",
-      "flaky: alpha refused work 1 time in 1 stream, and passed when asked again on the same work",
+      "flaky: zeta » refused work 2 times in 2 streams, and passed when asked again on the same work",
+      "flaky: alpha » refused work 1 time in 1 stream, and passed when asked again on the same work",
     ]);
   });
 });

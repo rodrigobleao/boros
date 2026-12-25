@@ -1,5 +1,6 @@
 import type { Instant } from "@boros/kernel";
-import { fact, MAX_FACT_CHARS, said } from "./evidence-room.ts";
+import { writeFact } from "./evidence-fact.ts";
+import { MAX_FACT_CHARS, said } from "./evidence-room.ts";
 import { stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
@@ -80,14 +81,15 @@ export function climbedIn(histories: readonly History[], since: Instant): Readon
       if (bare.length === 0) return [];
       // A stream that reached a rung has events, so its first one names it.
       const stream = `${history[0]?.meta.stream}`;
-      const line = (rungs: readonly string[]) =>
-        `ladder: ${stream} was ${rungs.join(", then ")}, and is ${whereIs(history)}`;
+      const key = `ladder: ${stream}`;
+      const sayRungsAndEnding = (rungs: readonly string[]) =>
+        `was ${rungs.join(", then ")}, and is ${whereIs(history)}`;
       // Only the cause is cut to fit, so that the line still says how the stream ended. With the
       // longest id and every rung, the rest of the line leaves the cause some eighty characters.
-      const room = MAX_FACT_CHARS - line(bare).length;
+      const room = MAX_FACT_CHARS - writeFact(key, sayRungsAndEnding(bare)).length;
       // The cause ends a clause of the line, which goes on after it: a period of its own would end the line there.
       const cause = said(climb.cause ?? "", room).replace(/\.$/, "");
-      return [[stream, fact(line(rungsOf(climb, cause)))]];
+      return [[stream, writeFact(key, sayRungsAndEnding(rungsOf(climb, cause)))]];
     }),
   );
 }

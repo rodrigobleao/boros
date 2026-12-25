@@ -65,8 +65,8 @@ describe("a proposal that does not become a stream", () => {
     const found = await dropped([
       proposal("opinion", []),
       proposal("made-up", ["the gate lint refused work 9 times"]),
-      proposal("vague", ["tests refus"]),
-      proposal("enough", ["tests refuse"]),
+      proposal("vague", ["tests » ref"]),
+      proposal("enough", ["tests » refu"]),
     ]);
     expect(found.opened).toEqual([id("improve-enough")]);
     expect(found.problems).toEqual([
@@ -169,11 +169,11 @@ describe("a proposal that becomes a stream", () => {
     const { app, project } = await measured({ perDay: 6, open: 4 }, [
       proposal("all", [
         "0 changes read",
-        " numbers:\n 2  streams ",
+        " numbers:\n streams  »\t2 ",
         "0 steps committed",
-        "asked for improve-old",
+        "own: improve-old",
         "work 2 times",
-        "attempts_exhausted, 1 time",
+        "attempts_exhausted » 1 time",
       ]),
     ]);
     await openOwn(app, id("improve-old"), ["an old fact"]);
@@ -184,8 +184,8 @@ describe("a proposal that becomes a stream", () => {
       evidence: [
         PARKED,
         REFUSED,
-        "own: boros asked for improve-old by itself, and it is queued",
-        "numbers: 2 streams, 0 in the trunk, 1 under way",
+        "own: improve-old » boros asked for it by itself, and it is queued",
+        "numbers: streams » 2 streams, 0 in the trunk, 1 under way",
         COUNTED,
       ],
     });

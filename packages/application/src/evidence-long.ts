@@ -1,5 +1,6 @@
 import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
-import { fact, some } from "./evidence-room.ts";
+import { writeFact } from "./evidence-fact.ts";
+import { some } from "./evidence-room.ts";
 import { sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
@@ -54,6 +55,7 @@ export function longIn(histories: readonly History[], since: Instant): Ranked {
   return new Map(
     histories.flatMap((history): [string, number][] => {
       const instants = history.map((event) => event.meta.occurredAt);
+      const [stream] = history.map((event) => event.meta.stream);
       const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
       const steps = planned?.type === "StreamPlanned" ? planned.plan.length : 0;
       const sessions = sessionsOf(history);
@@ -69,8 +71,8 @@ export function longIn(histories: readonly History[], since: Instant): Ranked {
           ? ` after a wait of ${some(waitMinutes, "minute")}`
           : "";
       const minutes = some(Math.round(work / MS_PER_MINUTE), "minute");
-      const told = `long: ${history[0]?.meta.stream} took ${sessions} sessions and ${minutes} for ${some(steps, "step")}${waited}, and is ${stateOf(history).status}`;
-      return [[fact(told), sessions]];
+      const told = `took ${sessions} sessions and ${minutes} for ${some(steps, "step")}${waited}, and is ${stateOf(history).status}`;
+      return [[writeFact(`long: ${stream}`, told), sessions]];
     }),
   );
 }

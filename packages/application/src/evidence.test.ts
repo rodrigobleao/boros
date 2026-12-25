@@ -12,9 +12,9 @@ const id = (name: string) => StreamIdSchema.parse(name);
 const DAY_30 = 30 * MS_PER_DAY;
 const HEADING = "What boros measured in the work of the project shop in the last 7 days, one fact a line:";
 const NO_WORK = [
-  "numbers: 0 streams, 0 in the trunk, 0 under way",
-  "numbers: 0 steps committed, 0 at their first run",
-  "numbers: 0 changes read, 0 approved at the first reading",
+  "numbers: streams » 0 streams, 0 in the trunk, 0 under way",
+  "numbers: steps » 0 steps committed, 0 at their first run",
+  "numbers: readings » 0 changes read, 0 approved at the first reading",
 ];
 
 /** A week of work in which something of every kind went wrong. */
@@ -77,34 +77,34 @@ async function aWeek() {
 describe("what boros measured in the work of a project", () => {
   it("is one fact a line, kind by kind: what tells the most first, and what planners took for granted last", async () => {
     const { app, clock } = await aWeek();
-    await openOwn(app, id("improve-lint"), ["flaky: lint refused work 1 time in 1 stream"]);
+    await openOwn(app, id("improve-lint"), ["flaky: lint » refused work 1 time in 1 stream"]);
     clock.advance(1_000);
-    await openOwn(app, id("improve-tests"), ["gate: tests refused work 6 times in 2 streams"]);
+    await openOwn(app, id("improve-tests"), ["gate: tests » refused work 6 times in 2 streams"]);
     await tell(app, id("improve-tests"), { type: "CancelStream" });
     const evidence = await measured(app);
 
     const facts = [
-      "parked: improve-tests, cancelled, 1 time. The last time: The stream was cancelled.",
-      "parked: broken-a, attempts_exhausted, 1 time. The last time: The gate tests failed. It reported: 1 failed",
-      "parked: broken-z, attempts_exhausted, 1 time. The last time: The gate tests failed. It reported: 1 failed",
-      "gate: tests refused work 6 times in 2 streams. The last time: 1 failed",
-      "flaky: lint refused work 1 time in 1 stream, and passed when asked again on the same work",
-      "review: 2 findings in src/price.ts, in 1 stream. The last one: A negative price is taken.",
-      "review: 1 finding in src/cart.ts, in 1 stream. The last one: The cart forgets the last item.",
-      "ladder: broken-a was handed to the rescue, and is parked, attempts_exhausted",
-      "ladder: broken-z was handed to the rescue, and is parked, attempts_exhausted",
+      "parked: improve-tests, cancelled » 1 time. The last time: The stream was cancelled.",
+      "parked: broken-a, attempts_exhausted » 1 time. The last time: The gate tests failed. It reported: 1 failed",
+      "parked: broken-z, attempts_exhausted » 1 time. The last time: The gate tests failed. It reported: 1 failed",
+      "gate: tests » refused work 6 times in 2 streams. The last time: 1 failed",
+      "flaky: lint » refused work 1 time in 1 stream, and passed when asked again on the same work",
+      "review: src/price.ts » 2 findings in 1 stream. The last one: A negative price is taken.",
+      "review: src/cart.ts » 1 finding in 1 stream. The last one: The cart forgets the last item.",
+      "ladder: broken-a » was handed to the rescue, and is parked, attempts_exhausted",
+      "ladder: broken-z » was handed to the rescue, and is parked, attempts_exhausted",
       // The sessions of the fake runtime say they took no time, and its gates take none: all of it was a wait.
-      "long: books took 5 sessions and 0 minutes for 1 step after a wait of 26 minutes, and is merged",
-      "again: 1 time in 1 stream, a run ended without its work: The run passed its limit of 30 minutes.",
-      "again: 1 time in 1 stream, a stream met other work in the trunk and was put on top of it",
-      "own: boros asked for improve-tests by itself, and it is parked, cancelled",
-      "own: boros asked for improve-lint by itself, and it is queued",
-      "numbers: 11 streams, 6 in the trunk, 1 under way",
-      "numbers: a stream took 2 sessions and 22 minutes to the trunk, at the median",
-      "numbers: 8 steps committed, 5 at their first run",
-      "numbers: 2 changes read, 1 approved at the first reading",
-      "assumed: books: One author per book.",
-      "assumed: books: Prices are in cents.",
+      "long: books » took 5 sessions and 0 minutes for 1 step after a wait of 26 minutes, and is merged",
+      "again: a run ended without its work: The run passed its limit of 30 minutes. » 1 time in 1 stream",
+      "again: a stream met other work in the trunk and was put on top of it » 1 time in 1 stream",
+      "own: improve-tests » boros asked for it by itself, and it is parked, cancelled",
+      "own: improve-lint » boros asked for it by itself, and it is queued",
+      "numbers: streams » 11 streams, 6 in the trunk, 1 under way",
+      "numbers: time to the trunk » a stream took 2 sessions and 22 minutes, at the median",
+      "numbers: steps » 8 steps committed, 5 at their first run",
+      "numbers: readings » 2 changes read, 1 approved at the first reading",
+      "assumed: books: One author per book. » its planner took this for granted",
+      "assumed: books: Prices are in cents. » its planner took this for granted",
     ];
     expect(evidence.facts).toEqual(facts);
     expect(evidence.text).toBe([HEADING, ...facts.map((fact) => `- ${fact}`)].join("\n"));
@@ -145,10 +145,10 @@ describe("what boros measured in the work of a project", () => {
     expect(await measured(app)).toMatchObject({
       signals: 0,
       facts: [
-        "numbers: 1 stream, 1 in the trunk, 0 under way",
-        "numbers: a stream took 2 sessions and 0 minutes to the trunk, at the median",
-        "numbers: 1 step committed, 1 at their first run",
-        "numbers: 0 changes read, 0 approved at the first reading",
+        "numbers: streams » 1 stream, 1 in the trunk, 0 under way",
+        "numbers: time to the trunk » a stream took 2 sessions and 0 minutes, at the median",
+        "numbers: steps » 1 step committed, 1 at their first run",
+        "numbers: readings » 0 changes read, 0 approved at the first reading",
       ],
     });
   });
@@ -165,10 +165,10 @@ describe("what boros measured in the work of a project", () => {
     await plan(app, id("fine"), twoSteps);
     await runUntilIdle(app);
     expect((await measured(app)).facts).toEqual([
-      "numbers: 2 streams, 2 in the trunk, 0 under way",
-      "numbers: a stream took 3 sessions and 1 minute to the trunk, at the median",
-      "numbers: 4 steps committed, 4 at their first run",
-      "numbers: 2 changes read, 2 approved at the first reading",
+      "numbers: streams » 2 streams, 2 in the trunk, 0 under way",
+      "numbers: time to the trunk » a stream took 3 sessions and 1 minute, at the median",
+      "numbers: steps » 4 steps committed, 4 at their first run",
+      "numbers: readings » 2 changes read, 2 approved at the first reading",
     ]);
   });
 });
