@@ -272,18 +272,20 @@ describe("the secret of a remote", () => {
 });
 
 describe("what git gets of the machine to reach a remote", () => {
-  it("is the folder of the user, the agent that holds the keys, and an SSH that asks nobody", () => {
+  const ssh = "ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=3";
+
+  it("is the folder of the user, the agent that holds the keys, and an SSH that asks nobody and waits for no silent server", () => {
     expect(
       reachOf({ HOME: "/home/someone", SSH_AUTH_SOCK: "/tmp/agent.sock", SECRET: "kept out" }),
     ).toStrictEqual({
       HOME: "/home/someone",
       SSH_AUTH_SOCK: "/tmp/agent.sock",
-      GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+      GIT_SSH_COMMAND: ssh,
     });
   });
 
   it("names no agent on a machine that has none, and no folder where there is none", () => {
-    expect(reachOf({})).toStrictEqual({ HOME: "", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" });
+    expect(reachOf({})).toStrictEqual({ HOME: "", GIT_SSH_COMMAND: ssh });
   });
 
   it("is given to the git that takes work to the remote", async () => {

@@ -16,6 +16,32 @@ export type Remote = {
 /** Reading from another machine, or writing to it, may take longer than any work on this one. */
 const REMOTE_TIMEOUT_MS = 10 * MS_PER_MINUTE;
 
+const SSH_CONNECT_TIMEOUT_SECONDS = 30;
+
+const SSH_KEEP_ALIVE_INTERVAL_SECONDS = 15;
+
+const SSH_KEEP_ALIVES_UNANSWERED_COUNT = 3;
+
+const HTTP_LOWEST_SPEED_BYTES_PER_SECOND = 1;
+
+const HTTP_LOW_SPEED_TIME_SECONDS = 60;
+
+export type RemoteLimits = {
+  readonly connectSeconds: number;
+  readonly keepAliveSeconds: number;
+  readonly keepAlivesUnanswered: number;
+  readonly lowestBytesPerSecond: number;
+  readonly lowSpeedSeconds: number;
+};
+
+export const REMOTE_LIMITS: RemoteLimits = {
+  connectSeconds: SSH_CONNECT_TIMEOUT_SECONDS,
+  keepAliveSeconds: SSH_KEEP_ALIVE_INTERVAL_SECONDS,
+  keepAlivesUnanswered: SSH_KEEP_ALIVES_UNANSWERED_COUNT,
+  lowestBytesPerSecond: HTTP_LOWEST_SPEED_BYTES_PER_SECOND,
+  lowSpeedSeconds: HTTP_LOW_SPEED_TIME_SECONDS,
+};
+
 /**
  * Where boros keeps what it last read from the remote. Outside the branches, so that no stream and
  * no command about branches takes it for one.
@@ -56,20 +82,42 @@ export function credentialSettings(remote: Remote): string[] {
  * and the known hosts are, and the agent that holds the keys when there is one. SSH is told never
  * to ask a person: a question that nobody answers would hold the stream until the time ran out.
  */
-export function reachOf(machine: Readonly<Record<string, string | undefined>>): Record<string, string> {
+export function reachOf(
+  machine: Readonly<Record<string, string | undefined>>,
+  limits: RemoteLimits = REMOTE_LIMITS,
+): Record<string, string> {
   const agent = machine["SSH_AUTH_SOCK"];
+  const ssh = [
+    "ssh -o BatchMode=yes",
+    `-o ConnectTimeout=${limits.connectSeconds}`,
+    `-o ServerAliveInterval=${limits.keepAliveSeconds}`,
+    `-o ServerAliveCountMax=${limits.keepAlivesUnanswered}`,
+  ];
   return {
     HOME: machine["HOME"] ?? "",
-    GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+    GIT_SSH_COMMAND: ssh.join(" "),
     ...(agent === undefined ? {} : { SSH_AUTH_SOCK: agent }),
   };
 }
 
+export function lowestSpeedVariables(limits: RemoteLimits = REMOTE_LIMITS): Record<string, string> {
+  return {
+    GIT_HTTP_LOW_SPEED_LIMIT: `${limits.lowestBytesPerSecond}`,
+    GIT_HTTP_LOW_SPEED_TIME: `${limits.lowSpeedSeconds}`,
+  };
+}
+
 /** Runs a git that works with the remote of a project. */
-function reaching(repository: string, remote: Remote, args: readonly string[]): Promise<GitResult> {
+function runGitReachingRemote(
+  repository: string,
+  remote: Remote,
+  args: readonly string[],
+  limits: RemoteLimits = REMOTE_LIMITS,
+): Promise<GitResult> {
   const settings = credentialSettings(remote);
+  const reach = { ...reachOf(process.env, limits), ...lowestSpeedVariables(limits) };
   // unobservable: duration: a test would wait ten minutes to see the longer time
-  return git(repository, [...settings, ...args], undefined, reachOf(process.env), REMOTE_TIMEOUT_MS);
+  return git(repository, [...settings, ...args], undefined, reach, REMOTE_TIMEOUT_MS);
 }
 
 /**
@@ -77,7 +125,13 @@ function reaching(repository: string, remote: Remote, args: readonly string[]): 
  * repository under a name of its own. A remote that does not answer is asked again, since a
  * network fails for a moment more often than for good.
  */
-async function read(repository: string, trunk: string, remote: Remote, retries: Retries): Promise<string> {
+async function readBranchOfRemote(
+  repository: string,
+  trunk: string,
+  remote: Remote,
+  retries: Retries,
+  limits: RemoteLimits,
+): Promise<string> {
   const kept = `${READ_PREFIX}${trunk}`;
   // The plus: what is kept is what the remote holds now, also when its history was written again.
   const wanted = `+${branchRef(remote.branch)}:${kept}`;
@@ -86,7 +140,12 @@ async function read(repository: string, trunk: string, remote: Remote, retries: 
   for (const wait of [undefined, ...retries.pausesMs]) {
     if (wait !== undefined) await retries.pause(wait);
     // The two dashes: whatever the address looks like, git takes it for an address and no option.
-    const fetched = await reaching(repository, remote, ["fetch", "--no-tags", "--", remote.url, wanted]);
+    const fetched = await runGitReachingRemote(
+      repository,
+      remote,
+      ["fetch", "--no-tags", "--", remote.url, wanted],
+      limits,
+    );
     if (fetched.ok) return gitOutput(repository, ["rev-parse", kept]);
     said = fetched.output;
   }
@@ -99,7 +158,7 @@ async function read(repository: string, trunk: string, remote: Remote, retries: 
  */
 export function publish(repository: string, commit: string, remote: Remote): Promise<GitResult> {
   const where = `${commit}:${branchRef(remote.branch)}`;
-  return reaching(repository, remote, [
+  return runGitReachingRemote(repository, remote, [
     "push",
     // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
@@ -114,7 +173,7 @@ export function publish(repository: string, commit: string, remote: Remote): Pro
  */
 export function replace(repository: string, commit: string, remote: Remote): Promise<GitResult> {
   const where = `+${commit}:${branchRef(remote.branch)}`;
-  return reaching(repository, remote, [
+  return runGitReachingRemote(repository, remote, [
     "push",
     // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
@@ -125,7 +184,7 @@ export function replace(repository: string, commit: string, remote: Remote): Pro
 
 /** Takes a branch away from the remote. For a branch that is boros's own there, and never for a trunk. */
 export function withdraw(repository: string, remote: Remote): Promise<GitResult> {
-  return reaching(repository, remote, [
+  return runGitReachingRemote(repository, remote, [
     "push",
     // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
@@ -149,8 +208,9 @@ export async function followRemote(
   trunk: string,
   remote: Remote,
   retries: Retries = REMOTE_RETRIES,
+  limits: RemoteLimits = REMOTE_LIMITS,
 ): Promise<void> {
-  const theirs = await read(repository, trunk, remote, retries);
+  const theirs = await readBranchOfRemote(repository, trunk, remote, retries, limits);
   const trunkRef = branchRef(trunk);
   const found = await git(repository, ["rev-parse", trunkRef]);
   const ours = found.ok ? found.output : "";

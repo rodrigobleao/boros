@@ -59,7 +59,7 @@ Constants, in `constants.ts`, new:
 Git and its settings:
 
 - Every call gets, besides what `git.ts:33-50` and `:118-125` give today: no external diff program (`diff.external` empty), a submodule shown in a diff by its commits alone (`diff.submodule=short`), and no protocol (`protocol.allow=never`).
-- A call that reaches a remote (`reaching`, `remote.ts:69`, and the listing of the look, `checkup.ts:182`) is allowed `https`, `ssh` and `file` again: the forms an address may have (`packages/application/src/project.ts:49`).
+- A call that reaches a remote (`runGitReachingRemote`, `remote.ts:113`, and the listing of the look, `checkup.ts:182`) is allowed `https`, `ssh` and `file` again: the forms an address may have (`packages/application/src/project.ts:49`).
 - A `catch` answers a value that a test can see, and answers "it is not there" only for absence: `git.ts:176`, `at-work.ts:65`, `marks.ts:64`, `checkout.ts:17`.
 
 A repository with submodules:
