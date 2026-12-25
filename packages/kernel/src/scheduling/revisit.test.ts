@@ -9,7 +9,7 @@ import { ParkReasonSchema } from "../work/plan.ts";
 import { type Happened, revisitAt, revisitsSinceProgress } from "./revisit.ts";
 
 const at = InstantSchema.parse(5_000);
-const PASSING = ["effect_failed", "planning_failed", "review_failed"] as const;
+const PASSING = ["effect_failed", "planning_failed", "review_failed", "runs_without_turn"] as const;
 const reasons = fc.constantFrom(...ParkReasonSchema.options);
 
 describe("a stream that stopped", () => {

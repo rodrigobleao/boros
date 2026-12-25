@@ -12,6 +12,7 @@ describe("the policy", () => {
   it("has a default for every value except who does the work", () => {
     expect(PolicySchema.parse({ routes })).toEqual({
       maxAttemptsPerStep: 2,
+      maxRunsWithoutTurn: 3,
       maxConcurrentStreams: 2,
       longestPassMinutes: 60,
       routes: { ...routes, compete: [] },
@@ -34,6 +35,9 @@ describe("the policy", () => {
     const refuses = (part: object) => expect(PolicySchema.safeParse({ routes, ...part }).success).toBe(false);
     refuses({ maxAttemptsPerStep: 0 });
     refuses({ maxAttemptsPerStep: 6 });
+    refuses({ maxRunsWithoutTurn: 0 });
+    refuses({ maxRunsWithoutTurn: 11 });
+    refuses({ maxRunsWithoutTurn: 1.5 });
     refuses({ maxConcurrentStreams: 17 });
     refuses({ maxConcurrentStreams: 1.5 });
     refuses({ longestPassMinutes: -1 });
@@ -99,6 +103,8 @@ describe("the policy", () => {
     const accepts = (part: object) => expect(PolicySchema.safeParse({ routes, ...part }).success).toBe(true);
     accepts({ maxAttemptsPerStep: 1, maxConcurrentStreams: 16 });
     accepts({ maxAttemptsPerStep: 5, maxConcurrentStreams: 1 });
+    accepts({ maxRunsWithoutTurn: 1 });
+    accepts({ maxRunsWithoutTurn: 10 });
     accepts({ budget: { runUsd: 0.05, streamUsd: 1_000, runMinutes: 240 } });
     accepts({ longestPassMinutes: 0 });
     accepts({ longestPassMinutes: 1_440 });

@@ -10,7 +10,12 @@ import type { ParkReason } from "../work/plan.ts";
  * well work the next time. Every other reason is a judgement of the work, or a word of its owner,
  * and waiting changes neither.
  */
-const PASSING: ReadonlySet<ParkReason> = new Set(["effect_failed", "planning_failed", "review_failed"]);
+const PASSING: ReadonlySet<ParkReason> = new Set([
+  "effect_failed",
+  "planning_failed",
+  "review_failed",
+  "runs_without_turn",
+]);
 
 /** Whether a stream that stopped for this reason may go on once what failed is back: the reason says nothing of its work. */
 export function isPassing(reason: ParkReason): boolean {

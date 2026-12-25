@@ -83,7 +83,8 @@ function failedOnce(limits: Policy): StreamState {
   const ready = through(limits, () => []);
   const running = apply(ready, { type: "StartWork" }, limits).after;
   const outcome = { kind: "failed", why: "the agent gave up" } as const;
-  return apply(running, { type: "ReportRun", ask: askOf(running), outcome, usage: NO_USAGE }, limits).after;
+  const usage = { ...NO_USAGE, turns: 1 };
+  return apply(running, { type: "ReportRun", ask: askOf(running), outcome, usage }, limits).after;
 }
 
 type Ask = (typeof ASKS)[keyof typeof ASKS];

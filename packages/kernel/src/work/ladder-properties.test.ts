@@ -243,6 +243,7 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
     attempt: state.attempt + 1,
     reason: "attempts_exhausted",
   } as const;
+  if (events[0]?.type === "RunWithoutTurn") return undefined;
   if (command.type === "ReportRun" && command.outcome.kind === "failed" && state.status === "running") {
     const spent = state.spentMicroUsd + command.usage.costMicroUsd;
     return before(state, spent, limits, { kind: "run_failed", why: command.outcome.why }, attempts);

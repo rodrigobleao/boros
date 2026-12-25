@@ -366,6 +366,8 @@ A step whose run gives up, or whose work the gates refuse, climbs a ladder.
 One function of the kernel says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy does not name is skipped.
 
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
+   A run that failed before its agent had a turn spends no attempt and is tried again in a new session, and `maxRunsWithoutTurn` of them in a row park the stream as `runs_without_turn`.
+   A run whose runtime never opened is not one of them: it is put off and waits, as "What goes wrong and stops no work" says.
 
 2. `routes.diagnose` says why the step keeps failing.
    It reads the folder as the last attempt left it and may write nothing, and answers with a cause, what shows it and an advice.
@@ -796,7 +798,7 @@ A boros that starts ends whatever no pending effect waits for.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
-A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer.
+A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer, runs that kept ending before their agent had a turn.
 Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
 The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.

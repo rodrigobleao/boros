@@ -3,7 +3,7 @@ import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { RunObserver } from "./observer.ts";
 import { readSessionRef, writeSessionRef } from "./session-ref.ts";
-import { assistant, init, result, SESSION, totals } from "./testing/messages.ts";
+import { assistant, init, rateLimit, result, SESSION, totals } from "./testing/messages.ts";
 import { LIMITS, reportOf } from "./testing/observe.ts";
 
 describe("the report of a run of Claude Code", () => {
@@ -76,7 +76,7 @@ describe("the report of a run of Claude Code", () => {
     });
   });
 
-  it("fails the run, with nothing consumed, when Claude Code ended without a result", () => {
+  it("fails the run, with its counts said to be not known, when Claude Code spoke and ended without a result", () => {
     const observer = new RunObserver(undefined, 10_000, LIMITS, "write");
     observer.see(init);
     observer.broke(new Error("the process exited with code 1"));
@@ -86,8 +86,29 @@ describe("the report of a run of Claude Code", () => {
       kind: "failed",
       why: "Claude Code ended without a result. the process exited with code 1",
     });
-    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1_000 });
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1_000, notKnown: true });
+    expect(RunReportSchema.parse(report).usage.notKnown).toBe(true);
     expect(readSessionRef(report.session ?? "").id).toBe(SESSION);
+  });
+
+  it("says that its counts are not known when Claude refused a session that left no result", () => {
+    const report = reportOf([init, assistant("Working on it."), rateLimit("rejected")]);
+    expect(report.ending.kind).toBe("postponed");
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 4_200, notKnown: true });
+  });
+
+  it("says zero turns, and not that they are not known, when the result counts none", () => {
+    const refusedCredential = result({
+      subtype: "error_during_execution",
+      is_error: true,
+      structured_output: undefined,
+      num_turns: 0,
+      modelUsage: {},
+      total_cost_usd: 0,
+    });
+    const report = reportOf([init, refusedCredential]);
+    expect(report.ending.kind).toBe("failed");
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 4_200 });
   });
 });
 
@@ -131,14 +152,16 @@ describe("a session of Claude Code that never said anything", () => {
     }
   });
 
-  it("is a failure of the run when the run was told to stop before the session spoke", () => {
+  it("is a failure of the run, with zero turns, when the run was told to stop before the session spoke", () => {
     const observer = new RunObserver(undefined, 0, LIMITS, "write");
     observer.stop();
     observer.broke(new Error("The operation was aborted"));
-    expect(observer.report(1).ending).toEqual({
+    const report = observer.report(1);
+    expect(report.ending).toEqual({
       kind: "failed",
       why: "Claude Code ended without a result. The operation was aborted",
     });
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1 });
   });
 });
 

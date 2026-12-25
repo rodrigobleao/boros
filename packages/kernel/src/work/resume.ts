@@ -103,6 +103,7 @@ export function resumed(parked: Parked, repair: boolean): Steady {
     case "planning":
       return toBePlanned(at, afresh);
     case "ready":
+      if (reason === "runs_without_turn") return { ...at, runsWithoutTurnInARow: 0 };
       return afresh ? anew(at, at.interrupted) : at;
     case "running":
       // A run that reported was not cut short: it gave up, and said why. Any other was stopped midway.

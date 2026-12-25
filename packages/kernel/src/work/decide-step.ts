@@ -12,13 +12,31 @@ import {
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
-import type { GatePurpose } from "./plan.ts";
+import { type GatePurpose, MAX_SUMMARY_CHARS } from "./plan.ts";
+import type { Progress } from "./progress.ts";
+import type { RunUsage } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /**
  * The rules of a step: its runs, its gates and its commit. What a step that failed gets next is
  * said by the ladder.
  */
+
+function hadNoTurn(usage: RunUsage): boolean {
+  return usage.turns === 0 && usage.notKnown !== true;
+}
+
+function parkedAfterRunWithoutTurn(
+  progress: Progress,
+  spentMicroUsd: number,
+  policy: Policy,
+  why: string,
+): StreamEvent[] {
+  const inARow = progress.runsWithoutTurnInARow + 1;
+  if (inARow < policy.maxRunsWithoutTurn) return parkedForBudget(spentMicroUsd, policy);
+  const detail = `Runs in a row that ended before the agent had a turn: ${inARow}. The last one said: ${why}`;
+  return [{ type: "StreamParked", reason: "runs_without_turn", detail: detail.slice(0, MAX_SUMMARY_CHARS) }];
+}
 
 export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Held): Decision {
   if (state.status !== "running") return reject(state, "stale_report");
@@ -35,6 +53,12 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
     case "succeeded":
       return accept([{ type: "RunSucceeded", ...ran, summary: outcome.summary }]);
     case "failed":
+      if (hadNoTurn(usage)) {
+        return accept([
+          { type: "RunWithoutTurn", ...ran, why: outcome.why },
+          ...parkedAfterRunWithoutTurn(state, spent, policy, outcome.why),
+        ]);
+      }
       return accept([
         { type: "RunFailed", ...ran, why: outcome.why },
         ...climb(state, spent, policy, { kind: "run_failed", why: outcome.why }),

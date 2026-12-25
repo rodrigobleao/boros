@@ -178,7 +178,7 @@ export class ScriptedRuntime implements VendorRuntime {
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
     const startedAt = Date.now();
     const { ending, fetched } = await outcomeOfRequestByPurpose(request, stop);
-    const usage = { ...NO_USAGE, durationMs: Date.now() - startedAt };
+    const usage = { ...NO_USAGE, turns: 1, durationMs: Date.now() - startedAt };
     return { ending, usage, ...(fetched === undefined ? {} : { fetched }) };
   }
 }

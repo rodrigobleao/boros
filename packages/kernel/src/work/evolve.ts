@@ -34,7 +34,19 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
     ...progressWithoutStatusFields(progress),
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
     session: event.session ?? progress.session,
+    runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
   };
+}
+
+function afterRunWithoutTurn(state: StreamState, event: EventOf<"RunWithoutTurn">): StreamState {
+  return from(state, "running", event, (running) => ({
+    ...progressWithoutStatusFields(running),
+    status: "ready",
+    spentMicroUsd: running.spentMicroUsd + event.usage.costMicroUsd,
+    session: undefined,
+    runsWithoutTurnInARow: running.runsWithoutTurnInARow + 1,
+    hold: undefined,
+  }));
 }
 
 /**
@@ -187,6 +199,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         ...afterRun(running, event),
         feedback: { kind: "run_failed", why: event.why },
       }));
+    case "RunWithoutTurn":
+      return afterRunWithoutTurn(state, event);
     case "RunPostponed":
       return from(state, "running", event, (running) => ({
         ...afterRun(running, event),

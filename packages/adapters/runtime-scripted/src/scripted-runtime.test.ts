@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunRequest } from "@boros/application";
 import { describeVendorRuntime, runRequest } from "@boros/application/testing";
+import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { PROPOSALS_VARIABLE, ScriptedRuntime } from "./scripted-runtime.ts";
 
@@ -243,6 +244,23 @@ describe("the scripted runtime", () => {
     expect(report.usage.durationMs).toBeGreaterThanOrEqual(25);
     expect(report.usage.costMicroUsd).toBe(0);
     expect(report).not.toHaveProperty("session");
+  });
+
+  it.each(["plan", "interview", "replan", "propose", "diagnose", "review", "implement", "research"] as const)(
+    "says that a request to %s took one turn",
+    async (purpose) => {
+      const report = await runtime.start(
+        runRequest({ path: workspace, purpose, instructions: "Sell books in the shop." }),
+      );
+      expect(report.usage).toEqual({ ...NO_USAGE, turns: 1, durationMs: report.usage.durationMs });
+    },
+  );
+
+  it("says that a script it carried out took one turn, whether it answered or failed", async () => {
+    const answered = await runtime.start(request([]));
+    const failed = await runtime.start(request([{ kind: "fail", why: "the tests do not pass" }]));
+    expect([answered.ending.kind, answered.usage.turns]).toEqual(["answered", 1]);
+    expect([failed.ending.kind, failed.usage.turns]).toEqual(["failed", 1]);
   });
 
   it("says a duration no longer than the run was seen to take from outside it", async () => {

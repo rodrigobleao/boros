@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "gift-cards-event-05",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 5,
+    "causedBy": "gift-cards-command-05",
+    "occurredAt": 1766900240000
+  },
+  "body": {
+    "type": "RunWithoutTurn",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 0,
+      "cacheWriteTokens": 0,
+      "cacheReadTokens": 0,
+      "outputTokens": 0,
+      "costMicroUsd": 0,
+      "durationMs": 4000,
+      "turns": 0
+    },
+    "session": "session-g2",
+    "base": "1111111111111111111111111111111111111111",
+    "why": "The session could not start."
+  }
+}

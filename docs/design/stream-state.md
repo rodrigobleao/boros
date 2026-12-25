@@ -31,13 +31,13 @@ At most one unit is open on each of `effects.ts`, `evolve.ts`, `state.ts` and `r
 Paths are under `packages/kernel/src` unless they name a package.
 The five families of events, which `#1922` declares and `#1951`, `#1943` and `#1995` cut by:
 
-| Family   | Type            | Events                                                                                                                                                          |
-| -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                       |
-| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `StepRetryGranted`, `StepSealed`   |
-| ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed` |
-| change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                        |
-| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`                                                       |
+| Family   | Type            | Events                                                                                                                                                                          |
+| -------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                                       |
+| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunWithoutTurn`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `StepRetryGranted`, `StepSealed` |
+| ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed`                 |
+| change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                                        |
+| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`                                                                       |
 
 - The five are the lists that `StreamEventSchema` (`work/events.ts:273`) is built from, so their union is every event; a new event goes in one of them: `RunRefused` (`#2036`) in `step`.
   `LadderEvent` is the set of today's `RungEvent` (`work/evolve-ladder.ts:12`), which `#1951` removes.

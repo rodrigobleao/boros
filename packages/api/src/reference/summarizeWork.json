@@ -100,6 +100,7 @@
                         "type": "string",
                         "enum": [
                           "attempts_exhausted",
+                          "runs_without_turn",
                           "conflict",
                           "broken_after_rebase",
                           "effect_failed",
@@ -246,6 +247,7 @@
                         "type": "string",
                         "enum": [
                           "attempts_exhausted",
+                          "runs_without_turn",
                           "conflict",
                           "broken_after_rebase",
                           "effect_failed",

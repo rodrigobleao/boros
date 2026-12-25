@@ -76,6 +76,7 @@ export type Progress = {
   readonly startsClean: boolean;
   /** How many times the stream got a new plan of what was left. */
   readonly replans: number;
+  readonly runsWithoutTurnInARow: number;
   /**
    * Whether every step was sealed once. From then on a run repairs a change that is committed, for
    * a review that found problems, a trunk that took the same lines first or a trunk that moved under
@@ -97,7 +98,7 @@ export type Progress = {
 export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
-  const { assessed, letIn, ask, otherHolds } = state;
+  const { runsWithoutTurnInARow, assessed, letIn, ask, otherHolds } = state;
   return {
     intent,
     plan,
@@ -115,6 +116,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     contender,
     startsClean,
     replans,
+    runsWithoutTurnInARow,
     allSealed,
     assessed,
     letIn,

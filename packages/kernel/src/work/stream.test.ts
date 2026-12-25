@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY, withDefaultRules } from "../testing/arbitraries.ts";
-import { answers, apply, askOf, lastState, walk } from "../testing/walk.ts";
+import { answers, apply, askOf, lastState, usageAt, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { decide } from "./decide.ts";
 import { effectsOf } from "./effects.ts";
@@ -224,7 +224,7 @@ describe("a failing step", () => {
   const failRun = (state: typeof ABSENT) =>
     apply(
       state,
-      { type: "ReportRun", ask: askOf(state), outcome: { kind: "failed", why: "no" }, usage: NO_USAGE },
+      { type: "ReportRun", ask: askOf(state), outcome: { kind: "failed", why: "no" }, usage: usageAt(1) },
       NO_REPLAN_POLICY,
     );
 

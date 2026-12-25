@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isOpen } from "@boros/kernel";
-import { lastState, plan, policy, walk } from "@boros/kernel/testing";
+import { lastState, plan, policy, type Turn, walk } from "@boros/kernel/testing";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { THE_OPEN_STREAMS } from "./open-streams.ts";
@@ -27,12 +27,20 @@ const lives = fc.array(fc.tuple(plan, policy, fc.array(fc.nat(), { maxLength: 30
 
 let databases = 0;
 
+function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
+  const state = lastState(turns);
+  return state.status !== "parked" || state.reason !== "runs_without_turn";
+}
+
 describe("the change of the tables that fills the open streams", () => {
   it("says of every stream what the rule of the kernel says of its events", async () => {
     let ended = 0;
     let stillOpen = 0;
     await fc.assert(
-      fc.asyncProperty(lives, async (streams) => {
+      fc.asyncProperty(lives, async (drawn) => {
+        const streams = drawn
+          .map(([steps, limits, picks]) => walk(steps, limits, picks, true))
+          .filter(couldBeThereBeforeTheChange);
         const file = join(mkdtempSync(join(root, `database-${++databases}-`)), "boros.db");
         const old = new DatabaseSync(file);
         old.exec(MIGRATIONS.slice(0, BEFORE).join("\n"));
@@ -40,9 +48,8 @@ describe("the change of the tables that fills the open streams", () => {
           "insert into events (stream, sequence, organization, project, meta, body) values (?, ?, ?, ?, ?, ?)",
         );
         const expected: string[] = [];
-        streams.forEach(([steps, limits, picks], index) => {
+        streams.forEach((turns, index) => {
           const stream = `stream-${index}`;
-          const turns = walk(steps, limits, picks, true);
           turns
             .flatMap((turn) => turn.events)
             .forEach((body, at) => {

@@ -110,6 +110,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StreamPlanned":
     case "RunSucceeded":
     case "RunFailed":
+    case "RunWithoutTurn":
     case "RunPostponed":
     case "ChecksAwaited":
     case "GatesPassed":

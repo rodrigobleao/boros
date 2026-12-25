@@ -3,6 +3,7 @@ import {
   InstantSchema,
   MS_PER_DAY,
   MS_PER_MINUTE,
+  type ParkReason,
   type ProjectId,
   saidWithoutNewPlan,
 } from "@boros/kernel";
@@ -87,6 +88,12 @@ function toldBy(detail: string, runs: readonly FailedRun[]): Seen[] {
   return runs.filter(({ why }) => detail === why || detail === saidWithoutNewPlan(why)).map(({ run }) => run);
 }
 
+function runsToldByPark(park: { reason: ParkReason; detail: string }, runs: readonly FailedRun[]): Seen[] {
+  if (park.reason !== "runs_without_turn") return toldBy(park.detail, runs);
+  const lastWords = runs.at(-1)?.why;
+  return runs.filter(({ why }) => why === lastWords).map(({ run }) => run);
+}
+
 /**
  * What the events of the window tell, each under the name of what caused it: a gate, a file, a
  * reason. A run that was repeated is no fact by itself: it is told with the gate that refused its
@@ -111,12 +118,13 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
         // A change that ended above what its request lets into the trunk went as it was asked: nothing went wrong.
         if (body.reason === "needs_authorization") break;
         parked.push(seen(`${stream}, ${body.reason}`, body.detail));
-        for (const run of toldBy(body.detail, failedRuns.get(stream) ?? [])) toldByPark.add(run);
+        for (const run of runsToldByPark(body, failedRuns.get(stream) ?? [])) toldByPark.add(run);
         break;
       case "GatesFailed":
         refused.push(seen(body.gate, body.detail));
         break;
-      case "RunFailed": {
+      case "RunFailed":
+      case "RunWithoutTurn": {
         const run = seen(`a run ended without its work: ${said(body.why)}`);
         repeated.push(run);
         failedRuns.set(stream, [...(failedRuns.get(stream) ?? []), { run, why: body.why }]);

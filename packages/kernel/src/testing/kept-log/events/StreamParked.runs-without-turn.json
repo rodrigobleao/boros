@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "gift-cards-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 8,
+    "causedBy": "gift-cards-command-07",
+    "occurredAt": 1766900360000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "runs_without_turn",
+    "detail": "Runs in a row that ended before the agent had a turn: 3. The last one said: The session could not start."
+  }
+}

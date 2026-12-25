@@ -228,10 +228,15 @@ export class RunObserver {
       ...consumed,
       durationMs: Math.max(0, endedAtMs - this.startedAtMs),
       turns: Math.round(this.result?.num_turns ?? 0),
+      ...this.markCountsLostWithoutResult(),
     };
     const session =
       this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals }) };
     return this.addFetchesOfWebRun({ ending: this.ending(), usage, ...session });
+  }
+
+  private markCountsLostWithoutResult(): Pick<RunUsage, "notKnown"> {
+    return this.spoke && this.result === undefined ? { notKnown: true } : {};
   }
 
   private addFetchesOfWebRun(report: RunReport): RunReport {

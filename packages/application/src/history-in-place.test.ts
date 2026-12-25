@@ -51,6 +51,7 @@ const eventsThatEndASession = [
   { type: "PlanningPostponed", ...putOff },
   succeeded,
   failed,
+  { type: "RunWithoutTurn", step: 0, attempt: 1, why, usage: NO_USAGE },
   { type: "RunPostponed", step: 0, attempt: 1, ...putOff },
   { type: "StepDiagnosed", step: 0, cause: "c", evidence: "e", advice: "a", usage: NO_USAGE },
   { type: "DiagnosisFailed", step: 0, why, usage: NO_USAGE },

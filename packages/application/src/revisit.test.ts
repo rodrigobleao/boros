@@ -97,6 +97,29 @@ describe("a stream that stopped for a reason outside its work", () => {
   });
 });
 
+describe("a stream whose runs kept ending before their agent had a turn", () => {
+  it("spends no attempt, stops for that, and is taken up again by boros itself once the wait is over", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    const { usage } = app.world;
+    app.world.usage = { ...usage, turns: 0 };
+    app.world.onRun = () => ({ kind: "failed", why: "The session could not start." });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    expect(app.world.log.filter((line) => line.startsWith("run"))).toEqual(
+      Array(3).fill("run stream-1 step 0 attempt 1"),
+    );
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "runs_without_turn" });
+
+    app.world.usage = usage;
+    app.world.onRun = () => ({ kind: "succeeded", summary: "done" });
+    clock.advance(WAIT_MS);
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect((await resumes(app)).map(({ meta }) => meta.actor)).toEqual([{ kind: "system" }]);
+  });
+});
+
 /** Moves the clock past the wait of each revisit, more times than the policy has revisits. */
 async function waitOutRevisits(
   app: Parameters<typeof runPastPauses>[0],

@@ -175,7 +175,7 @@ describe("a stream whose step nothing finished", () => {
 
     const parked = told(all, usual.after, gaveUp, start, gaveUp, start, gaveUp);
     expect(parked.events).toEqual([
-      { type: "RunFailed", step: 0, attempt: 3, usage: NO_USAGE, why: "it does not build" },
+      { type: "RunFailed", step: 0, attempt: 3, usage: { ...NO_USAGE, turns: 1 }, why: "it does not build" },
       { type: "StreamParked", reason: "attempts_exhausted", detail: "it does not build" },
     ]);
   });

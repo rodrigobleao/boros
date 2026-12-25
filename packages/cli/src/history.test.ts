@@ -30,6 +30,15 @@ describe("the history of a stream as lines", () => {
     expect(line).not.toContain("\n");
   });
 
+  it("says that a run had no turn and what it said, counting the step from 1, and what the session consumed", () => {
+    const [line] = historyLines(
+      listed([{ type: "RunWithoutTurn", step: 1, attempt: 2, usage: USAGE, why: "no\nsession" }]),
+    );
+    expect(line).toMatch(
+      / {2}run had no turn, step 2, attempt 2: no session {2}\(consumed 2\.0k tokens, \$0\.12, 1m 5s\)$/,
+    );
+  });
+
   it("shows all of what a failed gate printed, on indented lines under the event", () => {
     const detail = [
       ...Array.from({ length: 100 }, (_, index) => `noise line ${index}`),

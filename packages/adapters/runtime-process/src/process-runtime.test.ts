@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { describeAgentRuntime, RecordedTroubles, runRequest } from "@boros/application/testing";
 import { inspectJob, nodeJob, RESULT_FILE, reapJob, startJob } from "@boros/jobs";
+import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { REQUEST_FILE } from "./constants.ts";
 import { ProcessRuntime } from "./process-runtime.ts";
@@ -105,22 +106,26 @@ describe("a run that passes its time limit", () => {
       kind: "failed",
       why: "The run passed its time limit of 0 minutes and was stopped.",
     });
-    expect(report.usage.costMicroUsd).toBe(1_000);
+    expect(report.usage).toEqual({ ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 });
   });
 
-  it("is ended anyway when its runtime does not listen, with everything it started", async () => {
+  it("is ended anyway when its runtime does not listen, with everything it started, and says its counts are not known", async () => {
     const request = asked("child hang", { costUsd: 1, timeoutMs: 600 });
     const report = await runtime.start(request);
 
-    expect(report.ending.kind).toBe("failed");
+    expect(report).toEqual({
+      ending: { kind: "failed", why: "The run passed its time limit of 0 minutes and was stopped." },
+      usage: { ...NO_USAGE, notKnown: true },
+    });
     expect(await ended(Number(await fileIn(request.workspace.path, "child.pid")))).toBe(true);
   });
 });
 
 describe("a run whose runtime fails", () => {
-  it("reports the failure instead of leaving no report", async () => {
+  it("reports the failure, with zero turns, instead of leaving no report", async () => {
     const report = await runtime.start(asked("crash"));
     expect(report.ending).toEqual({ kind: "failed", why: "The runtime failed: the vendor is down" });
+    expect(report.usage).toEqual(NO_USAGE);
   });
 });
 
@@ -227,7 +232,7 @@ describe("a run that is told to stop", () => {
 
     const report = await waited;
     expect(report.ending).toEqual({ kind: "failed", why: "The run was stopped." });
-    expect(report.usage.costMicroUsd).toBe(0);
+    expect(report.usage).toEqual({ ...NO_USAGE, notKnown: true });
     expect(await ended(child)).toBe(true);
   });
 

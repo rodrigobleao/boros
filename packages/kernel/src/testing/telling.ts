@@ -56,7 +56,7 @@ export const gaveUp = {
   type: "ReportRun",
   ask: 0,
   outcome: { kind: "failed", why: "it does not build" },
-  usage: NO_USAGE,
+  usage: { ...NO_USAGE, turns: 1 },
 };
 export const passed = { type: "ReportGates", ask: 0, outcome: { kind: "passed" } };
 /** The gates of this machine passed, and the checks at the remote are next. */

@@ -246,7 +246,7 @@ describe("a step that keeps failing, when the policy names a rescue", () => {
   });
   const failed = (state: StreamState) => {
     const outcome = { kind: "failed", why: "no" } as const;
-    return apply(state, { type: "ReportRun", ask: askOf(state), outcome, usage: NO_USAGE }, limits);
+    return apply(state, { type: "ReportRun", ask: askOf(state), outcome, usage: usageAt(1) }, limits);
   };
   const started = (state: StreamState) => apply(state, { type: "StartWork" }, limits);
   const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, limits).after;

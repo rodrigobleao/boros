@@ -183,7 +183,7 @@ describe("a stream that is taken up again", () => {
 
   it("spends nothing more while its budget is spent, and goes on once the policy gives it more", () => {
     const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...gaveUp, usage: { ...NO_USAGE, costMicroUsd: 1_250_000 } };
+    const costly = { ...gaveUp, usage: { ...NO_USAGE, turns: 1, costMicroUsd: 1_250_000 } };
     const parked = told(tight, planned(tight), start, costly).after;
     expect(parked).toMatchObject({ status: "parked", reason: "budget_exhausted" });
     expect(decide(parked, resume, tight)).toEqual({
@@ -191,7 +191,7 @@ describe("a stream that is taken up again", () => {
       refusal: { reason: "budget_exhausted", status: "parked" },
     });
     // A stream that spent exactly what it may has nothing left either.
-    const exact = { ...gaveUp, usage: { ...NO_USAGE, costMicroUsd: 1_000_000 } };
+    const exact = { ...gaveUp, usage: { ...NO_USAGE, turns: 1, costMicroUsd: 1_000_000 } };
     expect(decide(told(tight, planned(tight), start, exact).after, resume, tight).ok).toBe(false);
     const raised = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 5 } });
     expect(apply(parked, resume, raised).after).toMatchObject({ status: "ready", spentMicroUsd: 1_250_000 });

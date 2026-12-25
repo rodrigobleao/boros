@@ -131,6 +131,7 @@ const WILL_NOT_ENTER = "boros will not take this change into the trunk:";
 
 const WHY_PARKED: Readonly<Record<ParkReason, string>> = {
   attempts_exhausted: "the work on one of its steps failed as many times as it may.",
+  runs_without_turn: "the runs of its agent kept ending before the agent had a turn.",
   conflict: "the trunk refused the change because other work changed the same lines first.",
   broken_after_rebase: "put on top of the trunk as it is now, the change no longer passes its gates.",
   effect_failed: "a part of the work that boros carries out kept failing, so the stream stopped.",

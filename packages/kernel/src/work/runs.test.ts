@@ -104,7 +104,7 @@ describe("the money of a stream", () => {
 
   it("parks the stream, saying what was spent, when a failed run used it up", () => {
     const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...NO_USAGE, costMicroUsd: 1_250_000 };
+    const costly = { ...NO_USAGE, turns: 1, costMicroUsd: 1_250_000 };
     const state = runningUnder(tight);
     const failed = { kind: "failed", why: "no" } as const;
     const turn = apply(

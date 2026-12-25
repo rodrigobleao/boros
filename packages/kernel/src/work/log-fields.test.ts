@@ -116,6 +116,13 @@ const HOLDERS: readonly Holder[] = [
     fields: ["base"],
   },
   {
+    name: "RunWithoutTurn",
+    read: "event",
+    line: { type: "RunWithoutTurn", ...RAN, why: "The session could not start." },
+    inOutcome: false,
+    fields: ["base"],
+  },
+  {
     name: "RunPostponed",
     read: "event",
     line: { type: "RunPostponed", ...RAN, runtime: "claude", until: 1766704000000, why: "Out of quota." },

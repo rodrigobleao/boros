@@ -182,6 +182,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `run succeeded, ${stepShown(event.step, event.attempt)}: ${oneLine(event.summary)}`;
     case "RunFailed":
       return `run failed, ${stepShown(event.step, event.attempt)}: ${oneLine(event.why)}`;
+    case "RunWithoutTurn":
+      return `run had no turn, ${stepShown(event.step, event.attempt)}: ${oneLine(event.why)}`;
     case "RunPostponed":
       return `run postponed, ${stepShown(event.step, event.attempt)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ChecksAwaited":
@@ -245,6 +247,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "StreamPlanned":
     case "RunSucceeded":
     case "RunFailed":
+    case "RunWithoutTurn":
     case "RunPostponed":
     case "StepDiagnosed":
     case "DiagnosisFailed":

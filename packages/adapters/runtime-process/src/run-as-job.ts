@@ -20,7 +20,7 @@ const STOPPED = "The run was stopped.";
 
 function cutShort(why: string, report: RunReport | undefined): RunReport {
   const ending = { kind: "failed", why } as const;
-  return report ? { ...report, ending } : { ending, usage: NO_USAGE };
+  return report ? { ...report, ending } : { ending, usage: { ...NO_USAGE, notKnown: true } };
 }
 
 export async function runAsJob(

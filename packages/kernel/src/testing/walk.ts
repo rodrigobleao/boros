@@ -120,6 +120,12 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
         { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
         { ...ran, outcome: postponedAt(turn), session: `session-${turn}` },
+        {
+          ...ran,
+          usage: { ...ran.usage, turns: 0 },
+          outcome: { kind: "failed", why: "the session could not start" },
+          session: `session-${turn}`,
+        },
       ];
     }
     case "diagnosing": {

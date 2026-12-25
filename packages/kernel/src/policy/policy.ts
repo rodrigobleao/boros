@@ -15,6 +15,10 @@ const DEFAULT_ATTEMPTS_PER_STEP = 2;
 /** Above this a step is not being repaired, it is being rewritten by trial. */
 const MAX_ATTEMPTS_PER_STEP = 5;
 
+const MIN_RUNS_WITHOUT_TURN = 1;
+const DEFAULT_RUNS_WITHOUT_TURN = 3;
+const MAX_RUNS_WITHOUT_TURN = 10;
+
 const MIN_CONCURRENT_STREAMS = 1;
 const DEFAULT_CONCURRENT_STREAMS = 2;
 
@@ -290,6 +294,12 @@ export const PolicySchema = z
       .min(MIN_ATTEMPTS_PER_STEP)
       .max(MAX_ATTEMPTS_PER_STEP)
       .default(DEFAULT_ATTEMPTS_PER_STEP),
+    maxRunsWithoutTurn: z
+      .number()
+      .int()
+      .min(MIN_RUNS_WITHOUT_TURN)
+      .max(MAX_RUNS_WITHOUT_TURN)
+      .default(DEFAULT_RUNS_WITHOUT_TURN),
     /**
      * The number of streams that may be at work on this machine at once. Each holds one of these
      * places while a session of an agent, a gate of this machine or the way of its work into the

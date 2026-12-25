@@ -236,6 +236,7 @@ export const policy = fc
     replan: fc.record({ times: fc.integer({ min: 0, max: 1 }) }),
     revisit,
     quota,
+    maxRunsWithoutTurn: fc.integer({ min: 1, max: 10 }),
   })
   .map((raw) => PolicySchema.parse(raw));
 
