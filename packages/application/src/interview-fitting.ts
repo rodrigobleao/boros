@@ -74,7 +74,28 @@ function idByPlace(letter: string, index: number): string {
   return `${letter}${index + 1}`;
 }
 
-type FitText = (field: string, text: string, maxChars: number) => string;
+type CutText = (text: string, maxChars: number) => string;
+
+type FitText = (field: string, text: string, maxChars: number, cutText?: CutText) => string;
+
+type SourceOfPoint = InterviewAnswer["decided"][number]["source"];
+
+function cutTextToFirstChars(text: string, maxChars: number): string {
+  return text.slice(0, maxChars);
+}
+
+function fitQuoteOfSource(source: SourceOfPoint, field: string, fitText: FitText): SourceOfPoint {
+  switch (source.kind) {
+    case "judgment":
+      return source;
+    case "code":
+    case "rule":
+      return { ...source, quote: fitText(field, source.quote, MAX_QUOTE_CHARS) };
+    case "page":
+      // why: a mark would put words in the quote that the fetched text does not hold, and its first characters are still there; held by "is kept with the first characters of a quote as long as a finding may hold"
+      return { ...source, quote: fitText(field, source.quote, MAX_QUOTE_CHARS, cutTextToFirstChars) };
+  }
+}
 
 function fitPoint(
   point: InterviewAnswer["decided"][number],
@@ -82,25 +103,21 @@ function fitPoint(
   fitText: FitText,
 ): InterviewPoint {
   const field = `decided.${index}`;
-  const { source } = point;
   return {
     id: idByPlace(POINT_ID_LETTER, index),
     point: fitText(`${field}.point`, point.point, MAX_POINT_CHARS),
     taken: fitText(`${field}.taken`, point.taken, MAX_POINT_TAKEN_CHARS),
     reason: fitText(`${field}.reason`, point.reason, MAX_POINT_REASON_CHARS),
-    source:
-      source.kind === "judgment"
-        ? source
-        : { ...source, quote: fitText(`${field}.source.quote`, source.quote, MAX_QUOTE_CHARS) },
+    source: fitQuoteOfSource(point.source, `${field}.source.quote`, fitText),
     change: point.change,
   };
 }
 
 function fitTextsAndSentences(answer: InterviewAnswer): FittedInterviewAnswer {
   const cutFields: string[] = [];
-  const fitText: FitText = (field, text, maxChars) => {
+  const fitText: FitText = (field, text, maxChars, cutText = clipTo) => {
     if (text.length > maxChars) cutFields.push(field);
-    return clipTo(text, maxChars);
+    return cutText(text, maxChars);
   };
   const fitSentences = (field: string, sentences: string[], maxCount: number, maxChars: number) => {
     if (sentences.length > maxCount) cutFields.push(field);

@@ -6,6 +6,7 @@ import {
   MAX_TOLD_NAME_CHARS,
   NO_ANSWER,
 } from "./interview-fitting.ts";
+import type { Fetch } from "./run-fetches.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, oneLine } from "./text.ts";
 
 type TextsByPath = ReadonlyMap<string, string>;
@@ -14,6 +15,7 @@ export type InterviewAnswerToCheck = {
   readonly answer: FittedInterviewAnswer;
   readonly streams: readonly string[];
   readonly files: TextsByPath;
+  readonly fetches?: readonly Fetch[];
 };
 
 export type InterviewCheck =
@@ -30,7 +32,13 @@ type UnitsOfAnswer = {
   readonly streams: ReadonlySet<string>;
 };
 
-type SourceInProject = Exclude<InterviewPoint["source"], { readonly kind: "judgment" }>;
+type SourceOfPoint = InterviewPoint["source"];
+
+type SourceInProject = Extract<SourceOfPoint, { readonly kind: "code" | "rule" }>;
+
+type SourceOnPage = Extract<SourceOfPoint, { readonly kind: "page" }>;
+
+type WhatSourcesRestOn = { readonly files: TextsByPath; readonly fetches: readonly Fetch[] };
 
 const NAMES_JOINED_BY = " and ";
 const LINE_END = "\n";
@@ -151,13 +159,39 @@ function findLineOfSource({ path, quote }: SourceInProject, files: TextsByPath):
   return index + 1;
 }
 
-function turnSourcesNotFoundIntoJudgments(decided: readonly InterviewPoint[], files: TextsByPath) {
+function isQuoteInAnsweredFetch({ address, quote }: SourceOnPage, fetches: readonly Fetch[]): boolean {
+  if (quote.length < MIN_QUOTE_CHARS) return false;
+  return fetches.some(
+    (fetch) =>
+      fetch.status === "answered" && fetch.address === address && oneLine(fetch.text).includes(quote),
+  );
+}
+
+function findSourceInFilesOrFetches(
+  source: SourceOfPoint,
+  { files, fetches }: WhatSourcesRestOn,
+): SourceOfPoint | undefined {
+  switch (source.kind) {
+    case "judgment":
+      return source;
+    case "code":
+    case "rule": {
+      const line = findLineOfSource(source, files);
+      return line === undefined ? undefined : { ...source, line };
+    }
+    case "page":
+      return isQuoteInAnsweredFetch(source, fetches) ? source : undefined;
+  }
+}
+
+function turnSourcesNotFoundIntoJudgments(
+  decided: readonly InterviewPoint[],
+  whatSourcesRestOn: WhatSourcesRestOn,
+) {
   const pointsWithSourceNotFound: string[] = [];
   const points = decided.map((point): InterviewPoint => {
-    const { source } = point;
-    if (source.kind === "judgment") return point;
-    const line = findLineOfSource(source, files);
-    if (line !== undefined) return { ...point, source: { ...source, line } };
+    const found = findSourceInFilesOrFetches(point.source, whatSourcesRestOn);
+    if (found !== undefined) return { ...point, source: found };
     pointsWithSourceNotFound.push(point.id);
     return { ...point, source: { kind: "judgment" } };
   });
@@ -170,7 +204,12 @@ function namesOfUnitsWithManyPoints({ decided, units }: FittedInterviewAnswer): 
     .map(({ name }) => name);
 }
 
-export function checkInterviewAnswer({ answer, streams, files }: InterviewAnswerToCheck): InterviewCheck {
+export function checkInterviewAnswer({
+  answer,
+  streams,
+  files,
+  fetches = [],
+}: InterviewAnswerToCheck): InterviewCheck {
   const ofAnswer = { units: answer.units, streams: new Set(streams) };
   const problems = [
     ...findStatementsNotHeldOnce(answer),
@@ -182,7 +221,10 @@ export function checkInterviewAnswer({ answer, streams, files }: InterviewAnswer
     ...findCyclesOfAfter(ofAnswer),
   ];
   if (problems.length > 0) return { kind: "refused", why: refusalOf(NO_ANSWER, { issues: problems }) };
-  const { points, pointsWithSourceNotFound } = turnSourcesNotFoundIntoJudgments(answer.decided, files);
+  const { points, pointsWithSourceNotFound } = turnSourcesNotFoundIntoJudgments(answer.decided, {
+    files,
+    fetches,
+  });
   return {
     kind: "passed",
     answer: { ...answer, decided: points },

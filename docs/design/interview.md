@@ -49,7 +49,7 @@ In documents it is "the answer of an interview", and never a proposal: that word
 - An answer with a unit holds at least one statement, and an answer with no unit holds no statement and no point: it says in `understood` that the command says too little, and it cannot be accepted.
 - The answer has no field for a question, and none for what enters the trunk by itself.
 - The intent of a unit is built by code: its `why`, then each statement it holds, then what is taken for each point it holds; no reason, no path and no quote goes into an intent.
-- A text over its length is cut with the mark that `clipTo` leaves, and `said` or `out` over its count keeps the first ten; the shown answer says what was cut.
+- A text over its length is cut with the mark that `clipTo` leaves, but for the quote of a `page` source (check 4), and `said` or `out` over its count keeps the first ten; the shown answer says what was cut.
 - `behaviour`, `decided`, `units` or `unsettled` over its count is refused, and so is a unit whose built intent passes 2,000 characters; the refusal names the field or the unit.
 
 **What the code checks before an answer is shown**, in this order.
@@ -60,6 +60,9 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 3. Each unit can be a request: its name, fitted as the name of a stream is, is free; `after` names only units of this answer or streams of the project; the edges have no cycle (`#1914`).
 4. Each source of kind `code` or `rule` is real: its path is a file of the commit that was read, and its quote, white space joined, has at least 12 characters and is in that file (`#1914`).
    One that is not found becomes `judgment`, and the shown answer says which; the line shown is where the code found the words, not the line the model gave.
+   A source of kind `page`, an `address` and a `quote`, is kept only when a fetch of the research run has that address, answered, and its text, white space joined, holds the quote of 12 characters or more; otherwise it becomes `judgment` the same way.
+   Its quote has the limit of the others, 200, and one longer keeps its first 200 characters with no mark, which are still in the text that the fetch gave: a finding may quote 300.
+   The model is not offered that kind until an interview is handed findings (`docs/design/interview-research.md`).
 5. A unit that holds seven or more points is marked, not refused (`#1914`).
 6. The code adds what the model is not trusted to say: the id of the answer, the commit that was read, the route and what the run consumed (`#1918`).
 7. The points are put in the order of `change`: `one-way`, then `costly`, then `cheap`, and inside one class the order given (`#1913`).

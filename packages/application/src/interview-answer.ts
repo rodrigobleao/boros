@@ -37,9 +37,12 @@ export const COSTS_OF_CHANGE_AS_SHOWN = ["one-way", "costly", "cheap"] as const;
 
 const BLANK_TEXT = "the text is blank";
 const NOT_BLANK = /\S/;
+const ON_LINES = "the text is on more than one line";
+const ON_ONE_LINE = /^[^\r\n]*$/;
 
 const TextOnOneLineSchema = z.string().overwrite(oneLine).min(1, BLANK_TEXT);
 const PathAsWrittenSchema = z.string().regex(NOT_BLANK, BLANK_TEXT);
+const AddressAsWrittenSchema = z.string().regex(NOT_BLANK, BLANK_TEXT).regex(ON_ONE_LINE, ON_LINES);
 
 const SourceOfPointSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -48,6 +51,7 @@ const SourceOfPointSchema = z.discriminatedUnion("kind", [
     line: z.number().int().positive().optional(),
     quote: TextOnOneLineSchema,
   }),
+  z.object({ kind: z.literal("page"), address: AddressAsWrittenSchema, quote: TextOnOneLineSchema }),
   z.object({ kind: z.literal("judgment") }),
 ]);
 
