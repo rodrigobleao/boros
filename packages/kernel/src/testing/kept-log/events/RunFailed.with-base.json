@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "search-box-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 3,
+    "causedBy": "search-box-command-03",
+    "occurredAt": 1766800120000
+  },
+  "body": {
+    "type": "RunFailed",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-s1",
+    "base": "1111111111111111111111111111111111111111",
+    "why": "The page does not build."
+  }
+}

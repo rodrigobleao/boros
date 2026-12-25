@@ -1,0 +1,10 @@
+{
+  "type": "ReportGates",
+  "ask": 3,
+  "outcome": {
+    "kind": "passed",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "gates": ["types", "tests", "verify"],
+    "remote": true
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "id": "search-box-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 4,
+    "causedBy": "search-box-command-04",
+    "occurredAt": 1766800180000
+  },
+  "body": {
+    "type": "RunPostponed",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-s1",
+    "base": "1111111111111111111111111111111111111111",
+    "runtime": "claude",
+    "until": 1766804000000,
+    "why": "The quota of the runtime is used up."
+  }
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { PlaceSchema } from "./place.ts";
 import {
@@ -16,6 +17,7 @@ import {
   DiagnosisSchema,
   FindingsSchema,
   GateFailureSchema,
+  GatePassSchema,
   HoldSchema,
   ModelNameSchema,
   RunUsageSchema,
@@ -47,7 +49,7 @@ const RunOutcomeSchema = z.discriminatedUnion("kind", [
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 
 const GateOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("passed") }),
+  z.object({ kind: z.literal("passed"), ...GatePassSchema.shape }),
   z.object({
     kind: z.literal("failed"),
     ...GateFailureSchema.shape,
@@ -65,7 +67,7 @@ export type GateRefusal = Extract<GateOutcome, { readonly kind: "failed" }>;
 
 const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("merged"), commit: CommitIdSchema }),
-  z.object({ kind: z.literal("rebased"), head: CommitIdSchema }),
+  z.object({ kind: z.literal("rebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ kind: z.literal("conflict") }),
 ]);
 export type IntegrationOutcome = z.infer<typeof IntegrationOutcomeSchema>;
@@ -143,12 +145,14 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     evidence: EvidenceSchema.optional(),
     autonomy: TierSchema.optional(),
     askedIn: PlaceSchema.optional(),
+    corrects: StreamIdSchema.optional(),
   }),
   z.object({
     type: z.literal("PlanStream"),
     intent: IntentSchema,
     plan: PlanSchema,
     autonomy: TierSchema.optional(),
+    corrects: StreamIdSchema.optional(),
   }),
   z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
   z.object({
@@ -163,6 +167,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     outcome: RunOutcomeSchema,
     usage: RunUsageSchema,
     session: SessionRefSchema.optional(),
+    base: CommitIdSchema.optional(),
   }),
   z.object({
     type: z.literal("ReportDiagnosis"),

@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "orders-by-date-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "orders-by-date",
+    "sequence": 1,
+    "causedBy": "orders-by-date-command-01",
+    "occurredAt": 1766900000000
+  },
+  "body": {
+    "type": "StreamOpened",
+    "intent": "Add a page that lists the orders of the shop.",
+    "corrects": "orders-page"
+  }
+}

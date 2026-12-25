@@ -1,0 +1,19 @@
+{
+  "type": "ReportRun",
+  "ask": 2,
+  "outcome": {
+    "kind": "succeeded",
+    "summary": "The page lists the orders, newest first."
+  },
+  "usage": {
+    "inputTokens": 2400,
+    "cacheWriteTokens": 300,
+    "cacheReadTokens": 4000,
+    "outputTokens": 450,
+    "costMicroUsd": 42000,
+    "durationMs": 64000,
+    "turns": 7
+  },
+  "session": "session-s1",
+  "base": "1111111111111111111111111111111111111111"
+}

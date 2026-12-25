@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
-import { GateNameSchema, SummarySchema } from "./plan.ts";
+import { CommitIdSchema, GateNameSchema, SummarySchema } from "./plan.ts";
 
 /** Names travel in files and logs, so they stay short. */
 const MAX_NAME_CHARS = 80;
@@ -120,6 +120,14 @@ export const GateFailureSchema = z.object({
   detail: z.string().max(MAX_GATE_DETAIL_CHARS),
 });
 export type GateFailure = z.infer<typeof GateFailureSchema>;
+
+export const MAX_PASSED_GATES = 100;
+
+export const GatePassSchema = z.object({
+  commit: CommitIdSchema.optional(),
+  gates: z.array(GateNameSchema).max(MAX_PASSED_GATES).optional(),
+  remote: z.literal(true).optional(),
+});
 
 /**
  * Why a run that finished was not enough: it said so itself, a gate refused its work, a review

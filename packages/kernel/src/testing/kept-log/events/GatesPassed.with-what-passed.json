@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "search-box-event-07",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 7,
+    "causedBy": "search-box-command-06",
+    "occurredAt": 1766800300000
+  },
+  "body": {
+    "type": "GatesPassed",
+    "purpose": "step",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "gates": ["types", "tests", "verify"],
+    "remote": true
+  }
+}

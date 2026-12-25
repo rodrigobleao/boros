@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StreamIdSchema } from "../shared/ids.ts";
 import { PlaceSchema } from "./place.ts";
 import {
   AssumptionsSchema,
@@ -18,6 +19,7 @@ import {
   FeedbackSchema,
   FindingsSchema,
   GateFailureSchema,
+  GatePassSchema,
   HoldSchema,
   RouteSchema,
   RunUsageSchema,
@@ -30,6 +32,7 @@ const ranFields = {
   attempt: AttemptSchema,
   usage: RunUsageSchema,
   session: SessionRefSchema.optional(),
+  base: CommitIdSchema.optional(),
 };
 
 /**
@@ -68,6 +71,7 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     autonomy: TierSchema.optional(),
     /** Where the request was asked, when that was a place outside boros, such as an issue. */
     askedIn: PlaceSchema.optional(),
+    corrects: StreamIdSchema.optional(),
   }),
   z.object({ type: z.literal("PlanningStarted"), route: RouteSchema, standsInFor }),
   z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
@@ -86,6 +90,7 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     usage: RunUsageSchema.optional(),
     /** Up to which tier the request lets its change into the trunk by itself, when it brought its steps and says. */
     autonomy: TierSchema.optional(),
+    corrects: StreamIdSchema.optional(),
   }),
   z.object({
     type: z.literal("RunStarted"),
@@ -103,7 +108,7 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   }),
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
   z.object({ type: z.literal("ChecksAwaited"), purpose: GatePurposeSchema }),
-  z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema }),
+  z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema, ...GatePassSchema.shape }),
   z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
   /**
    * The gates refused the work, and that does not count yet: they are asked again on the same work.
@@ -204,7 +209,7 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     movesTo,
     usage: RunUsageSchema,
   }),
-  z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),
+  z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
   /** The stream was told to stop while an agent worked for it. It waits for the last word of that work. */
   z.object({ type: z.literal("StreamStopping"), why: SummarySchema }),

@@ -1,0 +1,5 @@
+{
+  "type": "OpenStream",
+  "intent": "Add a page that lists the orders of the shop.",
+  "corrects": "orders-page"
+}
