@@ -9,7 +9,14 @@ import { effectsOf } from "./effects.ts";
 import { evolve } from "./evolve.ts";
 import { CommitIdSchema, PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
-import { ABSENT, isInFlight, isOver } from "./state.ts";
+import {
+  ABSENT,
+  isInFlight,
+  isOver,
+  isWaitingAfterMerge,
+  isWaitingForDefectsReport,
+  type StreamState,
+} from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -23,6 +30,12 @@ const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { s
 function lettingTextIn(limits: Policy): Policy {
   const { largeChangeLines } = TEST_POLICY.risk;
   return PolicySchema.parse({ ...limits, risk: { ...withDefaultRules(limits).risk, largeChangeLines } });
+}
+
+function reportsTakenInTrunk(state: StreamState): StreamCommand["type"][] {
+  if (!isWaitingAfterMerge(state)) return ["ReportTrunk"];
+  const awaited = isWaitingForDefectsReport(state) ? "ReportDefectsTaken" : "ReportSecondReading";
+  return ["ReportTrunk", awaited, "ReportEffectFailure"];
 }
 
 describe("a stream, whatever is asked of it and in whatever order", () => {
@@ -101,13 +114,13 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("stays in the trunk once it is merged, and is told only what the checks said of the trunk after it", async () => {
+  it("stays in the trunk once it is merged, where only the trunk after it, its second reading and what became of its defects are told", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const turn of walk(steps, limits, picks, true)) {
-          if (turn.before.status !== "merged" || turn.events.length === 0) continue;
-          expect(turn.command.type).toBe("ReportTrunk");
-          expect(turn.after).toMatchObject({ status: "merged", commit: turn.before.commit });
+        for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
+          if (before.status !== "merged" || events.length === 0) continue;
+          expect(after).toMatchObject({ status: "merged", commit: before.commit });
+          expect(reportsTakenInTrunk(before)).toContain(command.type);
         }
       }),
     );

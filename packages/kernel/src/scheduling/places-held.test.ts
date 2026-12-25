@@ -1,9 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Policy, PolicySchema } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
 import { type StreamId, StreamIdSchema } from "../shared/ids.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
-import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { plan, policy, TEST_POLICY, withRoutes } from "../testing/arbitraries.ts";
 import { heldWorkThatWalksReach, policyThatClimbsAtOnceToANewPlan } from "../testing/held-work.ts";
 import {
   approved,
@@ -216,11 +216,10 @@ describe("every place of a policy taken by diagnoses, new plans and reviews that
       fc.property(plan, policyThatClimbsAtOnceToANewPlan, choices, (steps, limits, picks) => {
         const held = heldWorkThatWalksReach(steps, limits, picks).slice(0, MOST_PLACES_OF_A_POLICY);
         if (held.length === 0) return;
-        const places = PolicySchema.parse({
-          ...limits,
-          maxConcurrentStreams: held.length,
-          routes: { ...limits.routes, implement: ROUTE_OF_A_RUNTIME_NO_WALK_HOLDS },
-        });
+        const places = withRoutes(
+          { ...limits, maxConcurrentStreams: held.length },
+          { ...limits.routes, implement: ROUTE_OF_A_RUNTIME_NO_WALK_HOLDS },
+        );
         const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: steps }, places).after;
         const snapshots = [
           ...held.map(({ state }, index) => ({ id: StreamIdSchema.parse(`held-${index}`), state })),

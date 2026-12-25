@@ -24,6 +24,7 @@ import {
 } from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
+import { SecondReadingToldSchema, secondReadingToldOf } from "./summary-second-readings.ts";
 
 const count = z.number().int().nonnegative();
 const stream = StreamIdSchema;
@@ -80,6 +81,7 @@ export const WorkSummarySchema = z.object({
       at: InstantSchema,
     }),
   ),
+  secondReadings: z.array(SecondReadingToldSchema).default([]),
   /** What each planner took for granted, word for word, in the plans written inside the window. */
   assumptions: z.array(z.object({ stream, intent, assumptions: AssumptionsSchema, at: InstantSchema })),
   /** The checks that refused work once and passed when asked again on the same work, by name. */
@@ -265,6 +267,9 @@ export function summaryOf(
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),
     aboveAutonomy: parked.flatMap(({ aboveAutonomy }) => aboveAutonomy ?? []).sort(byTime),
+    secondReadings: histories
+      .flatMap((history) => secondReadingToldOf(history, intentOf(history), { since, until }))
+      .sort(byTime),
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),

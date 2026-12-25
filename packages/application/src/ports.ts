@@ -22,6 +22,7 @@ import type { Candidate } from "./candidate.ts";
 import type { ChangeRecords } from "./change-record.ts";
 import type { Examinable } from "./checkup.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
+import type { DefectIssues } from "./defect-issue.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Look } from "./look.ts";
 import type { Notice } from "./notice.ts";
@@ -30,6 +31,7 @@ import type { Quotas } from "./quota.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 import type { Troubles } from "./troubles.ts";
+import type { TrunkReadings } from "./trunk-readings.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -211,7 +213,7 @@ export type MarkLeft = {
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
  */
-export interface Workspaces {
+export interface Workspaces extends TrunkReadings {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void>;
@@ -272,8 +274,6 @@ export interface Workspaces {
    * same candidate on the same trunk is the same commit, also when it is asked again.
    */
   onTrunk(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<CommitId>;
-  trunkHead(project: ProjectConfig): Promise<CommitId>;
-  trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined>;
   /**
    * Takes a commit of the stream to the remote of the project, on a branch of its own there that is
    * no part of the trunk: for the checks that run there, and for the record of a change that is
@@ -443,6 +443,7 @@ export type Application = {
   readonly checks: RemoteChecks;
   /** The record, at the forge of a project, of each change that enters its trunk. */
   readonly records: ChangeRecords;
+  readonly defectIssues: DefectIssues;
   /** Where boros says what went wrong and stopped no work. */
   readonly troubles: Troubles;
   /** How much of the plan of each runtime is used. */

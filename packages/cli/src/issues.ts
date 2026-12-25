@@ -71,7 +71,7 @@ export function withGitHub(
   notifier: Notifier,
   troubles: Troubles,
   environment: Readonly<Record<string, string | undefined>> = process.env,
-): Pick<Application, "notifier" | "inbox" | "checks" | "records"> {
+): Pick<Application, "notifier" | "inbox" | "checks" | "records" | "defectIssues"> {
   const api = apiFrom(environment);
   const issues = new GitHubIssues({ api, troubles });
   return {
@@ -82,5 +82,6 @@ export function withGitHub(
     inbox: issues,
     checks: new GitHubChecks({ api }),
     records: new GitHubPullRequests({ api }),
+    defectIssues: issues,
   };
 }

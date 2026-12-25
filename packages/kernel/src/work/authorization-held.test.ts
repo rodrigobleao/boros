@@ -235,8 +235,8 @@ describe("the log of an authorization that held", () => {
     const passing = approvedRepair(STRICT, letIn(STRICT, secret), true, secret);
     const integrating = evolve(passing.before, passing.events[0] ?? held);
     expect(integrating).toMatchObject({ status: "integrating", head: REPAIRED });
-    // It changes nothing but the number of the ask: the stream asks the trunk again, under a new one.
-    expect(evolve(integrating, held)).toStrictEqual({ ...integrating, ask: askOf(integrating) + 1 });
+    const letInAgain = { ...integrating, assessedChangeWasLetIn: true, ask: askOf(integrating) + 1 };
+    expect(evolve(integrating, held)).toStrictEqual(letInAgain);
     const inconsistent = { status: "inconsistent", event: "AuthorizationHeld" };
     expect(evolve(integrating, { ...held, head: REPAIRED_AGAIN })).toMatchObject(inconsistent);
     expect(evolve(integrating, { ...held, from: REPAIRED_AGAIN })).toMatchObject(inconsistent);

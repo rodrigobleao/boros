@@ -81,8 +81,12 @@ export function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthor
     if (parked.reason !== "needs_authorization" || !("head" in at) || at.head !== event.head) {
       return inconsistent(parked, event);
     }
-    if (event.tier === undefined) return at;
-    return { ...at, letIn: { head: event.head, tier: event.tier, judges: event.judges } };
+    if (event.tier === undefined) return { ...at, assessedChangeWasLetIn: true };
+    return {
+      ...at,
+      assessedChangeWasLetIn: true,
+      letIn: { head: event.head, tier: event.tier, judges: event.judges },
+    };
   });
 }
 
@@ -94,6 +98,6 @@ export function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthor
 export function afterAuthorizationHeld(state: StreamState, event: EventOf<"AuthorizationHeld">): StreamState {
   return from(state, "integrating", event, (integrating) => {
     const held = integrating.head === event.head && integrating.letIn?.head === event.from;
-    return held ? integrating : inconsistent(integrating, event);
+    return held ? { ...integrating, assessedChangeWasLetIn: true } : inconsistent(integrating, event);
   });
 }

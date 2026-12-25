@@ -1,4 +1,5 @@
 import * as fc from "fast-check";
+import type { z } from "zod";
 import type { Actor } from "../envelope/actor.ts";
 import type { CommandMeta } from "../envelope/command.ts";
 import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
@@ -21,6 +22,7 @@ import {
   MAX_STEPS,
   PlanSchema,
 } from "../work/plan.ts";
+import { TierSchema } from "../work/risk.ts";
 import type { Hold } from "../work/state.ts";
 import { CHANGES } from "./walk.ts";
 
@@ -241,18 +243,23 @@ const quota = fc.record({
   longestHoldMinutes: fc.integer({ min: 1, max: 1_440 }),
 });
 
-/**
- * Policies of owners who tuned what a stream is held to: the attempts at a step, the streams at the
- * same time, the routes, the budget of a stream, the autonomy, the rules of risk, what judges a
- * change, the size of a large change, the reruns of the gates, the review, the new plans, the
- * revisits and the quota. The rest is at its default, and so is the tier of a path that no rule
- * names. The budgets are small enough for a walk to reach them: its runs cost up to a few dollars each.
- */
+const secondReading = fc.record(
+  { tiers: fc.subarray([...TierSchema.options]), route },
+  { requiredKeys: ["tiers"] },
+);
+
+type PolicyAsWritten = { readonly secondReading?: object; readonly [section: string]: unknown };
+
+function withNoTierToReadAgain(limits: PolicyAsWritten): Policy {
+  return PolicySchema.parse({ ...limits, secondReading: { ...limits.secondReading, tiers: [] } });
+}
+
 export const policy = fc
   .record({
     maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
     maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
     routes,
+    // why: a run of a walk costs a few dollars at most, so a larger budget would never be spent; held by "spend the whole budget of a stream"
     budget: fc.record({ streamUsd: fc.integer({ min: 1, max: 12 }) }),
     risk: fc.record({ autonomy: tier, rules, judges, largeChangeLines }),
     gates: fc.record({ rerunsOnFailure: fc.integer({ min: 0, max: 3 }) }),
@@ -261,8 +268,13 @@ export const policy = fc
     revisit,
     quota,
     maxRunsWithoutTurn: fc.integer({ min: 1, max: 10 }),
+    secondReading,
   })
-  .map((raw) => PolicySchema.parse(raw));
+  .map((raw) => PolicySchema.safeParse(raw).data ?? withNoTierToReadAgain(raw));
+
+export function withRoutes(limits: Policy, routes: z.input<typeof PolicySchema>["routes"]): Policy {
+  return withNoTierToReadAgain({ ...limits, routes });
+}
 
 /**
  * The same policy with its rules of risk fixed at the default ones, for what rests on the tier that

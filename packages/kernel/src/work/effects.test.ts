@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EffectSchema } from "./effects.ts";
+import { EffectSchema, effectsAfter } from "./effects.ts";
+import { StreamEventSchema } from "./events.ts";
+import { ABSENT } from "./state.ts";
 
 const ASKED_OF_A_STEP = {
   ask: 3,
@@ -30,5 +32,17 @@ describe.each([EXECUTE_RUN, DIAGNOSE_STEP])("the number of steps of the stream i
 
   it("is refused when it is under one", () => {
     expect(EffectSchema.safeParse({ ...effect, steps: 0 }).success).toBe(false);
+  });
+});
+
+describe("an event that could not follow the ones before it", () => {
+  it.each([
+    { type: "StreamMerged", commit: "a".repeat(40) },
+    { type: "StreamParked", reason: "cancelled", detail: "It is not needed." },
+    { type: "ChecksAwaited", purpose: "step" },
+  ])("announces no end and asks nothing when it is $type", (event) => {
+    const { state, effects } = effectsAfter(ABSENT, [StreamEventSchema.parse(event)]);
+    expect(state.status).toBe("inconsistent");
+    expect(effects).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { accept } from "../shared/result.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { type EventOf, from, inconsistent, isIn } from "./evolution.ts";
+import { mergedAt } from "./evolve-second-reading.ts";
 import { SummarySchema } from "./plan.ts";
 import { GateFailureSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -56,7 +57,7 @@ export function isTrunkRead(event: StreamEvent): event is TrunkEvent {
 
 export function afterEntry(state: StreamState, event: EventOf<"StreamMerged">): StreamState {
   const trunk = { kind: "asked", reading: FIRST_READING } as const;
-  return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit, trunk }));
+  return from(state, "integrating", event, (integrating) => mergedAt(integrating, event.commit, trunk));
 }
 
 const VERDICT_RECORDED_BY_EVENT = {

@@ -210,9 +210,16 @@ export async function runUntilIdle(
   }
 }
 
-function firstEffectOfEachStream(pending: readonly PendingEffect[]): PendingEffect[] {
-  const seen = new Set<StreamId>();
-  return pending.filter(({ stream }) => !seen.has(stream) && seen.add(stream));
+function isAnswerAwaited({ effect }: PendingEffect): boolean {
+  return "ask" in effect;
+}
+
+function oldestOfEach(
+  oldestFirst: readonly PendingEffect[],
+  nameOf: (pending: PendingEffect) => string,
+): PendingEffect[] {
+  const seen = new Set<string>();
+  return oldestFirst.filter((each) => !seen.has(nameOf(each)) && seen.add(nameOf(each)));
 }
 
 function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
@@ -220,13 +227,15 @@ function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: Rea
   return app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
     const waiting = new Set(waitingForPlace(await openIn(tx), app.policy, now, new Set(underWay.keys())));
-    return firstEffectOfEachStream(pending).filter(
+    const inOrder = oldestOfEach(pending, (each) => `${each.stream} ${isAnswerAwaited(each)}`);
+    const ready = inOrder.filter(
       (each) =>
         !underWay.has(each.stream) &&
-        !waiting.has(each.stream) &&
+        !(waiting.has(each.stream) && isAnswerAwaited(each)) &&
         isDue(each, now) &&
         !waitsForDisk(disk, each),
     );
+    return oldestOfEach(ready, ({ stream }) => stream);
   });
 }
 

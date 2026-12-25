@@ -13,6 +13,12 @@ export {
   publicOf,
 } from "./checkup.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
+export {
+  type DefectIssues,
+  type DefectIssueText,
+  type DefectsInTrunk,
+  defectIssueTextOf,
+} from "./defect-issue.ts";
 export { gigabytesIn } from "./disk.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
@@ -20,7 +26,6 @@ export {
   type Asker,
   askForWork,
   type Once,
-  type RequestResult,
   reportOn,
   type Shift,
   type StreamReading,
@@ -86,6 +91,7 @@ export {
 export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";
+export type { RequestResult } from "./request.ts";
 export { reviewBriefOf } from "./review-brief.ts";
 export { type Passes, runUntilIdle } from "./run.ts";
 export {
@@ -123,6 +129,7 @@ export {
 export { type Shelved, shelveParked } from "./shelve.ts";
 export type { Steering } from "./steer.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
+export type { SecondReadingTold } from "./summary-second-readings.ts";
 export { countWithNoun, oneLine } from "./text.ts";
 export { saidBy, type Troubles } from "./troubles.ts";
 export { Turns } from "./turns.ts";

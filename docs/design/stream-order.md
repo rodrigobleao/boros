@@ -42,7 +42,7 @@ Who reads it.
 - A wait that is `ended` becomes `AfterEnded` in the same transaction as the starts.
 - An old log has no `after`: every stream that exists comes after nothing and starts as today.
 
-What is refused, at the request, in the transaction that records it (`recordRequest`, `front.ts:104`).
+What is refused, at the request, in the transaction that records it (`recordRequest`, `request.ts:64`).
 
 - A name that is not a stream of the same project is refused, with the name: one of another project and one of no stream get the same answer, so a request learns nothing of another project.
 - So is the name of the stream that the request opens: it does not exist yet.
@@ -55,7 +55,7 @@ How a stream that waits is shown.
 
 - The card gains `after`, as the request said it; its phase is `waiting`, as for any stream that is `queued` or `ready` (`docs/design/api.md`).
 - `boros status` says `waiting for <names> to enter the trunk` in place of what it says of a `queued` or `ready` stream today (`packages/cli/src/commands.ts:119-132`), for the names that are not merged.
-- A stream parked for `after_ended` is told like every end: in the `stopped` list of `boros summary` with its reason and detail (`packages/application/src/summary.ts:52`), in its notice, and in `boros status`.
+- A stream parked for `after_ended` is told like every end: in the `stopped` list of `boros summary` with its reason and detail (`packages/application/src/summary.ts:59`), in its notice, and in `boros status`.
 - The tables of every park reason gain the new one, which the compiler asks for: `WHY_PARKED` (`packages/application/src/change-record.ts:132`) and the words of each `ParkReason` that `#2046` moves into the application (`docs/design/api.md`).
 
 ## Decided

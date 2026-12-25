@@ -1,5 +1,6 @@
-import type { AddedLine, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { AddedLine, CommitId, EffectId, IntegrationOutcome, ProjectId, StreamId } from "@boros/kernel";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
+import { CommitsOfStreams } from "./commits-of-streams.ts";
 import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
 
 /** What a map of a folder in memory says first when it was cut: a map that is cut says so, as the port asks. */
@@ -40,6 +41,7 @@ export class MemoryWorkspaces {
   private readonly folders = new Map<string, Files>();
   private readonly offers = new Map<StreamId, CommitId>();
   private readonly reviewed = new Set<CommitId>();
+  private readonly commitsOfStreams = new CommitsOfStreams(this.repository);
 
   private static refOf(stream: StreamId): WorkspaceRef {
     return { stream, path: `memory://${stream}` };
@@ -233,6 +235,10 @@ export class MemoryWorkspaces {
     this.offers.set(stream, candidate);
   }
 
+  patchBroughtIntoTrunk(project: ProjectId, stream: StreamId, merged: CommitId): string {
+    return this.commitsOfStreams.patchBroughtIntoTrunk(project, stream, merged);
+  }
+
   /** A step that changes nothing gets no commit: the branch stays where it was. */
   seal(stream: StreamId, { ask, step }: Pick<SealLabel, "ask" | "step">): CommitId {
     const workspace = this.existing(stream);
@@ -243,6 +249,7 @@ export class MemoryWorkspaces {
       if (changed) {
         workspace.head = repository.commit(files, workspace.head);
         workspace.steps.set(workspace.head, step);
+        this.commitsOfStreams.remember(stream, workspace.head);
       }
       workspace.sealed = ask;
     }
@@ -295,6 +302,7 @@ export class MemoryWorkspaces {
     for (const { was, made } of replayed) {
       workspace.steps.set(made, workspace.steps.get(was));
       workspace.head = made;
+      this.commitsOfStreams.remember(stream, made);
     }
     this.hold(stream, repository.filesOf(workspace.head));
     return { kind: "rebased", head: workspace.head };

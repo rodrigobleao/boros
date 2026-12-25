@@ -1,10 +1,10 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Place } from "./place.ts";
-import type { CommitId, ParkReason } from "./plan.ts";
+import type { Assumptions, CommitId, ParkReason, Plan } from "./plan.ts";
 import type { Aside, Asked, Hold, Progress } from "./progress.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Feedback, GateFailure, Route } from "./run.ts";
+import type { Feedback, Finding, GateFailure, Route } from "./run.ts";
 
 /**
  * The refusals of the gates that do not count yet against the work as it is: after each of them the
@@ -20,6 +20,8 @@ export type { Hold } from "./progress.ts";
  * run on no part of this machine. A round that is asked again starts over, at the gates.
  */
 type Judged = { readonly awaits: "gates" | "checks" } & Doubted;
+
+export type AskedReading = { readonly head: CommitId; readonly tier: Tier; readonly route: Route };
 
 /** What a stream with an intent and no plan yet keeps. */
 export type Unplanned = {
@@ -89,7 +91,11 @@ export type Steady =
       /** Set when the reviewer could not take the work: the review is asked again after it. */
       readonly hold: Hold | undefined;
     } & Progress)
-  | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
+  | ({
+      readonly status: "integrating";
+      readonly head: CommitId;
+      readonly secondReading?: AskedReading;
+    } & Progress)
   | ({ readonly status: "reverifying"; readonly head: CommitId } & Judged & Progress);
 
 /**
@@ -112,6 +118,23 @@ export type Stopping = {
   readonly at: AtWork;
 } & Asked;
 
+export type MergedAndReadAgain = Entered & {
+  readonly secondReading: AskedReading & {
+    readonly intent: string;
+    readonly plan: Plan;
+    readonly assumptions: Assumptions;
+  };
+  readonly hold: Hold | undefined;
+} & Asked;
+
+export type MergedWithDefects = Entered & {
+  readonly defects: {
+    readonly tier: Tier;
+    readonly readBy: Route;
+    readonly findings: readonly Finding[];
+  };
+} & Asked;
+
 /** A stream that has work ahead of it. */
 export type Unfinished = Steady | Stopping;
 
@@ -119,10 +142,15 @@ export type TrunkReading =
   | { readonly kind: "asked"; readonly reading: number }
   | { readonly kind: "read"; readonly verdict: "green" | "red" | "unread" };
 
+type Entered = {
+  readonly status: "merged";
+  readonly commit: CommitId;
+  readonly trunk: TrunkReading;
+};
+
 /**
  * What a stream is doing. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
- * - `merged`: nothing. Its change is in the trunk.
  * - `parked`: nothing. It is over, unless whoever answers for it takes it up again or lets its
  *   change in. Nothing is asked on its behalf, and nobody is asked.
  * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones, or
@@ -131,7 +159,9 @@ export type TrunkReading =
 type Doing =
   | { readonly status: "absent" }
   | Unfinished
-  | { readonly status: "merged"; readonly commit: CommitId; readonly trunk: TrunkReading }
+  | Entered
+  | MergedAndReadAgain
+  | MergedWithDefects
   | {
       readonly status: "parked";
       readonly reason: ParkReason;
@@ -191,18 +221,29 @@ const AT_WORK: ReadonlySet<StreamStatus> = new Set([
   "reviewing",
 ]);
 
-/**
- * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
- * again. A parked one moves only when someone who answers for it takes it up again or lets its
- * change in.
- */
 const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "parked", "inconsistent"]);
 
 /** Statuses that are not of a stream with work ahead of it. */
 const NOT_UNFINISHED: ReadonlySet<StreamStatus> = new Set(["absent", ...OVER]);
 
+export function isWaitingForSecondReading(state: StreamState): state is MergedAndReadAgain {
+  return state.status === "merged" && "secondReading" in state;
+}
+
+export function isWaitingForDefectsReport(state: StreamState): state is MergedWithDefects {
+  return state.status === "merged" && "defects" in state;
+}
+
+export function isWaitingAfterMerge(state: StreamState): state is MergedAndReadAgain | MergedWithDefects {
+  return isWaitingForSecondReading(state) || isWaitingForDefectsReport(state);
+}
+
 export function isInFlight(state: StreamState): boolean {
-  return IN_FLIGHT.has(state.status);
+  return IN_FLIGHT.has(state.status) || isWaitingAfterMerge(state);
+}
+
+function isHoldOver(hold: Hold | undefined, now: Instant): boolean {
+  return hold === undefined || hold.until <= now;
 }
 
 export function wantsPlace(state: StreamState, now: Instant): boolean {
@@ -213,7 +254,9 @@ export function wantsPlace(state: StreamState, now: Instant): boolean {
     case "diagnosing":
     case "replanning":
     case "reviewing":
-      return state.hold === undefined || state.hold.until <= now;
+      return isHoldOver(state.hold, now);
+    case "merged":
+      return isWaitingForSecondReading(state) && isHoldOver(state.hold, now);
     default:
       return isInFlight(state);
   }

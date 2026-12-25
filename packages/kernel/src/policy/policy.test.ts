@@ -23,6 +23,7 @@ describe("the policy", () => {
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },
       review: { fromTier: "T2", maxRounds: 2 },
+      secondReading: { tiers: [] },
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
       disk: { floorGigabytes: 5 },

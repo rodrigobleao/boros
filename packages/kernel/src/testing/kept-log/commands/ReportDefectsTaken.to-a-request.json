@@ -1,0 +1,8 @@
+{
+  "type": "ReportDefectsTaken",
+  "ask": 10,
+  "outcome": {
+    "kind": "request",
+    "stream": "mend-payment-address"
+  }
+}

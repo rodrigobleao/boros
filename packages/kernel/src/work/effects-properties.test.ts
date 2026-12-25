@@ -35,6 +35,8 @@ function askedAfter(turn: Turn): AskedEffect[] {
  */
 function awaitedBy(state: StreamState): Effect["kind"] | undefined {
   if ("awaits" in state && state.awaits === "checks") return "AwaitChecks";
+  if ("secondReading" in state && state.status === "merged") return "ReadMergedChange";
+  if ("defects" in state && state.status === "merged") return "ReportDefects";
   return AWAITED[state.status === "stopping" ? state.at.status : state.status];
 }
 
@@ -46,7 +48,7 @@ function awaitedBy(state: StreamState): Effect["kind"] | undefined {
 function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[] {
   if (turn.events.length === 0) return [...pending];
   if (turn.command.type === "CancelStream") return turn.after.status === "parked" ? [] : [...pending];
-  const waiting = turn.command.type.startsWith("Report") ? pending.slice(1) : [...pending];
+  const waiting = "ask" in turn.command ? pending.slice(1) : [...pending];
   return [...waiting, ...askedAfter(turn)];
 }
 

@@ -1,9 +1,10 @@
 import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
-import { type Actor, type Finding, type Judges, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
+import { type Actor, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { shortCommitShown, whoOf } from "./history-words.ts";
+import { saidOfSecondReading } from "./history-second-reading.ts";
+import { findingShown, judgesShown, shortCommitShown, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -110,18 +111,6 @@ function roundPassedShown({ purpose, commit, gates, remote }: RoundPassed): stri
   const names = gates?.length === 0 ? ["no gate"] : [...(gates ?? [])];
   if (remote) names.push(CHECKS_AT_REMOTE);
   return `gates passed (${purpose})${judged}${names.length === 0 ? "" : `: ${names.join(", ")}`}`;
-}
-
-function judgesShown(judges: Judges): string {
-  const parts = [];
-  if (judges.checks.length > 0) parts.push(`checks ${judges.checks.join(", ")}`);
-  if (judges.tests.length > 0) parts.push(`tests ${judges.tests.join(", ")}`);
-  return parts.join("; ");
-}
-
-function findingShown(finding: Finding): string {
-  const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
-  return `${where} ${oneLine(finding.problem)}`;
 }
 
 function consumed(usage: RunUsage): string {
@@ -249,6 +238,11 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `stream rebased to ${shortCommitShown(event.head)}`;
     case "StreamMerged":
       return `stream merged at ${shortCommitShown(event.commit)}`;
+    case "SecondReadingAsked":
+    case "SecondReadingPostponed":
+    case "SecondReadingRecorded":
+    case "DefectsReported":
+      return saidOfSecondReading(event);
     case "StreamStopping":
     case "WorkStopped":
     case "StreamParked":
@@ -292,6 +286,8 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "ReviewFailed":
     case "ReviewPostponed":
     case "WorkStopped":
+    case "SecondReadingPostponed":
+    case "SecondReadingRecorded":
       return event.usage;
     default:
       return undefined;

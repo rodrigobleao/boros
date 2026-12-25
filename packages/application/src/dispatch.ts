@@ -13,6 +13,7 @@ import {
   type StreamCommand,
   type TrunkOutcome,
 } from "@boros/kernel";
+import { carryOutDefectsReport } from "./carry-out-defects-report.ts";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
 import { carryOutChecks, carryOutGates, withTail } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
@@ -20,6 +21,7 @@ import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { carryOutSeal } from "./carry-out-seal.ts";
+import { carryOutSecondReading } from "./carry-out-second-reading.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
 import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
 import { logOf } from "./log.ts";
@@ -181,6 +183,10 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     }
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
+    case "ReadMergedChange":
+      return carryOutSecondReading(app, project, pending, effect);
+    case "ReportDefects":
+      return carryOutDefectsReport(app, project, pending, effect);
     case "Integrate": {
       const record = await recordChange(app, project, stream, effect.head);
       if (record) await noteRecord(app, pending, record);

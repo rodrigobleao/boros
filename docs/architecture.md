@@ -191,6 +191,8 @@ The boros that serves raises a signal after each command that its API took, afte
 The work that is under way then looks at once at what is new.
 The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time.
 What a stream asked for after an effect that waits for its next try waits behind it, as the reading of the trunk waits behind the notice that the stream is in it.
+The second reading of a change in the trunk, and the report of its defects, are not in that order: they do not wait behind a notice or a reading of the trunk that waits for its next try, and hold neither back while they wait themselves, for a runtime, a place or their own next try.
+A notice that they overtook still tells the stream as it was at the merge.
 A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
 A stream that is still over keeps its notice: one in the trunk that is told what was read of the trunk after it, and a parked one that is cancelled while the notice waits, which then says that it was cancelled.
 `boros run` has no such signal: it looks again each time an effect ends.
@@ -376,8 +378,9 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    boros asks nobody anything, so this is how its owner hears of the work.
 
 6. When a stream entered the trunk, the trunk is read after it, behind its notice: the checks at the remote, when the project names some, are asked about the commit that took the change.
+   When that change is to be read again too, under `secondReading`, its second reading goes first if it can start, so that it does not keep its place while the checks run.
    What they say is written in the log of that stream, which stays in the trunk whatever it is.
-   The stream waits for nothing, so what they say answers no ask of it: it names the commit and the number of the reading instead.
+   The stream does not wait for them, so what they say answers no ask of it: it names the commit and the number of the reading instead.
    A notice or a reading that is given up after its tries is told once as a trouble, because no stream is told of it and nothing else would say that it was lost.
 
 Gates that refuse the work are asked again on the same work before the refusal counts, as many times as the policy says: once, unless it says otherwise.
@@ -432,7 +435,7 @@ Taking a parked stream up again gives it every rung anew.
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
 A stream that waits only for the checks at its remote holds no place, because nothing of it runs here, and the scheduler may start another in it.
-Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
+Neither does a diagnosis, a planning of what is left, or a review, before the trunk or after it, that waits for its runtime, until the instant its hold ends, from which its work is due.
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, are not held back.
 So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
@@ -509,6 +512,29 @@ When boros commits such a step, it asks the workspace which paths the step chang
   A change above that is done, read by the reviewer when its tier asks for one, and kept on its branch, and its stream ends parked.
   Nobody is asked and nothing waits for it: it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it for the days it ended in, with the command that lets it in.
   The owner may let that commit in afterwards, or ask again with a request that names the tier.
+
+- The policy may name in `secondReading` the tiers whose changes are to be read again after they entered the trunk by themselves, none unless it says otherwise, and a route for that reading.
+  The kernel says who reads such a change again, never a route that reviewed it: the route named there, or else the first other route of the policy, a `whileHeld` included, and nobody when every one of them reviewed it.
+  A policy that names a tier while all its routes are the same one is refused when it is read, unless it names another for that reading.
+  The reading is asked in the decision that merges the stream, and only when the change was not let in by its owner: one that entered under an authorization, or under one that still held for its repair, is not read again.
+  When nobody may read it, the kernel records so at once, and that is its one second reading.
+
+- The summary lists each second reading recorded in the window, in time order as in every list of it, with the stream, the merged commit, the tier, who read it, its verdict and where its defects went, or that no other route was left.
+  One that was asked and not yet answered is listed as waiting whenever it was asked, so a reading that waits for days is in every summary until its verdict.
+
+- A stream whose change is read again after the trunk stays merged, and is open until that reading is recorded, and until what it found is reported: it holds a place of the policy while it is read, as a review does, and none while its defects are reported, and its merge is announced once, when it enters, waiting for no place.
+  The reader works in the bare repository of the project with read access only, as the proposer does, and is told that the change is already in the trunk, whether a review passed it, the request, and the patch cut to 40,000 characters, with how to read the rest through git.
+  Its answer is recorded once: no defect found, the defects with their evidence, or no verdict and why, also when the reading could not be carried out.
+  A runtime on hold puts the reading off until its instant and never moves it to a `whileHeld` route; a run that ended without a verdict is not asked again.
+  What the reading consumed counts in what a period consumed, and not in what the stream took to merge, which the notice, the report and the evidence of the proposer go on telling as it was at the merge.
+
+- A second reading that finds defects has them reported once, and the log holds where they went, which `boros history` and `boros summary` say.
+  In a project with `improve` they become a request that boros makes for itself, held to the policy of such work and opened whatever room the bounds of `improve` leave; its intent is made by code from the findings, the commit and the stream, cut to the length of an intent, and holds no key of a known format.
+  The stream of that request is named `improve-mend-`, the stream that was read and a digest of it, and its command is named by that digest, so that asking again after a crash opens one.
+  In any other project with `issues` they are told there, through the port `DefectIssues`: one issue for each stream and with no label, so that the inbox never takes it as work.
+  So are the defects that a change made to mend others left in turn, also in a project with `improve`: that change is read again like any other, and what is found in it opens no further request, or boros could ask work of itself without end.
+  With no request and no `issues`, the log records that they had nowhere to go.
+  A forge that fails is asked again after the pauses of the policy, as for any effect, and when it goes on failing the log records why; a defect never parks the merged stream and never takes it up again.
 
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
@@ -625,8 +651,9 @@ A question that nothing answered records it as unread, which is neither, and fai
 Each reading is numbered, so the answer of an earlier one that comes back after a crash counts no more, and once the trunk is read any answer adds nothing.
 What was read of the trunk is no part of the work of the stream, whose time ends at its entry in the report, in its notice and in what is said of the longest streams.
 A project without checks at its remote has nothing to read the trunk with, and its log says nothing of it.
-The summary is made from the events inside its window, but for one thing.
-It says of each entry how the trunk read after it, even when the reading came after its window: green, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
+The summary is made from the events inside its window, but for two things.
+It lists a second reading that is still waited for whenever it was asked.
+And it says of each entry how the trunk read after it, even when the reading came after its window: green, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 
 ## A pull request as the record of a change
 
@@ -649,7 +676,8 @@ The trunk still moves by the push of boros, as it does without one.
 - The title is the first line of what was asked.
   The text is made by code from the log of the stream, and the same log gives the same text: what was asked, the steps, what the gates, the checks and the review said, the tier, and the sessions and tokens that the work consumed.
   It is read by whoever reads the repository.
-  It never holds what a gate printed, what a reviewer wrote, who asked or a folder of the machine, and every word that boros did not choose is shown letter by letter.
+  It never holds what a gate printed, what a reviewer of the change wrote, who asked or a folder of the machine, and every word that boros did not choose is shown letter by letter.
+  Of a request to mend defects, what was asked quotes what the second reading found, which may name such a folder.
 
 - For a stream that an issue opened, the text ends with a line that closes that issue, so GitHub shows the one in the other.
   boros still says in the issue how the stream ended and closes it: closing an issue that GitHub closed first changes nothing.
@@ -779,6 +807,7 @@ A project that does not say so is never asked anything.
 
 - **The bounds are counts.**
   `perDay` is the most streams that boros opens for itself in any 24 hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor parked.
+  They hold back proposals and nothing else: a request to mend what a second reading found is opened whatever room they leave, at most one for each stream that is not such a mending itself, and then counts in both.
   A parked one holds no place, whatever it was parked for: a parked stream is over, and boros waits for nobody.
   A look is named after its day and the number of streams boros opened so far, and its run is found again by that name: one that opened nothing is not taken again that day.
   A run that ended without an answer is followed by one more, and never by a third.
@@ -981,6 +1010,8 @@ One that says it was taken later than now, as when the clock of the machine was 
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
+What it brought into the trunk can still be read, as one patch of all its steps, from the commit that entered and with no workspace.
+It starts at the newest commit under that one that boros did not make for the stream, which the message of each commit tells, and a commit that the trunk does not hold is refused.
 The commits that its reviews read are left too, each under a name of its own, `refs/boros/reviewed/<commit id>`, in the repository that boros owns for the project.
 The name is made once the reviewer has ended, and before the stream is told what the review concluded.
 Nothing takes that name away, also when a review rejected the commit and a fix took its place, so that the trunk never holds it.
@@ -1109,6 +1140,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the records of a forge: `describeChangeRecords`
 
 - the map of a project: `describeCodeMap`
+
+- the issues that tell a defect found after the trunk: `describeDefectIssues`
 
 - the disk: `describeDisk`
 

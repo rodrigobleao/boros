@@ -33,6 +33,7 @@ export type FakeAnswer =
 const LISTED = /^\/repos\/([^/]+\/[^/]+)\/issues$/;
 const COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
 const ONE = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
+const OWN_ACCOUNT = "/user";
 const REPOSITORY = /^\/repos\/([^/]+\/[^/]+)$/;
 const CHECK_RUNS = /^\/repos\/([^/]+\/[^/]+)\/commits\/[^/]+\/check-runs$/;
 
@@ -47,16 +48,12 @@ function paged<Item>(items: readonly Item[], asked: URLSearchParams): Item[] {
   return items.slice((page - 1) * size, page * size);
 }
 
-/**
- * A server on this machine that plays the few calls of GitHub that boros makes: the list of the
- * issues of a repository, the comments of an issue, a new comment, closing an issue, and the pull
- * requests of a repository, which `pulls` holds. It takes one secret, and writes down every call.
- */
 export class FakeGitHub {
   /** Every call that arrived, in order, also the ones that were refused. */
   readonly calls: FakeCall[] = [];
   /** The secret that the server takes. A call with another is refused. */
   token = "the-secret-of-the-test";
+  account = "boros-bot";
   /** What the server answers in place of doing what it is asked, when a test wants it to fail. */
   answer: (call: FakeCall) => FakeAnswer | undefined = () => undefined;
   /** Whether the server gives only the issues it is asked for. One that does not gives them all. */
@@ -157,6 +154,7 @@ export class FakeGitHub {
     if (pulls) return pulls;
     const listed = LISTED.exec(url.pathname);
     if (listed && call.method === "GET") return this.list(listed[1] ?? "", url.searchParams);
+    if (listed && call.method === "POST") return this.openAsAccount(listed[1] ?? "", call);
     const read = call.method === "GET" ? this.about(url.pathname) : undefined;
     if (read) return read;
     const one = COMMENTS.exec(url.pathname) ?? ONE.exec(url.pathname);
@@ -168,6 +166,7 @@ export class FakeGitHub {
 
   /** What is read of a repository itself, and of the checks of a commit: none was started, unless a test says otherwise. */
   private about(path: string): FakeAnswer | undefined {
+    if (path === OWN_ACCOUNT) return { status: 200, body: { login: this.account } };
     const repository = REPOSITORY.exec(path)?.[1];
     if (repository !== undefined) {
       const permissions = this.permissions === undefined ? {} : { permissions: this.permissions };
@@ -185,7 +184,12 @@ export class FakeGitHub {
       return carries && (state === "all" || issue.state === state);
     });
     const ordered = asked.get("direction") === "asc" ? wanted : [...wanted].reverse();
-    const body = paged(ordered, asked).map((issue) => ({
+    const body = paged(ordered, asked).map((issue) => this.issueAsAnswered(repository, issue));
+    return { status: 200, body };
+  }
+
+  private issueAsAnswered(repository: string, issue: FakeIssue): object {
+    return {
       number: issue.number,
       state: issue.state,
       title: issue.title,
@@ -195,8 +199,21 @@ export class FakeGitHub {
       comments: issue.comments.length,
       html_url: `https://github.com/${repository}/issues/${issue.number}`,
       ...(issue.pullRequest ? { pull_request: { url: "https://example.test/pull" } } : {}),
-    }));
-    return { status: 200, body };
+    };
+  }
+
+  private openAsAccount(repository: string, call: FakeCall): FakeAnswer {
+    const { title, body, labels } = this.written(call) ?? {};
+    if (typeof title !== "string" || title === "") {
+      return { status: 422, body: { message: "Validation Failed" } };
+    }
+    const issue = this.open(repository, {
+      title,
+      body: typeof body === "string" ? body : "",
+      user: this.account,
+      labels: Array.isArray(labels) ? labels.map(String) : [],
+    });
+    return { status: 201, body: this.issueAsAnswered(repository, issue) };
   }
 
   private comments(issue: FakeIssue, call: FakeCall, asked: URLSearchParams): FakeAnswer {

@@ -1,17 +1,10 @@
 import type { StreamEvent } from "./events.ts";
-import {
-  afterPutOff,
-  type EventOf,
-  from,
-  holdOf,
-  inconsistent,
-  isIn,
-  keptAtStart,
-  towardsTheTrunk,
-} from "./evolution.ts";
+import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart, towardsTheTrunk } from "./evolution.ts";
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterNoPlanBackInQueue, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
+import { afterReview } from "./evolve-review.ts";
+import { afterSecondReadingEvent } from "./evolve-second-reading.ts";
 import {
   afterAuthorizationHeld,
   afterAuthorized,
@@ -27,7 +20,6 @@ import { isInFlight, type StreamState } from "./state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "./trunk.ts";
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunPostponed">;
-type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
 function afterRun(progress: Progress, event: RunEnded): Progress {
@@ -98,7 +90,8 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
  */
 function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed">): StreamState {
   return from(state, "assessing", event, (before) => {
-    const assessing = { ...before, assessed: { tier: event.tier, judges: event.judges } };
+    const assessed = { tier: event.tier, judges: event.judges };
+    const assessing = { ...before, assessed, assessedChangeWasLetIn: false };
     if (!event.reviewer) return towardsTheTrunk(assessing);
     return {
       ...progressWithoutStatusFields(assessing),
@@ -113,29 +106,6 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
       failures: 0,
       hold: undefined,
     };
-  });
-}
-
-/**
- * A review costs like a run does. An approval moves the stream on. A review that was put off is
- * asked again, not before the instant its runtime gave, and one that ended without a verdict is
- * asked again at once. One that found problems leaves them for the next run to answer, and the next
- * event says whether there is one: the change will then be changed for more than a trunk that moved,
- * so what was let in no longer holds for it.
- */
-function afterReview(state: StreamState, event: ReviewEnded): StreamState {
-  return from(state, "reviewing", event, (reviewing) => {
-    const spentMicroUsd = reviewing.spentMicroUsd + event.usage.costMicroUsd;
-    if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd });
-    if (event.type === "ReviewRejected") {
-      const feedback = { kind: "review_rejected", findings: event.findings } as const;
-      return { ...reviewing, spentMicroUsd, feedback, letIn: undefined };
-    }
-    if (event.type === "ReviewFailed") {
-      return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };
-    }
-    const { asked = reviewing.reviewer, ...after } = afterPutOff(reviewing.otherHolds, event);
-    return { ...reviewing, spentMicroUsd, reviewer: asked, ...after };
   });
 }
 
@@ -255,6 +225,11 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       }));
     case "StreamMerged":
       return afterEntry(state, event);
+    case "SecondReadingAsked":
+    case "SecondReadingPostponed":
+    case "SecondReadingRecorded":
+    case "DefectsReported":
+      return afterSecondReadingEvent(state, event);
     case "StreamStopping":
       return afterStopping(state, event);
     case "WorkStopped":
@@ -293,6 +268,9 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "ReviewPostponed",
   "ReviewPassed",
   "StreamRebased",
+  "StreamMerged",
+  "SecondReadingPostponed",
+  "SecondReadingRecorded",
   "StreamResumed",
   "StreamAuthorized",
   "AuthorizationHeld",

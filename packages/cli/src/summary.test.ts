@@ -29,6 +29,17 @@ describe("a summary, as a person reads it", () => {
       aboveAutonomy: [
         { stream: "pay", intent: "Take payments", head: HEAD, tier: "T3", detail: "touches money", at: 3 },
       ],
+      secondReadings: [
+        {
+          stream: "books",
+          intent: "Add books",
+          commit: COMMIT,
+          tier: "T3",
+          route: { runtime: "codex", model: "reader" },
+          verdict: { kind: "no_defect_found" },
+          at: 4,
+        },
+      ],
       assumptions: [
         { stream: "books", intent: "Add books", assumptions: ["one author per book", "no ISBN"], at: 4 },
       ],
@@ -56,6 +67,8 @@ describe("a summary, as a person reads it", () => {
       "ended above what its request lets into the trunk:",
       "  pay (Take payments)  head bbbbbbbbbb, tier T3: touches money",
       `    to let it in: boros authorize pay --commit ${HEAD}`,
+      "second readings of what reached the trunk:",
+      "  books (Add books)  commit aaaaaaaaaa, tier T3, second reading by codex reader: no defect found",
       "taken for granted by the planners:",
       "  books (Add books)",
       "    - one author per book",
@@ -252,6 +265,7 @@ describe("a summary, as a person reads it", () => {
       "reached the trunk: nothing",
       "stopped: nothing",
       "ended above what its request lets into the trunk: nothing",
+      "second readings of what reached the trunk: none",
       "taken for granted by the planners: nothing",
       "asked by boros itself, and what each request rests on: nothing",
       "checks that refused and then passed when asked again: none",

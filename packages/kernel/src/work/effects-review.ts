@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
+import { mostCharsOfEachText } from "../shared/room.ts";
 import type { Wanted } from "./effects.ts";
 import {
   AskSchema,
@@ -22,7 +23,7 @@ import { type Outside, OutsideSchema } from "./step-paths.ts";
  * A step as the reviewer reads it: its title, and what its planner asked of it. A review asked for
  * before the reviewer was told the instructions kept the title alone, as a plain text.
  */
-const ReviewedStepSchema = z.preprocess(
+export const ReviewedStepSchema = z.preprocess(
   (raw) => (typeof raw === "string" ? { title: raw } : raw),
   z.object({
     title: TitleSchema,
@@ -56,17 +57,6 @@ export const ReviewChangeSchema = z.object({
 
 type ReviewedStep = z.infer<typeof ReviewedStepSchema>;
 
-function mostCharsShownOfEachStep(plan: Plan): number {
-  const shortestFirst = plan.map(({ instructions }) => instructions.length).sort((one, other) => one - other);
-  let charsLeft = MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS;
-  for (const [index, length] of shortestFirst.entries()) {
-    const share = Math.floor(charsLeft / (shortestFirst.length - index));
-    if (length > share) return share;
-    charsLeft -= length;
-  }
-  return MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS;
-}
-
 function cutStepForReview({ title, instructions }: Step, mostChars: number): ReviewedStep {
   const omittedChars = instructions.length - mostChars;
   return {
@@ -76,8 +66,12 @@ function cutStepForReview({ title, instructions }: Step, mostChars: number): Rev
   };
 }
 
-function fitPlanForReview(plan: Plan, outsideOfSteps: readonly (Outside | undefined)[]): ReviewedStep[] {
-  const mostChars = mostCharsShownOfEachStep(plan);
+export function fitPlanForReview(
+  plan: Plan,
+  outsideOfSteps: readonly (Outside | undefined)[],
+): ReviewedStep[] {
+  const lengths = plan.map(({ instructions }) => instructions.length);
+  const mostChars = mostCharsOfEachText(lengths, MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS);
   return plan.map((step, index) => {
     const outside = outsideOfSteps[index];
     return { ...cutStepForReview(step, mostChars), ...(outside === undefined ? {} : { outside }) };

@@ -4,7 +4,7 @@ import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { runRoutingOf } from "../policy/routing.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
-import { plan, policy, route } from "../testing/arbitraries.ts";
+import { plan, policy, route, withRoutes } from "../testing/arbitraries.ts";
 import { apply, lastState, walk } from "../testing/walk.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { holdsFrom } from "../work/held.ts";
@@ -36,12 +36,11 @@ const seconds = (count: number) => InstantSchema.parse(count * 1_000);
 const now = fc.nat({ max: 30 }).map(seconds);
 
 /** A policy whose route that implements names a route to use while it is held. */
-const standingIn = fc.tuple(policy, route).map(([limits, other]) =>
-  PolicySchema.parse({
-    ...limits,
-    routes: { ...limits.routes, implement: { ...limits.routes.implement, whileHeld: other } },
-  }),
-);
+const standingIn = fc
+  .tuple(policy, route)
+  .map(([limits, other]) =>
+    withRoutes(limits, { ...limits.routes, implement: { ...limits.routes.implement, whileHeld: other } }),
+  );
 
 const FIRST = StreamIdSchema.parse("first");
 const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
@@ -122,7 +121,7 @@ describe("a route to use while the own route of a role is held", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const own = runRoutingOf(limits, { rescued: false, contender: undefined }).own;
-        const plain = PolicySchema.parse({ ...limits, routes: { ...limits.routes, implement: own } });
+        const plain = withRoutes(limits, { ...limits.routes, implement: own });
         const waiting = [...snapshots, readyStream("last", plain)];
         const byId = new Map(waiting.map((snapshot) => [snapshot.id, snapshot.state]));
         for (const id of selectStartable(waiting, plain, at)) {

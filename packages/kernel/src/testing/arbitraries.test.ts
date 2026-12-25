@@ -58,6 +58,16 @@ describe("the policies that a property draws", () => {
     expect(inOrder(drawn.map(({ risk }) => risk.judges.trunkTestsTier))).toEqual(TIERS);
   });
 
+  it("name every tier to be read again, or none, each with a route for it and without", () => {
+    const named = drawn.flatMap(({ secondReading: { tiers, route } }) =>
+      (tiers.length === 0 ? ["none"] : tiers).map(
+        (tier) => `${tier} ${route === undefined ? "without" : "with"}`,
+      ),
+    );
+    const everyChoice = [...TIERS, "none"].flatMap((tier) => [`${tier} with`, `${tier} without`]);
+    expect(new Set(named)).toEqual(new Set(everyChoice));
+  });
+
   it("count as large any number of the sizes that a change of a walk has, but for the smallest", () => {
     const large = drawn.map(({ risk }) => {
       const tierOf = (lines: number) => assess({ paths: ["src/model.ts"], lines }, bySizeAlone(risk)).tier;

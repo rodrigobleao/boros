@@ -1,4 +1,4 @@
-import { isUnfinished, type StreamState } from "../work/state.ts";
+import { isUnfinished, isWaitingAfterMerge, type StreamState } from "../work/state.ts";
 import { isPassing } from "./revisit.ts";
 
 /**
@@ -12,5 +12,6 @@ import { isPassing } from "./revisit.ts";
  * that number later, and the stream has to be found then.
  */
 export function isOpen(state: StreamState): boolean {
-  return state.status === "parked" ? isPassing(state.reason) : isUnfinished(state);
+  if (state.status === "parked") return isPassing(state.reason);
+  return isUnfinished(state) || isWaitingAfterMerge(state);
 }

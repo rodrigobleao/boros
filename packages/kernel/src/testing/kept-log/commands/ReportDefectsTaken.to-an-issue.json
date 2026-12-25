@@ -1,0 +1,11 @@
+{
+  "type": "ReportDefectsTaken",
+  "ask": 10,
+  "outcome": {
+    "kind": "issue",
+    "place": {
+      "address": "https://forge.example/shop/issues/12",
+      "number": 12
+    }
+  }
+}

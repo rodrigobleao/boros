@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "payment-address-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-address",
+    "sequence": 8,
+    "causedBy": "payment-address-command-08",
+    "occurredAt": 1766800480000
+  },
+  "body": {
+    "type": "SecondReadingRecorded",
+    "verdict": {
+      "kind": "no_other_route"
+    }
+  }
+}

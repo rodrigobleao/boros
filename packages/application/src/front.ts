@@ -1,10 +1,7 @@
 import {
   type Actor,
   AfterSchema,
-  type CommandId,
   CommandIdSchema,
-  type CommandMeta,
-  findFirstRefusedNameInAfter,
   type Instant,
   InstantSchema,
   IntentSchema,
@@ -18,14 +15,14 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { readDisk } from "./disk.ts";
-import { type CommandResult, handleCommand } from "./handle-command.ts";
+import type { CommandResult } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
 import type { Look } from "./look.ts";
-import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
+import type { Application, Awaitable, StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
-import { type AskedOutside, commandOf, type Resting } from "./request.ts";
+import { envelopeOf, type RequestResult, recordRequest } from "./request.ts";
 import { nextWake, type Passes, runUntilIdle } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
@@ -60,7 +57,6 @@ export type Asker = {
   readonly project: ProjectConfig;
   readonly actor: Exclude<Actor, { readonly kind: "system" }>;
 };
-type Requester = { readonly project: ProjectConfig; readonly actor: Actor };
 
 /**
  * What makes asking twice the same as asking once: a key that whoever asks chose, and the way to
@@ -88,41 +84,6 @@ type Reader = Pick<Application, "store"> & Partial<Pick<Application, "troubles">
 function idFor(app: Recorder, asker: Asker, once: Once | undefined, purpose: string): string {
   if (!once) return app.ids.next();
   return once.digest(JSON.stringify([purpose, asker.project.id, asker.actor.id, once.key]));
-}
-
-/** The envelope of a command of whoever asks: the one place where it is written. */
-function envelopeOf(app: Recorder, asker: Requester, id: CommandId): CommandMeta {
-  return {
-    id,
-    organization: asker.project.organization,
-    project: asker.project.id,
-    actor: asker.actor,
-    issuedAt: app.clock.now(),
-  };
-}
-
-export type RequestResult = CommandResult | { readonly kind: "after_refused"; readonly name: StreamId };
-
-/**
- * Takes a request to the stream it names, inside a transaction, as the command of the id given.
- * Whoever brings a request records it here, so a request becomes a command in one place.
- */
-export async function recordRequest(
-  app: Recorder,
-  tx: WorkTransaction,
-  asker: Requester,
-  command: CommandId,
-  request: WorkRequest & Resting & AskedOutside & { readonly stream: StreamId },
-): Promise<RequestResult> {
-  const { stream, after } = request;
-  if (after !== undefined) {
-    const { organization, id: project } = asker.project;
-    const streamsOfProject = new Set(await tx.streamsOf({ organization, project }));
-    const name = findFirstRefusedNameInAfter(after, stream, streamsOfProject);
-    if (name !== undefined) return { kind: "after_refused", name };
-  }
-  const asked = commandOf(request, asker.actor);
-  return handleCommand(app, tx, envelopeOf(app, asker, command), stream, asked);
 }
 
 /** What became of a request: the stream it is, by the name it brought or the one boros gave it. */

@@ -42,6 +42,7 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "workspaces.changes",
   // Reads the lines that a candidate adds, between the same two commits as its patch.
   "workspaces.added",
+  "workspaces.patchBroughtIntoTrunk",
   // Reads the files of a workspace into a text.
   "codeMap.describe",
   // Lists what goes on outside. Ending a piece of it is another call, and is counted.

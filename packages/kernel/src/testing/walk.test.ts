@@ -9,7 +9,7 @@ import { cancelled, planned } from "./telling.ts";
 import { answers, commitNumber, walk } from "./walk.ts";
 
 const WALK_COUNT = 3_000;
-const WALK_SEED = 1;
+const WALK_SEED = 2;
 const SAME_WALKS_EVERY_TIME = { numRuns: WALK_COUNT, seed: WALK_SEED };
 const WITHOUT_SHRINKING = { endOnFailure: true };
 
@@ -94,6 +94,11 @@ describe("the walks that a property draws", () => {
         before.status === "parked" && before.reason === "after_ended" && after.status !== "parked",
     );
     expect(takenUp.length).toBeGreaterThan(0);
+  });
+
+  it("spend the whole budget of a stream", () => {
+    const parked = drawnTurns.flatMap(({ events }) => events.filter(({ type }) => type === "StreamParked"));
+    expect(parked).toContainEqual(expect.objectContaining({ reason: "budget_exhausted" }));
   });
 });
 

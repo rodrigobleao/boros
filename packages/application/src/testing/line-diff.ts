@@ -2,6 +2,8 @@ export type LineOfText = Readonly<{ line: number; text: string }>;
 
 export type LinesCompared = Readonly<{ added: readonly LineOfText[]; removed: number }>;
 
+export type RowBetweenTexts = Readonly<{ mark: " " | "-" | "+"; lineWithEnd: string }>;
+
 function linesWithEndsOf(text: string): string[] {
   return text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 }
@@ -20,28 +22,32 @@ function linesKeptFromEachPair(before: readonly string[], after: readonly string
   return kept;
 }
 
-export function compareLinesOfTexts(beforeText: string, afterText: string): LinesCompared {
+export function rowsBetweenTexts(beforeText: string, afterText: string): RowBetweenTexts[] {
   const before = linesWithEndsOf(beforeText);
   const after = linesWithEndsOf(afterText);
   const kept = linesKeptFromEachPair(before, after);
   const keptAt = (from: number, to: number) => kept[from]?.[to] ?? 0;
-  const added: LineOfText[] = [];
-  let removed = 0;
+  const rows: RowBetweenTexts[] = [];
   let from = 0;
   let to = 0;
   while (from < before.length || to < after.length) {
     const isSame = from < before.length && to < after.length && before[from] === after[to];
     const isRemoval = !isSame && from < before.length && keptAt(from + 1, to) >= keptAt(from, to + 1);
-    if (isSame) {
-      from += 1;
-      to += 1;
-    } else if (isRemoval) {
-      removed += 1;
-      from += 1;
-    } else {
-      added.push({ line: to + 1, text: (after[to] ?? "").replace(/\n$/, "") });
-      to += 1;
-    }
+    if (isSame) rows.push({ mark: " ", lineWithEnd: after[to] ?? "" });
+    else if (isRemoval) rows.push({ mark: "-", lineWithEnd: before[from] ?? "" });
+    else rows.push({ mark: "+", lineWithEnd: after[to] ?? "" });
+    if (isSame || isRemoval) from += 1;
+    if (!isRemoval) to += 1;
   }
-  return { added, removed };
+  return rows;
+}
+
+export function compareLinesOfTexts(beforeText: string, afterText: string): LinesCompared {
+  const rows = rowsBetweenTexts(beforeText, afterText);
+  const added = rows
+    .filter(({ mark }) => mark !== "-")
+    .flatMap(({ mark, lineWithEnd }, index) =>
+      mark === "+" ? [{ line: index + 1, text: lineWithEnd.replace(/\n$/, "") }] : [],
+    );
+  return { added, removed: rows.filter(({ mark }) => mark === "-").length };
 }

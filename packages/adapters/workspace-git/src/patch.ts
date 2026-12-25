@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type AddedLine, addedLinesOfPatch } from "@boros/kernel";
-import { type Bound, outputInside } from "./git.ts";
+import { type Bound, gitOutput, outputInside } from "./git.ts";
 
 /** How the file that holds the change of a stream is named, beside the copy of its files. */
 const PATCH_SUFFIX = ".patch";
@@ -62,15 +62,36 @@ export async function writePatch(
 }
 
 const ADDED_FOLDER_PREFIX = "boros-added-";
-const ADDED_PATCH_FILE = "candidate.patch";
+const BROUGHT_FOLDER_PREFIX = "boros-brought-";
+const TEMPORARY_PATCH_FILE = "candidate.patch";
 
-export async function addedLinesOf(checkout: Bound, candidate: string, trunk: string): Promise<AddedLine[]> {
-  const folder = await mkdtemp(join(tmpdir(), ADDED_FOLDER_PREFIX));
+async function readPatchWrittenInTemporaryFolder(
+  folderPrefix: string,
+  writeInto: (path: string) => Promise<unknown>,
+): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), folderPrefix));
   try {
-    const into = join(folder, ADDED_PATCH_FILE);
-    await writePatch(checkout, candidate, trunk, into);
-    return addedLinesOfPatch(await readFile(into, "utf8"));
+    const into = join(folder, TEMPORARY_PATCH_FILE);
+    await writeInto(into);
+    return await readFile(into, "utf8");
   } finally {
     await rm(folder, { recursive: true });
   }
+}
+
+export async function addedLinesOf(checkout: Bound, candidate: string, trunk: string): Promise<AddedLine[]> {
+  const patch = await readPatchWrittenInTemporaryFolder(ADDED_FOLDER_PREFIX, (into) =>
+    writePatch(checkout, candidate, trunk, into),
+  );
+  return addedLinesOfPatch(patch);
+}
+
+// why: git writes longer short names as a repository grows, so the same patch would read otherwise later; held by "is the same text when the repository would shorten names to another length"
+const WHOLE_NAMES_OF_CONTENTS = "--full-index";
+
+export function patchBetweenCommits(repository: string, before: string, after: string): Promise<string> {
+  const compared = [...AS_THEY_ARE, "diff", ...PLAIN, ...WHOLE, WHOLE_NAMES_OF_CONTENTS];
+  return readPatchWrittenInTemporaryFolder(BROUGHT_FOLDER_PREFIX, (into) =>
+    gitOutput(repository, [...compared, `--output=${into}`, before, after]),
+  );
 }

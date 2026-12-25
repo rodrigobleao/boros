@@ -11,6 +11,11 @@ import {
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { onPlanReport } from "./decide-planning.ts";
+import {
+  onDefectsTakenReport,
+  onEffectFailureReport,
+  onSecondReadingReport,
+} from "./decide-second-reading.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
@@ -144,7 +149,11 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportIntegration":
       return onIntegrationReport(state, command, policy);
     case "ReportEffectFailure":
-      return accept([{ type: "StreamParked", reason: "effect_failed", detail: command.why }]);
+      return onEffectFailureReport(state, command);
+    case "ReportSecondReading":
+      return onSecondReadingReport(state, command);
+    case "ReportDefectsTaken":
+      return onDefectsTakenReport(state, command);
     case "CancelStream":
       return onCancel(state, command);
     case "ResumeStream":

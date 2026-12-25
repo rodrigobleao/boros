@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "payment-address-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-address",
+    "sequence": 10,
+    "causedBy": "payment-address-command-10",
+    "occurredAt": 1766800600000
+  },
+  "body": {
+    "type": "SecondReadingPostponed",
+    "runtime": "codex",
+    "until": 1766807000000,
+    "why": "The quota of the runtime is used up.",
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    },
+    "model": "model-b"
+  }
+}

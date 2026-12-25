@@ -1,6 +1,6 @@
 import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
 import { writeFact } from "./evidence-fact.ts";
-import { eventsUpToEntryIntoTrunk, sessionsOf, stateOf, usageOf } from "./history.ts";
+import { historyUpToMerge, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { countWithNoun } from "./text.ts";
 
@@ -53,11 +53,11 @@ function timeSpentWorking(history: History, first: number): number {
  */
 export function longIn(histories: readonly History[], since: Instant): Ranked {
   return new Map(
-    histories.flatMap((history): [string, number][] => {
+    histories.map(historyUpToMerge).flatMap((history): [string, number][] => {
       const [opening] = history;
       if (opening === undefined) return [];
       const { stream } = opening.meta;
-      const instants = eventsUpToEntryIntoTrunk(history).map((event) => event.meta.occurredAt);
+      const instants = history.map((event) => event.meta.occurredAt);
       const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
       const steps = planned?.type === "StreamPlanned" ? planned.plan.length : 0;
       const sessions = sessionsOf(history);

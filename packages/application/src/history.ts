@@ -5,7 +5,6 @@ import {
   evolve,
   type Finding,
   type GateFailure,
-  isTrunkRead,
   NO_USAGE,
   type Opening,
   type ParkReason,
@@ -70,6 +69,11 @@ export function openingOf(history: readonly StoredEvent[]): CommandId | undefine
   return history[0]?.meta.causedBy;
 }
 
+export function historyUpToMerge(history: readonly StoredEvent[]): readonly StoredEvent[] {
+  const merge = history.findIndex(({ body }) => body.type === "StreamMerged");
+  return merge < 0 ? history : history.slice(0, merge + 1);
+}
+
 /** What the work of a stream consumed: its planning, its runs and its reviews, also the ones that failed. */
 export function usageOf(history: readonly StoredEvent[]): RunUsage {
   return history.reduce(
@@ -128,6 +132,10 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "ReviewFailed":
     case "StreamRebased":
     case "StreamMerged":
+    case "SecondReadingAsked":
+    case "SecondReadingPostponed":
+    case "SecondReadingRecorded":
+    case "DefectsReported":
     case "ChangeRecorded":
     case "TrunkAskedAgain":
     case "TrunkPassed":
@@ -151,7 +159,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
 export function sessionsInPlace(history: readonly StoredEvent[]): number {
   let inPlace = false;
   let sessions = 0;
-  for (const { body } of history) {
+  for (const { body } of historyUpToMerge(history)) {
     if (inPlace && "usage" in body && body.usage !== undefined) sessions += 1;
     inPlace = inPlaceAfter(body, inPlace);
   }
@@ -295,6 +303,11 @@ export function lastReviewRefusal(history: readonly StoredEvent[]): string | und
   return last?.body.type === "ReviewFailed" ? last.body.why : undefined;
 }
 
+export function wasLastAssessedChangeReviewed(history: readonly StoredEvent[]): boolean {
+  const last = history.findLast(({ body }) => body.type === "ChangeAssessed" || body.type === "ReviewPassed");
+  return last?.body.type === "ReviewPassed";
+}
+
 /**
  * Whether the change of a stream, as it was last assessed, changes no file: its author says that
  * the trunk already did what was asked. No when the change was never assessed.
@@ -302,10 +315,6 @@ export function lastReviewRefusal(history: readonly StoredEvent[]): string | und
 export function changedNothing(history: readonly StoredEvent[]): boolean {
   const assessed = history.findLast((event) => event.body.type === "ChangeAssessed");
   return assessed?.body.type === "ChangeAssessed" && assessed.body.files === 0;
-}
-
-export function eventsUpToEntryIntoTrunk(history: readonly StoredEvent[]): readonly StoredEvent[] {
-  return history.filter(({ body }) => !isTrunkRead(body));
 }
 
 /**

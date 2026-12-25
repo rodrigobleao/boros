@@ -135,7 +135,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   pullRequests            a GitHub pull request for each stream, as the record of what
                           entered the trunk and why; nobody approves it
   improve                 lets boros ask work of the project by itself, from what it
-                          measured: perDay requests in 24 hours, open under way at once
+                          measured: perDay requests in 24 hours, open under way at once,
+                          and one more to mend what a second reading found
 
   The whole description is the schema of the project file, ProjectConfigSchema in
   packages/application/src/project.ts.

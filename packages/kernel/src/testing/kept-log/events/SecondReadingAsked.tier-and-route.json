@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "id": "payment-address-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-address",
+    "sequence": 8,
+    "causedBy": "payment-address-command-08",
+    "occurredAt": 1766800480000
+  },
+  "body": {
+    "type": "SecondReadingAsked",
+    "head": "2222222222222222222222222222222222222222",
+    "tier": "T3",
+    "route": {
+      "runtime": "codex",
+      "model": "model-b"
+    }
+  }
+}

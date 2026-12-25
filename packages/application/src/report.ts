@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import {
   changedNothing,
-  eventsUpToEntryIntoTrunk,
+  historyUpToMerge,
   refusalsNotRepeated,
   sessionsInPlace,
   stateOf,
@@ -173,7 +173,7 @@ function sessionsIn(history: readonly StoredEvent[]): number {
 }
 
 function msFromOpeningToEntry(history: readonly StoredEvent[]): number {
-  const instants = eventsUpToEntryIntoTrunk(history).map(({ meta }) => meta.occurredAt);
+  const instants = history.map(({ meta }) => meta.occurredAt);
   return Math.max(...instants) - Math.min(...instants);
 }
 
@@ -222,7 +222,7 @@ function sortStreamsByEnding(inTime: readonly (readonly StoredEvent[])[]) {
   let open = 0;
   for (const history of inTime) {
     const state = stateOf(history);
-    if (state.status === "merged") merged.push(history);
+    if (state.status === "merged") merged.push(historyUpToMerge(history));
     else if (state.status === "parked") parked[state.reason] = (parked[state.reason] ?? 0) + 1;
     else open += 1;
   }

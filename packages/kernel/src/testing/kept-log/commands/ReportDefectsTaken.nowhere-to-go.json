@@ -1,0 +1,7 @@
+{
+  "type": "ReportDefectsTaken",
+  "ask": 10,
+  "outcome": {
+    "kind": "nowhere"
+  }
+}

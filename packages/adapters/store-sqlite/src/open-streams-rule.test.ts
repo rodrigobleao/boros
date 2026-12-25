@@ -41,7 +41,9 @@ describe("the change of the tables that fills the open streams", () => {
     await fc.assert(
       fc.asyncProperty(lives, async (drawn) => {
         const streams = drawn
-          .map(([steps, limits, picks]) => walk(steps, limits, picks, true))
+          .map(([steps, limits, picks]) =>
+            walk(steps, { ...limits, secondReading: { tiers: [] } }, picks, true),
+          )
           .filter(couldBeThereBeforeTheChange);
         const file = join(mkdtempSync(join(root, `database-${++databases}-`)), "boros.db");
         const old = new DatabaseSync(file);

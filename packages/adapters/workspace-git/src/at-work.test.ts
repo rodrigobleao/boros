@@ -32,6 +32,7 @@ let dead: GitWorkspaces;
 let data: string;
 /** The commit that the second stream sealed, which the trunk then left behind. */
 let sealed: CommitId;
+let entered: CommitId;
 /** The processes that a test started. Each is ended after the test, however it went. */
 let started: ChildProcess[];
 /** The waits that were made for a git to end, and what each of them waits for. */
@@ -72,8 +73,8 @@ beforeEach(async () => {
     return dead.seal(project, stream, label);
   };
   sealed = await work(second, "endpoint.txt");
-  const trunk = await work(first, "model.txt");
-  await dead.integrate(project, first, trunk);
+  entered = await work(first, "model.txt");
+  await dead.integrate(project, first, entered);
 });
 
 afterEach(() => {
@@ -199,6 +200,7 @@ const inARepository = {
   "the first workspace of a stream": (boros: GitWorkspaces) => boros.prepare(project, third),
   seal: (boros: GitWorkspaces) => boros.seal(project, second, label),
   changes: (boros: GitWorkspaces) => boros.changes(project, second, sealed),
+  "the patch": (boros: GitWorkspaces) => boros.patchBroughtIntoTrunk(project, first, entered),
   onTrunk: (boros: GitWorkspaces) => boros.onTrunk(project, second, sealed),
   trunkHead: (boros: GitWorkspaces) => boros.trunkHead(project),
   trunkFile: (boros: GitWorkspaces) => boros.trunkFile(project, "README.md"),

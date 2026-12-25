@@ -8,7 +8,7 @@ import { type StreamEvent, StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
 import { PlanSchema } from "./plan.ts";
 import { NO_USAGE, type Route } from "./run.ts";
-import { ABSENT, type StreamState } from "./state.ts";
+import { ABSENT, isWaitingForSecondReading, type StreamState } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -19,6 +19,7 @@ const isPostponed = (event: StreamEvent): event is PostponedEvent => "runtime" i
 /** The route that was asked for the work that a stream waits for: its agent, or its reviewer. */
 function askedRoute(state: StreamState): Route | undefined {
   if (state.status === "reviewing") return state.reviewer;
+  if (isWaitingForSecondReading(state)) return state.secondReading.route;
   return "route" in state ? state.route : undefined;
 }
 
@@ -47,7 +48,7 @@ function expectHeldAsAsked(turn: Turn): void {
 }
 
 describe("a report of work that its runtime could not take", () => {
-  it.each(["ReportPlan", "ReportRun", "ReportDiagnosis", "ReportReview"])(
+  it.each(["ReportPlan", "ReportRun", "ReportDiagnosis", "ReportReview", "ReportSecondReading"])(
     "is a command, %s, with the model that the runtime refused for and without one",
     (type) => {
       const whole = { kind: "postponed", until: instantAt(60), why: "out of quota" };
@@ -80,6 +81,7 @@ describe("an event of work that a hold moved or put off", () => {
     { type: "DiagnosisPostponed", step: 0, ...refused },
     { type: "ReplanningPostponed", ...refused },
     { type: "ReviewPostponed", round: 1, ...refused },
+    { type: "SecondReadingPostponed", ...refused },
   ])("is read back with the model that is held: $type", (event) => {
     expect(StreamEventSchema.parse(event)).toStrictEqual(event);
   });

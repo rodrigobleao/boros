@@ -1,8 +1,11 @@
-import { oneLine, type WorkSummary } from "@boros/application";
+import { countWithNoun, oneLine, type SecondReadingTold, type WorkSummary } from "@boros/application";
 import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
 import { withoutTerminalSequences } from "./history.ts";
+import { routeShown } from "./history-routes.ts";
+import { defectsReportShown } from "./history-second-reading.ts";
+import { findingShown } from "./history-words.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -48,6 +51,32 @@ function describeTrunkAfterEntry(trunk: WorkSummary["merged"][number]["trunk"]):
   }
 }
 
+function secondReadingVerdictShown(verdict: SecondReadingTold["verdict"]): string {
+  switch (verdict.kind) {
+    case "waiting":
+      return "waiting for its verdict";
+    case "no_defect_found":
+      return "no defect found";
+    case "defects_found":
+      return `${countWithNoun(verdict.count, "defect")} found`;
+    case "no_verdict":
+      return `no verdict: ${oneLine(verdict.why)}`;
+    case "no_other_route":
+      return "not read again: every route of the policy had reviewed the change";
+  }
+}
+
+function secondReadingLines(told: SecondReadingTold): string[] {
+  const { stream, intent, commit, tier, route, verdict, defectsReport } = told;
+  const reader = route === undefined ? "" : `, second reading by ${routeShown(route)}`;
+  const findings = verdict.kind === "defects_found" ? verdict.findings : [];
+  return [
+    `${named(stream, intent)}  commit ${short(commit)}, tier ${tier}${reader}: ${secondReadingVerdictShown(verdict)}`,
+    ...findings.map((finding) => `  - ${findingShown(finding)}`),
+    ...(defectsReport === undefined ? [] : [`  ${defectsReportShown(defectsReport)}`]),
+  ].map(withoutTerminalSequences);
+}
+
 /** A summary as a person reads it, from top to bottom. What was consumed is the total of the window, with the looks. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
@@ -80,6 +109,11 @@ export function summaryLines(found: WorkSummary): string[] {
     ...section("reached the trunk", "nothing", merged),
     ...section("stopped", "nothing", stopped),
     ...section("ended above what its request lets into the trunk", "nothing", above),
+    ...section(
+      "second readings of what reached the trunk",
+      "none",
+      found.secondReadings.flatMap(secondReadingLines),
+    ),
     ...section("taken for granted by the planners", "nothing", assumed),
     ...section("asked by boros itself, and what each request rests on", "nothing", proposed),
     ...section("checks that refused and then passed when asked again", "none", changed),

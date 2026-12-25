@@ -49,7 +49,10 @@ function verdictOf(answer: unknown): ReviewOutcome {
 }
 
 /** What the review concluded. A review that could not be done is never an approval. */
-function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding): ReviewOutcome {
+export function readReviewOutcome(
+  app: Pick<Application, "clock" | "policy">,
+  ending: RunEnding,
+): ReviewOutcome {
   switch (ending.kind) {
     case "answered":
       return verdictOf(ending.answer);
@@ -114,5 +117,5 @@ export async function carryOutReview(
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
   await app.workspaces.clearAndKeepReviewed(project, pending.stream, effect.head);
-  return { type: "ReportReview", outcome: outcomeOf(app, report.ending), usage: report.usage };
+  return { type: "ReportReview", outcome: readReviewOutcome(app, report.ending), usage: report.usage };
 }

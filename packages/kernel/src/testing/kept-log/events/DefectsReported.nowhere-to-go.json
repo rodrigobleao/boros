@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "payment-address-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-address",
+    "sequence": 12,
+    "causedBy": "payment-address-command-12",
+    "occurredAt": 1766800720000
+  },
+  "body": {
+    "type": "DefectsReported",
+    "report": {
+      "kind": "nowhere"
+    }
+  }
+}

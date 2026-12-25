@@ -1,0 +1,18 @@
+{
+  "kind": "ReportDefects",
+  "commit": "3333333333333333333333333333333333333333",
+  "tier": "T3",
+  "readBy": {
+    "runtime": "codex",
+    "model": "model-b"
+  },
+  "findings": [
+    {
+      "path": "src/price.ts",
+      "line": 12,
+      "problem": "The price is rounded before the discount is applied.",
+      "evidence": "A price of 10.05 with half off gives 5.03, and the test expects 5.02."
+    }
+  ],
+  "ask": 10
+}
