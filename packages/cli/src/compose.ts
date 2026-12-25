@@ -7,18 +7,20 @@ import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
-import { InstantSchema } from "@boros/kernel";
+import { InstantSchema, type Policy, type StartConditions } from "@boros/kernel";
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
+import { commitOf } from "./commit.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { VolumeDisk } from "./disk.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { makeDataFolder } from "./folders.ts";
 import { IDS } from "./ids.ts";
 import { withGitHub } from "./issues.ts";
+import { policyHashOf } from "./policy-hash.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
 import { thisMachine } from "./service.ts";
@@ -64,6 +66,11 @@ export type Installation = {
 /** The clock of the machine: the one place of boros that reads the time. */
 export const CLOCK: Clock = { now: () => InstantSchema.parse(Date.now()) };
 
+function startConditionsUnder(policy: Policy): StartConditions {
+  const borosCommit = commitOf();
+  return { policyHash: policyHashOf(policy), ...(borosCommit === undefined ? {} : { borosCommit }) };
+}
+
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
@@ -106,6 +113,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     clock: CLOCK,
     ids: IDS,
     policy,
+    startConditions: startConditionsUnder(policy),
     projects: { find: (id) => projects.find((each) => each.id === id), all: () => projects },
     runtime,
     workspaces,

@@ -342,6 +342,13 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A route of the policy may name in `whileHeld` the route to use while it is held: the work goes there, says which route it stands in for, and comes back once the hold ends.
    A role that names none waits, and one whose two routes are held waits for the first.
    `boros history` and the commit of a step name both routes of work done so, the one that did it and the held one it stood in for, and `boros report` counts the sessions of streams that ran so.
+   The event that starts a planning, a run, a diagnosis or a review says the hash of the policy in force and the commit of boros that runs the work, each one only when the decision was given it.
+   The entry point makes both once, as it puts the application together, and `GET /service` answers that same commit.
+   The hash is of the policy as its schema parsed it, with its keys sorted, so another layout or another order of the keys of the file is the same policy.
+   The commit is the one that the folder of boros has checked out: changes that were not committed are not told by it, and where git gives no commit the events say none.
+   `boros report` and `GET /projects/{project}/report` give the numbers of the streams once more for each hash and for each commit.
+   A stream counts under the first ones that its events say, and its approval at the first reading counts under those of the assessment that started that reading, so an entry may count a review of a stream that another entry counts.
+   What was recorded without a hash or a commit is one entry that names none.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.

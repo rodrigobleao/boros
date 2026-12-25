@@ -285,7 +285,10 @@ describe("the kept log of the repository rules", () => {
   it("knows which fields each kind may leave out, those with a default too, and no field it requires", () => {
     const { events, commands, effects } = kindsOfTheLog();
 
-    expect(events).toContainEqual({ name: "PlanningStarted", optionalKeys: ["standsInFor"] });
+    expect(events).toContainEqual({
+      name: "PlanningStarted",
+      optionalKeys: ["standsInFor", "policyHash", "borosCommit"],
+    });
     expect(events.find(({ name }) => name === "StepRetryGranted")?.optionalKeys).toContain("rescue");
     expect(commands).toContainEqual({ name: "StartWork", optionalKeys: ["held"] });
     expect(effects).toContainEqual({ name: "DiagnoseStep", optionalKeys: ["notBefore"] });

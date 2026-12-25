@@ -29,7 +29,8 @@ export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind }
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
-export { type Opening, policyOfStream } from "./policy/request.ts";
+export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
+export { type Opening, policyOfStream, type StartConditions } from "./policy/request.ts";
 export {
   type NamedRoute,
   proposeRoutingOf,

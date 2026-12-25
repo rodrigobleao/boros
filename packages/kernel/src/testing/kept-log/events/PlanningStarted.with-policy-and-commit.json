@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "gift-cards-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 2,
+    "causedBy": "gift-cards-command-02",
+    "occurredAt": 1766900060000
+  },
+  "body": {
+    "type": "PlanningStarted",
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    },
+    "policyHash": "5555555555555555",
+    "borosCommit": "6666666666666666666666666666666666666666"
+  }
+}

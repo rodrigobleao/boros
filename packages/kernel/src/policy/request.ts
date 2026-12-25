@@ -1,6 +1,8 @@
+import type { CommitId } from "../work/plan.ts";
 import type { Tier } from "../work/risk.ts";
 import { policyOfOwnWork } from "./own-work.ts";
 import type { Policy } from "./policy.ts";
+import type { PolicyHash } from "./policy-hash.ts";
 
 /** How a stream was opened, as far as what it is held to goes. */
 export type Opening = {
@@ -10,11 +12,13 @@ export type Opening = {
   readonly autonomy: Tier | undefined;
 };
 
+export type StartConditions = { readonly policyHash?: PolicyHash; readonly borosCommit?: CommitId };
+
 /**
  * What one stream is held to: a policy and, when boros opened the stream for itself, the mark of
  * that. Nobody asked for such work, so what is said of it never sends anyone to ask for it again.
  */
-export type Held = Policy & { readonly own?: true };
+export type Held = Policy & { readonly own?: true; readonly startConditions?: StartConditions };
 
 /**
  * The policy that one stream is held to, made from the policy of the owner and from how the stream
@@ -25,7 +29,9 @@ export type Held = Policy & { readonly own?: true };
  * - Work that boros asked of itself is held to the policy of such work, whatever it names: boros
  *   never says how far its own change may go.
  */
-export function policyOfStream(policy: Policy, opening: Opening): Held {
-  if (opening.own) return { ...policyOfOwnWork(policy), own: true };
-  return { ...policy, risk: { ...policy.risk, autonomy: opening.autonomy ?? policy.risk.autonomy } };
+export function policyOfStream(policy: Policy, opening: Opening, startConditions?: StartConditions): Held {
+  const passedOn = startConditions === undefined ? {} : { startConditions };
+  if (opening.own) return { ...policyOfOwnWork(policy), own: true, ...passedOn };
+  const risk = { ...policy.risk, autonomy: opening.autonomy ?? policy.risk.autonomy };
+  return { ...policy, risk, ...passedOn };
 }

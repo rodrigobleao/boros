@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { EXIT_USAGE } from "./constants.ts";
+import { policyHashOf } from "./policy-hash.ts";
 import { summaryLines } from "./summary.ts";
 import {
   installTestProject,
@@ -48,6 +49,8 @@ describe("the report of a project, with real git and a real database", () => {
         "gates     0 refusals asked again, 0 of them did not repeat",
         "routes    0 sessions on another route while their own was held",
         "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 1 stream reached the trunk without it",
+        `policy    ${policyHashOf(installed.settings.policy)}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00`,
+        `boros     ${app.startConditions?.borosCommit?.slice(0, 10) ?? "not recorded"}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00`,
         "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
         "spent     0 tokens, $0.00",
       ]);

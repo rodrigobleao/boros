@@ -141,7 +141,7 @@ export function onChangeReport(
     because,
     files,
     lines: command.change.lines,
-    ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
+    ...(needsReview ? { reviewer: reviewerOf(policy), ...policy.startConditions } : {}),
     ...(judges ? { judges } : {}),
   };
   // A change that goes on unread holds nothing that was let in, which would have sent it to a
@@ -205,7 +205,7 @@ export function onReviewReport(
 export function onIntegrationGates(
   state: StreamState,
   command: CommandOf<"ReportGates">,
-  policy: Policy,
+  policy: Held,
 ): Decision {
   if (state.status !== "reverifying") return reject(state, "stale_report");
   if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "integration" }]);
@@ -226,7 +226,7 @@ export function onIntegrationGates(
 export function onIntegrationReport(
   state: StreamState,
   command: CommandOf<"ReportIntegration">,
-  policy: Policy,
+  policy: Held,
 ): Decision {
   if (state.status !== "integrating") return reject(state, "stale_report");
   switch (command.outcome.kind) {

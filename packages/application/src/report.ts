@@ -1,9 +1,11 @@
 import {
   addUsage,
+  CommitIdSchema,
   type Instant,
   NO_USAGE,
   type ParkReason,
   ParkReasonSchema,
+  PolicyHashSchema,
   RunUsageSchema,
   totalTokens,
 } from "@boros/kernel";
@@ -12,6 +14,7 @@ import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf 
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
+import { groupStreamsByStartCondition } from "./report-splits.ts";
 
 const count = z.number().int().nonnegative();
 const middle = z.number().nonnegative().optional();
@@ -34,7 +37,7 @@ type OwnerSteps = z.infer<typeof OwnerStepsSchema>;
  * are the numbers that the charter sets targets for, so that a change to boros can be judged by
  * what it did to them.
  */
-export const WorkReportSchema = z.object({
+const PeriodReportSchema = z.object({
   streams: count,
   merged: count,
   /** Of the streams that reached the trunk, the ones whose change changes no file: the request already held. */
@@ -81,6 +84,13 @@ export const WorkReportSchema = z.object({
   owner: OwnerStepsSchema,
   /** Of the streams that reached the trunk, the ones that got there without the owner stepping in. */
   mergedWithoutOwner: count,
+});
+const StreamsReportSchema = PeriodReportSchema.omit({ looks: true });
+type StreamsReport = z.infer<typeof StreamsReportSchema>;
+
+export const WorkReportSchema = PeriodReportSchema.extend({
+  byPolicyHash: z.array(StreamsReportSchema.extend({ policyHash: PolicyHashSchema.optional() })),
+  byBorosCommit: z.array(StreamsReportSchema.extend({ borosCommit: CommitIdSchema.optional() })),
 });
 export type WorkReport = z.infer<typeof WorkReportSchema>;
 
@@ -173,6 +183,28 @@ export function reportOf(
     const first = history[0];
     return first !== undefined && (since === undefined || first.meta.occurredAt >= since);
   });
+  const looks = looksCounted(recorded, ({ recordedAt }) => since === undefined || recordedAt >= since);
+  const counted = countStreams(inTime, inTime, contenders);
+  return {
+    ...counted,
+    usage: addUsage(counted.usage, looks.usage),
+    looks,
+    byPolicyHash: groupStreamsByStartCondition(inTime, ({ policyHash }) => policyHash).map(
+      ({ condition, started, firstReviewed }) => ({
+        policyHash: condition,
+        ...countStreams(started, firstReviewed, contenders),
+      }),
+    ),
+    byBorosCommit: groupStreamsByStartCondition(inTime, ({ borosCommit }) => borosCommit).map(
+      ({ condition, started, firstReviewed }) => ({
+        borosCommit: condition,
+        ...countStreams(started, firstReviewed, contenders),
+      }),
+    ),
+  };
+}
+
+function sortStreamsByEnding(inTime: readonly (readonly StoredEvent[])[]) {
   const parked: Partial<Record<ParkReason, number>> = {};
   const merged: (readonly StoredEvent[])[] = [];
   let open = 0;
@@ -182,13 +214,20 @@ export function reportOf(
     else if (state.status === "parked") parked[state.reason] = (parked[state.reason] ?? 0) + 1;
     else open += 1;
   }
-  const verdicts = inTime.flatMap((history) => firstVerdict(history) ?? []);
+  return { merged, parked, open };
+}
+
+function countStreams(
+  inTime: readonly (readonly StoredEvent[])[],
+  firstReviewed: readonly (readonly StoredEvent[])[],
+  contenders: number,
+): StreamsReport {
+  const { merged, parked, open } = sortStreamsByEnding(inTime);
+  const verdicts = firstReviewed.flatMap((history) => firstVerdict(history) ?? []);
   const steps = inTime.map(stepsOf);
   const doubts = inTime.map(doubtsOf);
   const owner = inTime.map(ownerStepsOf);
   const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
-  const looks = looksCounted(recorded, ({ recordedAt }) => since === undefined || recordedAt >= since);
-  const streamsUsage = inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE);
   return {
     streams: inTime.length,
     merged: merged.length,
@@ -201,8 +240,7 @@ export function reportOf(
     msToMerge: median(
       merged.map((history) => (history.at(-1)?.meta.occurredAt ?? 0) - (history[0]?.meta.occurredAt ?? 0)),
     ),
-    usage: addUsage(streamsUsage, looks.usage),
-    looks,
+    usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
     reviewed: verdicts.length,
     approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,
     ladder: ladderOf(inTime, contenders),

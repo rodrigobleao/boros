@@ -5,14 +5,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { mintToken } from "@boros/api";
 import { ServiceSchema } from "@boros/application";
 import { handClock, TEST_PROJECT, testApplication } from "@boros/application/testing";
+import { CommitIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RequestSchema, submit } from "./commands.ts";
+import { RequestSchema, submit, work } from "./commands.ts";
+import { commitOf } from "./commit.ts";
+import { compose } from "./compose.ts";
 import { VERSION } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
+import { installTestProject, requestOf } from "./testing/installation.ts";
 
-const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-// The commit is asked of git as boros starts to serve: here it is a known one, whatever folder the test runs in.
-vi.mock("./commit.ts", () => ({ commitOf: () => COMMIT }));
+const COMMIT = CommitIdSchema.parse("0123456789abcdef0123456789abcdef01234567");
+vi.mock("./commit.ts", () => ({ commitOf: vi.fn(() => COMMIT) }));
 
 const ana = mintToken("ana");
 const access = { tokens: [ana.entry] };
@@ -35,7 +38,8 @@ afterEach(async () => {
 describe("a boros that serves", () => {
   it("says the version and the commit of its code, and since when it serves", async () => {
     const clock = handClock(START_MS);
-    serving = await serve(testApplication({ clock }), dataDir, access, "127.0.0.1:0");
+    const app = testApplication({ clock, startConditions: { borosCommit: COMMIT } });
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
     clock.advance(500);
 
     const answered = await fetch(`${serving.url}/v1/service`, { headers: authorized });
@@ -45,6 +49,32 @@ describe("a boros that serves", () => {
       servingSince: START_MS,
       at: START_MS + 500,
     });
+  });
+
+  it("says the commit that the start of a run recorded, and asks git for it once", async () => {
+    const installed = await installTestProject();
+    vi.mocked(commitOf).mockClear();
+    const app = compose(installed);
+    try {
+      const written = { title: "Add a note", path: "note.txt", content: "a note\n" };
+      const { stream } = await submit(app, installed.project, requestOf("notes", written));
+      await work(app, installed.dataDir);
+      const history = await app.store.transaction((tx) => tx.eventsOf(stream));
+      const recorded = history.flatMap(({ body }) => (body.type === "RunStarted" ? [body.borosCommit] : []));
+
+      serving = await serve(app, installed.dataDir, access, "127.0.0.1:0");
+      const answered = await fetch(`${serving.url}/v1/service`, { headers: authorized });
+      const { commit } = ServiceSchema.parse(await answered.json());
+
+      expect(recorded).toEqual([COMMIT]);
+      expect(commit).toBe(COMMIT);
+      expect(commitOf).toHaveBeenCalledTimes(1);
+    } finally {
+      await serving?.close();
+      serving = undefined;
+      await app.store.close();
+      installed.remove();
+    }
   });
 
   it("says how long ago the last pass of its work ended", async () => {

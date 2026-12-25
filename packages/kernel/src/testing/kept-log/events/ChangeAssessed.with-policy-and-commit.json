@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "gift-cards-event-16",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 16,
+    "causedBy": "gift-cards-command-16",
+    "occurredAt": 1766900900000
+  },
+  "body": {
+    "type": "ChangeAssessed",
+    "head": "1111111111111111111111111111111111111111",
+    "tier": "T2",
+    "because": "src/gift-cards.ts is T2.",
+    "files": 3,
+    "lines": 64,
+    "reviewer": {
+      "runtime": "codex",
+      "model": "model-b"
+    },
+    "policyHash": "5555555555555555",
+    "borosCommit": "6666666666666666666666666666666666666666"
+  }
+}

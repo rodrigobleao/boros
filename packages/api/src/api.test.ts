@@ -208,6 +208,8 @@ describe("the report of a project", () => {
     const report = await read(served.call("ana", "GET", `${shop}/report`), WorkReportSchema);
     expect(report).toMatchObject({ streams: 2, merged: 2, open: 0, planned: 2, sessionsPerMerged: 2 });
     expect(report.usage.costMicroUsd).toBeGreaterThan(0);
+    expect(report.byPolicyHash).toEqual([expect.objectContaining({ streams: 2, merged: 2 })]);
+    expect(report.byBorosCommit).toEqual([expect.objectContaining({ streams: 2, merged: 2 })]);
 
     const none = await read(served.call("ana", "GET", "/v1/projects/blog/report"), WorkReportSchema);
     expect(none).toMatchObject({ streams: 0, merged: 0 });

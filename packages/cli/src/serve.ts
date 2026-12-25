@@ -5,7 +5,6 @@ import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } 
 import { type Application, type Clock, saidBy, workUntilTold } from "@boros/application";
 import { InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
-import { commitOf } from "./commit.ts";
 import { VERSION } from "./constants.ts";
 import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "./daily-backups.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
@@ -135,7 +134,7 @@ export async function serve(
     app,
     access: new TokenAccess(access, app.clock),
     version: VERSION,
-    commit: commitOf(),
+    commit: app.startConditions?.borosCommit,
     since: app.clock.now(),
     lastPassEndedAt: () => watch.passesSoFar().lastEndedAt,
     onWork: () => wakes.wake(),

@@ -1,4 +1,3 @@
-import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
@@ -57,13 +56,15 @@ function startedOn(routing: Routing, { held }: CommandOf<"StartWork">): Start {
 }
 
 /** The scheduler says go: a stream with no plan starts its planning, and one with a plan its next step. */
-function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: Policy): Decision {
+function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: Held): Decision {
   if (state.status === "queued") {
-    return accept([{ type: "PlanningStarted", ...startedOn(planRoutingOf(policy), command) }]);
+    const start = startedOn(planRoutingOf(policy), command);
+    return accept([{ type: "PlanningStarted", ...start, ...policy.startConditions }]);
   }
   if (state.status !== "ready") return reject(state, "unexpected_command");
   const { step, attempt } = state;
-  return accept([{ type: "RunStarted", step, attempt, ...startedOn(runRoutingOf(policy, state), command) }]);
+  const start = startedOn(runRoutingOf(policy, state), command);
+  return accept([{ type: "RunStarted", step, attempt, ...start, ...policy.startConditions }]);
 }
 
 /**

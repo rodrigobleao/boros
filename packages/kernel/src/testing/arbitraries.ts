@@ -3,6 +3,7 @@ import type { Actor } from "../envelope/actor.ts";
 import type { CommandMeta } from "../envelope/command.ts";
 import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
+import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import {
   ActorIdSchema,
   CommandIdSchema,
@@ -64,6 +65,13 @@ export const commitId = fc.stringMatching(/^[0-9a-f]{40}$/).map((raw) => CommitI
 export const anyCommitId = fc
   .stringMatching(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
   .map((raw) => CommitIdSchema.parse(raw));
+
+export const policyHash = fc.stringMatching(/^[0-9a-f]{16}$/).map((raw) => PolicyHashSchema.parse(raw));
+
+export const startConditions = fc.record(
+  { policyHash, borosCommit: commitId },
+  { requiredKeys: [], noNullPrototype: true },
+);
 
 /**
  * A place outside boros as a forge names one: the address of a page of the web, with a number or

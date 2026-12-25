@@ -13,6 +13,7 @@ import type {
   OrganizationId,
   Policy,
   ProjectId,
+  StartConditions,
   StreamCommand,
   StreamEvent,
   StreamId,
@@ -424,6 +425,7 @@ export type Application = {
   readonly clock: Clock;
   readonly ids: IdSource;
   readonly policy: Policy;
+  readonly startConditions?: StartConditions;
   readonly projects: ProjectDirectory;
   readonly runtime: AgentRuntime;
   readonly workspaces: Workspaces;

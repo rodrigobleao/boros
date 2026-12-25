@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { PlaceSchema } from "./place.ts";
 import {
@@ -57,6 +58,11 @@ const standsInFor = RouteSchema.optional();
  */
 const movesTo = z.object({ route: RouteSchema, standsInFor }).optional();
 
+const startConditionFields = {
+  policyHash: PolicyHashSchema.optional(),
+  borosCommit: CommitIdSchema.optional(),
+};
+
 /**
  * Everything that can happen to a stream. Events are facts: they are recorded once, never changed,
  * and the state of a stream is nothing more than its events applied in order.
@@ -74,7 +80,12 @@ export const planningEventSchemas = [
     askedIn: PlaceSchema.optional(),
     corrects: StreamIdSchema.optional(),
   }),
-  z.object({ type: z.literal("PlanningStarted"), route: RouteSchema, standsInFor }),
+  z.object({
+    type: z.literal("PlanningStarted"),
+    route: RouteSchema,
+    standsInFor,
+    ...startConditionFields,
+  }),
   z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
   z.object({
     type: z.literal("PlanningPostponed"),
@@ -101,6 +112,7 @@ export const stepEventSchemas = [
     attempt: AttemptSchema,
     route: RouteSchema,
     standsInFor,
+    ...startConditionFields,
   }),
   z.object({ type: z.literal("RunSucceeded"), ...ranFields, summary: SummarySchema }),
   z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
@@ -139,6 +151,7 @@ export const ladderEventSchemas = [
     step: StepIndexSchema,
     feedback: FeedbackSchema,
     route: RouteSchema,
+    ...startConditionFields,
   }),
   z.object({
     type: z.literal("StepDiagnosed"),
@@ -193,6 +206,7 @@ const changeEventsUpToTheMerge = [
     lines: z.number().int().nonnegative(),
     /** Who reviews the change. Absent when its tier needs no review. */
     reviewer: RouteSchema.optional(),
+    ...startConditionFields,
     /** What of its own judges the change touches. Absent when it touches none. */
     judges: JudgesSchema.optional(),
   }),

@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "id": "gift-cards-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 9,
+    "causedBy": "gift-cards-command-09",
+    "occurredAt": 1766900480000
+  },
+  "body": {
+    "type": "DiagnosisStarted",
+    "step": 0,
+    "feedback": {
+      "kind": "gate_failed",
+      "gate": "tests",
+      "detail": "1 test failed: the balance of a gift card"
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-c"
+    },
+    "policyHash": "5555555555555555",
+    "borosCommit": "6666666666666666666666666666666666666666"
+  }
+}

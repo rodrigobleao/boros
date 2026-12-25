@@ -32,6 +32,7 @@ import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, looksShown, shortened, tokensShown, usageShown } from "./format.ts";
+import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
@@ -186,6 +187,32 @@ function ladderLines({ attempts, diagnosis, rescue, contenders, replan }: WorkRe
   ];
 }
 
+const CONDITION_NOT_RECORDED = "not recorded";
+
+type SplitEntry = Pick<
+  WorkReport,
+  "streams" | "merged" | "reviewed" | "approvedAtFirstReading" | "costMicroUsdPerMerged"
+>;
+
+function describeSplitEntry(entry: SplitEntry): string {
+  const approval = `${entry.approvedAtFirstReading} of ${countWithNoun(entry.reviewed, "change")} approved at the first reading`;
+  const cost = `median cost per merged stream ${shown(entry.costMicroUsdPerMerged, costShown)}`;
+  return `${countWithNoun(entry.streams, "stream")}, ${entry.merged} merged, ${approval}, ${cost}`;
+}
+
+function splitLines({ byPolicyHash, byBorosCommit }: WorkReport): string[] {
+  return [
+    ...byPolicyHash.map(
+      (entry) => `policy    ${entry.policyHash ?? CONDITION_NOT_RECORDED}: ${describeSplitEntry(entry)}`,
+    ),
+    ...byBorosCommit.map((entry) => {
+      const { borosCommit } = entry;
+      const commit = borosCommit === undefined ? CONDITION_NOT_RECORDED : shortCommitShown(borosCommit);
+      return `boros     ${commit}: ${describeSplitEntry(entry)}`;
+    }),
+  ];
+}
+
 /** A report as a person reads it. What was spent is the total of the period, with the looks. */
 export function reportLines(found: WorkReport): string[] {
   const parked = Object.entries(found.parked).map(([reason, count]) => `${count} ${reason}`);
@@ -215,6 +242,7 @@ export function reportLines(found: WorkReport): string[] {
     `gates     ${countWithNoun(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
     `routes    ${countWithNoun(found.sessionsOnOtherRoute, "session")} on another route while their own was held`,
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
+    ...splitLines(found),
     `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,
   ];

@@ -1,4 +1,5 @@
 import type { Policy } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
 import type { GateRefusal } from "./commands.ts";
 import {
@@ -19,7 +20,7 @@ import type { StreamState } from "./state.ts";
  * said by the ladder.
  */
 
-export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Policy): Decision {
+export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Held): Decision {
   if (state.status !== "running") return reject(state, "stale_report");
   const { step, attempt } = state;
   const { outcome, usage } = command;
@@ -63,7 +64,7 @@ export function askedAgain(
   return [{ type: "GatesAskedAgain", purpose, gate: refusal.gate, detail: refusal.detail }];
 }
 
-export function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, policy: Policy): Decision {
+export function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, policy: Held): Decision {
   if (state.status !== "verifying") return reject(state, "stale_report");
   if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "step" }]);
   const { gate, detail } = command.outcome;

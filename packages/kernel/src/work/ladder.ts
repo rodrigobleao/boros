@@ -1,4 +1,5 @@
 import type { Policy } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
 import { diagnoseRoutingOf, plannerOf } from "../policy/routing.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
@@ -94,7 +95,7 @@ export function nextRung(progress: Progress, policy: Policy, feedback: Feedback)
 export function climb(
   progress: Progress,
   spentMicroUsd: number,
-  policy: Policy,
+  policy: Held,
   feedback: Feedback,
 ): StreamEvent[] {
   const rung = nextRung(progress, policy, feedback);
@@ -110,7 +111,7 @@ export function climb(
     case "retry":
       return [{ ...granted, rescue: false, clean: false }];
     case "diagnose":
-      return [{ type: "DiagnosisStarted", step, feedback, route: rung.route }];
+      return [{ type: "DiagnosisStarted", step, feedback, route: rung.route, ...policy.startConditions }];
     case "rescue":
       return [{ ...granted, rescue: true, clean: rung.clean }];
     case "compete":

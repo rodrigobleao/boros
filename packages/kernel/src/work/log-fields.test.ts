@@ -4,7 +4,7 @@ import { StreamEventSchema } from "./events.ts";
 import { MAX_GATE_NAME_CHARS } from "./plan.ts";
 import { MAX_PASSED_GATES } from "./run.ts";
 
-type NewField = "base" | "commit" | "gates" | "remote" | "onto" | "corrects";
+type NewField = "base" | "commit" | "gates" | "remote" | "onto" | "corrects" | "policyHash" | "borosCommit";
 
 type Line = Readonly<Record<string, unknown>>;
 
@@ -17,6 +17,7 @@ type Holder = Readonly<{
 }>;
 
 const COMMIT = "1111111111111111111111111111111111111111";
+const POLICY_HASH = "5555555555555555";
 const STREAM = "orders-page";
 const INTENT = "Add a page that lists the orders of the shop.";
 const PLAN = [
@@ -31,6 +32,7 @@ const USAGE = {
   durationMs: 64000,
   turns: 7,
 };
+const ROUTE = { runtime: "claude", model: "model-a" };
 const RAN = { step: 0, attempt: 1, usage: USAGE };
 const VALID: Readonly<Record<NewField, unknown>> = {
   base: COMMIT,
@@ -39,6 +41,8 @@ const VALID: Readonly<Record<NewField, unknown>> = {
   remote: true,
   onto: COMMIT,
   corrects: STREAM,
+  policyHash: POLICY_HASH,
+  borosCommit: COMMIT,
 };
 
 const HOLDERS: readonly Holder[] = [
@@ -55,6 +59,47 @@ const HOLDERS: readonly Holder[] = [
     line: { type: "StreamPlanned", intent: INTENT, plan: PLAN },
     inOutcome: false,
     fields: ["corrects"],
+  },
+  {
+    name: "PlanningStarted",
+    read: "event",
+    line: { type: "PlanningStarted", route: ROUTE },
+    inOutcome: false,
+    fields: ["policyHash", "borosCommit"],
+  },
+  {
+    name: "RunStarted",
+    read: "event",
+    line: { type: "RunStarted", step: 0, attempt: 1, route: ROUTE },
+    inOutcome: false,
+    fields: ["policyHash", "borosCommit"],
+  },
+  {
+    name: "DiagnosisStarted",
+    read: "event",
+    line: {
+      type: "DiagnosisStarted",
+      step: 0,
+      feedback: { kind: "run_failed", why: "It does not build." },
+      route: ROUTE,
+    },
+    inOutcome: false,
+    fields: ["policyHash", "borosCommit"],
+  },
+  {
+    name: "ChangeAssessed",
+    read: "event",
+    line: {
+      type: "ChangeAssessed",
+      head: COMMIT,
+      tier: "T2",
+      because: "package.json is T2.",
+      files: 2,
+      lines: 12,
+      reviewer: ROUTE,
+    },
+    inOutcome: false,
+    fields: ["policyHash", "borosCommit"],
   },
   {
     name: "RunSucceeded",
@@ -135,6 +180,8 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "remote",
   "onto",
   "corrects",
+  "policyHash",
+  "borosCommit",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -146,6 +193,16 @@ const NOT_COMMIT_IDS: readonly unknown[] = [
   "g".repeat(40),
   42,
 ];
+const NOT_POLICY_HASHES: readonly unknown[] = [
+  "",
+  "5".repeat(15),
+  "5".repeat(17),
+  "A".repeat(16),
+  "g".repeat(16),
+  `${"5".repeat(15)}g`,
+  `g${"5".repeat(15)}`,
+  42,
+];
 const NOT_STREAM_IDS: readonly unknown[] = ["", "-orders", "orders page", "orders/page", "o".repeat(65), 42];
 const NOT_GATE_NAMES: readonly unknown[] = ["", "g".repeat(MAX_GATE_NAME_CHARS + 1), 42, null];
 const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
@@ -153,6 +210,8 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   commit: NOT_COMMIT_IDS,
   onto: NOT_COMMIT_IDS,
   corrects: NOT_STREAM_IDS,
+  policyHash: NOT_POLICY_HASHES,
+  borosCommit: NOT_COMMIT_IDS,
   remote: [false, "true", 1, null],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };

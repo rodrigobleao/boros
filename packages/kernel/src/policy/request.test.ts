@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { plan, policy, startConditions, TEST_POLICY } from "../testing/arbitraries.ts";
 import { approved, letsIn, reviewing, told } from "../testing/telling.ts";
 import { CHANGES, walk } from "../testing/walk.ts";
 import type { StreamEvent } from "../work/events.ts";
@@ -73,6 +73,16 @@ describe("the policy that one stream is held to", () => {
       fc.property(policy, named, (owner, autonomy) => {
         const held = policyOfStream(owner, { own: true, autonomy });
         expect(held).toStrictEqual({ ...policyOfOwnWork(owner), own: true });
+      }),
+    );
+  });
+
+  it("passes on the conditions of a start as given, whoever opened the stream, and changes nothing else for them", async () => {
+    await fc.assert(
+      fc.property(policy, fc.boolean(), named, startConditions, (owner, own, autonomy, conditions) => {
+        const held = policyOfStream(owner, { own, autonomy }, conditions);
+        const without = policyOfStream(owner, { own, autonomy });
+        expect(held).toStrictEqual({ ...without, startConditions: conditions });
       }),
     );
   });

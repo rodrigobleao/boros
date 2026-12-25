@@ -17,7 +17,7 @@ When all of it is in, a test of the kernel replays a kept log and fails when a f
 - `#1924` a boros that starts writes one row; T3; after this note.
 - `#1952` events carry facts, and the sentence is written where it is shown; T3, later; after `#1943`, `#1951`, the sweeps of the kernel (`#1829`) and this note.
 
-`events.ts` takes additions only, one open unit at a time: `#1847`, then `#1922`, then `#2109`, then the others as they are ready (`#1812`, `#2036`, `#1936`, `#2106`, `#2110`, `#1952`, later `#1977`).
+`events.ts` takes additions only, one open unit at a time: `#1847`, then `#1922`, then `#2109`, then the others as they are ready (`#1812`, `#2036`, `#1936`, `#2106`, `#2110`, `#1952`, `#2259`, later `#1977`).
 On `project.ts` each addition after `#1937` rewrites the reference file on purpose (`#1938`, `#1969`, later `#2105` and `#1990`); `#2032` restructures it; `#1939` comes after `#1938`, `#1969` and `#2032`, and leaves the reference file as it was.
 
 ## The shape when it is done
@@ -56,6 +56,8 @@ Every field that a unit adds to the log, all optional and absent from every even
 | `after`, the streams it comes after                                                          | `StreamOpened`, `StreamPlanned`, `OpenStream`, `PlanStream`                          | `#2109`                                       | the request                                                                  |
 | `cameAfter`                                                                                  | `StreamParked` with the reason `after_ended`                                         | `#2109`                                       | the decision on `AfterEnded`                                                 |
 | `interview`, the id of an answer                                                             | `StreamOpened` and `OpenStream`                                                      | `#2110`                                       | accepting                                                                    |
+| `policyHash`, a short hash of the policy in force                                            | `PlanningStarted`, `RunStarted`, `DiagnosisStarted`, `ChangeAssessed`                | `#2259`                                       | `#2259`; on `ChangeAssessed` only when it names a `reviewer`                 |
+| `borosCommit`, the commit of the boros that runs the work                                    | `PlanningStarted`, `RunStarted`, `DiagnosisStarted`, `ChangeAssessed`                | `#2259`                                       | `#2259`; on `ChangeAssessed` only when it names a `reviewer`                 |
 
 - New types and values: the event `RunRefused` (`#2036`), which spreads `ranFields` and is of the family `step`; the command `AfterEnded` (`#2109`); the outcome `refused` of a run and the park reason `model_refused` (`#2036`); the park reason `after_ended` (`#2109`).
 - The five families of events are declared as the table of `docs/design/stream-state.md` says, as the lists `StreamEventSchema` (`events.ts:273`) is built from.

@@ -13,7 +13,7 @@ export function everyDeath(calls: number): Death[] {
 
 /** A call to a port: the part of the application that holds the port, and the method that is called. */
 type Call = {
-  [Part in keyof Application]: `${Part}.${keyof Application[Part] & string}`;
+  [Part in keyof Application]-?: `${Part}.${keyof Application[Part] & string}`;
 }[keyof Application];
 
 /**

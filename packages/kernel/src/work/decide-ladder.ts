@@ -1,4 +1,5 @@
 import type { Policy } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
 import { diagnoseRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import {
@@ -37,7 +38,7 @@ export function saidWithoutNewPlan(failure: string): string {
 export function onDiagnosisReport(
   state: StreamState,
   command: CommandOf<"ReportDiagnosis">,
-  policy: Policy,
+  policy: Held,
 ): Decision {
   if (state.status !== "diagnosing") return reject(state, "stale_report");
   const { outcome, usage } = command;

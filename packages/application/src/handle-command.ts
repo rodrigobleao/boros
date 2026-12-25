@@ -36,7 +36,7 @@ export type CommandResult =
   | { readonly kind: "rejected"; readonly rejection: Rejection }
   | { readonly kind: "accepted"; readonly events: readonly StoredEvent[] };
 
-type Recorder = Pick<Application, "clock" | "ids" | "policy">;
+type Recorder = Pick<Application, "clock" | "ids" | "policy" | "startConditions">;
 
 function belongsElsewhere(history: readonly StoredEvent[], meta: CommandMeta): boolean {
   const origin = originOf(history);
@@ -175,7 +175,8 @@ export async function handleCommand(
   }
   // A stream is held to what was said when it was opened: what its request lets into the trunk, and
   // more than the owner asks of the rest, never less, when boros opened it for itself.
-  const decision = decide(before, command, policyOfStream(app.policy, openedAs(history)));
+  const held = policyOfStream(app.policy, openedAs(history), app.startConditions);
+  const decision = decide(before, command, held);
   if (!decision.ok) {
     await tx.recordCommand({ meta, stream, type, disposition: "rejected" });
     return { kind: "rejected", rejection: decision.refusal };

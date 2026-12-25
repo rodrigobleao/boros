@@ -1,4 +1,4 @@
-import type { Policy } from "@boros/kernel";
+import type { Policy, StartConditions } from "@boros/kernel";
 import type { ChangeRecords } from "../change-record.ts";
 import type { Examinable } from "../checkup.ts";
 import type { Inbox } from "../inbox.ts";
@@ -30,6 +30,7 @@ export function testApplication(parts: {
   store?: WorkStore;
   world?: FakeWorld;
   policy?: Policy;
+  startConditions?: StartConditions;
   ids?: IdSource;
   clock?: Clock;
   project?: ProjectConfig;
@@ -46,6 +47,7 @@ export function testApplication(parts: {
     clock: parts.clock ?? tickingClock(),
     ids: parts.ids ?? sequentialIds(),
     policy: parts.policy ?? TEST_POLICY,
+    ...(parts.startConditions === undefined ? {} : { startConditions: parts.startConditions }),
     projects: directoryOf(parts.project ?? TEST_PROJECT),
     runtime: world,
     workspaces: world,
