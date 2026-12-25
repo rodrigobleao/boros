@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { foldersIn, inspectJob } from "@boros/jobs";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -17,12 +18,14 @@ const TIMEOUT_MS = 60_000;
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
 const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
 
-/** Each step pauses this long, so that a kill has a good chance of landing in the middle of the work. */
-const STEP_PAUSE_MS = 120;
+/** How often a test asks whether what it waits for holds, and how many times before it gives up. */
+const POLL_MS = 50;
+const POLLS = 600;
 
 /**
- * Long enough for a second boros to start and find the first one still working, on a machine that
- * is busy with other tests. The tests do not wait this long: they wait for the run to be under way.
+ * Long enough for a second boros to start and find the first one still working, or for a kill to land
+ * while a run is under way, on a machine that is busy with other tests. A test waits for the run to be
+ * under way, not this long: only a boros that finishes the work waits for the pause to end.
  */
 const LONG_PAUSE_MS = 8_000;
 
@@ -32,12 +35,6 @@ const LONG_PAUSE_MS = 8_000;
  */
 const HOLD_MS = 3_000;
 
-/**
- * How long after the start each run is killed. The whole run takes about a second, so these land
- * before the first effect, during each step and around the merge.
- */
-const KILL_AFTER_MS = [0, 90, 180, 280, 400, 540, 700, 900];
-
 let installed: TestInstallation;
 beforeEach(async () => {
   installed = await installTestProject();
@@ -46,12 +43,7 @@ beforeEach(async () => {
     join(installed.folder, "project.json"),
     JSON.stringify({ ...installed.project, repository: "project.git" }),
   );
-  const request = requestOf(
-    "books",
-    { title: "Add the book model", path: "model.txt", content: "a book\n", waitMs: STEP_PAUSE_MS },
-    { title: "Add the endpoint", path: "endpoint.txt", content: "GET /books\n", waitMs: STEP_PAUSE_MS },
-  );
-  writeFileSync(join(installed.folder, "request.json"), JSON.stringify(request));
+  writeFileSync(join(installed.folder, "request.json"), JSON.stringify(books()));
   writeFileSync(join(installed.folder, "policy.yaml"), TEST_POLICY_FILE);
 });
 afterEach(() => installed.remove());
@@ -65,19 +57,43 @@ function boros(...args: string[]) {
   });
 }
 
-/** Whether a folder, or any folder under it, holds the record that a job writes once it is running. */
-function holdsAJob(folder: string): boolean {
-  if (!existsSync(folder)) return false;
-  return readdirSync(folder, { withFileTypes: true }).some((entry) =>
-    entry.isDirectory() ? holdsAJob(join(folder, entry.name)) : entry.name === "job.json",
+/** The request of the stream books, whose two steps pause as long as they are given before writing. */
+function books(modelWaitMs = 0, endpointWaitMs = 0) {
+  return requestOf(
+    "books",
+    { title: "Add the book model", path: "model.txt", content: "a book\n", waitMs: modelWaitMs },
+    { title: "Add the endpoint", path: "endpoint.txt", content: "GET /books\n", waitMs: endpointWaitMs },
   );
 }
 
-/** Waits until the boros that was started has a run under way, however slow the machine is. */
-async function untilARunIsUnderWay(): Promise<void> {
-  const runs = join(installed.folder, "data", "runs");
-  for (let tries = 0; tries < 600 && !holdsAJob(runs); tries++) await sleep(50);
-  if (!holdsAJob(runs)) throw new Error("boros never started the run.");
+/** Asks until there is an answer, however slow the machine is, and says what it waited for if none comes. */
+async function until<T>(what: string, ask: () => Promise<T | undefined>): Promise<T> {
+  for (let poll = 0; poll < POLLS; poll++) {
+    const answer = await ask();
+    if (answer !== undefined) return answer;
+    await sleep(POLL_MS);
+  }
+  throw new Error(`The test waited for ${what}, and it never came.`);
+}
+
+/** The folders of the runs of a stream, as boros names them from the folder it was started in. */
+function runsOf(stream: string): string[] {
+  const runs = join(realpathSync(installed.folder), "data", "runs", stream);
+  return foldersIn(runs).map((run) => join(runs, run));
+}
+
+/** The pid of a run of a stream that has written its record and whose process is alive, if one has. */
+async function runningPidOf(stream: string): Promise<number | undefined> {
+  for (const run of runsOf(stream)) {
+    const status = await inspectJob(run);
+    if (status.state === "running") return status.pid;
+  }
+  return undefined;
+}
+
+/** Waits until a run of the stream has named itself and is alive, and gives its pid. */
+function untilARunIsUnderWay(stream: string): Promise<number> {
+  return until(`a run of ${stream} under way`, () => runningPidOf(stream));
 }
 
 function startBoros(...args: string[]): ChildProcess {
@@ -172,7 +188,7 @@ describe("the boros command", () => {
       boros("submit", "slow.json", ...withProject);
       const running = startBoros("run", ...withProject);
       const finished = once(running, "exit");
-      await untilARunIsUnderWay();
+      await untilARunIsUnderWay("slow");
       const second = boros("run", ...withProject);
 
       expect(second.status).toBe(1);
@@ -202,7 +218,7 @@ describe("the stop command", () => {
       boros("submit", "slow.json", ...withProject);
       const working = startBoros("run", ...withProject);
       const finished = once(working, "exit");
-      await untilARunIsUnderWay();
+      await untilARunIsUnderWay("slow");
 
       expect(boros("stop", ...withProject).stdout).toBe(
         "stopped 1 under way, and the boros that was working\n",
@@ -227,29 +243,64 @@ describe("the stop command", () => {
   );
 });
 
-describe("the boros process, killed for real", () => {
-  it.each(KILL_AFTER_MS)(
-    "%i ms after it started: the next run delivers the request once",
-    async (killAfterMs) => {
-      boros("submit", "request.json", ...withProject);
-      const doomed = startBoros("run", ...withProject);
-      // Listening from the start: a late kill may find the process already finished.
-      const gone = once(doomed, "exit");
-      await sleep(killAfterMs);
+const DELIVERED = ["Add the endpoint", "Add the book model", "Start the project"];
+
+/** Where each case kills boros, waiting for that point, and the error output that the next run then says. */
+const KILLS = [
+  {
+    when: "before any run starts",
+    request: books(),
+    kill: async (doomed: ChildProcess, gone: Promise<unknown>): Promise<string> => {
       doomed.kill("SIGKILL");
       await gone;
+      expect(foldersIn(join(installed.folder, "data", "runs")).flatMap(runsOf)).toEqual([]);
+      return "";
+    },
+  },
+  {
+    when: "with the run under way, which is ended after it",
+    request: books(LONG_PAUSE_MS),
+    kill: async (doomed: ChildProcess, gone: Promise<unknown>): Promise<string> => {
+      const run = await untilARunIsUnderWay("books");
+      doomed.kill("SIGKILL");
+      await gone;
+      process.kill(run, "SIGKILL");
+      // Two folders would be joined into a name that the line below does not match.
+      const folder = runsOf("books").join();
+      return `boros: The run ${basename(folder)} of the stream books was lost without a report, and is started again. Its folder is ${folder}.\n`;
+    },
+  },
+  {
+    when: "after the commit of the first step, with the run of the second under way",
+    request: books(0, LONG_PAUSE_MS),
+    kill: async (doomed: ChildProcess, gone: Promise<unknown>): Promise<string> => {
+      // The first commit follows the end of the first run, so a run alive after it is the second one.
+      await until("the first commit and the second run", async () => {
+        const made: string[] = await subjectsOf(installed.project.repository, "boros/books").catch(() => []);
+        return made.includes("Add the book model") ? await runningPidOf("books") : undefined;
+      });
+      doomed.kill("SIGKILL");
+      await gone;
+      return "";
+    },
+  },
+];
+
+describe("the boros process, killed for real", () => {
+  it.each(KILLS)(
+    "$when: the next run says what it found and delivers the request once",
+    async ({ request, kill }) => {
+      writeFileSync(join(installed.folder, "books.json"), JSON.stringify(request));
+      boros("submit", "books.json", ...withProject);
+      const doomed = startBoros("run", ...withProject);
+      const expectedError = await kill(doomed, once(doomed, "exit"));
 
       const survivor = boros("run", ...withProject);
-      const { repository } = installed.project;
-      expect(survivor.stderr).toBe("");
+      expect(survivor.stderr).toBe(expectedError);
       expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d sessions, .+\)\n$/);
-      expect(await subjectsOf(repository, "main")).toEqual([
-        "Add the endpoint",
-        "Add the book model",
-        "Start the project",
-      ]);
-      expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
-      expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
+      expect(await subjectsOf(installed.project.repository, "main")).toEqual(DELIVERED);
+      expect(await fileAt(installed.project.repository, "main", "model.txt")).toBe("a book");
+      expect(await fileAt(installed.project.repository, "main", "endpoint.txt")).toBe("GET /books");
     },
     TIMEOUT_MS,
   );
