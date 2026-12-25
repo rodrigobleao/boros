@@ -813,6 +813,11 @@ An adapter only delivers it.
 
 - The report says how the run ended and what it consumed.
   A runtime that cannot take work says so, and the stream waits for it without spending an attempt.
+  A session of Claude Code says totals of all it consumed, so a run that picked one up is charged what they grew by since the run before.
+  Totals that went down in a result with a turn are of a session that counts from zero again, and are charged whole.
+  With no turn they are charged as nothing, and the larger of each count is kept for the run that comes next.
+  A session that was picked up may answer a notice left in its queue, with no turn, before it answers the prompt: the run reads on, and one that then says nothing for a while is ended as a session that took no turn.
+  A run that picked up a session which took no turn starts over once, in a new session told the whole brief, and any other run with no turn is put off with no instant.
 
 - A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.
   The run is not started again: it was carried out and paid.

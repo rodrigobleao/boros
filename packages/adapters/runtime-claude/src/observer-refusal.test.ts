@@ -41,6 +41,8 @@ describe("a run that Claude could not take", () => {
     ["authentication_failed", "Claude Code is not signed in."],
     ["overloaded", "The service of Claude is overloaded."],
     ["billing_error", "The account of Claude has a billing problem."],
+    ["model_not_found", "Claude has no model of the name that the route asks for."],
+    ["invalid_request", "Claude called the request of the run invalid."],
   ])("is put off, and says why, when the request failed with %s", (error, why) => {
     const { ending } = reportOf([init, assistant("API error", error), refusedResult]);
     expect(ending).toEqual({ kind: "postponed", why });

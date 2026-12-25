@@ -1,4 +1,4 @@
-import { MS_PER_SECOND } from "@boros/kernel";
+import { MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
 
 /**
  * The tools a run has. Reading, searching, editing and the shell are what a step of code needs.
@@ -42,6 +42,8 @@ export const MAX_GUIDE_CHARS = 30_000;
 
 /** How long a run has to end after it was asked to, before its process is ended. */
 export const INTERRUPT_GRACE_MS = 10 * MS_PER_SECOND;
+
+export const SILENCE_AFTER_QUEUED_NOTICE_LIMIT_MS = 5 * MS_PER_MINUTE;
 
 /**
  * How long a reading of the quota waits for Claude Code to start and answer the usage request: it

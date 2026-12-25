@@ -17,6 +17,10 @@ const NOT_A_MODEL = "<synthetic>";
 /** Why a refusal is for quota. */
 const OUT_OF_QUOTA = "Claude is out of quota.";
 
+const NO_TURN_TAKEN = "Claude Code took no turn of the run:";
+
+const NO_DETAIL_GIVEN = "it gave no detail.";
+
 /** `model` is the one model that is held, when the refusal named the model of the run. */
 type Refusal = { readonly why: string; readonly until?: Instant; readonly model?: string };
 
@@ -55,6 +59,7 @@ function chargeRunSinceKeptTotals(before: RunUsage, result: Result): RunChargeAn
     totals.cacheReadTokens < before.cacheReadTokens ||
     totals.outputTokens < before.outputTokens ||
     totals.costMicroUsd < before.costMicroUsd;
+  // why: totals that went down with a turn are a session that counts from zero again, and with no turn they are no consumption; held by "is charged nothing but its duration when the totals went down, and keeps the totals boros kept"
   if (wentDown && Math.round(result.num_turns) > 0) return { consumed: totals, kept: totals };
   if (wentDown) return { consumed: NO_USAGE, kept: sessionTotalsNoSmallerThan(result, before) };
   const consumed = {
@@ -77,8 +82,6 @@ function failureOf(result: Result, limits: RunLimits): string {
   switch (result.subtype) {
     case "error_max_budget_usd":
       return `The run reached its cost limit of $${limits.costUsd.toFixed(CENT_DIGITS)} and was stopped.`;
-    case "error_max_turns":
-      return "The run reached its limit of turns and was stopped.";
     case "error_max_structured_output_retries":
       return "The agent did not give its answer in the form that was asked.";
     default:
@@ -133,9 +136,18 @@ export class RunObserver {
 
     const result = ResultSchema.safeParse(message);
     if (!result.success) return "going";
+    const isAnswerToNotice = this.isAnswerToNoticeLeftQueued(result.data);
     this.result = result.data;
     this.session = result.data.session_id ?? this.session;
+    // why: a session that was picked up may answer a notice left in its queue before it answers the prompt; held by "reads past the result that answered a notice the session before left, to the answer to the prompt"
+    if (isAnswerToNotice) return "going";
     return "ended";
+  }
+
+  private isAnswerToNoticeLeftQueued(result: Result): boolean {
+    const noAnswer = (result.structured_output ?? undefined) === undefined;
+    const endedWell = result.subtype === "success" && !result.is_error;
+    return this.before !== undefined && endedWell && result.num_turns === 0 && noAnswer;
   }
 
   /** Notes that the stream of messages broke before the turn was over. */
@@ -150,6 +162,7 @@ export class RunObserver {
 
   /** A message in the voice of the agent. When the request to the model failed, it says why. */
   private heard(said: ReturnType<typeof AssistantSchema.parse>): void {
+    this.result = undefined;
     const why = cannotTakeWork(said.error);
     if (why !== undefined) this.refuse(why);
     const inPlaceOfTheAgent = said.error !== undefined || said.message.model === NOT_A_MODEL;
@@ -195,14 +208,45 @@ export class RunObserver {
       // What the answer means is not for the runtime to say: it hands it on as the agent gave it.
       const answer = result.structured_output;
       if (answer !== undefined && answer !== null) return { kind: "answered", answer };
+    }
+    return this.endingWithoutAnswer(result, endedWell);
+  }
+
+  private endingWithoutAnswer(result: Result, endedWell: boolean): RunEnding {
+    const noTurn = this.tookNoTurnWithoutStop(result);
+    const refusal = this.refusalAfterResult(result);
+    if (refusal && (noTurn || !endedWell)) return this.postponed(refusal);
+    if (noTurn) return this.postponedForNoTurn(result);
+    if (endedWell) {
       return { kind: "failed", why: `The agent ended without the answer that was asked. ${textOf(result)}` };
     }
-    // A turn that did not end well after a refusal, or with the words of one, was refused.
+    return { kind: "failed", why: failureOf(result, this.limits) };
+  }
+
+  private refusalAfterResult(result: Result): Refusal | undefined {
     const text = textOf(result);
     const spoken = isQuotaRefusal(text) ? { why: OUT_OF_QUOTA, ...this.heldBy(text) } : undefined;
     const refusal = this.refusal ?? spoken;
-    if (refusal) return this.postponed({ ...spoken, ...refusal });
-    return { kind: "failed", why: failureOf(result, this.limits) };
+    return refusal === undefined ? undefined : { ...spoken, ...refusal };
+  }
+
+  private tookNoTurnWithoutStop(result: Result): boolean {
+    return Math.round(result.num_turns) === 0 && !this.stopped;
+  }
+
+  private postponedForNoTurn(result: Result): RunEnding {
+    const why = `${NO_TURN_TAKEN} ${textOf(result) || NO_DETAIL_GIVEN}`.slice(0, MAX_ENDING_CHARS);
+    return { kind: "postponed", why };
+  }
+
+  holdsOnlyAnswerToQueuedNotice(): boolean {
+    return this.result !== undefined && this.isAnswerToNoticeLeftQueued(this.result);
+  }
+
+  isPutOffForNoTurn(): boolean {
+    const { result } = this;
+    if (result === undefined || !this.tookNoTurnWithoutStop(result)) return false;
+    return this.ending().kind !== "answered" && this.refusalAfterResult(result) === undefined;
   }
 
   /** The report of the run, once the session is over. */

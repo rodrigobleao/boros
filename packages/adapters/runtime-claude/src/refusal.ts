@@ -36,6 +36,8 @@ const NOT_ABOUT_THE_WORK: Readonly<Record<string, string>> = {
   verification_required: "The account of Claude asks for verification.",
   billing_error: "The account of Claude has a billing problem.",
   cloud_credential_error: "The cloud credentials that Claude Code uses are not valid.",
+  model_not_found: "Claude has no model of the name that the route asks for.",
+  invalid_request: "Claude called the request of the run invalid.",
 };
 
 /** The words that say which limit was hit, when the text is, as a whole, a refusal for quota. */

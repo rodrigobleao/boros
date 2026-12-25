@@ -55,7 +55,6 @@ describe("the report of a run of Claude Code", () => {
 
   it.each([
     ["error_max_budget_usd", "The run reached its cost limit of $2.00 and was stopped."],
-    ["error_max_turns", "The run reached its limit of turns and was stopped."],
     ["error_max_structured_output_retries", "The agent did not give its answer in the form that was asked."],
   ])("says why a turn that ended with %s failed, and still counts what it consumed", (subtype, why) => {
     const report = reportOf([init, result({ subtype, is_error: true, structured_output: undefined })]);
@@ -177,15 +176,61 @@ describe("a run that picks up a session", () => {
       [result({ modelUsage: totals(300, 0, 4_000, 100), total_cost_usd: 0.01 })],
       before,
     );
+    expect(readSessionRef(report.session ?? "").totals).toMatchObject({
+      inputTokens: 300,
+      costMicroUsd: 10_000,
+    });
     expect(report.usage).toMatchObject({
       inputTokens: 300,
       cacheReadTokens: 4_000,
       outputTokens: 100,
       costMicroUsd: 10_000,
     });
-    expect(readSessionRef(report.session ?? "").totals).toMatchObject({
-      inputTokens: 300,
-      costMicroUsd: 10_000,
+  });
+
+  const noticeAnswered = result({
+    num_turns: 0,
+    result: "No response requested.",
+    structured_output: undefined,
+    modelUsage: totals(600, 0, 10_000, 200),
+    total_cost_usd: 0.02,
+  });
+
+  it("reads past the result that answered a notice the session before left, to the answer to the prompt", () => {
+    const observer = new RunObserver(before, 0, LIMITS);
+    expect(observer.see(noticeAnswered)).toBe("going");
+    expect(observer.see({ ...noticeAnswered, structured_output: null })).toBe("going");
+    expect(observer.see(result({ modelUsage: totals(1_500, 0, 50_000, 900), total_cost_usd: 0.05 }))).toBe(
+      "ended",
+    );
+    const report = observer.report(1);
+    expect(report.ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Added the model and its test." },
+    });
+    expect(report.usage).toMatchObject({
+      inputTokens: 500,
+      outputTokens: 400,
+      costMicroUsd: 20_000,
+      turns: 5,
+    });
+  });
+
+  it.each([
+    ["a turn", { num_turns: 1 }],
+    ["an answer", { structured_output: { status: "done", summary: "Nothing to do." } }],
+    ["an error", { subtype: "error_during_execution", is_error: true }],
+  ])("ends at the first result of a resumed session when it has %s", (_, parts) => {
+    const observer = new RunObserver(before, 0, LIMITS);
+    expect(observer.see({ ...noticeAnswered, ...parts })).toBe("ended");
+  });
+
+  it("ends at a result with no turn and no answer in a session that was not resumed", () => {
+    const observer = new RunObserver(undefined, 0, LIMITS);
+    expect(observer.see(noticeAnswered)).toBe("ended");
+    expect(observer.report(1).ending).toEqual({
+      kind: "postponed",
+      why: "Claude Code took no turn of the run: No response requested.",
     });
   });
 

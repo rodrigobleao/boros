@@ -1,8 +1,10 @@
+import { MAX_ENDING_CHARS } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { RunObserver } from "./observer.ts";
 import { readSessionRef } from "./session-ref.ts";
-import { result, SESSION, totals } from "./testing/messages.ts";
-import { reportOf } from "./testing/observe.ts";
+import { assistant, init, QUOTA_REFUSAL, rateLimit, result, SESSION, totals } from "./testing/messages.ts";
+import { LIMITS, reportOf } from "./testing/observe.ts";
 
 describe("a run that picks up a session whose result says no turn", () => {
   const kept = {
@@ -102,6 +104,124 @@ describe("a run that picks up a session whose result says no turn", () => {
       costMicroUsd: 70_000,
       durationMs: 4_200,
       turns: 3,
+    });
+  });
+});
+
+describe("a run whose result says no turn and carries no answer", () => {
+  const noTurn = result({
+    subtype: "error_during_execution",
+    is_error: true,
+    num_turns: 0,
+    result: "",
+    errors: ["The model did not answer."],
+    structured_output: undefined,
+  });
+
+  it("is put off with no instant, as Claude Code not taking the work, and says what it said", () => {
+    const { ending } = reportOf([init, noTurn]);
+    expect(ending).toEqual({
+      kind: "postponed",
+      why: "Claude Code took no turn of the run: The model did not answer.",
+    });
+    const silent = result({ num_turns: 0, result: "", structured_output: undefined });
+    expect(reportOf([init, silent]).ending).toEqual({
+      kind: "postponed",
+      why: "Claude Code took no turn of the run: it gave no detail.",
+    });
+  });
+
+  it("cuts what Claude Code said to what an ending carries", () => {
+    const long = result({ ...noTurn, errors: ["x".repeat(MAX_ENDING_CHARS)] });
+    const { ending } = reportOf([init, long]);
+    expect(ending.kind === "postponed" ? ending.why : "").toHaveLength(MAX_ENDING_CHARS);
+  });
+
+  it("fails when the run was told to stop", () => {
+    const observer = new RunObserver(undefined, 0, LIMITS);
+    observer.see(init);
+    observer.stop();
+    observer.see(noTurn);
+    expect(observer.report(1).ending.kind).toBe("failed");
+    expect(observer.isPutOffForNoTurn()).toBe(false);
+  });
+
+  it("is put off by the refusal that came before it, with its instant and its model", () => {
+    expect(reportOf([init, rateLimit("rejected", 1_800_000_000), noTurn]).ending).toEqual({
+      kind: "postponed",
+      why: "Claude is out of quota.",
+      until: 1_800_000_000_000,
+    });
+    const spoken = result({ ...noTurn, result: QUOTA_REFUSAL });
+    expect(reportOf([init, spoken]).ending).toEqual({ kind: "postponed", why: "Claude is out of quota." });
+    const failedRequest = assistant("API error", "overloaded");
+    expect(reportOf([init, failedRequest, noTurn]).ending).toEqual({
+      kind: "postponed",
+      why: "The service of Claude is overloaded.",
+    });
+  });
+
+  it("ends a session that was picked up when its words are a quota refusal, and is put off by them", () => {
+    const observer = new RunObserver({ id: SESSION, totals: NO_USAGE }, 0, LIMITS);
+    const refused = { is_error: true, num_turns: 0, result: QUOTA_REFUSAL, structured_output: undefined };
+    expect(observer.see(result(refused))).toBe("ended");
+    expect(observer.report(1).ending).toEqual({ kind: "postponed", why: "Claude is out of quota." });
+  });
+
+  it("is still answered when it ended well with its answer, and still failed when it took turns", () => {
+    expect(reportOf([init, result({ num_turns: 0 })]).ending.kind).toBe("answered");
+    expect(reportOf([init, result({ ...noTurn, num_turns: 3 })]).ending).toEqual({
+      kind: "failed",
+      why: "Claude Code stopped with an error: The model did not answer.",
+    });
+  });
+});
+
+describe("a picked-up session that answered a queued notice and never the prompt", () => {
+  const kept = { ...NO_USAGE, inputTokens: 1_000, outputTokens: 500, costMicroUsd: 2_500_000 };
+  const before = { id: SESSION, totals: kept };
+  const noticeAnswered = result({
+    num_turns: 0,
+    result: "No response requested.",
+    structured_output: undefined,
+    modelUsage: totals(1_100, 0, 0, 400),
+    total_cost_usd: 2.2,
+  });
+
+  it("is put off as a run with no turn, charged nothing for totals that went down, and keeps the larger ones", () => {
+    const report = reportOf([init, noticeAnswered], before);
+    expect(report.ending).toEqual({
+      kind: "postponed",
+      why: "Claude Code took no turn of the run: No response requested.",
+    });
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 4_200 });
+    expect(readSessionRef(report.session ?? "").totals).toEqual({ ...kept, inputTokens: 1_100 });
+  });
+
+  it("is put off by the refusal that came before it, with its instant", () => {
+    const report = reportOf([init, rateLimit("rejected", 1_800_000_000), noticeAnswered], before);
+    expect(report.ending).toEqual({
+      kind: "postponed",
+      why: "Claude is out of quota.",
+      until: 1_800_000_000_000,
+    });
+  });
+
+  it("fails when it was told to stop", () => {
+    const observer = new RunObserver(before, 0, LIMITS);
+    observer.see(noticeAnswered);
+    observer.stop();
+    expect(observer.report(1).ending.kind).toBe("failed");
+  });
+
+  it("fails as a session that left no result when it broke after the agent started on the prompt", () => {
+    const observer = new RunObserver(before, 0, LIMITS);
+    observer.see(noticeAnswered);
+    observer.see(assistant("Working on it."));
+    observer.broke(new Error("the process exited with code 1"));
+    expect(observer.report(1).ending).toEqual({
+      kind: "failed",
+      why: "Claude Code ended without a result. the process exited with code 1",
     });
   });
 });

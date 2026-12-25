@@ -1,6 +1,6 @@
 import { type Options, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
-import { INTERRUPT_GRACE_MS } from "./constants.ts";
+import { INTERRUPT_GRACE_MS, SILENCE_AFTER_QUEUED_NOTICE_LIMIT_MS } from "./constants.ts";
 import { guideIn } from "./guide.ts";
 import { RunObserver } from "./observer.ts";
 import { optionsFor } from "./options.ts";
@@ -62,6 +62,8 @@ function opened(start: () => Session): Session {
   }
 }
 
+type SessionOutcome = { readonly report: RunReport; readonly tookNoTurn: boolean };
+
 /** Whether a run left no trace of work, as when the session it meant to pick up could not be found. */
 function consumedNothing(report: RunReport): boolean {
   const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens } = report.usage;
@@ -86,10 +88,11 @@ export class ClaudeRuntime implements VendorRuntime {
 
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
     const before = request.session === undefined ? undefined : readSessionRef(request.session);
-    const report = await this.session(request, before, stop);
+    const { report, tookNoTurn } = await this.session(request, before, stop);
     // A session that could not be picked up left nothing. The run starts over in a new one, told everything.
-    const lostSession = before !== undefined && report.ending.kind === "failed" && consumedNothing(report);
-    return lostSession && !stop?.aborted ? this.session(request, undefined, stop) : report;
+    const lostSession = report.ending.kind === "failed" && consumedNothing(report);
+    const startsOver = before !== undefined && (lostSession || tookNoTurn) && !stop?.aborted;
+    return startsOver ? (await this.session(request, undefined, stop)).report : report;
   }
 
   /** One session from its first message to its result. `before` is the session it picks up, if any. */
@@ -97,7 +100,7 @@ export class ClaudeRuntime implements VendorRuntime {
     request: RunRequest,
     before: SessionRef | undefined,
     stop: AbortSignal | undefined,
-  ): Promise<RunReport> {
+  ): Promise<SessionOutcome> {
     const abort = new AbortController();
     const told = before ? (request.brief.followUp ?? request.brief.opening) : request.brief.opening;
     const input = new OneMessage(told);
@@ -123,18 +126,24 @@ export class ClaudeRuntime implements VendorRuntime {
     if (stop?.aborted) end();
     else stop?.addEventListener("abort", end, { once: true });
 
+    let silence: NodeJS.Timeout | undefined;
     try {
       for await (const message of session) {
+        clearTimeout(silence);
         if (observer.see(message) === "ended") break;
+        if (observer.holdsOnlyAnswerToQueuedNotice()) {
+          silence = setTimeout(() => abort.abort(), SILENCE_AFTER_QUEUED_NOTICE_LIMIT_MS);
+        }
       }
     } catch (error) {
       observer.broke(error);
     } finally {
       stop?.removeEventListener("abort", end);
       clearTimeout(lastResort);
+      clearTimeout(silence);
       input.close();
       session.close();
     }
-    return observer.report(this.now());
+    return { report: observer.report(this.now()), tookNoTurn: observer.isPutOffForNoTurn() };
   }
 }
