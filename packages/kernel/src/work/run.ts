@@ -50,6 +50,16 @@ export const SessionRefSchema = z.string().min(1).max(MAX_SESSION_CHARS);
 
 const CountSchema = z.number().int().nonnegative();
 
+export const RefusalReasonSchema = z.enum([
+  "outside_workspace",
+  "reads_only",
+  "not_for_a_run",
+  "denied_by_runtime",
+]);
+export type RefusalReason = z.infer<typeof RefusalReasonSchema>;
+
+export const RefusalsSchema = z.partialRecord(RefusalReasonSchema, CountSchema).readonly();
+
 /**
  * What a run consumed. The four token counts do not overlap, so their sum is every token the models
  * read or wrote. The cost is an estimate at list prices in millionths of a dollar: whole numbers add
@@ -64,6 +74,15 @@ export const RunUsageSchema = z
     costMicroUsd: CountSchema,
     durationMs: CountSchema,
     turns: CountSchema,
+    notKnown: z.literal(true).optional(),
+    longestSilenceMs: CountSchema.optional(),
+    toolOpenAtEnd: z.boolean().optional(),
+    cacheWrite5mTokens: CountSchema.optional(),
+    cacheWrite1hTokens: CountSchema.optional(),
+    firstTurnCacheReadTokens: CountSchema.optional(),
+    largestContextTokens: CountSchema.optional(),
+    model: ModelNameSchema.optional(),
+    refusals: RefusalsSchema.optional(),
   })
   .readonly();
 export type RunUsage = z.infer<typeof RunUsageSchema>;

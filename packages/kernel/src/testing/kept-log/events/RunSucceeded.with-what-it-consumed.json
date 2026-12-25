@@ -1,0 +1,43 @@
+{
+  "meta": {
+    "id": "orders-page-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 4,
+    "causedBy": "orders-page-command-04",
+    "occurredAt": 1766300240000
+  },
+  "body": {
+    "type": "RunSucceeded",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7,
+      "longestSilenceMs": 18000,
+      "toolOpenAtEnd": false,
+      "cacheWrite5mTokens": 200,
+      "cacheWrite1hTokens": 50,
+      "firstTurnCacheReadTokens": 1200,
+      "largestContextTokens": 9000,
+      "model": "model-a",
+      "refusals": {
+        "outside_workspace": 2,
+        "reads_only": 1,
+        "not_for_a_run": 1,
+        "denied_by_runtime": 3
+      }
+    },
+    "session": "session-a1",
+    "summary": "The page lists the orders, newest first."
+  }
+}

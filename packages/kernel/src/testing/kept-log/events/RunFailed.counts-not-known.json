@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "orders-page-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 3,
+    "causedBy": "orders-page-command-03",
+    "occurredAt": 1766300120000
+  },
+  "body": {
+    "type": "RunFailed",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 0,
+      "cacheWriteTokens": 0,
+      "cacheReadTokens": 0,
+      "outputTokens": 0,
+      "costMicroUsd": 0,
+      "durationMs": 64000,
+      "turns": 0,
+      "notKnown": true,
+      "longestSilenceMs": 30000,
+      "toolOpenAtEnd": true
+    },
+    "why": "The run ended before it said what it consumed."
+  }
+}

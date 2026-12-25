@@ -1,0 +1,20 @@
+{
+  "type": "ReportRun",
+  "ask": 1,
+  "outcome": {
+    "kind": "failed",
+    "why": "The run ended before it said what it consumed."
+  },
+  "usage": {
+    "inputTokens": 0,
+    "cacheWriteTokens": 0,
+    "cacheReadTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "durationMs": 64000,
+    "turns": 0,
+    "notKnown": true,
+    "longestSilenceMs": 30000,
+    "toolOpenAtEnd": true
+  }
+}
