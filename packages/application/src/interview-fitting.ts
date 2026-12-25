@@ -47,9 +47,9 @@ export type InterviewReading =
   | { readonly kind: "fitted"; readonly answer: FittedInterviewAnswer }
   | { readonly kind: "refused"; readonly why: string };
 
-const NO_ANSWER = "The interview ended without the answer that was asked.";
+export const NO_ANSWER = "The interview ended without the answer that was asked.";
 
-const MAX_TOLD_NAME_CHARS = 30;
+export const MAX_TOLD_NAME_CHARS = 30;
 
 const LINE_END = "\n";
 

@@ -32,7 +32,7 @@ import {
 } from "./proposal.ts";
 import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
 import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
-import { oneLine } from "./text.ts";
+import { fitNameOfStream, oneLine } from "./text.ts";
 import { PROPOSING } from "./work.ts";
 
 /**
@@ -53,9 +53,6 @@ const NOTHING: Proposed = { opened: [], problems: [] };
 
 /** What starts the name of every stream that boros opens for itself, so that a person sees it in any list. */
 const OWN_PREFIX = "improve-";
-
-/** A name is a few words. With what starts it, it stays well inside the length of the name of a stream. */
-const MAX_NAME_CHARS = 40;
 
 /** A quote shorter than this is found in almost any fact, and says nothing of which one was meant. */
 const MIN_QUOTE_CHARS = 12;
@@ -170,12 +167,6 @@ async function reportOf(
 
 type Candidate = { readonly stream: StreamId; readonly intent: string; readonly evidence: string[] };
 
-/** The name of a proposal as the name of a stream allows it: lower case, digits, and single dashes between. */
-function nameOf(name: string): string {
-  const words = name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  return words.join("-").slice(0, MAX_NAME_CHARS);
-}
-
 /**
  * The proposals that may become streams, and why each of the others may not. A proposal rests on
  * the facts that its quotes are found in. One that quotes none of them is an opinion, and one
@@ -190,7 +181,7 @@ function fitted(
   const fit: Candidate[] = [];
   const problems: string[] = [];
   for (const proposal of proposals) {
-    const name = nameOf(proposal.name);
+    const name = fitNameOfStream(proposal.name);
     const quotes = proposal.evidence.map(oneLine).filter((quote) => quote.length >= MIN_QUOTE_CHARS);
     const evidence = facts.filter((fact) => quotes.some((quote) => fact.includes(quote)));
     const said = name === "" ? JSON.stringify(proposal.name) : `${OWN_PREFIX}${name}`;
