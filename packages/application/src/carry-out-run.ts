@@ -99,6 +99,7 @@ async function requestOf(
     title,
     instructions,
     gates: project.gates,
+    remoteChecks: project.checks,
     setup: project.setup,
     generated: project.generated,
     guidance: app.skills.implement,

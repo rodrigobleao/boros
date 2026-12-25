@@ -11,6 +11,7 @@ export type BriefInput = {
   readonly title: string;
   readonly instructions: string;
   readonly gates: readonly GateSpec[];
+  readonly remoteChecks?: { readonly certain: readonly string[] } | undefined;
   /** The commands that make the workspace ready, which run before the run and before the checks. */
   readonly setup?: readonly GateSpec[] | undefined;
   /** The files that a program makes, which a clash with the trunk takes as the trunk has them. */
@@ -44,6 +45,14 @@ const CHECKS =
 export const CHECK_NOT_GIVEN_WHAT_IT_NEEDS =
   "A check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.";
 
+const CHECKS_AT_THE_REMOTE =
+  "Once your work passes every check of this machine, it is pushed for you, and the checks at the project's remote judge it there.";
+
+const CERTAIN_CHECKS_AT_THE_REMOTE = "One refusal by any of these sends the work back:";
+
+const TRY_THE_CHECKS_AT_THE_REMOTE =
+  "The project's own instructions tell how to try them in this folder: do that before you finish.";
+
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
 const REPORT =
@@ -63,10 +72,16 @@ export function commandsOf(commands: readonly GateSpec[]): string[] {
   return commands.map((gate) => `- ${gate.name}: \`${gate.command.map(shown).join(" ")}\``);
 }
 
-function checksOf(gates: readonly GateSpec[]): string {
-  return gates.length === 0
-    ? NO_CHECKS
-    : [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
+function describeChecksOfThisMachine({ gates, remoteChecks }: BriefInput): string {
+  if (gates.length > 0) return [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
+  return remoteChecks ? "" : NO_CHECKS;
+}
+
+function describeChecksAtTheRemote({ remoteChecks }: BriefInput): string {
+  if (!remoteChecks) return "";
+  const names = remoteChecks.certain.map((name) => `\`${name}\``).join(", ");
+  const certain = names === "" ? [] : [`${CERTAIN_CHECKS_AT_THE_REMOTE} ${names}.`];
+  return [CHECKS_AT_THE_REMOTE, ...certain, TRY_THE_CHECKS_AT_THE_REMOTE].join("\n");
 }
 
 function setupOf(setup: readonly GateSpec[]): string {
@@ -263,7 +278,7 @@ function followUpOf(continues: Continuation, settle: string, owed: string): stri
  * and leaves the how to the agent. Everything else the agent needs, it reads in the repository.
  */
 export function briefOf(input: BriefInput): Brief {
-  const { intent, step, steps, title, instructions, gates, setup, guidance, continues, diagnosis } = input;
+  const { intent, step, steps, title, instructions, setup, guidance, continues, diagnosis } = input;
   const refusals = refusalsTold(input.refusals ?? [], continues?.feedback);
   const settle = settleOf(input.generated ?? [], setup ?? []);
   const owed = findingsOwedTold(input.owed ?? [], continues?.feedback);
@@ -271,7 +286,8 @@ export function briefOf(input: BriefInput): Brief {
     FRAME,
     `The goal of the whole work:\n${intent}`,
     `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
-    checksOf(gates),
+    describeChecksOfThisMachine(input),
+    describeChecksAtTheRemote(input),
     setupOf(setup ?? []),
     guidance.trim(),
     ...(continues ? [earlierRun(continues, settle, owed)] : []),

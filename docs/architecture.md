@@ -401,6 +401,7 @@ Nothing of the work of the earlier tries is told with them: what an attempt wrot
 
 A run is told that the gates are run for it after it ends, where they can run.
 A gate that it cannot execute in its sandbox does not block it: it finishes the work and says which gate it could not run.
+When the project names checks at its remote, a run is told too that they judge the work after the gates, which of them are certain, and that the project's own instructions tell how to try them before it finishes.
 
 6. The stream is parked for its attempts.
    Its sealed steps stay on its branch, and nothing of it enters the trunk.

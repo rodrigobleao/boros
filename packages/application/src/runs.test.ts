@@ -30,6 +30,23 @@ describe("a run", () => {
     expect(first).not.toHaveProperty("session");
   });
 
+  it("is told of the checks at the remote only when its project names them", async () => {
+    const remote = { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] };
+    const checks = { repository: "acme/shop", certain: ["mutation"] };
+    const checked = ProjectConfigSchema.parse({ ...TEST_PROJECT, remote, checks });
+    const openingOf = async (project: typeof checked) => {
+      const app = testApplication({ project });
+      await plan(app, stream, oneStep);
+      await runUntilIdle(app);
+      return app.world.requests[0]?.brief.opening;
+    };
+
+    expect(await openingOf(checked)).toContain(
+      "One refusal by any of these sends the work back: `mutation`.",
+    );
+    expect(await openingOf(TEST_PROJECT)).not.toContain("the checks at the project's remote");
+  });
+
   it("starts from a clean workspace the first time, and from the work that is there after a refusal", async () => {
     const app = testApplication({});
     // The gates refuse the work of the first run twice: once, and again when they are asked again.
