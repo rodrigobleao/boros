@@ -1,5 +1,5 @@
 import type { Route } from "../work/run.ts";
-import type { Policy, PolicyRoute } from "./policy.ts";
+import { type Policy, type PolicyRoute, PolicySchema } from "./policy.ts";
 
 /** Who does each kind of work under a policy, and who does it while that route is held. */
 
@@ -76,4 +76,24 @@ export function proposerOf(policy: Policy): Route {
 /** Who reviews a change: the route named for it, or the one that implements when there is no other. */
 export function reviewerOf(policy: Policy): Route {
   return reviewRoutingOf(policy).own;
+}
+
+type Routes = Policy["routes"];
+
+type RouteName = keyof Routes;
+
+export type NamedRoute =
+  | { readonly kind: Exclude<RouteName, "compete">; readonly route: PolicyRoute }
+  | { readonly kind: "compete"; readonly place: number; readonly route: PolicyRoute };
+
+const ROUTE_NAMES_IN_POLICY_ORDER = PolicySchema.unwrap().shape.routes.unwrap().keyof().options;
+
+function routesUnderName(routes: Routes, name: RouteName): NamedRoute[] {
+  if (name === "compete") return routes.compete.map((route, place) => ({ kind: name, place, route }));
+  const route = routes[name];
+  return route === undefined ? [] : [{ kind: name, route }];
+}
+
+export function routesNamedByPolicy(policy: Policy): NamedRoute[] {
+  return ROUTE_NAMES_IN_POLICY_ORDER.flatMap((name) => routesUnderName(policy.routes, name));
 }

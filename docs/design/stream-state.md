@@ -10,7 +10,7 @@ In the order they are asked; each waits for this note unless its line says other
 
 - `#1896` this note; T0, by hand.
 - `#1947` the rescue starts a session of its own when its model is another; T2; waits for nothing, and not for this note.
-- `#1962` the kernel exports which streams are unfinished and which routes a policy has; T3, since it changes `policy/policy.ts`; waits for nothing, and not for this note.
+- `#1962` the kernel exports which streams are unfinished and which routes a policy has; T3, since it changes the kernel (`policy/routing.ts` and `index.ts`); waits for nothing, and not for this note.
 - `#1830`, its part in the kernel: a cancel parks at once a stream that only waits out a hold; T2; after the queued stream on a limit of one model (`#1847`); not for this note.
 - `#1944` one function says what a stream waits for; T2; after the first operator of the mutation gate (`#1927`) and the net of the kernel (`#1935`); **pivot of `effects.ts`**.
 - `#1945` one word says which workspace a run gets; T2; after the kept log (`#1921`) and `#1935`.

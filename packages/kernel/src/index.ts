@@ -22,7 +22,13 @@ export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { type Opening, policyOfStream } from "./policy/request.ts";
-export { proposeRoutingOf, proposerOf, type Routing } from "./policy/routing.ts";
+export {
+  type NamedRoute,
+  proposeRoutingOf,
+  proposerOf,
+  type Routing,
+  routesNamedByPolicy,
+} from "./policy/routing.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
@@ -140,5 +146,13 @@ export {
   SessionRefSchema,
   totalTokens,
 } from "./work/run.ts";
-export { ABSENT, type Hold, holdsPlace, isInFlight, isOver, type StreamState } from "./work/state.ts";
+export {
+  ABSENT,
+  type Hold,
+  holdsPlace,
+  isInFlight,
+  isOver,
+  isUnfinished,
+  type StreamState,
+} from "./work/state.ts";
 export { storedEffect, storedEvent } from "./work/stored.ts";
