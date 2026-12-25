@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
+import { answerChecksOfCommitsHeldAt } from "./testing/forge-checks.ts";
 import {
   installTestProject,
   requestOf,
@@ -22,7 +23,6 @@ import {
 const TIMEOUT_MS = 60_000;
 
 const REPOSITORY = "acme/shop";
-const CHECKED = /^\/repos\/acme\/shop\/commits\/([0-9a-f]{40})\/check-runs/;
 
 const keyOfGitHub = ["gh", "p_", "Q7w".repeat(12)].join("");
 
@@ -94,14 +94,7 @@ describe("a step whose work adds a key, with real git and a remote", () => {
         join(installed.folder, "credentials"),
         github.token,
       );
-      const judged: string[] = [];
-      github.answer = (call) => {
-        const [, commit] = CHECKED.exec(call.path) ?? [];
-        if (commit === undefined) return undefined;
-        judged.push(commit);
-        const run = { id: judged.length, name: "verify", status: "completed", conclusion: "success" };
-        return { status: 200, body: { check_runs: [run] } };
-      };
+      github.answer = answerChecksOfCommitsHeldAt(remote, () => "success");
       process.env[GITHUB_API_VARIABLE] = github.url;
       const unguard = reachOnly(github.url);
       try {
@@ -112,7 +105,7 @@ describe("a step whose work adds a key, with real git and a remote", () => {
             checks: { repository: REPOSITORY },
           }),
         );
-        expect(judged).toEqual([]);
+        expect(github.asked()).toEqual([]);
       } finally {
         unguard();
         delete process.env[GITHUB_API_VARIABLE];

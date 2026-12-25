@@ -1,14 +1,17 @@
 import { type CommitId, GateNameSchema, type GateOutcome } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { ProjectConfig } from "../project.ts";
-import type { RemoteChecks } from "../remote-checks.ts";
+import type { CommitStanding, RemoteChecks } from "../remote-checks.ts";
 import type { RanCheck } from "./checks.ts";
 
 export type ChecksUnderTest = {
   readonly checks: RemoteChecks;
   /** A project that names checks at its remote, and lets a check that was not judged be run again. */
   readonly project: ProjectConfig;
-  /** A commit is taken to the remote, which runs these checks on it, or none. Answers the commit. */
+  /**
+   * A commit is taken to the remote, which runs these checks on it in this order, or none. A check
+   * that is named twice was run twice. Answers the commit.
+   */
   commit(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
   /** How many times anything was started again at the remote, so far, where that can be told. */
   readonly startedOver?: () => number | Promise<number>;
@@ -158,6 +161,135 @@ export function describeRemoteChecks(
         { kind: "never-ends", name: "verify" },
       ]);
       expect(refusalOf(await checks.judge(project, slow)).gate).toBe("verify");
+    });
+  });
+
+  describe(`${name}, asked how the checks of a commit stand now`, () => {
+    it("say passed when every check ended well", async () => {
+      const { checks, project, commit } = await make();
+      const done = await commit([
+        { kind: "ended-well", name: "lint" },
+        { kind: "ended-well", name: "verify" },
+      ]);
+      expect(await checks.standing(project, done)).toEqual({ kind: "passed" });
+    });
+
+    it("say refused, with the first by name of the checks that refused the work and its one run", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "ended-well", name: "lint" },
+        { kind: "refused", name: "mutation", why: WHY },
+      ]);
+      expect(await checks.standing(project, refused)).toEqual({
+        kind: "refused",
+        check: "mutation",
+        runs: 1,
+      });
+    });
+
+    it("say unfinished while a check did not end, among checks that ended well", async () => {
+      const { checks, project, commit } = await make();
+      const slow = await commit([
+        { kind: "ended-well", name: "lint" },
+        { kind: "never-ends", name: "verify" },
+      ]);
+      expect(await checks.standing(project, slow)).toEqual({ kind: "unfinished" });
+    });
+
+    it("say none for a commit that no check was started for", async () => {
+      const { checks, project, commit } = await make();
+      expect(await checks.standing(project, await commit([]))).toEqual({ kind: "none" });
+    });
+
+    it("say unfinished, and neither passed nor refused, when a run did not judge the work", async () => {
+      const { checks, project, commit } = await make();
+      const dropped = await commit([
+        { kind: "ended-well", name: "lint" },
+        { kind: "not-judged", name: "verify" },
+      ]);
+      const refusedBefore = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "not-judged", name: "verify" },
+      ]);
+      expect(await checks.standing(project, dropped)).toEqual({ kind: "unfinished" });
+      expect(await checks.standing(project, refusedBefore)).toEqual({ kind: "unfinished" });
+    });
+
+    it("say refused beside a check that never ends and one that was not judged", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "never-ends", name: "audit" },
+        { kind: "not-judged", name: "lint" },
+        { kind: "refused", name: "verify", why: WHY },
+      ]);
+      expect(await checks.standing(project, refused)).toEqual({ kind: "refused", check: "verify", runs: 1 });
+    });
+
+    it("count two refusing runs of one check, and no run that passed, did not judge or is of another check", async () => {
+      const { checks, project, commit } = await make();
+      const twice = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refused", name: "verify", why: WHY },
+      ]);
+      const amongOthers = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "ended-well", name: "verify" },
+        { kind: "not-judged", name: "verify" },
+        { kind: "refused", name: "zip", why: WHY },
+        { kind: "refused", name: "verify", why: WHY },
+      ]);
+      const refusedTwice = { kind: "refused", check: "verify", runs: 2 };
+      expect(await checks.standing(project, twice)).toEqual(refusedTwice);
+      expect(await checks.standing(project, amongOthers)).toEqual(refusedTwice);
+    });
+
+    it("say passed, as a judgement does, when a check that refused the work was run again and ended well", async () => {
+      const { checks, project, commit } = await make();
+      const cured = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "ended-well", name: "lint" },
+        { kind: "ended-well", name: "verify" },
+      ]);
+      expect(await checks.standing(project, cured)).toEqual({ kind: "passed" });
+      expect(await checks.judge(project, cured)).toEqual({ kind: "passed" });
+    });
+
+    it("name a check whose name no gate name holds the way a judgement names it", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([{ kind: "refused", name: LONG_NAME, why: WHY }]);
+      expect(await checks.standing(project, refused)).toEqual({
+        kind: "refused",
+        check: LONG_NAME_GATE,
+        runs: 1,
+      });
+      expect(refusalOf(await checks.judge(project, refused)).gate).toBe(LONG_NAME_GATE);
+    });
+
+    it("answer the same when asked twice, whatever the answer, and start nothing over", async () => {
+      const { checks, project, commit, startedOver } = await make();
+      const commits = [
+        await commit([{ kind: "ended-well", name: "verify" }]),
+        await commit([{ kind: "refused", name: "verify", why: WHY }]),
+        await commit([{ kind: "never-ends", name: "verify" }]),
+        await commit([{ kind: "not-judged", name: "verify" }]),
+        await commit([]),
+      ];
+      const standings = async () => {
+        const said: CommitStanding[] = [];
+        for (const each of commits) said.push(await checks.standing(project, each));
+        return said;
+      };
+      const first = await standings();
+      expect(first.map((each) => each.kind)).toEqual([
+        "passed",
+        "refused",
+        "unfinished",
+        "unfinished",
+        "none",
+      ]);
+      expect(await standings()).toEqual(first);
+      if (startedOver) expect(await startedOver()).toBe(0);
     });
   });
 }

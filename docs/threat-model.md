@@ -161,6 +161,7 @@ Each of these is a decision to take before boros works for people who do not tru
   The refusal stays in the log and in the report, and a reviewer is shown it.
   A change of a tier that nobody reads gets in with it, and nothing runs the check on the trunk to see whether it failed there before.
   `gates.rerunsOnFailure: 0` in the policy makes every refusal count.
+  A check at the remote is asked again about the commit that it refused, and the forge has its answer already, so there a refusal by chance stands while the files and the trunk are the same.
 
 - **The gate that tries a change wrong belongs to this repository, and is as good as its own files.**
   A project in another language has none until it brings its own.

@@ -46,6 +46,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "underWay.list",
   // Lists what is asked. Saying there that a request was taken is another call, and is counted.
   "inbox.waiting",
+  // Reads how the checks of a commit stand at the remote. It waits for none of them, and nothing is run for it.
+  "checks.standing",
   // Reads how much room the disk of the data folder has. Nothing is written for it.
   "disk.freeBytes",
   // Says a line on the error output of the process, at once. A later process finds nothing changed by it.

@@ -70,6 +70,7 @@ const notCounted: [string, Call][] = [
   ["making a map", (app) => app.codeMap.describe(mapOf())],
   ["listing what is under way", (app) => app.underWay.list()],
   ["reading the inbox", (app) => app.inbox.waiting(TEST_PROJECT)],
+  ["reading how the checks of a commit stand", (app) => app.checks.standing(TEST_PROJECT, app.world.trunk)],
 ];
 
 function gatesOf(app: TestApplication) {
@@ -127,7 +128,11 @@ describe("a process that dies at a call to the outside world", () => {
     const sent: string[] = [];
     const grown = {
       ...app,
-      checks: { judge: app.checks.judge, forget: async (what: string) => sent.push(`forgot ${what}`) },
+      checks: {
+        judge: app.checks.judge,
+        standing: app.checks.standing,
+        forget: async (what: string) => sent.push(`forgot ${what}`),
+      },
       mail: { send: async (what: string) => sent.push(`sent ${what}`) },
     };
 

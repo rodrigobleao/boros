@@ -148,9 +148,11 @@ describe("the checks of a project that run where its remote is", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
     // The agent was asked for the work once: no attempt was spent on checks that did not judge it.
     expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
-    // The question was asked three times of the first candidate, and once of the one that the forge judged.
+    // The first round asked three times and the one after it once, each with a candidate of its own.
+    // The files and the trunk were the same, so it was always one commit, which the forge judged by then.
+    expect(app.world.candidates.taken).toHaveLength(2);
     expect(checks.judged).toHaveLength(4);
-    expect(new Set(checks.judged).size).toBe(2);
+    expect(new Set(checks.judged).size).toBe(1);
   });
 
   it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
@@ -195,7 +197,8 @@ function checkedWorld(refusals: number) {
   const world = new FakeWorld();
   const checks = new FakeChecks();
   checks.onChecks = (commit) =>
-    world.candidates.taken.findIndex((taken) => taken.commit === commit) < refusals
+    world.candidates.taken.findIndex((taken) => world.candidates.commitOnTrunkOf(taken.commit) === commit) <
+    refusals
       ? { kind: "failed", gate: "verify", detail: "2 tests failed" }
       : { kind: "passed" };
   return { world, checks };
@@ -238,15 +241,21 @@ describe.each([passing, refusedOnce])(
         const candidates = world.candidates.taken.map((taken) => taken.commit);
         expect(candidates).toHaveLength(rounds);
         expect(new Set(candidates).size).toBe(rounds);
-        // A candidate is offered again only by a process that finds its round still to be reported,
-        // and judged again only when the first answer reached nobody.
-        const diedAfter = (call: number | undefined) => death.atCall === call && death.moment === "after";
-        const offeredAgain = (round: number) => diedAfter(offers[round]) || death.atCall === judgments[round];
+        const onTrunk = candidates.map((candidate) => world.candidates.commitOnTrunkOf(candidate));
+        expect(new Set([...candidates, ...onTrunk]).size).toBe(2 * rounds);
+        // Its commit on the trunk is offered again only by a process that finds its round still to be reported,
+        // and judged again only when the first answer reached nobody and was a refusal. The last round is the
+        // one that passes: its commit then stands passed at the remote, and is neither offered nor judged again.
+        const died = (call: number | undefined, moment: "before" | "after") =>
+          death.atCall === call && death.moment === moment;
+        const judgedAgain = (round: number) => died(judgments[round], "after") && round < rounds - 1;
+        const offeredAgain = (round: number) =>
+          died(offers[round], "after") || died(judgments[round], "before") || judgedAgain(round);
         expect(world.candidates.offered).toEqual(
-          candidates.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
+          onTrunk.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
         );
         expect(checks.judged).toEqual(
-          candidates.flatMap((commit, round) => (diedAfter(judgments[round]) ? [commit, commit] : [commit])),
+          onTrunk.flatMap((commit, round) => (judgedAgain(round) ? [commit, commit] : [commit])),
         );
       },
     );
