@@ -183,6 +183,10 @@ describe("a run that picks up a session", () => {
       outputTokens: 100,
       costMicroUsd: 10_000,
     });
+    expect(readSessionRef(report.session ?? "").totals).toMatchObject({
+      inputTokens: 300,
+      costMicroUsd: 10_000,
+    });
   });
 
   it("keeps the name of the session, with what it had consumed, when the run left no result", () => {

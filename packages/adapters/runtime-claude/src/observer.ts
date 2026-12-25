@@ -20,34 +20,44 @@ const OUT_OF_QUOTA = "Claude is out of quota.";
 /** `model` is the one model that is held, when the refusal named the model of the run. */
 type Refusal = { readonly why: string; readonly until?: Instant; readonly model?: string };
 
-/** What a session consumed so far, as its last result says, in the units of boros. */
-function totalsOf(result: Result): RunUsage {
+function sessionTotalsNoSmallerThan(result: Result, floor: RunUsage): RunUsage {
   const models = Object.values(result.modelUsage);
   const sum = (pick: (model: (typeof models)[number]) => number) =>
     Math.round(models.reduce((total, model) => total + pick(model), 0));
   return {
     ...NO_USAGE,
-    inputTokens: sum((model) => model.inputTokens),
-    cacheWriteTokens: sum((model) => model.cacheCreationInputTokens),
-    cacheReadTokens: sum((model) => model.cacheReadInputTokens),
-    outputTokens: sum((model) => model.outputTokens),
-    costMicroUsd: Math.round(result.total_cost_usd * MICRO_USD_PER_USD),
+    inputTokens: Math.max(
+      floor.inputTokens,
+      sum((model) => model.inputTokens),
+    ),
+    cacheWriteTokens: Math.max(
+      floor.cacheWriteTokens,
+      sum((model) => model.cacheCreationInputTokens),
+    ),
+    cacheReadTokens: Math.max(
+      floor.cacheReadTokens,
+      sum((model) => model.cacheReadInputTokens),
+    ),
+    outputTokens: Math.max(
+      floor.outputTokens,
+      sum((model) => model.outputTokens),
+    ),
+    costMicroUsd: Math.max(floor.costMicroUsd, Math.round(result.total_cost_usd * MICRO_USD_PER_USD)),
   };
 }
 
-/**
- * What this run consumed: the totals of the session, less what the session had consumed before.
- * Totals smaller than the ones before mean that Claude Code started counting again, and then all of
- * them belong to this run.
- */
-function since(before: RunUsage, totals: RunUsage): RunUsage {
-  const restarted =
+type RunChargeAndKeptTotals = { readonly consumed: RunUsage; readonly kept: RunUsage };
+
+function chargeRunSinceKeptTotals(before: RunUsage, result: Result): RunChargeAndKeptTotals {
+  const totals = sessionTotalsNoSmallerThan(result, NO_USAGE);
+  const wentDown =
     totals.inputTokens < before.inputTokens ||
     totals.cacheReadTokens < before.cacheReadTokens ||
     totals.outputTokens < before.outputTokens ||
     totals.costMicroUsd < before.costMicroUsd;
-  if (restarted) return totals;
-  return {
+  if (wentDown && Math.round(result.num_turns) > 0) return { consumed: totals, kept: totals };
+  if (wentDown) return { consumed: NO_USAGE, kept: sessionTotalsNoSmallerThan(result, before) };
+  const consumed = {
     ...NO_USAGE,
     inputTokens: totals.inputTokens - before.inputTokens,
     cacheWriteTokens: Math.max(0, totals.cacheWriteTokens - before.cacheWriteTokens),
@@ -55,6 +65,7 @@ function since(before: RunUsage, totals: RunUsage): RunUsage {
     outputTokens: totals.outputTokens - before.outputTokens,
     costMicroUsd: totals.costMicroUsd - before.costMicroUsd,
   };
+  return { consumed, kept: totals };
 }
 
 function textOf(result: Result): string {
@@ -197,15 +208,16 @@ export class RunObserver {
   /** The report of the run, once the session is over. */
   report(endedAtMs: number): RunReport {
     const before = this.before?.totals ?? NO_USAGE;
-    const totals = this.result ? totalsOf(this.result) : before;
-    const consumed = this.result ? since(before, totals) : NO_USAGE;
+    const { consumed, kept } = this.result
+      ? chargeRunSinceKeptTotals(before, this.result)
+      : { consumed: NO_USAGE, kept: before };
     const usage = {
       ...consumed,
       durationMs: Math.max(0, endedAtMs - this.startedAtMs),
       turns: Math.round(this.result?.num_turns ?? 0),
     };
     const session =
-      this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals }) };
+      this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals: kept }) };
     return { ending: this.ending(), usage, ...session };
   }
 }
