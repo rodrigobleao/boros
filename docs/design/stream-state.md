@@ -37,9 +37,9 @@ The five families of events, which `#1922` declares and `#1951`, `#1943` and `#1
 | step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `StepRetryGranted`, `StepSealed`   |
 | ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed` |
 | change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                        |
-| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`                                                                            |
+| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`                                                       |
 
-- The five are the lists that `StreamEventSchema` (`work/events.ts:40`) is built from, so their union is every event; a new event goes in one of them: `RunRefused` (`#2036`) in `step`.
+- The five are the lists that `StreamEventSchema` (`work/events.ts:273`) is built from, so their union is every event; a new event goes in one of them: `RunRefused` (`#2036`) in `step`.
   `LadderEvent` is the set of today's `RungEvent` (`work/evolve-ladder.ts:12`), which `#1951` removes.
 
 A run (`#1945`): `ExecuteRun` (`work/effects.ts:50`) carries these in place of `continues`.

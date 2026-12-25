@@ -61,7 +61,8 @@ const movesTo = z.object({ route: RouteSchema, standsInFor }).optional();
  * Everything that can happen to a stream. Events are facts: they are recorded once, never changed,
  * and the state of a stream is nothing more than its events applied in order.
  */
-export const StreamEventSchema = z.discriminatedUnion("type", [
+export type StreamEvent = z.infer<typeof StreamEventSchema>;
+export const planningEventSchemas = [
   z.object({
     type: z.literal("StreamOpened"),
     intent: IntentSchema,
@@ -92,6 +93,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     autonomy: TierSchema.optional(),
     corrects: StreamIdSchema.optional(),
   }),
+] as const;
+export const stepEventSchemas = [
   z.object({
     type: z.literal("RunStarted"),
     step: StepIndexSchema,
@@ -127,6 +130,9 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     /** Whether the next run starts again from the last commit that passed, in a clean workspace. */
     clean: z.boolean().default(false),
   }),
+  z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
+] as const;
+export const ladderEventSchemas = [
   /** The attempts at a step are over, and someone is asked why before anyone else tries it. */
   z.object({
     type: z.literal("DiagnosisStarted"),
@@ -176,7 +182,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     movesTo,
     usage: RunUsageSchema,
   }),
-  z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
+] as const;
+const changeEventsUpToTheMerge = [
   z.object({
     type: z.literal("ChangeAssessed"),
     head: CommitIdSchema,
@@ -211,6 +218,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
+] as const;
+export const steeringEventSchemas = [
   /** The stream was told to stop while an agent worked for it. It waits for the last word of that work. */
   z.object({ type: z.literal("StreamStopping"), why: SummarySchema }),
   /** The work that was told to stop ended, and said what it consumed and the session it left. */
@@ -245,10 +254,26 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
    * its judges that the commit let in did not. boros says it by itself: nobody stepped in.
    */
   z.object({ type: z.literal("AuthorizationHeld"), head: CommitIdSchema, from: CommitIdSchema }),
+] as const;
+export const changeEventSchemas = [
+  ...changeEventsUpToTheMerge,
   /**
    * The change of the stream has a record where its project is read, such as a pull request, and
    * this is where it is seen. It is said again only when the record is somewhere else.
    */
   z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
+] as const;
+
+export type PlanningEvent = z.infer<(typeof planningEventSchemas)[number]>;
+export type StepEvent = z.infer<(typeof stepEventSchemas)[number]>;
+export type LadderEvent = z.infer<(typeof ladderEventSchemas)[number]>;
+export type ChangeEvent = z.infer<(typeof changeEventSchemas)[number]>;
+export type SteeringEvent = z.infer<(typeof steeringEventSchemas)[number]>;
+
+export const StreamEventSchema = z.discriminatedUnion("type", [
+  ...planningEventSchemas,
+  ...stepEventSchemas,
+  ...ladderEventSchemas,
+  ...changeEventSchemas,
+  ...steeringEventSchemas,
 ]);
-export type StreamEvent = z.infer<typeof StreamEventSchema>;

@@ -58,7 +58,7 @@ Every field that a unit adds to the log, all optional and absent from every even
 | `interview`, the id of an answer                                                             | `StreamOpened` and `OpenStream`                                                      | `#2110`                                       | accepting                                                                    |
 
 - New types and values: the event `RunRefused` (`#2036`), which spreads `ranFields` and is of the family `step`; the command `AfterEnded` (`#2109`); the outcome `refused` of a run and the park reason `model_refused` (`#2036`); the park reason `after_ended` (`#2109`).
-- The five families of events are declared as the table of `docs/design/stream-state.md` says, as the lists `StreamEventSchema` (`events.ts:40`) is built from.
+- The five families of events are declared as the table of `docs/design/stream-state.md` says, as the lists `StreamEventSchema` (`events.ts:273`) is built from.
 
 What belongs to no stream, and the files a person writes:
 
