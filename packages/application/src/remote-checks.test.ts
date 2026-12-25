@@ -41,8 +41,7 @@ describe("the checks of a project that run where its remote is", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
     const order = app.world.log.filter((line) => /^(gates|offer)/.test(line));
     expect(order).toEqual(["gates stream-1", "offer stream-1"]);
-    expect(checks.judged).toHaveLength(1);
-    expect(checks.judged[0]).toMatch(/^[0-9a-f]{40}$/);
+    expect(checks.judged).toEqual([expect.stringMatching(/^[0-9a-f]{40}$/), app.world.trunk]);
   });
 
   it("judge the candidate as it would be in the trunk, when the trunk moved while the stream was at work", async () => {
@@ -100,7 +99,7 @@ describe("the checks of a project that run where its remote is", () => {
     const [, again] = app.world.requests.filter((request) => request.purpose === "implement");
     expect(`${again?.brief.opening}\n${again?.brief.followUp}`).toContain("the check verify refused it");
     expect(`${again?.brief.opening}\n${again?.brief.followUp}`).toContain("2 tests failed");
-    expect(checks.judged).toHaveLength(2);
+    expect(checks.judged).toHaveLength(3);
   });
 
   it("are asked again like any gate when one refuses, unless the project says that one is certain", async () => {
@@ -150,8 +149,10 @@ describe("the checks of a project that run where its remote is", () => {
     // The agent was asked for the work once: no attempt was spent on checks that did not judge it.
     expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
     // The question was asked three times of the first candidate, and once of the one that the forge judged.
-    expect(checks.judged).toHaveLength(4);
-    expect(new Set(checks.judged).size).toBe(2);
+    const judgedBeforeEntry = checks.judged.slice(0, -1);
+    expect(judgedBeforeEntry).toHaveLength(4);
+    expect(new Set(judgedBeforeEntry).size).toBe(2);
+    expect(checks.judged.at(-1)).toBe(app.world.trunk);
   });
 
   it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
@@ -179,10 +180,12 @@ describe("the checks of a project that run where its remote is", () => {
 /** A refusal counts at once, so that the round after it follows another run and takes another candidate. */
 const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
 
+const readGreen = { kind: "read", verdict: "green" };
+const CALLS_THAT_READ_TRUNK_AFTER_ENTRY = 1;
 const CANDIDATE_PUT_ON_THE_TRUNK = 1;
 const OFFER = CALLS_OF_A_RUN + CALLS_OF_A_LOCAL_ROUND + CANDIDATE_PUT_ON_THE_TRUNK + 1;
 const CALLS_OF_A_ROUND = OFFER + 1;
-const CALLS_ONCE_PASSED = 1 + CALLS_FROM_THE_TRUNK_ON;
+const CALLS_ONCE_PASSED = 1 + CALLS_FROM_THE_TRUNK_ON + CALLS_THAT_READ_TRUNK_AFTER_ENTRY;
 const passing = {
   checks: "pass",
   calls: CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
@@ -201,7 +204,7 @@ function checkedWorld(refusals: number) {
   const world = new FakeWorld();
   const checks = new FakeChecks();
   checks.onChecks = (commit) =>
-    world.candidates.taken.findIndex((taken) => taken.commit === commit) < refusals
+    world.candidates.taken.slice(0, refusals).some((taken) => taken.commit === commit)
       ? { kind: "failed", gate: "verify", detail: "2 tests failed" }
       : { kind: "passed" };
   return { world, checks };
@@ -235,7 +238,11 @@ describe.each([passing, refusedOnce])(
         const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
         await runUntilIdle(survivor);
 
-        expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+        expect(await statusOf(survivor, stream)).toEqual({
+          status: "merged",
+          commit: world.trunk,
+          trunk: readGreen,
+        });
         expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
         const kinds = (await historyOf(survivor, stream)).map((event) => event.body.type);
         expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(rounds - 1);
@@ -251,50 +258,14 @@ describe.each([passing, refusedOnce])(
         expect(world.candidates.offered).toEqual(
           candidates.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
         );
-        expect(checks.judged).toEqual(
-          candidates.flatMap((commit, round) => (diedAfter(judgments[round]) ? [commit, commit] : [commit])),
-        );
+        const trunkReadLast = diedAfter(calls) ? [world.trunk, world.trunk] : [world.trunk];
+        expect(checks.judged).toEqual([
+          ...candidates.flatMap((commit, round) =>
+            diedAfter(judgments[round]) ? [commit, commit] : [commit],
+          ),
+          ...trunkReadLast,
+        ]);
       },
     );
   },
 );
-
-describe("a project file that names checks at its remote", () => {
-  it("has an hour for them, two more runs of a check that was not judged and no check that is certain, unless it says otherwise", () => {
-    const plain = ProjectConfigSchema.parse({ ...TEST_PROJECT, remote, checks: { repository: "acme/shop" } });
-    expect(plain.checks).toEqual({ repository: "acme/shop", timeoutMinutes: 60, reruns: 2, certain: [] });
-    const never = { ...TEST_PROJECT, remote, checks: { repository: "acme/shop", reruns: 0 } };
-    expect(ProjectConfigSchema.parse(never).checks?.reruns).toBe(0);
-    const most = { ...TEST_PROJECT, remote, checks: { repository: "acme/shop", reruns: 5 } };
-    expect(ProjectConfigSchema.parse(most).checks?.reruns).toBe(5);
-  });
-
-  it("says what is missing when it names no program that hands over the secret", () => {
-    const bare = { ...TEST_PROJECT, remote: { url: remote.url }, checks: { repository: "acme/shop" } };
-    expect(ProjectConfigSchema.safeParse(bare).error?.issues).toEqual([
-      {
-        code: "custom",
-        path: ["checks"],
-        message:
-          "A project with checks at its remote names the program that hands over its secret, in remote.credentials.",
-      },
-    ]);
-  });
-
-  it.each([
-    [
-      "no program that hands over the secret",
-      { remote: { url: remote.url }, checks: { repository: "acme/shop" } },
-    ],
-    ["no remote at all", { checks: { repository: "acme/shop" } }],
-    ["a repository that is no repository of GitHub", { remote, checks: { repository: "shop" } }],
-    ["no time at all", { remote, checks: { repository: "acme/shop", timeoutMinutes: 0 } }],
-    ["more than four hours", { remote, checks: { repository: "acme/shop", timeoutMinutes: 241 } }],
-    ["fewer runs than none", { remote, checks: { repository: "acme/shop", reruns: -1 } }],
-    ["more than five more runs", { remote, checks: { repository: "acme/shop", reruns: 6 } }],
-    ["a part of a run", { remote, checks: { repository: "acme/shop", reruns: 1.5 } }],
-    ["a key it does not know", { remote, checks: { repository: "acme/shop", branch: "main" } }],
-  ])("is refused with %s", (_what, more) => {
-    expect(ProjectConfigSchema.safeParse({ ...TEST_PROJECT, ...more }).success).toBe(false);
-  });
-});

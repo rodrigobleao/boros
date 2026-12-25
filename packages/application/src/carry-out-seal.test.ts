@@ -185,7 +185,12 @@ describe("the process dying while a step that names its paths is sealed and revi
       const survivor = testApplication({ store, world, policy, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      const neverReadWithoutChecks = { kind: "asked", reading: 1 };
+      expect(await statusOf(survivor, stream)).toEqual({
+        status: "merged",
+        commit: world.trunk,
+        trunk: neverReadWithoutChecks,
+      });
       expect(await sealedEvents(survivor)).toEqual([
         { type: "StepSealed", step: 0, commit: world.trunk, outside: { count: 1, paths: [OUTSIDE_API] } },
       ]);

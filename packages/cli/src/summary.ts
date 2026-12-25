@@ -1,7 +1,8 @@
-import type { WorkSummary } from "@boros/application";
+import { oneLine, type WorkSummary } from "@boros/application";
 import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
+import { withoutTerminalSequences } from "./history.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -36,12 +37,23 @@ const short = (commit: string | undefined) => commit?.slice(0, SHORT_COMMIT_CHAR
 const letIn = (stream: string, head: string | undefined) =>
   head === undefined ? `boros authorize ${stream}` : `boros authorize ${stream} --commit ${head}`;
 
+function describeTrunkAfterEntry(trunk: WorkSummary["merged"][number]["trunk"]): string {
+  switch (trunk.kind) {
+    case "green":
+      return "trunk green after it";
+    case "red":
+      return `trunk red after it, gate ${withoutTerminalSequences(oneLine(trunk.gate))}`;
+    case "unread":
+      return "trunk not read after it";
+  }
+}
+
 /** A summary as a person reads it, from top to bottom. What was consumed is the total of the window, with the looks. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
   const merged = found.merged.map(
     (each) =>
-      `${named(each.stream, each.intent)}  commit ${short(each.commit)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
+      `${named(each.stream, each.intent)}  commit ${short(each.commit)}, ${describeTrunkAfterEntry(each.trunk)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
   );
   const stopped = found.stopped.map(
     (each) =>

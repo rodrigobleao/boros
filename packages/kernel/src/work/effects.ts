@@ -26,6 +26,7 @@ import {
 } from "./run.ts";
 import { isOver, type StreamState } from "./state.ts";
 import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "./step-paths.ts";
+import { FIRST_READING, ReadingSchema } from "./trunk.ts";
 
 /** What every effect says first: which ask of the stream it is, for the report to name. */
 const asked = { ask: AskSchema };
@@ -106,11 +107,8 @@ export const EffectSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("AssessChange"), ...asked, head: CommitIdSchema }),
   ReviewChangeSchema,
   z.object({ kind: z.literal("Integrate"), ...asked, head: CommitIdSchema }),
-  /**
-   * Says that the stream is over, to whoever wants to hear of it. It is the one effect that asks
-   * nothing: no report answers it, and the stream waits for none.
-   */
   z.object({ kind: z.literal("Announce"), ending: z.enum(["merged", "parked"]) }),
+  z.object({ kind: z.literal("ReadTrunk"), commit: CommitIdSchema, reading: ReadingSchema }),
 ]);
 export type Effect = z.infer<typeof EffectSchema>;
 
@@ -260,8 +258,15 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
  * The effects are stored together with the events, so none is lost and none is invented on replay.
  */
 export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
-  if (event.type === "StreamMerged" && after.status === "merged")
-    return [{ kind: "Announce", ending: "merged" }];
+  if (event.type === "StreamMerged" && after.status === "merged") {
+    const { commit } = after;
+    return [
+      { kind: "Announce", ending: "merged" },
+      { kind: "ReadTrunk", commit, reading: FIRST_READING },
+    ];
+  }
+  if (event.type === "TrunkAskedAgain" && after.status === "merged" && after.trunk.kind === "asked")
+    return [{ kind: "ReadTrunk", commit: after.commit, reading: after.trunk.reading }];
   if (event.type === "StreamParked" && after.status === "parked")
     return [{ kind: "Announce", ending: "parked" }];
   if (!("ask" in after)) return [];
@@ -280,6 +285,9 @@ export function effectsAfter(
   events: readonly StreamEvent[],
 ): { readonly state: StreamState; readonly effects: Effect[] } {
   const state = events.reduce(evolve, before);
-  const last = isOver(before) && isOver(state) ? undefined : events.at(-1);
-  return { state, effects: last ? effectsOf(state, last) : [] };
+  const last = events.at(-1);
+  const effects = last ? effectsOf(state, last) : [];
+  // why: a stream that stays in the trunk may still ask for another reading of it; held by "is red when it was refused twice, and asked again after the first refusal"
+  const toldAlready = isOver(before) && isOver(state);
+  return { state, effects: toldAlready ? effects.filter(({ kind }) => kind !== "Announce") : effects };
 }

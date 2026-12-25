@@ -87,6 +87,18 @@ function announcedIn(turn: Turn): string[] {
   return effects.flatMap((effect) => (effect.kind === "Announce" ? [effect.ending] : []));
 }
 
+describe("what a decision calls for", () => {
+  it("is said with the state that the decision leaves", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const turn of walk(steps, limits, picks, true)) {
+          expect(effectsAfter(turn.before, turn.events).state).toEqual(turn.after);
+        }
+      }),
+    );
+  });
+});
+
 describe("the end of a stream", () => {
   it("is announced once, in the decision that ends it, as merged or as parked", async () => {
     await fc.assert(

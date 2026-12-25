@@ -5,6 +5,7 @@ import {
   evolve,
   type Finding,
   type GateFailure,
+  isTrunkRead,
   NO_USAGE,
   type Opening,
   type ParkReason,
@@ -128,6 +129,10 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StreamRebased":
     case "StreamMerged":
     case "ChangeRecorded":
+    case "TrunkAskedAgain":
+    case "TrunkPassed":
+    case "TrunkFailed":
+    case "TrunkUnread":
     case "StreamStopping":
     case "WorkStopped":
     case "StreamParked":
@@ -297,6 +302,10 @@ export function lastReviewRefusal(history: readonly StoredEvent[]): string | und
 export function changedNothing(history: readonly StoredEvent[]): boolean {
   const assessed = history.findLast((event) => event.body.type === "ChangeAssessed");
   return assessed?.body.type === "ChangeAssessed" && assessed.body.files === 0;
+}
+
+export function eventsUpToEntryIntoTrunk(history: readonly StoredEvent[]): readonly StoredEvent[] {
+  return history.filter(({ body }) => !isTrunkRead(body));
 }
 
 /**

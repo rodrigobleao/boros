@@ -96,7 +96,12 @@ describe("the id of a notice", () => {
   it("is the same when the store loses the commit of the merge while the notice is told: one notice", async () => {
     const { survivor, world } = await toldAfterALostCommit(() => ({}));
 
-    expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+    const neverReadWithoutChecks = { kind: "asked", reading: 1 };
+    expect(await statusOf(survivor, stream)).toEqual({
+      status: "merged",
+      commit: world.trunk,
+      trunk: neverReadWithoutChecks,
+    });
     const merged = (await historyOf(survivor, stream)).filter(({ body }) => body.type === "StreamMerged");
     expect(merged).toHaveLength(1);
     expect(world.notices).toHaveLength(2);

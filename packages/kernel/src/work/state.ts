@@ -115,6 +115,10 @@ export type Stopping = {
 /** A stream that has work ahead of it. */
 export type Unfinished = Steady | Stopping;
 
+export type TrunkReading =
+  | { readonly kind: "asked"; readonly reading: number }
+  | { readonly kind: "read"; readonly verdict: "green" | "red" | "unread" };
+
 /**
  * What a stream is doing. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
@@ -127,7 +131,7 @@ export type Unfinished = Steady | Stopping;
 type Doing =
   | { readonly status: "absent" }
   | Unfinished
-  | { readonly status: "merged"; readonly commit: CommitId }
+  | { readonly status: "merged"; readonly commit: CommitId; readonly trunk: TrunkReading }
   | {
       readonly status: "parked";
       readonly reason: ParkReason;

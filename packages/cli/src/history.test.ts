@@ -240,6 +240,29 @@ describe("the history of a stream as lines", () => {
     );
   });
 
+  it("says what the checks read of the trunk after the merge, with what a refusing check printed under it", () => {
+    const lines = historyLines(
+      listed([
+        { type: "StreamMerged", commit: COMMIT },
+        { type: "TrunkAskedAgain", gate: "verify", detail: "FAIL a.test.ts\nexpected 1" },
+        { type: "TrunkFailed", gate: "verify", detail: "FAIL a.test.ts" },
+        { type: "TrunkPassed" },
+        { type: "TrunkUnread", why: "No check was started\nfor it." },
+      ]),
+    ).map((line) => line.replace(/^\S+ {2}/, ""));
+
+    expect(lines).toEqual([
+      "stream merged at 0123456789",
+      "trunk refused after the merge, gate verify, asked again",
+      "  FAIL a.test.ts",
+      "  expected 1",
+      "trunk read red after the merge, gate verify",
+      "  FAIL a.test.ts",
+      "trunk read green after the merge",
+      "trunk not read after the merge: No check was started for it.",
+    ]);
+  });
+
   it("lists under a request of boros itself each fact that it rests on, as text that only shows", () => {
     const esc = "\u001b";
     const evidence = ["gate: tests refused work 2 times,\n in broken", `parked: ${esc}[31mbroken`];

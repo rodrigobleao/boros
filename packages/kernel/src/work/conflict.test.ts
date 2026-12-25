@@ -108,7 +108,9 @@ describe("a stream that changes the same lines as work that entered the trunk fi
     } as const;
     const sealing = told(TEST_POLICY, reviewing(), approved).before;
     expect(evolve(sealing, granted).status).toBe("ready");
-    expect(evolve({ status: "merged", commit: SEALED }, granted)).toEqual({
+    expect(
+      evolve({ status: "merged", commit: SEALED, trunk: { kind: "asked", reading: 1 } }, granted),
+    ).toEqual({
       status: "inconsistent",
       event: "StepRetryGranted",
       previous: "merged",

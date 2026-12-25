@@ -10,7 +10,14 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "./history.ts";
+import {
+  changedNothing,
+  eventsUpToEntryIntoTrunk,
+  refusalsNotRepeated,
+  sessionsInPlace,
+  stateOf,
+  usageOf,
+} from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
@@ -165,6 +172,11 @@ function sessionsIn(history: readonly StoredEvent[]): number {
   return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
 
+function msFromOpeningToEntry(history: readonly StoredEvent[]): number {
+  const instants = eventsUpToEntryIntoTrunk(history).map(({ meta }) => meta.occurredAt);
+  return Math.max(...instants) - Math.min(...instants);
+}
+
 /** How many contenders a report names when it is not told how many the policy names. */
 const NO_CONTENDER = 0;
 
@@ -237,9 +249,7 @@ function countStreams(
     sessionsPerMerged: median(merged.map(sessionsIn)),
     tokensPerMerged: median(merged.map((history) => totalTokens(usageOf(history)))),
     costMicroUsdPerMerged: median(merged.map((history) => usageOf(history).costMicroUsd)),
-    msToMerge: median(
-      merged.map((history) => (history.at(-1)?.meta.occurredAt ?? 0) - (history[0]?.meta.occurredAt ?? 0)),
-    ),
+    msToMerge: median(merged.map(msFromOpeningToEntry)),
     usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
     reviewed: verdicts.length,
     approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,

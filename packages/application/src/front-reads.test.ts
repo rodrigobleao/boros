@@ -58,7 +58,7 @@ describe("reading the streams of a project", () => {
     expect(reading).toEqual({
       id: stream,
       history: events,
-      state: { status: "merged", commit: app.world.trunk },
+      state: { status: "merged", commit: app.world.trunk, trunk: { kind: "asked", reading: 1 } },
       sessions: 2,
       usage: expect.objectContaining({ costMicroUsd: 2 * app.world.usage.costMicroUsd }),
       createdAt: events[0]?.meta.occurredAt,

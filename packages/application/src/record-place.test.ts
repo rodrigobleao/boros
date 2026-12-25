@@ -65,6 +65,7 @@ describe("where the record of a change is seen", () => {
     expect(await statusOf(app, stream)).toStrictEqual({
       status: "merged",
       commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
       record: PLACE,
     });
   });
@@ -83,7 +84,11 @@ describe("where the record of a change is seen", () => {
   it("is nowhere for a stream of a project that asks for no record: its reading names no place", async () => {
     const { app } = await delivered(TEST_PROJECT);
 
-    expect(await statusOf(app, stream)).toStrictEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toStrictEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
+    });
     expect(await recordedIn(app)).toEqual([]);
     expect(await placesIn(app, TEST_PROJECT)).toStrictEqual({});
   });
@@ -111,7 +116,11 @@ describe("where the record of a change is seen", () => {
       const records: ChangeRecords = { open: async () => JSON.parse(answer), close: async () => {} };
       const { app, troubles } = await delivered(recorded, records);
 
-      expect(await statusOf(app, stream)).toStrictEqual({ status: "merged", commit: app.world.trunk });
+      expect(await statusOf(app, stream)).toStrictEqual({
+        status: "merged",
+        commit: app.world.trunk,
+        trunk: { kind: "asked", reading: 1 },
+      });
       expect(await recordedIn(app)).toEqual([]);
       expect(troubles.told).toEqual([
         {
@@ -174,6 +183,7 @@ describe("where the record of a change is seen", () => {
     expect(await statusOf(app, stream)).toStrictEqual({
       status: "merged",
       commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
       record: PLACE,
     });
     expect(await recordedIn(app)).toHaveLength(1);

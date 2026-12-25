@@ -163,10 +163,6 @@ const never = () => new Promise<never>(() => {});
  * the scheduler, not here.
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
- * Streams that wait for a runtime on hold, and effects that wait for the next try after a failed
- * one, are left waiting: `nextWake` says until when. Nothing of their stream comes after them to be
- * overtaken: a stream that waits for an effect asks for no other, and the notice of its end is
- * given up once it is taken up again.
  *
  * The disk of the data folder is looked at, and told as a trouble, each time the store is. While it
  * is under the floor of the policy, no stream starts and no effect that starts a run or a round of
@@ -194,13 +190,16 @@ export async function runUntilIdle(
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
+    // why: work that ends while the store is read leaves its stream with more to do; held by "is followed by what it left to do, though that reading saw nothing left"
+    const wasWorkUnderWay = underWay.size > 0;
     const disk = await lookAtDisk(app);
     await startReadyStreams(app, disk);
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
-    if (underWay.size === 0) return disk;
+    if (underWay.size === 0 && !wasWorkUnderWay) return disk;
+    if (underWay.size === 0) continue;
     passes.ended();
     try {
       await Promise.race([...underWay.values(), news]);
@@ -211,12 +210,17 @@ export async function runUntilIdle(
   }
 }
 
+function firstEffectOfEachStream(pending: readonly PendingEffect[]): PendingEffect[] {
+  const seen = new Set<StreamId>();
+  return pending.filter(({ stream }) => !seen.has(stream) && seen.add(stream));
+}
+
 function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
     const waiting = new Set(waitingForPlace(await openIn(tx), app.policy, now, new Set(underWay.keys())));
-    return pending.filter(
+    return firstEffectOfEachStream(pending).filter(
       (each) =>
         !underWay.has(each.stream) &&
         !waiting.has(each.stream) &&

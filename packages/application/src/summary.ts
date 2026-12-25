@@ -29,10 +29,15 @@ const count = z.number().int().nonnegative();
 const stream = StreamIdSchema;
 const intent = z.string().optional();
 
-/**
- * What boros did over a window of time, for a person to read from top to bottom. It is read from
- * the events that happened inside the window and nothing else, and every list is in time order.
- */
+const TrunkAfterSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("green") }),
+  z.object({ kind: z.literal("red"), gate: z.string(), detail: z.string() }),
+  z.object({ kind: z.literal("unread") }),
+]);
+type TrunkAfter = z.infer<typeof TrunkAfterSchema>;
+
+const TRUNK_NOT_READ = { kind: "unread" } as const;
+
 export const WorkSummarySchema = z.object({
   window: z.object({ since: InstantSchema, until: InstantSchema }),
   /**
@@ -45,6 +50,7 @@ export const WorkSummarySchema = z.object({
       intent,
       commit: CommitIdSchema,
       changedNothing: z.literal(true).optional(),
+      trunk: TrunkAfterSchema.default(TRUNK_NOT_READ),
       at: InstantSchema,
     }),
   ),
@@ -127,10 +133,19 @@ function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
   return { usage, sessions };
 }
 
+function trunkReadAfterEntry(history: readonly StoredEvent[]): TrunkAfter {
+  const read = history.findLast(
+    ({ body }) => body.type === "TrunkPassed" || body.type === "TrunkFailed",
+  )?.body;
+  if (read?.type === "TrunkFailed") return { kind: "red", gate: read.gate, detail: read.detail };
+  return read?.type === "TrunkPassed" ? { kind: "green" } : TRUNK_NOT_READ;
+}
+
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {
   const intent = intentOf(history);
-  // A stream merges once and its events end there, so its last assessment is of the merged change.
   const nothing = changedNothing(history) ? { changedNothing: true as const } : {};
+  // why: the reading belongs to the entry and may come after the window; held by "is taken from a reading recorded after the window, which belongs to the entry"
+  const trunk = trunkReadAfterEntry(history);
   return history.filter(inWindow).flatMap((event) =>
     event.body.type === "StreamMerged"
       ? [
@@ -139,6 +154,7 @@ function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummar
             intent,
             commit: event.body.commit,
             ...nothing,
+            trunk,
             at: event.meta.occurredAt,
           },
         ]
