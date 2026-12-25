@@ -20,9 +20,9 @@ read the change from the start and found something new, and 58% of what they fou
   what the stream changed against the trunk and the kernel assesses it with the rules of the policy:
   the riskiest path, raised when the change is large. A file that could not be named whole makes the
   change of the highest tier, because nothing says that file is safe.
-- **From the tier the policy names, one reviewer reads the change.** It is another model, it starts with
-  no memory of the work, and it may change nothing: its runtime gives it no tool that writes, and its
-  workspace is put back as it was afterwards.
+- **From the tier the policy names, one reviewer reads the change.** It is a clean session: it starts
+  with no memory of the work, takes no guide from the change, and may change nothing: its runtime gives
+  it no tool that writes, and its workspace is put back as it was afterwards.
 - **Only a finding with evidence sends work back.** A rejection that names no problem, an approval that
   lists findings, an answer that is not a verdict and a reviewer that fails are all the same thing: no
   review happened. The change is read again, a limited number of times, and is never approved by default.
@@ -45,5 +45,7 @@ read the change from the start and found something new, and 58% of what they fou
 - By default nothing of the highest tier enters the trunk without the owner. That is slower than 0.4,
   which asked, and safer than deciding alone. The pull request of record 0008, which lets a second
   environment and other reviewers stand in for the owner, arrives with the forge in phase 6.
-- The default reviewer is a stronger model of the same vendor. A reviewer of another family, which
-  record 0005 asks for, is a matter of one line of policy once the second vendor is verified.
+- The default reviewer is a stronger model of the same vendor. A reviewer of another family is a
+  matter of one line of policy once the second vendor is verified.
+
+Corrected on 2026-12-25: the reviewer is said to be a clean session, not another model, and record 0005 is no longer said to ask for one of another family.

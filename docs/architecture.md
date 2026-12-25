@@ -133,7 +133,9 @@ The API takes a token, and whoever holds one that works may do everything the AP
 
 - A path names a project, and a stream of another project is answered as not found.
 
-- No run holds a token or reaches the API: the sandbox gives a run no network but the hosts of the policy.
+- No run holds a token.
+  The sandbox holds the commands of a run to the hosts of the policy, and the session itself, outside the sandbox, reaches the hosts that its runtime needs.
+  Where the policy opens the ports of the machine and the machine is not Linux, a command of a run can call what listens there, the API included, and what keeps it out of the API then is that it holds no token.
 
 `docs/adr/0022-boros-has-one-owner.md` has the reasons, and where the roles that were built are kept.
 
@@ -452,7 +454,7 @@ The tier comes with a reason in words, shown in the history of the stream, in th
   When such a stream reaches the trunk, `boros status`, the notice, the summary and the report say that the request already held and nothing was changed, and not only that it merged.
   A change that its owner let in and that was then repaired for a trunk that took other work first is read too, whatever its tier: it is no longer the change that was let in.
 
-- From that tier on, another model reads it first, against the request, the title and the instructions of each step, and what the planner took for granted.
+- From that tier on, a clean session reads it first, against the request, the title and the instructions of each step, and what the planner took for granted.
   The reviewer may change nothing, and only a finding with evidence sends the work back.
   The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, reads the whole change again.
   A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
@@ -820,8 +822,9 @@ Inside the process of that job the run is carried out at the second, `VendorRunt
 It can be told to stop there, and it remembers nothing.
 The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/runtimes.ts`.
 
-Reading how much of a plan is used is behind no port.
+Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/quota.ts`, which the command line answers from `packages/cli/src/runtimes.ts`.
 Only Claude has such a reading, and `boros quota` takes it from the adapter of Claude, through that same file.
+That port has no contract suite.
 
 `docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md` have the reasons.
 
@@ -830,9 +833,15 @@ Only Claude has such a reading, and `boros quota` takes it from the adapter of C
 An agent writes only in its workspace and in the folders the policy adds.
 Outside the workspace its commands read the system, those folders, the installation of the Node that runs boros and what the policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them.
 It never reads the keys and tokens of the machine, private folders, or the database of boros and its backups, whatever is opened.
-It reaches only the hosts the policy allows, and it uses no port of the machine unless the policy opens them.
+Its commands reach only the hosts the policy allows, and use no port of the machine unless the policy opens them.
 That description is the isolation.
-Each runtime turns it into its own sandbox, and the commands of the gates, which run what the agent wrote, are held in a sandbox built from the same description.
+Each runtime turns it into its own sandbox.
+The session itself is not in that sandbox, and reaches the hosts that its runtime needs.
+Where the policy opens the ports and the machine is not Linux, a command of a run can call whatever listens on the machine, the API of boros included.
+The commands of the gates, which run what the agent wrote, are held in a sandbox of their own, built from the same description, that holds them less tightly.
+They write only in the workspace, in a temporary folder of their own and in the folders the policy adds, and reach only the hosts the policy allows.
+They read the whole machine but the paths that no run may read: `isolation.readablePaths` does not apply to them, and the home of the user is closed only to the shell of an agent.
+With `isolation.gates: open` nothing holds the commands of the gates.
 
 A project may name a container, and then its gates run there and not in the workspace.
 Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.

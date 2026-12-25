@@ -29,7 +29,7 @@ One attempt to carry out a step.
 ## Gate
 
 A check that decides, with evidence, whether work may move on: a command of the project, held in a
-sandbox or a container, or a check of its forge. The review by another model comes after the gates.
+sandbox or a container, or a check of its forge. The review by a clean session comes after the gates.
 
 ## Risk tier
 

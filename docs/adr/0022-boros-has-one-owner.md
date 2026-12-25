@@ -26,9 +26,13 @@ used has to be kept right by every later change, and read by everyone who works 
 
 ## Consequences
 
-- An agent that could reach the API with a token could let its own change in. It cannot reach it: a
-  run has no network but the hosts of the policy, and no token.
+- An agent that could reach the API with a token could let its own change in. A run holds no token.
+  The sandbox holds the commands of a run to the hosts of the policy, and the session itself reaches
+  the hosts its runtime needs. Where the policy opens the ports of the machine and the machine is not
+  Linux, a command of a run can call the API, and what keeps it out then is that it holds no token.
 - boros listens only on this machine, and refuses at start an address anywhere else: what
   `0015-the-api-answers-one-organization-at-a-time.md` left to the installation is now a rule of boros.
 - An access file written before this is refused: it names principals. A token is made again.
 - Bringing any of this back starts from that branch, and from the ports that were left in place.
+
+Corrected on 2026-12-25: a run is no longer said to have no network but the hosts of the policy; its session reaches the hosts its runtime needs, and where the ports of the machine are open and the machine is not Linux only the missing token keeps a command of a run out of the API.

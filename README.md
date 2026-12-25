@@ -15,7 +15,7 @@ every decision can be replayed from a log, decides what becomes of what they pro
   the kernel reads no clock, no file and no random number. What a model answers is held to a schema, and
   code decides.
 - **A change is proven before it enters the trunk.** By the gates of the project: its own commands, held
-  in a sandbox, and the checks of its forge. By another model, from the risk tier that the policy
+  in a sandbox, and the checks of its forge. By a clean session, from the risk tier that the policy
   sets: it reads the change, may change nothing and sends work back only with evidence. And, for the code
   of boros itself, by a gate that makes a wrong change to each line the work touched and refuses the work
   unless a test fails for each.
@@ -48,7 +48,7 @@ flowchart TD
     seal -- "more steps" --> run
     seal -- "last step" --> tier{"The change gets a risk tier, T0 to T3"}
     tier -- "below the tier that is read, and some file changed" --> trunk["It enters the trunk, with a pull request as its record when asked for"]
-    tier -- "from that tier on, or no file changed" --> review{"Another model reads the change"}
+    tier -- "from that tier on, or no file changed" --> review{"A clean session reads the change"}
     review -- "approved" --> trunk
     review -- "approved, above what its request lets in" --> kept["Parked, with its work kept on its branch"]
     kept -- "authorize, afterwards" --> trunk

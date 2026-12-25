@@ -15,7 +15,8 @@ Open [`decide.ts`](../packages/kernel/src/work/decide.ts),
   outside world, as data.
 - None of the three reads a clock, a file or a random number, and the linter refuses a kernel that tries.
   The state is a union told apart by `status`, in [`state.ts`](../packages/kernel/src/work/state.ts), and
-  the switch of `evolve` has no default: a new kind of event does not compile until it is handled.
+  the switch of `applied`, which `evolve` reaches, has no default: a new kind of event does not compile
+  until it is handled.
 
 ## 2. One use case, with the process dying at every call
 
