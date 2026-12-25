@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@boros/kernel": "workspace:*",
     "typescript": "7.1.2",
     "zod": "4.6.7"
   }

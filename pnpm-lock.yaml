@@ -431,6 +431,9 @@ importers:
 
   tools/mutation:
     dependencies:
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       typescript:
         specifier: 7.1.2
         version: 7.1.2

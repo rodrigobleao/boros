@@ -29,14 +29,16 @@ boros, kept beside the project and never inside it, since the tool copies the fo
 ```sh
 git clone <the address of boros> boros
 cd boros
-pnpm install --frozen-lockfile --filter @boros/mutation
+pnpm install --frozen-lockfile --filter @boros/mutation...
 ```
 
 That installs, in the checkout of boros, what the tool itself needs, which is the compiler it reads code
-with and `zod`, and the tools of the root of boros. The packages of boros and what they need are not
-installed. From the packages of the project the tool uses vitest and nothing else, so the project may
-have any version of TypeScript, or none. It is not a package with a `bin`: Node does not run TypeScript
-from inside `node_modules`, and the tool is not built into JavaScript.
+with and `zod`, and the tools of the root of boros. The three dots take in the one package of boros that
+the tool needs, the kernel, which reads the patch, with the `zod` of the kernel. The other packages of
+boros and what they need are not installed. From the packages of the project the tool uses vitest and
+nothing else, so the project may have any version of TypeScript, or none. It is not a package with a
+`bin`: Node does not run TypeScript from inside `node_modules`, and the tool is not built into
+JavaScript.
 
 ## Run it by hand
 
@@ -99,7 +101,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: pnpm install --frozen-lockfile --filter @boros/mutation
+      - run: pnpm install --frozen-lockfile --filter @boros/mutation...
         working-directory: boros
       - run: npm ci
         working-directory: project

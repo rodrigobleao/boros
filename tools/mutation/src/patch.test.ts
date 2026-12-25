@@ -1,3 +1,5 @@
+import { patchWithLines, plainLineText } from "@boros/kernel/testing";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { changedLines, readPatch } from "./patch.ts";
 
@@ -149,6 +151,17 @@ diff --git a/logo.png b/logo.png
 +y
 `;
     expect(read(patch)).toEqual({ "a.ts": [1] });
+  });
+
+  it("are the ones that the generator of patches wrote, under each path that it writes", async () => {
+    await fc.assert(
+      fc.property(patchWithLines(plainLineText), ({ text, added }) => {
+        const linesOfEachPath = [...Map.groupBy(added, ({ path }) => path)];
+        expect(changedLines(text)).toEqual(
+          new Map(linesOfEachPath.map(([path, lines]) => [path, new Set(lines.map(({ line }) => line))])),
+        );
+      }),
+    );
   });
 });
 
