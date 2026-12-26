@@ -140,6 +140,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StreamResumed":
     case "StreamAuthorized":
     case "AuthorizationHeld":
+    case "AfterReplaced":
       return before;
   }
 }
@@ -346,9 +347,13 @@ export function foldChangesOfNameIntoParks(history: readonly StoredEvent[]): rea
   return folded;
 }
 
+export function lastEndOf(history: readonly StoredEvent[]): StoredEvent | undefined {
+  return history.findLast(({ body }) => body.type === "StreamMerged" || body.type === "StreamParked");
+}
+
 export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {
   const state = stateOf(history);
-  const last = history.at(-1);
+  const last = lastEndOf(history);
   // unobservable: types: only the types need it, since a stream that is not stopped has no reason to judge
   if (state.status !== "parked" || !last) return undefined;
   return { reason: state.reason, at: last.meta.occurredAt, revisits: revisitsSinceProgress(history) };

@@ -1,5 +1,5 @@
 import { type StreamCommand, type StreamId, StreamIdSchema } from "@boros/kernel";
-import { handleCommand } from "../handle-command.ts";
+import { type CommandResult, handleCommand } from "../handle-command.ts";
 import type { StoredEvent } from "../ports.ts";
 import type { TestApplication } from "./fakes.ts";
 import { fromOwner, historyOf, twoSteps } from "./requests.ts";
@@ -18,6 +18,16 @@ export async function askStreamAfter(
       ? { type: "OpenStream", intent: "Sell maps", after }
       : { type: "PlanStream", intent: "Sell maps", plan: twoSteps, after };
   await app.store.transaction((tx) => handleCommand(app, tx, fromOwner(`ask-${id}`), id, command));
+}
+
+export function replaceNameInAfterOf(
+  app: TestApplication,
+  id: StreamId,
+  replaced: StreamId,
+  replacement: StreamId,
+): Promise<CommandResult> {
+  const command: StreamCommand = { type: "ReplaceAfter", replaced, replacement };
+  return app.store.transaction((tx) => handleCommand(app, tx, fromOwner(app.ids.next()), id, command));
 }
 
 export async function eventTypesOf(app: TestApplication, id: StreamId): Promise<string[]> {

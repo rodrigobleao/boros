@@ -106,6 +106,24 @@ describe("a stream that is told texts as long as their fields hold", () => {
     ]);
     expect(StreamIdSchema.safeParse(`${longestRoot}x`).success).toBe(false);
   });
+
+  it("comes after another name than it did with both names whole, each as long as a name may be", () => {
+    const replaced = StreamIdSchema.parse("orders-page");
+    const replacement = StreamIdSchema.parse("orders-page-again");
+    const told = atItsLimits({ type: "ReplaceAfter", replaced, replacement });
+
+    const queued = apply(ABSENT, { type: "OpenStream", intent: "a request" }, NO_REPLAN_POLICY).after;
+    const turn = apply(queued, told, NO_REPLAN_POLICY);
+
+    expectReadable(turn);
+    expect(turn.events).toEqual([
+      {
+        type: "AfterReplaced",
+        replaced: "orders-page".padEnd(64, "x"),
+        replacement: "orders-page-again".padEnd(64, "x"),
+      },
+    ]);
+  });
 });
 
 /** Two rounds of review and a rescue, no new plan: the third review that sends the change back parks the stream. */

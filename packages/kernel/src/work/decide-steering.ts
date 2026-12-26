@@ -4,7 +4,14 @@ import type { Report } from "./commands.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { repairedOnTop, resumed, spentBy, startsASession } from "./resume.ts";
-import { holdWaitedOutBy, isAtWork, isUnfinished, needsAuthorization, type StreamState } from "./state.ts";
+import {
+  canWaitOnNamedStreams,
+  holdWaitedOutBy,
+  isAtWork,
+  isUnfinished,
+  needsAuthorization,
+  type StreamState,
+} from "./state.ts";
 
 /**
  * The rules of what whoever answers for the work may tell a stream: stop, go on, and enter the
@@ -86,4 +93,10 @@ export function onAuthorize(state: StreamState, command: CommandOf<"AuthorizeStr
   const judges = assessed?.judges;
   const letIn = assessed ? { tier: assessed.tier, ...(judges ? { judges } : {}) } : {};
   return accept([{ type: "StreamAuthorized", head, ...letIn }]);
+}
+
+export function onReplaceAfter(state: StreamState, command: CommandOf<"ReplaceAfter">): Decision {
+  if (!canWaitOnNamedStreams(state)) return reject(state, "unexpected_command");
+  const { replaced, replacement } = command;
+  return accept([{ type: "AfterReplaced", replaced, replacement }]);
 }

@@ -11,14 +11,14 @@ import {
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { onPlanReport } from "./decide-planning.ts";
-import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
+import { onAuthorize, onCancel, onLastWord, onReplaceAfter, onResume } from "./decide-steering.ts";
 import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import { type Start, startAmong } from "./held.ts";
 import type { Place } from "./place.ts";
 import type { After } from "./plan.ts";
 import type { Tier } from "./risk.ts";
-import { isInFlight, isParkedAsAfterEnded, type StreamState } from "./state.ts";
+import { canWaitOnNamedStreams, isInFlight, type StreamState } from "./state.ts";
 import { onTrunkReport } from "./trunk.ts";
 
 export type { Rejection } from "./decision.ts";
@@ -81,8 +81,7 @@ const HOW_THE_OTHER_ENDED: Readonly<Record<EndingShortOfTrunk, string>> = {
 };
 
 function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Decision {
-  const waitsForItsStart = state.status === "queued" || state.status === "ready";
-  if (!waitsForItsStart && !isParkedAsAfterEnded(state)) return reject(state, "unexpected_command");
+  if (!canWaitOnNamedStreams(state)) return reject(state, "unexpected_command");
   const { cameAfter, how, chainRoot } = command;
   const next = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
   if (chainRoot === undefined || chainRoot.id === cameAfter) {
@@ -128,6 +127,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onStart(state, command, policy);
     case "AfterEnded":
       return onAfterEnded(state, command);
+    case "ReplaceAfter":
+      return onReplaceAfter(state, command);
     case "ReportPlan":
       return state.status === "replanning"
         ? onReplanReport(state, command, policy)

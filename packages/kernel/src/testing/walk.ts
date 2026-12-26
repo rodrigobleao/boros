@@ -13,7 +13,7 @@ import { FIRST_READING } from "../work/trunk.ts";
 import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import { baseReportedAt, passedAt } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
-import { endOfNamedStreamAt } from "./walk-named-stream.ts";
+import { endOfNamedStreamAt, replaceNamedStream } from "./walk-named-stream.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -204,7 +204,9 @@ export function steering(): StreamCommand[] {
 }
 
 function toldToParkedStream(parked: StreamState, turn: number): StreamCommand[] {
-  return isParkedAsAfterEnded(parked) ? [...steering(), endOfNamedStreamAt(turn)] : steering();
+  return isParkedAsAfterEnded(parked)
+    ? [...steering(), endOfNamedStreamAt(turn), replaceNamedStream]
+    : steering();
 }
 
 /**
@@ -222,6 +224,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
     { type: "StartWork" },
     endOfNamedStreamAt(turn),
+    replaceNamedStream,
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },

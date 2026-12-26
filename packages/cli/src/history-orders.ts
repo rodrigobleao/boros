@@ -4,10 +4,17 @@ import { shortCommitShown, whoOf } from "./history-words.ts";
 
 type Body = StoredEvent["body"];
 
-/** The events that the orders to a stream leave: stop, go on, enter the trunk, and the end of work that was stopped. */
 export type OrderEvent = Extract<
   Body,
-  { type: "StreamStopping" | "WorkStopped" | "StreamParked" | "StreamResumed" | "StreamAuthorized" }
+  {
+    type:
+      | "StreamStopping"
+      | "WorkStopped"
+      | "StreamParked"
+      | "StreamResumed"
+      | "StreamAuthorized"
+      | "AfterReplaced";
+  }
 >;
 
 /**
@@ -39,5 +46,7 @@ export function saidOfOrder(event: OrderEvent, actor: Actor, before?: Body): str
       return `stream resumed by ${whoOf(actor)}`;
     case "StreamAuthorized":
       return `stream authorized by ${whoOf(actor)} at ${shortCommitShown(event.head)}`;
+    case "AfterReplaced":
+      return `stream told by ${whoOf(actor)} to come after ${event.replacement} in place of ${event.replaced}`;
   }
 }

@@ -223,6 +223,12 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
         ...(chainRoot === undefined ? {} : { chainRoot: { ...chainRoot, id: fullStreamId(chainRoot.id) } }),
       };
     }
+    case "ReplaceAfter":
+      return {
+        ...command,
+        replaced: fullStreamId(command.replaced),
+        replacement: fullStreamId(command.replacement),
+      };
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
     case "ReportSeal":

@@ -171,6 +171,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     how: EndingShortOfTrunkSchema,
     chainRoot: ChainRootSchema.optional(),
   }),
+  z.object({ type: z.literal("ReplaceAfter"), replaced: StreamIdSchema, replacement: StreamIdSchema }),
   z.object({
     type: z.literal("ReportPlan"),
     ...answering,

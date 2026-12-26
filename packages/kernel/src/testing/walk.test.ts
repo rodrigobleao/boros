@@ -103,6 +103,14 @@ describe("the walks that a property draws", () => {
     expect(ofAnother.some(({ isTakenUpNext }) => isTakenUpNext)).toBe(true);
   });
 
+  it("give a stream another name to come after wherever it may still wait on one, and nowhere else", () => {
+    const told = drawnTurns.filter(({ command }) => command.type === "ReplaceAfter");
+    const taken = told.filter(({ events }) => events.length > 0).map(({ before }) => before.status);
+    const refused = told.filter(({ events }) => events.length === 0).map(({ before }) => before.status);
+    expect([...new Set(taken)].sort()).toEqual(["parked", "queued", "ready"]);
+    expect(refused.length).toBeGreaterThan(0);
+  });
+
   it("take up again a stream that was parked for the end of another", () => {
     const takenUp = drawnTurns.filter(
       ({ before, after }) =>

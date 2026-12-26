@@ -4,6 +4,7 @@ import { EndingShortOfTrunkSchema, type StreamCommand } from "../work/commands.t
 const FIRST_NAMED_BY_THE_WALKED = StreamIdSchema.parse("named-by-the-walked");
 const SECOND_NAMED_BY_THE_WALKED = StreamIdSchema.parse("also-named-by-the-walked");
 const ROOT_BEHIND_THE_NAMED = StreamIdSchema.parse("behind-the-named");
+const ASKED_AGAIN_UNDER_A_NEW_NAME = StreamIdSchema.parse("asked-again-for-the-walked");
 const ENDINGS_SHORT_OF_TRUNK = EndingShortOfTrunkSchema.options;
 
 export function endOfNamedStreamAt(turn: number): StreamCommand {
@@ -15,3 +16,9 @@ export function endOfNamedStreamAt(turn: number): StreamCommand {
   if (!isParkedBehindAnother) return { type: "AfterEnded", cameAfter, how };
   return { type: "AfterEnded", cameAfter, how: "parked", chainRoot: { id: ROOT_BEHIND_THE_NAMED, how } };
 }
+
+export const replaceNamedStream: StreamCommand = {
+  type: "ReplaceAfter",
+  replaced: FIRST_NAMED_BY_THE_WALKED,
+  replacement: ASKED_AGAIN_UNDER_A_NEW_NAME,
+};

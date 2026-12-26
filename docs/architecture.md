@@ -367,7 +367,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    What was recorded without a hash or a commit is one entry that names none.
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
    One that it names is still on its way while it is unfinished, or parked for a reason for which boros will still take it up again by itself; any other that is not merged has ended elsewhere.
-   Each pass reads the streams that a stream names in its first event, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
+   Each pass reads the streams that a stream names in its first event, with every name that an `AfterReplaced` of its log put in place of another, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
    In that same transaction, before any start is chosen, it takes up again a stream parked so of which no named stream has ended elsewhere any more, so a whole line of streams, each after the one before, is taken up in one pass.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
@@ -853,8 +853,15 @@ The pass that finds that end sends the command, before it starts any stream.
 The pass that finds that none of the streams it names has ended short of the trunk any more takes it up again by itself, whatever brought that about: the other was resumed, let in by `authorize` or merged meanwhile.
 It reads what the logs say then, and not which order was given.
 One that names several stays parked while any of them has ended so, and one that its owner cancelled on top of that park stays cancelled.
-When the one that its park names is no longer ended and another still is, the same pass parks it again as `after_ended`, naming that other one, with no second notice, and the stream still goes on later from where it first stopped.
+When the one that its park names is no longer ended, or no longer one of its names, and another has ended so, the same pass parks it again as `after_ended`, naming that other one, with no second notice, and the stream still goes on later from where it first stopped.
 When that stream is itself parked as `after_ended`, the park also names, in its words and as `chainRoot`, the first of the chain, which is the one that ended for a reason of its own, and how it ended; a pass that finds another first there parks the stream again in the same way.
+
+A stream that waits may be told, by the command `ReplaceAfter`, that one of the names it comes after is another from now on, as when the stream of that name was cancelled and asked again.
+Its log then says so in `AfterReplaced`, with the name it was and the name it is now, and what it waits on is the `after` of its first event with each of these applied in order.
+Only a stream that is `queued`, `ready` or parked as `after_ended` takes the command; it changes nothing of what the stream is doing, asks for nothing and spends no attempt, and the next pass judges the stream by the new name.
+The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, and nothing gives it yet.
+A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
+The free places still go to the oldest that may start.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.

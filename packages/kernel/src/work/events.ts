@@ -284,6 +284,7 @@ export const steeringEventSchemas = [
    * its judges that the commit let in did not. boros says it by itself: nobody stepped in.
    */
   z.object({ type: z.literal("AuthorizationHeld"), head: CommitIdSchema, from: CommitIdSchema }),
+  z.object({ type: z.literal("AfterReplaced"), replaced: StreamIdSchema, replacement: StreamIdSchema }),
 ] as const;
 export const changeEventSchemas = [
   ...changeEventsUpToTheMerge,

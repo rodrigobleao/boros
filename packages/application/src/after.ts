@@ -24,10 +24,36 @@ type Park = Extract<StoredEvent["body"], { readonly type: "StreamParked" }>;
 
 type OpeningThatMayName = { readonly type: string; readonly after?: readonly StreamId[] | undefined };
 
+function applyEventToNamedStreams(names: readonly StreamId[], { body }: StoredEvent): readonly StreamId[] {
+  switch (body.type) {
+    case "AfterReplaced":
+      return [...new Set(names.map((name) => (name === body.replaced ? body.replacement : name)))];
+    default:
+      return names;
+  }
+}
+
 function streamsNamedUntilFirstStart(history: readonly StoredEvent[]): readonly StreamId[] {
   const opening: OpeningThatMayName | undefined = history[0]?.body;
   const started = history.some(({ body }) => body.type === "PlanningStarted" || body.type === "RunStarted");
-  return started ? [] : (opening?.after ?? []);
+  if (started) return [];
+  return history.reduce(applyEventToNamedStreams, opening?.after ?? []);
+}
+
+function orderNamedBeforeNaming<Read extends ReadStream>(open: ReadonlyMap<StreamId, Read>): Read[] {
+  const met = new Set<StreamId>();
+  const ordered: Read[] = [];
+  const addAfterNamedStreams = (stream: Read): void => {
+    if (met.has(stream.id)) return;
+    met.add(stream.id);
+    for (const name of streamsNamedUntilFirstStart(stream.history)) {
+      const named = open.get(name);
+      if (named !== undefined) addAfterNamedStreams(named);
+    }
+    ordered.push(stream);
+  };
+  for (const stream of open.values()) addAfterNamedStreams(stream);
+  return ordered;
 }
 
 function willBeTakenUpAgain(history: readonly StoredEvent[], policy: Policy): boolean {
@@ -77,15 +103,18 @@ async function findRootOfChain(
   next: Ended,
   named: readonly NamedLog[],
   readNamed: ReadNamed,
+  metBefore: readonly StreamId[] = [],
 ): Promise<Ended> {
+  const met = [...metBefore, next.cameAfter];
   const namesInParkOfNext = named
     .filter(({ id, state }) => id === next.cameAfter && isParkedAsAfterEnded(state))
     .flatMap(({ history }) => lastParkAsList(history))
-    .flatMap(({ cameAfter }) => cameAfter ?? []);
+    .flatMap(({ cameAfter }) => cameAfter ?? [])
+    .filter((name) => !met.includes(name));
   for (const name of namesInParkOfNext) {
     const behindNext = await readNamed([name]);
     const waitOfNext = waitOf(behindNext);
-    if (waitOfNext.kind === "ended") return findRootOfChain(waitOfNext, behindNext, readNamed);
+    if (waitOfNext.kind === "ended") return findRootOfChain(waitOfNext, behindNext, readNamed, met);
   }
   return next;
 }
@@ -111,18 +140,18 @@ export async function parkOrResumeStreamsNamingOthers<Read extends ReadStream & 
   tx: WorkTransaction,
   open: readonly Read[],
 ): Promise<Read[]> {
-  const settled = new Map<StreamId, Read>();
+  const latest = new Map(open.map((stream) => [stream.id, stream]));
   const readNamed = (names: readonly StreamId[]) =>
-    readNamedStreams(tx, names, settled, app.policy, app.troubles);
-  for (const stream of open) {
+    readNamedStreams(tx, names, latest, app.policy, app.troubles);
+  for (const stream of orderNamedBeforeNaming(latest)) {
     const after = await readNamed(streamsNamedUntilFirstStart(stream.history));
     const command = await commandThatFollowsWait(stream, after, readNamed);
     if (command === undefined) {
-      settled.set(stream.id, { ...stream, after });
+      latest.set(stream.id, { ...stream, after });
       continue;
     }
     await handleCommand(app, tx, systemCommandMeta(app, stream.origin), stream.id, command);
-    settled.set(stream.id, { ...stream, ...(await logOf(tx, stream.id)), after });
+    latest.set(stream.id, { ...stream, ...(await logOf(tx, stream.id)), after });
   }
-  return [...settled.values()];
+  return [...latest.values()];
 }

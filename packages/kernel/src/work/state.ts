@@ -247,6 +247,10 @@ export function isParkedAsAfterEnded(state: StreamState): boolean {
   return state.status === "parked" && state.reason === "after_ended";
 }
 
+export function canWaitOnNamedStreams(state: StreamState): boolean {
+  return state.status === "queued" || state.status === "ready" || isParkedAsAfterEnded(state);
+}
+
 /** Whether the change of a parked stream would enter the trunk without an authorization if it went on. */
 export function needsAuthorization(state: Parked): boolean {
   return stoppedFor(state) === "needs_authorization";

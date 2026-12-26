@@ -1,6 +1,7 @@
 import { type EventOf, from, inconsistent } from "./evolution.ts";
 import { resumed } from "./resume.ts";
 import {
+  canWaitOnNamedStreams,
   isAtWork,
   isUnfinished,
   needsAuthorization,
@@ -99,4 +100,8 @@ export function afterAuthorizationHeld(state: StreamState, event: EventOf<"Autho
     const held = integrating.head === event.head && integrating.letIn?.head === event.from;
     return held ? integrating : inconsistent(integrating, event);
   });
+}
+
+export function afterNameReplaced(state: StreamState, event: EventOf<"AfterReplaced">): StreamState {
+  return canWaitOnNamedStreams(state) ? state : inconsistent(state, event);
 }
