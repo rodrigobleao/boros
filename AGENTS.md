@@ -86,7 +86,7 @@ events. The linter refuses the rest.
   wrong change to each line you changed (a condition turned, a line, a `case`, a `??` default or a constraint
   left out, a limit moved, a pattern loosened: its README has all), and refuses the work unless a test of the
   package fails for each. Only a line that no test can see go wrong may say so, right above it, with its kind and
-  reason: `// unobservable: fence: ...`. A reviewer reads every one. To try your own work, see "In a sandbox". A line whose only change is a rename of a row of `tools/sweep/names/`, a comment taken out or its layout is not tried: the sweep's proof covers it, as the owner decided on 2026-12-24.
+  reason: `// unobservable: fence: ...`. A reviewer reads every one. "In a sandbox" says when a run may start it. A line whose only change is a rename of a row of `tools/sweep/names/`, a comment taken out or its layout is not tried: the sweep's proof covers it, as the owner decided on 2026-12-24.
 
 ## In a sandbox
 
@@ -94,8 +94,8 @@ An agent that boros runs works in a sandbox where no program may listen on a por
 may list the processes of the machine. The tests that serve HTTP or follow processes cannot pass there, and some
 wait minutes before they fail: most of `packages/api` and `packages/jobs`, the scenarios of `packages/cli`, the
 adapters that start programs. `mutation.json` lists them, under `notInARun`. So `pnpm verify` and `pnpm test` end at
-once there, saying so. Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests that concern your change, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`.
-Before you hand the work over, run `pnpm mutation --since main`: it tells which wrong changes to the lines you changed no test notices, as the mutation check at the forge would. Inside a run it leaves out the test files that cannot pass there and names them, and the forge runs them.
+once there, saying so. Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests of the files you changed and the tests you wrote, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`, and not a whole package or the whole suite: several runs share one machine. Run a command and read its end: do not wait with `sleep` or a loop for a command you started.
+Do not run the mutation check before you hand the work over: the forge runs it on the same lines after every step, and what it finds comes back to you. Only when it sent you back with a refusal may you run it, and only for the files the refusal named: write `git diff --merge-base main -- <files>` to a file under `$TMPDIR`, then run `pnpm mutation --patch <that file>`. Inside a run it leaves out the test files that cannot pass there and names them, and the forge runs them.
 The whole verification runs after you, at the forge, which has what those tests need, and what it finds comes back to you.
 
 ## Files

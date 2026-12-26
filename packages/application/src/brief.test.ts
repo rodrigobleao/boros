@@ -52,7 +52,7 @@ describe("the brief of a run", () => {
     [["mutation", "static"], "\nOne refusal by any of these sends the work back: `mutation`, `static`."],
     [[], ""],
   ])("says that the remote judges the work next, with %j as certain", async (certain, named) => {
-    const told = `Once your work passes every check of this machine, it is pushed for you, and the checks at the project's remote judge it there.${named}\nThe project's own instructions tell how to try them in this folder: do that before you finish.`;
+    const told = `Once your work passes every check of this machine, it is pushed for you, and the checks at the project's remote judge it there.${named}\nThe project's own instructions tell which of those checks to try in this folder and which to leave to the remote: what the remote refuses comes back to you.`;
     expect(briefOf({ ...step, remoteChecks: { certain } }).opening).toContain(`step's.\n\n${told}\n\nLeave`);
     expect(briefOf({ ...step, gates: [], remoteChecks: { certain } }).opening).toContain(`test.\n\n${told}`);
   });

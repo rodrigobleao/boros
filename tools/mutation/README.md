@@ -166,10 +166,11 @@ with the code as it is notices nothing, and is left out and named.
 
 ## Inside a run of boros
 
-An agent that boros runs may ask the tool about its own work before it hands the work over. It works in a
-sandbox where a program may not listen on a port nor, on macOS, list the processes of the machine, so
-some test files cannot pass there. The project names them under `notInARun`, and inside a run the tool
-starts none of them: not on the code as it is, not on a file broken at its top, not on a wrong change.
+An agent that boros runs may ask the tool about its own work after a refusal, for the files the refusal
+named. It works in a sandbox where a program may not listen on a port nor, on macOS, list the processes
+of the machine, so some test files cannot pass there. The project names them under `notInARun`, and
+inside a run the tool starts none of them: not on the code as it is, not on a file broken at its top,
+not on a wrong change.
 The closing lines say how many were left out and name them, as many as fit: the list above them has all.
 
 A wrong change in code that no test file run there reaches, in a package with test files left out, is

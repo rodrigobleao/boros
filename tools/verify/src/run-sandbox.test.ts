@@ -4,10 +4,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { WHAT_TO_RUN_INSIDE_A_RUN } from "./run-sandbox.ts";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 const SENTENCE_INSIDE_A_RUN =
-  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts; then run pnpm mutation --since main, which tells which wrong changes to the lines you changed no test notices, the way the mutation check at the forge would; the forge runs the whole verification after you.\n";
+  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts; the forge runs the mutation check and the whole verification after you, and what they find comes back to you.\n";
+
+const GUIDE = readFileSync(join(REPOSITORY_ROOT, "AGENTS.md"), "utf8");
+const [, GUIDE_FROM_THE_SANDBOX_ON = ""] = GUIDE.split("\n## In a sandbox\n");
+const [GUIDE_IN_A_SANDBOX = ""] = GUIDE_FROM_THE_SANDBOX_ON.split("\n## ");
 
 const ScriptsSchema = z.object({ scripts: z.object({ verify: z.string(), test: z.string() }) });
 const scripts = ScriptsSchema.parse(
@@ -46,5 +51,37 @@ describe.each(["verify", "test"] as const)("the script %s", (name) => {
     expect(script.stderr).toBe("");
     expect(script.stdout).toMatch(/^went on to (pnpm run lint|vitest run)\n/);
     expect(script.status).toBe(0);
+  });
+});
+
+describe("the guide of the repository, under In a sandbox", () => {
+  it.each([
+    [
+      "that the mutation check is the forge's to run",
+      "Do not run the mutation check before you hand the work over: the forge runs it on the same lines after every step, and what it finds comes back to you.",
+    ],
+    [
+      "when it may run that check, for which files and how",
+      "Only when it sent you back with a refusal may you run it, and only for the files the refusal named: write `git diff --merge-base main -- <files>` to a file under `$TMPDIR`, then run `pnpm mutation --patch <that file>`.",
+    ],
+    [
+      "which tests to run",
+      "Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests of the files you changed and the tests you wrote, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`, and not a whole package or the whole suite: several runs share one machine.",
+    ],
+    [
+      "how to wait for a command",
+      "Run a command and read its end: do not wait with `sleep` or a loop for a command you started.",
+    ],
+  ])("tells a run %s", (_subject, told) => {
+    expect(GUIDE_IN_A_SANDBOX).toContain(told);
+  });
+});
+
+describe("what a run reads before it hands its work over", () => {
+  it.each([
+    ["the guide of the repository", GUIDE],
+    ["the sentence that ends a script", WHAT_TO_RUN_INSIDE_A_RUN],
+  ])("does not order the mutation check of the whole change: %s", (_text, told) => {
+    expect(told).not.toContain("pnpm mutation --since");
   });
 });

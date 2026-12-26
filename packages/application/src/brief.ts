@@ -51,7 +51,7 @@ const CHECKS_AT_THE_REMOTE =
 const CERTAIN_CHECKS_AT_THE_REMOTE = "One refusal by any of these sends the work back:";
 
 const TRY_THE_CHECKS_AT_THE_REMOTE =
-  "The project's own instructions tell how to try them in this folder: do that before you finish.";
+  "The project's own instructions tell which of those checks to try in this folder and which to leave to the remote: what the remote refuses comes back to you.";
 
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 

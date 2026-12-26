@@ -194,7 +194,7 @@ The measurements are in `docs/measurements.md`, and what is left open for securi
 
 - `pnpm verify` is the definition of ready. It takes less than three minutes.
 - `pnpm mutation` holds a change to its tests: a wrong change to any line it touched has to make a
-  test of its package fail. It takes minutes, so it runs as a gate and before a push, not in `verify`.
+  test of its package fail. It takes minutes, so it runs as a gate, at the forge, and not in `verify`.
 - Nothing is always loaded for agents beyond `AGENTS.md`. Third-party skills are used on demand, in the
   phase where they pay, and never with hooks.
 - Changes to the kernel are reviewed by a clean session.

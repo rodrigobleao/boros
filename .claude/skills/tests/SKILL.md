@@ -18,7 +18,8 @@ description: How to write a test here that the mutation gate accepts and that fa
 - Assert whole the sentences boros writes, never those of zod, Node or SQLite.
 - Wait for a condition with `until`, never for an amount of time.
 - When a gate refuses, read what it printed (the brief holds its end), then run alone the part of it that
-  runs here (`AGENTS.md`, In a sandbox) before you change code.
+  runs here before you change code. A run starts `pnpm mutation` only after it refused, and only for the
+  files it named (`AGENTS.md`, In a sandbox).
 
 ## How to think about it
 
@@ -96,8 +97,10 @@ with your lines is said in your report, not mended. A fix carries a test seen fa
 
 ### Claim only what you ran
 
-Inside a sandbox, run the test files of your change one at a time, as
+Inside a sandbox, run the tests of the files you changed and the tests you wrote, one file at a time, as
 `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. Say which files ran and what they printed.
+The mutation check is the forge's to run: a run uses it only after it refused, for the files it named, and
+otherwise says that it did not run it.
 
 ### Where this comes from
 
