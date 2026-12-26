@@ -1,10 +1,15 @@
 import type { Feedback, Finding } from "@boros/kernel";
 
+function describeStepFoundAgainst({ againstStep }: Finding): string {
+  if (againstStep === undefined) return "";
+  return ` (against step ${againstStep + 1} of the plan, which a rule of the repository forbids)`;
+}
+
 export function listFindingsWithEvidence(findings: readonly Finding[]): string {
   return findings
     .map((finding, index) => {
       const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
-      return `${index + 1}. ${where}: ${finding.problem}\n   What shows it: ${finding.evidence}`;
+      return `${index + 1}. ${where}${describeStepFoundAgainst(finding)}: ${finding.problem}\n   What shows it: ${finding.evidence}`;
     })
     .join("\n");
 }

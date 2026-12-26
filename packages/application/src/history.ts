@@ -263,22 +263,16 @@ export function isStreamJustResumed(history: readonly StoredEvent[]): boolean {
   return history.at(-1)?.body.type === "StreamResumed";
 }
 
-/**
- * What the last review that sent the change back found, for the review that is asked about it.
- * Nothing when no review did, or when a review approved the change after it: what it found was
- * settled then, and the next review reads the change whole. A review that failed or was put off
- * settles nothing, so it leaves the findings as they were.
- */
 export function lastFindings(history: readonly StoredEvent[]): readonly Finding[] {
-  const verdict = history.findLast(
-    ({ body }) => body.type === "ReviewRejected" || body.type === "ReviewPassed",
+  const last = history.findLast(({ body }) =>
+    ["ReviewRejected", "ReviewPassed", "StreamReplanned"].includes(body.type),
   );
-  return verdict?.body.type === "ReviewRejected" ? verdict.body.findings : [];
+  return last?.body.type === "ReviewRejected" ? last.body.findings : [];
 }
 
 export function findingsOwed(history: readonly StoredEvent[]): readonly Finding[] {
-  const last = history.findLast(
-    ({ body }) => body.type === "ReviewRejected" || body.type === "ChangeAssessed",
+  const last = history.findLast(({ body }) =>
+    ["ReviewRejected", "ChangeAssessed", "StreamReplanned"].includes(body.type),
   );
   return last?.body.type === "ReviewRejected" ? last.body.findings : [];
 }

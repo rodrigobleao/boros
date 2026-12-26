@@ -2,7 +2,12 @@ import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { PlanAnswerSchema } from "./run-contract.ts";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./testing/calls.ts";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_RUN,
+  CALLS_OF_A_STEP,
+  CALLS_OF_LOOKING_FOR_A_GUIDE,
+} from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { DIAGNOSED } from "./testing/endings.ts";
@@ -212,7 +217,7 @@ describe("a stream whose step nothing finished", () => {
 });
 
 const CALLS_WITH_A_DIAGNOSIS = CALLS_OF_A_RUN + 1 + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
-const CALLS_WITH_A_NEW_PLAN = CALLS_WITH_A_DIAGNOSIS;
+const CALLS_WITH_A_NEW_PLAN = CALLS_WITH_A_DIAGNOSIS + CALLS_OF_LOOKING_FOR_A_GUIDE;
 
 describe.each([
   ["a step that is diagnosed and rescued", DIAGNOSED_FIRST, "diagnose", CALLS_WITH_A_DIAGNOSIS],

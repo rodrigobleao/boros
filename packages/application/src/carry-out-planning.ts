@@ -12,6 +12,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
+import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
 import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -113,6 +114,7 @@ async function requestOf(
     gates: project.gates,
     guidance: app.skills.plan,
     map,
+    commentRule: await readCommentRuleOfTrunkGuide(app.workspaces, project),
   });
   return {
     run: { stream, id: pending.id },

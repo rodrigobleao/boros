@@ -49,8 +49,9 @@ Open [`ladder.ts`](../packages/kernel/src/work/ladder.ts), then
 [`ladder-properties.test.ts`](../packages/kernel/src/work/ladder-properties.test.ts).
 
 - `nextRung` is the whole order, in one short function: the same hands again, a diagnosis, the rescue,
-  each contender, a new plan, the park. No model chooses the next rung, and every failure of a stream
-  comes through this file.
+  each contender, a new plan, the park. A review that finds a step of the plan wrongly asked goes
+  straight to the new plan while one is left. No model chooses the next rung, and every failure of a
+  stream comes through this file.
 - The properties run it over generated streams in any state. They hold that a stream that never
   succeeds ends within the sessions that the policy allows, that no rung is taken twice for a step, and
   that what is left is planned again at most as often as the policy says.

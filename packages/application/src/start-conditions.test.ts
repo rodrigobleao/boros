@@ -102,7 +102,7 @@ describe("the conditions that an application starts work under", () => {
   });
 });
 
-const CALLS_WITH_EVERY_KIND_OF_START = 17;
+const CALLS_WITH_EVERY_KIND_OF_START = 21;
 
 describe("the process dying at any call, and the next one working under other conditions", () => {
   it("dies at every call that the work makes: none is left out", async () => {

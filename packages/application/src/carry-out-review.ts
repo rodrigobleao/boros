@@ -9,11 +9,13 @@ import {
   type ReviewOutcome,
 } from "@boros/kernel";
 import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
+import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
 import { changedNothing, lastFindings, lastReviewRefusal } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reviewBriefOf } from "./review-brief.ts";
 import {
+  hasReasonKeptElsewhere,
   REVIEW_VERDICT_JSON_SCHEMA,
   type ReviewVerdict,
   ReviewVerdictSchema,
@@ -23,12 +25,23 @@ import {
 
 type ReviewEffect = Extract<Effect, { kind: "ReviewChange" }>;
 
-function cut(finding: ReviewVerdict["findings"][number]): Finding {
+type FindingOfReviewer = ReviewVerdict["findings"][number];
+
+function stepOfPlanFoundAgainst(
+  { stepAgainstRule }: FindingOfReviewer,
+  steps: ReviewEffect["steps"],
+): Pick<Finding, "againstStep"> {
+  const againstStep = steps.findIndex((_, index) => index + 1 === stepAgainstRule);
+  return againstStep === -1 ? {} : { againstStep };
+}
+
+function cutFindingToItsLimits(finding: FindingOfReviewer, steps: ReviewEffect["steps"]): Finding {
   return {
     path: finding.path.slice(0, MAX_FINDING_PATH_CHARS),
     ...(finding.line === undefined ? {} : { line: finding.line }),
     problem: clipTo(finding.problem, MAX_FINDING_CHARS),
     evidence: clipTo(finding.evidence, MAX_FINDING_CHARS),
+    ...stepOfPlanFoundAgainst(finding, steps),
   };
 }
 
@@ -36,23 +49,31 @@ const NO_VERDICT = "The reviewer ended without the verdict that was asked.";
 const NO_FINDING = "The reviewer rejected the change and named no problem.";
 
 /**
- * What the reviewer answered, read as a verdict. An approval that lists findings fails its schema.
  * Only findings send work back, so a rejection that names no problem cannot be acted on. It is not an approval either: it is a review without a
  * verdict, and the change is read again.
  */
-function verdictOf(answer: unknown): ReviewOutcome {
+function readReviewVerdict(answer: unknown, steps: ReviewEffect["steps"]): ReviewOutcome {
   const read = ReviewVerdictSchema.safeParse(answer);
   if (!read.success) return { kind: "failed", why: refusalOf(NO_VERDICT, read.error) };
-  if (read.data.verdict === "approve") return { kind: "approved" };
-  const kept = FindingsSchema.safeParse(read.data.findings.slice(0, MAX_FINDINGS).map(cut));
+  const { verdict, findings } = read.data;
+  const unresolved = findings.filter((finding) => !hasReasonKeptElsewhere(finding));
+  const onlyKeptReasons = findings.length > 0 && unresolved.length === 0;
+  if (verdict === "approve" || onlyKeptReasons) return { kind: "approved" };
+  const kept = FindingsSchema.safeParse(
+    unresolved.slice(0, MAX_FINDINGS).map((finding) => cutFindingToItsLimits(finding, steps)),
+  );
   return kept.success ? { kind: "rejected", findings: kept.data } : { kind: "failed", why: NO_FINDING };
 }
 
 /** What the review concluded. A review that could not be done is never an approval. */
-function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding): ReviewOutcome {
+function concludeReview(
+  app: Pick<Application, "clock" | "policy">,
+  ending: RunEnding,
+  steps: ReviewEffect["steps"],
+): ReviewOutcome {
   switch (ending.kind) {
     case "answered":
-      return verdictOf(ending.answer);
+      return readReviewVerdict(ending.answer, steps);
     case "failed":
       return { kind: "failed", why: clip(ending.why) };
     case "postponed":
@@ -83,6 +104,7 @@ async function requestOf(
     flaked: effect.flaked,
     changedNothing: changedNothing(history),
     refused: lastReviewRefusal(history),
+    commentRule: await readCommentRuleOfTrunkGuide(app.workspaces, project),
   });
   return {
     run: { stream, id: pending.id },
@@ -114,5 +136,6 @@ export async function carryOutReview(
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
   await app.workspaces.clearAndKeepReviewed(project, pending.stream, effect.head);
-  return { type: "ReportReview", outcome: outcomeOf(app, report.ending), usage: report.usage };
+  const outcome = concludeReview(app, report.ending, effect.steps);
+  return { type: "ReportReview", outcome, usage: report.usage };
 }

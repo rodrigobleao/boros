@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "price-comments-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-comments",
+    "sequence": 14,
+    "causedBy": "price-comments-command-14",
+    "occurredAt": 1766700600000
+  },
+  "body": {
+    "type": "ReviewRejected",
+    "round": 1,
+    "findings": [
+      {
+        "path": "src/price.ts",
+        "line": 4,
+        "problem": "The step asks for a comment, and a rule of the repository allows none.",
+        "evidence": "The guide of the repository says that no comment is added, and the step asks for one above the price.",
+        "againstStep": 1
+      }
+    ],
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

@@ -38,7 +38,7 @@ The tests of the loop (`#1998`).
 The tests of the kernel (`#1999`).
 
 - Three names lose `export`: `holdsOf`, `matchesGlob`, `nextRung`; each is used by its own file and by tests, and by nothing else; the export of `effectsOf` is `#1944`'s (`docs/design/stream-state.md`).
-- `holdsOf` is tested through `nextRelease` and `selectStartable` (`schedule.ts:43`, `:57`), `nextRung` through `climb` (`ladder.ts:94`), `matchesGlob` through the function that calls it (`glob.ts:27`).
+- `holdsOf` is tested through `nextRelease` and `selectStartable` (`schedule.ts:43`, `:57`), `nextRung` through `climb` (`ladder.ts:101`), `matchesGlob` through the function that calls it (`glob.ts:27`).
 - No property computes what it expects with the function it tests.
 
 Reading the trunk (`#2000`).

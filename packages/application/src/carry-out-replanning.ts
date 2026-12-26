@@ -1,6 +1,7 @@
 import { type Answer, type Effect, FIRST_ATTEMPT } from "@boros/kernel";
 import { isolationFor, limitsOf, reportOf } from "./ask-runtime.ts";
 import { planningOutcomeOf } from "./carry-out-planning.ts";
+import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
 import { failedAttempts, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -9,10 +10,6 @@ import { PLAN_JSON_SCHEMA, type RunRequest } from "./run-contract.ts";
 
 type ReplanEffect = Extract<Effect, { kind: "ReplanWork" }>;
 
-/**
- * The request of a new plan of what is left. The planner reads the workspace as the last run left
- * it, with the failed work in it, and its runtime gives it no tool that writes.
- */
 async function requestOf(
   app: Application,
   project: ProjectConfig,
@@ -29,11 +26,13 @@ async function requestOf(
     intent,
     plan,
     step,
+    trunk: project.trunk,
     gates: project.gates,
     guidance: app.skills.plan,
     feedback,
     diagnosis,
     refusals,
+    commentRule: await readCommentRuleOfTrunkGuide(app.workspaces, project),
   });
   return {
     run: { stream, id: pending.id },

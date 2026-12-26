@@ -172,9 +172,6 @@ export function onReviewReport(
   switch (outcome.kind) {
     case "approved":
       return accept([{ type: "ReviewPassed", round, usage }, ...afterApproval(state, policy)]);
-    // A review that finds problems sends the work back with them, a limited number of times. After
-    // that the ladder hands the stream once to the rescue, with everything the reviews found. If
-    // that is not enough either, more of the same will not converge, and the stream is parked.
     case "rejected": {
       const { findings } = outcome;
       return accept([

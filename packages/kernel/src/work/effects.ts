@@ -81,10 +81,6 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     instructions: InstructionsSchema,
     steps: z.number().int().min(1),
   }),
-  /**
-   * Asks for a new plan of what is left of a stream: steps to take the place of the one at `step`,
-   * which nothing finished, and of every step after it. The steps before it are sealed and stay.
-   */
   z.object({
     kind: z.literal("ReplanWork"),
     ...asked,

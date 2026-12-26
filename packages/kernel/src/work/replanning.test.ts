@@ -13,6 +13,7 @@ import {
   plannedAs,
   ran,
   refusedForGood,
+  resume,
   sealed,
   start,
   TWO_STEPS,
@@ -222,6 +223,12 @@ describe("a stream whose step nothing finished", () => {
       at: { status: "replanning", spentMicroUsd: usageAt(1).costMicroUsd, hold: undefined },
     });
     expect(effectsOfTurn(turn)).toEqual([{ kind: "Announce", ending: "parked" }]);
+  });
+
+  it("is taken up again at the step that failed when no new plan came, also when it is not the last one", () => {
+    const parked = told(DEFAULT, planned(DEFAULT, TWO_STEPS), start, gaveUp, noPlan);
+    expect(parked.after).toMatchObject({ status: "parked", at: { status: "replanning", step: 0 } });
+    expect(told(DEFAULT, parked.after, resume).after).toMatchObject({ status: "ready", step: 0 });
   });
 
   it("is parked with none of what the gate that refused its work printed, which stays in the event of the refusal", () => {

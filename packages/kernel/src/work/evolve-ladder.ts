@@ -1,6 +1,6 @@
 import { afterPutOff, type EventOf, inconsistent, isIn } from "./evolution.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
-import { type Diagnosed, progressWithoutStatusFields } from "./progress.ts";
+import { type Diagnosed, type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { StreamState } from "./state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
@@ -52,15 +52,20 @@ function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState 
 /** The stream waits for a new plan of what is left, with the failure that nothing got past. */
 function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningStarted">): StreamState {
   const failed = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "diagnosing");
-  if (!failed) return inconsistent(state, event);
+  if (!failed && !isIn(state, "reviewing")) return inconsistent(state, event);
   return {
     ...progressWithoutStatusFields(state),
     status: "replanning",
+    step: event.step,
     route: event.route,
     standsInFor: undefined,
     failure: event.feedback,
     hold: undefined,
   };
+}
+
+function stepLeftWithoutNewPlan({ allSealed, plan, step }: Progress): number {
+  return allSealed ? plan.length - 1 : step;
 }
 
 /**
@@ -74,7 +79,9 @@ function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningSt
 function afterReplanning(state: StreamState, event: ReplanningEnded): StreamState {
   if (!isIn(state, "replanning")) return inconsistent(state, event);
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
-  if (event.type === "ReplanningFailed") return { ...state, spentMicroUsd, hold: undefined };
+  if (event.type === "ReplanningFailed") {
+    return { ...state, step: stepLeftWithoutNewPlan(state), spentMicroUsd, hold: undefined };
+  }
   if (event.type === "ReplanningPostponed") {
     const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event);
     return { ...state, spentMicroUsd, route: asked, ...after };
@@ -94,6 +101,9 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     contender: undefined,
     startsClean: false,
     replans: state.replans + 1,
+    reviewRound: 0,
+    allSealed: false,
+    outsideOfSteps: state.outsideOfSteps.slice(0, event.step),
     letIn: undefined,
     hold: undefined,
   };

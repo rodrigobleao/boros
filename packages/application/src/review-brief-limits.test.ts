@@ -18,16 +18,23 @@ import { handleCommand } from "./handle-command.ts";
 import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { BriefSchema, RunRequestSchema } from "./run-contract.ts";
-import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
+import {
+  NO_REPLAN_POLICY,
+  TEST_POLICY,
+  TEST_PROJECT,
+  type TestApplication,
+  testApplication,
+} from "./testing/fakes.ts";
 import { fromOwner, open, statusOf, stream } from "./testing/requests.ts";
 
 const withReviewer = PolicySchema.parse({
-  ...TEST_POLICY,
+  ...NO_REPLAN_POLICY,
   routes: { ...TEST_POLICY.routes, review: { runtime: "other-family", model: "reader" } },
 });
 
 const INTENT = filled("Sell books.", 2_000);
 const GUIDANCE = filled("Leave style to the linter.", 5_000);
+const COMMENT_RULE = filled("No comments but the kinds a program reads.", 1_500);
 const NO_VERDICT = filled("The reviewer said nothing.", MAX_SUMMARY_CHARS);
 const REFUSAL = { kind: "failed", detail: filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS) } as const;
 
@@ -39,6 +46,7 @@ const findings = Array.from({ length: MAX_FINDINGS }, (_, index) => ({
   line: 12,
   problem: filled(`Problem ${index}.`, MAX_FINDING_CHARS),
   evidence: filled(`Evidence ${index}.`, MAX_FINDING_CHARS),
+  stepAgainstRule: MAX_STEPS,
 }));
 const gates = Array.from({ length: 12 }, (_, index) => ({
   name: filled(`gate-${index}-`, MAX_GATE_NAME_CHARS),
@@ -84,6 +92,7 @@ async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   const app = { ...tested, skills: { ...tested.skills, review: GUIDANCE } };
   app.world.pathsChangedByStep = async () => changedOutside;
   app.world.onChange = changeOfManyJudges;
+  app.world.memory.repository.land("AGENTS.md", `${COMMENT_RULE}${"x".repeat(100_000)}`);
   app.world.onGates = () =>
     app.world.rounds.length % 2 === 1 ? { ...REFUSAL, gate: flakyGate } : { kind: "passed" };
   let reviews = 0;
@@ -120,7 +129,11 @@ describe("the largest brief of a review", () => {
       ...[...paths.slice(0, 20), ...tookFrom.slice(0, 20)].map((path) => `- ${path}\n`),
       GUIDANCE,
       ...reviewNotes.map((note) => `- ${note}\n`),
-      ...findings.flatMap(({ path, problem, evidence }) => [`${path}:12: ${problem}`, evidence]),
+      `${COMMENT_RULE.slice(0, 1_494)} [cut]\n\n`,
+      ...findings.flatMap(({ path, problem, evidence }) => [
+        `${path}:12 (against step ${MAX_STEPS} of the plan, which a rule of the repository forbids): ${problem}`,
+        evidence,
+      ]),
       `It was refused because: ${NO_VERDICT}`,
     ];
     expect(opening.split(shownOutside)).toHaveLength(MAX_STEPS + 1);

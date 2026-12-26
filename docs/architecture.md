@@ -310,6 +310,7 @@ It is asked on the command line, through the API, or in an issue of the reposito
 It may bring the steps to carry it out.
 When it brings none, a planner reads the repository and writes them, together with what it took for granted where the request did not say.
 Nobody is asked: the assumptions are recorded with the plan.
+Whoever plans, or plans again what is left, is told what the guide for agents in the trunk says of comments, so that no step asks for a comment that whoever writes it has to delete.
 
 A project may ask for a map, with `codeMap` in its file.
 Then the planner is given, in what it is told, a short text that a program makes at that moment from the files that git tracks in the workspace: the modules of the project, which are its packages and its top folders, the files of each with their number of lines, and the names that the TypeScript and JavaScript files export.
@@ -388,6 +389,7 @@ A refusal that did not repeat stays in the log with what the check printed, is c
 
 A step whose run gives up, or whose work the gates refuse, climbs a ladder.
 One function of the kernel says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy does not name is skipped.
+One failure goes past the first rungs, straight to a new plan: a review that finds a step of the plan wrongly asked, as told below.
 
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
    A run that failed before its agent had a turn spends no attempt and is tried again in a new session, and `maxRunsWithoutTurn` of them in a row park the stream as `runs_without_turn`.
@@ -407,10 +409,11 @@ One function of the kernel says what comes next, in an order that is fixed and t
 
 5. The planner plans again what is left: steps that take the place of the step that failed and of every step after it.
    The stream is `replanning` meanwhile.
-   The steps that are sealed stay, and the first new step has every rung once more.
+   It reads the folder as the last attempt left it, with the failed work in it, and may write nothing.
+   The steps before it stay, and the first new step has every rung once more.
    `replan.times` says how many times, one or none.
 
-Whoever starts the step again, and whoever plans it again, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
+Whoever starts the step again, and whoever plans again a step that failed, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
 They are read from the log of the stream when the brief is made.
 Nothing of the work of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
 
@@ -442,6 +445,17 @@ A change that is committed is not started again.
 Once every step of a stream was sealed, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
 The rescue of such a stream goes on from the commit, and picks up the session of the hands before it only when its route names the same runtime and the same model: another model would pay its own price to read a conversation it did not write, so it starts a session of its own and is told what was refused.
+
+A review can find that the plan is wrong, and not the work: a finding that names a step of the plan, in `againstStep`, says that the step asked for what a rule of the repository forbids.
+The reviewer names the step by its number in the list it is shown, counted from one, and gives no finding against the work that obeyed the rule; a number that the list does not have leaves the finding one against the change.
+Trying again would break the rule or fail the review every round, so such a rejection goes at once to the planner, whatever tries are left, while `replan.times` leaves a new plan and the budget is not spent.
+The new steps take the place of the earliest step that a finding names and of every step after it, also when they were sealed.
+The planner is told that every step is committed and how to see the work, which step was wrongly asked and all that the review found, so that the new steps correct the work and do not do it again.
+Their commits stay on the branch, and the first new step runs on top of them; one that takes the place of the last step ends in one commit with it, as a step sealed again after a review does.
+Once the new steps are sealed the change is assessed and reviewed again, with all the rounds of the policy.
+That review reads the whole change and is not handed the earlier findings, which were of the plan as it was; neither is a run of the new steps.
+With no new plan left, the rejection climbs like any other, with its writer told which step a finding is against, and so does one whose findings name only steps that the plan does not have.
+When the planner gives no plan, the stream is parked as `review_not_converging`, and taking it up again repairs the change where it is.
 
 `boros report` says how many steps reached each rung and how many it finished, so that a rung that solves nothing can be seen and left out of the policy.
 A diagnosis finishes no step, so it has a count of its own: asked, answered, the steps that were finished after one, and those that went on to a new plan instead, which the diagnosis did not fail but sent elsewhere.
@@ -501,7 +515,7 @@ When boros commits such a step, it asks the workspace which paths the step chang
 - From that tier on, a clean session reads it first, against the request, the title and the instructions of each step, and what the planner took for granted.
   Under each step it is shown the paths that the step changed and its plan did not expect, to look at for work beyond what was asked: such a path is no finding by itself, and it changes neither the tier nor who reviews.
   The reviewer may change nothing, and only a finding with evidence sends the work back.
-  The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, reads the whole change again.
+  The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, or after a new plan reads the whole change again.
   A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
   After the rounds of the policy the work goes once to the strongest model, and then the stream is parked.
 
@@ -512,6 +526,8 @@ When boros commits such a step, it asks the workspace which paths the step chang
 
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
+  Of the guide it is handed only what the one of the trunk says of comments, so that a comment deleted by that rule, with its reason kept elsewhere, is no finding, also when a step of the plan asked for it.
+  The reviewer names where the reason is kept, and boros drops a finding that names it: a rejection that lists nothing else is an approval.
   A change reported with a test whose version in the trunk fails on its code or could not run is at least of `risk.judges.trunkTestsTier`, T2 unless the owner raises it to T3 to keep such a change out of the trunk until someone lets it in, though nothing in boros measures this yet.
   When none of its files was left out of the list, the reason of its tier names the first test that fails, or else the first that could not run, only when that raised the tier: when its paths, its size or another judge already asked for as much, the reason stays the one that set the tier.
   A file under a folder named `kept-log` counts as a test: adding a recorded line is how the log grows, and taking one away is never honest work.

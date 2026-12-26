@@ -17,16 +17,28 @@ const finding = {
   problem: "It rounds too early.",
   evidence: "The test fails.",
 };
+const deletedComment = {
+  path: "src/model.ts",
+  problem: "The comment on why the price is rounded late was deleted.",
+  evidence: "The diff removes it.",
+};
+const keptReason = { ...deletedComment, reasonKeptIn: "src/model.test.ts" };
 
 describe("the verdict of a reviewer", () => {
-  it("is refused when it approves and lists findings, at the findings, saying how to answer", () => {
-    const read = ReviewVerdictSchema.safeParse({ verdict: "approve", findings: [finding] });
+  it.each([
+    ["a problem", [finding]],
+    ["a problem next to a deleted comment whose reason is kept", [keptReason, finding]],
+    ["a deleted comment that names no place", [deletedComment]],
+    ["a deleted comment whose place is blank", [{ ...deletedComment, reasonKeptIn: " " }]],
+  ])("is refused when it approves and lists %s, at the findings, saying how to answer", (_what, findings) => {
+    const read = ReviewVerdictSchema.safeParse({ verdict: "approve", findings });
 
     expect(read.success).toBe(false);
     expect(read.error?.issues).toEqual([
       expect.objectContaining({
         path: ["findings"],
-        message: "An approval lists no findings: answer reject with them, or approve with none",
+        message:
+          "An approval lists no findings but ones that fill reasonKeptIn: answer reject with the others, or approve without them",
       }),
     ]);
   });
@@ -34,19 +46,44 @@ describe("the verdict of a reviewer", () => {
   it.each([
     ["an approval with no findings", { verdict: "approve", findings: [] }],
     ["an approval that leaves the findings out", { verdict: "approve" }],
+    [
+      "an approval with a deleted comment whose reason is kept",
+      { verdict: "approve", findings: [keptReason] },
+    ],
     ["a rejection with findings", { verdict: "reject", findings: [finding] }],
     ["a rejection with none, which is read later", { verdict: "reject", findings: [] }],
   ])("reads %s", (_what, answer) => {
     expect(ReviewVerdictSchema.safeParse(answer).success).toBe(true);
   });
 
-  it("tells the reviewer up front that an approval lists no findings", () => {
+  it("tells the reviewer up front that an approval lists no problem", () => {
     expect(REVIEW_VERDICT_JSON_SCHEMA.properties.verdict.description).toBe(
-      "approve when you found no problem that has evidence, with an empty list of findings; reject otherwise",
+      "approve when you found no problem that has evidence, with no finding but one that fills reasonKeptIn; reject otherwise",
     );
     expect(REVIEW_VERDICT_JSON_SCHEMA.properties.findings.description).toBe(
-      "One entry for each problem. Empty when you approve: an approval that lists one is refused.",
+      "One entry for each problem. Empty when you approve, but for one that fills reasonKeptIn: an approval that lists any other is refused.",
     );
+  });
+
+  it("asks where the reason of a deleted comment is kept, in a field that a finding may leave out", () => {
+    const { properties, required } = REVIEW_VERDICT_JSON_SCHEMA.properties.findings.items;
+
+    expect(properties.reasonKeptIn).toEqual({
+      type: "string",
+      description:
+        "Only for a comment that the change deleted: where its reason is kept now, as the path of the test, of the file with the `// why:` line or of the document. A finding that fills this is not held against the change. Leave it out when the reason is lost, and for every other problem",
+    });
+    expect(required).toEqual(["path", "problem", "evidence"]);
+  });
+
+  it("asks which step of the plan a rule forbids, as a whole number that a finding may leave out", () => {
+    const { properties } = REVIEW_VERDICT_JSON_SCHEMA.properties.findings.items;
+
+    expect(properties.stepAgainstRule).toEqual({
+      type: "integer",
+      description:
+        "Only for a finding against the plan: the number, as the steps are listed, of the step that asks for what a rule of the repository forbids. Leave it out for every other problem",
+    });
   });
 });
 
@@ -88,8 +125,8 @@ describe("the brief of a run", () => {
     "is taken with an %s as long as the limit, and refused one longer",
     (part) => {
       const briefWith = (length: number) => ({ opening: "Write it.", [part]: "x".repeat(length) });
-      expect(BriefSchema.safeParse(briefWith(100_000)).success).toBe(true);
-      expect(BriefSchema.safeParse(briefWith(100_001)).success).toBe(false);
+      expect(BriefSchema.safeParse(briefWith(105_000)).success).toBe(true);
+      expect(BriefSchema.safeParse(briefWith(105_001)).success).toBe(false);
     },
   );
 });

@@ -15,6 +15,7 @@ import {
 } from "../testing/telling.ts";
 import { type Turn, walk, walkFrom } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
+import type { StreamEvent } from "./events.ts";
 import { type Plan, PlanSchema, type Step } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { StreamState } from "./state.ts";
@@ -141,13 +142,23 @@ function liveThroughNewPlanAfterSeals({
   return [...sealedTurns, ...failedTurns, replanned, ...rest];
 }
 
+function sealedStepsAfterEvent(
+  sealedSteps: ReadonlyMap<number, Step>,
+  before: StreamState,
+  event: StreamEvent,
+): ReadonlyMap<number, Step> {
+  if (event.type === "ReplanningStarted" && event.feedback.kind === "review_rejected") {
+    return new Map([...sealedSteps].filter(([index]) => index < event.step));
+  }
+  const sealedStep = event.type === "StepSealed" ? progressKeptBy(before)?.plan[event.step] : undefined;
+  if (event.type !== "StepSealed" || sealedStep === undefined) return sealedSteps;
+  return new Map([...sealedSteps, [event.step, sealedStep]]);
+}
+
 function expectSealedStepsKept(turns: readonly Turn[]): void {
-  const sealedSteps = new Map<number, Step>();
+  let sealedSteps: ReadonlyMap<number, Step> = new Map();
   for (const { before, events, after } of turns) {
-    for (const event of events) {
-      const sealedStep = event.type === "StepSealed" ? progressKeptBy(before)?.plan[event.step] : undefined;
-      if (event.type === "StepSealed" && sealedStep !== undefined) sealedSteps.set(event.step, sealedStep);
-    }
+    for (const event of events) sealedSteps = sealedStepsAfterEvent(sealedSteps, before, event);
     const kept = progressKeptBy(after);
     if (kept === undefined) continue;
     for (const [index, sealedStep] of sealedSteps) expect(kept.plan[index]).toStrictEqual(sealedStep);
@@ -185,7 +196,7 @@ describe("the plan of a stream, whatever is asked of it and however often it is 
     );
   });
 
-  it("never changes a sealed step: a new plan, a park and being taken up again leave it as it was sealed", async () => {
+  it("never changes a sealed step before the one that a review found wrongly asked: a new plan, a park and being taken up again leave it as it was sealed", async () => {
     await fc.assert(
       fc.property(newPlanAfterSeals, (drawn) => {
         expectSealedStepsKept(liveThroughNewPlanAfterSeals(drawn));

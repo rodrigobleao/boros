@@ -66,6 +66,11 @@ describe("the findings that the next review of a change is handed", () => {
     expect(handed(rejected("src/a.ts"), passed, rejected("src/b.ts"))).toEqual(["src/b.ts"]);
   });
 
+  it("are none after a new plan: a finding names a step that is no longer in it, and nobody read the new work", () => {
+    expect(handed(rejected("src/a.ts"), replanned)).toEqual([]);
+    expect(handed(rejected("src/a.ts"), replanned, rejected("src/b.ts"))).toEqual(["src/b.ts"]);
+  });
+
   it("stay those of the rejection when a review after it failed or was put off, which settles nothing", () => {
     expect(handed(rejected("src/a.ts"), reviewFailed)).toEqual(["src/a.ts"]);
     expect(handed(rejected("src/a.ts"), reviewPostponed)).toEqual(["src/a.ts"]);
@@ -105,6 +110,10 @@ describe("the findings that a run of a change sent back by a review is owed", ()
     const retried = { ...rescued, rescue: false };
     expect(owedAfter(assessed, rejected("src/a.ts"), failed, retried)).toEqual(["src/a.ts"]);
     expect(owedAfter(assessed, rejected("src/a.ts"), refused("tests"), rescued)).toEqual(["src/a.ts"]);
+  });
+
+  it("are none after a new plan, whose steps settle them and answer no review", () => {
+    expect(owedAfter(assessed, rejected("src/a.ts"), replanned, failed)).toEqual([]);
   });
 
   it("are none once the change is assessed again, also when no review approved it since", () => {
