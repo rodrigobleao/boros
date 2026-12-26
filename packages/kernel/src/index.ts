@@ -81,6 +81,11 @@ export {
 } from "./shared/units.ts";
 export { findFirstRefusedNameInAfter, findNameInAfterReachingReplaced } from "./work/after.ts";
 export {
+  type Clashing,
+  countAndNameClashingPaths,
+  MAX_NAMED_CLASHING_PATHS,
+} from "./work/clashing-paths.ts";
+export {
   type Answer,
   type DiagnosisOutcome,
   type GateOutcome,

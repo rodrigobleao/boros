@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-19",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 19,
+    "causedBy": "prices-in-cents-command-16",
+    "occurredAt": 1766400900000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 1,
+    "attempt": 2,
+    "feedback": {
+      "kind": "conflict"
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

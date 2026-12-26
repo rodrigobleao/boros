@@ -275,7 +275,7 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
   }
   if (command.type === "ReportGates") return gatesDecidedBefore(turn, limits, attempts);
   if (command.type === "ReportIntegration" && command.outcome.kind === "conflict") {
-    return before(state, state.spentMicroUsd, limits, { kind: "conflict" }, attempts);
+    return before(state, state.spentMicroUsd, limits, command.outcome, attempts);
   }
   if (
     command.type === "ReportReview" &&

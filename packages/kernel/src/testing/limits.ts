@@ -1,7 +1,9 @@
 import { ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
+import { type Clashing, MAX_NAMED_CLASHING_PATHS } from "../work/clashing-paths.ts";
 import type {
   DiagnosisOutcome,
   GateOutcome,
+  IntegrationOutcome,
   PlanningOutcome,
   ReviewOutcome,
   RunOutcome,
@@ -105,6 +107,16 @@ function fullPaths(paths: readonly string[]): string[] {
 function fullOutside(outside: Outside): Outside {
   const paths = fullPaths(outside.paths).slice(0, MAX_NAMED_OUTSIDE_PATHS);
   return { count: Math.max(outside.count, paths.length), paths };
+}
+
+function fullClashing(clashing: Clashing): Clashing {
+  const paths = fullPaths(clashing.paths).slice(0, MAX_NAMED_CLASHING_PATHS);
+  return { count: Math.max(clashing.count, paths.length), paths };
+}
+
+function fullIntegration(outcome: IntegrationOutcome): IntegrationOutcome {
+  if (outcome.kind !== "conflict" || outcome.clashing === undefined) return outcome;
+  return { ...outcome, clashing: fullClashing(outcome.clashing) };
 }
 
 function fullChange(change: Change): Change {
@@ -238,11 +250,12 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, record: fullPlace(command.record) };
     case "ReportSeal":
       return command.outside === undefined ? command : { ...command, outside: fullOutside(command.outside) };
+    case "ReportIntegration":
+      return { ...command, outcome: fullIntegration(command.outcome) };
     case "ReportTrunk":
       return { ...command, outcome: fullTrunk(command.outcome) };
     case "StartWork":
     case "ReportLocalGatesPassed":
-    case "ReportIntegration":
     case "ResumeStream":
     case "AuthorizeStream":
       return command;

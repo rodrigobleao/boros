@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
+import { ClashingSchema } from "./clashing-paths.ts";
 import { CommitIdSchema, GateNameSchema, StepIndexSchema, SummarySchema } from "./plan.ts";
 
 /** Names travel in files and logs, so they stay short. */
@@ -159,7 +160,7 @@ export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
-  z.object({ kind: z.literal("conflict") }),
+  z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
   z.object({ kind: z.literal("broken_after_rebase"), ...GateFailureSchema.shape }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;

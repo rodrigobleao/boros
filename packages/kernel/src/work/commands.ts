@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
+import { ClashingSchema } from "./clashing-paths.ts";
 import { PlaceSchema } from "./place.ts";
 import {
   AfterSchema,
@@ -79,7 +80,7 @@ export type GateThatCouldNotRun = Extract<GateOutcome, { readonly kind: "could_n
 const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("merged"), commit: CommitIdSchema }),
   z.object({ kind: z.literal("rebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
-  z.object({ kind: z.literal("conflict") }),
+  z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
 ]);
 export type IntegrationOutcome = z.infer<typeof IntegrationOutcomeSchema>;
 

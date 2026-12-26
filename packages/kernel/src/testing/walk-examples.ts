@@ -17,6 +17,8 @@ export const CHANGES: readonly Change[] = [
 
 export const OUTSIDE_OF_A_STEP = { count: 3, paths: ["src/billing.ts", "src/billing.test.ts"] };
 
+export const CLASHING_WITH_TRUNK = { count: 3, paths: ["src/model.ts", "docs/model.md"] };
+
 export const FINDING = {
   path: "src/model.ts",
   line: 12,

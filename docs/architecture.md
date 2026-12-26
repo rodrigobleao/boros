@@ -977,6 +977,7 @@ The free places still go to the oldest that may start.
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
 An agent settles them in the next attempt of the last step, told what happened.
+When the report of the clash names the files that clashed, the event that grants that attempt keeps how many there were and the first of them.
 A file that a program makes and that the setup of the project makes again, such as a lock file, is not one for an agent to settle line by line: the project names those in `generated`, by their paths from the root of the repository, and when one of them clashes it takes the version of the trunk, or is removed when the trunk removed it.
 It is not left marked: the agent is told which were taken and the commands of the setup that make them, and makes it again if its work changed what the file is made from.
 A generated file that did not clash keeps what git made of the two.

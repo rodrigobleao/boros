@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "id": "orders-page-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 14,
+    "causedBy": "orders-page-command-12",
+    "occurredAt": 1766300720000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 1,
+    "attempt": 2,
+    "feedback": {
+      "kind": "conflict",
+      "clashing": {
+        "count": 3,
+        "paths": ["docs/orders.md", "src/orders/list.ts"]
+      }
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

@@ -236,8 +236,11 @@ export function onIntegrationReport(
       return accept([{ type: "StreamMerged", commit: command.outcome.commit }]);
     case "rebased":
       return accept([{ type: "StreamRebased", head: command.outcome.head }]);
-    case "conflict":
-      return accept(climb(state, state.spentMicroUsd, policy, { kind: "conflict" }));
+    case "conflict": {
+      const { clashing } = command.outcome;
+      const feedback = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;
+      return accept(climb(state, state.spentMicroUsd, policy, feedback));
+    }
   }
 }
 

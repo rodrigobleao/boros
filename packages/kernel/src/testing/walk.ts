@@ -15,6 +15,7 @@ import {
   baseReportedAt,
   couldNotRunAt,
   findingsAgainstPlanAt,
+  integrationReportsAt,
   outsideOfSealAt,
   passedAt,
   runsStoppedOutsideAt,
@@ -172,9 +173,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return answers({ ...state.at, ask }, turn, plan);
     case "integrating":
       return [
-        { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: state.head } },
-        { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commitNumber(turn) } },
-        { type: "ReportIntegration", ask, outcome: { kind: "conflict" } },
+        ...integrationReportsAt(ask, turn, { merged: state.head, rebased: commitNumber(turn) }),
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];

@@ -1,7 +1,7 @@
 import type { GateOutcome, StreamCommand } from "../work/commands.ts";
 import type { CommitId, Plan } from "../work/plan.ts";
 import { type Finding, NO_USAGE } from "../work/run.ts";
-import { FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
+import { CLASHING_WITH_TRUNK, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 
 export function baseReportedAt(turn: number, commit: CommitId) {
   return turn % 3 === 0 ? {} : { base: commit };
@@ -42,5 +42,20 @@ export function runsStoppedOutsideAt(ran: Omit<RunReport, "outcome">, turn: numb
     },
     { type: "ReportRun", ask: ran.ask, usage: NO_USAGE, outcome: { kind: "setup_could_not_run", ...setup } },
     { ...ran, outcome: { kind: "blocked_outside", why }, session: `session-${turn}` },
+  ];
+}
+
+type IntegrationReport = Extract<StreamCommand, { readonly type: "ReportIntegration" }>;
+
+export function integrationReportsAt(
+  ask: number,
+  turn: number,
+  commits: { readonly merged: CommitId; readonly rebased: CommitId },
+): IntegrationReport[] {
+  const clashing = turn % 2 === 0 ? { clashing: CLASHING_WITH_TRUNK } : {};
+  return [
+    { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: commits.merged } },
+    { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commits.rebased } },
+    { type: "ReportIntegration", ask, outcome: { kind: "conflict", ...clashing } },
   ];
 }
