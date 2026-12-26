@@ -97,7 +97,7 @@ export { isCheckCoveredByCertainName, type RemoteChecks } from "./remote-checks.
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";
 export { reviewBriefOf } from "./review-brief.ts";
-export { type Passes, runUntilIdle } from "./run.ts";
+export { type Passes, runUntilIdle, type WakeTimer } from "./run.ts";
 export {
   type EffectRef,
   type Isolation,

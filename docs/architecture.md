@@ -177,23 +177,26 @@ It does four things, and each rule below is written there once.
 - **Work until told to stop.**
   boros ends what a boros that died left under way, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
+  The entry point also hands in the timer of the next wake, which ends a wait on effects under way too: a stream that stopped for a reason outside its work is taken up again at its instant, also while the run of another stream goes on.
+  A timer whose wait ended for another reason is let go, so that none keeps the process alive once the work is over.
   `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again or an effect that failed is tried again, and `boros serve` waits for that or for something new, until it is closed.
   While work waits for room on the disk of the data folder, the next look at the disk, a minute later, is one more instant to wake at.
   A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
   A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
   The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
-  A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended or something new came, and it ends when the work waits, on the effects under way or for the next wake.
+  A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended, something new came or the next wake came, and it ends when the work waits, on the effects under way or for the next wake.
   Runs and gates are jobs that no pass waits for, so a pass waits only for the store, for the system to say how much of the disk is free and, in the idle moment, for local git calls.
   The entry point may be told when each pass begins and ends, and when nothing is left to do, which is never said after work that failed: an effect may still be going.
 
 Work that is asked while other work is under way does not wait for it.
 The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log, which it reads every second, has moved: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else.
 The work that is under way then looks at once at what is new.
+The next wake ends its wait on the effects under way as well, by the timer that the entry point hands in, so what is due at an instant does not wait for an effect to end.
 The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time.
 What a stream asked for after an effect that waits for its next try waits behind it, as the reading of the trunk waits behind the notice that the stream is in it.
 A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
 A stream that is still over keeps its notice: one in the trunk that is told what was read of the trunk after it, and a parked one that is cancelled while the notice waits, which then says that it was cancelled.
-`boros run` has no such signal: it looks again each time an effect ends.
+`boros run` has no such signal: it looks again each time an effect ends and when the next wake comes.
 
 ## The API
 
@@ -632,7 +635,8 @@ How many times a check was run is counted from the runs that the forge lists, so
 With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new candidate that the forge judges afresh.
 No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
-Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log says, and checks that did not end in the time of the project.
+Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and checks that did not end in the time of the project.
+Annotations that cannot be read leave the job as one that did not judge.
 When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
 A check may have several runs on one commit: a job that the forge ran again, or the same job in another workflow run.
 A run that refused the work refuses it whatever a later run of the same commit says, since an honest run again makes a new commit.

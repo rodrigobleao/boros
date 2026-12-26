@@ -29,6 +29,14 @@ export function logAt(id: number, log: string): Record<string, FakeAnswer> {
   };
 }
 
+export const annotationsPathOf = (id: number) =>
+  `/repos/${REPOSITORY}/check-runs/${id}/annotations?per_page=100`;
+
+export function annotationsAt(id: number, messages: readonly (string | null)[]): Record<string, FakeAnswer> {
+  const body = messages.map((message) => ({ path: ".github", annotation_level: "failure", message }));
+  return { [annotationsPathOf(id)]: { status: 200, body } };
+}
+
 /** What a test says of the project and of GitHub, beyond the runs that are listed and the other answers. */
 export type Said = {
   /** The jobs that GitHub runs again when asked, by their number: what it lists from then on, as `rounds`. */

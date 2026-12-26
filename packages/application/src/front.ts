@@ -25,7 +25,7 @@ import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./por
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
 import { type AskedOutside, commandOf, type Resting } from "./request.ts";
-import { nextWake, type Passes, runUntilIdle } from "./run.ts";
+import { nextWake, type Passes, runUntilIdle, type WakeTimers } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
 import { saidBy } from "./troubles.ts";
@@ -262,7 +262,7 @@ export async function summaryOver(
 }
 
 /** What an entry point hands to the work: the application has no timer, and does not know when to end. */
-export type Shift = {
+export type Shift = WakeTimers & {
   /**
    * Called once, when what a boros that died left under way is ended and before any work: here
    * the entry point reads what is asked of the projects outside boros, and opens its door.
@@ -349,7 +349,7 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   let settled = false;
   // Work that failed may have left an effect going: only work that ended well has nothing left to do,
   // and only then does the entry point get its idle moment.
-  const work = runUntilIdle(app, shift.asked, shift.passes);
+  const work = runUntilIdle(app, shift.asked, shift.passes, shift.startWakeTimer);
   const idle = work.then(() => {
     settled = true;
     return shift.whenIdle?.();

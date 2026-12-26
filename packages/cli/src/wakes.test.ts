@@ -1,6 +1,6 @@
 import { MAX_TIMER_DELAY_MS, MS_PER_DAY } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Wakes } from "./wakes.ts";
+import { startWakeTimer, Wakes } from "./wakes.ts";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -124,5 +124,41 @@ describe("the word that something was asked, for work that is under way", () => 
     wakes.wake();
     await after(0);
     expect(again).toBe(true);
+  });
+});
+
+describe("the timer of the next wake, for work that is under way", () => {
+  function endingOf(timer: ReturnType<typeof startWakeTimer>): { ended: boolean } {
+    const seen = { ended: false };
+    void timer.ended.then(() => {
+      seen.ended = true;
+    });
+    return seen;
+  }
+
+  it("ends when the time given is over, and not before", async () => {
+    const seen = endingOf(startWakeTimer(500));
+    await after(499);
+    expect(seen.ended).toBe(false);
+    await after(1);
+    expect(seen.ended).toBe(true);
+  });
+
+  it("is handed no more than the cap for a time past the limit of Node, and ends when the cap is over", async () => {
+    const seen = endingOf(startWakeTimer(30 * MS_PER_DAY));
+    await after(MAX_TIMER_DELAY_MS - 1);
+    expect(seen.ended).toBe(false);
+    await after(1);
+    expect(seen.ended).toBe(true);
+  });
+
+  it("leaves nothing running once it is cleared, so it keeps no process alive, and never ends", async () => {
+    const timer = startWakeTimer(500);
+    const seen = endingOf(timer);
+    expect(vi.getTimerCount()).toBe(1);
+    timer.clear();
+    expect(vi.getTimerCount()).toBe(0);
+    await after(500);
+    expect(seen.ended).toBe(false);
   });
 });

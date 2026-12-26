@@ -18,7 +18,7 @@ import {
   takeReadyCopyOrElse,
 } from "./self-updates.ts";
 import { Shelvings } from "./shelvings.ts";
-import { Wakes } from "./wakes.ts";
+import { startWakeTimer, Wakes } from "./wakes.ts";
 import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts";
 
 /** Only the owner of the file reads and writes it: it says who may call the API. */
@@ -213,6 +213,7 @@ export async function serve(
     },
     wait: (ms) => wakes.wait(ms),
     asked: () => wakes.asked(),
+    startWakeTimer,
     whenIdle: () => takeReadyCopyOrElse(following, restartToRunTakenCopy, () => shelvings.whenIdle()),
     passes: watch.hooks,
     // A boros that serves goes on after a failure of its work, which is told as a trouble.

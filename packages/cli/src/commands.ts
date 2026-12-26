@@ -37,6 +37,7 @@ import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
+import { startWakeTimer } from "./wakes.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /**
@@ -100,6 +101,7 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
       },
       // The sleep answers that there is work again. With nothing to sleep for, the work is over.
       wait: (ms) => wait && ms !== undefined && sleep(timerDelayMs(ms), true),
+      startWakeTimer,
     });
   } finally {
     lock.release();

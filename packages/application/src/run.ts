@@ -153,6 +153,9 @@ type Looks = Pick<Passes, "began" | "ended">;
 /** The passes of a work that nobody watches. */
 const UNWATCHED: Looks = { began: () => {}, ended: () => {} };
 
+export type WakeTimer = { readonly ended: Promise<unknown>; readonly clear: () => void };
+export type WakeTimers = { readonly startWakeTimer?: (ms: number) => WakeTimer };
+
 /** What is asked from outside when nobody says: nothing, ever. A new promise each time, so none gathers waiters. */
 const never = () => new Promise<never>(() => {});
 
@@ -183,27 +186,35 @@ export async function runUntilIdle(
   app: Application,
   asked: () => Promise<unknown> = never,
   passes: Looks = UNWATCHED,
+  startWakeTimer?: WakeTimers["startWakeTimer"],
 ): Promise<DiskReading> {
   await releaseStranded(app);
-  await revisitStopped(app);
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
     // why: work that ends while the store is read leaves its stream with more to do; held by "is followed by what it left to do, though that reading saw nothing left"
     const wasWorkUnderWay = underWay.size > 0;
+    const lookedSince = app.clock.now();
+    await revisitStopped(app);
     const disk = await lookAtDisk(app);
     await startReadyStreams(app, disk);
+    // why: an effect that ends while the next wake is read would leave the work waiting on nothing; held by "is set by a wake read before the effects are carried out, so work that ends at once is not missed"
+    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk));
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
     if (underWay.size === 0 && !wasWorkUnderWay) return disk;
     if (underWay.size === 0) continue;
+    const timer =
+      startWakeTimer && wake !== undefined ? startWakeTimer(Math.max(0, wake - app.clock.now())) : undefined;
+    const timeIsUp = timer ? [timer.ended] : [];
     passes.ended();
     try {
-      await Promise.race([...underWay.values(), news]);
+      await Promise.race([...underWay.values(), news, ...timeIsUp]);
     } finally {
+      timer?.clear();
       // Whatever ended the wait, the work looks at the store again, or its caller does with what failed.
       passes.began();
     }

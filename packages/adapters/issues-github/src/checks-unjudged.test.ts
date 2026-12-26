@@ -1,6 +1,6 @@
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMIT, checksOf, logAt, RUNS, rerunOf, run } from "./testing/judging.ts";
+import { annotationsPathOf, COMMIT, checksOf, logAt, RUNS, rerunOf, run } from "./testing/judging.ts";
 import { REPOSITORY, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -53,9 +53,13 @@ describe("a check that GitHub ended before it judged the work", () => {
     expect(asked?.headers.authorization).toBe(`Bearer ${opened.github.token}`);
   });
 
-  it.each(["cancelled", "startup_failure", "stale"])(
-    "refuses nothing when it ended as %s: with no run left, the question fails and says what happened",
-    async (conclusion) => {
+  it.each([
+    { conclusion: "cancelled", askedAfterItsLog: [`GET ${annotationsPathOf(7)}`] },
+    { conclusion: "startup_failure", askedAfterItsLog: [] },
+    { conclusion: "stale", askedAfterItsLog: [] },
+  ])(
+    "refuses nothing when it ended as $conclusion: with no run left, the question fails and says what happened",
+    async ({ conclusion, askedAfterItsLog }) => {
       const opened = await stage.open();
       const dropped = [[run("lint", "completed", "success", 2), run("verify", "completed", conclusion, 7)]];
       const { checks, project } = checksOf(opened, dropped, {}, { reruns: 0 });
@@ -63,7 +67,7 @@ describe("a check that GitHub ended before it judged the work", () => {
       await expect(checks.judge(project, COMMIT)).rejects.toThrow(
         new Error(`${NOT_JUDGED} the check verify ended as ${conclusion}. Times it was run: 1. ${SEEN(7)}`),
       );
-      expect(opened.github.asked()).toEqual([`GET ${RUNS}`, LOGS(7)]);
+      expect(opened.github.asked()).toEqual([`GET ${RUNS}`, LOGS(7), ...askedAfterItsLog]);
     },
   );
 

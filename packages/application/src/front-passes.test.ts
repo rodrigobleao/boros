@@ -10,6 +10,7 @@ import { type FakeEnding, TEST_PROJECT, testApplication } from "./testing/fakes.
 import { MemoryStore } from "./testing/memory-store.ts";
 import { oneStep } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
+import { handWakeTimers } from "./testing/wake-timers.ts";
 
 const ana: Asker = { project: TEST_PROJECT, actor: { kind: "person", id: ActorIdSchema.parse("ana") } };
 const books = StreamIdSchema.parse("books");
@@ -210,6 +211,27 @@ describe("the passes of the work, with the process stuck at any call to the outs
       const { seen, passes, until } = watched();
 
       void workUntilTold(stuck.app, { before: nothing, passes, wait: () => false });
+      await stuck.died;
+      await stuck.atRest();
+      await until(() => openIn(seen) === 0);
+
+      expect(inTurn(seen)).toBe(true);
+      expect(seen.at(-1)).toBe("ended");
+      expect(seen).not.toContain("idle");
+    },
+  );
+
+  it.each(everyDeath(CALLS_OF_ONE_STEP))(
+    "at call $atCall, $moment it took effect: no pass is left open when a timer for the next wake is handed in",
+    async (death) => {
+      const clock = handClock(1_000);
+      const first = testApplication({ clock });
+      await askForWork(first, ana, request);
+      const stuck = mortal(first, death);
+      const { seen, passes, until } = watched();
+      const { startWakeTimer } = handWakeTimers(clock);
+
+      void workUntilTold(stuck.app, { before: nothing, passes, wait: () => false, startWakeTimer });
       await stuck.died;
       await stuck.atRest();
       await until(() => openIn(seen) === 0);

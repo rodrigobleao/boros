@@ -5,6 +5,7 @@
     "packages/adapters/gates-command/**",
     "packages/adapters/issues-github/src/announce.test.ts",
     "packages/adapters/issues-github/src/autonomy-label.test.ts",
+    "packages/adapters/issues-github/src/checks-annotations.test.ts",
     "packages/adapters/issues-github/src/checks-certain.test.ts",
     "packages/adapters/issues-github/src/checks-contract.test.ts",
     "packages/adapters/issues-github/src/checks-could-not-tell.test.ts",

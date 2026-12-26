@@ -13,6 +13,7 @@ import {
   MS_PER_SECOND,
 } from "@boros/kernel";
 import { z } from "zod";
+import { fetchAnnotationNamingTimeLimit } from "./annotations.ts";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
 import type { LogReading } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
@@ -31,11 +32,13 @@ const MAX_CHECKS = 100;
 /** The ways a check ends that do not refuse the work. */
 const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
 
+const CANCELLED_CONCLUSION = "cancelled";
+
 /**
  * The ways a check ends that say nothing of the work: the forge ended it, or never ran it. The
  * work is not refused for them: the forge is asked to run the check again.
  */
-const NOT_JUDGED: ReadonlySet<string | null> = new Set(["cancelled", "startup_failure", "stale"]);
+const NOT_JUDGED: ReadonlySet<string | null> = new Set([CANCELLED_CONCLUSION, "startup_failure", "stale"]);
 
 const ENDED_FOR_TIME_CONCLUSION = "timed_out";
 
@@ -105,9 +108,9 @@ function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): R
   return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
 }
 
-function isRunEndedForTime(run: Run, log: LogReading): boolean {
+function isRunEndedForTime(run: Run, log: LogReading, limitAnnotation?: string): boolean {
   if (run.conclusion === ENDED_FOR_TIME_CONCLUSION) return true;
-  return NOT_JUDGED.has(run.conclusion) && log.ranOutOfTime;
+  return NOT_JUDGED.has(run.conclusion) && (log.ranOutOfTime || limitAnnotation !== undefined);
 }
 
 /**
@@ -121,9 +124,11 @@ function outcomeOfRefusedCheck(
   log: LogReading,
   others: readonly Run[],
   dropped: readonly Run[],
+  limitAnnotation?: string,
 ): GateOutcome {
   const { tail } = log;
   const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
+  const annotated = limitAnnotation === undefined ? "" : `\nGitHub says of it: ${limitAnnotation}`;
   const too = others.map((other) => other.name).join(", ");
   const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
   const rest = dropped.map((other) => `${other.name} (${other.conclusion})`).join(", ");
@@ -131,8 +136,8 @@ function outcomeOfRefusedCheck(
   return {
     kind: "failed",
     gate: gateOf(run),
-    detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${also}${beside}`,
-    ...(isRunEndedForTime(run, log) ? { certain: false } : {}),
+    detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${annotated}${also}${beside}`,
+    ...(isRunEndedForTime(run, log, limitAnnotation) ? { certain: false } : {}),
   };
 }
 
@@ -213,8 +218,13 @@ export class GitHubChecks implements RemoteChecks {
     const { reach, asked, commit } = look;
     for (const run of dropped) {
       const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
+      const isUnexplained = run.conclusion === CANCELLED_CONCLUSION && !log.ranOutOfTime;
+      const annotation = isUnexplained
+        ? await fetchAnnotationNamingTimeLimit(reach, asked.repository, run.id)
+        : undefined;
       const beside = dropped.filter((each) => each !== run);
-      if (isRunEndedForTime(run, log)) return outcomeOfRefusedCheck(run, log, [], beside);
+      if (isRunEndedForTime(run, log, annotation))
+        return outcomeOfRefusedCheck(run, log, [], beside, annotation);
     }
     const [unsure] = blind;
     if (unsure) {

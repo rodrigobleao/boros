@@ -1,3 +1,4 @@
+import type { WakeTimer } from "@boros/application";
 import { timerDelayMs } from "@boros/kernel";
 
 /**
@@ -54,4 +55,10 @@ export class Wakes {
     this.answer = undefined;
     this.woken = false;
   }
+}
+
+export function startWakeTimer(ms: number): WakeTimer {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, timerDelayMs(ms));
+  return { ended: promise, clear: () => clearTimeout(timer) };
 }

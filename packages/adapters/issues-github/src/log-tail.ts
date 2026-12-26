@@ -8,7 +8,7 @@ export const LOG_TAIL_CHARS = 6_000;
  * past its own time limit. It lists such a job as cancelled, and the job did judge the work: the
  * work hangs, or is too slow.
  */
-const TIME_LIMIT_WORDS = "exceeded the maximum execution time";
+export const TIME_LIMIT_WORDS = "exceeded the maximum execution time";
 
 /**
  * The shape of the instant that starts each line of a log of GitHub, which says nothing to whoever

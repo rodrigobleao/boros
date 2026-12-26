@@ -20,7 +20,7 @@ A pass of the loop (`#1997`).
 
 - A pass of `runUntilIdle` (`run.ts:140`) reads the open streams once, with `openIn` (`run.ts:48`), in one transaction.
 - That one list is handed to `releaseStranded`, to `revisitStopped` and to the starts, in that order.
-- Today each of the three reads every open stream by itself, and the first two run before the loop only (`run.ts:141`).
+- Today each of the three reads every open stream by itself, and the first runs before the loop only (`run.ts:191`).
 - The list may be out of date for the starts once a rule recorded a command; that is safe, since the kernel decides each command on the state that the store holds, so a list that is out of date can start too little and never wrongly.
 - A pass in which a rule recorded a command is followed by one more pass before the loop may end.
 - The two rules say what they said, `isInFlight` and `revisitAt` do not change: only when they run does.
