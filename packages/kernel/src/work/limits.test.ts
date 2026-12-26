@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
+import { StreamIdSchema } from "../shared/ids.ts";
 import { NO_REPLAN_POLICY, policy, withDefaultRules } from "../testing/arbitraries.ts";
 import { atItsLimits, filled, fullPlanOf } from "../testing/limits.ts";
 import { apply, askOf, CHANGES, commitNumber, FINDING, lastState, type Turn, walk } from "../testing/walk.ts";
@@ -85,6 +86,25 @@ describe("a stream that is told texts as long as their fields hold", () => {
     const longer = { ...refused, outcome: { kind: "failed", gate: filled("tests", 61), detail: "1 failed" } };
     expect(StreamCommandSchema.safeParse(refused).success).toBe(true);
     expect(StreamCommandSchema.safeParse(longer).success).toBe(false);
+  });
+
+  it("is parked with both names of a chain whole, each as long as a name may be", () => {
+    const how = "above_tier";
+    const chainRoot = { id: StreamIdSchema.parse("orders-table"), how } as const;
+    const cameAfter = StreamIdSchema.parse("orders-page");
+    const told = atItsLimits({ type: "AfterEnded", cameAfter, how, chainRoot });
+    const longestNext = "orders-page".padEnd(64, "x");
+    const longestRoot = "orders-table".padEnd(64, "x");
+    expect(told).toMatchObject({ cameAfter: longestNext, chainRoot: { id: longestRoot, how } });
+
+    const queued = apply(ABSENT, { type: "OpenStream", intent: "a request" }, NO_REPLAN_POLICY).after;
+    const turn = apply(queued, told, NO_REPLAN_POLICY);
+
+    expectReadable(turn);
+    expect(turn.events).toMatchObject([
+      { type: "StreamParked", cameAfter: longestNext, chainRoot: longestRoot },
+    ]);
+    expect(StreamIdSchema.safeParse(`${longestRoot}x`).success).toBe(false);
   });
 });
 

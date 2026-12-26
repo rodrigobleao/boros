@@ -33,7 +33,8 @@ Where it is written.
 - `OpenStream` and `PlanStream` (`work/commands.ts:115-127`) and their first events, `StreamOpened` and `StreamPlanned` (`work/events.ts:41-70`), gain the optional `after`, and `decide` copies it as it copies `autonomy` (`work/decide.ts:62-77`).
 - A `StreamPlanned` that a planner wrote never carries it: a stream that boros plans says it on `StreamOpened`.
 - `StreamParked` gains an optional `cameAfter`, the X that ended elsewhere, present only with the new reason `after_ended` of `ParkReasonSchema` (`work/plan.ts:110`).
-- The new command `AfterEnded { cameAfter, how }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued`, in `ready` and in a park as `after_ended`, and decides one `StreamParked` whose detail names X and how it ended.
+- `StreamParked` gains an optional `chainRoot` too, beside `cameAfter`: the first stream of the chain, which ended for a reason of its own, when X is itself parked as `after_ended`; it is absent when X is that stream, and in every park written before the field.
+- The new command `AfterEnded { cameAfter, how, chainRoot }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued`, in `ready` and in a park as `after_ended`, and decides one `StreamParked` whose detail names X and how it ended; `chainRoot` is optional and holds the name of the first of the chain and how that one ended, which the detail says as well when it is not X.
 - The fold takes a second park as `after_ended` on top of the first: only the detail changes, and where the stream stopped stays (`work/evolve-steering.ts`).
 - The parked state keeps no `cameAfter`, and `after_ended` is a reason that does not pass and is neither refused work nor out of tries (`work/resume.ts:12-24`), so a resumed stream goes back to wait as it was.
 
@@ -44,7 +45,8 @@ Who reads it.
 - The starts of a pass (`run.ts:58`) read the edge from the first event of each stream that waits for a start, whose history the pass already holds (`run.ts:48-55`), and the log of each named stream that is not among the open ones, with `logOf`.
 - A wait that is `ended` becomes `AfterEnded` in the same transaction as the starts.
 - A wait that is not, of a stream parked as `after_ended`, becomes a `ResumeStream` of the system there: such a stream stays open for that (`scheduling/open.ts`), and that resume does not count as a revisit (`scheduling/revisit.ts`).
-- A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended (`packages/application/src/after.ts`): a pass runs again and again, and the rules do not compare the names.
+- A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended, or when the first of the chain is another than that park says (`packages/application/src/after.ts`): a pass runs again and again, and the rules do not compare the names with those of the park before.
+- The first of the chain is found from the logs: while a stream is parked as `after_ended`, the next to look at is the `cameAfter` of its last park, so parks with no `chainRoot` lead there too; a pass looks at each stream after the ones it names, so a whole chain settles in one.
 - An old log has no `after`: every stream that exists comes after nothing and starts as today.
 
 What is refused, at the request, in the transaction that records it (`recordRequest`, `front.ts:104`).
@@ -96,5 +98,5 @@ How a stream that waits is shown.
 ## Not settled
 
 - **How many reads a waiting stream costs a pass.**
-  One log for each named stream that has ended, at each pass while the stream waits for a place or stays parked as `after_ended`; nobody counted waiting streams, since none exists.
+  One log for each named stream that has ended, and the one of the first of its chain when that is another, at each pass while the stream waits for a place or stays parked as `after_ended`; nobody counted waiting streams, since none exists.
   Meanwhile the reads are as above, and a count of the store answers it once streams wait.

@@ -80,11 +80,17 @@ const HOW_THE_OTHER_ENDED: Readonly<Record<EndingShortOfTrunk, string>> = {
   unreadable: "has a log that cannot be read",
 };
 
-function onAfterEnded(state: StreamState, { cameAfter, how }: CommandOf<"AfterEnded">): Decision {
+function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Decision {
   const waitsForItsStart = state.status === "queued" || state.status === "ready";
   if (!waitsForItsStart && !isParkedAsAfterEnded(state)) return reject(state, "unexpected_command");
-  const detail = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
-  return accept([{ type: "StreamParked", reason: "after_ended", detail, cameAfter }]);
+  const { cameAfter, how, chainRoot } = command;
+  const next = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
+  if (chainRoot === undefined || chainRoot.id === cameAfter) {
+    return accept([{ type: "StreamParked", reason: "after_ended", detail: next, cameAfter }]);
+  }
+  const { id: root, how: howRootEnded } = chainRoot;
+  const detail = `${next} The first of its chain, the stream ${root}, ${HOW_THE_OTHER_ENDED[howRootEnded]}.`;
+  return accept([{ type: "StreamParked", reason: "after_ended", detail, cameAfter, chainRoot: root }]);
 }
 
 /**

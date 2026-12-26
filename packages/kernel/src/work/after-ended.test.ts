@@ -15,6 +15,7 @@ import { ABSENT, isParkedAsAfterEnded, stoppedFor } from "./state.ts";
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const cameAfter = StreamIdSchema.parse("orders-page");
 const stillParked = StreamIdSchema.parse("orders-model");
+const root = StreamIdSchema.parse("orders-table");
 const REFUSED_WHILE_PARKED = {
   ok: false,
   refusal: { reason: "unexpected_command", status: "parked" },
@@ -29,6 +30,17 @@ const WORDS: Record<EndingShortOfTrunk, string> = {
   above_tier:
     "The stream orders-page, which this one was to come after, ended above the tier that its request lets into the trunk.",
   unreadable: "The stream orders-page, which this one was to come after, has a log that cannot be read.",
+};
+
+const PARKED_BEHIND_ROOT: Record<EndingShortOfTrunk, string> = {
+  parked:
+    "The stream orders-page, which this one was to come after, is parked. The first of its chain, the stream orders-table, is parked.",
+  cancelled:
+    "The stream orders-page, which this one was to come after, is parked. The first of its chain, the stream orders-table, was cancelled.",
+  above_tier:
+    "The stream orders-page, which this one was to come after, is parked. The first of its chain, the stream orders-table, ended above the tier that its request lets into the trunk.",
+  unreadable:
+    "The stream orders-page, which this one was to come after, is parked. The first of its chain, the stream orders-table, has a log that cannot be read.",
 };
 
 const INCONSISTENT_AFTER_PARK = { status: "inconsistent", event: "StreamParked", previous: "parked" };
@@ -55,6 +67,48 @@ describe("a stream that waits for its start, when one it was to come after will 
   it.each(ENDINGS)("waits as it did while $status once its owner takes it up again", ({ state, how }) => {
     const parked = apply(state, { type: "AfterEnded", cameAfter, how }, TEST_POLICY).after;
     expect(apply(parked, resume, TEST_POLICY).after).toStrictEqual(state);
+  });
+});
+
+describe("a stream that waits for its start, when the one it was to come after is parked behind another", () => {
+  it.each(ENDINGS)(
+    "is parked while $status and names both, and says that the first of the chain ended as $how",
+    ({ state, how }) => {
+      const ended = { type: "AfterEnded", cameAfter, how: "parked", chainRoot: { id: root, how } } as const;
+      const { events, after } = apply(state, ended, TEST_POLICY);
+      const detail = PARKED_BEHIND_ROOT[how];
+      expect(events).toStrictEqual([
+        { type: "StreamParked", reason: "after_ended", detail, cameAfter, chainRoot: root },
+      ]);
+      expect(after).toStrictEqual({ status: "parked", reason: "after_ended", detail, at: state });
+      expect(apply(after, resume, TEST_POLICY).after).toStrictEqual(state);
+    },
+  );
+
+  it.each(ENDINGS)(
+    "is parked while $status in the words of one that names no chain when the next, $how, is the first of it",
+    ({ state, how }) => {
+      const ended = { type: "AfterEnded", cameAfter, how, chainRoot: { id: cameAfter, how } } as const;
+      expect(apply(state, ended, TEST_POLICY).events).toStrictEqual([
+        { type: "StreamParked", reason: "after_ended", detail: WORDS[how], cameAfter },
+      ]);
+    },
+  );
+
+  it("names another first of the chain when it is told of one while it is parked, with no second end", () => {
+    const behind = (id: typeof root) =>
+      ({ type: "AfterEnded", cameAfter, how: "parked", chainRoot: { id, how: "parked" } }) as const;
+    const first = apply(planned(), behind(stillParked), TEST_POLICY);
+    expect(first.events).toMatchObject([{ cameAfter, chainRoot: stillParked }]);
+
+    const second = apply(first.after, behind(root), TEST_POLICY);
+
+    const detail = PARKED_BEHIND_ROOT.parked;
+    expect(second.events).toStrictEqual([
+      { type: "StreamParked", reason: "after_ended", detail, cameAfter, chainRoot: root },
+    ]);
+    expect(second.after).toStrictEqual({ ...first.after, detail });
+    expect(effectsOfTurn(second)).toEqual([]);
   });
 });
 
@@ -155,6 +209,7 @@ describe("the end of a stream that another was to come after, whatever that othe
             const isOfTheOther = command.type === "AfterEnded";
             expect(event.reason === "after_ended").toBe(isOfTheOther);
             expect("cameAfter" in event).toBe(isOfTheOther);
+            expect("chainRoot" in event).toBe(isOfTheOther && command.chainRoot !== undefined);
           }
         }
       }),
@@ -182,6 +237,25 @@ describe("what is written of a stream that another was to come after", () => {
     expect(StreamEventSchema.parse(parked)).toStrictEqual(parked);
     expect(StreamEventSchema.parse({ ...parked, cameAfter })).toStrictEqual({ ...parked, cameAfter });
     expect(StreamEventSchema.safeParse({ ...parked, cameAfter: "orders page" }).success).toBe(false);
+  });
+
+  it("is also the name of the first of its chain, which a park written before says nothing of", () => {
+    const behind = { ...parked, cameAfter, chainRoot: root };
+    expect(StreamEventSchema.parse(behind)).toStrictEqual(behind);
+    expect(StreamEventSchema.safeParse({ ...behind, chainRoot: "orders table" }).success).toBe(false);
+  });
+
+  it("is told with the first of its chain by its name and how it ended, and not by one of the two alone", () => {
+    const behind = { ...ended, chainRoot: { id: root, how: "cancelled" } };
+    expect(StreamCommandSchema.parse(behind)).toStrictEqual(behind);
+    for (const wrong of [
+      { id: root },
+      { how: "cancelled" },
+      { id: root, how: "merged" },
+      { id: "", how: "parked" },
+    ]) {
+      expect(StreamCommandSchema.safeParse({ ...ended, chainRoot: wrong }).success).toBe(false);
+    }
   });
 
   it("is told with the name and one of the four ways to end short of the trunk", () => {

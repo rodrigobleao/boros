@@ -1,0 +1,9 @@
+{
+  "type": "AfterEnded",
+  "cameAfter": "orders-by-month",
+  "how": "parked",
+  "chainRoot": {
+    "id": "orders-page",
+    "how": "cancelled"
+  }
+}

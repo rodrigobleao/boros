@@ -257,6 +257,7 @@ export const steeringEventSchemas = [
     reason: ParkReasonSchema,
     detail: SummarySchema,
     cameAfter: StreamIdSchema.optional(),
+    chainRoot: StreamIdSchema.optional(),
   }),
   /**
    * A parked stream was taken up again, from where it stopped. `repair` says that its work, which its

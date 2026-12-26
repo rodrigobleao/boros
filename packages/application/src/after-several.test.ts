@@ -27,8 +27,10 @@ const namesCancelledFirst = {
 const namesParkedSecond = {
   type: "StreamParked",
   reason: "after_ended",
-  detail: "The stream named-second, which this one was to come after, is parked.",
+  detail:
+    "The stream named-second, which this one was to come after, is parked. The first of its chain, the stream named-by-the-second, was cancelled.",
   cameAfter: second,
+  chainRoot: root,
 };
 
 function applicationWhereNothingStarts() {

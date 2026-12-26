@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "orders-of-a-year-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-of-a-year",
+    "sequence": 2,
+    "causedBy": "orders-of-a-year-command-02",
+    "occurredAt": 1767003780000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "after_ended",
+    "detail": "The stream orders-by-month, which this one was to come after, is parked. The first of its chain, the stream orders-page, was cancelled.",
+    "cameAfter": "orders-by-month",
+    "chainRoot": "orders-page"
+  }
+}

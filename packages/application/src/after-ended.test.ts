@@ -131,8 +131,10 @@ describe("a stream that names another, when the other ends anywhere but the trun
       {
         type: "StreamParked",
         reason: "after_ended",
-        detail: "The stream waits-for-it, which this one was to come after, is parked.",
+        detail:
+          "The stream waits-for-it, which this one was to come after, is parked. The first of its chain, the stream named-first, was cancelled.",
         cameAfter: waiting,
+        chainRoot: named,
       },
     ]);
     expect((await statusOf(app, fourth)).status).toBe("running");

@@ -1,4 +1,4 @@
-import { ID_MAX_CHARS, StreamIdSchema } from "../shared/ids.ts";
+import { ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
 import type {
   DiagnosisOutcome,
   GateOutcome,
@@ -76,6 +76,10 @@ export function planWithInstructionsOfLengths(lengths: readonly number[]): Plan 
       instructions: `${index}:${COUNTING_TEXT}`.slice(0, length),
     })),
   );
+}
+
+function fullStreamId(id: StreamId): StreamId {
+  return StreamIdSchema.parse(filled(id, ID_MAX_CHARS));
 }
 
 /** The address with a question that makes it as long as the log keeps. Another address stays another. */
@@ -211,8 +215,14 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, why: summary(command.why) };
     case "CancelStream":
       return command.why === undefined ? command : { ...command, why: summary(command.why) };
-    case "AfterEnded":
-      return { ...command, cameAfter: StreamIdSchema.parse(filled(command.cameAfter, ID_MAX_CHARS)) };
+    case "AfterEnded": {
+      const { cameAfter, chainRoot } = command;
+      return {
+        ...command,
+        cameAfter: fullStreamId(cameAfter),
+        ...(chainRoot === undefined ? {} : { chainRoot: { ...chainRoot, id: fullStreamId(chainRoot.id) } }),
+      };
+    }
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
     case "ReportSeal":

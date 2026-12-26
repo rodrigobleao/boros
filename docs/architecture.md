@@ -854,6 +854,7 @@ The pass that finds that none of the streams it names has ended short of the tru
 It reads what the logs say then, and not which order was given.
 One that names several stays parked while any of them has ended so, and one that its owner cancelled on top of that park stays cancelled.
 When the one that its park names is no longer ended and another still is, the same pass parks it again as `after_ended`, naming that other one, with no second notice, and the stream still goes on later from where it first stopped.
+When that stream is itself parked as `after_ended`, the park also names, in its words and as `chainRoot`, the first of the chain, which is the one that ended for a reason of its own, and how it ended; a pass that finds another first there parks the stream again in the same way.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
