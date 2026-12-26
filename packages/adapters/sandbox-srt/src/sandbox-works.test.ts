@@ -8,6 +8,7 @@ import { z } from "zod";
 import { sandboxFor } from "./sandbox.ts";
 import { sandboxWorks } from "./sandbox-probe.ts";
 import { runnerOfHeldCommands } from "./testing/held-commands.ts";
+import { requireSandboxWhereExpected, waitForEndingOfProbe } from "./testing/sandbox-expected.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-sandbox-works-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -18,12 +19,9 @@ const homeOfAGate = join(root, "home-of-a-gate");
 const workspaceOfAGate = join(homeOfAGate, "workspace");
 mkdirSync(workspaceOfAGate, { recursive: true });
 const wrap = sandboxFor(isolation, homeOfAGate)({ repository: join(homeOfAGate, "shop.git") });
-const heldNode = await runnerOfHeldCommands(join(homeOfAGate, "jobs"), workspaceOfAGate)(wrap, [
-  process.execPath,
-  "-e",
-  "0",
-]);
-const available = heldNode.result?.exitCode === 0;
+const runHeld = runnerOfHeldCommands(join(homeOfAGate, "jobs"), workspaceOfAGate);
+const probe = await waitForEndingOfProbe(runHeld(wrap, [process.execPath, "-e", "0"]));
+const available = requireSandboxWhereExpected(process.platform, process.env, probe);
 
 const SettingsSchema = z.object({
   filesystem: z.object({ denyRead: z.array(z.string()), allowRead: z.array(z.string()) }),

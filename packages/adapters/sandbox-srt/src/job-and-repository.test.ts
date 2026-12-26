@@ -21,6 +21,7 @@ import {
   scriptThatPrintsFile,
   scriptThatWritesFile,
 } from "./testing/held-commands.ts";
+import { requireSandboxWhereExpected, waitForEndingOfProbe } from "./testing/sandbox-expected.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-job-and-repository-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -74,8 +75,8 @@ function contentOfEachFile(folder: string): [string, string][] {
     .map((path) => [path, readFileSync(path, "base64")]);
 }
 
-const probe = await holdScript("process.exit(0)");
-const available = probe.result?.exitCode === 0;
+const probe = await waitForEndingOfProbe(holdScript("process.exit(0)"));
+const available = requireSandboxWhereExpected(process.platform, process.env, probe);
 
 describe.skipIf(!available)("a gate whose job and whose repository lie in the closed home", () => {
   it("runs node as its command, which ends with 0 and leaves its output in the folder of the job", async () => {

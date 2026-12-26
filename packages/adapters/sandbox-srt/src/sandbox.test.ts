@@ -15,6 +15,7 @@ import type { ExecWrapper } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
 import { sandboxFor } from "./sandbox.ts";
 import { runnerOfHeldCommands, scriptThatPrintsFile, scriptThatWritesFile } from "./testing/held-commands.ts";
+import { requireSandboxWhereExpected, waitForEndingOfProbe } from "./testing/sandbox-expected.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-sandbox-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -115,9 +116,8 @@ async function until<T>(read: () => T | undefined): Promise<T> {
   throw new Error("waited too long");
 }
 
-/** The sandbox needs what the system offers for it. Where that is missing, these tests have nothing to prove. */
-const probe = await sandboxed("process.exit(0)");
-const available = probe.result?.exitCode === 0;
+const probe = await waitForEndingOfProbe(sandboxed("process.exit(0)"));
+const available = requireSandboxWhereExpected(process.platform, process.env, probe);
 
 describe.skipIf(!available)("a command in the sandbox", () => {
   it("writes in its working folder, in its own temporary folder and where the isolation adds", async () => {
