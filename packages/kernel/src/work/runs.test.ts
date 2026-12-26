@@ -25,25 +25,27 @@ function runningUnder(limits = TEST_POLICY): StreamState {
  * otherwise. A run that starts the step again after others is told so, whatever else it is told.
  */
 function expectContinuation(before: Extract<StreamState, { status: "ready" }>, run: unknown): void {
-  const { feedback, interrupted, session, startsClean } = before;
-  if (!feedback && !interrupted && !startsClean) {
+  const { feedback, interrupted, faultOutside, session, startsClean } = before;
+  if (!feedback && !interrupted && !faultOutside && !startsClean) {
     expect(run).not.toHaveProperty("continues");
     return;
   }
   expect(run).toMatchObject({ continues: startsClean ? { clean: true } : {} });
   expect(run).toMatchObject({ continues: { interrupted } });
+  expect(run).toMatchObject({ continues: faultOutside === undefined ? {} : { faultOutside } });
   expect(run).toMatchObject({ continues: feedback ? { feedback } : {} });
   expect(run).toMatchObject({ continues: session === undefined ? {} : { session } });
 }
 
 describe("the money of a stream", () => {
-  it("is what its runs reported, added up", async () => {
+  it("is what its runs reported, added up, but for a run stopped by something outside its folder", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         let reported = 0;
         for (const turn of walk(steps, limits, picks, true)) {
           const consumed = "usage" in turn.command;
-          if (consumed && turn.events.length > 0) reported += turn.command.usage.costMicroUsd;
+          const isCounted = turn.events.length > 0 && turn.events[0]?.type !== "RunBlockedOutside";
+          if (consumed && isCounted) reported += turn.command.usage.costMicroUsd;
           if ("spentMicroUsd" in turn.after) expect(turn.after.spentMicroUsd).toBe(reported);
         }
       }),

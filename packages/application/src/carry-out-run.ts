@@ -1,6 +1,23 @@
-import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
-import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
+import {
+  type Answer,
+  type Continuation,
+  type Effect,
+  type GateFailure,
+  NO_USAGE,
+  type RunOutcome,
+  type StreamId,
+} from "@boros/kernel";
+import {
+  clip,
+  findReportOfEarlierRun,
+  isolationFor,
+  limitsOf,
+  postponedBy,
+  refusalOf,
+  startRunAndTellOpening,
+} from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
+import { keepBeginningOfDetail } from "./carry-out-gates.ts";
 import { joinDesignNotesFromTrunk } from "./design-notes.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
@@ -8,6 +25,7 @@ import type { ProjectConfig } from "./project.ts";
 import {
   RUN_VERDICT_JSON_SCHEMA,
   type RunEnding,
+  type RunReport,
   type RunRequest,
   type RunVerdict,
   RunVerdictSchema,
@@ -27,6 +45,8 @@ function outcomeOfVerdict({ status, summary }: RunVerdict): RunOutcome {
       return { kind: "failed", why: words };
     case "out_of_reach":
       return { kind: "out_of_reach", why: words };
+    case "outside":
+      return { kind: "blocked_outside", why: words };
   }
 }
 
@@ -45,23 +65,25 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
   }
 }
 
-/**
- * Makes the workspace ready for the run with the commands of the project. A run in a workspace that
- * could not be made ready would fail for a reason that is not its own, so this fails the effect.
- */
-async function setUp(
-  app: Application,
+async function runSetupOfWorkspace(
+  app: Pick<Application, "gates">,
   project: ProjectConfig,
   pending: PendingEffect,
   workspace: WorkspaceRef,
-): Promise<void> {
-  if (project.setup.length === 0) return;
+): Promise<GateFailure | undefined> {
+  if (project.setup.length === 0) return undefined;
   const { repository, setup: gates, environment } = project;
   const ref = setupOf(pending);
   const outcome = await app.gates.run({ ref, workspace, repository, gates, environment });
-  if (outcome.kind === "failed") {
-    throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
+  if (outcome.kind === "passed") return undefined;
+  if (outcome.kind === "could_not_run") {
+    return { gate: outcome.gate, detail: keepBeginningOfDetail(outcome.detail) };
   }
+  throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
+}
+
+function goesOnFromLastRun({ interrupted, faultOutside }: Continuation): boolean {
+  return interrupted || faultOutside !== undefined;
 }
 
 /**
@@ -77,9 +99,9 @@ function opened(
   stream: StreamId,
   continues: Continuation | undefined,
 ): Promise<WorkspaceRef> {
-  const startsAgain = continues?.clean === true && !continues.interrupted;
+  const startsAgain = continues?.clean === true && !goesOnFromLastRun(continues);
   if (!continues || startsAgain) return app.workspaces.prepare(project, stream);
-  const clashed = continues.feedback?.kind === "conflict" && !continues.interrupted;
+  const clashed = continues.feedback?.kind === "conflict" && !goesOnFromLastRun(continues);
   return clashed ? app.workspaces.replant(project, stream) : app.workspaces.reopen(project, stream);
 }
 
@@ -98,11 +120,10 @@ async function requestOf(
   project: ProjectConfig,
   pending: PendingEffect,
   effect: RunEffect,
+  workspace: WorkspaceRef,
 ): Promise<RunRequest> {
   const { stream } = pending;
   const { step, attempt, title, instructions, intent, steps, route, continues, diagnosis } = effect;
-  const workspace = await opened(app, project, stream, continues);
-  await setUp(app, project, pending, workspace);
   const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
   const brief = briefOf({
     intent,
@@ -146,7 +167,27 @@ export async function carryOutRun(
   pending: PendingEffect,
   effect: RunEffect,
 ): Promise<Answer> {
-  const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
+  const earlier = await findReportOfEarlierRun(app, pending);
+  if (earlier !== undefined) return answerWithReportOfRun(app, project, pending, earlier);
+  const workspace = await opened(app, project, pending.stream, effect.continues);
+  const setupThatCouldNotRun = await runSetupOfWorkspace(app, project, pending, workspace);
+  if (setupThatCouldNotRun !== undefined) {
+    return {
+      type: "ReportRun",
+      outcome: { kind: "setup_could_not_run", ...setupThatCouldNotRun },
+      usage: NO_USAGE,
+    };
+  }
+  const request = await requestOf(app, project, pending, effect, workspace);
+  return answerWithReportOfRun(app, project, pending, await startRunAndTellOpening(app, request));
+}
+
+async function answerWithReportOfRun(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  report: RunReport,
+): Promise<Answer> {
   const base = await app.workspaces.trunkCommitUnder(project, pending.stream);
   return {
     type: "ReportRun",

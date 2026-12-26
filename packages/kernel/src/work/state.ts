@@ -43,6 +43,8 @@ type Climbing = {
   readonly hold: Hold | undefined;
 } & Progress;
 
+type HoldsOfWaitingStream = { readonly hold: Hold | undefined } & Aside;
+
 /**
  * A stream that has work ahead of it and that nobody told to stop. Each status says what the stream
  * is waiting for:
@@ -68,7 +70,11 @@ export type Steady =
   | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
   | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
-  | ({ readonly status: "running"; readonly route: Route } & Progress)
+  | ({
+      readonly status: "running";
+      readonly route: Route;
+      readonly holdsBeforeStart: HoldsOfWaitingStream;
+    } & Progress)
   | ({ readonly status: "verifying" } & Judged & Progress)
   | ({ readonly status: "diagnosing" } & Climbing)
   | ({ readonly status: "replanning" } & Climbing)

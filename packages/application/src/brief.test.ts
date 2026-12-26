@@ -38,7 +38,7 @@ describe("the brief of a run", () => {
         `After your run ends, these checks are run on your work, in this order, and every one has to pass:\n- tests: \`pnpm test --filter "my app"\`\nA check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.`,
         "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
         "Leave your changes uncommitted.",
-        "End with your report: whether the step is done, you are blocked or what is left is out of your reach; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.",
+        "End with your report: whether the step is done, you are blocked because the work itself cannot be done, what is left is out of your reach, or what stops you is a fault outside this folder that no change in it can mend; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.",
       ].join("\n\n"),
     });
   });

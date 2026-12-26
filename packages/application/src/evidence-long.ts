@@ -29,6 +29,7 @@ const GATE_ENDINGS: ReadonlySet<string> = new Set([
   "GatesPassed",
   "GatesFailed",
   "GatesAskedAgain",
+  "GatesCouldNotRun",
 ]);
 
 /**

@@ -126,6 +126,8 @@ export const ParkReasonSchema = z.enum([
   "attempts_exhausted",
   "runs_without_turn",
   "out_of_reach",
+  "could_not_run",
+  "blocked_outside",
   "conflict",
   "broken_after_rebase",
   "effect_failed",

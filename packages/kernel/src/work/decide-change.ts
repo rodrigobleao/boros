@@ -2,7 +2,7 @@ import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { reviewerOf, reviewRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
-import { askedAgain, gatesPassedAsReported } from "./decide-step.ts";
+import { askedAgain, gatesPassedAsReported, parkWhenGateCouldNotRun } from "./decide-step.ts";
 import {
   type CommandOf,
   type Decision,
@@ -207,6 +207,9 @@ export function onIntegrationGates(
   if (state.status !== "reverifying") return reject(state, "stale_report");
   if (command.outcome.kind === "passed") {
     return accept([gatesPassedAsReported("integration", command.outcome)]);
+  }
+  if (command.outcome.kind === "could_not_run") {
+    return accept(parkWhenGateCouldNotRun("integration", command.outcome));
   }
   const { gate, detail } = command.outcome;
   const again = askedAgain(state, "integration", command.outcome, policy);

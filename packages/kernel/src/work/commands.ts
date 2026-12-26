@@ -49,8 +49,12 @@ const RunOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   PostponedSchema,
+  z.object({ kind: z.literal("setup_could_not_run"), ...GateFailureSchema.shape }),
+  z.object({ kind: z.literal("blocked_outside"), why: SummarySchema }),
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
+
+export type SetupThatCouldNotRun = Extract<RunOutcome, { readonly kind: "setup_could_not_run" }>;
 
 const GateOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("passed"), ...GatePassSchema.shape }),
@@ -63,11 +67,14 @@ const GateOutcomeSchema = z.discriminatedUnion("kind", [
      */
     certain: z.boolean().optional(),
   }),
+  z.object({ kind: z.literal("could_not_run"), ...GateFailureSchema.shape }),
 ]);
 export type GateOutcome = z.infer<typeof GateOutcomeSchema>;
 
 /** The gates refusing the work, as they report it. */
 export type GateRefusal = Extract<GateOutcome, { readonly kind: "failed" }>;
+
+export type GateThatCouldNotRun = Extract<GateOutcome, { readonly kind: "could_not_run" }>;
 
 const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("merged"), commit: CommitIdSchema }),

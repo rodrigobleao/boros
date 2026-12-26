@@ -117,11 +117,12 @@ type Unnumbered<Kind> = Kind extends unknown ? Omit<Kind, "ask"> : never;
 export type Wanted = Unnumbered<AskedEffect>;
 
 function continuationOf(state: Extract<StreamState, { status: "running" }>): Continuation | undefined {
-  const { feedback, interrupted, session, startsClean } = state;
+  const { feedback, interrupted, faultOutside, session, startsClean } = state;
   // A contender is told no failure, and is still not the first to try the step: its folder was cleaned of work.
-  if (!feedback && !interrupted && !startsClean) return undefined;
+  if (!feedback && !interrupted && faultOutside === undefined && !startsClean) return undefined;
   return {
     interrupted,
+    ...(faultOutside === undefined ? {} : { faultOutside }),
     ...(feedback ? { feedback } : {}),
     ...(session === undefined ? {} : { session }),
     ...(startsClean ? { clean: true } : {}),

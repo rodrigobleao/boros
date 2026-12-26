@@ -914,9 +914,10 @@ Its tests now say what it does.
   Only the evidence of the gate, its `output.log`, says "tests 0".
   Held by "a gate whose command ran no test passes, and names it as any other pass", in `unreadable.test.ts` of the adapter.
 
-- **A program that is not there fails the gate.**
-  The result is failed, and its detail says "could not start: ...".
-  Held by "fail a command that does not exist, and say so", in `command-gates.test.ts`.
+- **A program that is not there could not run.**
+  When this was read, the result was failed, as for a gate that refused the work.
+  It is `could_not_run` now, and its detail starts with "could not start: ...".
+  Held by "is one whose program does not exist, and it says so", in `could-not-run.test.ts`.
 
 - **A file that cannot be read is no longer taken for one that is not there.**
   The two catches of the adapter answer "not there" only for `ENOENT`, and any other failure fails the round.

@@ -122,6 +122,13 @@ export const stepEventSchemas = [
   z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
   z.object({ type: z.literal("RunWithoutTurn"), ...ranFields, why: SummarySchema }),
   z.object({ type: z.literal("RunOutOfReach"), ...ranFields, why: SummarySchema }),
+  z.object({ type: z.literal("RunBlockedOutside"), ...ranFields, why: SummarySchema }),
+  z.object({
+    type: z.literal("SetupCouldNotRun"),
+    step: StepIndexSchema,
+    attempt: AttemptSchema,
+    ...GateFailureSchema.shape,
+  }),
   z.object({
     type: z.literal("RunPostponed"),
     ...ranFields,
@@ -136,6 +143,7 @@ export const stepEventSchemas = [
    * A check that fails now and then is not the work being wrong.
    */
   z.object({ type: z.literal("GatesAskedAgain"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
+  z.object({ type: z.literal("GatesCouldNotRun"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
   z.object({
     type: z.literal("StepRetryGranted"),
     step: StepIndexSchema,

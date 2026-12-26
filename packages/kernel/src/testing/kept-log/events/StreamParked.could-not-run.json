@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "loyalty-points-event-06",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "loyalty-points",
+    "sequence": 6,
+    "causedBy": "loyalty-points-command-04",
+    "occurredAt": 1766990240000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "could_not_run",
+    "detail": "The gate rules could not run: The program of the gate ended before it said anything."
+  }
+}

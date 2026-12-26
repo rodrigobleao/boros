@@ -1,7 +1,7 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
-import type { GateOutcome, GateRefusal } from "./commands.ts";
+import type { GateOutcome, GateRefusal, GateThatCouldNotRun, SetupThatCouldNotRun } from "./commands.ts";
 import {
   type CommandOf,
   type Decision,
@@ -36,6 +36,21 @@ function parkedAfterRunWithoutTurn(
   if (inARow < policy.maxRunsWithoutTurn) return parkedForBudget(spentMicroUsd, policy);
   const detail = `Runs in a row that ended before the agent had a turn: ${inARow}. The last one said: ${why}`;
   return [{ type: "StreamParked", reason: "runs_without_turn", detail: detail.slice(0, MAX_SUMMARY_CHARS) }];
+}
+
+function parkedAsCouldNotRun(whatCouldNotRun: string, detail: string): StreamEvent {
+  const why = `${whatCouldNotRun} could not run: ${detail}`;
+  return { type: "StreamParked", reason: "could_not_run", detail: why.slice(0, MAX_SUMMARY_CHARS) };
+}
+
+function parkWhenSetupCouldNotRun(
+  { step, attempt }: Progress,
+  { gate, detail }: SetupThatCouldNotRun,
+): StreamEvent[] {
+  return [
+    { type: "SetupCouldNotRun", step, attempt, gate, detail },
+    parkedAsCouldNotRun(`The setup command ${gate}`, detail),
+  ];
 }
 
 export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Held): Decision {
@@ -74,6 +89,13 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
         { type: "RunPostponed", ...ran, ...holdOfPostponedRoute(state.route, outcome) },
         ...parkedForBudget(spent, policy),
       ]);
+    case "setup_could_not_run":
+      return accept(parkWhenSetupCouldNotRun(state, outcome));
+    case "blocked_outside":
+      return accept([
+        { type: "RunBlockedOutside", ...ran, why: outcome.why },
+        { type: "StreamParked", reason: "blocked_outside", detail: outcome.why },
+      ]);
   }
 }
 
@@ -107,9 +129,22 @@ export function gatesPassedAsReported(
   };
 }
 
+export function parkWhenGateCouldNotRun(
+  purpose: GatePurpose,
+  { gate, detail }: GateThatCouldNotRun,
+): StreamEvent[] {
+  return [
+    { type: "GatesCouldNotRun", purpose, gate, detail },
+    parkedAsCouldNotRun(`The gate ${gate}`, detail),
+  ];
+}
+
 export function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, policy: Held): Decision {
   if (state.status !== "verifying") return reject(state, "stale_report");
   if (command.outcome.kind === "passed") return accept([gatesPassedAsReported("step", command.outcome)]);
+  if (command.outcome.kind === "could_not_run") {
+    return accept(parkWhenGateCouldNotRun("step", command.outcome));
+  }
   const { gate, detail } = command.outcome;
   const again = askedAgain(state, "step", command.outcome, policy);
   if (again.length > 0) return accept(again);

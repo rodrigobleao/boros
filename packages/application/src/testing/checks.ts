@@ -93,6 +93,7 @@ export class FakeChecks implements RemoteChecks {
 
   async judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {
     const outcome = await this.judge(project, commit);
+    if (outcome.kind === "could_not_run") throw notJudged(commit, outcome.detail);
     const standsOn = this.earlierRunOfTrunk(commit);
     return outcome.kind === "failed" || standsOn === undefined ? outcome : { kind: "passed", standsOn };
   }

@@ -25,6 +25,13 @@ describe.skipIf(!available)("a command in a container", () => {
     expect(isThere(seen.dir)).toBe(false);
   });
 
+  it("ends with 128 plus the number of the signal that ended the command, and prints nothing of its own", async () => {
+    expect(await inContainer("kill -ABRT $$")).toMatchObject({
+      result: { exitCode: 134, timedOut: false },
+      output: "",
+    });
+  });
+
   it("works on a copy: what it writes is gone with it, and the files it was given cannot be written", async () => {
     const script = [
       "echo 99 > src/price.txt && echo changed its copy",

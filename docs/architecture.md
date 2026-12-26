@@ -397,6 +397,21 @@ Two failures go past the first rungs, straight to a new plan: a review that find
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
    A run that failed before its agent had a turn spends no attempt and is tried again in a new session, and `maxRunsWithoutTurn` of them in a row park the stream as `runs_without_turn`.
    A run whose runtime never opened is not one of them: it is put off and waits, as "What goes wrong and stops no work" says.
+   A round of gates that is reported as one that could not run says nothing about the work, so it is no refusal and takes no rung: it spends no attempt, is not asked again at once, and parks the stream as `could_not_run`, with the name of the gate and the beginning of what was reported.
+   "What a round of gates judges" says which ends of a gate are that.
+   The stream keeps all it had, also the refusals in doubt, and taken up again it asks for the gates of the same work, or of the same rebased commit, with no run in between.
+   The setup that comes before a run may meet the same fault, and then no agent is started for that run.
+   The log says so as `SetupCouldNotRun`, with the step, the attempt, the command and what was reported, and the stream is parked at once as `could_not_run`, in the same form.
+   It spends no attempt and no money, takes no rung, and is not counted as a run without a turn.
+   Taken up again, the stream waits for the start of the same attempt as if that run had never been asked for, so a first run is not told that an earlier one was cut short.
+   A run may also end by answering `outside`: what stops its work is a fault that no change in its folder can mend, in boros, the machine or the setup.
+   The log says so as `RunBlockedOutside`, with all that a run that ended says and why, and the stream is parked at once as `blocked_outside`, with the words of the run.
+   It spends no attempt and takes no rung: no retry, diagnosis, rescue, contender or new plan is asked, whatever is left of them.
+   What its session cost is not of the budget of the stream, which is what it was before that run, so a stream near the end of its budget is parked for the fault and not for its budget.
+   The event keeps that cost, and the report, the summary and the history count it.
+   Taken up again, the stream starts the same attempt, which goes on in the folder as that run left it and in its session.
+   That run is told what stopped the one before, in its own words, and that the step was taken up since, and not that it was cut short, until a run of the step finishes.
+   A run that answers `blocked`, because the work itself cannot be done, gave up, and climbs the ladder.
 
 2. `routes.diagnose` says why the step keeps failing.
    It reads the folder as the last attempt left it and may write nothing, and answers with a cause, what shows it and an advice.
@@ -422,7 +437,7 @@ They are read from the log of the stream when the brief is made.
 Nothing of the work of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
 
 A run is told that the gates are run for it after it ends, where they can run.
-A gate that it cannot execute in its sandbox does not block it: it finishes the work and says which gate it could not run.
+A gate that it cannot execute in its sandbox does not block it, and is no fault to answer `outside` for: it finishes the work and says which gate it could not run.
 When the project names checks at its remote, a run is told too that they judge the work after the gates, which of them are certain, that the project's own instructions tell which of them to try in its folder and which to leave to the remote, and that what the remote refuses comes back to it.
 
 6. The stream is parked for its attempts.
@@ -434,7 +449,7 @@ Once one of them was put off, it holds no place until the instant its hold ends,
 A cancel parks its stream at once and ends its work, with no last word to wait for, and also after that instant, when its agent may have started, since the rules of a stream read no clock.
 What that agent consumed is then on no record, and does not count against the budget of the stream.
 The budget is checked before every rung.
-Taking a parked stream up again gives it every rung anew.
+Taking a parked stream up again gives it every rung anew when its work was refused or its budget was spent, and leaves the rungs as they were when it stopped for a reason outside its work.
 
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
@@ -565,6 +580,28 @@ A round that is asked again after a crash gets the candidate it took before, wha
 A new round takes a new one.
 The candidate is forgotten once its step is sealed, and a stream that reaches the trunk leaves none behind.
 
+The commands of a round, the setup among them, run one after the other, and the first that does not pass ends it.
+How that one ended says whether it refused the work or could not run, which says nothing about the work:
+
+- A command ended by a signal could not run, whatever it printed: it ended with no exit code, or with 128 plus the number of a signal, such as 134, 137 or 139.
+
+- A command that boros stopped at its time limit could not run when it had printed nothing, and refuses the work when it had printed something: that kill is boros's own, and is not taken for a signal.
+
+- A command whose program the system could not start could not run.
+
+- Every other end but zero refuses the work, also with nothing printed.
+  A program that a shell, the sandbox or a container did not find is such an end: they started, and end with 127.
+
+A refusal is told by the end of the output, which says which check failed, and then how the command ended.
+A command that could not run is told by how it ended and then the beginning of its output, which says why a program never got going, or that it printed nothing.
+
+This holds in the sandbox and in a container too.
+The runtime of the sandbox ends with 0 when its command was ended by `SIGTERM` or `SIGINT`, and with 1 for any other signal, so the adapter has a shell stay beside the command and end with 128 plus the number of the signal.
+
+The commands of the setup also run by themselves before each run, to make its workspace ready, and there is no work to judge there yet.
+One that could not run is told by the same ends and parks the stream, as "A step that keeps failing" says.
+Every other end but zero fails the effect that asked for the run, which is tried again after a pause, and parks the stream as `effect_failed` when it lasts.
+
 ## A gate that judges the change
 
 Every gate of a stream is told what the stream changes.
@@ -644,7 +681,8 @@ A check may have several runs on one commit: a job that the forge ran again, or 
 A run that refused the work refuses it whatever a later run of the same commit says, since an honest run again makes a new commit.
 A run that has not ended is waited for, since it may still refuse the work.
 A run that was skipped ran nothing: it passes a check only when every run of the check was skipped, and it is not counted as a time the check was run.
-A detail that is cut keeps its first line, which names the check and where to see it, and its end.
+The detail of a refusal that is cut keeps its first line, which names the check and where to see it, and its end.
+That of a gate, a check or a setup command that could not run keeps its beginning, which says why.
 
 The checks are asked once more after a stream entered the trunk, about the commit that took it: the trunk as the remote holds it after the entry.
 Red means red twice.
@@ -874,7 +912,7 @@ There are three orders, on the command line and in the API.
   While the stream stops, and while it stays parked for the cancel, its card says who cancelled it, in `cancelledBy`.
 
 - **Resume** takes a parked stream up again.
-  It keeps where it stopped: work that was refused is done again with what was found, a run that was stopped midway goes on from its work, and anything else is asked for again as it was.
+  It keeps where it stopped: work that was refused is done again with what was found, a run that was stopped midway, or by a fault outside its folder, goes on from its work, and anything else is asked for again as it was.
   A stream that broke on top of the trunk is work that was refused: it is repaired with what its gates said, and not sent to the same gates with the same commit.
   The event that takes it up says so, because a log written before sent such a stream back to its gates, and is still read that way.
   A stream that was cancelled once it was parked goes on as it would have without the cancel.
@@ -897,11 +935,14 @@ A boros that starts ends whatever no pending effect waits for.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
-A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer, runs that kept ending before their agent had a turn.
+A stream that stopped for one of these reasons, none of them in its work, is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer, runs that kept ending before their agent had a turn, gates or a setup that could not run.
 Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
 The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.
 What a revisit repeats without moving the work, such as the gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream taken up for ever.
+A revisit of a stream whose gates could not run costs only those gates, and one of a stream whose setup could not run before a run costs only that setup while the fault lasts.
+A stream whose run answered that what stops it is outside its folder is not taken up that way, though that reason is not in its work either: each revisit would be one more paid session, and so a retry.
+Its owner takes it up, once the fault is mended.
 A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after will not enter the trunk, is never taken up that way: waiting changes none of them.
 
 The reason of a park says what would have to change: `cancelled` is a word of its owner, and `after_ended` is the end of another stream.

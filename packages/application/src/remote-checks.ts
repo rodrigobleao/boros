@@ -43,7 +43,7 @@ export async function remotelyChecked(
   const judged = await app.workspaces.onTrunk(project, stream, candidate);
   await app.workspaces.offer(project, stream, judged);
   const outcome = await app.checks.judge(project, judged);
-  if (outcome.kind === "passed" || outcome.certain !== undefined) return outcome;
+  if (outcome.kind !== "failed" || outcome.certain !== undefined) return outcome;
   const { gate } = outcome;
   const isCertain = project.checks?.certain.some((name) => isCheckCoveredByCertainName(gate, name));
   return isCertain ? { ...outcome, certain: true } : outcome;

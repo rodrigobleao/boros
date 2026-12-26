@@ -22,6 +22,7 @@ import {
 import { type Change, MAX_CHANGED_PATH_CHARS, MAX_NAMED_JUDGES } from "../work/risk.ts";
 import {
   type Finding,
+  type GateFailure,
   MAX_DIAGNOSIS_ADVICE_CHARS,
   MAX_DIAGNOSIS_CAUSE_CHARS,
   MAX_DIAGNOSIS_EVIDENCE_CHARS,
@@ -127,8 +128,13 @@ function fullPlanning(outcome: PlanningOutcome): PlanningOutcome {
   return { ...outcome, assumptions };
 }
 
+function fullGateFailure({ gate, detail }: GateFailure): GateFailure {
+  return { gate: filled(gate, MAX_GATE_NAME_CHARS), detail: filled(detail, MAX_GATE_DETAIL_CHARS) };
+}
+
 function fullRun(outcome: RunOutcome): RunOutcome {
   if (outcome.kind === "succeeded") return { ...outcome, summary: summary(outcome.summary) };
+  if (outcome.kind === "setup_could_not_run") return { ...outcome, ...fullGateFailure(outcome) };
   return { ...outcome, why: summary(outcome.why) };
 }
 
@@ -149,11 +155,7 @@ function fullGates(outcome: GateOutcome): GateOutcome {
     const longest = every(MAX_PASSED_GATES, (index) => filled(`gate-${index}`, MAX_GATE_NAME_CHARS));
     return { ...outcome, gates: longest };
   }
-  return {
-    ...outcome,
-    gate: filled(outcome.gate, MAX_GATE_NAME_CHARS),
-    detail: filled(outcome.detail, MAX_GATE_DETAIL_CHARS),
-  };
+  return { ...outcome, ...fullGateFailure(outcome) };
 }
 
 function fullTrunk(outcome: TrunkOutcome): TrunkOutcome {

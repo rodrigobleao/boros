@@ -1,0 +1,19 @@
+{
+  "type": "ReportRun",
+  "ask": 1,
+  "outcome": {
+    "kind": "blocked_outside",
+    "why": "Every program that Node starts ends with exit code 134 before it prints anything, also `node --version`. Nothing in this folder starts it."
+  },
+  "usage": {
+    "inputTokens": 3100,
+    "cacheWriteTokens": 500,
+    "cacheReadTokens": 9000,
+    "outputTokens": 700,
+    "costMicroUsd": 61000,
+    "durationMs": 95000,
+    "turns": 9
+  },
+  "session": "session-h1",
+  "base": "1111111111111111111111111111111111111111"
+}

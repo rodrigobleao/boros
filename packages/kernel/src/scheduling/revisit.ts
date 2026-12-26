@@ -10,6 +10,7 @@ const PASSING: ReadonlySet<ParkReason> = new Set([
   "planning_failed",
   "review_failed",
   "runs_without_turn",
+  "could_not_run",
 ]);
 
 /** Whether a stream that stopped for this reason may go on once what failed is back: the reason says nothing of its work. */

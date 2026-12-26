@@ -114,7 +114,7 @@ function outcomeOfRefusedCheck(
   others: readonly Run[],
   dropped: readonly Run[],
   limitAnnotation?: string,
-): GateOutcome {
+): Extract<GateOutcome, { kind: "failed" }> {
   const { tail } = log;
   const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
   const annotated = limitAnnotation === undefined ? "" : `\nGitHub says of it: ${limitAnnotation}`;

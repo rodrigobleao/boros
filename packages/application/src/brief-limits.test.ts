@@ -104,6 +104,6 @@ describe("the brief of a run that is asked nothing", () => {
     const oneCheck = [
       GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test", "--filter", "my app"] }),
     ];
-    expect(briefOf({ ...asked, gates: oneCheck }).opening.length).toBeLessThan(900);
+    expect(briefOf({ ...asked, gates: oneCheck }).opening.length).toBeLessThan(1_100);
   });
 });

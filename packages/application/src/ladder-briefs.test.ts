@@ -34,7 +34,7 @@ const DIAGNOSED =
 const PUT_ASIDE =
   "That work was put aside. This folder is as it was before the step, and you start the step again.";
 const REPORT =
-  "End with your report: whether the step is done, you are blocked or what is left is out of your reach;";
+  "End with your report: whether the step is done, you are blocked because the work itself cannot be done, what is left";
 const finding = { path: "src/a.ts", line: 3, problem: "It rounds too early.", evidence: "f(1.5) gives 1." };
 const diagnosis = {
   cause: "The step asks for cents and the model keeps dollars.",

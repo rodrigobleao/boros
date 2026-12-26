@@ -128,7 +128,7 @@ const fewPlaces = fc
   .tuple(policy, fc.integer({ min: 1, max: 3 }))
   .map(([limits, places]) => ({ ...limits, maxConcurrentStreams: places }));
 
-const WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE = 300;
+const WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE = 450;
 
 describe("streams that work at once, and whose checks at the remote answer at any turn", () => {
   it("are never more at work on this machine than the policy has places, and one back from its checks starts before any that never started, and none that waits out a hold takes one", async () => {

@@ -13,6 +13,8 @@ const CUT_MARK = "[the start of the output is not shown]\n";
 /** What stands between the first line of the output of a gate and its end, where the middle was cut. */
 const GAP_MARK = "[what came between is not shown]\n";
 
+const CUT_END_MARK = "\n[the end of the output is not shown]";
+
 /**
  * The longest first line that is kept when the output is cut: room for the name of a check at a
  * forge, how it ended and its address. A longer one is output like the rest, and no heading.
@@ -49,16 +51,22 @@ function untaken(thrown: unknown): GateOutcome {
   return { kind: "failed", gate: CANDIDATE_GATE, detail: thrown.message, certain: true };
 }
 
+export function keepBeginningOfDetail(detail: string): string {
+  if (detail.length <= MAX_GATE_DETAIL_CHARS) return detail;
+  return `${detail.slice(0, MAX_GATE_DETAIL_CHARS - CUT_END_MARK.length)}${CUT_END_MARK}`;
+}
+
 /**
  * A failing check says what failed in its last lines, so the end of its output is what is kept. Its
  * first line is kept too when it is short: a check at a forge says there which check it is, how it
  * ended and where it is seen, and whoever mends the work needs that as much as the end.
  */
-export function withTail<Pass extends { readonly kind: "passed" }>(
-  outcome: Pass | GateRefusal,
-): Pass | GateRefusal {
+export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, GateRefusal>>(
+  outcome: Unrefused | GateRefusal,
+): Unrefused | GateRefusal {
   if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
   const { detail } = outcome;
+  if (outcome.kind === "could_not_run") return { ...outcome, detail: keepBeginningOfDetail(detail) };
   // Nothing, for output of one line: no line ends in it.
   const heading = detail.slice(0, detail.indexOf("\n") + 1);
   const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
@@ -68,8 +76,7 @@ export function withTail<Pass extends { readonly kind: "passed" }>(
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
 function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOutcome {
-  // unobservable: types: only the types need it, since a round that passed names no gate and finds none
-  if (outcome.kind === "passed") return outcome;
+  if (outcome.kind !== "failed") return outcome;
   const refusing = gates.find((gate) => gate.name === outcome.gate);
   return refusing?.certain ? { ...outcome, certain: true } : outcome;
 }
@@ -116,15 +123,15 @@ export async function carryOutGates(
 ): Promise<Answer> {
   const { stream } = pending;
   const marks = await app.workspaces.marksLeft(project, stream);
-  if (marks.length > 0) return { type: "ReportGates", outcome: withTail(marksRefusal(marks)) };
+  if (marks.length > 0) return { type: "ReportGates", outcome: cutDetailToReportLength(marksRefusal(marks)) };
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
   const { repository, environment, container } = project;
   const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
-  if ("kind" in taken) return { type: "ReportGates", outcome: withTail(taken) };
+  if ("kind" in taken) return { type: "ReportGates", outcome: cutDetailToReportLength(taken) };
   const { commit, patch } = taken;
   const refused = await refusalByOwnChecks(app, project, stream, commit);
-  if (refused) return { type: "ReportGates", outcome: withTail(refused) };
+  if (refused) return { type: "ReportGates", outcome: cutDetailToReportLength(refused) };
   // In a container the setup of the workspace is no part of what runs: the container readies its copy.
   const gates = container ? project.gates : [...project.setup, ...project.gates];
   const inContainer = container
@@ -133,7 +140,7 @@ export async function carryOutGates(
   const here = await app.gates.run({ ref, workspace, repository, gates, environment, patch, ...inContainer });
   if (here.kind === "passed" && project.checks) return { type: "ReportLocalGatesPassed" };
   const outcome = namingWhatPassed(withCertainty(here, gates), project, { commit });
-  return { type: "ReportGates", outcome: withTail(outcome) };
+  return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
 }
 
 /**
@@ -162,5 +169,5 @@ export async function carryOutChecks(
   const commit = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
   const there = await remotelyChecked(app, project, stream, commit);
   const outcome = namingWhatPassed(there, project, { commit, remote: true });
-  return { type: "ReportGates", outcome: withTail(outcome) };
+  return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
 }

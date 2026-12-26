@@ -14,7 +14,7 @@ import {
   type TrunkOutcome,
 } from "@boros/kernel";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
-import { carryOutChecks, carryOutGates, withTail } from "./carry-out-gates.ts";
+import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
@@ -127,7 +127,7 @@ async function judgeTrunkAtCommit(
 ): Promise<TrunkOutcome> {
   try {
     // why: a refusal longer than the log holds would never be recorded; held by "is red when a check printed more than the log holds, with its first line and the end of what it printed"
-    const outcome = withTail(await app.checks.judgeTrunk(project, commit));
+    const outcome = cutDetailToReportLength(await app.checks.judgeTrunk(project, commit));
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {

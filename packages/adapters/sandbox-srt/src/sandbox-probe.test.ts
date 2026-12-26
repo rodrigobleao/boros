@@ -36,7 +36,7 @@ function runnerThatAnswers(node: ExecResult | undefined, git: ExecResult | undef
   const asked: Asked[] = [];
   const runJob: JobRunner = async (dir, command) => {
     asked.push({ dir, command });
-    return command.args.at(-1)?.endsWith("'git' 'ls-files'") ? git : node;
+    return command.args.at(-1)?.includes("'git' 'ls-files'") ? git : node;
   };
   return { asked, runJob };
 }
@@ -96,8 +96,8 @@ describe("whether a sandbox can hold a gate", () => {
     await canSandboxHoldGate(scratch, isolation, runJob);
     const home = join(scratch, "probed-home");
     expect(asked.map(({ dir, command }) => command.args.at(-1)?.replace(dir, "<job>"))).toEqual([
-      `'/usr/bin/env' 'TMPDIR=<job>/tmp' '${process.execPath}' '-e' '0'`,
-      "'/usr/bin/env' 'TMPDIR=<job>/tmp' 'git' 'ls-files'",
+      expect.stringContaining(`'/usr/bin/env' 'TMPDIR=<job>/tmp' '${process.execPath}' '-e' '0' `),
+      expect.stringContaining("'/usr/bin/env' 'TMPDIR=<job>/tmp' 'git' 'ls-files' "),
     ]);
     for (const { command } of asked) {
       expect(command.cwd).toBe(join(home, "workspace"));

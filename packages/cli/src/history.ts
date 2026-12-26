@@ -2,6 +2,7 @@ import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
 import { type Actor, type Finding, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
+import { describePassedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import { earlierRunShown, FAILURE_IN_WORDS, judgesShown, shortCommitShown, whoOf } from "./history-words.ts";
 
@@ -25,8 +26,6 @@ const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 
 /** The step a person counts is one more than the index the kernel keeps. */
 const FIRST_STEP_NUMBER_OFFSET = 1;
-
-const CHECKS_AT_REMOTE = "the checks at the remote";
 
 /** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
 export function withoutTerminalSequences(text: string): string {
@@ -55,6 +54,8 @@ function outputOf(event: StoredEvent["body"]): string[] {
     case "GatesAskedAgain":
     case "TrunkFailed":
     case "TrunkAskedAgain":
+    case "GatesCouldNotRun":
+    case "SetupCouldNotRun":
       return visibleLinesPrinted(event.detail);
     case "StreamOpened":
       return (event.evidence ?? []).map(
@@ -98,20 +99,19 @@ function stepShown(step: number, attempt: number): string {
 
 type EndedRun = Extract<
   StoredEvent["body"],
-  { type: "RunSucceeded" | "RunFailed" | "RunWithoutTurn" | "RunOutOfReach" | "RunPostponed" }
+  {
+    type:
+      | "RunSucceeded"
+      | "RunFailed"
+      | "RunWithoutTurn"
+      | "RunOutOfReach"
+      | "RunBlockedOutside"
+      | "RunPostponed";
+  }
 >;
 
 function endedRunShown({ step, attempt, base }: EndedRun): string {
   return `${stepShown(step, attempt)}${base === undefined ? "" : `, base ${shortCommitShown(base)}`}`;
-}
-
-type RoundPassed = Extract<StoredEvent["body"], { type: "GatesPassed" }>;
-
-function roundPassedShown({ purpose, commit, gates, remote }: RoundPassed): string {
-  const judged = commit === undefined ? "" : ` at ${shortCommitShown(commit)}`;
-  const names = gates?.length === 0 ? ["no gate"] : [...(gates ?? [])];
-  if (remote) names.push(CHECKS_AT_REMOTE);
-  return `gates passed (${purpose})${judged}${names.length === 0 ? "" : `: ${names.join(", ")}`}`;
 }
 
 function findingShown(finding: Finding): string {
@@ -196,16 +196,22 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `run had no turn, ${endedRunShown(event)}: ${oneLine(event.why)}`;
     case "RunOutOfReach":
       return `run had only work left out of its reach, ${endedRunShown(event)}: ${oneLine(event.why)}`;
+    case "RunBlockedOutside":
+      return `run stopped by something outside its folder, ${endedRunShown(event)}: ${oneLine(event.why)}`;
+    case "SetupCouldNotRun":
+      return `setup could not run, ${stepShown(event.step, event.attempt)}, command ${event.gate}`;
     case "RunPostponed":
       return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ChecksAwaited":
       return `gates of this machine passed (${event.purpose}), the checks at the remote are next`;
     case "GatesPassed":
-      return roundPassedShown(event);
+      return describePassedRound(event);
     case "GatesFailed":
       return `gates failed (${event.purpose}), gate ${event.gate}`;
     case "GatesAskedAgain":
       return `gates failed (${event.purpose}), gate ${event.gate}, asked again`;
+    case "GatesCouldNotRun":
+      return `gates could not run (${event.purpose}), gate ${event.gate}`;
     case "StepRetryGranted":
       return `retry granted, ${stepShown(event.step, event.attempt)}, after ${FAILURE_IN_WORDS[event.feedback.kind]}${handedTo(event)}`;
     case "DiagnosisStarted":
@@ -269,6 +275,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "RunFailed":
     case "RunWithoutTurn":
     case "RunOutOfReach":
+    case "RunBlockedOutside":
     case "RunPostponed":
     case "StepDiagnosed":
     case "DiagnosisFailed":

@@ -27,9 +27,11 @@ const lives = fc.array(fc.tuple(plan, policy, fc.array(fc.nat(), { maxLength: 30
 
 let databases = 0;
 
+const REASONS_NEWER_THAN_THE_CHANGE: ReadonlySet<string> = new Set(["runs_without_turn", "could_not_run"]);
+
 function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
   const state = lastState(turns);
-  return state.status !== "parked" || state.reason !== "runs_without_turn";
+  return state.status !== "parked" || !REASONS_NEWER_THAN_THE_CHANGE.has(state.reason);
 }
 
 const isEventFromBeforeTrunkReadings = (body: { type: string }) => !body.type.startsWith("Trunk");

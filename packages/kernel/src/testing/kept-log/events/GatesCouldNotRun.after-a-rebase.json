@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "loyalty-points-event-15",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "loyalty-points",
+    "sequence": 15,
+    "causedBy": "loyalty-points-command-13",
+    "occurredAt": 1766990900000
+  },
+  "body": {
+    "type": "GatesCouldNotRun",
+    "purpose": "integration",
+    "gate": "rules",
+    "detail": "The program of the gate ended before it said anything."
+  }
+}

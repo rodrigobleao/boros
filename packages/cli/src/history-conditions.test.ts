@@ -36,6 +36,10 @@ describe("the conditions that a stream ran under, as its events hold them", () =
       "run had only work left out of its reach, step 1, attempt 1, base 89abcdef01: only the merge is left  (consumed 2.0k tokens, $0.12, 1m 5s)",
     ],
     [
+      { type: "RunBlockedOutside", ...ran, why: "node\naborts", base: BASE },
+      "run stopped by something outside its folder, step 1, attempt 1, base 89abcdef01: node aborts  (consumed 2.0k tokens, $0.12, 1m 5s)",
+    ],
+    [
       { type: "RunPostponed", ...postponed, base: BASE },
       "run postponed, step 1, attempt 1, base 89abcdef01, claude until 2023-11-14T23:13:20.000Z: no quota  (consumed 2.0k tokens, $0.12, 1m 5s)",
     ],

@@ -130,6 +130,13 @@ const HOLDERS: readonly Holder[] = [
     fields: ["base"],
   },
   {
+    name: "RunBlockedOutside",
+    read: "event",
+    line: { type: "RunBlockedOutside", ...RAN, why: "Every program aborts when it starts." },
+    inOutcome: false,
+    fields: ["base"],
+  },
+  {
     name: "RunPostponed",
     read: "event",
     line: { type: "RunPostponed", ...RAN, runtime: "claude", until: 1766704000000, why: "Out of quota." },

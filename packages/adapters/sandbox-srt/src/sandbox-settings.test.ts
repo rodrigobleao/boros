@@ -67,12 +67,25 @@ type Asked = {
 function askedOfTheRuntime({ round, env = {}, evidence: above = evidence, platform }: Asked = {}) {
   const dir = join(above, `job-${++jobs}`);
   const spec = { program: "/usr/bin/true", args: [], cwd: workspace, env, timeoutMs: 1_000 };
-  sandboxFor(isolation, home, platform)({ repository, ...round })(spec, dir);
+  const { program, args } = sandboxFor(isolation, home, platform)({ repository, ...round })(spec, dir);
   const { filesystem } = AskedSchema.parse(JSON.parse(readFileSync(join(dir, "sandbox.json"), "utf8")));
-  return { dir, temp: join(dir, "tmp"), filesystem };
+  const settings = join(dir, "sandbox.json");
+  return { dir, temp: join(dir, "tmp"), filesystem, program, args, settings };
 }
 
 describe("what a gate asks of the sandbox runtime", () => {
+  it("starts the command line of the runtime with the settings of its job and the command as one text", () => {
+    const { program, args, settings } = askedOfTheRuntime({ round: { patch } });
+    expect(program).toBe(process.execPath);
+    expect(args).toEqual([
+      expect.stringMatching(/sandbox-runtime\/dist\/cli\.js$/),
+      "--settings",
+      settings,
+      "-c",
+      expect.stringContaining("'/usr/bin/true'"),
+    ]);
+  });
+
   it("closes the home, then opens in it only the workspace, the folder of its job, the repository of its project, the paths of the isolation and the patch", () => {
     const { dir, filesystem } = askedOfTheRuntime({ round: { patch }, platform: "darwin" });
     expect(filesystem.denyRead).toEqual([home, keys, secretInCache, secretInRepository]);

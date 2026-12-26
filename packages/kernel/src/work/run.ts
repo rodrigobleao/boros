@@ -191,6 +191,7 @@ export type Diagnosis = z.infer<typeof DiagnosisSchema>;
 export const ContinuationSchema = z.object({
   feedback: FeedbackSchema.optional(),
   interrupted: z.boolean(),
+  faultOutside: SummarySchema.optional(),
   session: SessionRefSchema.optional(),
   /** Set when the work of the runs before was put aside: this run starts the step again in a clean workspace. */
   clean: z.boolean().optional(),

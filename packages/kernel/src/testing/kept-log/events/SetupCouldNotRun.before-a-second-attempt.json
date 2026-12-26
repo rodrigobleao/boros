@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "loyalty-points-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "loyalty-points",
+    "sequence": 9,
+    "causedBy": "loyalty-points-command-08",
+    "occurredAt": 1766990420000
+  },
+  "body": {
+    "type": "SetupCouldNotRun",
+    "step": 1,
+    "attempt": 2,
+    "gate": "install",
+    "detail": "ended by a signal, with exit code 134\nIt printed nothing."
+  }
+}

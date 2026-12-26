@@ -33,8 +33,9 @@ export {
   WorkRequestSchema,
   workUntilTold,
 } from "./front.ts";
+export { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
 export type { CommandResult } from "./handle-command.ts";
-export { changedNothing, gateRefusalBehindPark, openedAs, stateOf } from "./history.ts";
+export { changedNothing, openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
 export {
   type InstallationRecord,

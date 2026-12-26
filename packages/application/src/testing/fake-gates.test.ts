@@ -22,7 +22,8 @@ const partsOf = (text: string): string[] =>
 function behaviourOf([verb, ...rest]: readonly string[], seen: Readonly<Record<string, string>>): FakeGate {
   const [variable = "", value] = rest;
   if (verb === "refuse") return { kind: "refused", printed: rest.join("") };
-  if (verb === "last") return { kind: "lasted" };
+  if (verb === "last") return { kind: "lasted", printed: rest.join("") };
+  if (verb === "abort") return { kind: "ended_by_signal", exitCode: 134, printed: rest.join("") };
   if (verb === "expect" && seen[variable] !== value)
     return { kind: "refused", printed: `${variable} is ${seen[variable]}` };
   if (verb === "absent" && variable in seen) return { kind: "refused", printed: `${variable} is there` };
@@ -41,7 +42,8 @@ describeGateRunner("the world in memory", () => {
     workspace: { stream: StreamIdSchema.parse("stream-1"), path: "memory://stream-1" },
     passing: (name) => gate(name, ["pass"]),
     refusing: (name, printed) => gate(name, ["refuse", ...partsOf(printed)]),
-    lasting: (name, timeoutMs) => gate(name, ["last"], timeoutMs),
+    endedBySignal: (name, printed) => gate(name, ["abort", ...partsOf(printed)]),
+    lasting: (name, timeoutMs, printed) => gate(name, ["last", ...partsOf(printed)], timeoutMs),
     expecting: (name, variable, value) => gate(name, ["expect", variable, value]),
     without: (name, variable) => gate(name, ["absent", variable]),
     ran: (name) => runs.get(name) ?? 0,

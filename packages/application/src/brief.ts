@@ -58,12 +58,14 @@ const TRY_THE_CHECKS_AT_THE_REMOTE =
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
 const REPORT =
-  "End with your report: whether the step is done, you are blocked or what is left is out of your reach; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
+  "End with your report: whether the step is done, you are blocked because the work itself cannot be done, what is left is out of your reach, or what stops you is a fault outside this folder that no change in it can mend; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
 
 const CUT_SHORT_HERE =
   "An earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.";
 
 const CUT_SHORT = "You were cut short. Go on with the step from where you stopped.";
+
+const TAKEN_UP_SINCE = "The step was taken up again since. See first whether that still stops you.";
 
 /** A part of a command as a person would type it: quoted only when it has to be. */
 function shown(part: string): string {
@@ -265,8 +267,17 @@ function lastRun({ feedback, clean }: Continuation, settle: string): string {
   return `${feedback ? failureTold(feedback) : TRIED}\n${PUT_ASIDE}`;
 }
 
+function describeStopToNewAgent({ interrupted, faultOutside }: Continuation): string {
+  if (faultOutside === undefined) return interrupted ? CUT_SHORT_HERE : "";
+  return `An earlier run of this step said that what stopped it is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Part of its work may be in this folder: look at what changed before you go on.`;
+}
+
+function describeFaultToSameAgent(faultOutside: string): string {
+  return `You said that what stopped you is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Then go on with the step from where you stopped.`;
+}
+
 function earlierRun(continues: Continuation, settle: string, owed: string): string {
-  const parts = [lastRun(continues, settle), owed, continues.interrupted ? CUT_SHORT_HERE : ""];
+  const parts = [lastRun(continues, settle), owed, describeStopToNewAgent(continues)];
   return parts.filter((part) => part.length > 0).join("\n\n");
 }
 
@@ -275,6 +286,8 @@ function earlierRun(continues: Continuation, settle: string, owed: string): stri
  * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
  */
 function followUpOf(continues: Continuation, settle: string, owed: string): string | undefined {
+  const { faultOutside } = continues;
+  if (faultOutside !== undefined) return `${describeFaultToSameAgent(faultOutside)}\n\n${REPORT}`;
   if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
   if (continues.clean || !continues.feedback) return undefined;
   const told = feedbackToldToSameAgent(continues.feedback, settle);

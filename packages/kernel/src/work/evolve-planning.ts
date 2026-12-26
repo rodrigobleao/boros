@@ -35,6 +35,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     session: undefined,
     feedback: undefined,
     interrupted: false,
+    faultOutside: undefined,
     rescued: false,
     reviewRound: 0,
     flaked: undefined,

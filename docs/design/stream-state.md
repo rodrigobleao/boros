@@ -31,13 +31,13 @@ At most one unit is open on each of `effects.ts`, `evolve.ts`, `state.ts` and `r
 Paths are under `packages/kernel/src` unless they name a package.
 The five families of events, which `#1922` declares and `#1951`, `#1943` and `#1995` cut by:
 
-| Family   | Type            | Events                                                                                                                                                                                           |
-| -------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                                                        |
-| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunWithoutTurn`, `RunOutOfReach`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `StepRetryGranted`, `StepSealed` |
-| ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed`                                  |
-| change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                                                         |
-| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`                                                                                        |
+| Family   | Type            | Events                                                                                                                                                                                                                                                        |
+| -------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                                                                                                                     |
+| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunWithoutTurn`, `RunOutOfReach`, `RunBlockedOutside`, `SetupCouldNotRun`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `GatesCouldNotRun`, `StepRetryGranted`, `StepSealed` |
+| ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed`                                                                                               |
+| change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                                                                                                                      |
+| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`                                                                                                                                                     |
 
 - The five are the lists that `StreamEventSchema` (`work/events.ts:273`) is built from, so their union is every event; a new event goes in one of them: `RunRefused` (`#2036`) in `step`.
   `LadderEvent` is the set of today's `RungEvent` (`work/evolve-ladder.ts:12`), which `#1951` removes.
@@ -50,12 +50,13 @@ session?: string; // never with "clean", nor for a rescue of another model (work
 earlier?: // what the earlier runs of the step left; absent for its first run
   | { kind: "in_folder"; feedback: Feedback } // their work is in the folder, and this was said of it
   | { kind: "put_aside"; failure?: Feedback } // their work was put aside; a contender is told no failure
-  | { kind: "cut_short"; following?: /* one of the two above */ }; // the last run was cut short, and this one goes on from it
+  | { kind: "cut_short"; following?: /* one of the two above */ } // the last run was cut short, and this one goes on from it
+  | { kind: "fault_outside"; why: string; following?: /* one of the first two */ }; // the last run said that what stops it is outside its folder, and this one goes on from it
 ```
 
 - `earlier` is not named `before`: `before` is a list of a review (`docs/design/agent-texts.md`).
-- `Progress` keeps the same facts in one field, `left`, in place of `session`, `feedback`, `interrupted` and `startsClean` (`work/progress.ts:38-42`, `:54`): `in_folder` with a session and a feedback when there is one, `put_aside` with the failure, or `cut_short` with a session and what came before.
-- The application opens the workspace by a switch over `workspace` and writes the brief from `earlier`: `application/src/carry-out-run.ts:62-72` and `application/src/brief.ts:245-263` read no `clean` and no `interrupted`.
+- `Progress` keeps the same facts in one field, `left`, in place of `session`, `feedback`, `interrupted`, `faultOutside` and `startsClean` (`work/progress.ts:38-42`, `:54`): `in_folder` with a session and a feedback when there is one, `put_aside` with the failure, or `cut_short` or `fault_outside` with a session and what came before.
+- The application opens the workspace by a switch over `workspace` and writes the brief from `earlier`: `application/src/carry-out-run.ts:62-72` and `application/src/brief.ts:245-263` read no `clean`, no `interrupted` and no `faultOutside`.
 - **Hands** (`#1946`): `Hands` is `{ kind: "own" } | { kind: "rescue" } | { kind: "contender"; place: number }`, in place of the pair at `policy/policy.ts:305` and of `rescued` and `contender` in `Progress`.
 - `StepRetryGranted` keeps `rescue`, `contender`, `clean` and `newSession` on disk (`work/events.ts:93-104`); `grantedRung(event)` in `work/ladder.ts` reads them into a `Rung` (`:47-53`) of kind `retry`, `rescue` or `compete`, is exported, and is their only reader.
 - **The ladder** (`#1946`, `#1953`): `climbsOf(events: readonly StreamEvent[])`, in the kernel, is its one fold and answers what `Climbs` answers today (`application/src/report-ladder.ts:49-120`); the report, the evidence (`application/src/evidence-ladder.ts:14-57`) and the history (`cli/src/history.ts:135-142`) read it, and no second type is named `Climb`.

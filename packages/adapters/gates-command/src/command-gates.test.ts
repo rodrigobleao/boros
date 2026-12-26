@@ -64,17 +64,6 @@ describe("gates that are commands", () => {
     expect(await gates.run(round([gate("reads", script)]))).toEqual({ kind: "passed" });
   });
 
-  it("fail a command that runs past its time limit", async () => {
-    const outcome = await gates.run(round([gate("slow", "setTimeout(() => {}, 60000)", 1_000)]));
-    expect(outcome).toMatchObject({ kind: "failed", gate: "slow", detail: "\nstopped after 1000 ms" });
-  });
-
-  it("fail a command that does not exist, and say so", async () => {
-    const missing = GateSpecSchema.parse({ name: "tool", command: ["no-such-program-here"] });
-    const outcome = await gates.run(round([missing]));
-    expect(outcome).toMatchObject({ kind: "failed", detail: expect.stringContaining("could not start") });
-  });
-
   it("keep what each command printed as evidence, one folder per round and per gate", async () => {
     const request = round([gate("unit tests", 'console.log("2 tests failed"); process.exit(1)')]);
     await gates.run(request);

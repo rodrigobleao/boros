@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -73,6 +73,13 @@ describe("a command run as a job", () => {
     expect(readFileSync(join(dir, OUTPUT_FILE), "utf8")).not.toContain("BOROS_TEST_SECRET");
   });
 
+  it("runs in the folder it was given", async () => {
+    const dir = newFolder();
+    await runCommand(dir, { ...script("console.log(process.cwd())"), cwd: realpathSync(root) });
+
+    expect(readFileSync(join(dir, OUTPUT_FILE), "utf8")).toBe(`${realpathSync(root)}\n`);
+  });
+
   it("is ended at its time limit, with every process it started", async () => {
     const dir = newFolder();
     const pidFile = join(dir, "child.pid");
@@ -86,6 +93,13 @@ describe("a command run as a job", () => {
   it("says why when the program does not exist", async () => {
     const result = await runCommand(newFolder(), { ...script("0"), program: "no-such-program-here" });
     expect(result).toMatchObject({ exitCode: null, timedOut: false, startError: expect.any(String) });
+  });
+
+  it("says why when the system refuses to start the program for any other reason", async () => {
+    const file = join(root, "plain.txt");
+    writeFileSync(file, "no folder");
+    const result = await runCommand(newFolder(), { ...script("0"), program: join(file, "program") });
+    expect(result).toEqual({ exitCode: null, timedOut: false, startError: "Error: spawn ENOTDIR" });
   });
 
   it("is not run again when the folder shows that it already ran", async () => {

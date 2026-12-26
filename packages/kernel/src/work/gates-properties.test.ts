@@ -83,7 +83,8 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
 
   it("end a round with the same events whether the ones of this machine answered or the checks at the remote after them", async () => {
     const refused = { kind: "failed", gate: "tests", detail: "1 failed" } as const;
-    const outcomes: GateOutcome[] = [{ kind: "passed" }, refused, { ...refused, certain: true }];
+    const couldNotRun = { kind: "could_not_run", gate: "tests", detail: "It said nothing." } as const;
+    const outcomes: GateOutcome[] = [{ kind: "passed" }, refused, { ...refused, certain: true }, couldNotRun];
     let waited = 0;
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {

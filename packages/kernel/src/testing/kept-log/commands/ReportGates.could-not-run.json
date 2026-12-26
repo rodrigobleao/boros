@@ -1,0 +1,9 @@
+{
+  "type": "ReportGates",
+  "ask": 3,
+  "outcome": {
+    "kind": "could_not_run",
+    "gate": "rules",
+    "detail": "The program of the gate ended before it said anything."
+  }
+}

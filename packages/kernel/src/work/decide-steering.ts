@@ -45,6 +45,7 @@ export function onLastWord(state: StateIn<"stopping">, command: Report): Decisio
   if (command.type !== LAST_WORD[state.at.status] || !("usage" in command)) {
     return reject(state, "stale_report");
   }
+  if (command.outcome.kind === "setup_could_not_run") return accept([parked]);
   const session = "session" in command ? command.session : undefined;
   const stopped: StreamEvent = {
     type: "WorkStopped",

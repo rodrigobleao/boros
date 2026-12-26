@@ -70,7 +70,13 @@ describe("the streams that are open", () => {
     expect(isOpen(running)).toBe(true);
   });
 
-  it.each(["effect_failed", "planning_failed", "review_failed", "runs_without_turn"] as const)(
+  it.each([
+    "effect_failed",
+    "planning_failed",
+    "review_failed",
+    "runs_without_turn",
+    "could_not_run",
+  ] as const)(
     "include a stream that stopped for %s, whatever turns the policy has left: the owner may raise them",
     (reason) => {
       expect(isOpen(stoppedFor(reason))).toBe(true);
@@ -85,7 +91,8 @@ describe("the streams that are open", () => {
     expect(left).toContain("cancelled");
     expect(left).toContain("needs_authorization");
     expect(left).toContain("after_ended");
-    expect(left).toHaveLength(ParkReasonSchema.options.length - 4);
+    expect(left).toContain("blocked_outside");
+    expect(left).toHaveLength(ParkReasonSchema.options.length - 5);
     for (const reason of left) expect(isOpen(stoppedFor(reason))).toBe(false);
   });
 

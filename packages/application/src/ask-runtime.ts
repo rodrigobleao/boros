@@ -128,9 +128,21 @@ export async function reportOf(
   pending: PendingEffect,
   request: () => Promise<RunRequest>,
 ): Promise<RunReport> {
-  const earlier = await app.runtime.resume({ stream: pending.stream, id: pending.id });
-  if (earlier !== undefined) return earlier;
-  const asked = await request();
+  const earlier = await findReportOfEarlierRun(app, pending);
+  return earlier ?? startRunAndTellOpening(app, await request());
+}
+
+export function findReportOfEarlierRun(
+  app: Pick<Application, "runtime">,
+  { stream, id }: PendingEffect,
+): Promise<RunReport | undefined> {
+  return app.runtime.resume({ stream, id });
+}
+
+export async function startRunAndTellOpening(
+  app: Pick<Application, "runtime" | "troubles">,
+  asked: RunRequest,
+): Promise<RunReport> {
   const report = await app.runtime.start(asked);
   tellOpening(app, asked.route.runtime, report.ending);
   return report;

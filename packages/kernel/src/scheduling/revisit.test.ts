@@ -9,7 +9,13 @@ import { ParkReasonSchema } from "../work/plan.ts";
 import { type Happened, revisitAt, revisitsSinceProgress } from "./revisit.ts";
 
 const at = InstantSchema.parse(5_000);
-const PASSING = ["effect_failed", "planning_failed", "review_failed", "runs_without_turn"] as const;
+const PASSING = [
+  "effect_failed",
+  "planning_failed",
+  "review_failed",
+  "runs_without_turn",
+  "could_not_run",
+] as const;
 const reasons = fc.constantFrom(...ParkReasonSchema.options);
 
 describe("a stream that stopped", () => {
@@ -49,7 +55,15 @@ const SYSTEM = { kind: "system" } as const;
 const OWNER: Actor = { kind: "person", id: ActorIdSchema.parse("owner") };
 const PROGRESS = ["StreamPlanned", "StreamReplanned", "StepSealed"] as const;
 /** What a revisit repeats without moving the work, and what parks the stream again. */
-const REPEATED = ["ChangeRecorded", "GatesPassed", "StreamRebased", "StreamParked", "RunStarted"] as const;
+const REPEATED = [
+  "ChangeRecorded",
+  "GatesPassed",
+  "GatesCouldNotRun",
+  "SetupCouldNotRun",
+  "StreamRebased",
+  "StreamParked",
+  "RunStarted",
+] as const;
 
 const happened = (type: Happened["body"]["type"], by: Actor = SYSTEM): Happened => ({
   body: { type },

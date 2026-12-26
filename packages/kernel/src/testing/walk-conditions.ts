@@ -1,7 +1,7 @@
-import type { GateOutcome } from "../work/commands.ts";
+import type { GateOutcome, StreamCommand } from "../work/commands.ts";
 import type { CommitId, Plan } from "../work/plan.ts";
-import type { Finding } from "../work/run.ts";
-import { FINDING } from "./walk-examples.ts";
+import { type Finding, NO_USAGE } from "../work/run.ts";
+import { FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 
 export function baseReportedAt(turn: number, commit: CommitId) {
   return turn % 3 === 0 ? {} : { base: commit };
@@ -17,6 +17,30 @@ export function passedAt(turn: number, commit: CommitId): GateOutcome {
   };
 }
 
+export function outsideOfSealAt(turn: number) {
+  return turn % 2 === 0 ? { outside: OUTSIDE_OF_A_STEP } : {};
+}
+
 export function findingsAgainstPlanAt(turn: number, steps: Plan): Finding[] {
   return [FINDING, { ...FINDING, againstStep: turn % (steps.length + 1) }];
+}
+
+export function couldNotRunAt(turn: number): GateOutcome {
+  return { kind: "could_not_run", gate: "rules", detail: `The program said nothing at turn ${turn}.` };
+}
+
+type RunReport = Extract<StreamCommand, { readonly type: "ReportRun" }>;
+
+export function runsStoppedOutsideAt(ran: Omit<RunReport, "outcome">, turn: number): RunReport[] {
+  const setup = { gate: "install", detail: `The program said nothing at turn ${turn}.` };
+  const why = `Every program aborted at turn ${turn}.`;
+  return [
+    {
+      ...ran,
+      outcome: { kind: "out_of_reach", why: "only the commit message is left" },
+      session: `session-${turn}`,
+    },
+    { type: "ReportRun", ask: ran.ask, usage: NO_USAGE, outcome: { kind: "setup_could_not_run", ...setup } },
+    { ...ran, outcome: { kind: "blocked_outside", why }, session: `session-${turn}` },
+  ];
 }

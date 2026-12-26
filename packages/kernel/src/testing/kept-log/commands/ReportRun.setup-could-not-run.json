@@ -1,0 +1,18 @@
+{
+  "type": "ReportRun",
+  "ask": 1,
+  "outcome": {
+    "kind": "setup_could_not_run",
+    "gate": "install",
+    "detail": "ended by a signal, with exit code 134\nIt printed nothing."
+  },
+  "usage": {
+    "inputTokens": 0,
+    "cacheWriteTokens": 0,
+    "cacheReadTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "durationMs": 0,
+    "turns": 0
+  }
+}

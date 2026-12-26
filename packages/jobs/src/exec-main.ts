@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { timerDelayMs } from "@boros/kernel";
 import { COMMAND_FILE } from "./constants.ts";
@@ -14,8 +14,17 @@ const dir = process.argv.at(-1) ?? "";
 const job = joinJob(dir);
 const spec = ExecSpecSchema.parse(readJson(join(dir, COMMAND_FILE)));
 
+function startCommandOrFinishJob(): ChildProcess {
+  try {
+    return spawn(spec.program, spec.args, { cwd: spec.cwd, env: spec.env, stdio: "inherit" });
+  } catch (error) {
+    const notStarted: ExecResult = { exitCode: null, timedOut: false, startError: String(error) };
+    return job.finish(notStarted);
+  }
+}
+
 let timedOut = false;
-const child = spawn(spec.program, spec.args, { cwd: spec.cwd, env: spec.env, stdio: "inherit" });
+const child = startCommandOrFinishJob();
 const limit = setTimeout(() => {
   timedOut = true;
   child.kill("SIGKILL");

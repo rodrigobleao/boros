@@ -216,6 +216,23 @@ describe.skipIf(!available)("a command in the sandbox", () => {
     expect((await sandboxed(SERVE_ITSELF)).result?.exitCode).toBe(COULD_NOT_LISTEN);
   });
 
+  it("ends with 128 plus the number of the signal that ended the command, and prints nothing of its own", async () => {
+    const endedBy = async (signal: string) => {
+      const script = `process.kill(process.pid, "${signal}"); setTimeout(() => {}, 60000)`;
+      const { result, output } = await sandboxed(script);
+      return { result, output };
+    };
+    expect(await endedBy("SIGABRT")).toEqual({ result: { exitCode: 134, timedOut: false }, output: "" });
+    expect(await endedBy("SIGTERM")).toEqual({ result: { exitCode: 143, timedOut: false }, output: "" });
+  });
+
+  it("prints nothing of its own when it is stopped at the time limit of a silent command", async () => {
+    const limited: ExecWrapper = (spec, dir) => wrap({ ...spec, timeoutMs: 3_000 }, dir);
+    const { result, output } = await held(limited, "setTimeout(() => {}, 60000)");
+    expect(result).toEqual({ exitCode: null, timedOut: true });
+    expect(output).toBe("");
+  });
+
   it("gets its words as they were given, and ends with the exit code of the command", async () => {
     const script = "console.log(JSON.stringify(process.argv.slice(1))); process.exit(7)";
     const { result, output } = await sandboxed(script, "two words", 'a "quoted" one', "it's", "$HOME;ls");

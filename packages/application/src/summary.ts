@@ -15,14 +15,8 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import {
-  changedNothing,
-  gateRefusalBehindPark,
-  ownOpening,
-  refusalsNotRepeated,
-  restingOn,
-  stateOf,
-} from "./history.ts";
+import { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
+import { changedNothing, ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
 import {
   EMPTY_INSTALLATION_SUMMARY,
   InstallationSummarySchema,

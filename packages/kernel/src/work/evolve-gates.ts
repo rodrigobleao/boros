@@ -2,11 +2,6 @@ import { type EventOf, from, towardsTheTrunk } from "./evolution.ts";
 import { progressWithoutStatusFields } from "./progress.ts";
 import type { StreamState } from "./state.ts";
 
-/**
- * What becomes of a stream when its gates answer: they pass, they refuse, they are asked again, or
- * the ones of this machine passed and the checks at the remote are next.
- */
-
 /** The gates of this machine passed: from here on the stream waits only for the checks at the remote. */
 function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">): StreamState {
   if (event.purpose === "integration") {
@@ -50,6 +45,11 @@ function afterGatesAskedAgain(state: StreamState, event: EventOf<"GatesAskedAgai
   }));
 }
 
+function afterGatesCouldNotRun(state: StreamState, event: EventOf<"GatesCouldNotRun">): StreamState {
+  const judged = event.purpose === "integration" ? "reverifying" : "verifying";
+  return from(state, judged, event, (asBeforeTheRound) => asBeforeTheRound);
+}
+
 /**
  * Gates that pass after they refused the same work did not agree with themselves. The stream keeps
  * the refusal, for whoever reads its change to judge whether the change is behind it.
@@ -68,7 +68,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
 /** What an event of a round of gates makes of the state. */
 export function afterGates(
   state: StreamState,
-  event: EventOf<"ChecksAwaited" | "GatesPassed" | "GatesFailed" | "GatesAskedAgain">,
+  event: EventOf<"ChecksAwaited" | "GatesPassed" | "GatesFailed" | "GatesAskedAgain" | "GatesCouldNotRun">,
 ): StreamState {
   switch (event.type) {
     case "ChecksAwaited":
@@ -79,5 +79,7 @@ export function afterGates(
       return afterGatesFailed(state, event);
     case "GatesAskedAgain":
       return afterGatesAskedAgain(state, event);
+    case "GatesCouldNotRun":
+      return afterGatesCouldNotRun(state, event);
   }
 }

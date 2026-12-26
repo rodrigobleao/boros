@@ -2,11 +2,11 @@ import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { type GateRequest, PATCH_VARIABLE } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
 
-/** How one gate of a world in memory ended: it passed, it refused after printing something, or it ran past its time limit. */
 export type FakeGate =
   | { readonly kind: "passed" }
   | { readonly kind: "refused"; readonly printed: string }
-  | { readonly kind: "lasted" };
+  | { readonly kind: "ended_by_signal"; readonly exitCode: number | null; readonly printed: string }
+  | { readonly kind: "lasted"; readonly printed: string };
 
 /** What a test says one gate does, given what its command would find in its environment. */
 export type OnGate = (
@@ -21,10 +21,28 @@ function seenBy(request: GateRequest): Readonly<Record<string, string>> {
   return patch === undefined ? environment : { ...environment, [PATCH_VARIABLE]: patch };
 }
 
-/** What a gate that did not pass says, within what an event may hold: the end of what it printed. */
-function detailOf(gate: GateSpec, ended: Exclude<FakeGate, { kind: "passed" }>): string {
+type FakeGateNotPassed = Exclude<FakeGate, { kind: "passed" }>;
+
+function describeEndOfFakeGate(
+  gate: GateSpec,
+  ended: Exclude<FakeGateNotPassed, { kind: "refused" }>,
+): string {
   if (ended.kind === "lasted") return `stopped after ${gate.timeoutMs} ms`;
-  return ended.printed.slice(-MAX_GATE_DETAIL_CHARS);
+  const exitCode = ended.exitCode === null ? "no exit code" : `exit code ${ended.exitCode}`;
+  return `ended by a signal, with ${exitCode}`;
+}
+
+function refusalOfFakeGate(gate: GateSpec, printed: string): GateOutcome {
+  return { kind: "failed", gate: gate.name, detail: printed.slice(-MAX_GATE_DETAIL_CHARS) };
+}
+
+function outcomeOfFakeGateNotPassed(gate: GateSpec, ended: FakeGateNotPassed): GateOutcome {
+  const { printed } = ended;
+  if (ended.kind === "refused") return refusalOfFakeGate(gate, printed);
+  const ending = describeEndOfFakeGate(gate, ended);
+  if (ended.kind === "lasted" && printed !== "") return refusalOfFakeGate(gate, `${printed}\n${ending}`);
+  const detail = `${ending}\n${printed === "" ? "It printed nothing." : printed}`;
+  return { kind: "could_not_run", gate: gate.name, detail: detail.slice(0, MAX_GATE_DETAIL_CHARS) };
 }
 
 /**
@@ -63,7 +81,7 @@ export class RememberedGates {
     for (const { gate, place, asked } of placed) {
       const ended = this.kept.get(place)?.ended ?? onGate(gate, seen, request);
       this.kept.set(place, { asked, ended });
-      if (ended.kind !== "passed") return { kind: "failed", gate: gate.name, detail: detailOf(gate, ended) };
+      if (ended.kind !== "passed") return outcomeOfFakeGateNotPassed(gate, ended);
     }
     return { kind: "passed" };
   }

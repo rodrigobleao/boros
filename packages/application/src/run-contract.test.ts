@@ -97,20 +97,33 @@ describe("the answer of a run of a step", () => {
       "done when the work of the step is complete and the checks you could run pass",
     );
     expect(description).toContain(
-      "A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary.",
+      "A check you cannot run here is run for you elsewhere: it does not make you blocked, out_of_reach or outside, you finish the work as done, and you name it in your summary.",
     );
     expect(description).toContain("blocked only when the work itself cannot be done");
   });
 
   it("may be that the only work left is outside what the run may change, and says when to answer so", () => {
-    const { description, enum: statuses } = RUN_VERDICT_JSON_SCHEMA.properties.status;
+    const { description } = RUN_VERDICT_JSON_SCHEMA.properties.status;
     const answer = { status: "out_of_reach", summary: "Only the merge is left." };
 
     expect(RunVerdictSchema.parse(answer)).toEqual(answer);
-    expect(statuses).toEqual(["done", "blocked", "out_of_reach"]);
     expect(description).toContain(
       " out_of_reach when the only work left in the step is outside what you may change, such as the commit message, the branch or the merge, and your summary says which work that is. ",
     );
+  });
+
+  it("tells apart, whole, what cannot be done from a fault that no change in the folder can mend", () => {
+    expect(RUN_VERDICT_JSON_SCHEMA.properties.status.description).toBe(
+      "done when the work of the step is complete and the checks you could run pass. A check you cannot run here is run for you elsewhere: it does not make you blocked, out_of_reach or outside, you finish the work as done, and you name it in your summary. out_of_reach when the only work left in the step is outside what you may change, such as the commit message, the branch or the merge, and your summary says which work that is. blocked only when the work itself cannot be done. outside only when what stops the work is a fault that no change in this folder can mend, in boros, the machine or the setup: your summary says what it is and what shows it",
+    );
+  });
+
+  it("is one of four and nothing else, both as it is asked and as it is read", () => {
+    const summary = "Every program aborts when it starts.";
+    const answers = ["done", "blocked", "out_of_reach", "outside"];
+    const isRead = (status: string) => RunVerdictSchema.safeParse({ status, summary }).success;
+    expect(RUN_VERDICT_JSON_SCHEMA.properties.status.enum).toEqual(answers);
+    expect([...answers, "failed", ""].filter(isRead)).toEqual(answers);
   });
 
   it("asks a summary for every part of the report that the brief asks for, with no room of two sentences", () => {

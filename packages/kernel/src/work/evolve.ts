@@ -20,6 +20,7 @@ import {
   afterStopping,
   afterWorkStopped,
 } from "./evolve-steering.ts";
+import { afterRunBlockedOutside, afterRunWithoutTurn, afterSetupCouldNotRun } from "./evolve-step.ts";
 import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { Feedback } from "./run.ts";
@@ -36,18 +37,8 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
     session: event.session ?? progress.session,
     runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
+    faultOutside: event.type === "RunPostponed" ? progress.faultOutside : undefined,
   };
-}
-
-function afterRunWithoutTurn(state: StreamState, event: EventOf<"RunWithoutTurn">): StreamState {
-  return from(state, "running", event, (running) => ({
-    ...progressWithoutStatusFields(running),
-    status: "ready",
-    spentMicroUsd: running.spentMicroUsd + event.usage.costMicroUsd,
-    session: undefined,
-    runsWithoutTurnInARow: running.runsWithoutTurnInARow + 1,
-    hold: undefined,
-  }));
 }
 
 function outsideOfStepsAfterSeal(
@@ -197,6 +188,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         status: "running",
         route: event.route,
         otherHolds: keptAtStart(ready, event.standsInFor),
+        holdsBeforeStart: { hold: ready.hold, otherHolds: ready.otherHolds },
       }));
     case "RunSucceeded":
       return from(state, "running", event, (running) => ({
@@ -219,6 +211,10 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       }));
     case "RunWithoutTurn":
       return afterRunWithoutTurn(state, event);
+    case "RunBlockedOutside":
+      return afterRunBlockedOutside(state, event);
+    case "SetupCouldNotRun":
+      return afterSetupCouldNotRun(state, event);
     case "RunPostponed":
       return from(state, "running", event, (running) => ({
         ...afterRun(running, event),
@@ -230,6 +226,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "GatesPassed":
     case "GatesFailed":
     case "GatesAskedAgain":
+    case "GatesCouldNotRun":
       return afterGates(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);

@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "store-hours-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "store-hours",
+    "sequence": 3,
+    "causedBy": "store-hours-command-03",
+    "occurredAt": 1767000120000
+  },
+  "body": {
+    "type": "RunBlockedOutside",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 3100,
+      "cacheWriteTokens": 500,
+      "cacheReadTokens": 9000,
+      "outputTokens": 700,
+      "costMicroUsd": 61000,
+      "durationMs": 95000,
+      "turns": 9
+    },
+    "session": "session-h1",
+    "base": "1111111111111111111111111111111111111111",
+    "why": "Every program that Node starts ends with exit code 134 before it prints anything, also `node --version`. Nothing in this folder starts it."
+  }
+}

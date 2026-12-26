@@ -36,6 +36,7 @@ describeGateRunner("commands of the project, run as jobs in the workspace", () =
       ],
       timeoutMs,
     });
+  const printAndWait = 'printf x >>"$1"; shift; printf %s "$@"; exec sleep 60';
   const seen = (variable: string) => `process.env[${JSON.stringify(variable)}]`;
   return {
     gates: new CommandGates(join(folder, "evidence"), { slowestPollMs: 50 }),
@@ -48,7 +49,19 @@ describeGateRunner("commands of the project, run as jobs in the workspace", () =
         20_000,
         partsOf(printed),
       ),
-    lasting: (name, timeoutMs) => gate(name, "setTimeout(() => {}, 60000)", timeoutMs),
+    endedBySignal: (name, printed) =>
+      gate(
+        name,
+        'process.stdout.write(process.argv.slice(1).join("")); process.kill(process.pid, "SIGABRT")',
+        20_000,
+        partsOf(printed),
+      ),
+    lasting: (name, timeoutMs, printed) =>
+      GateSpecSchema.parse({
+        name,
+        command: ["sh", "-c", printAndWait, "sh", counterOf(name), ...partsOf(printed)],
+        timeoutMs,
+      }),
     expecting: (name, variable, value) =>
       gate(name, `process.exit(${seen(variable)} === ${JSON.stringify(value)} ? 0 : 1)`),
     without: (name, variable) => gate(name, `process.exit(${seen(variable)} === undefined ? 0 : 1)`),

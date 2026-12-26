@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "loyalty-points-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "loyalty-points",
+    "sequence": 4,
+    "causedBy": "loyalty-points-command-03",
+    "occurredAt": 1766990120000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "could_not_run",
+    "detail": "The setup command install could not run: ended by a signal, with exit code 134\nIt printed nothing."
+  }
+}

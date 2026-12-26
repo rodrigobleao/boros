@@ -166,6 +166,7 @@ describe("what the ladder writes down", () => {
       session: undefined,
       feedback: undefined,
       interrupted: false,
+      faultOutside: undefined,
       rescued: false,
       reviewRound: 0,
       flaked: undefined,

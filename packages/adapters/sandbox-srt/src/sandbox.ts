@@ -35,6 +35,11 @@ function quoted(word: string): string {
   return `'${word.replaceAll("'", "'\\''")}'`;
 }
 
+// why: the runtime ends with 0 for a command ended by SIGTERM or SIGINT and with 1 for any other signal, so a shell stays to give it 128 plus the number; held by "are given to the runtime as an exit code, whatever the signal"
+function keepSignalAsExitCode(command: string): string {
+  return `{ ${command} 2>&3 3>&-; exit; } 3>&2 2>/dev/null`;
+}
+
 /** A sandbox matches the real path of a folder, so a path through a link is given both ways. */
 function bothNames(path: string): string[] {
   try {
@@ -123,7 +128,7 @@ function sandboxForRound(
       ...spec,
       env: { PATH: SYSTEM_PATH, ...spec.env },
       program: process.execPath,
-      args: [cli, "--settings", settings, "-c", command],
+      args: [cli, "--settings", settings, "-c", keepSignalAsExitCode(command)],
     };
   };
 }

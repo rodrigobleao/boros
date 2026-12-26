@@ -133,6 +133,9 @@ const WHY_PARKED: Readonly<Record<ParkReason, string>> = {
   attempts_exhausted: "the work on one of its steps failed as many times as it may.",
   runs_without_turn: "the runs of its agent kept ending before the agent had a turn.",
   out_of_reach: "the only work left in one of its steps is outside what a run may change.",
+  could_not_run: "one of its gates, or a command of its setup, could not run, so its work was not judged.",
+  blocked_outside:
+    "a run of one of its steps said that what stops it is outside its folder: boros, the machine or the setup.",
   conflict: "the trunk refused the change because other work changed the same lines first.",
   broken_after_rebase: "put on top of the trunk as it is now, the change no longer passes its gates.",
   effect_failed: "a part of the work that boros carries out kept failing, so the stream stopped.",

@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "id": "store-hours-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "store-hours",
+    "sequence": 12,
+    "causedBy": "store-hours-command-11",
+    "occurredAt": 1767000720000
+  },
+  "body": {
+    "type": "RunBlockedOutside",
+    "step": 1,
+    "attempt": 2,
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 0,
+      "cacheReadTokens": 2500,
+      "outputTokens": 300,
+      "costMicroUsd": 18000,
+      "durationMs": 31000,
+      "turns": 4
+    },
+    "why": "The disk of the machine is full: every write in this folder fails, and `df` says that no space is left."
+  }
+}

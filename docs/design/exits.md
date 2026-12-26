@@ -48,9 +48,14 @@ The key check.
 - The refusal of `keys` says the path, or "a file whose name git could not write", the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
 - For a line too long to check it says instead, or as well: "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work."
 - In what a gate printed, a key is replaced by `[a key: <kind>]`.
-- `withTail` (`carry-out-gates.ts:57`) does it before it cuts, so the event of a refusal never holds the key, nor does anything that is read from it.
+- What a command printed goes to the log by three ways, and the key is replaced in each, before anything is measured or cut:
+  - what a round of gates reports, and what the checks say of the trunk after an entry (`judgeTrunkAtCommit`, `dispatch.ts`), in `cutDetailToReportLength` (`carry-out-gates.ts`), so the event of a refusal never holds the key, nor does anything that is read from it;
+  - what a setup that could not run before a run printed, in `keepBeginningOfDetail` (`carry-out-gates.ts`), which `runSetupOfWorkspace` (`carry-out-run.ts`) calls without the function above;
+  - what a setup that failed before a run printed, in the error that `runSetupOfWorkspace` throws, whose words become the detail of a stream parked as `effect_failed`.
 - A notice needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
-- The detail of a parked stream names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
+- The detail of a stream parked for a refusal names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
+  That of a stream whose gate or setup command could not run holds the beginning of what it printed, and that of one whose setup failed before a run holds what it printed, with a key replaced as said above.
+  That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; a notice does not carry them.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
 - No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 
@@ -94,7 +99,7 @@ The other shapes.
 
 - None of them changes the tier of a change or what a reviewer is shown.
 - `#1985` adds `added` and `keys`, and leaves the patch and `BOROS_PATCH` as they are.
-- `#1986` marks what a gate printed, in `withTail`, and leaves the notice and the words of a run alone.
+- `#1986` marks what a gate or a setup command printed, in the three places named above, and leaves the notice and the words of a run alone.
 - `#1987` changes when such a candidate is refused, not the tier that the policy gives it afterwards.
 - `#1988` adds no setting of git: the settings boros gives git are `docs/design/workspace-git.md`.
 - `#1991` changes `intentOf` and no file of the forge adapter.

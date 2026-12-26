@@ -50,7 +50,7 @@ Why a run failed:
 
 A refusal by the model:
 
-- It is a fourth ending of a runtime, `refused` (`run-contract.ts:166`), a fourth outcome of a run in the kernel (`commands.ts:27` of the same folder), and one new event, `RunRefused`, with the fields of a run that ended and `why`.
+- It is a fourth ending of a runtime, `refused` (`run-contract.ts:166`), another outcome of a run in the kernel (`commands.ts:27` of the same folder), and one new event, `RunRefused`, with the fields of a run that ended and `why`.
 - No attempt is spent: the next try bears the number of the one that was refused.
 - The next try starts clean, with no session, on the first rung that changes hands: the rescue, then each contender (`nextRung` of `ladder.ts`); the same hands, the diagnosis and the new plan are not taken for a refusal.
 - With no such rung left the stream is parked with a reason of its own, `model_refused`, and boros does not take it up by itself.

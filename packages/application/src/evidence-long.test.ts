@@ -50,6 +50,21 @@ describe("the time that a long stream took", () => {
     ]);
   });
 
+  it("counts the minutes that gates took before it was known that they could not run", () => {
+    const minutes = (count: number) => SINCE + count * MS_PER_MINUTE;
+    const notRun = historyOfBodies("not-run", [
+      [SINCE, planned()],
+      [minutes(1), ran],
+      [minutes(2), ran],
+      [minutes(3), ran],
+      [minutes(4), ran],
+      [minutes(9), { type: "GatesCouldNotRun", purpose: "step", gate: "tests", detail: "no" }],
+    ]);
+    expect(ofKind("long", notRun)).toEqual([
+      "long: not-run » took 4 sessions and 9 minutes for 1 step, and is inconsistent",
+    ]);
+  });
+
   it("counts no time for a round of gates that no event came before", () => {
     const gatedFirst = historyOfBodies("gated-first", [
       [SINCE, { type: "GatesPassed", purpose: "step" }],

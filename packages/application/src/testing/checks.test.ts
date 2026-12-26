@@ -114,6 +114,17 @@ describe("the checks in memory", () => {
     expect(answered).toEqual(["3 passed", "1 failed", "2 failed"]);
   });
 
+  it("fail the question about a trunk whose check could not run, and give its answer about any other work", async () => {
+    const checks = new FakeChecks();
+    const outcome = { kind: "could_not_run", gate: "verify", detail: "ended by a signal" } as const;
+    checks.onChecks = () => outcome;
+
+    expect(await checks.judge(TEST_PROJECT, commitOf(1))).toEqual(outcome);
+    await expect(checks.judgeTrunk(TEST_PROJECT, commitOf(1))).rejects.toThrow(
+      `The checks at the remote did not judge the commit ${commitOf(1)}: ended by a signal`,
+    );
+  });
+
   it("hold nothing more once a test let the questions go, however many it had said", async () => {
     const checks = new FakeChecks();
     checks.holdNext(2);

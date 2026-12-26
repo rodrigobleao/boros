@@ -11,8 +11,15 @@ import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 import { FIRST_READING } from "../work/trunk.ts";
 import { recordAt, trunkReports } from "./asked-by-nothing.ts";
-import { baseReportedAt, findingsAgainstPlanAt, passedAt } from "./walk-conditions.ts";
-import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
+import {
+  baseReportedAt,
+  couldNotRunAt,
+  findingsAgainstPlanAt,
+  outsideOfSealAt,
+  passedAt,
+  runsStoppedOutsideAt,
+} from "./walk-conditions.ts";
+import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
 import { endOfNamedStreamAt } from "./walk-named-stream.ts";
 
 /**
@@ -68,10 +75,6 @@ function postponedAt(turn: number) {
 /** What gates that refuse the work say, different at each turn so that one refusal is told from another. */
 function refusalAt(turn: number) {
   return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` } as const;
-}
-
-function outsideOfSealAt(turn: number) {
-  return turn % 2 === 0 ? { outside: OUTSIDE_OF_A_STEP } : {};
 }
 
 /** The number of the last thing the stream asked for. */
@@ -130,11 +133,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
           outcome: { kind: "failed", why: "the session could not start" },
           session: `session-${turn}`,
         },
-        {
-          ...ran,
-          outcome: { kind: "out_of_reach", why: "only the commit message is left" },
-          session: `session-${turn}`,
-        },
+        ...runsStoppedOutsideAt(ran, turn),
       ];
     }
     case "diagnosing": {
@@ -150,6 +149,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return [
         { type: "ReportGates", ask, outcome: passedAt(turn, commitNumber(turn)) },
         { type: "ReportGates", ask, outcome: refusalAt(turn) },
+        { type: "ReportGates", ask, outcome: couldNotRunAt(turn) },
         // Once the gates of this machine passed, only the checks at the remote are left to answer.
         ...(state.awaits === "checks" ? [] : [{ type: "ReportLocalGatesPassed", ask } as const]),
       ];

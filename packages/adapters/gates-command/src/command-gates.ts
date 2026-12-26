@@ -42,8 +42,13 @@ const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
 // why: the sandbox closes the home, and git ends with an error at a config there that it may not read; held by "does not find a setting that only the config of the home holds"
 const NO_GLOBAL_GIT_CONFIG = { GIT_CONFIG_GLOBAL: "/dev/null" };
 
-/** A character takes at most four bytes, so this many bytes hold the end of the output that is kept. */
-const TAIL_BYTES = MAX_GATE_DETAIL_CHARS * 4;
+const MAX_BYTES_OF_A_CHARACTER = 4;
+const OUTPUT_BYTES_READ = MAX_GATE_DETAIL_CHARS * MAX_BYTES_OF_A_CHARACTER;
+
+const SIGNAL_EXIT_CODE_BASE = 128;
+const HIGHEST_SIGNAL_NUMBER = 31;
+
+const NOTHING_PRINTED = "It printed nothing.";
 
 const GATE_DEPTH = 3;
 
@@ -64,8 +69,7 @@ function changeOf(request: GateRequest): Record<string, string> {
   return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
 }
 
-/** The end of a file, without reading the rest of it. Nothing when it is not there. */
-function tailOf(path: string): string {
+function readPartOfOutput(path: string, startOfPartIn: (size: number) => number): string {
   let file: number;
   try {
     file = openSync(path, "r");
@@ -76,19 +80,38 @@ function tailOf(path: string): string {
   }
   try {
     const { size } = fstatSync(file);
-    const length = Math.min(size, TAIL_BYTES);
+    const length = Math.min(size, OUTPUT_BYTES_READ);
     const buffer = Buffer.alloc(length);
-    readSync(file, buffer, 0, length, size - length);
+    readSync(file, buffer, 0, length, startOfPartIn(size));
     return buffer.toString("utf8");
   } finally {
     closeSync(file);
   }
 }
 
+function readBeginningOfOutput(path: string): string {
+  return readPartOfOutput(path, () => 0);
+}
+
+function readEndOfOutput(path: string): string {
+  return readPartOfOutput(path, (size) => Math.max(0, size - OUTPUT_BYTES_READ));
+}
+
+function isExitCodeOfSignal(exitCode: number): boolean {
+  return exitCode > SIGNAL_EXIT_CODE_BASE && exitCode <= SIGNAL_EXIT_CODE_BASE + HIGHEST_SIGNAL_NUMBER;
+}
+
+function couldGateNotRun({ exitCode, timedOut }: ExecResult, beginningOfOutput: string): boolean {
+  if (timedOut) return beginningOfOutput === "";
+  return exitCode === null || isExitCodeOfSignal(exitCode);
+}
+
 /** How the command ended, in the words a person would use. */
 function endingOf(gate: GateSpec, result: ExecResult): string {
   if (result.startError !== undefined) return `could not start: ${result.startError}`;
   if (result.timedOut) return `stopped after ${gate.timeoutMs} ms`;
+  if (result.exitCode === null) return "ended by a signal, with no exit code";
+  if (isExitCodeOfSignal(result.exitCode)) return `ended by a signal, with exit code ${result.exitCode}`;
   return `exit code ${result.exitCode}`;
 }
 
@@ -96,6 +119,21 @@ function endingOf(gate: GateSpec, result: ExecResult): string {
 function detailOf(output: string, ending: string): string {
   const room = MAX_GATE_DETAIL_CHARS - ending.length - 1;
   return `${output.trimEnd().slice(-room)}\n${ending}`;
+}
+
+function describeGateThatCouldNotRun(beginningOfOutput: string, ending: string): string {
+  const printed = beginningOfOutput === "" ? NOTHING_PRINTED : beginningOfOutput;
+  return `${ending}\n${printed}`.slice(0, MAX_GATE_DETAIL_CHARS).trimEnd();
+}
+
+function outcomeOfGateNotPassed(gate: GateSpec, result: ExecResult, outputFile: string): GateOutcome {
+  const ending = endingOf(gate, result);
+  const beginning = readBeginningOfOutput(outputFile);
+  if (couldGateNotRun(result, beginning)) {
+    const detail = describeGateThatCouldNotRun(beginning, ending);
+    return { kind: "could_not_run", gate: gate.name, detail };
+  }
+  return { kind: "failed", gate: gate.name, detail: detailOf(readEndOfOutput(outputFile), ending) };
 }
 
 function folderNameOf(position: number, gate: GateSpec): string {
@@ -245,8 +283,7 @@ export class CommandGates implements GateRunner {
       const result = await runCommand(dir, held, this.options.slowestPollMs, stopMarkOf(folder));
       if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
       if (result.exitCode === 0 && !result.timedOut) continue;
-      const detail = detailOf(tailOf(join(dir, OUTPUT_FILE)), endingOf(gate, result));
-      return { kind: "failed", gate: gate.name, detail };
+      return outcomeOfGateNotPassed(gate, result, join(dir, OUTPUT_FILE));
     }
     return { kind: "passed" };
   }
