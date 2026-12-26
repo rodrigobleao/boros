@@ -29,22 +29,24 @@ const AS_WRITTEN = "--format=%H%n%aI%n%cI%n%an%n%ae%n%B%x00";
 /** How `git merge-tree` ends when both sides changed the same lines. It ends otherwise when it could not work. */
 const CLASH_STATUS = 1;
 
-/**
- * The tree of two commits merged, from the newest commit that both grew from, as git writes it in
- * the repository without touching any folder: or nothing, when both changed the same lines. Git
- * that could not work is an error that starts with `failed` and says what git said.
- */
+const MERGE_NAMING_CLASHING_PATHS = ["merge-tree", "--name-only", "-z", "--no-messages"];
+
+type Clashed = { readonly kind: "clashed"; readonly paths: readonly string[] };
+
 export async function mergedTree(
   cwd: string,
   bound: Bound | undefined,
   commits: { readonly ours: string; readonly theirs: string },
   failed: string,
-): Promise<string | undefined> {
+  more?: Readonly<Record<string, string>>,
+): Promise<{ readonly kind: "merged"; readonly tree: string } | Clashed> {
   // Given two commits, git writes the tree of their merge and prints its name, and no more when they do not clash.
-  const merged = await git(cwd, ["merge-tree", commits.ours, commits.theirs], bound);
-  if (merged.status === CLASH_STATUS) return undefined;
+  const merged = await git(cwd, [...MERGE_NAMING_CLASHING_PATHS, commits.ours, commits.theirs], bound, more);
+  if (merged.status === CLASH_STATUS) {
+    return { kind: "clashed", paths: merged.output.split(ENTRY_END).slice(1, -1) };
+  }
   if (!merged.ok) throw new Error(`${failed}. Git said: ${merged.output}`);
-  return merged.output;
+  return { kind: "merged", tree: merged.output.replace(ENTRY_END, "") };
 }
 
 /**
@@ -80,10 +82,6 @@ export async function mustBeOnBranch(checkout: Bound, branch: string): Promise<v
 }
 
 /**
- * The commits that a stream made since it left the trunk, made again on top of the trunk, each on
- * the one before. Answers the last of them, or nothing when one of them and the trunk changed the
- * same lines. Only commits are written: no branch moves, and the folder is not touched.
- *
  * A commit is the change from its first parent, whatever else it grew from. Git merges it into what
  * was made so far through a commit of that parent which holds the files made so far: the parent is
  * then what both sides are compared with. A commit that leaves those files as they are brings
@@ -93,7 +91,11 @@ export async function mustBeOnBranch(checkout: Bound, branch: string): Promise<v
  * dates. So the same commits on the same trunk give the same commits, whoever makes them and
  * whenever: a rebase that is done again ends where the first one did.
  */
-async function madeAgain(checkout: Bound, from: string, trunk: string): Promise<string | undefined> {
+async function madeAgain(
+  checkout: Bound,
+  from: string,
+  trunk: string,
+): Promise<{ readonly kind: "made"; readonly head: string } | Clashed> {
   const fork = await outputInside(checkout, ["merge-base", from, trunk]);
   const listed = ["log", "--reverse", "--first-parent", AS_WRITTEN, `${fork}..${from}`];
   let onto = trunk;
@@ -106,14 +108,28 @@ async function madeAgain(checkout: Bound, from: string, trunk: string): Promise<
     const ours = await outputInside(checkout, ["commit-tree", held, "-p", `${commit}^`, "-m", commit]);
     const failed = `The commit ${commit} could not be made again on ${onto}`;
     const merged = await mergedTree(checkout.workTree, checkout, { ours, theirs: commit }, failed);
-    if (merged === undefined) return undefined;
-    if (merged === held) continue;
+    if (merged.kind !== "merged") return merged;
+    if (merged.tree === held) continue;
     const by = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: written };
-    const same = ["commit-tree", merged, "-p", onto, "-m", message.join("\n")];
+    const same = ["commit-tree", merged.tree, "-p", onto, "-m", message.join("\n")];
     onto = await gitOutput(checkout.workTree, same, checkout, { ...by, GIT_COMMITTER_DATE: committed });
-    held = merged;
+    held = merged.tree;
   }
-  return onto;
+  return { kind: "made", head: onto };
+}
+
+async function findClashingPathsOfWholeWork(
+  checkout: Bound,
+  work: string,
+  trunk: string,
+  pathsOfClashedCommit: readonly string[],
+): Promise<readonly string[]> {
+  const failed = `The files that clash between the work at ${work} and the trunk at ${trunk} could not be read`;
+  const commits = { ours: trunk, theirs: work };
+  // why: the folder holds the attributes of the stream, and a replanting merges by those of the trunk; held by "are told by the attributes of the trunk, which say how a replanting merges each file"
+  const attributes = { GIT_ATTR_SOURCE: trunk };
+  const whole = await mergedTree(checkout.workTree, checkout, commits, failed, attributes);
+  return whole.kind === "clashed" && whole.paths.length > 0 ? whole.paths : pathsOfClashedCommit;
 }
 
 /**
@@ -139,7 +155,7 @@ export async function rebaseOn(
   branch: string,
   trunk: string,
   retries: Retries = REBASE_RETRIES,
-): Promise<"rebased" | "conflict"> {
+): Promise<{ readonly kind: "rebased" } | { readonly kind: "conflict"; readonly paths: readonly string[] }> {
   let said = "";
   // The first try waits for nothing. Each of the others comes after its wait.
   for (const wait of [undefined, ...retries.pausesMs]) {
@@ -147,12 +163,14 @@ export async function rebaseOn(
     const was = await outputInside(checkout, ["rev-parse", branchRef(branch)]);
     const top = await outputInside(checkout, ["rev-parse", trunk]);
     const made = await madeAgain(checkout, was, top);
-    if (made === undefined) return "conflict";
-    const moved = await inside(checkout, ["update-ref", branchRef(branch), made, was]);
+    if (made.kind !== "made") {
+      return { kind: "conflict", paths: await findClashingPathsOfWholeWork(checkout, was, top, made.paths) };
+    }
+    const moved = await inside(checkout, ["update-ref", branchRef(branch), made.head, was]);
     const onTop = ["merge-base", "--is-ancestor", top, branchRef(branch)];
     if (moved.ok || (await inside(checkout, onTop)).ok) {
       await backOnBranch(checkout, branch);
-      return "rebased";
+      return { kind: "rebased" };
     }
     said = moved.output;
   }

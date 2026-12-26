@@ -52,7 +52,7 @@ async function refused(
   const lowered = await work(second, stream);
   const raised = await work(first, trunk);
   expect(await workspaces.integrate(project, first, raised)).toMatchObject({ kind: "merged" });
-  expect(await workspaces.integrate(project, second, lowered)).toEqual({ kind: "conflict" });
+  expect(await workspaces.integrate(project, second, lowered)).toMatchObject({ kind: "conflict" });
 }
 
 /** Every file of the workspace that git sees, with its text, and what git says of each. */

@@ -93,7 +93,7 @@ describe("a stream whose folder another git still holds when it is rebased", () 
     const { checkout, lock } = await behindTheTrunk();
     writeFileSync(lock, "");
 
-    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toBe("rebased");
+    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toEqual({ kind: "rebased" });
     expect(made).toEqual([1, 2, 3]);
   });
 
@@ -105,7 +105,7 @@ describe("a stream whose folder another git still holds when it is rebased", () 
     const { checkout, lock, trunk, sealed } = await behindTheTrunk();
     writeFileSync(lock, "");
 
-    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toBe("rebased");
+    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toEqual({ kind: "rebased" });
     expect((await git(checkout.workTree, ["merge-base", "--is-ancestor", trunk, "HEAD"], checkout)).ok).toBe(
       true,
     );
@@ -136,7 +136,10 @@ describe("a stream that changed the same lines as the trunk", () => {
     const { retries, made } = waits(3);
     const { checkout, sealed } = await behindTheTrunk(retries, "prices.txt", "8\n");
 
-    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toBe("conflict");
+    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toEqual({
+      kind: "conflict",
+      paths: ["prices.txt"],
+    });
     expect(made).toEqual([]);
     expect(await settled(checkout)).toEqual({ branch: BRANCH, head: sealed, loose: "" });
   });
@@ -147,11 +150,11 @@ describe("a stream that nothing holds", () => {
     const { retries, made } = waits(3);
     const { checkout, sealed } = await behindTheTrunk();
 
-    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toBe("rebased");
+    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toEqual({ kind: "rebased" });
     const once = await settled(checkout);
     expect(once).toMatchObject({ branch: BRANCH, loose: "" });
     expect(once.head).not.toBe(sealed);
-    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toBe("rebased");
+    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toEqual({ kind: "rebased" });
     expect(await settled(checkout)).toEqual(once);
     expect(made).toEqual([]);
   });
@@ -167,7 +170,7 @@ describe("a workspace whose folder changed while a rebase waited", () => {
     const { checkout, lock, sealed } = await behindTheTrunk();
     writeFileSync(lock, "");
 
-    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toBe("rebased");
+    expect(await rebaseOn(checkout, BRANCH, "main", retries)).toEqual({ kind: "rebased" });
     const after = await settled(checkout);
     expect(after).toMatchObject({ branch: BRANCH, loose: "" });
     expect(after.head).not.toBe(sealed);

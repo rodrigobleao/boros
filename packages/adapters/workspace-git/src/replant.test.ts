@@ -55,7 +55,10 @@ async function clashing() {
   const lowered = await work(second, { "prices.txt": "8\n", "notes.txt": "cheaper\n", "old.txt": undefined });
   const raised = await work(first, { "prices.txt": "12\n", "README.md": "A shop, with books.\n" });
   expect(await workspaces.integrate(project, first, raised)).toMatchObject({ kind: "merged" });
-  expect(await workspaces.integrate(project, second, lowered)).toEqual({ kind: "conflict" });
+  expect(await workspaces.integrate(project, second, lowered)).toEqual({
+    kind: "conflict",
+    clashing: { count: 1, paths: ["prices.txt"] },
+  });
   return { lowered, raised };
 }
 
@@ -143,7 +146,10 @@ describe("the work of a stream that the trunk refused, put on top of the trunk",
     const done = await work(second, { "notes.txt": "cheaper\n" }, 1);
     const raised = await work(first, { "prices.txt": "12\n" });
     await workspaces.integrate(project, first, raised);
-    expect(await workspaces.integrate(project, second, done)).toEqual({ kind: "conflict" });
+    expect(await workspaces.integrate(project, second, done)).toEqual({
+      kind: "conflict",
+      clashing: { count: 1, paths: ["prices.txt"] },
+    });
 
     const { path } = await workspaces.replant(project, second);
     expect(readFileSync(join(path, "prices.txt"), "utf8")).toContain("=======\n8\n");

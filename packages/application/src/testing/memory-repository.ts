@@ -1,4 +1,11 @@
-import { type AddedLine, type Change, type CommitId, CommitIdSchema } from "@boros/kernel";
+import {
+  type AddedLine,
+  type Change,
+  type CommitId,
+  CommitIdSchema,
+  countAndNameClashingPaths,
+  type IntegrationOutcome,
+} from "@boros/kernel";
 import { compareLinesOfTexts } from "./line-diff.ts";
 
 /** What each file of a folder or of a commit says, by its path. */
@@ -8,6 +15,10 @@ export type Files = ReadonlyMap<string, string>;
 type Commit = { readonly files: Files; readonly line: readonly CommitId[] };
 
 type ReplayedCommit = { readonly was: CommitId; readonly made: CommitId };
+
+type Replay =
+  | { readonly kind: "replayed"; readonly commits: readonly ReplayedCommit[] }
+  | Extract<IntegrationOutcome, { readonly kind: "conflict" }>;
 
 /** The lines that git writes around the two versions of a file that clashed. */
 const BEFORE_OURS = "<<<<<<< the trunk\n";
@@ -45,7 +56,7 @@ function putChangeOnTopOf(ours: Files, base: Files, theirs: Files): { files: Fil
         untouched ? changed : `${BEFORE_OURS}${said(ours, path)}${BETWEEN}${changed}${AFTER_THEIRS}`,
       );
   }
-  return { files, clashing };
+  return { files, clashing: clashing.sort() };
 }
 
 export class MemoryRepository {
@@ -127,19 +138,23 @@ export class MemoryRepository {
     return putChangeOnTopOf(this.filesOf(this.trunk), this.filesOf(this.forkOf(work)), this.filesOf(work));
   }
 
-  replayOnTrunk(head: CommitId): ReplayedCommit[] | undefined {
+  replayOnTrunk(head: CommitId): Replay {
     const line = this.lineOf(head);
     let before = this.forkOf(head);
     let onto = this.trunk;
     const replayed: ReplayedCommit[] = [];
     for (const was of line.slice(line.indexOf(before) + 1)) {
       const onTop = putChangeOnTopOf(this.filesOf(onto), this.filesOf(before), this.filesOf(was));
-      if (onTop.clashing.length > 0) return undefined;
+      if (onTop.clashing.length > 0) {
+        const ofWholeWork = this.onTop(head).clashing;
+        const paths = ofWholeWork.length > 0 ? ofWholeWork : onTop.clashing;
+        return { kind: "conflict", clashing: countAndNameClashingPaths(paths) };
+      }
       onto = this.commit(onTop.files, onto);
       replayed.push({ was, made: onto });
       before = was;
     }
-    return replayed;
+    return { kind: "replayed", commits: replayed };
   }
 
   /**

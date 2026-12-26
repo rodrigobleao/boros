@@ -1,5 +1,6 @@
 import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { describePathsThatClash } from "./clashing-paths-contract.ts";
 import { describeKeptCandidates } from "./kept-candidate-contract.ts";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
 import { describeIssueReferencesInMessage } from "./requested-lines-contract.ts";
@@ -279,6 +280,7 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeKeepingReviewed(name, make);
   describeShelving(name, make);
   describeTheWayIntoTheTrunk(name, make);
+  describePathsThatClash(name, make);
   describeReadingTheTrunk(name, make);
   describePathsChangedByStep(name, make);
   describeIssueReferencesInMessage(name, make);

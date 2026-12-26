@@ -197,7 +197,10 @@ describe("a stream that changed the same lines as the trunk, in one of its steps
     const kept = () => readdirSync(checkout.gitDir).sort();
     const before = kept();
 
-    expect(await workspaces.integrate(project, second, sealed)).toEqual({ kind: "conflict" });
+    expect(await workspaces.integrate(project, second, sealed)).toEqual({
+      kind: "conflict",
+      clashing: { count: 1, paths: ["model.txt"] },
+    });
     expect(await commitAt(project.repository, BRANCH)).toBe(sealed);
     expect(await gitOutput(checkout.workTree, ["symbolic-ref", "HEAD"], checkout)).toBe(BRANCH);
     expect(await gitOutput(checkout.workTree, ["status", "--porcelain"], checkout)).toBe("");

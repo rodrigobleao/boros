@@ -1,5 +1,10 @@
 import type { ProjectConfig } from "@boros/application";
-import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import {
+  type CommitId,
+  countAndNameClashingPaths,
+  type IntegrationOutcome,
+  type StreamId,
+} from "@boros/kernel";
 import { branchHead, isAncestor } from "./checkout.ts";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { offeredBranch } from "./offer.ts";
@@ -121,5 +126,7 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
     return inTheTrunk(at, head);
   }
   const outcome = await rebaseOn(checkout, at.leftovers.branch, branchRef(at.trunk), at.retries);
-  return outcome === "conflict" ? { kind: "conflict" } : backToTheGates(at, checkout);
+  if (outcome.kind === "rebased") return backToTheGates(at, checkout);
+  const clashing = countAndNameClashingPaths(outcome.paths);
+  return { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) };
 }

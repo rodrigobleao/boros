@@ -29,14 +29,14 @@ export async function onTrunkOf(
   const top = await gitOutput(repository, ["rev-parse", branchRef(trunk)]);
   if (await isAncestor(repository, top, candidate)) return candidate;
   const failed = `The candidate ${candidate} could not be put on ${top}`;
-  const tree = await mergedTree(repository, undefined, { ours: top, theirs: candidate }, failed);
-  if (tree === undefined) return candidate;
+  const merged = await mergedTree(repository, undefined, { ours: top, theirs: candidate }, failed);
+  if (merged.kind === "clashed") return candidate;
   // Its two dates, one on each line.
   // unobservable: fence: without it git gives the dates of every commit, and the first two lines are still the candidate's
   const dates = await gitOutput(repository, ["log", "-1", "--format=%aI%n%cI", candidate]);
   const [written = "", committed = ""] = dates.split("\n");
   const dated = { GIT_AUTHOR_DATE: written, GIT_COMMITTER_DATE: committed };
   const message = `The candidate ${candidate} on the trunk at ${top}`;
-  const made = ["commit-tree", tree, "-p", top, "-m", message];
+  const made = ["commit-tree", merged.tree, "-p", top, "-m", message];
   return CommitIdSchema.parse(await gitOutput(repository, made, undefined, dated));
 }

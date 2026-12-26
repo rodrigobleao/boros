@@ -43,7 +43,10 @@ async function replanted(): Promise<string> {
   const lowered = await work(second, { "prices.txt": "8\n", "taxes.txt": "0\n", "notes.txt": "cheaper\n" });
   const raised = await work(first, { "prices.txt": "12\n", "taxes.txt": "2\n" });
   expect(await workspaces.integrate(project, first, raised)).toMatchObject({ kind: "merged" });
-  expect(await workspaces.integrate(project, second, lowered)).toEqual({ kind: "conflict" });
+  expect(await workspaces.integrate(project, second, lowered)).toEqual({
+    kind: "conflict",
+    clashing: { count: 2, paths: ["prices.txt", "taxes.txt"] },
+  });
   return (await workspaces.replant(project, second)).path;
 }
 
@@ -177,7 +180,10 @@ async function replantedAgainWithMarks(): Promise<void> {
   const lowered = await work(second, { "prices.txt": "8\n" });
   const raised = await work(first, { "prices.txt": "12\n" });
   await workspaces.integrate(project, first, raised);
-  expect(await workspaces.integrate(project, second, lowered)).toEqual({ kind: "conflict" });
+  expect(await workspaces.integrate(project, second, lowered)).toEqual({
+    kind: "conflict",
+    clashing: { count: 1, paths: ["prices.txt"] },
+  });
   await workspaces.replant(project, second);
   expect(await workspaces.marksLeft(project, second)).not.toEqual([]);
 }

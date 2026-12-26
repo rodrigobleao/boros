@@ -299,9 +299,9 @@ export class MemoryWorkspaces {
       repository.trunk = workspace.head;
       return this.inTheTrunk(stream, workspace.head);
     }
-    const replayed = repository.replayOnTrunk(workspace.head);
-    if (!replayed) return { kind: "conflict" };
-    for (const { was, made } of replayed) {
+    const replay = repository.replayOnTrunk(workspace.head);
+    if (replay.kind === "conflict") return replay;
+    for (const { was, made } of replay.commits) {
       workspace.steps.set(made, workspace.steps.get(was));
       workspace.head = made;
     }

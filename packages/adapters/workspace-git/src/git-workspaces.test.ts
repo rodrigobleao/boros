@@ -157,7 +157,10 @@ describe("integrating a stream", () => {
     const lowered = await work(second, "prices.txt", "8\n", "Lower the price");
     await workspaces.integrate(project, first, raised);
 
-    expect(await workspaces.integrate(project, second, lowered)).toEqual({ kind: "conflict" });
+    expect(await workspaces.integrate(project, second, lowered)).toEqual({
+      kind: "conflict",
+      clashing: { count: 1, paths: ["prices.txt"] },
+    });
     expect(await commitAt(project.repository, "main")).toBe(raised);
     const { path } = await workspaces.locate(project, second);
     expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");

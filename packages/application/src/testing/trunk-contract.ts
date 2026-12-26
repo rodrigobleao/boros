@@ -9,6 +9,8 @@ import {
   type WorkspacesUnderTest,
 } from "./workspaces-under-test.ts";
 
+const CLASH_OF_PRICES = { kind: "conflict", clashing: { count: 1, paths: ["prices.txt"] } };
+
 /**
  * The second stream lowers the price and adds a note, and other work raises the price in the trunk
  * first: the trunk refuses the stream. Answers the commit that it refused.
@@ -17,7 +19,7 @@ export async function clashing(under: WorkspacesUnderTest) {
   const lowered = await sealed(under, second, { "prices.txt": "8\n", "notes.txt": "cheaper\n" });
   await under.moveTrunk("prices.txt", "12\n");
   await under.moveTrunk("README.md", "A shop, with maps.\n");
-  expect(await under.workspaces.integrate(under.project, second, lowered)).toEqual({ kind: "conflict" });
+  expect(await under.workspaces.integrate(under.project, second, lowered)).toEqual(CLASH_OF_PRICES);
   return lowered;
 }
 
@@ -113,7 +115,7 @@ export function describeTheWayIntoTheTrunk(name: string, make: MakeWorkspaces): 
       const lowered = await clashing(under);
       const moved = await under.trunk();
 
-      expect(await under.workspaces.integrate(under.project, second, lowered)).toEqual({ kind: "conflict" });
+      expect(await under.workspaces.integrate(under.project, second, lowered)).toEqual(CLASH_OF_PRICES);
       expect(await under.trunk()).toBe(moved);
       const { path } = await under.workspaces.locate(under.project, second);
       expect(await under.read(path, "prices.txt")).toBe("8\n");

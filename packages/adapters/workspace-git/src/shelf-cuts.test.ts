@@ -213,7 +213,10 @@ describe("a replanting that began and did not end, in a workspace that is then s
     const lowered = await work(first, "8\n");
     const raised = await work(second, "12\n");
     expect(await boros().integrate(project, second, raised)).toMatchObject({ kind: "merged" });
-    expect(await boros().integrate(project, first, lowered)).toEqual({ kind: "conflict" });
+    expect(await boros().integrate(project, first, lowered)).toEqual({
+      kind: "conflict",
+      clashing: { count: 1, paths: ["prices.txt"] },
+    });
     dyingBefore('*"merge --squash"*');
     await expect(boros().replant(project, first)).rejects.toThrow();
     unwatch();

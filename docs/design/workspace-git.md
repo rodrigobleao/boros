@@ -37,7 +37,7 @@ The files of `src/`:
 - `tracked.ts` folds into `changes.ts`.
 - The turns are one `Turns` of the application for each repository (`packages/application/src/turns.ts:7`), in place of the map and `inTurn` (`git-workspaces.ts:68`, `:96-104`).
 - "Hold a commit and nothing else" is one function of `checkout.ts`, which takes the checkout and the commit: a hard reset, then a clean forced twice.
-- It answers what git answered and throws nothing: `backOnBranch` (`rebase.ts:59-65`) trusts none of its steps, and the three other callers fail when it failed, as they do today (`git-workspaces.ts:186-188`, `replant.ts:78-80`, `seal.ts:83-85`).
+- It answers what git answered and throws nothing: `backOnBranch` (`rebase.ts:61-67`) trusts none of its steps, and the three other callers fail when it failed, as they do today (`git-workspaces.ts:186-188`, `replant.ts:78-80`, `seal.ts:83-85`).
 
 Names, in `names.ts`, new:
 
@@ -46,7 +46,7 @@ Names, in `names.ts`, new:
 - A `Branch` is made from a stream, from the trunk and the remote branch of a project, and from a stream for its offered branch (`offer.ts:8`).
 - A `Ref` is made from a `Branch` (`branchRef`, which moves here from `git.ts:140`) and by the functions that name what boros keeps beside the branches (`candidate.ts:28`, `replant.ts:18`, `seal.ts:21`, `shelf.ts:71`).
 - A commit is the kernel's `CommitId`.
-- A function that takes the branch of a stream and the trunk takes the trunk as its `Ref`, as `git-workspaces.ts:203` and `integrate.ts:123` already pass it: the two then have two types.
+- A function that takes the branch of a stream and the trunk takes the trunk as its `Ref`, as `git-workspaces.ts:203` and `integrate.ts:128` already pass it: the two then have two types.
 - The port and the project file keep plain text: the brands do not leave the adapter.
 
 Constants, in `constants.ts`, new:
@@ -77,7 +77,7 @@ A repository with submodules:
 | ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Submodules                | Not supported, and said by the look and the charter                 | The owner decided it on 2026-12-23; the code already leaves a link alone and enters none                            | `nested.ts:41-64`; `git.ts:43-50`           | Costly: boros would have to start git inside a repository that a run can write, which it refuses today |
 | What a brand covers       | Three brands inside the adapter; the port keeps plain text          | A brand in the port would change every adapter, fake and suite of `Workspaces` for a swap that can only happen here | `packages/application/src/ports.ts:197`     | Costly once other packages import them                                                                 |
-| The trunk beside a branch | Passed as its `Ref`                                                 | Two values of one brand in a row could still be swapped                                                             | `replant.ts:66-71`; `rebase.ts:137-142`     | Cheap                                                                                                  |
+| The trunk beside a branch | Passed as its `Ref`                                                 | Two values of one brand in a row could still be swapped                                                             | `replant.ts:66-71`; `rebase.ts:153-158`     | Cheap                                                                                                  |
 | The two modules           | The orders of the port, and the checkout of a stream made ready     | They are the two things the file does; the second is 96 lines with a state of its own                               | `git-workspaces.ts:60-182`                  | Cheap                                                                                                  |
 | The queue of turns        | The application's `Turns`, one for each repository                  | The adapter writes the same queue a second time                                                                     | `turns.ts:7-15`; `git-workspaces.ts:96-104` | Cheap                                                                                                  |
 | The protocols             | None, but `https`, `ssh` and `file` on a call that reaches a remote | boros fetches and pushes, so not all can be refused; a call that reaches no remote needs none                       | Record 0021; `project.ts:49`                | Cheap                                                                                                  |
