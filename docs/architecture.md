@@ -570,6 +570,9 @@ The rehearsal of a backup, `boros rehearse`, is another thing.
 - Its stream and its rounds have names made from the project, the same at every rehearsal, that start with `rehearsal-` and end in a digest.
   A rehearsal starts by clearing what one that was killed left under them, and never touches the workspace of a stream.
   So two rehearsals of one project at the same time would clear each other's work: whoever calls it asks for one at a time.
+  `takeRehearsalLock`, in `packages/cli/src/instance-lock.ts`, is how: it takes the file `rehearsal.lock` of the data folder, or answers which living process holds it.
+  That lock and `run.lock`, the one of the boros that works in the data folder, do not know each other, so a rehearsal can work beside a `boros serve`.
+  Nothing takes it yet but its tests.
 - It can be told to stop: the command under way is ended, everything is cleared and the answer says that it was stopped.
 
 `findingOfRehearsal` makes a finding of the answer, as the ones under "Looking at an installation": `ok` when everything passed, `wrong` when a command did not pass or something could not be made ready, `absent` when the project names no command, and `warn` when the rehearsal was cut short or stopped, or passed and left something behind.

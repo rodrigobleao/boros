@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { ownStart, startOf } from "@boros/jobs";
 import { failedWith, isAbsence, PRESENT_CODE } from "@boros/kernel";
 import { z } from "zod";
-import { LOCK_FILE } from "./constants.ts";
+import { LOCK_FILE, REHEARSAL_LOCK_FILE } from "./constants.ts";
 
 /** One try to take the lock, and one more after removing the lock of a dead process. */
 const ATTEMPTS = 2;
@@ -22,6 +22,10 @@ const TAKEOVER_SETTLE_MS = 300;
  */
 const HolderSchema = z.object({ pid: z.number().int().positive(), startedAt: z.string().min(1) });
 export type Holder = z.infer<typeof HolderSchema>;
+
+type LockAnswer =
+  | { readonly status: "taken"; readonly release: () => void }
+  | { readonly status: "held"; readonly holder: Holder };
 
 /**
  * The holder that the lock file names. A file that is not there names none, and so does one that a
@@ -50,7 +54,11 @@ function parsedJson(text: string): unknown {
 
 /** The boros that is working in a data folder right now, if there is one. */
 export async function workingIn(dataDir: string): Promise<Holder | undefined> {
-  const holder = written(join(dataDir, LOCK_FILE));
+  return livingHolderOfLock(join(dataDir, LOCK_FILE));
+}
+
+async function livingHolderOfLock(path: string): Promise<Holder | undefined> {
+  const holder = written(path);
   if (!holder) return undefined;
   return (await startOf(holder.pid)) === holder.startedAt ? holder : undefined;
 }
@@ -61,19 +69,38 @@ export async function workingIn(dataDir: string): Promise<Holder | undefined> {
  * A lock whose process is gone is taken over: that is what a killed boros leaves behind.
  */
 export async function acquireInstanceLock(dataDir: string): Promise<{ release: () => void }> {
-  const path = join(dataDir, LOCK_FILE);
+  const answer = await takeLockUnlessHeld(join(dataDir, LOCK_FILE));
+  if (answer.status === "taken") return answer;
+  throw new Error(`Another boros is working in this folder (process ${answer.holder.pid}).`);
+}
+
+export function takeRehearsalLock(dataDir: string): Promise<LockAnswer> {
+  return takeLockUnlessHeld(join(dataDir, REHEARSAL_LOCK_FILE));
+}
+
+async function takeLockUnlessHeld(path: string): Promise<LockAnswer> {
   const own: Holder = { pid: process.pid, startedAt: ownStart() };
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     try {
       writeFileSync(path, JSON.stringify(own), { flag: "wx" });
-      return { release: () => rmSync(path, { force: true }) };
+      return { status: "taken", release: removeLockOnce(path) };
     } catch (error) {
       if (!failedWith(error, PRESENT_CODE)) throw error;
-      const holder = await workingIn(dataDir);
-      if (holder) throw new Error(`Another boros is working in this folder (process ${holder.pid}).`);
+      const holder = await livingHolderOfLock(path);
+      if (holder) return { status: "held", holder };
       rmSync(path, { force: true });
       await sleep(TAKEOVER_SETTLE_MS);
     }
   }
   throw new Error(`Could not take the lock at ${path}.`);
+}
+
+function removeLockOnce(path: string): () => void {
+  let removed = false;
+  return () => {
+    // why: whoever took the lock after it was given back still holds it; held by "leaves the lock to the next one that took it, when it is given back twice"
+    if (removed) return;
+    rmSync(path, { force: true });
+    removed = true;
+  };
 }
