@@ -979,6 +979,7 @@ Its work is put on top of the trunk as it is now, as changes that no commit hold
 An agent settles them in the next attempt of the last step, told what happened.
 The report of the clash names the files that git could not put together, those that a program makes included, measured on the whole work of the stream against the trunk that refused it, or on the commit that clashed when the whole work clashes in no file.
 The event that grants that attempt keeps the first of them and how many there were, and says no file when git names none.
+`boros history` says how many files clashed and names the first, and says neither for a clash recorded without them.
 A file that a program makes and that the setup of the project makes again, such as a lock file, is not one for an agent to settle line by line: the project names those in `generated`, by their paths from the root of the repository, and when one of them clashes it takes the version of the trunk, or is removed when the trunk removed it.
 It is not left marked: the agent is told which were taken and the commands of the setup that make them, and makes it again if its work changed what the file is made from.
 A generated file that did not clash keeps what git made of the two.

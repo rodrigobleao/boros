@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -16,12 +24,16 @@ const first = StreamIdSchema.parse("stream-1");
 const second = StreamIdSchema.parse("stream-2");
 const BRANCH = `refs/heads/boros/${second}`;
 const LOCK = "pnpm-lock.yaml";
+const TEMPORARY_VARIABLE = "TMPDIR";
+const temporaryOfTheMachine = process.env[TEMPORARY_VARIABLE];
 const STARTING_FILES = {
   "prices.txt": "10\n",
   "model.txt": "a book\n",
   [LOCK]: "lock: 1\n",
   "shop/one.txt": "one\n",
   "shop/two.txt": "two\n",
+  " back room/notes.txt": "a note\n",
+  "-front/notes.txt": "a note\n",
 };
 
 type ChangeInFolder = (folder: string) => void;
@@ -30,14 +42,23 @@ let cases = 0;
 let folder: string;
 let project: ProjectConfig;
 let workspaces: GitWorkspaces;
+let temporary: string;
 let unwatch = () => {};
-afterEach(() => unwatch());
+afterEach(() => {
+  unwatch();
+  unwatch = () => {};
+  if (temporaryOfTheMachine === undefined) delete process.env[TEMPORARY_VARIABLE];
+  else process.env[TEMPORARY_VARIABLE] = temporaryOfTheMachine;
+});
 
 beforeEach(async () => {
   folder = join(root, `case-${++cases}`);
   const repository = await createRepository(folder, STARTING_FILES);
   project = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository, generated: [LOCK] });
   workspaces = new GitWorkspaces(join(folder, "workspaces"));
+  temporary = join(folder, "temporary");
+  mkdirSync(temporary);
+  process.env[TEMPORARY_VARIABLE] = temporary;
 });
 
 const writing =
@@ -129,6 +150,75 @@ describe("the files that git names in a clash with the trunk", () => {
   });
 });
 
+describe("the attributes of the trunk, by which the files of a clash are told", () => {
+  const NOTES = [" back room/notes.txt", "-front/notes.txt"];
+  const ONLY_PRICES = { kind: "conflict", clashing: { count: 1, paths: ["prices.txt"] } };
+
+  const writingEverywhere = (text: string, price: string) =>
+    writing({ ...Object.fromEntries(NOTES.map((name) => [name, text])), "prices.txt": price });
+
+  async function clashWithAttributesInFolders() {
+    const refused = await sealChange(second, writingEverywhere("a novel\n", "8\n"));
+    const union = "notes.txt merge=union\n";
+    const attributes = { " back room/.gitattributes": union, "-front/.gitattributes": union };
+    const trunk = await enterTrunk(writingEverywhere("an atlas\n", "12\n"), writing(attributes));
+    return { refused, trunk };
+  }
+
+  it("are those of each of its folders, whatever the name of the folder starts with", async () => {
+    const { refused } = await clashWithAttributesInFolders();
+
+    expect(await workspaces.integrate(project, second, refused)).toStrictEqual(ONLY_PRICES);
+    expect(await pathsUnmergedOnceReplanted()).toEqual(["prices.txt"]);
+  });
+
+  it("are not those that the stream alone wrote, which a replanting does not merge by", async () => {
+    const attributes = { ".gitattributes": "model.txt merge=union\n" };
+    const novel = writing({ "model.txt": "a novel\n", "prices.txt": "8\n", ...attributes });
+    const refused = await sealChange(second, novel);
+    await enterTrunk(writing({ "model.txt": "an atlas\n", "prices.txt": "12\n" }));
+
+    const paths = ["model.txt", "prices.txt"];
+    expect(await workspaces.integrate(project, second, refused)).toStrictEqual({
+      kind: "conflict",
+      clashing: { count: 2, paths },
+    });
+    expect(await pathsUnmergedOnceReplanted()).toEqual(paths);
+  });
+
+  it("are written alone in a folder made for them, in the temporary folder of the machine, which is then gone", async () => {
+    const { refused, trunk } = await clashWithAttributesInFolders();
+    const seen = join(folder, "seen.txt");
+    unwatch = watchingGit(join(folder, "watching"), {
+      before: `case "$*" in *" merge-tree "*" ${trunk} ${refused}") { echo "$GIT_WORK_TREE"; find . -type f | sort; } > '${seen}' ;; esac`,
+    });
+
+    expect(await workspaces.integrate(project, second, refused)).toStrictEqual(ONLY_PRICES);
+    const [read = "", ...files] = readFileSync(seen, "utf8").trimEnd().split("\n");
+    expect(read.replace(temporary, "TEMPORARY")).toMatch(
+      new RegExp(`^TEMPORARY/boros-attributes-[A-Za-z0-9]{6}/${trunk}$`),
+    );
+    expect(files).toEqual(["./ back room/.gitattributes", "./-front/.gitattributes"]);
+    expect(readdirSync(temporary)).toEqual([]);
+  });
+
+  it("are the same by a git whose merge crashes when it is told where to read the attributes", async () => {
+    const { refused } = await clashWithAttributesInFolders();
+    unwatch = watchingGit(join(folder, "watching"), {
+      before: `case "$GIT_ATTR_SOURCE $*" in " "*) ;; *" merge-tree "*) echo "Segmentation fault" >&2; exit 139 ;; esac`,
+    });
+
+    expect(await workspaces.integrate(project, second, refused)).toStrictEqual(ONLY_PRICES);
+  });
+
+  it("are the same by a git that does not know it may be told where to read the attributes", async () => {
+    const { refused } = await clashWithAttributesInFolders();
+    unwatch = watchingGit(join(folder, "watching"), { before: "unset GIT_ATTR_SOURCE" });
+
+    expect(await workspaces.integrate(project, second, refused)).toStrictEqual(ONLY_PRICES);
+  });
+});
+
 describe("a clash in which git names no file, as when the trunk split a folder that the stream adds to", () => {
   it("is a conflict that says no path, as often as it is asked, and moves nothing", async () => {
     const refused = await sealChange(second, writing({ "shop/three.txt": "three\n" }));
@@ -166,6 +256,7 @@ describe("a clash whose files git could not tell", () => {
       ),
     );
     unwatch();
+    expect(readdirSync(temporary)).toEqual([]);
     expect(await commitAt(project.repository, BRANCH)).toBe(refused);
     expect(await workspaces.integrate(project, second, refused)).toStrictEqual({
       kind: "conflict",

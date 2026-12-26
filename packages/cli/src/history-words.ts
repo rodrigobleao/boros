@@ -1,4 +1,5 @@
-import type { Actor, Feedback, Judges, Place } from "@boros/kernel";
+import { countWithNoun, oneLine } from "@boros/application";
+import type { Actor, Clashing, Feedback, Judges, Place } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 
 /** The words that several kinds of lines of the history are made of. */
@@ -31,3 +32,21 @@ export const FAILURE_IN_WORDS: Readonly<Record<Feedback["kind"], string>> = {
   conflict: "a trunk that took the same lines",
   broken_after_rebase: "a trunk that moved under the work and broke it",
 };
+
+function describeClashingFiles(clashing: Clashing | undefined): string {
+  if (clashing === undefined) return "";
+  const files = ` in ${countWithNoun(clashing.count, "file")}`;
+  const [first] = clashing.paths;
+  if (first === undefined) return files;
+  return `${files}, ${clashing.count === 1 ? "" : "the first "}${oneLine(first)}`;
+}
+
+export function describeFailureBeforeRetry(feedback: Feedback): string {
+  const failure = FAILURE_IN_WORDS[feedback.kind];
+  switch (feedback.kind) {
+    case "conflict":
+      return `${failure}${describeClashingFiles(feedback.clashing)}`;
+    default:
+      return failure;
+  }
+}

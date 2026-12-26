@@ -1,4 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 
 /**
@@ -31,6 +35,9 @@ const CLASH_STATUS = 1;
 
 const MERGE_NAMING_CLASHING_PATHS = ["merge-tree", "--name-only", "-z", "--no-messages"];
 
+const ATTRIBUTES_FOLDER_PREFIX = "boros-attributes-";
+const EVERY_ATTRIBUTES_FILE = ":(glob)**/.gitattributes";
+
 type Clashed = { readonly kind: "clashed"; readonly paths: readonly string[] };
 
 export async function mergedTree(
@@ -38,10 +45,9 @@ export async function mergedTree(
   bound: Bound | undefined,
   commits: { readonly ours: string; readonly theirs: string },
   failed: string,
-  more?: Readonly<Record<string, string>>,
 ): Promise<{ readonly kind: "merged"; readonly tree: string } | Clashed> {
   // Given two commits, git writes the tree of their merge and prints its name, and no more when they do not clash.
-  const merged = await git(cwd, [...MERGE_NAMING_CLASHING_PATHS, commits.ours, commits.theirs], bound, more);
+  const merged = await git(cwd, [...MERGE_NAMING_CLASHING_PATHS, commits.ours, commits.theirs], bound);
   if (merged.status === CLASH_STATUS) {
     return { kind: "clashed", paths: merged.output.split(ENTRY_END).slice(1, -1) };
   }
@@ -125,11 +131,17 @@ async function findClashingPathsOfWholeWork(
   pathsOfClashedCommit: readonly string[],
 ): Promise<readonly string[]> {
   const failed = `The files that clash between the work at ${work} and the trunk at ${trunk} could not be read`;
-  const commits = { ours: trunk, theirs: work };
-  // why: the folder holds the attributes of the stream, and a replanting merges by those of the trunk; held by "are told by the attributes of the trunk, which say how a replanting merges each file"
-  const attributes = { GIT_ATTR_SOURCE: trunk };
-  const whole = await mergedTree(checkout.workTree, checkout, commits, failed, attributes);
-  return whole.kind === "clashed" && whole.paths.length > 0 ? whole.paths : pathsOfClashedCommit;
+  const scratch = await mkdtemp(join(tmpdir(), ATTRIBUTES_FOLDER_PREFIX));
+  try {
+    // why: the folder holds the attributes of the stream, and a replanting merges by those of the trunk; held by "are told by the attributes of the trunk, which say how a replanting merges each file"
+    const merging = { ...checkout, workTree: `${scratch}/${trunk}` };
+    // why: with GIT_ATTR_SOURCE a merge-tree older than git 2.43 crashes, and one older than 2.41 reads the attributes of the folder; held by "are the same by a git whose merge crashes when it is told where to read the attributes"
+    await exportTree(checkout, trunk, merging.workTree, EVERY_ATTRIBUTES_FILE);
+    const whole = await mergedTree(merging.workTree, merging, { ours: trunk, theirs: work }, failed);
+    return whole.kind === "clashed" && whole.paths.length > 0 ? whole.paths : pathsOfClashedCommit;
+  } finally {
+    await rm(scratch, { recursive: true });
+  }
 }
 
 /**

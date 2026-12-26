@@ -43,9 +43,12 @@ async function recordOf(checkout: Bound): Promise<string> {
 
 /** The files that git could not put together, each once: git lists one entry per version. */
 export async function unmergedPaths(checkout: Bound): Promise<string[]> {
-  const listed = await outputInside(checkout, ["ls-files", "--unmerged", "-z"]);
+  return [...new Set(pathsOfIndexEntries(await outputInside(checkout, ["ls-files", "--unmerged", "-z"])))];
+}
+
+export function pathsOfIndexEntries(listed: string): string[] {
   const entries = listed.split(ENTRY_END).filter((entry) => entry !== "");
-  return [...new Set(entries.map((entry) => entry.slice(entry.indexOf(PATH_START) + 1)))];
+  return entries.map((entry) => entry.slice(entry.indexOf(PATH_START) + 1));
 }
 
 /** Writes which files a replanting left marked. Written again, it says the same. */

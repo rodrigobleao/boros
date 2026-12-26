@@ -11,7 +11,14 @@ import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describePassedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { earlierRunShown, FAILURE_IN_WORDS, judgesShown, shortCommitShown, whoOf } from "./history-words.ts";
+import {
+  describeFailureBeforeRetry,
+  earlierRunShown,
+  FAILURE_IN_WORDS,
+  judgesShown,
+  shortCommitShown,
+  whoOf,
+} from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -204,7 +211,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "GatesCouldNotRun":
       return `gates could not run (${event.purpose}), gate ${event.gate}`;
     case "StepRetryGranted":
-      return `retry granted, ${stepShown(event.step, event.attempt)}, after ${FAILURE_IN_WORDS[event.feedback.kind]}${handedTo(event)}`;
+      return `retry granted, ${stepShown(event.step, event.attempt)}, after ${withoutTerminalSequences(describeFailureBeforeRetry(event.feedback))}${handedTo(event)}`;
     case "DiagnosisStarted":
     case "StepDiagnosed":
     case "DiagnosisFailed":

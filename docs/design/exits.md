@@ -61,9 +61,9 @@ The key check.
 
 Text that is not seen.
 
-- `text.ts` holds the function `harmless(text)`, moved from `packages/cli/src/history.ts:37` under the name it has: it takes out what commands a terminal, and the characters that are not seen or that reorder a line.
+- `text.ts` holds the function `harmless(text)`, moved from `packages/cli/src/history.ts:44` under the name it has: it takes out what commands a terminal, and the characters that are not seen or that reorder a line.
 - The set of those characters is declared once, beside it: the classes of control and of format, without the line end, the tab and the two joiners, U+200C and U+200D.
-- Today `UNSEEN` (`packages/cli/src/history.ts:31`) takes the two joiners out as well.
+- Today `UNSEEN` (`packages/cli/src/history.ts:38`) takes the two joiners out as well.
 - Four units read that one set: `#1942` to print, `#1988` to refuse an added line or a path, `#1991` to clean an intent, `#1992` for a subject.
 - The command line writes its output in one place (`say`, `packages/cli/src/main.ts:44`) and its error output in six files; `#1942` gives each output one function, and every line goes through `harmless` there.
 - The forge adapter drops its own cleaning (`styleFrom`, `log-tail.ts:138`) for `harmless`.
@@ -93,7 +93,7 @@ The other shapes.
 | What a line too long to check is                     | A refusal by name                                                                                                                       | A check that did not read a line has not cleared it                                                                                         | judgment                                               | cheap                                                             |
 | Fixtures of keys                                     | Built from parts in a test, never written in a file                                                                                     | boros's own check and the scanner at the forge would both refuse the file                                                                   | `docs/design/forge.md`                                 | cheap                                                             |
 | Where hidden text is taken out                       | In `intentOf`, once for every inbox, and bluntly                                                                                        | One place makes every request an intent; reading the markup as the forge does would take a parser                                           | `inbox.ts:91`                                          | cheap                                                             |
-| The two joiners                                      | Kept everywhere                                                                                                                         | They carry meaning in some scripts                                                                                                          | `packages/cli/src/history.ts:31`                       | cheap                                                             |
+| The two joiners                                      | Kept everywhere                                                                                                                         | They carry meaning in some scripts                                                                                                          | `packages/cli/src/history.ts:38`                       | cheap                                                             |
 
 ## What each unit leaves alone
 
