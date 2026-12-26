@@ -18,6 +18,11 @@ plan. A request that brings its steps has none written for it.
 
 The work of one request from its plan to the trunk, side by side with others: one workspace and one branch.
 
+### Place
+
+The room for one stream to be at work on this machine. `maxConcurrentStreams` in the policy sets how many
+places there are. Streams not yet begun that wait for a place start in the order the streams were asked.
+
 ## Step
 
 One part of a stream. It ends in a commit that passes the gates. What is left may be planned again, once.
