@@ -70,7 +70,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/requests",
     id: "submitWork",
     summary:
-      "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With `after`, the stream does not start before the streams it names are in the trunk, and is parked when one of them ends anywhere else, until each of them is on its way again or in the trunk; a name that is no other stream of the project is not found, and nothing is recorded. With an Idempotency-Key header, the same request sent twice is taken once.",
+      "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With `after`, the stream does not start before the streams it names are in the trunk, and is parked when one of them ends anywhere else, until each of them is on its way again or in the trunk; a name that is no other stream of the project is not found, and nothing is recorded. With `replaces`, the request names one stream of the project that was cancelled or told to stop, and every stream that waits on that one waits on the new one from then on; any other name is refused, and so is a request that comes after the stream it replaces or after one that waits on it, and nothing is recorded. With an Idempotency-Key header, the same request sent twice is taken once.",
     body: WorkRequestSchema,
     status: ACCEPTED,
     answers: SubmittedSchema,

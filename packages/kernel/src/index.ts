@@ -79,7 +79,7 @@ export {
   MS_PER_SECOND,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
-export { findFirstRefusedNameInAfter } from "./work/after.ts";
+export { findFirstRefusedNameInAfter, findNameInAfterReachingReplaced } from "./work/after.ts";
 export {
   type Answer,
   type DiagnosisOutcome,
@@ -175,7 +175,9 @@ export {
 } from "./work/run.ts";
 export {
   ABSENT,
+  canWaitOnNamedStreams,
   type Hold,
+  isCancelledOrToldToStop,
   isInFlight,
   isOver,
   isParkedAsAfterEnded,

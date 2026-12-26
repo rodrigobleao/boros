@@ -45,6 +45,12 @@ describe("the usage text", () => {
     );
   });
 
+  it("says that a request may name the cancelled stream it replaces, and what becomes of those that waited on it", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "in the trunk; with replaces (one stream of the project that was cancelled or told to stop), every stream that waits on that one waits on the new one, which may not come after that one or after one that waits on it run [--wait]",
+    );
+  });
+
   it("says that quota tells of every runtime the routes of the policy send work to, in the layout of the commands", () => {
     const start = LINES.findIndex((line) => line.startsWith("  quota "));
     expect(start).toBeGreaterThan(0);

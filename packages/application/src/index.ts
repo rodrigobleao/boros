@@ -20,7 +20,6 @@ export {
   type Asker,
   askForWork,
   type Once,
-  type RequestResult,
   reportOn,
   type Shift,
   type StreamReading,
@@ -39,6 +38,7 @@ export { type Label, labelOf, type Places, placesOf } from "./label.ts";
 export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts";
 export { type Look, LookSchema } from "./look.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";
+export type { RequestResult } from "./open-request.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./outline.ts";
 export type {
   AgentRuntime,

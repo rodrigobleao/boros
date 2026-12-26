@@ -10,17 +10,31 @@ import { EXIT_FAILED, EXIT_OK, SHORT_COMMIT_CHARS } from "./constants.ts";
 
 type Say = (line: string) => void;
 
+function describeResultOfRequest(result: RequestResult): string {
+  switch (result.kind) {
+    case "after_refused":
+      return `refused: it may not come after ${result.name}, which is no other stream of this project`;
+    case "replaced_not_found":
+      return `refused: it may not replace ${result.name}, which is no stream of this project`;
+    case "replaced_not_cancelled":
+      return `refused: it may not replace ${result.name}, which was neither cancelled nor told to stop`;
+    case "cycle_refused": {
+      const { name, replaced } = result;
+      const why = name === replaced ? "" : `, which waits on ${replaced} itself or through other streams`;
+      return `refused: it may not replace ${replaced} and come after ${name}${why}`;
+    }
+    case "rejected":
+      return `rejected: ${result.rejection.reason}, the stream is ${result.rejection.status}`;
+    case "refused":
+    case "accepted":
+    case "duplicate":
+      return result.kind;
+  }
+}
+
 /** Says what came of an order to a stream, and why not when the rules of the stream refused it. */
 export function sayResult(say: Say, stream: string, result: RequestResult): number {
-  if (result.kind === "after_refused") {
-    say(`${stream}  refused: it may not come after ${result.name}, which is no other stream of this project`);
-    return EXIT_FAILED;
-  }
-  const why =
-    result.kind === "rejected"
-      ? `: ${result.rejection.reason}, the stream is ${result.rejection.status}`
-      : "";
-  say(`${stream}  ${result.kind}${why}`);
+  say(`${stream}  ${describeResultOfRequest(result)}`);
   return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
 }
 

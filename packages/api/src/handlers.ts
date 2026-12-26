@@ -7,6 +7,7 @@ import {
   type Once,
   type ProjectConfig,
   ReportDaysSchema,
+  type RequestResult,
   reportOn,
   type StreamReading,
   streamOf,
@@ -16,7 +17,7 @@ import {
 import { type StreamId, StreamIdSchema } from "@boros/kernel";
 import { z } from "zod";
 import { ACCEPTED, DERIVED_ID_CHARS, OK } from "./constants.ts";
-import { conflict, notFound } from "./problem.ts";
+import { conflict, notFound, type Problem } from "./problem.ts";
 import type { Call, Reply } from "./route.ts";
 import { StreamViewSchema, viewOf } from "./views.ts";
 
@@ -46,15 +47,37 @@ export function onceOf(call: Call): Once | undefined {
   return call.idempotencyKey === undefined ? undefined : { key: call.idempotencyKey, digest };
 }
 
+type RefusedResult = Exclude<RequestResult, { readonly kind: "accepted" | "duplicate" }>;
+
+function problemOfRefusedRequest(stream: StreamId, result: RefusedResult): Problem {
+  switch (result.kind) {
+    case "after_refused":
+      return notFound(`stream ${result.name} that this request may come after`);
+    case "replaced_not_found":
+      return notFound(`stream ${result.name} that this request may replace`);
+    case "replaced_not_cancelled":
+      return conflict(
+        `This request may not replace ${result.name}, which was neither cancelled nor told to stop.`,
+      );
+    case "cycle_refused": {
+      const { name, replaced } = result;
+      const why = name === replaced ? "" : `, which waits on ${replaced} itself or through other streams`;
+      return conflict(`This request may not replace ${replaced} and come after ${name}${why}.`);
+    }
+    case "refused":
+    case "rejected":
+      return conflict(
+        `There is already a stream named ${stream}. Choose another name, or leave the name out.`,
+      );
+  }
+}
+
 export async function submitWork(call: Call): Promise<Reply> {
   const asker = askerOf(call);
   const request = WorkRequestSchema.parse(call.body);
   const { stream, result } = await askForWork(call.app, asker, request, onceOf(call));
-  if (result.kind === "after_refused") {
-    throw notFound(`stream ${result.name} that this request may come after`);
-  }
-  if (result.kind === "refused" || result.kind === "rejected") {
-    throw conflict(`There is already a stream named ${stream}. Choose another name, or leave the name out.`);
+  if (result.kind !== "accepted" && result.kind !== "duplicate") {
+    throw problemOfRefusedRequest(stream, result);
   }
   if (result.kind === "accepted") call.onWork();
   return { status: result.kind === "accepted" ? ACCEPTED : OK, body: { stream, result: result.kind } };

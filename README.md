@@ -72,6 +72,10 @@ flowchart TD
   stream starts once they are in the trunk, and is parked when one of them ends anywhere else. boros
   takes it up again by itself once each of them is on its way again or in the trunk. A name that is no
   other stream of the project is refused at once.
+- A stream that was cancelled is asked again under a new name with `"replaces": "books"` in the new
+  request: every stream that waited on the old one waits on the new one. The request is refused when
+  `books` was neither cancelled nor told to stop, or when it comes after `books` or a stream that waits
+  on it.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

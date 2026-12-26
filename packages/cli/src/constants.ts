@@ -55,7 +55,11 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           lists them to the reviewer, and refuses nothing for them;
                           with after (a list of streams of the project), it starts once they
                           are in the trunk, and is parked when one of them ends elsewhere,
-                          until each of them is on its way again or in the trunk
+                          until each of them is on its way again or in the trunk;
+                          with replaces (one stream of the project that was cancelled or
+                          told to stop), every stream that waits on that one waits on the
+                          new one, which may not come after that one or after one that
+                          waits on it
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many

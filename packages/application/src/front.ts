@@ -4,7 +4,6 @@ import {
   type CommandId,
   CommandIdSchema,
   type CommandMeta,
-  findFirstRefusedNameInAfter,
   type Instant,
   InstantSchema,
   IntentSchema,
@@ -18,10 +17,11 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { readDisk } from "./disk.ts";
-import { type CommandResult, handleCommand } from "./handle-command.ts";
+import type { CommandResult } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
 import type { Look } from "./look.ts";
+import { openStreamOfRequest, type RequestResult } from "./open-request.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
@@ -52,6 +52,7 @@ export const WorkRequestSchema = z.strictObject({
   /** Up to which tier, T0 to T3, the change enters the trunk by itself. Left out, the policy says. */
   autonomy: TierSchema.optional(),
   after: AfterSchema.optional(),
+  replaces: StreamIdSchema.optional(),
 });
 export type WorkRequest = z.infer<typeof WorkRequestSchema>;
 
@@ -101,8 +102,6 @@ function envelopeOf(app: Recorder, asker: Requester, id: CommandId): CommandMeta
   };
 }
 
-export type RequestResult = CommandResult | { readonly kind: "after_refused"; readonly name: StreamId };
-
 /**
  * Takes a request to the stream it names, inside a transaction, as the command of the id given.
  * Whoever brings a request records it here, so a request becomes a command in one place.
@@ -114,15 +113,10 @@ export async function recordRequest(
   command: CommandId,
   request: WorkRequest & Resting & AskedOutside & { readonly stream: StreamId },
 ): Promise<RequestResult> {
-  const { stream, after } = request;
-  if (after !== undefined) {
-    const { organization, id: project } = asker.project;
-    const streamsOfProject = new Set(await tx.streamsOf({ organization, project }));
-    const name = findFirstRefusedNameInAfter(after, stream, streamsOfProject);
-    if (name !== undefined) return { kind: "after_refused", name };
-  }
-  const asked = commandOf(request, asker.actor);
-  return handleCommand(app, tx, envelopeOf(app, asker, command), stream, asked);
+  const { stream, after, replaces } = request;
+  const envelope = envelopeOf(app, asker, command);
+  const opening = commandOf(request, asker.actor);
+  return openStreamOfRequest(app, tx, envelope, { stream, command: opening, after, replaces });
 }
 
 /** What became of a request: the stream it is, by the name it brought or the one boros gave it. */

@@ -247,6 +247,10 @@ export function isParkedAsAfterEnded(state: StreamState): boolean {
   return state.status === "parked" && state.reason === "after_ended";
 }
 
+export function isCancelledOrToldToStop(state: StreamState): boolean {
+  return state.status === "stopping" || (state.status === "parked" && state.reason === "cancelled");
+}
+
 export function canWaitOnNamedStreams(state: StreamState): boolean {
   return state.status === "queued" || state.status === "ready" || isParkedAsAfterEnded(state);
 }

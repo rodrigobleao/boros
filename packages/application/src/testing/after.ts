@@ -1,11 +1,33 @@
 import { type StreamCommand, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { type CommandResult, handleCommand } from "../handle-command.ts";
-import type { StoredEvent } from "../ports.ts";
-import type { TestApplication } from "./fakes.ts";
+import type { RecordedCommand, StoredEvent } from "../ports.ts";
+import { type TestApplication, testApplication } from "./fakes.ts";
+import { MemoryStore } from "./memory-store.ts";
 import { fromOwner, historyOf, twoSteps } from "./requests.ts";
 
 export const named = StreamIdSchema.parse("named-first");
 export const waiting = StreamIdSchema.parse("waits-for-it");
+
+export function applicationThatKeepsCommands() {
+  const store = new MemoryStore();
+  const commands: RecordedCommand[] = [];
+  const app = testApplication({
+    store: {
+      close: () => {},
+      transaction: (work) =>
+        store.transaction((tx) =>
+          work({
+            ...tx,
+            recordCommand: (command) => {
+              commands.push(command);
+              return tx.recordCommand(command);
+            },
+          }),
+        ),
+    },
+  });
+  return { app, store, commands };
+}
 
 export async function askStreamAfter(
   app: TestApplication,

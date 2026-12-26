@@ -146,12 +146,17 @@ They say who asks and of which project, and call the front of the application, `
 It does four things, and each rule below is written there once.
 
 - **Ask for work.**
-  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not, and the streams it comes after, `after`.
+  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not, the streams it comes after, `after`, and the cancelled stream it stands in for, `replaces`.
   A step that a request brings may name the `paths` it expects to change, in a request file whether it brings instructions or a script; what boros does with them is under "Before the trunk".
   A request that names in `after` its own stream, or one that the project does not have, is refused with that name, in the transaction that would have recorded it, and nothing is recorded.
   A stream of another project gets the same answer as one that does not exist.
-  So a request comes only after streams that were there before it, and no cycle can be built.
-  A request from the inbox, or one of boros's own, names none.
+  So a request comes only after streams that were there before it, and requests that say no `replaces` build no cycle.
+  A request that says `replaces` names one stream of the project that is cancelled or was told to stop: a name that is no stream of the project is refused, and so is a stream in any other state, since moving away those that wait on a stream still at work would let two streams do the same work unseen.
+  In the transaction that records it, every stream of the project that has not started and waits on the one replaced is told, by the command `ReplaceAfter` of whoever asked, to wait on the new one: the ones that are `queued`, `ready` or parked as `after_ended`.
+  Such a request could close a cycle, so it is refused when a stream of its `after` is the one it replaces, or reaches it through the names that the streams not yet started wait on, also a stream that was cancelled before it started, since it may go on.
+  Each of these refusals has its own reason and its name, on the command line and in the API, and records nothing.
+  The first event of the new stream does not say what it replaces: the log of each stream that waited does.
+  A request from the inbox, or one of boros's own, names none and replaces none.
   It gets its envelope and becomes a command there.
   With a key from whoever asks, the same request sent twice is one command to one stream.
   The API has such a key, in a header, and the command line has none.
@@ -859,7 +864,7 @@ When that stream is itself parked as `after_ended`, the park also names, in its 
 A stream that waits may be told, by the command `ReplaceAfter`, that one of the names it comes after is another from now on, as when the stream of that name was cancelled and asked again.
 Its log then says so in `AfterReplaced`, with the name it was and the name it is now, and what it waits on is the `after` of its first event with each of these applied in order.
 Only a stream that is `queued`, `ready` or parked as `after_ended` takes the command; it changes nothing of what the stream is doing, asks for nothing and spends no attempt, and the next pass judges the stream by the new name.
-The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, and nothing gives it yet.
+The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, which is the request that says `replaces`, under "Ask for work".
 A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
 The free places still go to the oldest that may start.
 

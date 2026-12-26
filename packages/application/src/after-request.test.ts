@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { type Asker, askForWork, streamOf, tellStream, WorkRequestSchema } from "./front.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { startReadyStreams } from "./run.ts";
-import { TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
-import { MemoryStore } from "./testing/memory-store.ts";
+import { applicationThatKeepsCommands } from "./testing/after.ts";
+import { TEST_PROJECT, type TestApplication } from "./testing/fakes.ts";
 import { oneStep } from "./testing/requests.ts";
 import { spoil } from "./testing/unreadable.ts";
 
@@ -20,27 +20,6 @@ const maps = StreamIdSchema.parse("maps");
 const intent = "Sell books in the shop.";
 const requestAfter = (...after: string[]) => WorkRequestSchema.parse({ intent, stream: "maps", after });
 const booksRequest = WorkRequestSchema.parse({ intent, stream: "books" });
-
-function applicationThatKeepsCommands() {
-  const store = new MemoryStore();
-  const commands: string[] = [];
-  const app = testApplication({
-    store: {
-      close: () => {},
-      transaction: (work) =>
-        store.transaction((tx) =>
-          work({
-            ...tx,
-            recordCommand: (command) => {
-              commands.push(command.stream);
-              return tx.recordCommand(command);
-            },
-          }),
-        ),
-    },
-  });
-  return { app, store, commands };
-}
 
 const openingOf = async (app: TestApplication) =>
   (await streamOf(app, TEST_PROJECT, maps))?.history.map(({ body }) => body);
@@ -88,7 +67,7 @@ describe("a request that names the streams it comes after", () => {
       result: { kind: "after_refused", name: refused },
     });
 
-    expect(commands).toEqual(["books", "posts", "far"]);
+    expect(commands.map(({ stream }) => stream)).toEqual(["books", "posts", "far"]);
     expect(store.allEvents()).toHaveLength(eventsBefore);
     expect(await openingOf(app)).toBeUndefined();
   });
