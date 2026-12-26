@@ -75,7 +75,7 @@ const NO_PROJECT: Finding = {
   advice: `Name one with --project <project.json>. ${KEYS_ARE_LISTED}`,
 };
 
-type Machine = { readonly home: string; readonly execPath: string };
+export type Machine = { readonly home: string; readonly execPath: string };
 
 /** The policy file that is named, or the one of the data folder: the settings it says, or what is wrong with it. */
 function policyAt(

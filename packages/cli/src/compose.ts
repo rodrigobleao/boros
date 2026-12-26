@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Application, Clock, ProjectConfig, UnderWay, Work } from "@boros/application";
+import type {
+  Application,
+  Clock,
+  Isolation,
+  ProjectConfig,
+  Troubles,
+  UnderWay,
+  Work,
+} from "@boros/application";
 import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
@@ -16,6 +24,7 @@ import { GitWorkspaces } from "@boros/workspace-git";
 import { commitOf } from "./commit.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { VolumeDisk } from "./disk.ts";
+import type { Machine } from "./doctor-files.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { makeDataFolder } from "./folders.ts";
 import { IDS } from "./ids.ts";
@@ -71,6 +80,40 @@ function startConditionsUnder(policy: Policy): StartConditions {
   return { policyHash: policyHashOf(policy), ...(borosCommit === undefined ? {} : { borosCommit }) };
 }
 
+type DataFolderToWorkIn = {
+  readonly dataDir: string;
+  readonly projects: readonly ProjectConfig[];
+  readonly isolationOfPolicy: Isolation;
+  readonly troubles?: Troubles;
+};
+
+type WorkspacesAndGates = {
+  readonly workspaces: GitWorkspaces;
+  readonly gates: CommandGates;
+  readonly isolation: Isolation;
+};
+
+export function makeWorkspacesAndGates(
+  { dataDir, projects, isolationOfPolicy, troubles }: DataFolderToWorkIn,
+  machine: Machine = { home: homedir(), execPath: process.execPath },
+): WorkspacesAndGates {
+  const onThisMachine = isolationOn(isolationOfPolicy, {
+    denied: deniedOnThisMachine(machine.home, dataDir),
+    readable: readableOnThisMachine(machine.execPath, machine.home),
+  });
+  const repositories = projects.map((project) => project.repository);
+  // why: one sandbox holds the gates of all the projects, so it has to keep each of them from the repositories of the others; held by "are all kept from writing in the repository of any project"
+  const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
+  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation, machine.home) } : {};
+  const inContainer = { check: checkContainer, wrap: containerFor };
+  const workspacesDir = join(dataDir, WORKSPACES_FOLDER);
+  return {
+    workspaces: new GitWorkspaces(workspacesDir, undefined, undefined, undefined, troubles),
+    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer }),
+    isolation,
+  };
+}
+
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
@@ -79,35 +122,22 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
   makeDataFolder(dataDir);
   const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
-  const onThisMachine = isolationOn(tuned, {
-    denied: deniedOnThisMachine(homedir(), dataDir),
-    readable: readableOnThisMachine(process.execPath, homedir()),
-  });
-  // The gates run in a sandbox built once, so every repository is kept out of their reach here.
-  const repositories = projects.map((each) => each.repository);
-  const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
-  // The gates run what an agent wrote, so they are held to the limits of a run.
-  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation, homedir()) } : {};
   // One for all: the troubles of the issues and of the runs are said on the error output with the others, each once.
   const troubles = new TroublesSaidOnce();
+  const { workspaces, gates, isolation } = makeWorkspacesAndGates({
+    dataDir,
+    projects,
+    isolationOfPolicy: tuned,
+    troubles,
+  });
   const runtime = new ProcessRuntime(
     join(dataDir, RUNS_FOLDER),
     (dir) => nodeJob(RUNNER_MAIN, [dir]),
     undefined,
     troubles,
   );
-  const workspaces = new GitWorkspaces(
-    join(dataDir, WORKSPACES_FOLDER),
-    undefined,
-    undefined,
-    undefined,
-    troubles,
-  );
   // The map of a project is made from the files that git tracks in a workspace: nothing that the project ignores.
   const codeMap = new BuiltinCodeMap((of, workspace) => workspaces.tracked(of, workspace.stream));
-  // A project that names a container has its gates run in it, whatever holds the gates of the others.
-  const inContainer = { check: checkContainer, wrap: containerFor };
-  const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
   return {
     store: new SqliteStore(join(dataDir, DATABASE_FILE)),
     clock: CLOCK,
