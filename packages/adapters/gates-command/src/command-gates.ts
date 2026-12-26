@@ -1,16 +1,8 @@
-import {
-  closeSync,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
   type EffectRef,
+  type GateEvidence,
   type GateRequest,
   type GateRunner,
   type GateSpec,
@@ -18,6 +10,7 @@ import {
 } from "@boros/application";
 import {
   type ExecResult,
+  type ExecSpec,
   type ExecWrapper,
   foldersIn,
   foldersOfJobsUnderWay,
@@ -28,21 +21,26 @@ import {
   stopJob,
   stopMarkOf,
 } from "@boros/jobs";
+import { EffectIdSchema, type GateOutcome, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
+import { gatherEvidence } from "./gate-evidence.ts";
 import {
-  EffectIdSchema,
-  type GateOutcome,
-  isAbsence,
-  MAX_GATE_DETAIL_CHARS,
-  StreamIdSchema,
-} from "@boros/kernel";
+  ASKED_FILE,
+  didGatePass,
+  findFailedGate,
+  nameFolderOfGate,
+  nameFolderOfProbe,
+  readTextIfThere,
+  writeWhatGateIsAsked,
+} from "./gate-folder.ts";
+import { endOfOutput } from "./gate-output.ts";
+import { didProbePrintItsWord, PROBE } from "./gate-probe.ts";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
 
-/** A character takes at most four bytes, so this many bytes hold the end of the output that is kept. */
-const TAIL_BYTES = MAX_GATE_DETAIL_CHARS * 4;
-
 const GATE_DEPTH = 3;
+
+const OWNER_MAY_ALL_MODE = 0o700;
 
 function environment(): Record<string, string> {
   const entries = PASSED_ON.flatMap((name) => {
@@ -61,27 +59,6 @@ function changeOf(request: GateRequest): Record<string, string> {
   return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
 }
 
-/** The end of a file, without reading the rest of it. Nothing when it is not there. */
-function tailOf(path: string): string {
-  let file: number;
-  try {
-    file = openSync(path, "r");
-  } catch (error) {
-    // An output that cannot be read is evidence lost: an empty detail would hide that it is.
-    if (isAbsence(error)) return "";
-    throw error;
-  }
-  try {
-    const { size } = fstatSync(file);
-    const length = Math.min(size, TAIL_BYTES);
-    const buffer = Buffer.alloc(length);
-    readSync(file, buffer, 0, length, size - length);
-    return buffer.toString("utf8");
-  } finally {
-    closeSync(file);
-  }
-}
-
 /** How the command ended, in the words a person would use. */
 function endingOf(gate: GateSpec, result: ExecResult): string {
   if (result.startError !== undefined) return `could not start: ${result.startError}`;
@@ -95,35 +72,7 @@ function detailOf(output: string, ending: string): string {
   return `${output.trimEnd().slice(-room)}\n${ending}`;
 }
 
-function folderNameOf(position: number, gate: GateSpec): string {
-  return `${position}-${gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")}`;
-}
-
-/** The file in the folder of a gate that says what was asked of it. By it a round knows its own gates. */
-const ASKED_FILE = "asked.json";
-
-/** What that file holds once nobody asks for the gate. No request says the same. */
 const ASKED_BY_NO_ONE = "";
-
-/**
- * What a round asks of a gate, as a text that is the same whenever the same is asked: the command,
- * its time limit, the variables of the project and the container. The position and the name are in
- * the name of the folder.
- */
-function askedOf(gate: GateSpec, request: GateRequest): string {
-  return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
-}
-
-/** What a file says. Nothing when it is not there. */
-function textOf(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (error) {
-    // A file that cannot be read would be taken for another question, and the answer of the gate thrown away.
-    if (isAbsence(error)) return undefined;
-    throw error;
-  }
-}
 
 /**
  * Ends the job of a gate that the round no longer asks for, with everything it started. The folder
@@ -160,6 +109,19 @@ export type GateOptions = {
   /** The longest that a round goes without looking at a command it waits for. */
   readonly slowestPollMs?: number;
 };
+
+type JobForGate = {
+  readonly request: GateRequest;
+  readonly gate: GateSpec;
+  readonly dir: string;
+  readonly command: Pick<ExecSpec, "program" | "args" | "timeoutMs">;
+  readonly hold: ExecWrapper | undefined;
+};
+
+function letOwnerRemoveFolder(folder: string): void {
+  chmodSync(folder, OWNER_MAY_ALL_MODE);
+  for (const name of foldersIn(folder)) letOwnerRemoveFolder(join(folder, name));
+}
 
 export class CommandGates implements GateRunner {
   private readonly evidenceDir: string;
@@ -203,44 +165,82 @@ export class CommandGates implements GateRunner {
       const now = asked.get(name);
       if (now === undefined) {
         if (await isUnderWay(dir)) await endForGood(dir);
-      } else if (textOf(join(dir, ASKED_FILE)) !== now) {
+      } else if (readTextIfThere(join(dir, ASKED_FILE)) !== now) {
         await endForGood(dir);
         rmSync(dir, { recursive: true });
       }
     }
   }
 
+  private async runForGate(job: JobForGate): Promise<ExecResult | undefined> {
+    const { request, gate, dir, command, hold } = job;
+    const spec = {
+      ...command,
+      cwd: request.workspace.path,
+      env: { ...environment(), ...request.environment, ...changeOf(request) },
+    };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, ASKED_FILE), writeWhatGateIsAsked(gate, request));
+    const held = hold?.(spec, dir) ?? spec;
+    const sharedStop = stopMarkOf(dirname(dir));
+    return runCommand(dir, held, this.options.slowestPollMs, sharedStop);
+  }
+
   async run(request: GateRequest): Promise<GateOutcome> {
     const folder = this.folderOf(request.ref);
     const hold = await this.holdFor(request);
-    const named = request.gates.map((gate, index) => ({ gate, name: folderNameOf(index + 1, gate) }));
-    await this.forgetWhatIsNotAsked(
-      folder,
-      new Map(named.map(({ gate, name }) => [name, askedOf(gate, request)])),
-    );
+    const named = request.gates.map((gate, index) => ({ gate, name: nameFolderOfGate(index + 1, gate) }));
+    const asked = named.flatMap(({ gate, name }): [string, string][] => {
+      const question = writeWhatGateIsAsked(gate, request);
+      return [
+        [name, question],
+        [nameFolderOfProbe(name), question],
+      ];
+    });
+    await this.forgetWhatIsNotAsked(folder, new Map(asked));
     for (const { gate, name } of named) {
       const dir = join(folder, name);
       const [program, ...args] = gate.command;
       if (program === undefined)
         return { kind: "failed", gate: gate.name, detail: "The gate has no command." };
-      const spec = {
-        program,
-        args,
-        cwd: request.workspace.path,
-        env: { ...environment(), ...request.environment, ...changeOf(request) },
-        timeoutMs: gate.timeoutMs,
-      };
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, ASKED_FILE), askedOf(gate, request));
-      const held = hold?.(spec, dir) ?? spec;
-      // Every gate of the round shares the mark of the round, so that stopping the round stops them all.
-      const result = await runCommand(dir, held, this.options.slowestPollMs, stopMarkOf(folder));
+      const command = { program, args, timeoutMs: gate.timeoutMs };
+      const result = await this.runForGate({ request, gate, dir, command, hold });
       if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
-      if (result.exitCode === 0 && !result.timedOut) continue;
-      const detail = detailOf(tailOf(join(dir, OUTPUT_FILE)), endingOf(gate, result));
+      if (didGatePass(result)) continue;
+      const detail = detailOf(await endOfOutput(join(dir, OUTPUT_FILE)), endingOf(gate, result));
       return { kind: "failed", gate: gate.name, detail };
     }
     return { kind: "passed" };
+  }
+
+  private async doesProbeWork(request: GateRequest, gate: GateSpec, dir: string): Promise<boolean> {
+    const hold = this.options.wrap?.(request);
+    const result = await this.runForGate({ request, gate, dir, command: PROBE, hold });
+    if (!result)
+      throw new Error(`The probe for the gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
+    return didGatePass(result) && didProbePrintItsWord(await endOfOutput(join(dir, OUTPUT_FILE)));
+  }
+
+  async evidenceOfFailedGate(request: GateRequest): Promise<GateEvidence | undefined> {
+    const folder = this.folderOf(request.ref);
+    const failed = findFailedGate(folder, request);
+    if (!failed) return undefined;
+    const { gate, name } = failed;
+    const isInContainer = request.inContainer !== undefined;
+    return gatherEvidence(failed, join(folder, name, OUTPUT_FILE), {
+      isHeld: isInContainer || this.options.wrap !== undefined,
+      isInContainer,
+      doesProbeWork: () => this.doesProbeWork(request, gate, join(folder, nameFolderOfProbe(name))),
+    });
+  }
+
+  async forgetRound(ref: EffectRef): Promise<void> {
+    const folder = this.folderOf(ref);
+    await this.stop(ref);
+    letOwnerRemoveFolder(folder);
+    rmSync(folder, { recursive: true });
+    const folderOfStream = dirname(folder);
+    if (readdirSync(folderOfStream).length === 0) rmdirSync(folderOfStream);
   }
 
   /**

@@ -1,6 +1,8 @@
 import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
-import { type GateRequest, PATCH_VARIABLE } from "../ports.ts";
+import { cutToFirstLinesOfGate, type GateEvidence } from "../gate-runner.ts";
+import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
+import type { EffectRef } from "../run-contract.ts";
 
 /** How one gate of a world in memory ended: it passed, it refused after printing something, or it ran past its time limit. */
 export type FakeGate =
@@ -36,9 +38,23 @@ function placeOf(request: GateRequest, gate: GateSpec, position: number): string
   return JSON.stringify([stream, id, position, gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")]);
 }
 
+const EXIT_CODE_OF_A_REFUSAL = 1;
+
+function evidenceOfEndedGate(gate: GateSpec, ended: Exclude<FakeGate, { kind: "passed" }>): GateEvidence {
+  if (ended.kind === "lasted")
+    return { kind: "failed", gate: gate.name, ending: { kind: "timed_out" }, firstLines: "" };
+  const ending = { kind: "exited", exitCode: EXIT_CODE_OF_A_REFUSAL } as const;
+  return { kind: "failed", gate: gate.name, ending, firstLines: cutToFirstLinesOfGate(ended.printed) };
+}
+
 /** What a round asks of a gate, as the real adapter writes it: the command, its time limit, the variables of the project and the container. */
 function askedOf(request: GateRequest, gate: GateSpec): string {
   return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
+}
+
+export function removeRoundFromWork(work: Work[], { stream, id }: EffectRef): void {
+  const isOther = ({ kind, ref }: Work) => kind !== "gates" || ref.stream !== stream || ref.id !== id;
+  work.splice(0, work.length, ...work.filter(isOther));
 }
 
 /**
@@ -66,5 +82,20 @@ export class RememberedGates {
       if (ended.kind !== "passed") return { kind: "failed", gate: gate.name, detail: detailOf(gate, ended) };
     }
     return { kind: "passed" };
+  }
+
+  evidenceOfFailedGate(request: GateRequest): GateEvidence | undefined {
+    for (const [index, gate] of request.gates.entries()) {
+      const kept = this.kept.get(placeOf(request, gate, index + 1));
+      if (kept?.asked !== askedOf(request, gate)) return undefined;
+      if (kept.ended.kind !== "passed") return evidenceOfEndedGate(gate, kept.ended);
+    }
+    return undefined;
+  }
+
+  forgetRound({ stream, id }: EffectRef): void {
+    const startOfItsPlaces = JSON.stringify([stream, id]).replace(/\]$/, ",");
+    for (const place of [...this.kept.keys()])
+      if (place.startsWith(startOfItsPlaces)) this.kept.delete(place);
   }
 }

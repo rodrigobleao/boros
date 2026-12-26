@@ -534,6 +534,23 @@ A round that is asked again after a crash gets the candidate it took before, wha
 A new round takes a new one.
 The candidate is forgotten once its step is sealed, and a stream that reaches the trunk leaves none behind.
 
+Each gate of a round keeps what it printed and how it ended in a folder of its own, inside the folder of its round.
+What the stream is told of a gate that refused is the end of what it printed, since that is where a check says what is wrong.
+The port of the gates can be asked for more once a round ended at a gate that did not pass, by the operation `evidenceOfFailedGate`: its exit code, or why it has none, the first lines of what it printed, and whether it ran and failed or could not run.
+
+- A gate could not run when its command never started, or when its shell could not find or execute it, which it says by ending with 126 or 127.
+- Any other gate that did not pass is told apart by a probe: a small command of boros, held as the gate was, in a job folder of the same kind and with the same environment, that writes a file in its temporary folder, reads it and prints it.
+  When the probe cannot do that, no command could, and the gate is told as one that could not run.
+  The probe runs only when the evidence is asked for, and once for each time that the gate ran.
+- A gate in a container needs no probe: Docker says by 125, 126 or 127 that the command did not run.
+- What the sandbox refused is told by quoting the lines of the output that name a refusal of the system or are a message of the sandbox program, and only for a round that something held.
+  Such a line may have another cause, so it is quoted and nothing is concluded from it.
+- An output or a result that is there and cannot be read fails the question.
+
+A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence and the mark that stopped it included.
+The same round asked for again then runs its gates anew.
+boros forgets no round of a stream by itself.
+
 ## A gate that judges the change
 
 Every gate of a stream is told what the stream changes.

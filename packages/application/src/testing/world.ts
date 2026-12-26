@@ -8,13 +8,13 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
+import type { GateRunner } from "../gate-runner.ts";
 import type { Notice } from "../notice.ts";
 import type {
   AgentRuntime,
   CodeMap,
   CodeMapRequest,
   GateRequest,
-  GateRunner,
   MarkLeft,
   Notifier,
   SealLabel,
@@ -26,7 +26,7 @@ import type { ProjectConfig } from "../project.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
-import { type OnGate, RememberedGates } from "./gate-rounds.ts";
+import { type OnGate, RememberedGates, removeRoundFromWork } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 
@@ -288,6 +288,12 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.rounds.push(request);
     return this.onGates(request);
   }
+
+  evidenceOfFailedGate = async (request: GateRequest) => this.answered.evidenceOfFailedGate(request);
+  forgetRound = async (ref: EffectRef) => {
+    for (const work of [this.left, this.stopped]) removeRoundFromWork(work, ref);
+    this.answered.forgetRound(ref);
+  };
 
   /** Like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds. */
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {

@@ -1,7 +1,9 @@
 import { EffectIdSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type GateRequest, type GateRunner, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
+import type { GateRunner } from "../gate-runner.ts";
+import { type GateRequest, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
+import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
 
 /** A runner of gates, a workspace to run them in, and the ways to make gates that behave in a given way. */
 export type GatesUnderTest = {
@@ -203,4 +205,6 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       expect(await under.gates.run(round(under, gates, { environment }))).toEqual({ kind: "passed" });
     });
   });
+
+  describeEvidenceOfGates(name, make);
 }

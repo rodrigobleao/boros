@@ -32,6 +32,14 @@ export {
   WorkRequestSchema,
   workUntilTold,
 } from "./front.ts";
+export {
+  cutToFirstLinesOfGate,
+  type EndingOfGate,
+  type GateEvidence,
+  type GateRunner,
+  MAX_FIRST_LINES_OF_GATE,
+  MAX_FIRST_LINES_OF_GATE_CHARS,
+} from "./gate-runner.ts";
 export type { CommandResult } from "./handle-command.ts";
 export { changedNothing, gateRefusalBehindPark, openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
@@ -49,7 +57,6 @@ export type {
   CodeMapRequest,
   Disk,
   GateRequest,
-  GateRunner,
   IdSource,
   MarkLeft,
   Notifier,
