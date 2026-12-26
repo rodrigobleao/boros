@@ -1,0 +1,140 @@
+import { CommitIdSchema, InstantSchema, MS_PER_DAY } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { summaryOver } from "./front.ts";
+import {
+  type InstallationRecord,
+  MAX_UPDATE_OUTPUT_CHARS,
+  recordRefusedUpdate,
+  recordStartOfBoros,
+} from "./installation.ts";
+import { ProjectConfigSchema } from "./project.ts";
+import { summaryOf, WorkSummarySchema } from "./summary.ts";
+import { handClock } from "./testing/clocks.ts";
+import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+
+const OLD = CommitIdSchema.parse("a".repeat(40));
+const NEW = CommitIdSchema.parse("b".repeat(40));
+const at = (ms: number) => InstantSchema.parse(ms);
+const SINCE = at(5_000);
+const UNTIL = at(9_000);
+
+const startAt = (ms: number, version = "0.5.0"): InstallationRecord => ({
+  kind: "started",
+  version,
+  commit: OLD,
+  at: at(ms),
+});
+const refusalAt = (ms: number): InstallationRecord => ({
+  kind: "updateRefused",
+  running: OLD,
+  tried: NEW,
+  stage: "doctor",
+  said: "git is missing",
+  at: at(ms),
+});
+
+const installationIn = (...records: InstallationRecord[]) =>
+  summaryOf([], SINCE, UNTIL, [], records).installation;
+
+async function saidOfUpdateThatPrinted(printed: string): Promise<string> {
+  const { store } = testApplication({});
+  await recordRefusedUpdate({ store }, { running: OLD, tried: NEW, stage: "take", printed, at: at(1) });
+  const [record] = await store.transaction((tx) => tx.installationRecords());
+  if (record?.kind !== "updateRefused") throw new Error("The refused update was not recorded.");
+  return record.said;
+}
+
+describe("the boros that runs, in the summary of a window", () => {
+  it("lists the starts and the refused updates inside the window, both ends included, in time order", () => {
+    const records = [
+      startAt(4_999),
+      refusalAt(4_999),
+      startAt(9_000),
+      startAt(5_000),
+      refusalAt(9_000),
+      refusalAt(5_000),
+      startAt(9_001),
+      refusalAt(9_001),
+    ];
+    expect(installationIn(...records)).toEqual({
+      running: startAt(5_000),
+      starts: [startAt(5_000), startAt(9_000)],
+      refusedUpdates: [refusalAt(5_000), refusalAt(9_000)],
+    });
+  });
+
+  it("says which boros runs when its last start was before the window, and never one that started after it", () => {
+    const records = [startAt(1_000, "0.4.8"), startAt(2_000), refusalAt(3_000), startAt(9_001, "0.5.1")];
+    expect(installationIn(...records)).toEqual({
+      running: startAt(2_000),
+      starts: [],
+      refusedUpdates: [],
+    });
+  });
+
+  it("names no boros when none had started by the end of the window", () => {
+    expect(installationIn(startAt(9_001))).toStrictEqual({ starts: [], refusedUpdates: [] });
+    expect(summaryOf([], SINCE, UNTIL).installation).toStrictEqual({ starts: [], refusedUpdates: [] });
+  });
+
+  it("is empty in a summary written before the starts were recorded, and read back whole in one of today", () => {
+    const summary = summaryOf([], SINCE, UNTIL, [], [startAt(5_000), refusalAt(6_000)]);
+    expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary)))).toEqual(summary);
+    const { installation: _, ...older } = summary;
+    expect(WorkSummarySchema.parse(older).installation).toEqual({ starts: [], refusedUpdates: [] });
+  });
+
+  it("is the same for every project and organization, from what the store keeps", async () => {
+    const clock = handClock(5 * MS_PER_DAY);
+    const app = testApplication({ clock });
+    const early = { version: "0.5.0", commit: OLD, at: at(1) };
+    const late = { version: "0.5.1", commit: undefined, at: clock.now() };
+    await recordStartOfBoros(app, early);
+    await recordStartOfBoros(app, late);
+    await recordRefusedUpdate(app, {
+      running: OLD,
+      tried: NEW,
+      stage: "install",
+      printed: "no such package\n",
+      at: clock.now(),
+    });
+
+    const elsewhere = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog", organization: "other" });
+    for (const project of [TEST_PROJECT, elsewhere]) {
+      expect((await summaryOver(app, project, 1)).installation).toEqual({
+        running: { kind: "started", ...late },
+        starts: [{ kind: "started", ...late }],
+        refusedUpdates: [
+          {
+            kind: "updateRefused",
+            running: OLD,
+            tried: NEW,
+            stage: "install",
+            said: "no such package",
+            at: clock.now(),
+          },
+        ],
+      });
+    }
+  });
+});
+
+describe("what the failing command of an update said", () => {
+  it("is kept whole up to the limit, without the blank lines around it", async () => {
+    const fits = `first\n${"x".repeat(MAX_UPDATE_OUTPUT_CHARS - 6)}`;
+    expect(fits).toHaveLength(MAX_UPDATE_OUTPUT_CHARS);
+    expect(await saidOfUpdateThatPrinted(`\n${fits}\n\n`)).toBe(fits);
+    expect(await saidOfUpdateThatPrinted(" \n")).toBe("");
+  });
+
+  it("is kept as the last whole lines that fit when it is longer", async () => {
+    const last = "y".repeat(MAX_UPDATE_OUTPUT_CHARS - 4);
+    expect(await saidOfUpdateThatPrinted(`first\nabcd\nend\n${last}`)).toBe(`end\n${last}`);
+    expect(await saidOfUpdateThatPrinted(`first\nabcdef\n${last}`)).toBe(last);
+  });
+
+  it("is kept as the end of its last line when that line alone is longer", async () => {
+    const end = `${"z".repeat(MAX_UPDATE_OUTPUT_CHARS - 5)}ended`;
+    expect(await saidOfUpdateThatPrinted(`first\ncut${end}`)).toBe(end);
+  });
+});

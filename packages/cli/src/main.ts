@@ -24,6 +24,7 @@ import {
 } from "./constants.ts";
 import { doctor } from "./doctor.ts";
 import { makeDataFolder } from "./folders.ts";
+import { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import {
   answerUnreadableValue,
   commitGiven,
@@ -37,7 +38,7 @@ import { Opening } from "./installed.ts";
 import { sayKeptCommit, sayResult } from "./orders.ts";
 import { quotaLines } from "./quota.ts";
 import { overReportDays } from "./report-days.ts";
-import { addressOf, addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
+import { addressOf, addToken, DEFAULT_LISTEN, loadAccess, serve, USUAL_PACES } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
@@ -108,12 +109,13 @@ function invocation(): Invocation {
 }
 
 /** Serves the API until the process is told to end, by a signal. */
-async function serveUntilTold(asked: Invocation, opening: Opening<Application>): Promise<number> {
+async function serveUntilTold({ asked, project, others, opening }: Asked): Promise<number> {
   // What it is told is read before the installation is opened: an address or an access file that is wrong starts nothing.
   addressOf(asked.listen);
   const access = loadAccess(asked.accessFile);
+  const followedTrunk = chooseTrunkFollowedWhileServing(asked, [project, ...others]);
   const app = withPartsOfServing(opening.open(), asked.dataDir, asked.listen);
-  const serving = await serve(app, asked.dataDir, access, asked.listen);
+  const serving = await serve(app, asked.dataDir, access, asked.listen, ...USUAL_PACES, followedTrunk);
   // Until a listener is there, a signal ends the process at once, so it is there before the line that a caller waits for.
   const told = new Promise<void>((resolve) => {
     process.once("SIGTERM", resolve);
@@ -152,6 +154,7 @@ function mint(asked: Invocation): number {
 type Asked = {
   readonly asked: Invocation;
   readonly project: ProjectConfig;
+  readonly others: readonly ProjectConfig[];
   readonly opening: Opening<Application>;
 };
 
@@ -210,7 +213,7 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     for (const line of quotaLines(await quotasOf(opening.open()))) say(line);
     return EXIT_OK;
   },
-  serve: ({ asked, opening }) => serveUntilTold(asked, opening),
+  serve: serveUntilTold,
   report: ({ asked, project, opening }) =>
     overReportDays(asked.days, async (days) => {
       const found = await reportOn(opening.open(), project, days);
@@ -285,7 +288,7 @@ async function main(): Promise<number> {
     }),
   );
   try {
-    return await carryOut({ asked, project, opening });
+    return await carryOut({ asked, project, others, opening });
   } finally {
     // unobservable: fence: the process ends right after, and Node then closes the database itself; it is closed here so that a store that is not a file is left in order too.
     await opening.close();

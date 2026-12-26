@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mintToken } from "@boros/api";
-import { ServiceSchema } from "@boros/application";
+import { ServiceSchema, WorkSummarySchema } from "@boros/application";
 import { handClock, TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { CommitIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +75,21 @@ describe("a boros that serves", () => {
       await app.store.close();
       installed.remove();
     }
+  });
+
+  it("names itself in the summary that its API answers, as the one start there was", async () => {
+    const app = testApplication({ clock: handClock(START_MS), startConditions: { borosCommit: COMMIT } });
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+
+    const answered = await fetch(`${serving.url}/v1/projects/${TEST_PROJECT.id}/summary`, {
+      headers: authorized,
+    });
+    const start = { kind: "started", version: VERSION, commit: COMMIT, at: START_MS };
+    expect(WorkSummarySchema.parse(await answered.json()).installation).toEqual({
+      running: start,
+      starts: [start],
+      refusedUpdates: [],
+    });
   });
 
   it("says how long ago the last pass of its work ended", async () => {

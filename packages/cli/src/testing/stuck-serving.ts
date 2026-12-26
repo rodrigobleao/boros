@@ -8,21 +8,13 @@ import { READING_EVERY_MS } from "../readings.ts";
 import { serve } from "../serve.ts";
 import { PROCESS_ENDING } from "../watch.ts";
 
-/**
- * A boros that serves and whose work gets stuck in its first pass, for the test that sees the
- * process end by itself: `node stuck-serving.ts <data folder>`. Its store answers the transaction
- * in which boros ends what a boros that died left under way, before its door opens, and never
- * answers another. It needs no vendor and no network beyond a port of this machine.
- */
-
 /** The shortest limit there is, so that a minute of the hand clock is past it. */
 const LONGEST_PASS_MINUTES = 1;
 
 /** How often the watch looks, and the hand clock moves a minute on: the process ends soon after it is stuck. */
 const LOOK_EVERY_MS = 10;
 
-/** How many transactions the store answers: the one of the start of boros. */
-const ANSWERED_TRANSACTIONS = 1;
+const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 2;
 
 const memory = new MemoryStore();
 const stuck = Promise.withResolvers<void>();
@@ -31,7 +23,7 @@ const store: WorkStore = {
   close: () => memory.close(),
   transaction: (work) => {
     asked += 1;
-    if (asked <= ANSWERED_TRANSACTIONS) return memory.transaction(work);
+    if (asked <= TRANSACTIONS_BEFORE_THE_DOOR_OPENS) return memory.transaction(work);
     stuck.resolve();
     return new Promise(() => {});
   },

@@ -1,6 +1,8 @@
 import {
   type Cursor,
   CursorSchema,
+  type InstallationRecord,
+  InstallationRecordSchema,
   type Look,
   LookSchema,
   type PendingEffect,
@@ -37,6 +39,7 @@ const EffectRowSchema = z.object({
   retry_at: z.number().nullable(),
 });
 const LookRowSchema = z.object({ body: z.string() });
+const InstallationRowSchema = z.object({ body: z.string() });
 const PlaceRowSchema = z.object({ position: z.number() });
 
 /** What a text of a row says, read as JSON. Nothing for a text that is not JSON, which no schema then takes. */
@@ -92,4 +95,9 @@ export function pendingIn(row: unknown): PendingEffect[] {
 export function lookIn(row: unknown): Look[] {
   const look = LookSchema.safeParse(jsonIn(LookRowSchema.parse(row).body));
   return look.success ? [look.data] : [];
+}
+
+export function installationRecordIn(row: unknown): InstallationRecord[] {
+  const record = InstallationRecordSchema.safeParse(jsonIn(InstallationRowSchema.parse(row).body));
+  return record.success ? [record.data] : [];
 }

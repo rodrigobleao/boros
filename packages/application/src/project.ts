@@ -268,6 +268,7 @@ export const ProjectConfigSchema = z
      * boros never proposes anything for the project.
      */
     improve: ImproveSchema.optional(),
+    selfUpdate: z.boolean().optional(),
   })
   .refine((project) => project.checks === undefined || project.remote?.credentials !== undefined, {
     message:

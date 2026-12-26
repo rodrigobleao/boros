@@ -126,6 +126,13 @@ Someone who already has the user account that boros runs under is not kept out b
 | 27  | Work that someone else put in the remote is lost, or the trunk there gets a commit that no gate passed                     | boros never forces: the remote takes a commit only when it grew from what its branch holds, and a stream that the remote left behind goes on top of it and back to the gates; the copy of the trunk moves only when the remote is read or took the commit; when each holds what the other does not, nothing moves         | `remote-streams.test.ts` and `remote.test.ts`, against real repositories                                                                      |
 | 35  | A boros that dies on the way into the trunk leaves a git at work, and a stream is said to be in the trunk without its work | boros runs no `git rebase`: the commits of a stream are made again beside its branch, which goes there in one move that git refuses when the branch is elsewhere; what a stream holds is read from its branch; every git is on record while it runs, and a boros ends what an earlier one left before it works in a place | `orphan.test.ts` and `at-work.test.ts`, with real gits left at work, `replay.test.ts`, `rebase.test.ts`; death at every call, `death.test.ts` |
 
+### A boros that follows its own trunk
+
+| #   | Threat                                                                            | Control                                                                                                                                                                                                                                                                                                                                                                                                     | Proof                                                                                                                                                             |
+| --- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 47  | Code that nobody meant to run becomes the boros that runs, outside any sandbox    | boros follows a trunk only when a project file says `selfUpdate`, and one project at most may say it; it takes a commit only from that trunk, and only one that grew from the commit that runs; the lockfile is installed frozen, and no install script runs unless its package is named in `allowBuilds`; what a person reads before it runs is what the tiers of that project hold back, and nothing else | `followed-project.test.ts`, for whose trunk is followed; `self-updates.test.ts`, for the commit and the lockfile; `dependencies.test.ts`, for the install scripts |
+| 48  | A commit of that trunk that does not work takes the place of the boros that works | It is installed and looked at by its own doctor in a copy beside the runtime, and one that fails is refused once and never taken; taking it is only renames, which are put back when one fails; the version it replaced is kept, and the summary shows each start and each refusal                                                                                                                          | `self-update-scenario.test.ts`, `take-update-scenario.test.ts`, `self-updates-put-back.test.ts`                                                                   |
+
 ## What is left open
 
 Each of these is a decision to take before boros works for people who do not trust each other.
@@ -210,6 +217,13 @@ Each of these is a decision to take before boros works for people who do not tru
 - **The trail can be rewritten by whoever can write the database.**
   It has no chain of digests and no signature.
   Exporting it to a store that only appends is the control until it has.
+
+- **A boros that follows its own trunk runs what enters it, with no person asked and in no sandbox.**
+  Within about a minute the new commit runs its own doctor, and at the next idle moment it is the service: both with all that the user account of boros may do, such as reading the database, the access file and the credentials of the agents.
+  What stands before that is what stands before the trunk: the gates, the review from the tier of the policy, and the tier up to which a change enters by itself.
+  When the project names a remote, whoever may push to its branch there is trusted as much.
+  An owner who wants to read each change first lowers `risk.autonomy` in the policy, or leaves `selfUpdate` out and updates by hand.
+  A doctor that passes does not prove that the new version serves: one that then fails as it starts is started again by the service, over and over, and nothing puts the previous version back but the owner, by hand.
 
 - **A token made without `--days` still works for ever**, and a token is taken away only by removing its line from the file.
   There is no rotation and no sign-in through an identity provider.

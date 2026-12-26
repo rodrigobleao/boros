@@ -1,5 +1,17 @@
-import { type CommandId, type EffectId, EffectSchema, type Instant, type StreamId } from "@boros/kernel";
+import {
+  type CommandId,
+  type CommitId,
+  type EffectId,
+  EffectSchema,
+  type Instant,
+  type StreamId,
+} from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
+import {
+  type InstallationRecord,
+  InstallationRecordSchema,
+  type RefusalOfUpdateRead,
+} from "../installation.ts";
 import { UnreadableLog, whyNoEvent } from "../log.ts";
 import { type Look, LookSchema } from "../look.ts";
 import type {
@@ -23,6 +35,7 @@ type Tables = {
   open: Map<StreamId, boolean>;
   /** The looks at the projects, in the order they were recorded. */
   looks: Look[];
+  installation: InstallationRecord[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -32,6 +45,7 @@ function copyOf(tables: Tables): Tables {
     effects: tables.effects.map((row) => ({ ...row })),
     open: new Map(tables.open),
     looks: [...tables.looks],
+    installation: [...tables.installation],
   };
 }
 
@@ -71,6 +85,21 @@ function isReadable(pending: PendingEffect): boolean {
 function readLook(look: Look): Look[] {
   const parsed = LookSchema.safeParse(look);
   return parsed.success ? [parsed.data] : [];
+}
+
+function readInstallationRecord(record: InstallationRecord): InstallationRecord[] {
+  const parsed = InstallationRecordSchema.safeParse(record);
+  return parsed.success ? [parsed.data] : [];
+}
+
+function isRefusalOfSameCommit(known: InstallationRecord, record: InstallationRecord): boolean {
+  return known.kind === "updateRefused" && record.kind === "updateRefused" && known.tried === record.tried;
+}
+
+function readRefusalOfUpdateTo(tried: CommitId, records: readonly InstallationRecord[]): RefusalOfUpdateRead {
+  const refusal = records.find((record) => record.kind === "updateRefused" && record.tried === tried);
+  if (refusal === undefined) return "none";
+  return readInstallationRecord(refusal).length === 0 ? "unreadable" : "readable";
 }
 
 /** Whether a look is of one project. */
@@ -149,6 +178,12 @@ function transactionOver(draft: Tables): WorkTransaction {
       if (!draft.looks.some((known) => isOf(known, look) && known.run === look.run)) draft.looks.push(look);
     },
     looksOf: (origin) => draft.looks.filter((look) => isOf(look, origin)).flatMap(readLook),
+    recordInstallation: (record) => {
+      if (!draft.installation.some((known) => isRefusalOfSameCommit(known, record)))
+        draft.installation.push(record);
+    },
+    installationRecords: () => draft.installation.flatMap(readInstallationRecord),
+    refusalOfUpdateTo: (tried) => readRefusalOfUpdateTo(tried, draft.installation),
   };
 }
 
@@ -157,7 +192,14 @@ function transactionOver(draft: Tables): WorkTransaction {
  * suite as the store on disk, which is what makes it a fair substitute.
  */
 export class MemoryStore implements WorkStore {
-  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map(), looks: [] };
+  private tables: Tables = {
+    commands: new Map(),
+    events: [],
+    effects: [],
+    open: new Map(),
+    looks: [],
+    installation: [],
+  };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;
   private readonly turns = new Turns();

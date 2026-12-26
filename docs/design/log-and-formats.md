@@ -117,7 +117,8 @@ What belongs to no stream, and the files a person writes:
 - **The names of the streams that are kept.**
   The log of the installation was not read for this note; `#1921` picks by the three kinds above and names them in its change.
 - **The table of what is of no stream.**
-  `#1856` is queued and builds the first one; if it enters with another shape, `#1924` and `#2108` follow the trunk, and this note is corrected in place.
+  The first one is in, `installation_records`, with the starts of boros and the updates of it that were refused: a row has a kind, a name when it is recorded once under it, and a body that holds its instant, and it has no recorded line yet.
+  `#1856`, `#2064` and `#2108` follow it, and this note is corrected in place if one enters with another shape.
 - **One name, `corrects`, for two things.**
   The field names the stream that a request corrects, and `boros interview --corrects <id>` names an earlier answer of an interview (`docs/design/interview.md`).
   Meanwhile both stay; which is renamed is the owner's, and the field is one-way once an event holds it.

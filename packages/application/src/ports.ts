@@ -23,6 +23,7 @@ import type { ChangeRecords } from "./change-record.ts";
 import type { Examinable } from "./checkup.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
 import type { Inbox } from "./inbox.ts";
+import type { InstallationRecordKeeper } from "./installation.ts";
 import type { Look } from "./look.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
@@ -96,7 +97,7 @@ export type RecordedCommand = {
 export type Awaitable<Value> = Value | Promise<Value>;
 
 /** What the application may do to the store inside one transaction. */
-export interface WorkTransaction {
+export interface WorkTransaction extends InstallationRecordKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**

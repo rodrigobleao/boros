@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/summary",
   "operation": {
     "operationId": "summarizeWork",
-    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, and what it consumed.",
+    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, and what it consumed.",
     "parameters": [
       {
         "name": "project",
@@ -448,6 +448,106 @@
                   "required": ["runs", "askedForWork", "usage"],
                   "additionalProperties": false
                 },
+                "installation": {
+                  "default": {
+                    "starts": [],
+                    "refusedUpdates": []
+                  },
+                  "type": "object",
+                  "properties": {
+                    "running": {
+                      "readOnly": true,
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "started"
+                        },
+                        "version": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "commit": {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["kind", "version", "at"],
+                      "additionalProperties": false
+                    },
+                    "starts": {
+                      "type": "array",
+                      "items": {
+                        "readOnly": true,
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "started"
+                          },
+                          "version": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "commit": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                          },
+                          "at": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["kind", "version", "at"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "refusedUpdates": {
+                      "type": "array",
+                      "items": {
+                        "readOnly": true,
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "updateRefused"
+                          },
+                          "running": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                          },
+                          "tried": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                          },
+                          "stage": {
+                            "type": "string",
+                            "enum": ["take", "install", "doctor"]
+                          },
+                          "said": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          "at": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["kind", "running", "tried", "stage", "said", "at"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["starts", "refusedUpdates"],
+                  "additionalProperties": false
+                },
                 "consumed": {
                   "type": "object",
                   "properties": {
@@ -571,6 +671,7 @@
                 "checksThatChangedTheirMind",
                 "proposed",
                 "looks",
+                "installation",
                 "consumed"
               ],
               "additionalProperties": false

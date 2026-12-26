@@ -3,10 +3,13 @@ import { createServer, type Server } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { mintToken } from "@boros/api";
-import { testApplication } from "@boros/application/testing";
+import { handClock, testApplication } from "@boros/application/testing";
+import { CommitIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LOCK_FILE } from "./constants.ts";
+import { LOCK_FILE, VERSION } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
+
+const COMMIT = CommitIdSchema.parse("0123456789abcdef0123456789abcdef01234567");
 
 const access = { tokens: [mintToken("ana").entry] };
 
@@ -54,5 +57,16 @@ describe("a boros that cannot start to serve", () => {
 
     await expect(serve(app, dataDir, access, `127.0.0.1:${port}`)).rejects.toThrow("EADDRINUSE");
     expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
+  });
+
+  it("had recorded its start, with its version and its commit, before it tried to open its door", async () => {
+    const address = taken.address();
+    const port = address !== null && typeof address !== "string" ? address.port : 0;
+    const app = testApplication({ clock: handClock(7_000), startConditions: { borosCommit: COMMIT } });
+
+    await expect(serve(app, dataDir, access, `127.0.0.1:${port}`)).rejects.toThrow("EADDRINUSE");
+    expect(await app.store.transaction((tx) => tx.installationRecords())).toEqual([
+      { kind: "started", version: VERSION, commit: COMMIT, at: 7_000 },
+    ]);
   });
 });

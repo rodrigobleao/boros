@@ -65,12 +65,12 @@ describe("the history of a stream as lines", () => {
           files: 3,
           lines: 120,
           reviewer: { runtime: "claude", model: "opus" },
-          judges: { checks: ["lint-rules/a.ts"], tests: [] },
+          judges: { checks: ["lint-rules/a.ts", "biome.json"], tests: [] },
         },
       ]),
     );
     expect(line).toContain(
-      "change assessed at 0123456789, tier T2, 3 files, 120 lines, reviewer claude opus, judges checks lint-rules/a.ts: it touches the auth module",
+      "change assessed at 0123456789, tier T2, 3 files, 120 lines, reviewer claude opus, judges checks lint-rules/a.ts, biome.json: it touches the auth module",
     );
   });
 

@@ -27,6 +27,7 @@ export const OWNER = "owner";
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
 export const EXIT_USAGE = 2;
+export const EXIT_TO_RUN_TAKEN_UPDATE = 5;
 
 /** How far back a summary looks when the command line does not say: what a person reads each morning. */
 export const DEFAULT_SUMMARY_DAYS = 1;
@@ -67,7 +68,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           list what boros did over the last days (one by default): what reached
                           the trunk, what stopped, what ended above what its request lets into
                           the trunk, what the planners took for granted, what boros asked for by
-                          itself, and what it consumed
+                          itself, which boros runs, its starts and the updates of it that were
+                          refused, and what it consumed
   history <stream>        show what happened to one stream, event by event: who asked for it,
                           runs, gates, tier, reviews, why it was parked, and what each session
                           consumed
@@ -136,6 +138,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           entered the trunk and why; nobody approves it
   improve                 lets boros ask work of the project by itself, from what it
                           measured: perDay requests in 24 hours, open under way at once
+  selfUpdate              true when the boros of this installation runs the code of this
+                          project's trunk; at most one of the projects of serve may say it
 
   The whole description is the schema of the project file, ProjectConfigSchema in
   packages/application/src/project.ts.

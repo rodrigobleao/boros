@@ -2,15 +2,21 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { isIPv6 } from "node:net";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, type Clock, saidBy, workUntilTold } from "@boros/application";
+import { type Application, type Clock, recordStartOfBoros, saidBy, workUntilTold } from "@boros/application";
 import { InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
-import { VERSION } from "./constants.ts";
+import { EXIT_TO_RUN_TAKEN_UPDATE, VERSION } from "./constants.ts";
 import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "./daily-backups.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
 import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
+import {
+  followTrunkWhileServing,
+  type TakenUpdate,
+  type TrunkFollowedWhileServing,
+  takeReadyCopyOrElse,
+} from "./self-updates.ts";
 import { Shelvings } from "./shelvings.ts";
 import { Wakes } from "./wakes.ts";
 import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts";
@@ -25,6 +31,14 @@ const THE_API = "the API";
 export const DEFAULT_LISTEN = "127.0.0.1:8787";
 
 const MAX_PORT = 65_535;
+
+export const USUAL_PACES = [
+  READING_EVERY_MS,
+  PROPOSING_EVERY_MS,
+  WATCHING_EVERY_MS,
+  SERVING_WATCH,
+  BACKUP_LOOK_EVERY_MS,
+] as const;
 
 export function loadAccess(path: string): AccessFile {
   if (!existsSync(path)) return AccessFileSchema.parse({});
@@ -125,17 +139,19 @@ export async function serve(
   watchingEveryMs: number = WATCHING_EVERY_MS,
   watching: Watching = SERVING_WATCH,
   backupLookEveryMs: number = BACKUP_LOOK_EVERY_MS,
+  followedTrunk?: TrunkFollowedWhileServing,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
   const lock = await acquireInstanceLock(dataDir);
   const wakes = new Wakes();
   const watch = new Watch(app, watching);
+  const start = { version: VERSION, commit: app.startConditions?.borosCommit, at: app.clock.now() };
   const server = createApi({
     app,
     access: new TokenAccess(access, app.clock),
-    version: VERSION,
-    commit: app.startConditions?.borosCommit,
-    since: app.clock.now(),
+    version: start.version,
+    commit: start.commit,
+    since: start.at,
     lastPassEndedAt: () => watch.passesSoFar().lastEndedAt,
     onWork: () => wakes.wake(),
     // Whoever asked is told nothing of why, so each request that failed is said: its trouble is
@@ -147,9 +163,17 @@ export async function serve(
   });
   const shelvings = new Shelvings(app);
   const door = Promise.withResolvers<Serving>();
+  const following = followedTrunk && followTrunkWhileServing(app, start.commit, followedTrunk);
+  const restartToRunTakenCopy = async ({ whyBorosEnds }: TakenUpdate): Promise<undefined> => {
+    const { close } = await door.promise;
+    watching.ending.say(whyBorosEnds);
+    await close();
+    watching.ending.end(EXIT_TO_RUN_TAKEN_UPDATE);
+  };
   const working = workUntilTold(app, {
     // The door opens once what a boros that died left under way is ended, and before the work.
     before: async () => {
+      await recordStartOfBoros(app, start);
       const url = await listening(server, host, port);
       // What is asked of the projects outside boros is read now and then, and wakes the work.
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
@@ -161,13 +185,20 @@ export async function serve(
       const { keepCount } = app.policy.backup;
       const backups =
         keepCount > 0 ? new DailyBackups(app, dataDir, keepCount).every(backupLookEveryMs) : undefined;
+      const trunkLooks = following?.startLooks(() => wakes.wake());
       // The watch of the passes starts with the work: what the start of boros waits for is not a pass.
       watch.start();
       door.resolve({
         url,
         passes: () => watch.passesSoFar(),
         close: async () => {
-          const ended = Promise.all([readings.stop(), proposals.stop(), logWatch.stop(), backups?.stop()]);
+          const ended = Promise.all([
+            readings.stop(),
+            proposals.stop(),
+            logWatch.stop(),
+            backups?.stop(),
+            trunkLooks?.stop(),
+          ]);
           wakes.close();
           server.closeAllConnections();
           try {
@@ -182,7 +213,7 @@ export async function serve(
     },
     wait: (ms) => wakes.wait(ms),
     asked: () => wakes.asked(),
-    whenIdle: () => shelvings.whenIdle(),
+    whenIdle: () => takeReadyCopyOrElse(following, restartToRunTakenCopy, () => shelvings.whenIdle()),
     passes: watch.hooks,
     // A boros that serves goes on after a failure of its work, which is told as a trouble.
     afterFailure: "goesOn",

@@ -23,4 +23,4 @@ export {
 export { foldersIn, stopMarkOf } from "./job-files.ts";
 export { foldersOfJobsUnderWay } from "./jobs-under-way.ts";
 export { type JobMembership, joinJob } from "./member.ts";
-export { ownStart, startOf } from "./process-table.ts";
+export { killGroup, ownStart, startOf } from "./process-table.ts";

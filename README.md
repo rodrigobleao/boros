@@ -250,6 +250,19 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
   A `serve` whose work is stuck ends itself, so that it is started again: see `longestPassMinutes`.
   `GET /v1/service` says how long ago its work last made a pass, in `lastPassEndedMsAgo`.
+- **A boros that follows its own trunk.** `"selfUpdate": true`, in the file of the project whose trunk
+  this boros runs, has `boros serve` look at that trunk every minute; one project at most may say it, and
+  nothing of the installation, such as its data folder, may be in the folder of boros, which an update
+  replaces. Each new commit is prepared in a copy beside the folder of boros: cloned, installed with the
+  lockfile frozen and looked at by its own `boros doctor`, with the flags that `serve` was given. A
+  commit that fails is refused once and not tried again: boros goes on with the version it has, and
+  `boros summary` names the commit, the stage that failed and the last of what it said. A copy that is
+  ready is taken when the work has nothing left to do: the folder of boros is kept beside it under its
+  name and `.previous`, in the place of the one kept before, the copy takes its name, and `serve` ends
+  with 5. The service that `boros service install` made starts boros again from the same folder, on macOS
+  through launchd. The taking waits for the runs and gates that boros waits for, and one that still goes
+  on is found again by the boros that starts. Before it ends, `serve` says which commit it took: one that
+  was started by hand has to be started again by hand.
 - **What a front will be built on.** The API answers the projects, the streams as cards, the quota, the
   look at the installation (`GET /v1/checkup`) and a live feed of every event of a project
   (`GET /v1/projects/{project}/feed`: server-sent events, with a cursor to come back from).

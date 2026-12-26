@@ -480,6 +480,8 @@ Some things go wrong and stop no work:
 
 - a branch of a remote that the owner moved back behind a commit that boros knew it to hold, which the trunk of boros follows
 
+- a trunk that this boros follows and could not look at, as when it is not known which commit it runs
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
@@ -646,7 +648,8 @@ A question that nothing answered records it as unread, which is neither, and fai
 Each reading is numbered, so the answer of an earlier one that comes back after a crash counts no more, and once the trunk is read any answer adds nothing.
 What was read of the trunk is no part of the work of the stream, whose time ends at its entry in the report, in its notice and in what is said of the longest streams.
 A project without checks at its remote has nothing to read the trunk with, and its log says nothing of it.
-The summary is made from the events inside its window, but for one thing.
+The summary is made from the events inside its window, but for two things.
+It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
 It says of each entry how the trunk read after it, even when the reading came after its window: green, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 
 ## A pull request as the record of a change
@@ -972,9 +975,11 @@ So the application says whether a stream is open in the transaction that appends
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps one more thing beside the log, which the log does not say: each run of a look at a project, with what it consumed, how it ended and the streams it opened.
+It keeps two more things beside the log, which the log does not say.
+One is each run of a look at a project, with what it consumed, how it ended and the streams it opened.
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
+The other is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, and each update that was refused, once for the commit that was tried, with the last lines of what the failing command printed, which the summary shows and no event, notice or issue holds.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
@@ -1005,6 +1010,28 @@ So is anything there that is not a folder, as a file or a link to one, and none 
 One whose list is there and cannot be read is told as a trouble for as long as that lasts, and is neither counted nor deleted meanwhile.
 One that says it was taken later than now, as when the clock of the machine was ahead, keeps no other from being taken and takes the place of none that is kept: it is left as it is, and counts once the clock reaches its time.
 `boros doctor` says when the newest of them was taken, and whether the database itself is whole.
+
+While it serves, boros also follows its own trunk when the file of a project says `selfUpdate`: every minute it compares the commit of that trunk with the one it runs, which it read once as it started.
+A new commit is prepared in a copy beside the folder of boros, which has the name of that folder and `.next`: git clones and checks it out, `pnpm` installs it with the lockfile frozen, and its own `boros doctor` looks at this installation, given the data folder, the project files, the policy file and the address that `serve` was given.
+That doctor runs in the folder that `serve` was started in, so a relative path, also the one of a repository inside a project file, means the same to both.
+Each of those programs has a time limit, and the folder that boros runs from is not touched while a commit is prepared.
+A commit whose copy, install or doctor fails is recorded as refused with the last lines of what was said, its copy is removed, and it is not tried again; the boros that runs goes on, and the summary shows the refusal.
+A record of a refusal that this boros cannot read, as one that a newer boros wrote before the owner put the previous version back, holds as well: the commit is not tried again, and since the summary leaves that record out, it is told as a trouble for as long as the trunk is at that commit.
+A commit of a trunk that does not hold the one that runs is refused the same way, before anything is copied.
+The looks go on beside the work and never in its idle moment, since a pass that waited for an install could last longer than `longestPassMinutes` and end the process.
+Closing ends the program under way and waits for the look to end; a preparation that was cut that way is no refusal, and the next boros starts it again.
+A copy that is ready is marked with its commit, and the look that left it ready wakes the work.
+It is taken in the idle moment of the work, before the workspaces are shelved: boros carries out no effect then, so nothing is in a step that cannot be resumed, and a run or a gate that still goes on is a job, which goes on in its own processes and which the next boros finds again.
+A run or a gate that boros waits for is an effect, so there is no idle moment until it ends, and the taking waits for it.
+Only the copy that the last look of this boros found ready is taken, and only while its mark still names that commit: one that an earlier boros left waits for a look, and one whose commit the trunk no longer holds, or that is being prepared again, is left.
+Taking it only renames: a previous version kept by an earlier update is set aside, under the name of the folder of boros and `.discarded`, the folder of boros takes its own name and `.previous`, and the copy takes the name of the folder.
+So a boros whose data folder, access file, policy file, project file or repository is in its own folder refuses at start to follow its trunk: an update would take them away with the version it replaces.
+The taking deletes nothing, also when it fails, since deleting a whole checkout takes many seconds, for which the work would wait.
+What was set aside is deleted by the next look at the trunk, the first one of the boros that starts, and a look that finds no commit to try deletes the copy that is left.
+Then boros says on its error output, which is the log of the service, which commit it took and where the version it had is kept, serving closes and the process ends with `EXIT_TO_RUN_TAKEN_UPDATE`, 5; launchd, which keeps the service alive, starts boros again from the same path, which now holds the new commit, and that boros records its start with its version and commit.
+The end of the process is the `ending` of the watch of the passes, the one place where `serve` ends itself.
+When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the commit is recorded as refused at the stage `take` with what the system said, boros goes on serving, and the next look deletes the copy.
+Nothing goes back to the previous version by itself: its folder is there for the owner to put back by hand.
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.

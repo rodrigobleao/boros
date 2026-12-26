@@ -315,6 +315,9 @@
         }
       },
       "additionalProperties": false
+    },
+    "selfUpdate": {
+      "type": "boolean"
     }
   },
   "required": ["id", "organization", "repository"],
