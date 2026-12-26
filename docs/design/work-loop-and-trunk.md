@@ -91,6 +91,6 @@ The fact of a change that was undone (`#2001`).
 
 ## Not settled
 
-- Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary is read from events and nothing else (`summary.ts:33`); meanwhile it is a trouble, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
+- Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary says of each entry how the trunk read after it, and nothing of a trunk that turned red by another way; meanwhile that is a trouble, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
 - How many commits a look should read, since nobody counted how many enter in a day with every place taken; meanwhile the unit names the number as a constant, with its reason.
 - Whether `#2005` needs the kernel at all, since the rounds a change gets after a clash are the kernel's (`ON_A_MOVED_TRUNK` in `evolve.ts`) and the frame is the application's; either way it is expected at T2, since the line of 2026-12-24 leaves `evolve.ts` to boros, and the unit finds out first.

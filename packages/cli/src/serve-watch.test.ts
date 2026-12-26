@@ -14,6 +14,7 @@ import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
 import type { Ending } from "./watch.ts";
 
 const LOOK_EVERY_MS = 1_000;
+const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 2;
 
 let dataDir: string;
 let serving: Serving | undefined;
@@ -48,11 +49,7 @@ function stuckInTheFirstPass() {
   return { underWay, stuck: stuck.promise };
 }
 
-/**
- * A store that answers the transaction of the start of boros, before its door opens, and no other
- * until it is let go: the first pass is stuck, and so is what closing waits for.
- */
-function stuckStore() {
+function storeStuckOnceTheDoorOpened() {
   const memory = new MemoryStore();
   const stuck = Promise.withResolvers<void>();
   const letGo = Promise.withResolvers<void>();
@@ -61,7 +58,7 @@ function stuckStore() {
     close: () => memory.close(),
     transaction: async (work) => {
       asked += 1;
-      if (asked > 1) {
+      if (asked > TRANSACTIONS_BEFORE_THE_DOOR_OPENS) {
         stuck.resolve();
         await letGo.promise;
       }
@@ -132,7 +129,7 @@ describe("a boros that serves, watching its work", () => {
   });
 
   it("goes on watching while it closes, so that a boros stuck as it closes ends itself too", async () => {
-    const { store, stuck, letGo } = stuckStore();
+    const { store, stuck, letGo } = storeStuckOnceTheDoorOpened();
     const { clock, codes, open } = await serving1Minute({ store });
     await stuck;
     await waitOnTheClockUntil(() => open.passes().underWay !== undefined);

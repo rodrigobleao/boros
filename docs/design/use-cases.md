@@ -69,7 +69,7 @@ record(entry:
 The projects (`#1982`):
 
 - `Application.projects` is `readonly ProjectConfig[]`, and one function of the application finds a project by its id.
-- `ProjectDirectory` (`ports.ts:383-387`), its wiring (`packages/cli/src/compose.ts:97`) and its double (`testing/projects.ts:25`) go.
+- `ProjectDirectory` (`project.ts:292-295`), its wiring (`packages/cli/src/compose.ts:97`) and its double (`testing/projects.ts:24`) go.
 - `projects` stays among the parts that answer from memory (`testing/deaths.ts:55`), so the death tests count the same calls.
 
 Constants that several packages need (`#1984`):

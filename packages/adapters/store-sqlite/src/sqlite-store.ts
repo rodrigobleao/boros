@@ -3,22 +3,31 @@ import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
   type Cursor,
+  type InstallationRecord,
   type Look,
   type Origin,
   type PendingEffect,
   type PlacedEvent,
   type RecordedCommand,
+  type RefusalOfUpdateRead,
   type StoredEvent,
   Turns,
   UnreadableLog,
   type WorkStore,
   type WorkTransaction,
 } from "@boros/application";
-import { type CommandId, type EffectId, type Instant, type StreamId, StreamIdSchema } from "@boros/kernel";
+import {
+  type CommandId,
+  type CommitId,
+  type EffectId,
+  type Instant,
+  type StreamId,
+  StreamIdSchema,
+} from "@boros/kernel";
 import { z } from "zod";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
-import { eventIn, lookIn, pendingIn, toCursor } from "./rows.ts";
-import { BUSY_TIMEOUT_MS, MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
+import { eventIn, installationRecordIn, lookIn, pendingIn, toCursor } from "./rows.ts";
+import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING, SCHEMA_VERSION } from "./schema.ts";
 
 const StreamRowSchema = z.object({ stream: z.string() });
 const CountRowSchema = z.object({ failures: z.number() });
@@ -160,6 +169,25 @@ class SqliteTransaction implements WorkTransaction {
       .prepare("select body from looks where organization = ? and project = ? order by position")
       .all(organization, project)
       .flatMap(lookIn);
+  }
+
+  recordInstallation(record: InstallationRecord): void {
+    const name = record.kind === "updateRefused" ? record.tried : null;
+    this.db
+      .prepare("insert into installation_records (kind, name, body) values (?, ?, ?) on conflict do nothing")
+      .run(record.kind, name, JSON.stringify(record));
+  }
+
+  installationRecords(): InstallationRecord[] {
+    return this.db.prepare(RECORDS_IN_ORDER_OF_RECORDING).all().flatMap(installationRecordIn);
+  }
+
+  refusalOfUpdateTo(tried: CommitId): RefusalOfUpdateRead {
+    const row = this.db
+      .prepare("select body from installation_records where kind = ? and name = ?")
+      .get("updateRefused", tried);
+    if (row === undefined) return "none";
+    return installationRecordIn(row).length === 0 ? "unreadable" : "readable";
   }
 }
 

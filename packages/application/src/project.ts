@@ -3,6 +3,7 @@ import {
   MS_PER_MINUTE,
   MS_PER_SECOND,
   OrganizationIdSchema,
+  type ProjectId,
   ProjectIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
@@ -268,6 +269,7 @@ export const ProjectConfigSchema = z
      * boros never proposes anything for the project.
      */
     improve: ImproveSchema.optional(),
+    selfUpdate: z.boolean().optional(),
   })
   .refine((project) => project.checks === undefined || project.remote?.credentials !== undefined, {
     message:
@@ -286,3 +288,8 @@ export const ProjectConfigSchema = z
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
+
+export interface ProjectDirectory {
+  find(id: ProjectId): ProjectConfig | undefined;
+  all(): readonly ProjectConfig[];
+}

@@ -1,0 +1,112 @@
+import { CommitIdSchema, InstantSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { type InstallationRecord, MAX_UPDATE_OUTPUT_CHARS } from "../installation.ts";
+import type { Awaitable, WorkStore } from "../ports.ts";
+
+const OLD = CommitIdSchema.parse("a".repeat(40));
+const NEW = CommitIdSchema.parse("b".repeat(40));
+const NEWER = CommitIdSchema.parse("c".repeat(40));
+const at = (ms: number) => InstantSchema.parse(ms);
+
+const start: InstallationRecord = { kind: "started", version: "0.5.0", commit: OLD, at: at(5) };
+const startOfUnknownCommit: InstallationRecord = { kind: "started", version: "0.5.0", at: at(6) };
+
+function refusedUpdateTo(tried: typeof NEW, said = "no such package"): InstallationRecord {
+  return { kind: "updateRefused", running: OLD, tried, stage: "install", said, at: at(7) };
+}
+
+const record = (store: WorkStore, ...records: InstallationRecord[]) =>
+  store.transaction(async (tx) => {
+    for (const each of records) await tx.recordInstallation(each);
+  });
+const recordsIn = (store: WorkStore) => store.transaction((tx) => tx.installationRecords());
+const refusalIn = (store: WorkStore, tried: typeof NEW) =>
+  store.transaction((tx) => tx.refusalOfUpdateTo(tried));
+
+export function describeInstallationRecords(
+  name: string,
+  open: () => Awaitable<WorkStore>,
+  again: (store: WorkStore) => Awaitable<WorkStore>,
+): void {
+  describe(`${name}, as the record of the boros that runs`, () => {
+    it("has no record while nothing was recorded", async () => {
+      const store = await open();
+      expect(await recordsIn(store)).toEqual([]);
+      await store.close();
+    });
+
+    it("gives the starts and the refused updates in the order they were recorded, as they were given", async () => {
+      const store = await open();
+      await record(store, refusedUpdateTo(NEW), startOfUnknownCommit);
+      await record(store, start);
+      expect(await recordsIn(store)).toEqual([refusedUpdateTo(NEW), startOfUnknownCommit, start]);
+      await store.close();
+    });
+
+    it("keeps each start as a record of its own, also when two say the same", async () => {
+      const store = await open();
+      await record(store, start);
+      await record(store, start);
+      expect(await recordsIn(store)).toEqual([start, start]);
+      await store.close();
+    });
+
+    it("keeps one refusal of a commit that is recorded twice, the first, and does not fail", async () => {
+      const store = await open();
+      await record(store, refusedUpdateTo(NEW));
+      await record(store, refusedUpdateTo(NEW, "asked again"), refusedUpdateTo(NEWER));
+      await record(store, refusedUpdateTo(NEW));
+      expect(await recordsIn(store)).toEqual([refusedUpdateTo(NEW), refusedUpdateTo(NEWER)]);
+      await store.close();
+    });
+
+    it("records nothing of a start whose transaction fails", async () => {
+      const store = await open();
+      const cut = new Error("The process died after the start was recorded.");
+      const failing = store.transaction(async (tx) => {
+        await tx.recordInstallation(start);
+        throw cut;
+      });
+      await expect(failing).rejects.toThrow(cut);
+      expect(await recordsIn(store)).toEqual([]);
+      await store.close();
+    });
+
+    it("leaves out a record that cannot be read, and gives the ones after it", async () => {
+      const store = await open();
+      const fits = refusedUpdateTo(NEWER, "x".repeat(MAX_UPDATE_OUTPUT_CHARS));
+      await record(
+        store,
+        start,
+        refusedUpdateTo(NEW, "x".repeat(MAX_UPDATE_OUTPUT_CHARS + 1)),
+        { kind: "started", version: "", at: at(8) },
+        fits,
+      );
+      expect(await recordsIn(store)).toEqual([start, fits]);
+      await store.close();
+    });
+
+    it("says of a commit whether its update was refused, also when that record cannot be read", async () => {
+      const store = await open();
+      expect(await refusalIn(store, NEW)).toBe("none");
+      const unreadable = refusedUpdateTo(NEWER, "x".repeat(MAX_UPDATE_OUTPUT_CHARS + 1));
+      await record(store, start, refusedUpdateTo(NEW), unreadable, refusedUpdateTo(NEWER));
+
+      expect(await refusalIn(store, NEW)).toBe("readable");
+      expect(await refusalIn(store, NEWER)).toBe("unreadable");
+      expect(await refusalIn(store, OLD)).toBe("none");
+      expect(await recordsIn(store)).toEqual([start, refusedUpdateTo(NEW)]);
+      await store.close();
+    });
+
+    it("finds the same records after a process starts again, and goes on from them", async () => {
+      const before = await open();
+      await record(before, start, refusedUpdateTo(NEW));
+
+      const store = await again(before);
+      await record(store, refusedUpdateTo(NEW), startOfUnknownCommit);
+      expect(await recordsIn(store)).toEqual([start, refusedUpdateTo(NEW), startOfUnknownCommit]);
+      await store.close();
+    });
+  });
+}

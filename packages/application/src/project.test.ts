@@ -75,6 +75,23 @@ describe("the map of a project", () => {
   });
 });
 
+describe("whether the boros of an installation follows the trunk of a project", () => {
+  it("is not said for a project that leaves it out", () => {
+    expect(ProjectConfigSchema.parse(shop)).not.toHaveProperty("selfUpdate");
+  });
+
+  it.each([[true], [false]])("may be said with %s, and is read as it is written", (selfUpdate) => {
+    expect(ProjectConfigSchema.parse({ ...shop, selfUpdate }).selfUpdate).toBe(selfUpdate);
+  });
+
+  it.each([["true"], [1], [null], [{ branch: "main" }]])(
+    "is refused when it is said with %j",
+    (selfUpdate) => {
+      expect(ProjectConfigSchema.safeParse({ ...shop, selfUpdate }).success).toBe(false);
+    },
+  );
+});
+
 describe("the files of a project that a program makes", () => {
   it("are none unless the project names them", () => {
     expect(ProjectConfigSchema.parse(shop).generated).toEqual([]);
@@ -159,6 +176,7 @@ describe("a project file that holds every key boros knows", () => {
     codeMap: "builtin",
     issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
     checks: { repository: "acme/shop", timeoutMinutes: 30, reruns: 1, certain: ["tests"] },
+    selfUpdate: true,
   };
 
   it("is read as it is written", () => {

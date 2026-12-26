@@ -125,7 +125,11 @@ capabilities:
     status: reshaped
     becomes: >-
       A restart with no wait, because agent sessions live in separate processes and a boros that starts
-      finds them again. boros does not update itself: an update and its rollback are not built.
+      finds them again. A boros whose project says selfUpdate also updates itself: it prepares and checks
+      each new commit of its own trunk beside the runtime, and takes it when it carries out nothing, so
+      that no step is cut in the middle. Nobody is asked, because the gates and, by its tier, a review
+      judged what entered that trunk. A rollback is not built: the version before is kept, and the owner
+      puts it back by hand.
 
   - id: digest
     capability: A digest and a narration of what happened.

@@ -18,6 +18,13 @@ const usage = {
 
 const window = { since: Date.UTC(2026, 11, 21), until: Date.UTC(2026, 11, 22) };
 
+const refusedUpdate = {
+  kind: "updateRefused",
+  running: COMMIT,
+  tried: HEAD,
+  at: window.since + 3_000,
+};
+
 describe("a summary, as a person reads it", () => {
   it("lists every section, word for word", () => {
     const found = WorkSummarySchema.parse({
@@ -45,6 +52,22 @@ describe("a summary, as a person reads it", () => {
       ],
       checksThatChangedTheirMind: [{ gate: "tests", times: 2, streams: ["books", "search"] }],
       looks: { runs: 2, askedForWork: 1, usage: { ...usage, durationMs: 65_000 } },
+      installation: {
+        running: { kind: "started", version: "0.5.0", commit: COMMIT, at: window.since + 2_000 },
+        starts: [
+          { kind: "started", version: "0.4.9", at: window.since + 1_000 },
+          { kind: "started", version: "0.5.0", commit: COMMIT, at: window.since + 2_000 },
+        ],
+        refusedUpdates: [
+          {
+            ...refusedUpdate,
+            stage: "take",
+            said: "\u001b[31mfatal\u001b[39m: no\tremote\r\n\nexit code 128",
+          },
+          { ...refusedUpdate, stage: "install", said: "" },
+          { ...refusedUpdate, stage: "doctor", said: "git is missing" },
+        ],
+      },
       consumed: { usage, sessions: 3 },
     });
     expect(summaryLines(found)).toEqual([
@@ -67,6 +90,17 @@ describe("a summary, as a person reads it", () => {
       "  improve-lint  running",
       "checks that refused and then passed when asked again:",
       "  tests  2 times, in books, search",
+      "boros that runs: 0.5.0, commit aaaaaaaaaa, since 2026-12-21T00:00:02.000Z",
+      "starts of boros:",
+      "  2026-12-21T00:00:01.000Z  0.4.9, commit unknown",
+      "  2026-12-21T00:00:02.000Z  0.5.0, commit aaaaaaaaaa",
+      "updates of boros that were refused:",
+      "  2026-12-21T00:00:03.000Z  commit bbbbbbbbbb could not be taken into a copy of the code, and aaaaaaaaaa went on running. The last it said:",
+      "    fatal: no remote",
+      "    exit code 128",
+      "  2026-12-21T00:00:03.000Z  commit bbbbbbbbbb could not be installed, and aaaaaaaaaa went on running. It said nothing.",
+      "  2026-12-21T00:00:03.000Z  commit bbbbbbbbbb was refused by its doctor, and aaaaaaaaaa went on running. The last it said:",
+      "    git is missing",
       "looks: 2 looks at the evidence, 1 of them asked for work: 3.0k tokens, $2.50, 1m 5s",
       "consumed: 3.0k tokens, $2.50, in 3 sessions",
     ]);
@@ -255,6 +289,9 @@ describe("a summary, as a person reads it", () => {
       "taken for granted by the planners: nothing",
       "asked by boros itself, and what each request rests on: nothing",
       "checks that refused and then passed when asked again: none",
+      "boros that runs: no start is recorded",
+      "starts of boros: none",
+      "updates of boros that were refused: none",
       "looks: 0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "consumed: 0 tokens, $0.00, in 0 sessions",
     ]);

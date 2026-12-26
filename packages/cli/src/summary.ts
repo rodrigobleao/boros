@@ -1,8 +1,8 @@
-import { oneLine, type WorkSummary } from "@boros/application";
+import { oneLine, type RefusedUpdate, type StartOfBoros, type WorkSummary } from "@boros/application";
 import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
-import { withoutTerminalSequences } from "./history.ts";
+import { visibleLinesPrinted, withoutTerminalSequences } from "./history.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -48,6 +48,31 @@ function describeTrunkAfterEntry(trunk: WorkSummary["merged"][number]["trunk"]):
   }
 }
 
+const REFUSAL_OF_EACH_STAGE = {
+  take: "could not be taken into a copy of the code",
+  install: "could not be installed",
+  doctor: "was refused by its doctor",
+} as const satisfies Readonly<Record<RefusedUpdate["stage"], string>>;
+
+function showVersionAndCommit({ version, commit }: StartOfBoros): string {
+  return `${version}, commit ${commit === undefined ? "unknown" : short(commit)}`;
+}
+
+function showRefusedUpdate({ at, tried, running, stage, said }: RefusedUpdate): string[] {
+  const refusal = `${instant(at)}  commit ${short(tried)} ${REFUSAL_OF_EACH_STAGE[stage]}, and ${short(running)} went on running`;
+  const lines = visibleLinesPrinted(said);
+  return lines.length === 0 ? [`${refusal}. It said nothing.`] : [`${refusal}. The last it said:`, ...lines];
+}
+
+function showInstallation({ running, starts, refusedUpdates }: WorkSummary["installation"]): string[] {
+  const started = starts.map((start) => `${instant(start.at)}  ${showVersionAndCommit(start)}`);
+  return [
+    `boros that runs: ${running === undefined ? "no start is recorded" : `${showVersionAndCommit(running)}, since ${instant(running.at)}`}`,
+    ...section("starts of boros", "none", started),
+    ...section("updates of boros that were refused", "none", refusedUpdates.flatMap(showRefusedUpdate)),
+  ];
+}
+
 /** A summary as a person reads it, from top to bottom. What was consumed is the total of the window, with the looks. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
@@ -83,6 +108,7 @@ export function summaryLines(found: WorkSummary): string[] {
     ...section("taken for granted by the planners", "nothing", assumed),
     ...section("asked by boros itself, and what each request rests on", "nothing", proposed),
     ...section("checks that refused and then passed when asked again", "none", changed),
+    ...showInstallation(found.installation),
     `looks: ${looksShown(found.looks)}`,
     `consumed: ${tokensShown(totalTokens(usage))} tokens, ${costShown(usage.costMicroUsd)}, in ${sessions} sessions`,
   ];

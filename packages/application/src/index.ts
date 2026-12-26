@@ -36,6 +36,15 @@ export {
 export type { CommandResult } from "./handle-command.ts";
 export { changedNothing, gateRefusalBehindPark, openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
+export {
+  type InstallationRecord,
+  InstallationRecordSchema,
+  type RefusalOfUpdateRead,
+  type RefusedUpdate,
+  recordRefusedUpdate,
+  recordStartOfBoros,
+  type StartOfBoros,
+} from "./installation.ts";
 export { type Label, labelOf, type Places, placesOf } from "./label.ts";
 export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts";
 export { type Look, LookSchema } from "./look.ts";

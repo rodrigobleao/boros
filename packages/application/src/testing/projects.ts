@@ -1,6 +1,5 @@
 import { type Policy, PolicySchema } from "@boros/kernel";
-import type { ProjectDirectory } from "../ports.ts";
-import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
+import { type ProjectConfig, ProjectConfigSchema, type ProjectDirectory } from "../project.ts";
 
 /** The policy and the project that the tests of the application work with, and a directory of projects. */
 

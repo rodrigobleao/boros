@@ -23,9 +23,10 @@ import type { ChangeRecords } from "./change-record.ts";
 import type { Examinable } from "./checkup.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
 import type { Inbox } from "./inbox.ts";
+import type { InstallationRecordKeeper } from "./installation.ts";
 import type { Look } from "./look.ts";
 import type { Notice } from "./notice.ts";
-import type { Container, GateSpec, ProjectConfig } from "./project.ts";
+import type { Container, GateSpec, ProjectConfig, ProjectDirectory } from "./project.ts";
 import type { Quotas } from "./quota.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
@@ -96,7 +97,7 @@ export type RecordedCommand = {
 export type Awaitable<Value> = Value | Promise<Value>;
 
 /** What the application may do to the store inside one transaction. */
-export interface WorkTransaction {
+export interface WorkTransaction extends InstallationRecordKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**
@@ -414,12 +415,6 @@ export type CodeMapRequest = {
  */
 export interface CodeMap {
   describe(request: CodeMapRequest): Promise<string>;
-}
-
-export interface ProjectDirectory {
-  find(id: ProjectId): ProjectConfig | undefined;
-  /** Every project that this boros works on. */
-  all(): readonly ProjectConfig[];
 }
 
 /** Everything the use cases need. The entry point builds it once, with real adapters. */

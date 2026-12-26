@@ -22,6 +22,12 @@ import {
   restingOn,
   stateOf,
 } from "./history.ts";
+import {
+  EMPTY_INSTALLATION_SUMMARY,
+  InstallationSummarySchema,
+  NO_INSTALLATION_RECORDS,
+  summarizeInstallation,
+} from "./installation.ts";
 import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 
@@ -105,6 +111,7 @@ export const WorkSummarySchema = z.object({
    * and what they consumed. A summary written before looks were counted has none.
    */
   looks: LooksCountSchema.default(NO_LOOKS),
+  installation: InstallationSummarySchema.default(EMPTY_INSTALLATION_SUMMARY),
   /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
@@ -252,6 +259,7 @@ export function summaryOf(
   since: Instant,
   until: Instant,
   recorded = NO_RECORDED_LOOKS,
+  installationRecords = NO_INSTALLATION_RECORDS,
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
@@ -269,6 +277,7 @@ export function summaryOf(
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),
     looks,
+    installation: summarizeInstallation(installationRecords, since, until),
     consumed: {
       usage: consumed.reduce((total, each) => addUsage(total, each.usage), NO_USAGE),
       sessions: consumed.reduce((total, each) => total + each.sessions, 0),

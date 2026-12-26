@@ -1,9 +1,9 @@
 import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
-import { type Actor, type Finding, type Judges, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
+import { type Actor, type Finding, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { shortCommitShown, whoOf } from "./history-words.ts";
+import { judgesShown, shortCommitShown, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -33,8 +33,7 @@ export function withoutTerminalSequences(text: string): string {
   return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
 }
 
-/** Everything a gate printed, one string per visible line, in order, each indented under its event. */
-function gateOutput(detail: string): string[] {
+export function visibleLinesPrinted(detail: string): string[] {
   return (
     detail
       .replace(TERMINAL_SEQUENCES, "")
@@ -56,14 +55,17 @@ function outputOf(event: StoredEvent["body"]): string[] {
     case "GatesAskedAgain":
     case "TrunkFailed":
     case "TrunkAskedAgain":
-      return gateOutput(event.detail);
+      return visibleLinesPrinted(event.detail);
     case "StreamOpened":
       return (event.evidence ?? []).map(
         (fact) => `${OUTPUT_INDENT}rests on: ${withoutTerminalSequences(oneLine(fact))}`,
       );
     case "StepDiagnosed":
       // A diagnosis is told in lines, as it was written: what shows the cause may quote what a command printed.
-      return [...gateOutput(`what shows it: ${event.evidence}`), ...gateOutput(`advice: ${event.advice}`)];
+      return [
+        ...visibleLinesPrinted(`what shows it: ${event.evidence}`),
+        ...visibleLinesPrinted(`advice: ${event.advice}`),
+      ];
     default:
       return [];
   }
@@ -110,13 +112,6 @@ function roundPassedShown({ purpose, commit, gates, remote }: RoundPassed): stri
   const names = gates?.length === 0 ? ["no gate"] : [...(gates ?? [])];
   if (remote) names.push(CHECKS_AT_REMOTE);
   return `gates passed (${purpose})${judged}${names.length === 0 ? "" : `: ${names.join(", ")}`}`;
-}
-
-function judgesShown(judges: Judges): string {
-  const parts = [];
-  if (judges.checks.length > 0) parts.push(`checks ${judges.checks.join(", ")}`);
-  if (judges.tests.length > 0) parts.push(`tests ${judges.tests.join(", ")}`);
-  return parts.join("; ");
 }
 
 function findingShown(finding: Finding): string {

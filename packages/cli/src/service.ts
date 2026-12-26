@@ -7,6 +7,7 @@ import { saidBy } from "@boros/application";
 import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { makeDataFolder } from "./folders.ts";
+import { flagsThatNameInstallation } from "./installation-flags.ts";
 import { addressOf, DEFAULT_LISTEN } from "./serve.ts";
 import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
@@ -143,18 +144,6 @@ function fail(machine: Machine, what: string, run: Run): number {
   return EXIT_FAILED;
 }
 
-function serveArguments(settings: ServiceSettings): string[] {
-  return [
-    "serve",
-    "--data",
-    resolve(settings.dataDir),
-    ...(settings.policyFile === undefined ? [] : ["--policy", resolve(settings.policyFile)]),
-    ...settings.projectFiles.flatMap((file) => ["--project", resolve(file)]),
-    "--listen",
-    settings.listen,
-  ];
-}
-
 const RepositorySchema = z.object({ repository: z.string() });
 
 /** What is wrong with a project file for a service, or undefined. The service starts in the data folder, so a relative repository would point somewhere else than it does for the owner. */
@@ -210,7 +199,13 @@ function install(machine: Machine, settings: ServiceSettings): number {
     file,
     propertyList({
       label: SERVICE_LABEL,
-      arguments: [machine.execPath, ...SERVICE_NODE_FLAGS, BOROS_BIN, ...serveArguments(settings)],
+      arguments: [
+        machine.execPath,
+        ...SERVICE_NODE_FLAGS,
+        BOROS_BIN,
+        "serve",
+        ...flagsThatNameInstallation(settings),
+      ],
       path: machine.path,
       workingDirectory: dataDir,
       logFile: join(dataDir, SERVICE_LOG_FILE),

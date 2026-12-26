@@ -121,6 +121,18 @@ create table looks (
 ) strict;
 `;
 
+export const THE_INSTALLATION_RECORDS = `
+create table installation_records (
+  position integer primary key autoincrement,
+  kind text not null,
+  name text,
+  body text not null,
+  unique (kind, name)
+) strict;
+`;
+
+export const RECORDS_IN_ORDER_OF_RECORDING = "select body from installation_records order by position";
+
 /**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
@@ -134,6 +146,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_OPEN_STREAMS,
   A_FAILED_EFFECT_WAITS,
   THE_LOOKS,
+  THE_INSTALLATION_RECORDS,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

@@ -1,4 +1,4 @@
-import type { Actor } from "@boros/kernel";
+import type { Actor, Judges } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 
 /** The words that several kinds of lines of the history are made of. */
@@ -10,4 +10,11 @@ export function whoOf(actor: Actor): string {
 
 export function shortCommitShown(commit: string): string {
   return commit.slice(0, SHORT_COMMIT_CHARS);
+}
+
+export function judgesShown(judges: Judges): string {
+  const parts = [];
+  if (judges.checks.length > 0) parts.push(`checks ${judges.checks.join(", ")}`);
+  if (judges.tests.length > 0) parts.push(`tests ${judges.tests.join(", ")}`);
+  return parts.join("; ");
 }

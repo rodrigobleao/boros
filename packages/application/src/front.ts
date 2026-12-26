@@ -6,9 +6,7 @@ import {
   type CommandMeta,
   findFirstRefusedNameInAfter,
   type Instant,
-  InstantSchema,
   IntentSchema,
-  MS_PER_DAY,
   PlanSchema,
   type RunUsage,
   type StreamId,
@@ -20,6 +18,7 @@ import { z } from "zod";
 import { readDisk } from "./disk.ts";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
+import { startOfLastDays } from "./last-days.ts";
 import { type Log, logOf } from "./log.ts";
 import type { Look } from "./look.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
@@ -238,11 +237,6 @@ function looksOf(app: Reader, project: ProjectConfig): Promise<Look[]> {
   return app.store.transaction((tx) => tx.looksOf(origin));
 }
 
-/** Where the last days start, counted back from an instant: never before the first instant there is. */
-function daysBefore(now: Instant, days: number): Instant {
-  return InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
-}
-
 /** How the work of a project went, over the last days when a number of them is given. */
 export async function reportOn(
   app: Pick<Application, "store" | "clock" | "policy">,
@@ -250,7 +244,7 @@ export async function reportOn(
   days?: number,
 ): Promise<WorkReport> {
   const now = app.clock.now();
-  const since = days === undefined ? undefined : daysBefore(now, days);
+  const since = days === undefined ? undefined : startOfLastDays(now, days);
   const histories = await historiesOf(app, project);
   return reportOf(histories, since, app.policy.routes.compete.length, await looksOf(app, project));
 }
@@ -263,7 +257,8 @@ export async function summaryOver(
 ): Promise<WorkSummary> {
   const now = app.clock.now();
   const histories = await historiesOf(app, project);
-  return summaryOf(histories, daysBefore(now, days), now, await looksOf(app, project));
+  const records = await app.store.transaction((tx) => tx.installationRecords());
+  return summaryOf(histories, startOfLastDays(now, days), now, await looksOf(app, project), records);
 }
 
 /** What an entry point hands to the work: the application has no timer, and does not know when to end. */

@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
+import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import {
   installTestProject,
   requestOf,
@@ -57,6 +57,28 @@ describe("a command that does not exist, or that lacks what it needs", () => {
         expect(misused.stdout, args.join(" ")).toBe("");
         expect(misused.stderr, args.join(" ")).toBe(USAGE);
       }
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("serve, given two projects that both say selfUpdate", () => {
+  it(
+    "fails and names both, before it reads the policy, opens the installation or listens",
+    () => {
+      for (const id of ["shop", "blog"])
+        writeFileSync(
+          join(installed.folder, `${id}.json`),
+          JSON.stringify({ ...installed.project, id, selfUpdate: true }),
+        );
+      const projects = ["--project", "shop.json", "--project", "blog.json"];
+      const refused = boros("serve", ...projects, "--data", "data", "--policy", "missing.yaml");
+      expect(refused.stderr).toBe(
+        "boros: this boros can follow the trunk of one project, and more than one says selfUpdate: shop, blog\n",
+      );
+      expect(refused.stdout).toBe("");
+      expect(refused.status).toBe(EXIT_FAILED);
+      expect(existsSync(installed.dataDir)).toBe(false);
     },
     TIMEOUT_MS,
   );
