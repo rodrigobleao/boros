@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import type { GateRequest, Isolation } from "@boros/application";
-import { type ExecSpec, type ExecWrapper, runCommand } from "@boros/jobs";
+import type { ExecSpec, ExecWrapper } from "@boros/jobs";
 import { z } from "zod";
 
 /** The files a sandboxed command keeps in the folder of its job. */
@@ -126,26 +126,4 @@ function sandboxForRound(
       args: [cli, "--settings", settings, "-c", command],
     };
   };
-}
-
-/** A command that does nothing, to see whether the sandbox can hold a command at all. */
-const NOTHING = ["-e", "0"];
-const PROBE_TIMEOUT_MS = 30_000;
-
-/**
- * Whether this machine can hold a command in the sandbox. It needs what the system offers for that,
- * which a machine may lack. `scratch` is a folder the probe may use and leave behind.
- */
-export async function sandboxWorks(scratch: string, isolation: Isolation): Promise<boolean> {
-  const spec = {
-    program: process.execPath,
-    args: NOTHING,
-    cwd: scratch,
-    env: {},
-    timeoutMs: PROBE_TIMEOUT_MS,
-  };
-  mkdirSync(scratch, { recursive: true });
-  const hold = sandboxFor(isolation, scratch)({ repository: join(scratch, WORKSPACE_LINK) });
-  const result = await runCommand(scratch, hold(spec, scratch));
-  return result?.exitCode === 0;
 }

@@ -13,8 +13,7 @@ import { join } from "node:path";
 import { IsolationSchema } from "@boros/application";
 import type { ExecWrapper } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
-import { z } from "zod";
-import { sandboxFor, sandboxWorks } from "./sandbox.ts";
+import { sandboxFor } from "./sandbox.ts";
 import { runnerOfHeldCommands, scriptThatPrintsFile, scriptThatWritesFile } from "./testing/held-commands.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-sandbox-")));
@@ -119,20 +118,6 @@ async function until<T>(read: () => T | undefined): Promise<T> {
 /** The sandbox needs what the system offers for it. Where that is missing, these tests have nothing to prove. */
 const probe = await sandboxed("process.exit(0)");
 const available = probe.result?.exitCode === 0;
-
-describe("whether this machine can hold a command in the sandbox", () => {
-  it("is asked by a command in the folder of the probe, which is also the only home that it closes", async () => {
-    const scratch = join(root, "probe");
-    expect(await sandboxWorks(scratch, isolation)).toBe(available);
-    const paths = z.array(z.string());
-    const asked = z.object({ filesystem: z.object({ denyRead: paths, denyWrite: paths }) });
-    const { filesystem } = asked.parse(JSON.parse(readFileSync(join(scratch, "sandbox.json"), "utf8")));
-    const temporary = ON_LINUX ? [join(scratch, "tmp")] : [];
-    expect(filesystem.denyRead).toEqual([scratch, denied, keysInCache, ...temporary]);
-    const link = join(scratch, ".git");
-    expect(filesystem.denyWrite).toEqual([link, link, repository, origin]);
-  });
-});
 
 describe.skipIf(!available)("a command in the sandbox", () => {
   it("writes in its working folder, in its own temporary folder and where the isolation adds", async () => {

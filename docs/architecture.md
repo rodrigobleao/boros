@@ -939,6 +939,8 @@ A path that lies in a denied one is not opened, and a denied path inside an open
 Outside the home a gate reads whatever is not denied.
 With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
+Whether this machine can hold a gate in the sandbox is found out by holding two commands there as a gate is held, node and a git that lists the tracked files: the answer is no when either does not end with 0, or when what they need cannot be made, as on a machine with no git.
+They run in a closed home made for the question, with a workspace, a folder for each job and a repository apart from each other in it: the workspace is always opened, so one folder in the place of all of them would hide what is still closed.
 
 A project may name a container, and then its gates run there and not in the workspace.
 Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.
