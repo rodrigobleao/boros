@@ -1,0 +1,21 @@
+{
+  "kind": "ReplanWork",
+  "step": 0,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "intent": "Show the opening hours of the shop.",
+  "plan": [
+    {
+      "title": "Say the hours in the commit message",
+      "instructions": "End the commit message with the opening hours."
+    }
+  ],
+  "feedback": {
+    "kind": "out_of_reach",
+    "why": "The only work left is the last line of the commit message."
+  },
+  "ask": 2
+}

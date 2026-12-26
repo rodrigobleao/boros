@@ -20,6 +20,7 @@ const STILL_FINDS = "The review still finds problems. The first one: ";
 export function failureOf(feedback: Feedback): string {
   switch (feedback.kind) {
     case "run_failed":
+    case "out_of_reach":
       return feedback.why;
     case "gate_failed":
       return `The gate ${feedback.gate} failed.`;
@@ -32,13 +33,18 @@ export function failureOf(feedback: Feedback): string {
   }
 }
 
-/**
- * Why a stream stops when no rung is left: its reviews do not converge, the trunk moved under it and
- * broke it, or its attempts are over.
- */
 export function parkReasonOf(feedback: Feedback): ParkReason {
-  if (feedback.kind === "review_rejected") return "review_not_converging";
-  return feedback.kind === "broken_after_rebase" ? "broken_after_rebase" : "attempts_exhausted";
+  switch (feedback.kind) {
+    case "review_rejected":
+      return "review_not_converging";
+    case "broken_after_rebase":
+    case "out_of_reach":
+      return feedback.kind;
+    case "run_failed":
+    case "gate_failed":
+    case "conflict":
+      return "attempts_exhausted";
+  }
 }
 
 /** One rung of the ladder, with what whoever takes it has to know. */
@@ -71,8 +77,14 @@ function earliestStepFoundAgainst(plan: Plan, feedback: Feedback): number | unde
   return steps.length === 0 ? undefined : Math.min(...steps);
 }
 
+function replanUnlessSpentOrSealed(progress: Progress, hasReplanLeft: boolean): Rung {
+  const isOpen = !progress.allSealed && hasReplanLeft;
+  return isOpen ? { kind: "replan", step: progress.step } : { kind: "park" };
+}
+
 export function nextRung(progress: Progress, policy: Policy, feedback: Feedback): Rung {
   const hasReplanLeft = progress.replans < policy.replan.times;
+  if (feedback.kind === "out_of_reach") return replanUnlessSpentOrSealed(progress, hasReplanLeft);
   const wronglyAsked = earliestStepFoundAgainst(progress.plan, feedback);
   if (wronglyAsked !== undefined && hasReplanLeft) return { kind: "replan", step: wronglyAsked };
   if (triesLeft(progress, policy, feedback)) return { kind: "retry" };
@@ -89,8 +101,7 @@ export function nextRung(progress: Progress, policy: Policy, feedback: Feedback)
   }
   const contender = progress.contender === undefined ? 0 : progress.contender + 1;
   if (startsAgain && contender < compete.length) return { kind: "compete", contender };
-  if (startsAgain && hasReplanLeft) return { kind: "replan", step: progress.step };
-  return { kind: "park" };
+  return replanUnlessSpentOrSealed(progress, hasReplanLeft);
 }
 
 /**

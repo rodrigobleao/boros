@@ -26,7 +26,7 @@ import type { Feedback } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "./trunk.ts";
 
-type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunPostponed">;
+type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPostponed">;
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
@@ -210,6 +210,12 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         ...running,
         ...afterRun(running, event),
         feedback: { kind: "run_failed", why: event.why },
+      }));
+    case "RunOutOfReach":
+      return from(state, "running", event, (running) => ({
+        ...running,
+        ...afterRun(running, event),
+        feedback: { kind: "out_of_reach", why: event.why },
       }));
     case "RunWithoutTurn":
       return afterRunWithoutTurn(state, event);

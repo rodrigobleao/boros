@@ -11,6 +11,7 @@ const FIELDS_OF_EACH_EVENT = {
   RunSucceeded: ["base"],
   RunFailed: ["base"],
   RunWithoutTurn: ["base"],
+  RunOutOfReach: ["base"],
   RunPostponed: ["base"],
   "GatesPassed of a step": ["commit", "gates", "remote"],
   "GatesPassed of an integration": ["commit", "gates", "remote"],
@@ -48,6 +49,7 @@ function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_E
     case "RunSucceeded":
     case "RunFailed":
     case "RunWithoutTurn":
+    case "RunOutOfReach":
     case "RunPostponed":
       return event.type;
     case "GatesPassed":

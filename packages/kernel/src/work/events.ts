@@ -121,6 +121,7 @@ export const stepEventSchemas = [
   z.object({ type: z.literal("RunSucceeded"), ...ranFields, summary: SummarySchema }),
   z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
   z.object({ type: z.literal("RunWithoutTurn"), ...ranFields, why: SummarySchema }),
+  z.object({ type: z.literal("RunOutOfReach"), ...ranFields, why: SummarySchema }),
   z.object({
     type: z.literal("RunPostponed"),
     ...ranFields,

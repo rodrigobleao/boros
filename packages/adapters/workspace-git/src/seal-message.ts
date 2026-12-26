@@ -20,8 +20,8 @@ export function trailerOf(stream: StreamId, label: SealLabel): string {
   return `${ownMark(stream)}step ${label.step} attempt ${label.attempt} ask ${label.ask}`;
 }
 
-/** The message of the commit of a step: its title, the run that did it and, when known, who did the work. */
 export function messageOf(label: SealLabel, trailer: string): string {
   const madeBy = label.madeBy === undefined ? "" : `\n${MODEL_TRAILER}: ${oneLine(label.madeBy)}`;
-  return `${oneLine(label.title)}\n\n${trailer}${madeBy}`;
+  const requested = (label.issueReferencesAskedByIntent ?? []).map((line) => `\n${oneLine(line)}`).join("");
+  return `${oneLine(label.title)}\n\n${trailer}${madeBy}${requested}`;
 }

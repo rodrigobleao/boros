@@ -83,14 +83,12 @@ export type PendingEffect = {
   readonly retryAt?: Instant;
 };
 
-export type CommandDisposition = "accepted" | "rejected" | "refused";
-
 /** A command as the store keeps it: who asked, of which stream, what kind of thing, and what came of it. */
 export type RecordedCommand = {
   readonly meta: CommandMeta;
   readonly stream: StreamId;
   readonly type: StreamCommand["type"];
-  readonly disposition: CommandDisposition;
+  readonly disposition: "accepted" | "rejected" | "refused";
 };
 
 /** A value that is there already, or that has to be waited for: a store may be a file, or another machine. */
@@ -199,6 +197,8 @@ export type SealLabel = {
    * held route that it stood in for, when the work went to the route used while its own was held.
    */
   readonly madeBy?: string | undefined;
+  // why: no agent writes the commit message, so the workspace ends it with these lines, read from the intent: last of all, once each, each on a line of its own; held by "ends the message with them, once each and each on a line of its own, in their order, the same when sealed twice"
+  readonly issueReferencesAskedByIntent?: readonly string[] | undefined;
 };
 
 /** A line that still starts with a conflict mark of git: in which file, at which line from 1, and what it says. */

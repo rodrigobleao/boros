@@ -1,5 +1,6 @@
 import type { Continuation, Diagnosis, Feedback, Finding, GateFailure } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
+import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
 import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
 import type { GateSpec } from "./project.ts";
 import type { Brief } from "./run-contract.ts";
@@ -57,7 +58,7 @@ const TRY_THE_CHECKS_AT_THE_REMOTE =
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
 const REPORT =
-  "End with your report: whether the step is done or you are blocked; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
+  "End with your report: whether the step is done, you are blocked or what is left is out of your reach; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
 
 const CUT_SHORT_HERE =
   "An earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.";
@@ -136,6 +137,8 @@ export function failureTold(feedback: Feedback): string {
   switch (feedback.kind) {
     case "run_failed":
       return `The last attempt at this step stopped and said: ${feedback.why}`;
+    case "out_of_reach":
+      return `The last attempt at this step said that the only work left in it is outside what a run may change: ${feedback.why}`;
     case "gate_failed":
       return [
         `The check ${feedback.gate} refused the work of the last attempt at this step. The end of what it printed:`,
@@ -206,6 +209,8 @@ function refusedHere(feedback: Feedback, settle: string): string {
   switch (feedback.kind) {
     case "run_failed":
       return `An earlier run of this step stopped and said: ${feedback.why}\nIts work, if any, is in this folder.`;
+    case "out_of_reach":
+      return `An earlier run of this step said that the only work left in it is outside what a run may change: ${feedback.why}\nIts work, if any, is in this folder.`;
     case "gate_failed":
       return [
         `An earlier run of this step left its work in this folder, and the check ${feedback.gate} refused it. The end of what the check printed:`,
@@ -230,6 +235,8 @@ function feedbackToldToSameAgent(feedback: Feedback, settle: string): string {
   switch (feedback.kind) {
     case "run_failed":
       return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;
+    case "out_of_reach":
+      return `Your last run said that the only work left in this step is outside what a run may change: ${feedback.why}\nGo on with the step.`;
     case "gate_failed":
       return [
         `The check ${feedback.gate} refused your work. The end of what it printed:`,
@@ -289,6 +296,7 @@ export function briefOf(input: BriefInput): Brief {
     `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
     describeChecksOfThisMachine(input),
     describeChecksAtTheRemote(input),
+    COMMIT_MESSAGE_WRITTEN_BY_BOROS,
     setupOf(setup ?? []),
     guidance.trim(),
     input.designNotes ?? "",

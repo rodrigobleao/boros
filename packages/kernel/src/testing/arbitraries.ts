@@ -286,3 +286,5 @@ export const letInPolicy = fc
       risk: { ...limits.risk, autonomy },
     }),
   );
+
+export const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });

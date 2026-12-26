@@ -21,6 +21,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "RunSucceeded",
     "RunFailed",
     "RunWithoutTurn",
+    "RunOutOfReach",
     "RunPostponed",
     "ChecksAwaited",
     "GatesPassed",

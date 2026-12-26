@@ -93,6 +93,16 @@ describe("what each event of the ladder says in the history of a stream", () => 
       "planning again from step 2, after a gate that refused, by claude sonnet medium fast",
     ],
     [
+      "a new plan that is asked for because the only work left was out of the reach of a run",
+      {
+        type: "ReplanningStarted",
+        step: 0,
+        feedback: { kind: "out_of_reach", why: "only the merge is left" },
+        route: OPUS,
+      },
+      "planning again from step 1, after a run whose only work left was out of its reach, by claude opus high",
+    ],
+    [
       "a new plan of one step",
       {
         type: "StreamReplanned",

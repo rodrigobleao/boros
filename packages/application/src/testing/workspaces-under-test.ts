@@ -23,6 +23,7 @@ export type WorkspacesUnderTest = {
   /** The candidate of a stream that the remote holds for its checks, or nothing. */
   offered(stream: StreamId): Awaitable<string | undefined>;
   isReviewedKept(commit: CommitId): Awaitable<boolean>;
+  messageOfLastSeal(stream: StreamId): Awaitable<string>;
 };
 
 /** Makes what is under test, for a project whose trunk holds the given files. */

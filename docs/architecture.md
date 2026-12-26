@@ -392,7 +392,7 @@ A refusal that did not repeat stays in the log with what the check printed, is c
 
 A step whose run gives up, or whose work the gates refuse, climbs a ladder.
 One function of the kernel says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy does not name is skipped.
-One failure goes past the first rungs, straight to a new plan: a review that finds a step of the plan wrongly asked, as told below.
+Two failures go past the first rungs, straight to a new plan: a review that finds a step of the plan wrongly asked, and a run whose only work left is outside what it may change, as told below.
 
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
    A run that failed before its agent had a turn spends no attempt and is tried again in a new session, and `maxRunsWithoutTurn` of them in a row park the stream as `runs_without_turn`.
@@ -415,6 +415,7 @@ One failure goes past the first rungs, straight to a new plan: a review that fin
    It reads the folder as the last attempt left it, with the failed work in it, and may write nothing.
    The steps before it stay, and the first new step has every rung once more.
    `replan.times` says how many times, one or none.
+   A run that says that the only work left in its step is outside what it may change goes straight to this rung, since no other try could finish the step, and the stream is parked as `out_of_reach` with the words of the run when this rung is not open.
 
 Whoever starts the step again, and whoever plans again a step that failed, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
 They are read from the log of the stream when the brief is made.
@@ -509,6 +510,7 @@ The tier is that of the riskiest path, at least T2 for a change larger than `ris
 The tier comes with a reason in words, shown in the history of the stream, in the text of its change and to whoever is asked to let the change in, which says what set the tier, but for a change reported with a test whose version in the trunk fails on it or with a kind of risk in its content, below.
 A step may name the paths it expects to change, and the kernel answers which of the paths it changed are outside them, never counting a path that the policy puts at T0; nothing refuses a step for them.
 When boros commits such a step, it asks the workspace which paths the step changed and records with the commit how many are outside and the first of them; for a step that names none it asks and records nothing more.
+boros writes the message of that commit, and no agent does: the title of the step, the line `Boros-Run` that names the run, the line `Boros-Model` that says who did the work, and last each reference that the request asks for with `Refs` before the number of an issue, such as `Refs #12`, once and on a line of its own; a word that closes an issue is not carried.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
   A change that changes no file is the exception: it is read whatever its tier and whatever the policy says, because it claims that the trunk already does what was asked, and nothing else checks that.

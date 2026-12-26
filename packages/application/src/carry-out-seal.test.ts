@@ -5,6 +5,7 @@ import {
   PlanSchema,
   PolicySchema,
   type StreamEvent,
+  type StreamId,
 } from "@boros/kernel";
 import { filled } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
@@ -14,7 +15,7 @@ import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
-import { historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
+import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
 const policy = PolicySchema.parse({ ...TEST_POLICY, review: { fromTier: "T0" } });
 
@@ -127,6 +128,16 @@ describe("the seal of a step that names no paths", () => {
   });
 });
 
+function labelsGivenTo(world: FakeWorld): SealLabel[] {
+  const labels: SealLabel[] = [];
+  const { seal } = world;
+  world.seal = (project, id, label) => {
+    labels.push(label);
+    return seal.call(world, project, id, label);
+  };
+  return labels;
+}
+
 describe("the label that the workspace is given with a seal", () => {
   it("says the ask, the step, the attempt that passed, the title of the step and who did the work", async () => {
     const world = new FakeWorld();
@@ -134,17 +145,44 @@ describe("the label that the workspace is given with a seal", () => {
       step === 0 && attempt === 1
         ? { kind: "failed", why: "the agent gave up" }
         : { kind: "succeeded", summary: "done" };
-    const labels: SealLabel[] = [];
-    const { seal } = world;
-    world.seal = (project, id, label) => {
-      labels.push(label);
-      return seal.call(world, project, id, label);
-    };
+    const labels = labelsGivenTo(world);
     await sealWork(world, twoSteps);
 
     expect(labels).toEqual([
-      { ask: 4, step: 0, attempt: 2, title: "Add the model", madeBy: "fake" },
-      { ask: 7, step: 1, attempt: 1, title: "Add the endpoint", madeBy: "fake" },
+      {
+        ask: 4,
+        step: 0,
+        attempt: 2,
+        title: "Add the model",
+        madeBy: "fake",
+        issueReferencesAskedByIntent: [],
+      },
+      {
+        ask: 7,
+        step: 1,
+        attempt: 1,
+        title: "Add the endpoint",
+        madeBy: "fake",
+        issueReferencesAskedByIntent: [],
+      },
+    ]);
+  });
+
+  it.each([
+    ["boros planned", open],
+    [
+      "came with its steps",
+      (app: TestApplication, id: StreamId, intent: string) => plan(app, id, oneStep, `plan-${id}`, intent),
+    ],
+  ])("carries only the lines of the intent that close no issue, for a request that %s", async (_how, ask) => {
+    const world = new FakeWorld();
+    const labels = labelsGivenTo(world);
+    const app = testApplication({ world, policy });
+    await ask(app, stream, "Sell books. Refs #2298. Keep the prices, and Closes #7.");
+    await runUntilIdle(app);
+
+    expect(labels.map(({ issueReferencesAskedByIntent }) => issueReferencesAskedByIntent)).toEqual([
+      ["Refs #2298"],
     ]);
   });
 });

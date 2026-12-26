@@ -125,6 +125,7 @@ export type GatePurpose = z.infer<typeof GatePurposeSchema>;
 export const ParkReasonSchema = z.enum([
   "attempts_exhausted",
   "runs_without_turn",
+  "out_of_reach",
   "conflict",
   "broken_after_rebase",
   "effect_failed",

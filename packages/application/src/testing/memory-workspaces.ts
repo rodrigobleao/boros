@@ -1,5 +1,6 @@
 import type { AddedLine, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
+import { oneLine } from "../text.ts";
 import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
 
 /** What a map of a folder in memory says first when it was cut: a map that is cut says so, as the port asks. */
@@ -26,6 +27,7 @@ type Workspace = {
   /** What the folder held when the stream was shelved, until something that needs the folder brings it back. */
   shelf?: Files | undefined;
   readonly steps: Map<CommitId, number | undefined>;
+  messageOfLastSeal?: string;
 };
 
 /**
@@ -234,7 +236,7 @@ export class MemoryWorkspaces {
   }
 
   /** A step that changes nothing gets no commit: the branch stays where it was. */
-  seal(stream: StreamId, { ask, step }: Pick<SealLabel, "ask" | "step">): CommitId {
+  seal(stream: StreamId, { ask, step, title, issueReferencesAskedByIntent = [] }: SealLabel): CommitId {
     const workspace = this.existing(stream);
     const { repository } = this;
     if (workspace.sealed !== ask) {
@@ -243,12 +245,19 @@ export class MemoryWorkspaces {
       if (changed) {
         workspace.head = repository.commit(files, workspace.head);
         workspace.steps.set(workspace.head, step);
+        workspace.messageOfLastSeal = [title, "", ...issueReferencesAskedByIntent.map(oneLine)].join("\n");
       }
       workspace.sealed = ask;
     }
     workspace.kept = undefined;
     this.hold(stream, repository.filesOf(workspace.head));
     return workspace.head;
+  }
+
+  messageOfLastSeal(stream: StreamId): string {
+    const { messageOfLastSeal } = this.existing(stream);
+    if (messageOfLastSeal === undefined) throw new Error(`The stream ${stream} has no commit of its own.`);
+    return messageOfLastSeal;
   }
 
   pathsChangedByStep(stream: StreamId, step: number): string[] {

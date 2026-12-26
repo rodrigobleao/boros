@@ -48,6 +48,8 @@ async function carryOutScriptAction(
       return action.untilAttempt === undefined || request.attempt < action.untilAttempt
         ? { kind: "failed", why: action.why }
         : undefined;
+    case "out_of_reach":
+      return { kind: "answered", answer: { status: "out_of_reach", summary: action.why } };
   }
 }
 

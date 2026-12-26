@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "opening-hours-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "opening-hours",
+    "sequence": 4,
+    "causedBy": "opening-hours-command-03",
+    "occurredAt": 1766910240000
+  },
+  "body": {
+    "type": "ReplanningStarted",
+    "step": 0,
+    "feedback": {
+      "kind": "out_of_reach",
+      "why": "The only work left is the last line of the commit message."
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

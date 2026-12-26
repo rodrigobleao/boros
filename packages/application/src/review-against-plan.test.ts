@@ -128,6 +128,11 @@ describe("a stream whose review found a step that contradicts a rule of the repo
         "The steps after it, which were asked like this and are planned again too:\n\nAdd the page\nShow the books.",
         "When a step is done, these checks of the project run on it, and every one has to pass:\n- tests: `run-the-tests`",
         "Use as few steps as the work has.",
+        [
+          "boros makes the branch, commits each step and merges the work into the trunk by itself.",
+          "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
+          "Whoever carries out a step can do none of this, so plan no step whose only work is one of these things.",
+        ].join("\n"),
         "Answer with the steps that take the place of step 2 and of every step after it, in the order they are carried out. They start from the committed work, so they correct it and do not do it again: ask only for what has to change in it. Ask for nothing that the rule forbids, and have every other problem that the review found settled too. Say what you took for granted where the request did not say.\nThe stream has room for 19 more steps at most.",
       ].join("\n\n"),
     });

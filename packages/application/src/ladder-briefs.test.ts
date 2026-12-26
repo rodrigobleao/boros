@@ -20,6 +20,11 @@ const step: BriefInput = {
   guidance: "Leave your changes uncommitted.\n",
 };
 
+const DONE_BY_BOROS = [
+  "boros makes the branch, commits each step and merges the work into the trunk by itself.",
+  "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
+  "Whoever carries out a step can do none of this, so plan no step whose only work is one of these things.",
+].join("\n");
 const HERE =
   "The work of the last attempt is in this folder, not committed: `git status` and `git diff` show it. It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.";
 const RUNS =
@@ -28,7 +33,8 @@ const DIAGNOSED =
   "Someone who read the work of the first tries at this step, and wrote none, says why they did not pass. It was said before any later try, and knows nothing of what the checks answered since:";
 const PUT_ASIDE =
   "That work was put aside. This folder is as it was before the step, and you start the step again.";
-const REPORT = "End with your report: whether the step is done or you are blocked";
+const REPORT =
+  "End with your report: whether the step is done, you are blocked or what is left is out of your reach;";
 const finding = { path: "src/a.ts", line: 3, problem: "It rounds too early.", evidence: "f(1.5) gives 1." };
 const diagnosis = {
   cause: "The step asks for cents and the model keeps dollars.",
@@ -41,6 +47,11 @@ const STOPPED: [string, Feedback, string][] = [
     "a run that gave up",
     { kind: "run_failed", why: "The schema file is missing." },
     "The last attempt at this step stopped and said: The schema file is missing.",
+  ],
+  [
+    "a run whose only work left was out of its reach",
+    { kind: "out_of_reach", why: "Only the commit message is left." },
+    "The last attempt at this step said that the only work left in it is outside what a run may change: Only the commit message is left.",
   ],
   [
     "work that a check refused",
@@ -174,6 +185,7 @@ describe("the brief of a diagnosis", () => {
     const attempts: FailedAttempt[] = [
       { attempt: 1, by: "fake", stopped: { kind: "run_failed", why: "no schema" } },
       { attempt: 2, by: "fake/strong", stopped: { kind: "gate_failed", gate: "lint", detail: "x" } },
+      { attempt: 3, by: "fake", stopped: { kind: "out_of_reach", why: "only the merge is left" } },
     ];
     expect(diagnoseBriefOf({ ...failing, attempts })).toContain(
       [
@@ -181,6 +193,7 @@ describe("the brief of a diagnosis", () => {
         "What was tried:",
         "- Attempt 1, by fake: it stopped and said: no schema",
         "- Attempt 2, by fake/strong: the check lint refused its work",
+        "- Attempt 3, by fake: it said that the only work left is outside what a run may change: only the merge is left",
         "",
         "The last attempt at this step stopped",
       ].join("\n"),
@@ -217,7 +230,7 @@ describe("the brief of a new plan of what is left", () => {
     );
     expect(told).toContain("before the first of the new steps starts.\n\nWhen a step is done, these checks");
     expect(told).toContain(
-      "- tests: `pnpm test`\n\nUse as few steps as the work has.\n\nAnswer with the steps",
+      `- tests: \`pnpm test\`\n\nUse as few steps as the work has.\n\n${DONE_BY_BOROS}\n\nAnswer with the steps`,
     );
     expect(told.endsWith("\nThe stream has room for 19 more steps at most.")).toBe(true);
   });

@@ -113,6 +113,11 @@ describe("a stream whose step nothing finished", () => {
         "The last attempt at this step stopped and said: it does not build\nThe work of the last attempt is in this folder, not committed: `git diff` shows it. It is put aside before the first of the new steps starts.",
         "When a step is done, these checks of the project run on it, and every one has to pass:\n- tests: `run-the-tests`",
         "Use as few steps as the work has.",
+        [
+          "boros makes the branch, commits each step and merges the work into the trunk by itself.",
+          "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
+          "Whoever carries out a step can do none of this, so plan no step whose only work is one of these things.",
+        ].join("\n"),
         "Answer with the steps that take the place of the step that failed and of every step after it, in the order they are carried out: smaller steps, or the same work asked rightly when the step asked for the wrong thing. Say what you took for granted where the request did not say.\nThe stream has room for 19 more steps at most.",
       ].join("\n\n"),
     });

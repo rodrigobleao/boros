@@ -60,6 +60,11 @@ describe("a request that says only what is wanted", () => {
           "A reviewer is shown a plan whole up to 20000 characters of instructions in all; in a longer one the longest steps lose their end, so put early in the instructions of a step whatever must hold in review.",
           "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
         ].join("\n"),
+        [
+          "boros makes the branch, commits each step and merges the work into the trunk by itself.",
+          "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
+          "Whoever carries out a step can do none of this, so plan no step whose only work is one of these things.",
+        ].join("\n"),
         "Answer with the steps, in the order they are carried out, and with what you took for granted where the request did not say.",
       ].join("\n\n"),
     );

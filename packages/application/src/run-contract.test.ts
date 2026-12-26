@@ -8,6 +8,7 @@ import {
   RunEndingSchema,
   RunReportSchema,
   RunRequestSchema,
+  RunVerdictSchema,
 } from "./run-contract.ts";
 import { runRequest } from "./testing/runtime-contract.ts";
 
@@ -99,6 +100,17 @@ describe("the answer of a run of a step", () => {
       "A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary.",
     );
     expect(description).toContain("blocked only when the work itself cannot be done");
+  });
+
+  it("may be that the only work left is outside what the run may change, and says when to answer so", () => {
+    const { description, enum: statuses } = RUN_VERDICT_JSON_SCHEMA.properties.status;
+    const answer = { status: "out_of_reach", summary: "Only the merge is left." };
+
+    expect(RunVerdictSchema.parse(answer)).toEqual(answer);
+    expect(statuses).toEqual(["done", "blocked", "out_of_reach"]);
+    expect(description).toContain(
+      " out_of_reach when the only work left in the step is outside what you may change, such as the commit message, the branch or the merge, and your summary says which work that is. ",
+    );
   });
 
   it("asks a summary for every part of the report that the brief asks for, with no room of two sentences", () => {

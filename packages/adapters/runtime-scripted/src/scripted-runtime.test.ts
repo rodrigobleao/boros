@@ -87,6 +87,23 @@ describe("the scripted runtime", () => {
     expect((await endingOfRunWithActions(actions, 2)).kind).toBe("answered");
   });
 
+  it("answers that the only work left is out of its reach when the script says so, and stops there", async () => {
+    const ending = await endingOfRunWithActions([
+      { kind: "out_of_reach", why: "Only the merge is left." },
+      { kind: "write", path: "never-reached.txt", content: "x" },
+    ]);
+    expect(ending).toEqual({
+      kind: "answered",
+      answer: { status: "out_of_reach", summary: "Only the merge is left." },
+    });
+    expect(existsSync(join(workspace, "never-reached.txt"))).toBe(false);
+  });
+
+  it("takes no script that says that work is out of its reach and not which", async () => {
+    const ending = await endingOfRunWithActions([{ kind: "out_of_reach", why: "" }]);
+    expect(ending).toMatchObject({ kind: "failed", why: expect.stringMatching(/^Not a script\. /) });
+  });
+
   it("fails the run when the instructions are not a script", async () => {
     const report = await runtime.start({ ...request([]), instructions: "Please add a book model." });
     expect(report.ending).toEqual({ kind: "failed", why: "Not a script. The instructions are not JSON." });

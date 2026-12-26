@@ -64,6 +64,11 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
         { type: "RunFailed", ...ran, why: outcome.why },
         ...climb(state, spent, policy, { kind: "run_failed", why: outcome.why }),
       ]);
+    case "out_of_reach":
+      return accept([
+        { type: "RunOutOfReach", ...ran, why: outcome.why },
+        ...climb(state, spent, policy, { kind: "out_of_reach", why: outcome.why }),
+      ]);
     case "postponed":
       return accept([
         { type: "RunPostponed", ...ran, ...holdOfPostponedRoute(state.route, outcome) },

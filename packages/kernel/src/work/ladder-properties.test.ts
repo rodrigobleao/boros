@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { plan, policy, route } from "../testing/arbitraries.ts";
+import { choices, plan, policy, route } from "../testing/arbitraries.ts";
 import { runsSeenIn, runtimeAndModelOf, turnsUntilAllSealed } from "../testing/runs-seen.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
@@ -12,8 +12,6 @@ import { FIRST_ATTEMPT, type ParkReason, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { Feedback } from "./run.ts";
 import { isOver, type StreamState, stoppedFor } from "./state.ts";
-
-const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 /** The same policy with money to spare, for properties that are not about the budget. */
 const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
@@ -94,6 +92,7 @@ function sessionsUntilOver(from: StreamState, steps: Plan, limits: Policy, lucks
  */
 const USED_UP: readonly ParkReason[] = [
   "attempts_exhausted",
+  "out_of_reach",
   "budget_exhausted",
   "review_not_converging",
   "broken_after_rebase",

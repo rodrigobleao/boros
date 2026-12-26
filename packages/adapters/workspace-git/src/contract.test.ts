@@ -6,7 +6,7 @@ import { describeWorkspaces } from "@boros/application/testing";
 import { afterAll } from "vitest";
 import { git } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, createRemote, createRepository, pushedElsewhere } from "./testing/index.ts";
+import { commitAt, createRemote, createRepository, messageAt, pushedElsewhere } from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-contract-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -54,5 +54,6 @@ describeWorkspaces("git worktrees of a project that is kept at a remote", async 
       const name = `refs/boros/reviewed/${commit}`;
       return (await git(repository, ["rev-parse", "--verify", "--quiet", name])).output === commit;
     },
+    messageOfLastSeal: (stream) => messageAt(repository, `boros/${stream}`),
   };
 });

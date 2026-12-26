@@ -46,7 +46,7 @@ describe("the rule of a project on comments, in a brief", () => {
 
   it("is told to a planner of what is left after how to plan, with what it asks of the steps", () => {
     expect(replanBriefOf({ ...replanning, commentRule })).toContain(
-      `\n\nPlan in small steps.\n\n${RULE_OF_AGENTS_FILE}\n\n${ASKED_OF_STEPS}\n\nAnswer with the steps`,
+      `\n\nPlan in small steps.\n\n${RULE_OF_AGENTS_FILE}\n\n${ASKED_OF_STEPS}\n\nboros makes the branch, commits`,
     );
   });
 

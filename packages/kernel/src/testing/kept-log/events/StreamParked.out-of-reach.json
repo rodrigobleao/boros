@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "opening-hours-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "opening-hours",
+    "sequence": 8,
+    "causedBy": "opening-hours-command-06",
+    "occurredAt": 1766910480000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "out_of_reach",
+    "detail": "The only work left is the last line of the commit message."
+  }
+}

@@ -196,11 +196,14 @@ export const RunReportSchema = z
   .readonly();
 export type RunReport = z.infer<typeof RunReportSchema>;
 
+const RUN_VERDICT_STATUSES = ["done", "blocked", "out_of_reach"] as const;
+
 /** What an agent answers at the end of a run of a step. `blocked` is an honest answer, not a fault. */
 export const RunVerdictSchema = z.object({
-  status: z.enum(["done", "blocked"]),
+  status: z.enum(RUN_VERDICT_STATUSES),
   summary: z.string().min(1).max(MAX_ENDING_CHARS),
 });
+export type RunVerdict = z.infer<typeof RunVerdictSchema>;
 
 /**
  * The same answer as a JSON Schema, for runtimes that hold the model to one. It carries no length
@@ -211,9 +214,9 @@ export const RUN_VERDICT_JSON_SCHEMA = {
   properties: {
     status: {
       type: "string",
-      enum: ["done", "blocked"],
+      enum: RUN_VERDICT_STATUSES,
       description:
-        "done when the work of the step is complete and the checks you could run pass. A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary. blocked only when the work itself cannot be done",
+        "done when the work of the step is complete and the checks you could run pass. A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary. out_of_reach when the only work left in the step is outside what you may change, such as the commit message, the branch or the merge, and your summary says which work that is. blocked only when the work itself cannot be done",
     },
     summary: {
       type: "string",

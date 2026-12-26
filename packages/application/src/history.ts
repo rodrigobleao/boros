@@ -57,6 +57,11 @@ export function autonomyNamed(history: readonly StoredEvent[]): Tier | undefined
   return said?.autonomy;
 }
 
+export function intentOfRequest(history: readonly StoredEvent[]): string | undefined {
+  const said: { readonly type: string; readonly intent?: string | undefined } | undefined = history[0]?.body;
+  return said?.intent;
+}
+
 /** How a stream was opened, as far as what it is held to goes: its first event says all of it. */
 export function openedAs(history: readonly StoredEvent[]): Opening {
   return { own: ownOpening(history) !== undefined, autonomy: autonomyNamed(history) };
@@ -112,6 +117,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "RunSucceeded":
     case "RunFailed":
     case "RunWithoutTurn":
+    case "RunOutOfReach":
     case "RunPostponed":
     case "ChecksAwaited":
     case "GatesPassed":
@@ -190,9 +196,22 @@ export type FailedAttempt = {
   readonly attempt: number;
   readonly by: string;
   readonly stopped:
-    | { readonly kind: "run_failed"; readonly why: string }
+    | { readonly kind: "run_failed" | "out_of_reach"; readonly why: string }
     | ({ readonly kind: "gate_failed" } & GateFailure);
 };
+
+function whatStoppedAttempt(body: StoredEvent["body"]): FailedAttempt["stopped"] | undefined {
+  switch (body.type) {
+    case "RunFailed":
+      return { kind: "run_failed", why: body.why };
+    case "RunOutOfReach":
+      return { kind: "out_of_reach", why: body.why };
+    case "GatesFailed":
+      return { kind: "gate_failed", gate: body.gate, detail: body.detail };
+    default:
+      return undefined;
+  }
+}
 
 /**
  * The attempts at a step that failed, in order, since the stream was last planned: a run that gave
@@ -208,10 +227,8 @@ export function failedAttempts(history: readonly StoredEvent[], step: number): F
       run = body.step === step ? { attempt: body.attempt, by: ranBy(body) } : undefined;
     }
     if (!run) continue;
-    if (body.type === "RunFailed") failed.push({ ...run, stopped: { kind: "run_failed", why: body.why } });
-    if (body.type === "GatesFailed") {
-      failed.push({ ...run, stopped: { kind: "gate_failed", gate: body.gate, detail: body.detail } });
-    }
+    const stopped = whatStoppedAttempt(body);
+    if (stopped) failed.push({ ...run, stopped });
   }
   return failed;
 }

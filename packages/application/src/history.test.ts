@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   failedAttempts,
   findingsOwed,
+  intentOfRequest,
   lastFindings,
   lastReviewRefusal,
   madeBy,
@@ -206,8 +207,29 @@ describe("who a run of a step is said to be by, in its commit and to whoever dia
     ]);
   });
 
+  it("tells of a run whose only work left was out of its reach, with what it said", () => {
+    const outOfReach = { ...failed, type: "RunOutOfReach", why: "Only the merge is left." };
+    expect(failedAttempts(eventsOf([started, outOfReach]), 0)).toEqual([
+      { attempt: 1, by: "fake/the-own", stopped: { kind: "out_of_reach", why: "Only the merge is left." } },
+    ]);
+  });
+
   it("is of the last run of the step: a run on its own route after one that stood in names no other", () => {
     expect(madeBy(eventsOf([startedInPlace, failed, started]), 0)).toBe("fake/the-own");
+  });
+});
+
+describe("the intent of the request of a stream", () => {
+  it("is what its first event says, and not what a later one does", () => {
+    const history = historyOfBodies("stream-1", [
+      [1, { ...opened, intent: "Sell books. Refs #7" }],
+      [2, { ...planned(), intent: "Sell toys." }],
+    ]);
+    expect(intentOfRequest(history)).toBe("Sell books. Refs #7");
+  });
+
+  it("is nothing when no event of the stream was recorded", () => {
+    expect(intentOfRequest([])).toBeUndefined();
   });
 });
 

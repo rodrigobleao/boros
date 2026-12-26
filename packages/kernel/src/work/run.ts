@@ -156,6 +156,7 @@ export const GatePassSchema = z.object({
  */
 export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
   z.object({ kind: z.literal("conflict") }),

@@ -124,7 +124,8 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
         refused.push(seen(body.gate, body.detail));
         break;
       case "RunFailed":
-      case "RunWithoutTurn": {
+      case "RunWithoutTurn":
+      case "RunOutOfReach": {
         const run = seen(`a run ended without its work: ${said(body.why)}`);
         repeated.push(run);
         failedRuns.set(stream, [...(failedRuns.get(stream) ?? []), { run, why: body.why }]);

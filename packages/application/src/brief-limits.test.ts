@@ -1,0 +1,109 @@
+import {
+  type Diagnosis,
+  type Feedback,
+  type GateFailure,
+  MAX_DIAGNOSIS_ADVICE_CHARS,
+  MAX_DIAGNOSIS_CAUSE_CHARS,
+  MAX_DIAGNOSIS_EVIDENCE_CHARS,
+  MAX_FINDING_CHARS,
+  MAX_FINDING_PATH_CHARS,
+  MAX_FINDINGS,
+  MAX_GATE_DETAIL_CHARS,
+  MAX_GATE_NAME_CHARS,
+  MAX_INSTRUCTIONS_CHARS,
+  MAX_STEPS,
+  MAX_TITLE_CHARS,
+} from "@boros/kernel";
+import { filled, fullPlanOf } from "@boros/kernel/testing";
+import { describe, expect, it } from "vitest";
+import { briefOf } from "./brief.ts";
+import { joinDesignNotes } from "./design-notes.ts";
+import { MAX_INTENT_CHARS } from "./interview-answer.ts";
+import { planBriefOf } from "./plan-brief.ts";
+import { GateSpecSchema } from "./project.ts";
+import { replanBriefOf } from "./replan-brief.ts";
+import { BriefSchema } from "./run-contract.ts";
+
+const intent = filled("Sell books. Refs #2298.", MAX_INTENT_CHARS);
+const notes = ["catalogue", "search", "prices"].map((name) => {
+  const path = `docs/design/${name}.md`;
+  return { path, text: filled(`The words of ${path}.`, 30_001) };
+});
+const designNotes = joinDesignNotes(notes, 30_000);
+const guidance = filled("Leave style to the linter.", 5_000);
+const gates = Array.from({ length: 12 }, (_, index) =>
+  GateSpecSchema.parse({ name: filled(`gate-${index}-`, MAX_GATE_NAME_CHARS), command: ["run-the-tests"] }),
+);
+const refusals: GateFailure[] = gates.map(({ name }) => ({
+  kind: "gate_failed",
+  gate: name,
+  detail: filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS),
+}));
+const findings = Array.from({ length: MAX_FINDINGS }, (_, index) => ({
+  path: filled(`src/model-${index}.ts`, MAX_FINDING_PATH_CHARS),
+  line: 12,
+  problem: filled(`Problem ${index}.`, MAX_FINDING_CHARS),
+  evidence: filled(`Evidence ${index}.`, MAX_FINDING_CHARS),
+}));
+const feedback: Feedback = { kind: "review_rejected", findings };
+const diagnosis: Diagnosis = {
+  cause: filled("The cause.", MAX_DIAGNOSIS_CAUSE_CHARS),
+  evidence: filled("The evidence.", MAX_DIAGNOSIS_EVIDENCE_CHARS),
+  advice: filled("The advice.", MAX_DIAGNOSIS_ADVICE_CHARS),
+};
+
+describe("the largest brief with what boros does by itself in it", () => {
+  it("parses for a planner that is given a map", () => {
+    const opening = planBriefOf({ intent, designNotes, gates, guidance, map: filled("shop/", 6_000) });
+
+    expect(opening).toContain(designNotes);
+    expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
+  });
+
+  it("parses for a planner that plans again every step of a full plan", () => {
+    const plan = fullPlanOf(MAX_STEPS);
+    const opening = replanBriefOf({
+      intent,
+      plan,
+      step: 0,
+      trunk: "main",
+      gates,
+      guidance,
+      feedback,
+      diagnosis,
+      refusals,
+    });
+
+    expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
+  });
+
+  it("parses for a run that answers a review after many refusals", () => {
+    const brief = briefOf({
+      intent,
+      step: 0,
+      steps: MAX_STEPS,
+      title: filled("Add the model", MAX_TITLE_CHARS),
+      instructions: filled("Create the model.", MAX_INSTRUCTIONS_CHARS),
+      designNotes,
+      gates,
+      setup: gates,
+      guidance,
+      continues: { interrupted: false, feedback },
+      diagnosis,
+      refusals,
+    });
+
+    expect(brief.opening).toContain(designNotes);
+    expect(BriefSchema.safeParse(brief).data).toEqual(brief);
+  });
+});
+
+describe("the brief of a run that is asked nothing", () => {
+  it("stays small: the frame around the step is a few hundred characters", () => {
+    const asked = { intent: "", step: 0, steps: 1, title: "", instructions: "", guidance: "" };
+    const oneCheck = [
+      GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test", "--filter", "my app"] }),
+    ];
+    expect(briefOf({ ...asked, gates: oneCheck }).opening.length).toBeLessThan(900);
+  });
+});

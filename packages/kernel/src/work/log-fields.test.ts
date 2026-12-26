@@ -123,6 +123,13 @@ const HOLDERS: readonly Holder[] = [
     fields: ["base"],
   },
   {
+    name: "RunOutOfReach",
+    read: "event",
+    line: { type: "RunOutOfReach", ...RAN, why: "Only the commit message is left." },
+    inOutcome: false,
+    fields: ["base"],
+  },
+  {
     name: "RunPostponed",
     read: "event",
     line: { type: "RunPostponed", ...RAN, runtime: "claude", until: 1766704000000, why: "Out of quota." },

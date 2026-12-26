@@ -2,6 +2,7 @@ import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { describeKeptCandidates } from "./kept-candidate-contract.ts";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
+import { describeIssueReferencesInMessage } from "./requested-lines-contract.ts";
 import { describeKeepingReviewed } from "./reviewed-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
 import { describePathsChangedByStep } from "./step-paths-contract.ts";
@@ -280,4 +281,5 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeTheWayIntoTheTrunk(name, make);
   describeReadingTheTrunk(name, make);
   describePathsChangedByStep(name, make);
+  describeIssueReferencesInMessage(name, make);
 }

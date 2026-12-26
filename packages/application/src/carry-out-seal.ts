@@ -6,7 +6,8 @@ import {
   MAX_NAMED_OUTSIDE_PATHS,
   type Outside,
 } from "@boros/kernel";
-import { madeBy } from "./history.ts";
+import { commitLinesAskedIn } from "./commit-lines.ts";
+import { intentOfRequest, madeBy } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 
@@ -23,8 +24,14 @@ export async function carryOutSeal(
   { stream }: PendingEffect,
   { ask, step, attempt, title, expectedPaths }: SealEffect,
 ): Promise<Answer> {
-  const by = await app.store.transaction(async (tx) => madeBy(await tx.eventsOf(stream), step));
-  const label = { ask, step, attempt, title, madeBy: by };
+  const saidByLog = await app.store.transaction(async (tx) => {
+    const history = await tx.eventsOf(stream);
+    return {
+      madeBy: madeBy(history, step),
+      issueReferencesAskedByIntent: commitLinesAskedIn(intentOfRequest(history)),
+    };
+  });
+  const label = { ask, step, attempt, title, ...saidByLog };
   const commit = await app.workspaces.seal(project, stream, label);
   if (expectedPaths === undefined) return { type: "ReportSeal", commit };
   const changed = await app.workspaces.pathsChangedByStep(project, stream, step);

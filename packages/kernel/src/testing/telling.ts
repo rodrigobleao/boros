@@ -58,6 +58,12 @@ export const gaveUp = {
   outcome: { kind: "failed", why: "it does not build" },
   usage: { ...NO_USAGE, turns: 1 },
 };
+export const outOfReach = {
+  type: "ReportRun",
+  ask: 0,
+  outcome: { kind: "out_of_reach", why: "only the commit message is left" },
+  usage: { ...NO_USAGE, turns: 1 },
+};
 export const passed = { type: "ReportGates", ask: 0, outcome: { kind: "passed" } };
 /** The gates of this machine passed, and the checks at the remote are next. */
 export const passedHere = { type: "ReportLocalGatesPassed", ask: 0 };

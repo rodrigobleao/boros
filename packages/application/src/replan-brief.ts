@@ -9,6 +9,7 @@ import {
 import { clipTo } from "./ask-runtime.ts";
 import { commandsOf, diagnosisTold, failureTold, refusalsTold } from "./brief.ts";
 import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
+import { DONE_BY_BOROS } from "./done-by-boros.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
 import { STEPS_FOLLOW_COMMENT_RULE } from "./plan-brief.ts";
 import type { GateSpec } from "./project.ts";
@@ -38,8 +39,10 @@ const MAX_FAILED_STEP_CHARS = 12_000;
 /** The most that is shown of each step that was never started: enough to know what it was for. */
 const MAX_LATER_STEP_CHARS = 600;
 
-const FRAME =
-  "You are planning again what is left of a piece of work in this repository. One of its steps was tried in every way there was and never passed, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.";
+const TRIED_IN_EVERY_WAY = "One of its steps was tried in every way there was and never passed";
+
+const LEFT_OUT_OF_REACH =
+  "The only work left in one of its steps is outside what a run may change, so no other try would finish it";
 
 const NO_CHECKS = "No automatic check runs on the steps of this project.";
 
@@ -50,6 +53,11 @@ const HERE =
 
 const ANSWER =
   "Answer with the steps that take the place of the step that failed and of every step after it, in the order they are carried out: smaller steps, or the same work asked rightly when the step asked for the wrong thing. Say what you took for granted where the request did not say.";
+
+function describeWorkPlannedAgain({ kind }: Feedback): string {
+  const why = kind === "out_of_reach" ? LEFT_OUT_OF_REACH : TRIED_IN_EVERY_WAY;
+  return `You are planning again what is left of a piece of work in this repository. ${why}, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.`;
+}
 
 /** What each step of the plan was, and what became of it: done, failed, or never started. */
 function planTold(plan: Plan, failed: number): string {
@@ -89,7 +97,7 @@ function describeStepThatFailed(input: ReplanBriefInput): ReplanBriefParts {
       ? "None of its steps is done."
       : "The steps that are done stay as they are, and are not planned again.";
   return {
-    frame: FRAME,
+    frame: describeWorkPlannedAgain(feedback),
     whatHappened: [
       `${planTold(plan, step)}\n${sealed}`,
       `The step that failed was asked like this:\n${showStepAsAsked(plan, step)}`,
@@ -144,6 +152,7 @@ export function replanBriefOf(input: ReplanBriefInput): string {
     checks,
     guidance.trim(),
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
+    DONE_BY_BOROS,
     `${answer}\nThe stream has room for ${MAX_STEPS - step} more steps at most.`,
   ]
     .filter((part) => part.length > 0)

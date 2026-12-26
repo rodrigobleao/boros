@@ -130,6 +130,11 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
           outcome: { kind: "failed", why: "the session could not start" },
           session: `session-${turn}`,
         },
+        {
+          ...ran,
+          outcome: { kind: "out_of_reach", why: "only the commit message is left" },
+          session: `session-${turn}`,
+        },
       ];
     }
     case "diagnosing": {

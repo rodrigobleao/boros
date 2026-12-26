@@ -47,6 +47,7 @@ export type Postponed = z.infer<typeof PostponedSchema>;
 const RunOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("succeeded"), summary: SummarySchema }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   PostponedSchema,
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;

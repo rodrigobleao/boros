@@ -41,11 +41,12 @@ export function plan(
   id: StreamId,
   steps: Plan,
   commandId = `plan-${id}`,
+  intent = "Sell books",
 ): Promise<CommandResult> {
   return app.store.transaction((tx) =>
     handleCommand(app, tx, fromOwner(commandId), id, {
       type: "PlanStream",
-      intent: "Sell books",
+      intent,
       plan: steps,
     }),
   );

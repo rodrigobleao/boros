@@ -147,6 +147,7 @@
                         "enum": [
                           "attempts_exhausted",
                           "runs_without_turn",
+                          "out_of_reach",
                           "conflict",
                           "broken_after_rebase",
                           "effect_failed",
@@ -295,6 +296,7 @@
                         "enum": [
                           "attempts_exhausted",
                           "runs_without_turn",
+                          "out_of_reach",
                           "conflict",
                           "broken_after_rebase",
                           "effect_failed",

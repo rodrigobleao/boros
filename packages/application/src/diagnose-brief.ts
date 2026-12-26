@@ -43,6 +43,8 @@ function ended(stopped: FailedAttempt["stopped"]): string {
   switch (stopped.kind) {
     case "run_failed":
       return `it stopped and said: ${stopped.why}`;
+    case "out_of_reach":
+      return `it said that the only work left is outside what a run may change: ${stopped.why}`;
     case "gate_failed":
       return `the check ${stopped.gate} refused its work`;
   }

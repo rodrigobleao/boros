@@ -1,6 +1,7 @@
 import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "@boros/kernel";
 import { commandsOf } from "./brief.ts";
 import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
+import { DONE_BY_BOROS } from "./done-by-boros.ts";
 import type { GateSpec } from "./project.ts";
 
 export type PlanBriefInput = {
@@ -55,6 +56,7 @@ export function planBriefOf(input: PlanBriefInput): string {
     input.designNotes ?? "",
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
     READERS,
+    DONE_BY_BOROS,
     ANSWER,
   ]
     .filter((part) => part.length > 0)

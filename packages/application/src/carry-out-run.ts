@@ -9,6 +9,7 @@ import {
   RUN_VERDICT_JSON_SCHEMA,
   type RunEnding,
   type RunRequest,
+  type RunVerdict,
   RunVerdictSchema,
 } from "./run-contract.ts";
 import { setupOf } from "./work.ts";
@@ -17,16 +18,25 @@ type RunEffect = Extract<Effect, { kind: "ExecuteRun" }>;
 
 const NO_REPORT = "The agent ended without the report that was asked.";
 
+function outcomeOfVerdict({ status, summary }: RunVerdict): RunOutcome {
+  const words = clip(summary);
+  switch (status) {
+    case "done":
+      return { kind: "succeeded", summary: words };
+    case "blocked":
+      return { kind: "failed", why: words };
+    case "out_of_reach":
+      return { kind: "out_of_reach", why: words };
+  }
+}
+
 /** An agent that says it is blocked gave an honest answer: the run did not do the step. */
 function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding): RunOutcome {
   switch (ending.kind) {
     case "answered": {
       const verdict = RunVerdictSchema.safeParse(ending.answer);
       if (!verdict.success) return { kind: "failed", why: refusalOf(NO_REPORT, verdict.error) };
-      const { status, summary } = verdict.data;
-      return status === "done"
-        ? { kind: "succeeded", summary: clip(summary) }
-        : { kind: "failed", why: clip(summary) };
+      return outcomeOfVerdict(verdict.data);
     }
     case "failed":
       return { kind: "failed", why: clip(ending.why) };

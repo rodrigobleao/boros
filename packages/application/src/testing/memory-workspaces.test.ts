@@ -24,6 +24,7 @@ describeWorkspaces("the world in memory", (files) => {
     trunk: () => world.trunk,
     offered: (stream) => world.memory.offered(stream),
     isReviewedKept: (commit) => world.memory.isReviewedKept(commit),
+    messageOfLastSeal: (stream) => world.memory.messageOfLastSeal(stream),
   };
 });
 
@@ -58,6 +59,14 @@ describe("the world in memory, asked what git would refuse too", () => {
     await world.prepare(TEST_PROJECT, first);
     await expect(world.replant(TEST_PROJECT, first)).rejects.toThrow(
       "The stream stream-1 has no work to replant.",
+    );
+  });
+
+  it("has no message to read of a stream that committed nothing", async () => {
+    const world = worldWith(STARTING_FILES);
+    await world.prepare(TEST_PROJECT, first);
+    expect(() => world.memory.messageOfLastSeal(first)).toThrow(
+      "The stream stream-1 has no commit of its own.",
     );
   });
 });

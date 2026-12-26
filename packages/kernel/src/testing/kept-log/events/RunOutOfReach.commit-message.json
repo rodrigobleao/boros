@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "opening-hours-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "opening-hours",
+    "sequence": 3,
+    "causedBy": "opening-hours-command-03",
+    "occurredAt": 1766910180000
+  },
+  "body": {
+    "type": "RunOutOfReach",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-h1",
+    "why": "The only work left is the last line of the commit message."
+  }
+}

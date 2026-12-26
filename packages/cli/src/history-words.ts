@@ -1,4 +1,4 @@
-import type { Actor, Judges } from "@boros/kernel";
+import type { Actor, Feedback, Judges } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 
 /** The words that several kinds of lines of the history are made of. */
@@ -18,3 +18,12 @@ export function judgesShown(judges: Judges): string {
   if (judges.tests.length > 0) parts.push(`tests ${judges.tests.join(", ")}`);
   return parts.join("; ");
 }
+
+export const FAILURE_IN_WORDS: Readonly<Record<Feedback["kind"], string>> = {
+  run_failed: "a run that gave up",
+  out_of_reach: "a run whose only work left was out of its reach",
+  gate_failed: "a gate that refused",
+  review_rejected: "a review that found problems",
+  conflict: "a trunk that took the same lines",
+  broken_after_rebase: "a trunk that moved under the work and broke it",
+};

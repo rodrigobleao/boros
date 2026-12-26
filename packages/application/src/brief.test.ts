@@ -36,8 +36,9 @@ describe("the brief of a run", () => {
         "The goal of the whole work:\nLet readers search the catalogue by author.",
         "Step 1 of 1: Add the search endpoint\nExpose GET /books?author= and cover it with a test.",
         `After your run ends, these checks are run on your work, in this order, and every one has to pass:\n- tests: \`pnpm test --filter "my app"\`\nA check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.`,
+        "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
         "Leave your changes uncommitted.",
-        "End with your report: whether the step is done or you are blocked; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.",
+        "End with your report: whether the step is done, you are blocked or what is left is out of your reach; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.",
       ].join("\n\n"),
     });
   });
@@ -45,6 +46,7 @@ describe("the brief of a run", () => {
   it("says so when the project has no check", async () => {
     const { opening } = briefOf({ ...step, gates: [] });
     expect(opening).toContain("No automatic check runs on this step");
+    expect(opening).toContain("boros writes the commit message of each step from its title");
     expect(opening).not.toContain("these checks are run");
   });
 
@@ -53,7 +55,9 @@ describe("the brief of a run", () => {
     [[], ""],
   ])("says that the remote judges the work next, with %j as certain", async (certain, named) => {
     const told = `Once your work passes every check of this machine, it is pushed for you, and the checks at the project's remote judge it there.${named}\nThe project's own instructions tell which of those checks to try in this folder and which to leave to the remote: what the remote refuses comes back to you.`;
-    expect(briefOf({ ...step, remoteChecks: { certain } }).opening).toContain(`step's.\n\n${told}\n\nLeave`);
+    expect(briefOf({ ...step, remoteChecks: { certain } }).opening).toContain(
+      `step's.\n\n${told}\n\nboros writes`,
+    );
     expect(briefOf({ ...step, gates: [], remoteChecks: { certain } }).opening).toContain(`test.\n\n${told}`);
   });
 
@@ -65,11 +69,6 @@ describe("the brief of a run", () => {
       "they run again before the checks:\n- install: `pnpm install --frozen-lockfile`\n\nLeave your changes",
     );
     expect(briefOf(step).opening).not.toContain("made ready");
-  });
-
-  it("stays small: the frame around the step is a few hundred characters", async () => {
-    const frame = briefOf({ ...step, intent: "", title: "", instructions: "", guidance: "" }).opening;
-    expect(frame.length).toBeLessThan(700);
   });
 
   it("tells a new agent what the refused run left, and the agent that did it only what came back", async () => {

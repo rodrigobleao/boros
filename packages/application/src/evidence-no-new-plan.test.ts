@@ -33,6 +33,26 @@ describe("a run of a stream that was parked when no new plan came", () => {
     ]);
   });
 
+  it("is told by its words when the only work left was out of its reach, and once when the park says them", () => {
+    const outOfReach = { ...failed, type: "RunOutOfReach", why: "Only the merge is left." };
+    const wentOn = historyOfBodies("went-on", [
+      [SINCE, planned()],
+      [SINCE + 10, outOfReach],
+    ]);
+    expect(ofKind("again", wentOn)).toEqual([
+      "again: a run ended without its work: Only the merge is left. » 1 time in 1 stream",
+    ]);
+    const stopped = historyOfBodies("stopped", [
+      [SINCE, planned()],
+      [SINCE + 10, outOfReach],
+      [SINCE + 20, parked(outOfReach.why, "out_of_reach")],
+    ]);
+    expect(ofKind("again", stopped)).toEqual([]);
+    expect(ofKind("parked", stopped)).toEqual([
+      "parked: stopped, out_of_reach » 1 time. The last time: Only the merge is left.",
+    ]);
+  });
+
   it("is told once also when the park cut its words short, and a run that said other words is still told", () => {
     const cut = historyOfBodies("cut", [
       [SINCE, planned()],

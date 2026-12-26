@@ -32,6 +32,7 @@ const ActionSchema = z.discriminatedUnion("kind", [
     why: z.string().min(1),
     untilAttempt: z.number().int().min(1).optional(),
   }),
+  z.object({ kind: z.literal("out_of_reach"), why: z.string().min(1) }),
 ]);
 export type Action = z.infer<typeof ActionSchema>;
 

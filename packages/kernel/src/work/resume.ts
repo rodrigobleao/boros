@@ -11,6 +11,7 @@ type Parked = Extract<StreamState, { status: "parked" }>;
  */
 const REFUSED: ReadonlySet<ParkReason> = new Set([
   "attempts_exhausted",
+  "out_of_reach",
   "budget_exhausted",
   "review_not_converging",
   "broken_after_rebase",
