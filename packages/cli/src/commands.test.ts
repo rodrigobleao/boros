@@ -220,6 +220,10 @@ describe("the report as a person reads it", () => {
       "gates     1 refusal asked again, 0 of them did not repeat",
       "routes    1 session on another route while their own was held",
       "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 0 streams reached the trunk without it",
+      "rework    0 of 1 merged with no retry and no new plan",
+      "clashes   0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted",
+      "refusals  0 of 0 streams refused by a gate",
+      "cancels   0 of 0 streams cancelled",
       "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "spent     0 tokens, $0.00",
     ]);

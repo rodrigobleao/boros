@@ -37,6 +37,7 @@ import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
+import { describeReworkInOneLine, reworkLines } from "./report-lines.ts";
 import { startWakeTimer } from "./wakes.ts";
 import { showWhyParked } from "./why-parked.ts";
 
@@ -194,13 +195,13 @@ const CONDITION_NOT_RECORDED = "not recorded";
 
 type SplitEntry = Pick<
   WorkReport,
-  "streams" | "merged" | "reviewed" | "approvedAtFirstReading" | "costMicroUsdPerMerged"
+  "streams" | "merged" | "reviewed" | "approvedAtFirstReading" | "costMicroUsdPerMerged" | "rework"
 >;
 
 function describeSplitEntry(entry: SplitEntry): string {
   const approval = `${entry.approvedAtFirstReading} of ${countWithNoun(entry.reviewed, "change")} approved at the first reading`;
   const cost = `median cost per merged stream ${shown(entry.costMicroUsdPerMerged, costShown)}`;
-  return `${countWithNoun(entry.streams, "stream")}, ${entry.merged} merged, ${approval}, ${cost}`;
+  return `${countWithNoun(entry.streams, "stream")}, ${entry.merged} merged, ${approval}, ${cost}, ${describeReworkInOneLine(entry)}`;
 }
 
 function splitLines({ byPolicyHash, byBorosCommit }: WorkReport): string[] {
@@ -245,6 +246,7 @@ export function reportLines(found: WorkReport): string[] {
     `gates     ${countWithNoun(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
     `routes    ${countWithNoun(found.sessionsOnOtherRoute, "session")} on another route while their own was held`,
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
+    ...reworkLines(found),
     ...splitLines(found),
     `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,

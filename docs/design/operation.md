@@ -25,11 +25,11 @@ In the order a release by readiness reaches them.
 The report, in `packages/application/src/`:
 
 - `report.ts` keeps `WorkReportSchema` and `reportOf`; each group of numbers is a file beside it, as `report-ladder.ts` is: its schema, its function over the histories, and one key of the report.
-- The groups and their keys: `report-attention.ts` and `attention` (`#2067`), `report-cost.ts` and `cost` (`#2068`), `report-refusals.ts` and `refusals` (`#2069`), `report-unrecorded.ts` and `unrecorded` (`#2070`).
+- The groups and their keys: `report-attention.ts` and `attention` (`#2067`), `report-cost.ts` and `cost` (`#2068`), `report-refusals.ts` and `refusals` (`#2069`), `report-unrecorded.ts` and `unrecorded` (`#2070`), `report-rework.ts` and `rework` (`#2332`).
 - A unit that adds a group edits `report.ts` in two places: the key in the schema and the call in `reportOf`.
 - `#2067` also lets a request say `corrects` (`WorkRequestSchema`), which it counts, as `docs/design/log-and-formats.md` gives it.
 - The lines of a group in `boros report` are one function of the command line, as `ladderLines` is.
-- `#2067` moves `reportLines` and `ladderLines` out of `packages/cli/src/commands.ts` into `packages/cli/src/report-lines.ts` (planned), and the later groups add there.
+- `#2067` moves `reportLines` and `ladderLines` out of `packages/cli/src/commands.ts` into `packages/cli/src/report-lines.ts`, which holds the lines of `rework`, and the later groups add there.
 - A number that may fail to be read is `{ status: "known", value }` or `{ status: "unavailable", why }`.
 - A list that was cut carries `cut`, how many entries were left out.
 - A function of a group reads no clock: it is handed the instant, and sorts what it lists, so the same log and the same instant give the same bytes.

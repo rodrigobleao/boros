@@ -21,6 +21,7 @@ import {
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
+import { countReworkOfStreams, ReworkReportSchema } from "./report-rework.ts";
 import { groupStreamsByStartCondition } from "./report-splits.ts";
 
 const count = z.number().int().nonnegative();
@@ -91,6 +92,7 @@ const PeriodReportSchema = z.object({
   owner: OwnerStepsSchema,
   /** Of the streams that reached the trunk, the ones that got there without the owner stepping in. */
   mergedWithoutOwner: count,
+  rework: ReworkReportSchema,
 });
 const StreamsReportSchema = PeriodReportSchema.omit({ looks: true });
 type StreamsReport = z.infer<typeof StreamsReportSchema>;
@@ -268,5 +270,6 @@ function countStreams(
       streams: owner.filter(steppedIn).length,
     },
     mergedWithoutOwner: merged.filter((history) => !steppedIn(ownerStepsOf(history))).length,
+    rework: countReworkOfStreams(inTime, merged),
   };
 }

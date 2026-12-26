@@ -374,6 +374,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    `boros report` and `GET /projects/{project}/report` give the numbers of the streams once more for each hash and for each commit.
    A stream counts under the first ones that its events say, and its approval at the first reading counts under those of the assessment that started that reading, so an entry may count a review of a stream that another entry counts.
    What was recorded without a hash or a commit is one entry that names none.
+   Under `rework`, the whole period and each of those entries say how often work came back: the streams merged with no retry granted and no new plan, as a share of the merged ones, and the retries granted for a clash with the trunk, as a share of all the retries granted.
+   They also say how many streams had such a retry, how many each gate refused at least once and how many were cancelled, also when taken up again afterwards, each as a share of all the streams.
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
    One that it names is still on its way while it is unfinished, or parked for a reason for which boros will still take it up again by itself; any other that is not merged has ended elsewhere.
    Each pass reads the streams that a stream names in its first event, with every name that an `AfterReplaced` of its log put in place of another, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.

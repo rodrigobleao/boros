@@ -36,6 +36,8 @@ describe("the report of a project, with real git and a real database", () => {
       await submit(app, project, books);
       await work(app, installed.dataDir);
       expect(await overview(app)).toEqual([expect.stringMatching(/^books {2}merged at /)]);
+      const untouched =
+        "1 of 1 merged with no retry and no new plan, 0 of 1 stream retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 1 stream refused by a gate, 0 of 1 stream cancelled";
       expect(reportLines(await reportOn(app, project))).toEqual([
         "streams   1: 1 merged, 0 under way, 0 parked",
         expect.stringMatching(/^median {4}2 sessions, 0 tokens, \$0\.00, \d+s to the trunk$/),
@@ -49,8 +51,12 @@ describe("the report of a project, with real git and a real database", () => {
         "gates     0 refusals asked again, 0 of them did not repeat",
         "routes    0 sessions on another route while their own was held",
         "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 1 stream reached the trunk without it",
-        `policy    ${policyHashOf(installed.settings.policy)}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00`,
-        `boros     ${app.startConditions?.borosCommit?.slice(0, 10) ?? "not recorded"}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00`,
+        "rework    1 of 1 merged with no retry and no new plan",
+        "clashes   0 of 1 stream retried for a clash with the trunk, which took 0 of 0 retries granted",
+        "refusals  0 of 1 stream refused by a gate",
+        "cancels   0 of 1 stream cancelled",
+        `policy    ${policyHashOf(installed.settings.policy)}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00, ${untouched}`,
+        `boros     ${app.startConditions?.borosCommit?.slice(0, 10) ?? "not recorded"}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00, ${untouched}`,
         "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
         "spent     0 tokens, $0.00",
       ]);
