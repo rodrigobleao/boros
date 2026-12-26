@@ -5,7 +5,7 @@ import { ActorIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { MS_PER_MINUTE } from "../shared/units.ts";
 import { actor, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { ParkReasonSchema } from "../work/plan.ts";
+import { type ParkReason, ParkReasonSchema } from "../work/plan.ts";
 import { type Happened, revisitAt, revisitsSinceProgress } from "./revisit.ts";
 
 const at = InstantSchema.parse(5_000);
@@ -48,18 +48,26 @@ describe("a stream that stopped", () => {
 const SYSTEM = { kind: "system" } as const;
 const OWNER: Actor = { kind: "person", id: ActorIdSchema.parse("owner") };
 const PROGRESS = ["StreamPlanned", "StreamReplanned", "StepSealed"] as const;
-/** What a revisit repeats without moving the work, and what parks the stream again. */
-const REPEATED = ["ChangeRecorded", "GatesPassed", "StreamRebased", "StreamParked", "RunStarted"] as const;
+const REPEATED = ["ChangeRecorded", "GatesPassed", "StreamRebased", "RunStarted"] as const;
 
-const happened = (type: Happened["body"]["type"], by: Actor = SYSTEM): Happened => ({
+type Unparked = Exclude<Happened["body"]["type"], "StreamParked">;
+
+const happened = (type: Unparked, by: Actor = SYSTEM): Happened => ({
   body: { type },
   meta: { actor: by },
 });
+const parkedFor = (reason: ParkReason): Happened => ({
+  body: { type: "StreamParked", reason },
+  meta: { actor: SYSTEM },
+});
+const parkedAfterEnded = parkedFor("after_ended");
+const reasonsOfItsOwn = reasons.filter((reason) => reason !== "after_ended");
 const byItself = happened("StreamResumed");
 const events: fc.Arbitrary<Happened> = fc.oneof(
   fc.constant(byItself),
   actor.map((by) => happened("StreamResumed", by)),
   fc.constantFrom(...PROGRESS, ...REPEATED).map((type) => happened(type)),
+  reasonsOfItsOwn.map(parkedFor),
 );
 const histories = fc.array(events, { maxLength: 30 });
 const resumesByItself = (history: readonly Happened[]) =>
@@ -67,7 +75,7 @@ const resumesByItself = (history: readonly Happened[]) =>
 
 describe("the revisits of a stream", () => {
   it("are the times boros took it up by itself, when it never made progress", () => {
-    const parked = happened("StreamParked");
+    const parked = parkedFor("effect_failed");
     expect(revisitsSinceProgress([parked, byItself, parked, byItself, parked])).toBe(2);
   });
 
@@ -81,6 +89,32 @@ describe("the revisits of a stream", () => {
 
   it.each(REPEATED)("do not start over at %s, which a revisit may repeat without moving the work", (type) => {
     expect(revisitsSinceProgress([byItself, happened(type), byItself])).toBe(2);
+  });
+
+  it("leave out each time it was taken up from a park as after_ended, whatever happened before and after", async () => {
+    const eventsAround = fc.tuple(histories, reasonsOfItsOwn, histories);
+    await fc.assert(
+      fc.property(eventsAround, fc.integer({ min: 1, max: 5 }), ([before, reason, after], times) => {
+        const waits = Array.from({ length: times }, () => [parkedAfterEnded, byItself]).flat();
+        const stops = [parkedFor(reason), ...after];
+        expect(revisitsSinceProgress([...before, ...waits, ...stops])).toBe(
+          revisitsSinceProgress([...before, ...stops]),
+        );
+      }),
+    );
+  });
+
+  it("count the ones for a failure of its own after it was taken up twice from a park as after_ended", () => {
+    const waitedTwice = [parkedAfterEnded, byItself, parkedAfterEnded, byItself];
+    const failed = parkedFor("effect_failed");
+    expect(revisitsSinceProgress([...waitedTwice, failed])).toBe(0);
+    expect(revisitsSinceProgress([...waitedTwice, failed, byItself, failed])).toBe(1);
+  });
+
+  it("start over when its owner takes it up from a park as after_ended", () => {
+    const failed = parkedFor("effect_failed");
+    const byOwner = happened("StreamResumed", OWNER);
+    expect(revisitsSinceProgress([failed, byItself, parkedAfterEnded, byOwner])).toBe(0);
   });
 
   it("are never more than the times boros took it up by itself", async () => {

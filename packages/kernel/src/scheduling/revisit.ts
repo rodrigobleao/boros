@@ -33,9 +33,12 @@ const PROGRESS: ReadonlySet<StreamEvent["type"]> = new Set([
   "StepSealed",
 ]);
 
-/** What the count of revisits reads of an event of a stream: what happened, and who was behind it. */
+type Park = Extract<StreamEvent, { readonly type: "StreamParked" }>;
+
 export type Happened = {
-  readonly body: { readonly type: StreamEvent["type"] };
+  readonly body:
+    | Pick<Park, "type" | "reason">
+    | { readonly type: Exclude<StreamEvent["type"], Park["type"]> };
   readonly meta: { readonly actor: Actor };
 };
 
@@ -45,23 +48,17 @@ function isProgress({ body, meta }: Happened): boolean {
   return PROGRESS.has(body.type);
 }
 
-/**
- * How many times boros took a stream up again by itself since the stream last made progress: the
- * count starts over at a new plan, at a step sealed and when its owner takes it up.
- */
 export function revisitsSinceProgress(history: readonly Happened[]): number {
   let revisits = 0;
+  let lastParkedFor: ParkReason | undefined;
   for (const event of history) {
+    if (event.body.type === "StreamParked") lastParkedFor = event.body.reason;
     if (isProgress(event)) revisits = 0;
-    else if (event.body.type === "StreamResumed") revisits += 1;
+    else if (event.body.type === "StreamResumed" && lastParkedFor !== "after_ended") revisits += 1;
   }
   return revisits;
 }
 
-/**
- * A stream that stopped: why, when, and how many times boros already took it up again by itself
- * since it last made progress.
- */
 export type Stopped = {
   readonly reason: ParkReason;
   readonly at: Instant;

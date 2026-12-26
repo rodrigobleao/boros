@@ -1,9 +1,13 @@
 import {
+  isParkedAsAfterEnded,
   type NamedStream,
   type Policy,
   revisitAt,
+  type StreamCommand,
   type StreamId,
   type StreamSnapshot,
+  type StreamState,
+  type Wait,
   waitOf,
 } from "@boros/kernel";
 import { systemCommandMeta } from "./dispatch.ts";
@@ -57,23 +61,29 @@ export async function addNamedStreamsToSnapshots<Read extends ReadStream>(
   return snapshots;
 }
 
-export async function parkStreamsWhoseNamedOneEnded<Read extends ReadStream & { readonly origin: Origin }>(
+function commandThatFollowsWait(state: StreamState, wait: Wait): StreamCommand | undefined {
+  const isParkedByWait = isParkedAsAfterEnded(state);
+  if (wait.kind !== "ended") return isParkedByWait ? { type: "ResumeStream" } : undefined;
+  const { cameAfter, how } = wait;
+  return isParkedByWait ? undefined : { type: "AfterEnded", cameAfter, how };
+}
+
+export async function parkOrResumeStreamsNamingOthers<Read extends ReadStream & { readonly origin: Origin }>(
   app: Pick<Application, "clock" | "ids" | "policy" | "troubles">,
   tx: WorkTransaction,
   open: readonly Read[],
 ): Promise<Read[]> {
-  const left = new Map<StreamId, Read>();
+  const settled = new Map<StreamId, Read>();
   for (const stream of open) {
     const names = streamsNamedUntilFirstStart(stream.history);
-    const after = await readNamedStreams(tx, names, left, app.policy, app.troubles);
-    const wait = waitOf(after);
-    if (wait.kind !== "ended") {
-      left.set(stream.id, { ...stream, after });
+    const after = await readNamedStreams(tx, names, settled, app.policy, app.troubles);
+    const command = commandThatFollowsWait(stream.state, waitOf(after));
+    if (command === undefined) {
+      settled.set(stream.id, { ...stream, after });
       continue;
     }
-    const { cameAfter, how } = wait;
-    const ended = { type: "AfterEnded", cameAfter, how } as const;
-    await handleCommand(app, tx, systemCommandMeta(app, stream.origin), stream.id, ended);
+    await handleCommand(app, tx, systemCommandMeta(app, stream.origin), stream.id, command);
+    settled.set(stream.id, { ...stream, ...(await logOf(tx, stream.id)), after });
   }
-  return [...left.values()];
+  return [...settled.values()];
 }

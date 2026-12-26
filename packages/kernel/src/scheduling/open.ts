@@ -1,16 +1,9 @@
 import { isUnfinished, type StreamState } from "../work/state.ts";
+import { isParkedAsAfterEnded } from "./after.ts";
 import { isPassing } from "./revisit.ts";
 
-/**
- * Whether boros may still do something for a stream with no word from outside: start it, wait for
- * an answer of it, or take it up again. A stream with work ahead of it is open, and so is one that
- * stopped for a reason that passes. Every other stream moves only when a command reaches it, and
- * the scheduler finds nothing in it: it holds no place, keeps no runtime on hold and waits for no
- * start.
- *
- * The policy is not asked how many times a stopped stream is taken up again. The owner may raise
- * that number later, and the stream has to be found then.
- */
 export function isOpen(state: StreamState): boolean {
-  return state.status === "parked" ? isPassing(state.reason) : isUnfinished(state);
+  if (state.status !== "parked") return isUnfinished(state);
+  // why: the owner may raise how many times a stopped stream is taken up again, and it has to be found then; held by "stays open when it stopped for a reason outside its work, also with no turn of the policy left"
+  return isPassing(state.reason) || isParkedAsAfterEnded(state);
 }

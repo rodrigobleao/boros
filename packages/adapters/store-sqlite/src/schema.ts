@@ -121,6 +121,18 @@ create table looks (
 ) strict;
 `;
 
+export const PARKS_AS_AFTER_ENDED_ARE_OPEN = `
+update streams set open = 1
+  where (
+    select json_extract(last.body, '$.type') = 'StreamParked'
+      and json_extract(last.body, '$.reason') = 'after_ended'
+    from events as last
+    where last.stream = streams.stream
+    order by last.sequence desc
+    limit 1
+  );
+`;
+
 /**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
@@ -134,6 +146,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_OPEN_STREAMS,
   A_FAILED_EFFECT_WAITS,
   THE_LOOKS,
+  PARKS_AS_AFTER_ENDED_ARE_OPEN,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

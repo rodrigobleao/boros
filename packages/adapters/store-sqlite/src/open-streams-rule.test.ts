@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { isOpen } from "@boros/kernel";
+import { isOpen, type ParkReason } from "@boros/kernel";
 import { lastState, plan, policy, type Turn, walk } from "@boros/kernel/testing";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
@@ -27,9 +27,11 @@ const lives = fc.array(fc.tuple(plan, policy, fc.array(fc.nat(), { maxLength: 30
 
 let databases = 0;
 
+const REASONS_NEWER_THAN_THE_CHANGE: ReadonlySet<ParkReason> = new Set(["runs_without_turn", "after_ended"]);
+
 function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
   const state = lastState(turns);
-  return state.status !== "parked" || state.reason !== "runs_without_turn";
+  return state.status !== "parked" || !REASONS_NEWER_THAN_THE_CHANGE.has(state.reason);
 }
 
 const isEventFromBeforeTrunkReadings = (body: { type: string }) => !body.type.startsWith("Trunk");

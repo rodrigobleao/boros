@@ -41,7 +41,7 @@ describe("the usage text", () => {
 
   it("says that a request may name the streams it comes after, and what becomes of its own", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "with after (a list of streams of the project), it starts once they are in the trunk, and is parked when one of them ends elsewhere",
+      "with after (a list of streams of the project), it starts once they are in the trunk, and is parked when one of them ends elsewhere, until each of them is on its way again or in the trunk",
     );
   });
 

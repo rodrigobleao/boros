@@ -38,7 +38,7 @@ export {
   type Routing,
   routesNamedByPolicy,
 } from "./policy/routing.ts";
-export { type NamedStream, waitOf } from "./scheduling/after.ts";
+export { isParkedAsAfterEnded, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";

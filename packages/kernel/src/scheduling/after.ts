@@ -25,6 +25,10 @@ function endingShortOfTrunkOf({ state, willBeTakenUpAgain }: NamedStream): Endin
   return willBeTakenUpAgain ? undefined : endingOfParkReason(state.reason);
 }
 
+export function isParkedAsAfterEnded(state: StreamState): boolean {
+  return state.status === "parked" && state.reason === "after_ended";
+}
+
 export function waitOf(namedStreams: readonly NamedStream[]): Wait {
   for (const named of namedStreams) {
     const how = endingShortOfTrunkOf(named);

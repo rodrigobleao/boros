@@ -1,13 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { StreamIdSchema } from "../shared/ids.ts";
-import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { type StreamId, StreamIdSchema } from "../shared/ids.ts";
+import { hold, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, instantAt, lastState, walk } from "../testing/walk.ts";
 import { type ParkReason, ParkReasonSchema, PlanSchema } from "../work/plan.ts";
 import { ABSENT, isInFlight, type StreamState } from "../work/state.ts";
 import { isOpen } from "./open.ts";
 import { revisitAt } from "./revisit.ts";
-import { nextRelease, type StreamSnapshot, selectStartable } from "./schedule.ts";
+import { holdsInForce, nextRelease, placesHeld, type StreamSnapshot, selectStartable } from "./schedule.ts";
 
 /**
  * Streams in states that a real stream can reach, in the order they were created. The walks take
@@ -33,6 +33,14 @@ const running = apply(ready, { type: "StartWork" }, TEST_POLICY).after;
 function stoppedFor(reason: ParkReason): StreamState {
   if (running.status !== "running") throw new Error("The stream of the test did not start.");
   return { status: "parked", reason, detail: "as the test says", at: running };
+}
+
+const queued = apply(ABSENT, { type: "OpenStream", intent: "a request" }, TEST_POLICY).after;
+const WAITING_FOR_A_START = [queued, ready].map((state) => ({ status: state.status, state }));
+
+function parkedAsAfterEnded(state: StreamState): StreamState {
+  const cameAfter = StreamIdSchema.parse("came-after");
+  return apply(state, { type: "AfterEnded", cameAfter, how: "parked" }, TEST_POLICY).after;
 }
 
 const open = (snapshots: readonly StreamSnapshot[]) => snapshots.filter(({ state }) => isOpen(state));
@@ -86,7 +94,37 @@ describe("the streams that are open", () => {
     expect(left).toContain("needs_authorization");
     expect(left).toContain("after_ended");
     expect(left).toHaveLength(ParkReasonSchema.options.length - 4);
-    for (const reason of left) expect(isOpen(stoppedFor(reason))).toBe(false);
+    const leftToItsOwner = left.filter((reason) => reason !== "after_ended");
+    expect(leftToItsOwner).toHaveLength(left.length - 1);
+    for (const reason of leftToItsOwner) expect(isOpen(stoppedFor(reason))).toBe(false);
+  });
+
+  it.each(WAITING_FOR_A_START)(
+    "include one parked as after_ended while $status, and no longer once its owner cancels it",
+    ({ state }) => {
+      const parked = parkedAsAfterEnded(state);
+      expect(parked).toMatchObject({ status: "parked", reason: "after_ended" });
+      expect(isOpen(parked)).toBe(true);
+      expect(isOpen(apply(parked, { type: "CancelStream" }, TEST_POLICY).after)).toBe(false);
+    },
+  );
+
+  it("are scheduled, with one more parked as after_ended before them, as they are without it", async () => {
+    await fc.assert(
+      fc.property(streams, policy, now, hold, (snapshots, limits, instant, held) => {
+        if (ready.status !== "ready") throw new Error("The stream of the test does not wait for its step.");
+        const state = parkedAsAfterEnded({ ...ready, hold: held, otherHolds: [held] });
+        const withIt = [{ id: StreamIdSchema.parse("parked-first"), state }, ...snapshots];
+        expect(isOpen(state)).toBe(true);
+        expect(selectStartable(withIt, limits, instant)).toEqual(selectStartable(snapshots, limits, instant));
+        expect(nextRelease(withIt, instant)).toBe(nextRelease(snapshots, instant));
+        expect(holdsInForce(withIt, instant)).toEqual(holdsInForce(snapshots, instant));
+        const nobody = new Set<StreamId>();
+        expect(placesHeld(withIt, limits, instant, nobody)).toEqual(
+          placesHeld(snapshots, limits, instant, nobody),
+        );
+      }),
+    );
   });
 
   it("include no stream that is in the trunk, that has no event, or whose log does not hold together", () => {

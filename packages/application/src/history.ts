@@ -328,12 +328,6 @@ export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly S
   return found;
 }
 
-/**
- * What is known of a stream that stopped, for the rule that says whether boros takes it up again by
- * itself: why and when it stopped, and how many times boros already took it up without being told
- * since the stream last made progress. The count starts over at each progress, so an outage that used
- * up the revisits once does not leave the next one to the owner. Nothing for a stream that is not stopped.
- */
 export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {
   const state = stateOf(history);
   const last = history.at(-1);

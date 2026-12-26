@@ -368,6 +368,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
    One that it names is still on its way while it is unfinished, or parked for a reason for which boros will still take it up again by itself; any other that is not merged has ended elsewhere.
    Each pass reads the streams that a stream names in its first event, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
+   In that same transaction, before any start is chosen, it takes up again a stream parked so of which no named stream has ended elsewhere any more, so a whole line of streams, each after the one before, is taken up in one pass.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
@@ -842,12 +843,16 @@ Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
 The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.
 What a revisit repeats without moving the work, such as the gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream taken up for ever.
-A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after will not enter the trunk, is never taken up that way: waiting changes none of them.
+A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after ended short of the trunk, is never taken up that way: time changes none of them.
+The last of these is taken up by what becomes of that other stream, as said next, and that is not one of the two.
 
 The reason of a park says what would have to change: `cancelled` is a word of its owner, and `after_ended` is the end of another stream.
 The rules of a stream park one that waits for its start as `after_ended` when they are told, by the command `AfterEnded`, that a stream it was to come after was parked, was cancelled, ended above what its request lets in, or has a log that cannot be read.
-The park names that stream, in its words and as `cameAfter`, and a stream that its owner takes up again waits for its start as it did.
+The park names that stream, in its words and as `cameAfter`, and a stream taken up again waits for its start as it did, with nothing spent.
 The pass that finds that end sends the command, before it starts any stream.
+The pass that finds that none of the streams it names has ended short of the trunk any more takes it up again by itself, whatever brought that about: the other was resumed, let in by `authorize` or merged meanwhile.
+It reads what the logs say then, and not which order was given.
+One that names several stays parked while any of them has ended so, and one that its owner cancelled on top of that park stays cancelled.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
@@ -941,6 +946,7 @@ Beside the log the store keeps one thing that the log already says: for each str
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
 So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
+Open are a stream with work ahead of it, one that stopped for a reason that is not in its work, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 

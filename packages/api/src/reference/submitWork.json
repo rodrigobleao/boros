@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/requests",
   "operation": {
     "operationId": "submitWork",
-    "summary": "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With `after`, the stream does not start before the streams it names are in the trunk, and is parked when one of them ends anywhere else; a name that is no other stream of the project is not found, and nothing is recorded. With an Idempotency-Key header, the same request sent twice is taken once.",
+    "summary": "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With `after`, the stream does not start before the streams it names are in the trunk, and is parked when one of them ends anywhere else, until each of them is on its way again or in the trunk; a name that is no other stream of the project is not found, and nothing is recorded. With an Idempotency-Key header, the same request sent twice is taken once.",
     "parameters": [
       {
         "name": "project",
