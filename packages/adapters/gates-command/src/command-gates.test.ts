@@ -160,7 +160,9 @@ describe("a round of gates that is told to stop", () => {
     const started = join(folder, "stop-started.txt");
     const later = join(folder, "stop-later.txt");
     const asked = round([gate("slow", waitingAfter(started)), gate("later", countingIn(later))]);
-    const failed = expect(gates.run(asked)).rejects.toThrow("ended without saying how");
+    const failed = expect(gates.run(asked)).rejects.toThrow(
+      `The gate slow ended without saying how. Its folder is ${join(gates.folderOf(asked.ref), "1-slow")}.`,
+    );
     await written(started);
     expect(await gates.underWay()).toContainEqual(asked.ref);
 

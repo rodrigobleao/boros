@@ -39,6 +39,7 @@ export {
   type GateRunner,
   MAX_FIRST_LINES_OF_GATE,
   MAX_FIRST_LINES_OF_GATE_CHARS,
+  RoundCutShort,
 } from "./gate-runner.ts";
 export type { CommandResult } from "./handle-command.ts";
 export { changedNothing, gateRefusalBehindPark, openedAs, stateOf } from "./history.ts";
@@ -90,6 +91,8 @@ export {
   type RuntimeQuota,
   RuntimeQuotaSchema,
 } from "./quota.ts";
+export { type Rehearsal, rehearseTrunk } from "./rehearsal.ts";
+export { findingOfRehearsal } from "./rehearsal-finding.ts";
 export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";

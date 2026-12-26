@@ -1,6 +1,7 @@
 import type { Answer, CommitId, GateOutcome } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
+import { requestGatesOnCandidate } from "./gate-request.ts";
 import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
@@ -117,20 +118,15 @@ export async function carryOutGates(
   if (marks.length > 0) return { type: "ReportGates", outcome: withTail(marksRefusal(marks)) };
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
-  const { environment, container } = project;
   const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
   if ("kind" in taken) return { type: "ReportGates", outcome: withTail(taken) };
-  const { commit, patch } = taken;
+  const { commit } = taken;
   const refused = await refusalByOwnChecks(app, project, stream, commit);
   if (refused) return { type: "ReportGates", outcome: withTail(refused) };
-  // In a container the setup of the workspace is no part of what runs: the container readies its copy.
-  const gates = container ? project.gates : [...project.setup, ...project.gates];
-  const inContainer = container
-    ? { inContainer: { container, tree: await app.workspaces.export(project, stream, commit) } }
-    : {};
-  const here = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
+  const request = await requestGatesOnCandidate(app, project, { ref, workspace }, taken);
+  const here = await app.gates.run(request);
   if (here.kind === "passed" && project.checks) return { type: "ReportLocalGatesPassed" };
-  const outcome = namingWhatPassed(withCertainty(here, gates), project, { commit });
+  const outcome = namingWhatPassed(withCertainty(here, request.gates), project, { commit });
   return { type: "ReportGates", outcome: withTail(outcome) };
 }
 

@@ -26,7 +26,7 @@ import type { ProjectConfig } from "../project.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
-import { type OnGate, RememberedGates, removeRoundFromWork } from "./gate-rounds.ts";
+import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 
@@ -99,7 +99,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
    * What a round answers: its gates in order through `onGate`, each run once for what it is asked,
    * unless a test scripts the whole round, which then answers every ask itself.
    */
-  onGates: (request: GateRequest) => GateOutcome = (request) => this.answered.walk(request, this.onGate);
+  onGates: OnRound = (request) => this.answered.walk(request, this.onGate);
   /** What the trunk answers a stream, when a test says so in place of the repository. */
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
   /** What shelving a workspace does first: nothing, unless a test makes it refuse, as where a git is at work. */
@@ -111,7 +111,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
   private readonly reports = new Map<string, RunReport>();
-  private readonly answered = new RememberedGates();
+  readonly answered = new RememberedGates();
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
   /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
@@ -205,6 +205,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   async stop(work: Work): Promise<void> {
     this.stopped.push(work);
     this.left = this.left.filter((each) => each.kind !== work.kind || keyOf(each.ref) !== keyOf(work.ref));
+    if (work.kind === "gates") this.answered.underWay.cutRoundShort(work.ref);
     const run = work.kind === "run" ? this.inFlight.get(keyOf(work.ref)) : undefined;
     if (work.kind === "run") this.inFlight.delete(keyOf(work.ref));
     if (this.listens) run?.say({ kind: "failed", why: "The run was stopped." });
@@ -215,7 +216,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     const runs = [...this.requests]
       .filter((request) => this.inFlight.has(keyOf(request.run)))
       .map((request): Work => ({ kind: "run", ref: request.run }));
-    return [...runs, ...this.left];
+    return [...runs, ...this.answered.underWay.listRounds(), ...this.left];
   }
 
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
@@ -286,14 +287,12 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.refuseIfStopped("gates", request.ref);
     this.log.push(`gates ${request.workspace.stream}`);
     this.rounds.push(request);
-    return this.onGates(request);
+    const outcome = this.onGates(request);
+    return "kind" in outcome ? outcome : this.answered.underWay.waitForRound(request.ref, outcome);
   }
 
   evidenceOfFailedGate = async (request: GateRequest) => this.answered.evidenceOfFailedGate(request);
-  forgetRound = async (ref: EffectRef) => {
-    for (const work of [this.left, this.stopped]) removeRoundFromWork(work, ref);
-    this.answered.forgetRound(ref);
-  };
+  forgetRound = async (ref: EffectRef) => this.answered.forgetRound(ref, [this.left, this.stopped]);
 
   /** Like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds. */
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {

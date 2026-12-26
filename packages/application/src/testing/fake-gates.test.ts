@@ -33,9 +33,17 @@ function behaviourOf([verb, ...rest]: readonly string[], seen: Readonly<Record<s
 describeGateRunner("the world in memory", () => {
   const world = new FakeWorld();
   const runs = new Map<string, number>();
+  const countRun = (name: string) => runs.set(name, (runs.get(name) ?? 0) + 1);
   world.onGate = ({ name, command }, seen) => {
-    runs.set(name, (runs.get(name) ?? 0) + 1);
+    countRun(name);
     return behaviourOf(command, seen);
+  };
+  const walkRound = world.onGates;
+  world.onGates = (request) => {
+    const [first] = request.gates;
+    if (first?.command[0] !== "stay") return walkRound(request);
+    countRun(first.name);
+    return new Promise(() => {});
   };
   return {
     gates: world,
@@ -43,6 +51,7 @@ describeGateRunner("the world in memory", () => {
     passing: (name) => gate(name, ["pass"]),
     refusing: (name, printed) => gate(name, ["refuse", ...partsOf(printed)]),
     lasting: (name, timeoutMs) => gate(name, ["last"], timeoutMs),
+    staying: (name) => gate(name, ["stay"]),
     expecting: (name, variable, value) => gate(name, ["expect", variable, value]),
     without: (name, variable) => gate(name, ["absent", variable]),
     ran: (name) => runs.get(name) ?? 0,

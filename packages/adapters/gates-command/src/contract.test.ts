@@ -49,6 +49,7 @@ describeGateRunner("commands of the project, run as jobs in the workspace", () =
         partsOf(printed),
       ),
     lasting: (name, timeoutMs) => gate(name, "setTimeout(() => {}, 60000)", timeoutMs),
+    staying: (name) => gate(name, "setTimeout(() => {}, 60000)", 60_000),
     expecting: (name, variable, value) =>
       gate(name, `process.exit(${seen(variable)} === ${JSON.stringify(value)} ? 0 : 1)`),
     without: (name, variable) => gate(name, `process.exit(${seen(variable)} === undefined ? 0 : 1)`),

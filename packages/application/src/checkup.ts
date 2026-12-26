@@ -17,7 +17,7 @@ const MAX_ADVICE_CHARS = 600;
 const MAX_WHERE_CHARS = 4_096;
 
 /** Enough of what a program or a file said to find the cause, and never a whole log. */
-const MAX_SAID_CHARS = 2_000;
+export const MAX_SAID_CHARS = 2_000;
 
 /** One part looks at a few things for each project. More findings than this is a report of its own. */
 const MAX_FINDINGS_OF_A_PART = 100;

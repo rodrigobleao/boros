@@ -7,6 +7,7 @@ import {
   type GateRunner,
   type GateSpec,
   PATCH_VARIABLE,
+  RoundCutShort,
 } from "@boros/application";
 import {
   type ExecResult,
@@ -205,7 +206,8 @@ export class CommandGates implements GateRunner {
         return { kind: "failed", gate: gate.name, detail: "The gate has no command." };
       const command = { program, args, timeoutMs: gate.timeoutMs };
       const result = await this.runForGate({ request, gate, dir, command, hold });
-      if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
+      if (!result)
+        throw new RoundCutShort(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
       if (didGatePass(result)) continue;
       const detail = detailOf(await endOfOutput(join(dir, OUTPUT_FILE)), endingOf(gate, result));
       return { kind: "failed", gate: gate.name, detail };

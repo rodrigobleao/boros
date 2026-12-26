@@ -1,5 +1,5 @@
 import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
-import { cutToFirstLinesOfGate, type GateEvidence } from "../gate-runner.ts";
+import { cutToFirstLinesOfGate, type GateEvidence, RoundCutShort } from "../gate-runner.ts";
 import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
 import type { EffectRef } from "../run-contract.ts";
@@ -16,6 +16,8 @@ export type OnGate = (
   seen: Readonly<Record<string, string>>,
   request: GateRequest,
 ) => FakeGate;
+
+export type OnRound = (request: GateRequest) => GateOutcome | Promise<GateOutcome>;
 
 /** What every command of a round finds: the variables of the project, and the patch on top of them when there is one. */
 function seenBy(request: GateRequest): Readonly<Record<string, string>> {
@@ -52,7 +54,34 @@ function askedOf(request: GateRequest, gate: GateSpec): string {
   return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
 }
 
-export function removeRoundFromWork(work: Work[], { stream, id }: EffectRef): void {
+class RoundsUnderWay {
+  private readonly rounds = new Map<string, { readonly ref: EffectRef; readonly cutShort: () => void }>();
+
+  async waitForRound(ref: EffectRef, outcome: Promise<GateOutcome>): Promise<GateOutcome> {
+    const name = JSON.stringify([ref.stream, ref.id]);
+    const cut = new Promise<never>((_, reject) => {
+      const why = `The round ${ref.id} ended without saying how.`;
+      this.rounds.set(name, { ref, cutShort: () => reject(new RoundCutShort(why)) });
+    });
+    try {
+      return await Promise.race([outcome, cut]);
+    } finally {
+      this.rounds.delete(name);
+    }
+  }
+
+  cutRoundShort({ stream, id }: EffectRef): void {
+    const name = JSON.stringify([stream, id]);
+    this.rounds.get(name)?.cutShort();
+    this.rounds.delete(name);
+  }
+
+  listRounds(): Work[] {
+    return [...this.rounds.values()].map(({ ref }) => ({ kind: "gates", ref }));
+  }
+}
+
+function removeRoundFromWork(work: Work[], { stream, id }: EffectRef): void {
   const isOther = ({ kind, ref }: Work) => kind !== "gates" || ref.stream !== stream || ref.id !== id;
   work.splice(0, work.length, ...work.filter(isOther));
 }
@@ -66,6 +95,7 @@ export function removeRoundFromWork(work: Work[], { stream, id }: EffectRef): vo
  */
 export class RememberedGates {
   private readonly kept = new Map<string, { readonly asked: string; readonly ended: FakeGate }>();
+  readonly underWay = new RoundsUnderWay();
 
   /** The gates run one after the other, and the first that does not pass ends the round. */
   walk(request: GateRequest, onGate: OnGate): GateOutcome {
@@ -93,7 +123,14 @@ export class RememberedGates {
     return undefined;
   }
 
-  forgetRound({ stream, id }: EffectRef): void {
+  placesKept(): string[] {
+    return [...this.kept.keys()];
+  }
+
+  forgetRound(ref: EffectRef, listsOfWork: readonly Work[][]): void {
+    for (const work of listsOfWork) removeRoundFromWork(work, ref);
+    this.underWay.cutRoundShort(ref);
+    const { stream, id } = ref;
     const startOfItsPlaces = JSON.stringify([stream, id]).replace(/\]$/, ",");
     for (const place of [...this.kept.keys()])
       if (place.startsWith(startOfItsPlaces)) this.kept.delete(place);

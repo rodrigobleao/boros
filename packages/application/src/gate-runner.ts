@@ -23,6 +23,8 @@ export type GateEvidence = LeftByFailedGate &
     | { readonly kind: "could_not_run"; readonly ending: EndingOfGate }
   );
 
+export class RoundCutShort extends Error {}
+
 export interface GateRunner {
   run(request: GateRequest): Promise<GateOutcome>;
   evidenceOfFailedGate(request: GateRequest): Promise<GateEvidence | undefined>;

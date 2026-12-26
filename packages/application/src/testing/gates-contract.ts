@@ -15,6 +15,7 @@ export type GatesUnderTest = {
   refusing(name: string, printed: string): GateSpec;
   /** A gate of that name that goes on past the given time limit. */
   lasting(name: string, timeoutMs: number): GateSpec;
+  staying(name: string): GateSpec;
   /** A gate of that name that passes only if its command sees the variable with the value. */
   expecting(name: string, variable: string, value: string): GateSpec;
   /** A gate of that name that passes only if its command does not see the variable. */

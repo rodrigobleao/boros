@@ -1,6 +1,6 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { MAX_FIRST_LINES_OF_GATE, MAX_FIRST_LINES_OF_GATE_CHARS } from "../gate-runner.ts";
+import { MAX_FIRST_LINES_OF_GATE, MAX_FIRST_LINES_OF_GATE_CHARS, RoundCutShort } from "../gate-runner.ts";
 import type { GateRequest } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
 import type { GatesUnderTest } from "./gates-contract.ts";
@@ -8,6 +8,8 @@ import type { GatesUnderTest } from "./gates-contract.ts";
 type MakeGates = () => GatesUnderTest | Promise<GatesUnderTest>;
 
 const LIMIT_MS = 1_000;
+
+const GATE_STARTS_WITHIN_MS = 20_000;
 
 function roundNamed(id: string, { workspace }: GatesUnderTest, gates: readonly GateSpec[]): GateRequest {
   const ref = { stream: workspace.stream, id: EffectIdSchema.parse(id) };
@@ -125,6 +127,17 @@ function describeForgetting(name: string, make: MakeGates): void {
 
       expect(await under.gates.run(asked)).toEqual({ kind: "passed" });
       expect(await under.ran("lint")).toBe(1);
+    });
+
+    it("ends the gate that is under way, starts none after it, and has the round say that it was cut short", async () => {
+      const under = await make();
+      const asked = roundNamed("under-way", under, [under.staying("slow"), under.passing("later")]);
+      const ended = expect(under.gates.run(asked)).rejects.toBeInstanceOf(RoundCutShort);
+      await expect.poll(() => under.ran("slow"), { timeout: GATE_STARTS_WITHIN_MS }).toBe(1);
+
+      await under.gates.forgetRound(asked.ref);
+      await ended;
+      expect(await under.ran("later")).toBe(0);
     });
 
     it("leaves as they were the other rounds of the stream, and the round of that name in another stream", async () => {

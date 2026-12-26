@@ -550,6 +550,30 @@ The port of the gates can be asked for more once a round ended at a gate that di
 A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence and the mark that stopped it included.
 The same round asked for again then runs its gates anew.
 boros forgets no round of a stream by itself.
+A round that something ended while a gate of it was under way, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
+
+## Rehearsing the gates on the trunk
+
+The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
+The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the local gates, and answers what came of it.
+Nothing calls it yet but its tests.
+The rehearsal of a backup, `boros rehearse`, is another thing.
+
+- The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gate-request.ts`, so both ask for the same gates in the same order, with the same environment, a patch and the same container.
+  The patch of a rehearsal is empty.
+  When the gates run in a container the setup runs first in the workspace, as it does before a run.
+- It is given the workspaces, the gates and the ids, and nothing else: it can start no agent and records nothing.
+- Its round ends at the first command that does not pass, and the answer names that command, whether it is of the setup or a gate, and its evidence.
+  A workspace, a candidate or a container that could not be made ready is an answer with the reason, and so is a round that was cut short, which blames no gate.
+- It leaves nothing behind however it ends: its rounds are forgotten and then its workspace is discarded.
+  When that fails the answer says so beside what was found.
+- Its stream and its rounds have names made from the project, the same at every rehearsal, that start with `rehearsal-` and end in a digest.
+  A rehearsal starts by clearing what one that was killed left under them, and never touches the workspace of a stream.
+  So two rehearsals of one project at the same time would clear each other's work: whoever calls it asks for one at a time.
+- It can be told to stop: the command under way is ended, everything is cleared and the answer says that it was stopped.
+
+`findingOfRehearsal` makes a finding of the answer, as the ones under "Looking at an installation": `ok` when everything passed, `wrong` when a command did not pass or something could not be made ready, `absent` when the project names no command, and `warn` when the rehearsal was cut short or stopped, or passed and left something behind.
+What a command printed, what the sandbox refused and every reason stay in the part of the finding that never leaves the machine.
 
 ## A gate that judges the change
 

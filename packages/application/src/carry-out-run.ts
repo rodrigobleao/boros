@@ -1,6 +1,7 @@
 import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
+import { requestSetupOfWorkspace } from "./gate-request.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -45,8 +46,7 @@ async function setUp(
   workspace: WorkspaceRef,
 ): Promise<void> {
   if (project.setup.length === 0) return;
-  const { setup: gates, environment } = project;
-  const outcome = await app.gates.run({ ref: setupOf(pending), workspace, gates, environment });
+  const outcome = await app.gates.run(requestSetupOfWorkspace(project, { ref: setupOf(pending), workspace }));
   if (outcome.kind === "failed") {
     throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
   }
