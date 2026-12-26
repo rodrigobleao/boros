@@ -348,7 +348,9 @@ export function foldChangesOfNameIntoParks(history: readonly StoredEvent[]): rea
 }
 
 export function lastEndOf(history: readonly StoredEvent[]): StoredEvent | undefined {
-  return history.findLast(({ body }) => body.type === "StreamMerged" || body.type === "StreamParked");
+  return foldChangesOfNameIntoParks(history).findLast(
+    ({ body }) => body.type === "StreamMerged" || body.type === "StreamParked",
+  );
 }
 
 export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {

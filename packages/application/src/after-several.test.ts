@@ -125,6 +125,25 @@ describe("a stream that names several, parked because one of them ended", () => 
     expect(await parksOf(app, waiting)).toStrictEqual([namesCancelledFirst, namesParkedSecond]);
   });
 
+  it("tells its end as of the first park when it came to name the other before the notice went out", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    await askAfterFirstAndSecond(app);
+    await tell(app, named, cancel);
+    await tell(app, root, cancel);
+    await startReadyStreams(app);
+    const parkedAt = clock.now();
+
+    clock.advance(500);
+    await tell(app, named, resume);
+    await startReadyStreams(app);
+    expect(await parksOf(app, waiting)).toStrictEqual([namesCancelledFirst, namesParkedSecond]);
+    await runUntilIdle(app);
+
+    const notices = app.world.notices.filter(({ stream }) => stream === waiting);
+    expect(notices).toMatchObject([{ ending: "parked", reason: "after_ended", at: parkedAt }]);
+  });
+
   it("goes on naming the one it named first while nothing is resumed, and is told nothing again", async () => {
     const { app, told } = applicationWhereNothingStarts();
     await askAfterFirstAndSecond(app);

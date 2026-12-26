@@ -859,6 +859,7 @@ The pass that finds that none of the streams it names has ended short of the tru
 It reads what the logs say then, and not which order was given.
 One that names several stays parked while any of them has ended so, and one that its owner cancelled on top of that park stays cancelled.
 When the one that its park names is no longer ended, or no longer one of its names, and another has ended so, the same pass parks it again as `after_ended`, naming that other one, with no second notice, and the stream still goes on later from where it first stopped.
+That second park changes only the name and is no new end: the notice of the stream, and the days after which its workspace is shelved, count from the first.
 When that stream is itself parked as `after_ended`, the park also names, in its words and as `chainRoot`, the first of the chain, which is the one that ended for a reason of its own, and how it ended; a pass that finds another first there parks the stream again in the same way.
 
 A stream that waits may be told, by the command `ReplaceAfter`, that one of the names it comes after is another from now on, as when the stream of that name was cancelled and asked again.
