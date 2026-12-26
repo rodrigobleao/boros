@@ -2,7 +2,7 @@ import { streamOf } from "@boros/application";
 import { TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { RequestSchema, submit } from "./commands.ts";
+import { RequestSchema, submit, tell } from "./commands.ts";
 import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 import { sayResult } from "./orders.ts";
 
@@ -33,5 +33,60 @@ describe("a request file that names the streams its own comes after", () => {
     expect(reading?.history.map(({ body }) => body)).toEqual([
       { type: "StreamOpened", intent, after: ["books"] },
     ]);
+  });
+});
+
+describe("a request file that says which cancelled stream it replaces", () => {
+  const books = StreamIdSchema.parse("books");
+  const again = { intent, stream: "books-again", replaces: "books" };
+
+  async function submitBooksMapsAndPens() {
+    const app = testApplication({});
+    await submitAndSay(app, { intent, stream: "books" });
+    await submitAndSay(app, mapsAfterBooks);
+    await submitAndSay(app, { intent, stream: "pens", after: ["maps"] });
+    return app;
+  }
+
+  it("is recorded, and the stream that waited on the old one waits on the new one", async () => {
+    const app = await submitBooksMapsAndPens();
+    await tell(app, TEST_PROJECT, books, { type: "CancelStream" });
+    expect(await submitAndSay(app, again)).toEqual({ code: EXIT_OK, lines: ["books-again  accepted"] });
+    const reading = await streamOf(app, TEST_PROJECT, StreamIdSchema.parse("maps"));
+    expect(reading?.history.map(({ body }) => body)).toEqual([
+      { type: "StreamOpened", intent, after: ["books"] },
+      { type: "AfterReplaced", replaced: "books", replacement: "books-again" },
+    ]);
+  });
+
+  it.each([
+    {
+      which: "one that nobody cancelled",
+      more: { replaces: "maps" },
+      line: "it may not replace maps, which was neither cancelled nor told to stop",
+    },
+    {
+      which: "one that the project does not have",
+      more: { replaces: "nowhere" },
+      line: "it may not replace nowhere, which is no stream of this project",
+    },
+    {
+      which: "one it comes after",
+      more: { after: ["books"] },
+      line: "it may not replace books and come after books",
+    },
+    {
+      which: "one that a stream it comes after waits on",
+      more: { after: ["pens"] },
+      line: "it may not replace books and come after pens, which waits on books itself or through other streams",
+    },
+  ])("is refused with its own words, and opens none, when it replaces $which", async ({ more, line }) => {
+    const app = await submitBooksMapsAndPens();
+    await tell(app, TEST_PROJECT, books, { type: "CancelStream" });
+    expect(await submitAndSay(app, { ...again, ...more })).toEqual({
+      code: EXIT_FAILED,
+      lines: [`books-again  refused: ${line}`],
+    });
+    expect(await streamOf(app, TEST_PROJECT, StreamIdSchema.parse("books-again"))).toBeUndefined();
   });
 });

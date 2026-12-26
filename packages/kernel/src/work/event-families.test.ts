@@ -64,6 +64,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "StreamResumed",
     "StreamAuthorized",
     "AuthorizationHeld",
+    "AfterReplaced",
   ],
 } as const;
 

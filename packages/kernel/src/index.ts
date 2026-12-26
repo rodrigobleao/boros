@@ -38,7 +38,7 @@ export {
   type Routing,
   routesNamedByPolicy,
 } from "./policy/routing.ts";
-export { type NamedStream, waitOf } from "./scheduling/after.ts";
+export { type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
@@ -79,7 +79,7 @@ export {
   MS_PER_SECOND,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
-export { findFirstRefusedNameInAfter } from "./work/after.ts";
+export { findFirstRefusedNameInAfter, findNameInAfterReachingReplaced } from "./work/after.ts";
 export {
   type Answer,
   type DiagnosisOutcome,
@@ -175,9 +175,12 @@ export {
 } from "./work/run.ts";
 export {
   ABSENT,
+  canWaitOnNamedStreams,
   type Hold,
+  isCancelledOrToldToStop,
   isInFlight,
   isOver,
+  isParkedAsAfterEnded,
   isUnfinished,
   type StreamState,
   wantsPlace,

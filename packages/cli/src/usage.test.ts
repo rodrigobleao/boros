@@ -41,7 +41,13 @@ describe("the usage text", () => {
 
   it("says that a request may name the streams it comes after, and what becomes of its own", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "with after (a list of streams of the project), it starts once they are in the trunk, and is parked when one of them ends elsewhere",
+      "with after (a list of streams of the project), it starts once they are in the trunk, and is parked when one of them ends elsewhere, until each of them is on its way again or in the trunk",
+    );
+  });
+
+  it("says that a request may name the cancelled stream it replaces, and what becomes of those that waited on it", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "in the trunk; with replaces (one stream of the project that was cancelled or told to stop), every stream that waits on that one waits on the new one, which may not come after that one or after one that waits on it run [--wait]",
     );
   });
 

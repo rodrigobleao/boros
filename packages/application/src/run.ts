@@ -10,7 +10,7 @@ import {
   selectStartable,
   waitingForPlace,
 } from "@boros/kernel";
-import { addNamedStreamsToSnapshots, parkStreamsWhoseNamedOneEnded } from "./after.ts";
+import { addNamedStreamsToSnapshots, parkOrResumeStreamsNamingOthers } from "./after.ts";
 import { DISK_LOOK_AGAIN_MS, type DiskReading, lookAtDisk, ROOM, waitsForDisk } from "./disk.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
@@ -41,14 +41,6 @@ function retriesIn(pending: readonly PendingEffect[], now: Instant): Instant[] {
 /** A stream that is open, as a pass reads it: its events, and the state that they give. */
 type OpenStream = StreamSnapshot & { readonly history: readonly StoredEvent[]; readonly origin: Origin };
 
-/**
- * The streams that a pass looks at: the open ones, each with its events. A stream that ended is
- * not read, so a pass costs the same however many ended before. `isOpen`, in the kernel, says
- * which streams these are and why no pass finds anything to do in the others.
- *
- * A stream whose log makes no sense is none of them: one whose events cannot be read is told as a
- * trouble, and nothing is done for it. Every other stream goes on.
- */
 async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStream[]> {
   const open: OpenStream[] = [];
   for (const id of await tx.openStreams()) {
@@ -66,7 +58,7 @@ async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStr
  */
 export function startReadyStreams(app: Application, seen: DiskReading = ROOM): Promise<number> {
   return app.store.transaction(async (tx) => {
-    const open = await parkStreamsWhoseNamedOneEnded(app, tx, await openIn(tx, app.troubles));
+    const open = await parkOrResumeStreamsNamingOthers(app, tx, await openIn(tx, app.troubles));
     if (seen.kind === "short") return 0;
     const at = app.clock.now();
     const startable = selectStartable(open, app.policy, at);

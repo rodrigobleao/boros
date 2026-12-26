@@ -5,6 +5,7 @@ import {
   evolve,
   type Finding,
   type GateFailure,
+  isParkedAsAfterEnded,
   isTrunkRead,
   NO_USAGE,
   type Opening,
@@ -147,6 +148,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StreamResumed":
     case "StreamAuthorized":
     case "AuthorizationHeld":
+    case "AfterReplaced":
       return before;
   }
 }
@@ -319,15 +321,32 @@ export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly S
   return found;
 }
 
-/**
- * What is known of a stream that stopped, for the rule that says whether boros takes it up again by
- * itself: why and when it stopped, and how many times boros already took it up without being told
- * since the stream last made progress. The count starts over at each progress, so an outage that used
- * up the revisits once does not leave the next one to the owner. Nothing for a stream that is not stopped.
- */
+function isChangeOfNameInPark(before: StreamState, { body }: StoredEvent): boolean {
+  return isParkedAsAfterEnded(before) && body.type === "StreamParked" && body.reason === "after_ended";
+}
+
+export function foldChangesOfNameIntoParks(history: readonly StoredEvent[]): readonly StoredEvent[] {
+  const folded: StoredEvent[] = [];
+  let state: StreamState = ABSENT;
+  for (const event of history) {
+    const place = isChangeOfNameInPark(state, event)
+      ? folded.findLastIndex(({ body }) => body.type === "StreamParked")
+      : folded.length;
+    folded[place] = { meta: folded[place]?.meta ?? event.meta, body: event.body };
+    state = evolve(state, event.body);
+  }
+  return folded;
+}
+
+export function lastEndOf(history: readonly StoredEvent[]): StoredEvent | undefined {
+  return foldChangesOfNameIntoParks(history).findLast(
+    ({ body }) => body.type === "StreamMerged" || body.type === "StreamParked",
+  );
+}
+
 export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {
   const state = stateOf(history);
-  const last = history.at(-1);
+  const last = lastEndOf(history);
   // unobservable: types: only the types need it, since a stream that is not stopped has no reason to judge
   if (state.status !== "parked" || !last) return undefined;
   return { reason: state.reason, at: last.meta.occurredAt, revisits: revisitsSinceProgress(history) };

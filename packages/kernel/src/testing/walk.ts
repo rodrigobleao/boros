@@ -20,7 +20,7 @@ import {
   runsStoppedOutsideAt,
 } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
-import { endOfNamedStreamAt } from "./walk-named-stream.ts";
+import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -224,6 +224,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
     { type: "StartWork" },
     endOfNamedStreamAt(turn),
+    replaceNamedStream,
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },
@@ -262,7 +263,8 @@ const EIGHT = 8;
  */
 function outOfPlaceAt(state: StreamState, plan: Plan, turn: number, rest: number) {
   const takenUp = state.status === "parked" && rest % 2 === 0;
-  return pick(takenUp ? steering() : noise(state, plan, turn), Math.floor(rest / 2));
+  const told = takenUp ? [...steering(), ...toldOfNamedWhileParked(state, turn)] : noise(state, plan, turn);
+  return pick(told, Math.floor(rest / 2));
 }
 
 /**

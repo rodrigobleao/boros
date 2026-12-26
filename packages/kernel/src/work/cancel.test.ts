@@ -191,7 +191,7 @@ describe("a parked stream that is cancelled", () => {
     expect(direct).toMatchObject({ status: "reviewing", failures: 0 });
   });
 
-  it("is read from a log as inconsistent when it is parked again for any reason but a cancel", () => {
+  it("is read from a log as inconsistent when it stopped for a failure and is parked again for another", () => {
     expect(evolve(failed, { type: "StreamParked", reason: "effect_failed", detail: "again" })).toEqual({
       status: "inconsistent",
       event: "StreamParked",

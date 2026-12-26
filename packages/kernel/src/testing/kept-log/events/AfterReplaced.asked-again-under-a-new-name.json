@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "orders-of-a-week-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "orders-of-a-week",
+    "sequence": 3,
+    "causedBy": "orders-of-a-week-command-03",
+    "occurredAt": 1767003840000
+  },
+  "body": {
+    "type": "AfterReplaced",
+    "replaced": "orders-page",
+    "replacement": "orders-page-again"
+  }
+}

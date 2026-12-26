@@ -1,6 +1,7 @@
 import { type EventOf, from, inconsistent } from "./evolution.ts";
 import { resumed } from "./resume.ts";
 import {
+  canWaitOnNamedStreams,
   isAtWork,
   isUnfinished,
   needsAuthorization,
@@ -35,6 +36,9 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
       at,
       cancelledFrom: stoppedFor(state),
     };
+  }
+  if (state.status === "parked" && state.reason === "after_ended" && event.reason === "after_ended") {
+    return { ...state, detail: event.detail };
   }
   if (!isUnfinished(state)) return inconsistent(state, event);
   const at = keptAt(state.status === "stopping" ? state.at : state);
@@ -96,4 +100,8 @@ export function afterAuthorizationHeld(state: StreamState, event: EventOf<"Autho
     const held = integrating.head === event.head && integrating.letIn?.head === event.from;
     return held ? integrating : inconsistent(integrating, event);
   });
+}
+
+export function afterNameReplaced(state: StreamState, event: EventOf<"AfterReplaced">): StreamState {
+  return canWaitOnNamedStreams(state) ? state : inconsistent(state, event);
 }

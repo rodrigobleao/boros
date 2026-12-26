@@ -11,6 +11,7 @@ It changes the events and the commands of the kernel, so it waits for the owner'
 - `#2109` a request may name the streams it comes after, with the way out; T3; after the kept log (`#1921`), the optional fields (`#1922`) and this note, and after the queued stream on a limit of one model (`#1847`), which rewrites `selectStartable`; **third on `events.ts`, after `#1847` and `#1922`**.
 - It meets `run.ts` after `#1997` of the note `work-loop-and-trunk`, which makes one reading of the open streams for each pass, and adds to the starts as that unit leaves them.
 - `#2110` of the note `interview` comes after it: accepting opens the units of an answer with their edges.
+- `#2304` a stream that waited is taken up again by itself once no stream it names is parked; T3; after `#2109`.
 
 ## The shape when it is done
 
@@ -20,36 +21,52 @@ What it means.
 
 - A stream that names X in `after` does not start, so it is not planned, before X is merged.
 - It holds no place meanwhile: it is `queued` or `ready`, as any stream that waits for a start, and the oldest that may start still go first.
-- X stands in one of three ways: in the trunk; still on its way, which is unfinished, or parked for a reason that boros takes up again by itself while it still will (`revisitAt`, `scheduling/revisit.ts:77`); or ended elsewhere, which is any other park, a cancel, a change above what its request lets in, and a log that cannot be read.
-- When one X has ended elsewhere, the stream that waits is parked in the same pass, and nothing else is ever done for it by itself.
+- X stands in one of three ways: in the trunk; still on its way, which is unfinished, or parked for a reason that boros takes up again by itself while it still will (`revisitAt`, `scheduling/revisit.ts:74`); or ended elsewhere, which is any other park, a cancel, a change above what its request lets in, and a log that cannot be read.
+- When one X has ended elsewhere, the stream that waits is parked in the same pass.
+- The pass that finds that no X has ended elsewhere any more takes it up again by itself: it waits as it did, with nothing spent, and a line of streams, each after the one before, is taken up in one pass.
 - The edge holds until the first start of the stream: the work reads it only for a stream whose log holds no `PlanningStarted` and no `RunStarted`.
 - No file, no list of paths and no split comes with it: what a stream may write is the same with or without an edge.
 
 Where it is written.
 
 - `WorkRequestSchema` (`front.ts:43`) gains `after`: one to eight stream names, none twice; `MAX_AFTER_STREAMS` is a constant of the kernel, eight because an accepted answer opens at most eight units.
+- It gains `replaces` too: the name of one stream that was cancelled and that the request asks again under a new name; no event of the new stream holds it, and it is not `corrects`, which has another meaning.
 - `OpenStream` and `PlanStream` (`work/commands.ts:115-127`) and their first events, `StreamOpened` and `StreamPlanned` (`work/events.ts:41-70`), gain the optional `after`, and `decide` copies it as it copies `autonomy` (`work/decide.ts:62-77`).
 - A `StreamPlanned` that a planner wrote never carries it: a stream that boros plans says it on `StreamOpened`.
 - `StreamParked` gains an optional `cameAfter`, the X that ended elsewhere, present only with the new reason `after_ended` of `ParkReasonSchema` (`work/plan.ts:110`).
-- The new command `AfterEnded { cameAfter, how }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued` and `ready` only, and decides one `StreamParked` whose detail names X and how it ended.
-- The fold reads none of it and does not change: the parked state keeps no `cameAfter`, and `after_ended` is a reason that does not pass and is neither refused work nor out of tries (`work/resume.ts:12-24`), so a resumed stream goes back to wait as it was.
+- `StreamParked` gains an optional `chainRoot` too, beside `cameAfter`: the first stream of the chain, which ended for a reason of its own, when X is itself parked as `after_ended`; it is absent when X is that stream, and in every park written before the field.
+- The new command `AfterEnded { cameAfter, how, chainRoot }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued`, in `ready` and in a park as `after_ended`, and decides one `StreamParked` whose detail names X and how it ended; `chainRoot` is optional and holds the name of the first of the chain and how that one ended, which the detail says as well when it is not X.
+- The fold takes a second park as `after_ended` on top of the first: only the detail changes, and where the stream stopped stays (`work/evolve-steering.ts`).
+- The parked state keeps no `cameAfter`, and `after_ended` is a reason that does not pass and is neither refused work nor out of tries (`work/resume.ts:12-24`), so a resumed stream goes back to wait as it was.
 
 Who reads it.
 
 - `scheduling/after.ts` holds `waitOf(named)`, from the named streams, each with its state and whether boros takes it up again by itself, to `free`, `waits` with the names, or `ended` with the first that ended and how.
 - `StreamSnapshot` (`scheduling/schedule.ts:7`) gains the optional `after`, those named streams; `selectStartable` takes only a stream whose wait is `free` or that has none.
-- The starts of a pass (`run.ts:58`) read the edge from the first event of each stream that waits for a start, whose history the pass already holds (`run.ts:48-55`), and the log of each named stream that is not among the open ones, with `logOf`.
+- The starts of a pass (`run.ts:58`) read the edge from the first event of each stream that waits for a start, with each `AfterReplaced` of its log applied in order (`streamsNamedUntilFirstStart` of `packages/application/src/after.ts`), whose history the pass already holds (`run.ts:48-55`), and the log of each named stream that is not among the open ones, with `logOf`.
 - A wait that is `ended` becomes `AfterEnded` in the same transaction as the starts.
+- A wait that is not, of a stream parked as `after_ended`, becomes a `ResumeStream` of the system there: such a stream stays open for that (`scheduling/open.ts`), and that resume does not count as a revisit (`scheduling/revisit.ts`).
+- A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended or no longer one of its names, or when the first of the chain is another than that park says (`packages/application/src/after.ts`): a pass runs again and again, and the rules do not compare the names with those of the park before.
+- The first of the chain is found from the logs: while a stream is parked as `after_ended`, the next to look at is the `cameAfter` of its last park, so parks with no `chainRoot` lead there too; a pass looks at each stream after the ones it names, so a whole chain settles in one.
+- That order is the one of the edges and not the one in which the streams were created, since a name that was replaced may be of a younger stream; the starts still go by age.
 - An old log has no `after`: every stream that exists comes after nothing and starts as today.
+- The new command `ReplaceAfter { replaced, replacement }` gives a stream that waits another name in the place of one in its `after`, and decides one `AfterReplaced` with the same two fields; it is accepted in `queued`, in `ready` and in a park as `after_ended`, as `AfterEnded` is, and changes nothing of the state.
+- It is an event of its own and not a field of an old one, because it changes what the stream does next.
+- A request that says `replaces` gives it, in the name of whoever asked and in the transaction that records the request, to every stream of the project that has not started, names the stream replaced and is `queued`, `ready` or parked as `after_ended` (`packages/application/src/open-request.ts`).
 
-What is refused, at the request, in the transaction that records it (`recordRequest`, `front.ts:104`).
+What is refused, at the request, in the transaction that records it (`recordRequest` of `front.ts`, which hands the names to `packages/application/src/open-request.ts`).
 
 - A name that is not a stream of the same project is refused, with the name: one of another project and one of no stream get the same answer, so a request learns nothing of another project.
 - So is the name of the stream that the request opens: it does not exist yet.
-- A cycle cannot be built, so no check looks for one: a request names only streams that exist, and the `after` of a stream is fixed when it opens.
+- So is a stream in `replaces` that is no stream of the project, and one of the project that is neither cancelled nor told to stop, each with its own answer: moving away those that wait on a stream still at work would let two streams do the same work unseen.
+- Requests without `replaces` build no cycle, so no check looks for one there: a request names only streams that exist when it opens its stream.
+- One with `replaces` could, since its stream may come after the very streams that will wait on it, and the rules of a stream see no other: it is refused when a stream of its `after` is the one replaced or reaches it through the names that the streams not yet started wait on now (`findNameInAfterReachingReplaced`, `work/after.ts`), and the answer names that stream of `after`.
+- The names of a stream that was cancelled before it started count there too, though it is not moved itself: its owner may take it up again, and it would then wait in the circle.
+- The same request sent again under its key is a duplicate before any of this is looked at, so what became of the replaced stream meanwhile changes nothing.
+- A pass over a cycle ends all the same, and its streams wait, or stay parked, until one of them is given another name.
 - Accepting an interview opens its units in one transaction in the order of their edges, so each name exists by the time a unit names it.
 - A stream that already ended elsewhere may be named: the next pass parks the new stream, by the same rule.
-- The inbox of issues and the requests boros makes for itself say no `after`.
+- The inbox of issues and the requests boros makes for itself say no `after` and no `replaces`.
 
 How a stream that waits is shown.
 
@@ -64,11 +81,12 @@ How a stream that waits is shown.
 | ------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Where the edge is written                   | `after` on the two commands that open a stream and on their first events                  | The first event says how a stream was opened, and the log is the truth                                                   | `work/events.ts:41-70`; record 0002                                   | One-way                                                                |
 | How the way out is written                  | `StreamParked` with `after_ended` and `cameAfter`, decided on `AfterEnded`                | An end is a park with a reason, told as every end; the name of X as data lets a later release find the stream            | `work/plan.ts:110`; record 0017, its amendment                        | One-way                                                                |
-| Whether X taken up again lets the stream go | No: the owner resumes the stream that waited, which then waits for X again                | A park that comes back by itself is a wait with no end; ten cards of the old version waited for ever and nobody was told | The report on the old version's graph; record 0017                    | Cheap: a later unit adds it in the application, since the park names X |
-| An X parked for a passing reason            | The stream waits while boros still takes X up by itself                                   | Boros counts such a park as an end only once it leaves X to its owner                                                    | `scheduling/revisit.ts:77-81`; `scheduling/open.ts:14`                | Cheap: one function                                                    |
-| Where the edge is read                      | From the first event, by the work, handed to `selectStartable`; not folded into the state | It matters only before the first start, and `evolve.ts` has seven restructurings queued                                  | `run.ts:48-55`; `docs/design/stream-state.md`                         | Cheap: a state is never stored                                         |
+| Whether X taken up again lets the stream go | Yes: the pass that finds that no named stream has ended elsewhere any more resumes it     | An outage parked 24 waiting streams and each was resumed by hand in the order of their edges; a park is told, not silent | `waitOf`, read at each pass; `scheduling/after.ts`; record 0017       | Cheap: one function of the application and one line of `isOpen` say it |
+| An X parked for a passing reason            | The stream waits while boros still takes X up by itself                                   | Boros counts such a park as an end only once it leaves X to its owner                                                    | `scheduling/revisit.ts:74-78`; `scheduling/open.ts:5`                 | Cheap: one function                                                    |
+| Where the edge is read                      | From the first event and each `AfterReplaced`, by the work, and not folded into the state | It matters only before the first start, and `evolve.ts` has seven restructurings queued                                  | `run.ts:48-55`; `docs/design/stream-state.md`                         | Cheap: a state is never stored                                         |
 | A name of another project                   | Refused as a name of no stream                                                            | Work never crosses from one project to another, and the names of streams are one for the whole store                     | Record 0023; `front.ts:195-201`                                       | Cheap                                                                  |
-| A cycle                                     | Not looked for: it cannot be built                                                        | Names must exist when they are named                                                                                     | Judgment                                                              | Cheap; a name reserved before it exists would bring the check          |
+| A cycle                                     | Looked for only in a request that says `replaces`, which is refused with the name         | Names must exist when they are named, so only a replacement may name a younger stream                                    | Judgment                                                              | Cheap; a name reserved before it exists would bring the check          |
+| X cancelled, and asked again by a new name  | `replaces` in the new request tells each stream that waits, by an event of its own        | The edge was fixed at the opening, so whoever waited stayed parked for good and had to be asked again too                | `work/events.ts`; record 0002                                         | One-way                                                                |
 | A stream that waits                         | Holds no place, keeps its turn                                                            | A barrier between waves costs as much as the slowest stream (93 minutes against 31)                                      | `scheduling/schedule.ts:57-75`; the report on the old version's graph | Cheap                                                                  |
 | The most names                              | Eight                                                                                     | An accepted answer opens at most eight units                                                                             | `docs/design/interview.md`                                            | Raising is cheap, lowering one-way                                     |
 
@@ -76,23 +94,20 @@ How a stream that waits is shown.
 
 - `#2109` changes no rule of the fold, no effect, and no rule of an existing park reason.
 - It adds no list of files, no ownership of files and no split of a request.
-- It rewrites on purpose the reference files of the route that takes a request and of the card.
-- It adds its recorded lines to the kept log: an opening with `after` of each kind, a `StreamParked` with `cameAfter`, and `AfterEnded`.
-- Its properties: a stream that names another never starts before the other is merged; it is parked in the pass in which the other has ended elsewhere; no sequence of requests builds a cycle.
+- It rewrites on purpose the reference files of the route that takes a request and of the card; `#2304` rewrites the first of them again, for `replaces`.
+- It adds its recorded lines to the kept log: an opening with `after` of each kind, a `StreamParked` with `cameAfter`, and `AfterEnded`; `#2304` adds an `AfterReplaced`, a `ReplaceAfter` and a whole stream with two of them.
+- Its properties: a stream that names another never starts before the other is merged; it is parked in the pass in which the other has ended elsewhere; no sequence of requests, with and without `replaces`, builds a cycle.
 - `#2110` does not change what the edge means.
 
 ## Out
 
 - Which files a stream may write, and the locks of the hot files: they stay with whoever submits.
 - An edge that an issue says.
-- Taking up by itself a stream that X parked.
-- Releasing a stream from an edge: a new request without it.
+- Releasing a stream from an edge with no other name in its place: a new request without it.
 - A name reserved before its stream exists.
 
 ## Not settled
 
 - **How many reads a waiting stream costs a pass.**
-  One log for each named stream that has ended, at each pass while the stream waits for a place; nobody counted waiting streams, since none exists.
+  One log for each named stream that has ended, and the one of the first of its chain when that is another, at each pass while the stream waits for a place or stays parked as `after_ended`; nobody counted waiting streams, since none exists.
   Meanwhile the reads are as above, and a count of the store answers it once streams wait.
-- **Whether the owner wants a stream to go on by itself once X is let in after all.**
-  Meanwhile it does not, and the summary says why it is parked.

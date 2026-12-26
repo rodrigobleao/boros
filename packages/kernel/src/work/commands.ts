@@ -127,6 +127,8 @@ const HeldSeenSchema = z.array(HoldSchema);
 export const EndingShortOfTrunkSchema = z.enum(["parked", "cancelled", "above_tier", "unreadable"]);
 export type EndingShortOfTrunk = z.infer<typeof EndingShortOfTrunkSchema>;
 
+const ChainRootSchema = z.object({ id: StreamIdSchema, how: EndingShortOfTrunkSchema });
+
 /** What every report says first: which ask of the stream it answers. */
 const answering = { ask: AskSchema };
 
@@ -171,7 +173,13 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     after: AfterSchema.optional(),
   }),
   z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
-  z.object({ type: z.literal("AfterEnded"), cameAfter: StreamIdSchema, how: EndingShortOfTrunkSchema }),
+  z.object({
+    type: z.literal("AfterEnded"),
+    cameAfter: StreamIdSchema,
+    how: EndingShortOfTrunkSchema,
+    chainRoot: ChainRootSchema.optional(),
+  }),
+  z.object({ type: z.literal("ReplaceAfter"), replaced: StreamIdSchema, replacement: StreamIdSchema }),
   z.object({
     type: z.literal("ReportPlan"),
     ...answering,

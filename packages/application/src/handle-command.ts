@@ -19,7 +19,7 @@ import {
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
-import { openedAs, originOf } from "./history.ts";
+import { foldChangesOfNameIntoParks, openedAs, originOf } from "./history.ts";
 import { logOf, refusedIn } from "./log.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
@@ -100,7 +100,7 @@ function noticeText(
     stream,
     // unobservable: encoding: one end of one stream has one ending; the text holds it so that it says all the notice tells
     ending,
-    ends: history.filter(({ body }) => ENDS.has(body.type)).length,
+    ends: foldChangesOfNameIntoParks(history).filter(({ body }) => ENDS.has(body.type)).length,
   });
 }
 

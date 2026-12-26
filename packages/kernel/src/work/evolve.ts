@@ -15,6 +15,7 @@ import { afterNoPlanBackInQueue, afterPlanned, afterPlanningStarted } from "./ev
 import {
   afterAuthorizationHeld,
   afterAuthorized,
+  afterNameReplaced,
   afterParked,
   afterResumed,
   afterStopping,
@@ -270,6 +271,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterAuthorized(state, event);
     case "AuthorizationHeld":
       return afterAuthorizationHeld(state, event);
+    case "AfterReplaced":
+      return afterNameReplaced(state, event);
     case "ChangeRecorded":
       return from(state, "integrating", event, (integrating) => ({ ...integrating, record: event.record }));
   }

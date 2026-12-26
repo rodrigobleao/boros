@@ -1,5 +1,12 @@
 import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
-import { type Actor, type Finding, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
+import {
+  type Actor,
+  type Finding,
+  type LadderEvent,
+  type RunUsage,
+  type Tier,
+  totalTokens,
+} from "@boros/kernel";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describePassedRound } from "./history-rounds.ts";
@@ -72,22 +79,6 @@ function outputOf(event: StoredEvent["body"]): string[] {
   }
 }
 
-/** The events of the two rungs of the ladder that only ask: a diagnosis, and a new plan of what is left. */
-type RungEvent = Extract<
-  StoredEvent["body"],
-  {
-    type:
-      | "DiagnosisStarted"
-      | "StepDiagnosed"
-      | "DiagnosisFailed"
-      | "DiagnosisPostponed"
-      | "ReplanningStarted"
-      | "StreamReplanned"
-      | "ReplanningFailed"
-      | "ReplanningPostponed";
-  }
->;
-
 /** Up to which tier a request lets its change into the trunk by itself, when it said so, in the word of the request. */
 function autonomyShown(autonomy: Tier | undefined): string {
   return autonomy === undefined ? "" : `, autonomy ${autonomy}`;
@@ -148,7 +139,7 @@ function stepNamed(step: number): string {
 }
 
 /** What an event of a diagnosis or of a new plan of what is left says. */
-function saidOfRung(event: RungEvent): string {
+function saidOfRung(event: LadderEvent): string {
   switch (event.type) {
     case "DiagnosisStarted":
       return `diagnosis started, ${stepNamed(event.step)}, after ${FAILURE_IN_WORDS[event.feedback.kind]}, by ${routeShown(event.route)}`;
@@ -248,6 +239,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamParked":
     case "StreamResumed":
     case "StreamAuthorized":
+    case "AfterReplaced":
       return saidOfOrder(event, actor, before);
     // Nobody gave an order: boros found that the word of the owner holds for the repaired change.
     case "AuthorizationHeld":

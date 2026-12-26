@@ -11,14 +11,14 @@ import {
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { onPlanReport } from "./decide-planning.ts";
-import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
+import { onAuthorize, onCancel, onLastWord, onReplaceAfter, onResume } from "./decide-steering.ts";
 import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import { type Start, startAmong } from "./held.ts";
 import type { Place } from "./place.ts";
 import type { After } from "./plan.ts";
 import type { Tier } from "./risk.ts";
-import { isInFlight, type StreamState } from "./state.ts";
+import { canWaitOnNamedStreams, isInFlight, type StreamState } from "./state.ts";
 import { onTrunkReport } from "./trunk.ts";
 
 export type { Rejection } from "./decision.ts";
@@ -80,10 +80,16 @@ const HOW_THE_OTHER_ENDED: Readonly<Record<EndingShortOfTrunk, string>> = {
   unreadable: "has a log that cannot be read",
 };
 
-function onAfterEnded(state: StreamState, { cameAfter, how }: CommandOf<"AfterEnded">): Decision {
-  if (state.status !== "queued" && state.status !== "ready") return reject(state, "unexpected_command");
-  const detail = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
-  return accept([{ type: "StreamParked", reason: "after_ended", detail, cameAfter }]);
+function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Decision {
+  if (!canWaitOnNamedStreams(state)) return reject(state, "unexpected_command");
+  const { cameAfter, how, chainRoot } = command;
+  const next = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
+  if (chainRoot === undefined || chainRoot.id === cameAfter) {
+    return accept([{ type: "StreamParked", reason: "after_ended", detail: next, cameAfter }]);
+  }
+  const { id: root, how: howRootEnded } = chainRoot;
+  const detail = `${next} The first of its chain, the stream ${root}, ${HOW_THE_OTHER_ENDED[howRootEnded]}.`;
+  return accept([{ type: "StreamParked", reason: "after_ended", detail, cameAfter, chainRoot: root }]);
 }
 
 /**
@@ -121,6 +127,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onStart(state, command, policy);
     case "AfterEnded":
       return onAfterEnded(state, command);
+    case "ReplaceAfter":
+      return onReplaceAfter(state, command);
     case "ReportPlan":
       return state.status === "replanning"
         ? onReplanReport(state, command, policy)

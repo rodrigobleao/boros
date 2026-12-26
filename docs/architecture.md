@@ -146,12 +146,17 @@ They say who asks and of which project, and call the front of the application, `
 It does four things, and each rule below is written there once.
 
 - **Ask for work.**
-  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not, and the streams it comes after, `after`.
+  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not, the streams it comes after, `after`, and the cancelled stream it stands in for, `replaces`.
   A step that a request brings may name the `paths` it expects to change, in a request file whether it brings instructions or a script; what boros does with them is under "Before the trunk".
   A request that names in `after` its own stream, or one that the project does not have, is refused with that name, in the transaction that would have recorded it, and nothing is recorded.
   A stream of another project gets the same answer as one that does not exist.
-  So a request comes only after streams that were there before it, and no cycle can be built.
-  A request from the inbox, or one of boros's own, names none.
+  So a request comes only after streams that were there before it, and requests that say no `replaces` build no cycle.
+  A request that says `replaces` names one stream of the project that is cancelled or was told to stop: a name that is no stream of the project is refused, and so is a stream in any other state, since moving away those that wait on a stream still at work would let two streams do the same work unseen.
+  In the transaction that records it, every stream of the project that has not started and waits on the one replaced is told, by the command `ReplaceAfter` of whoever asked, to wait on the new one: the ones that are `queued`, `ready` or parked as `after_ended`.
+  Such a request could close a cycle, so it is refused when a stream of its `after` is the one it replaces, or reaches it through the names that the streams not yet started wait on, also a stream that was cancelled before it started, since it may go on.
+  Each of these refusals has its own reason and its name, on the command line and in the API, and records nothing.
+  The first event of the new stream does not say what it replaces: the log of each stream that waited does.
+  A request from the inbox, or one of boros's own, names none and replaces none.
   It gets its envelope and becomes a command there.
   With a key from whoever asks, the same request sent twice is one command to one stream.
   The API has such a key, in a header, and the command line has none.
@@ -371,7 +376,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    What was recorded without a hash or a commit is one entry that names none.
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
    One that it names is still on its way while it is unfinished, or parked for a reason for which boros will still take it up again by itself; any other that is not merged has ended elsewhere.
-   Each pass reads the streams that a stream names in its first event, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
+   Each pass reads the streams that a stream names in its first event, with every name that an `AfterReplaced` of its log put in place of another, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
+   In that same transaction, before any start is chosen, it takes up again a stream parked so of which no named stream has ended elsewhere any more, so a whole line of streams, each after the one before, is taken up in one pass.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
@@ -943,12 +949,26 @@ What a revisit repeats without moving the work, such as the gates or a rebase on
 A revisit of a stream whose gates could not run costs only those gates, and one of a stream whose setup could not run before a run costs only that setup while the fault lasts.
 A stream whose run answered that what stops it is outside its folder is not taken up that way, though that reason is not in its work either: each revisit would be one more paid session, and so a retry.
 Its owner takes it up, once the fault is mended.
-A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after will not enter the trunk, is never taken up that way: waiting changes none of them.
+A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after ended short of the trunk, is never taken up that way: time changes none of them.
+The last of these is taken up by what becomes of that other stream, as said next, and that is not one of the two.
 
 The reason of a park says what would have to change: `cancelled` is a word of its owner, and `after_ended` is the end of another stream.
 The rules of a stream park one that waits for its start as `after_ended` when they are told, by the command `AfterEnded`, that a stream it was to come after was parked, was cancelled, ended above what its request lets in, or has a log that cannot be read.
-The park names that stream, in its words and as `cameAfter`, and a stream that its owner takes up again waits for its start as it did.
+The park names that stream, in its words and as `cameAfter`, and a stream taken up again waits for its start as it did, with nothing spent.
 The pass that finds that end sends the command, before it starts any stream.
+The pass that finds that none of the streams it names has ended short of the trunk any more takes it up again by itself, whatever brought that about: the other was resumed, let in by `authorize` or merged meanwhile.
+It reads what the logs say then, and not which order was given.
+One that names several stays parked while any of them has ended so, and one that its owner cancelled on top of that park stays cancelled.
+When the one that its park names is no longer ended, or no longer one of its names, and another has ended so, the same pass parks it again as `after_ended`, naming that other one, with no second notice, and the stream still goes on later from where it first stopped.
+That second park changes only the name and is no new end: the notice of the stream, and the days after which its workspace is shelved, count from the first.
+When that stream is itself parked as `after_ended`, the park also names, in its words and as `chainRoot`, the first of the chain, which is the one that ended for a reason of its own, and how it ended; a pass that finds another first there parks the stream again in the same way.
+
+A stream that waits may be told, by the command `ReplaceAfter`, that one of the names it comes after is another from now on, as when the stream of that name was cancelled and asked again.
+Its log then says so in `AfterReplaced`, with the name it was and the name it is now, and what it waits on is the `after` of its first event with each of these applied in order.
+Only a stream that is `queued`, `ready` or parked as `after_ended` takes the command; it changes nothing of what the stream is doing, asks for nothing and spends no attempt, and the next pass judges the stream by the new name.
+The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, which is the request that says `replaces`, under "Ask for work".
+A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
+The free places still go to the oldest that may start.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
@@ -1055,6 +1075,7 @@ Beside the log the store keeps one thing that the log already says: for each str
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
 So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
+Open are a stream with work ahead of it, one that stopped for a reason that boros takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 

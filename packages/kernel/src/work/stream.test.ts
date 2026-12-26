@@ -2,16 +2,31 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY, withDefaultRules } from "../testing/arbitraries.ts";
-import { answers, apply, askOf, lastState, usageAt, walk } from "../testing/walk.ts";
+import { answers, apply, askOf, lastState, type Turn, usageAt, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { decide } from "./decide.ts";
 import { effectsOf } from "./effects.ts";
 import { evolve } from "./evolve.ts";
-import { CommitIdSchema, PlanSchema } from "./plan.ts";
+import { CommitIdSchema, type ParkReason, PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, isInFlight, isOver } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+
+const REASON_OF_A_PARK_ON_TOP_OF_ANOTHER: Partial<Record<StreamCommand["type"], ParkReason>> = {
+  CancelStream: "cancelled",
+  AfterEnded: "after_ended",
+};
+
+function expectMoveOfParkedStream({ before, command, after }: Turn): void {
+  expect(before.status).toBe("parked");
+  const reason = REASON_OF_A_PARK_ON_TOP_OF_ANOTHER[command.type];
+  if (reason !== undefined) expect(after).toMatchObject({ status: "parked", reason });
+  else if (command.type === "ReplaceAfter") expect(after).toStrictEqual(before);
+  else expect(["ResumeStream", "AuthorizeStream"]).toContain(command.type);
+}
+
+const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set(["AfterEnded", "ReplaceAfter"]);
 
 /** The same policy with money to spare, for properties that are not about the budget. */
 const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
@@ -48,13 +63,13 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("refuses the same command when it arrives a second time, and stays as it was", async () => {
+  it("stays as it was when the same command arrives a second time, and refuses it, but for the end of a stream it was to come after and another name for one", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
           if (turn.events.length === 0) continue;
           const again = apply(turn.after, turn.command, limits);
-          expect(again.events).toEqual([]);
+          expect(again.events).toEqual(TOLD_THE_SAME_AGAIN.has(turn.command.type) ? turn.events : []);
           expect(again.after).toEqual(turn.after);
         }
       }),
@@ -89,13 +104,7 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
         for (const turn of walk(steps, limits, picks, true)) {
           const merged = turn.before.status === "merged";
           if (!isOver(turn.before) || merged || turn.events.length === 0) continue;
-          expect(turn.before.status).toBe("parked");
-          // A cancel leaves a parked stream where it is: only its reason changes.
-          if (turn.command.type === "CancelStream") {
-            expect(turn.after).toMatchObject({ status: "parked", reason: "cancelled" });
-            continue;
-          }
-          expect(["ResumeStream", "AuthorizeStream"]).toContain(turn.command.type);
+          expectMoveOfParkedStream(turn);
         }
       }),
     );

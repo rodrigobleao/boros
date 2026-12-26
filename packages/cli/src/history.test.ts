@@ -180,6 +180,7 @@ describe("the history of a stream as lines", () => {
       { type: "StreamStopping", why: "Dropped." },
       cancelled,
       { type: "StreamAuthorized", head: COMMIT },
+      { type: "AfterReplaced", replaced: "orders-page", replacement: "orders-page-again" },
     ];
     const by = (actor: object) =>
       historyLines(
@@ -196,6 +197,7 @@ describe("the history of a stream as lines", () => {
       // The parking that ends the work a stop asked for is not an order, and names nobody.
       "stream parked, cancelled: Dropped.",
       "stream authorized by boros itself at 0123456789",
+      "stream told by boros itself to come after orders-page-again in place of orders-page",
     ]);
     expect(by({ kind: "service", id: "ci" })).toEqual([
       "stream parked, cancelled by ci: Dropped.",
@@ -203,6 +205,7 @@ describe("the history of a stream as lines", () => {
       "stream stopping by ci: Dropped.",
       "stream parked, cancelled: Dropped.",
       "stream authorized by ci at 0123456789",
+      "stream told by ci to come after orders-page-again in place of orders-page",
     ]);
   });
 
