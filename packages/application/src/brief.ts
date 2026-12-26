@@ -10,6 +10,7 @@ export type BriefInput = {
   readonly steps: number;
   readonly title: string;
   readonly instructions: string;
+  readonly designNotes?: string | undefined;
   readonly gates: readonly GateSpec[];
   readonly remoteChecks?: { readonly certain: readonly string[] } | undefined;
   /** The commands that make the workspace ready, which run before the run and before the checks. */
@@ -290,6 +291,7 @@ export function briefOf(input: BriefInput): Brief {
     describeChecksAtTheRemote(input),
     setupOf(setup ?? []),
     guidance.trim(),
+    input.designNotes ?? "",
     ...(continues ? [earlierRun(continues, settle, owed)] : []),
     refusals,
     diagnosisTold(diagnosis),

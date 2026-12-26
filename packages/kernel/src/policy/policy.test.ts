@@ -13,6 +13,7 @@ describe("the policy", () => {
     expect(PolicySchema.parse({ routes })).toEqual({
       maxAttemptsPerStep: 2,
       maxRunsWithoutTurn: 3,
+      maxDesignNoteChars: 30_000,
       maxConcurrentStreams: 2,
       longestPassMinutes: 60,
       routes: { ...routes, compete: [] },
@@ -123,6 +124,22 @@ describe("the policy", () => {
     accepts({ workspaces: { shelveAfterDays: 365 } });
     accepts({ routes: { ...routes, compete: [routes.implement, routes.implement, routes.implement] } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
+  });
+
+  it("keeps the longest design note as the policy says it, at both ends of its range too", () => {
+    const longestDesignNoteOf = (maxDesignNoteChars: number) =>
+      PolicySchema.parse({ routes, maxDesignNoteChars }).maxDesignNoteChars;
+    expect(longestDesignNoteOf(12_345)).toBe(12_345);
+    expect(longestDesignNoteOf(1_000)).toBe(1_000);
+    expect(longestDesignNoteOf(50_000)).toBe(50_000);
+  });
+
+  it("refuses a longest design note one character outside its range, or not whole", () => {
+    const refuses = (maxDesignNoteChars: number) =>
+      expect(PolicySchema.safeParse({ routes, maxDesignNoteChars }).success).toBe(false);
+    refuses(999);
+    refuses(50_001);
+    refuses(30_000.5);
   });
 
   it("gives the route of a run and the budget of a stream in the units the rules use", () => {

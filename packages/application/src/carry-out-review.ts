@@ -10,6 +10,7 @@ import {
 } from "@boros/kernel";
 import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
+import { joinDesignNotesFromTrunk } from "./design-notes.ts";
 import { changedNothing, lastFindings, lastReviewRefusal } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -93,6 +94,7 @@ async function requestOf(
   const opening = reviewBriefOf({
     intent: effect.intent,
     steps: effect.steps,
+    designNotes: await joinDesignNotesFromTrunk(app, project, effect.intent),
     assumptions: effect.assumptions,
     tier: effect.tier,
     trunk: project.trunk,

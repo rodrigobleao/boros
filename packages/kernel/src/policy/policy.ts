@@ -19,6 +19,11 @@ const MIN_RUNS_WITHOUT_TURN = 1;
 const DEFAULT_RUNS_WITHOUT_TURN = 3;
 const MAX_RUNS_WITHOUT_TURN = 10;
 
+const MIN_DESIGN_NOTE_CHARS = 1_000;
+const DEFAULT_DESIGN_NOTE_CHARS = 30_000;
+// why: one brief may join several notes, and a brief has a limit of its own that a longer note would use up; held by "refuses a longest design note one character outside its range, or not whole"
+const MAX_DESIGN_NOTE_CHARS = 50_000;
+
 const MIN_CONCURRENT_STREAMS = 1;
 const DEFAULT_CONCURRENT_STREAMS = 2;
 
@@ -300,6 +305,12 @@ export const PolicySchema = z
       .min(MIN_RUNS_WITHOUT_TURN)
       .max(MAX_RUNS_WITHOUT_TURN)
       .default(DEFAULT_RUNS_WITHOUT_TURN),
+    maxDesignNoteChars: z
+      .number()
+      .int()
+      .min(MIN_DESIGN_NOTE_CHARS)
+      .max(MAX_DESIGN_NOTE_CHARS)
+      .default(DEFAULT_DESIGN_NOTE_CHARS),
     /**
      * The number of streams that may be at work on this machine at once. Each holds one of these
      * places while a session of an agent, a gate of this machine or the way of its work into the

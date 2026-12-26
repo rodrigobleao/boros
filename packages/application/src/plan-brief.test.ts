@@ -36,6 +36,26 @@ describe("the brief of the first plan", () => {
     expect(told).toContain("Whoever carries out a step is shown the request");
   });
 
+  it("shows the design notes right after the step text, which comes after the map, and before the rule on comments", () => {
+    const designNotes = "A design note that the request names: docs/design/search.md\nSearch by author.";
+    const commentRule = { guideFile: "AGENTS.md", text: "Write no comments." };
+
+    expect(planBriefOf({ ...asked, designNotes, commentRule, map: "src: 3 files" })).toContain(
+      `\nsrc: 3 files\n\nPlan in small steps.\n\n${designNotes}\n\nWhat this project says of comments, `,
+    );
+    expect(planBriefOf({ ...asked, designNotes })).toContain(
+      `\n\nPlan in small steps.\n\n${designNotes}\n\nA stream holds 20 steps at most`,
+    );
+  });
+
+  it("is word for word the same with no design note, missing or empty", () => {
+    const told = planBriefOf(asked);
+
+    expect(told).toContain("\n\nPlan in small steps.\n\nA stream holds 20 steps at most");
+    expect(planBriefOf({ ...asked, designNotes: "" })).toBe(told);
+    expect(planBriefOf({ ...asked, designNotes: undefined })).toBe(told);
+  });
+
   it("asks for instructions written for someone who is shown the request, not for someone who has not read it", () => {
     const { description } = PLAN_JSON_SCHEMA.properties.steps.items.properties.instructions;
 

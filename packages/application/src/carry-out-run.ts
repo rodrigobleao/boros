@@ -1,6 +1,7 @@
 import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
+import { joinDesignNotesFromTrunk } from "./design-notes.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -99,6 +100,7 @@ async function requestOf(
     steps,
     title,
     instructions,
+    designNotes: await joinDesignNotesFromTrunk(app, project, intent),
     gates: project.gates,
     remoteChecks: project.checks,
     setup: project.setup,

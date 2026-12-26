@@ -5,6 +5,7 @@ import type { GateSpec } from "./project.ts";
 
 export type PlanBriefInput = {
   readonly intent: string;
+  readonly designNotes?: string | undefined;
   readonly gates: readonly GateSpec[];
   /** How to plan here: the text of the `plan` skill. */
   readonly guidance: string;
@@ -51,6 +52,7 @@ export function planBriefOf(input: PlanBriefInput): string {
     checks,
     mapped,
     guidance.trim(),
+    input.designNotes ?? "",
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
     READERS,
     ANSWER,

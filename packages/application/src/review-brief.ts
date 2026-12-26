@@ -28,6 +28,7 @@ export type ReviewedStep = {
 export type ReviewBriefInput = {
   readonly intent: string;
   readonly steps: readonly ReviewedStep[];
+  readonly designNotes?: string | undefined;
   /** What the planners took for granted where the request did not say, when they recorded any. */
   readonly assumptions?: readonly string[] | undefined;
   readonly tier: Tier;
@@ -259,6 +260,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     ownJudges(input.judges),
     STEP_AGAINST_A_RULE,
     guidance.trim(),
+    input.designNotes ?? "",
     listProjectReviewNotes(input.reviewNotes ?? []),
     describeCommentRule(input.commentRule, DELETED_COMMENTS),
     again ? `The earlier review found these problems:\n${listFindingsWithEvidence(earlier)}` : "",

@@ -125,8 +125,8 @@ describe("the brief of a run", () => {
     "is taken with an %s as long as the limit, and refused one longer",
     (part) => {
       const briefWith = (length: number) => ({ opening: "Write it.", [part]: "x".repeat(length) });
-      expect(BriefSchema.safeParse(briefWith(105_000)).success).toBe(true);
-      expect(BriefSchema.safeParse(briefWith(105_001)).success).toBe(false);
+      expect(BriefSchema.safeParse(briefWith(200_000)).success).toBe(true);
+      expect(BriefSchema.safeParse(briefWith(200_001)).success).toBe(false);
     },
   );
 });

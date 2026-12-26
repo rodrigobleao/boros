@@ -892,6 +892,13 @@ Then it goes the same whole way again.
 A run is asked for with everything it needs: the goal of the stream, the step, the checks that will judge it, the route, its limits and what it may touch.
 The application writes the brief.
 An adapter only delivers it.
+How long a design note named in an intent may be when it is joined to a brief is `maxDesignNoteChars` of the policy, 30,000 characters unless it says otherwise: a longer note is cut, and the cut says that the rest is in the file.
+The notes of one brief share a room of 60,000 characters, which they take in the order in which the intent names them, and a note with no room left is named, to be read in the file, and not shown.
+`packages/application/src/design-notes.ts` finds the notes that an intent names, each a file `docs/design/<name>.md` that stands alone in the text, and makes one text of them.
+The briefs of planning, implementing and review each join that text right after the step text, the one of `packages/cli/skills` for that run, and before any text of the project that comes after it.
+The use case that asks for the run reads each note with `trunkFile` of the port of the workspaces, one by one, at the commit the copy of the trunk holds at that moment: no remote is read, and what the workspace of the stream holds does not matter.
+A path that the trunk does not hold as a regular file, such as a link, is said in the brief as missing, and the run goes on.
+No event says which notes a run was given: the brief kept in the folder of the run shows them.
 
 - The run happens in a process of its own, which goes on if boros dies.
   Its folder keeps what was asked, what it printed and its report.

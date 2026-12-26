@@ -15,6 +15,7 @@ import {
 import { atItsLimits, filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
+import { MAX_INTENT_CHARS } from "./interview-answer.ts";
 import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { BriefSchema, RunRequestSchema } from "./run-contract.ts";
@@ -27,12 +28,35 @@ import {
 } from "./testing/fakes.ts";
 import { fromOwner, open, statusOf, stream } from "./testing/requests.ts";
 
+const NOTE_LIMIT_CHARS = 1_000;
+const NOTES_WITH_ROOM = 60;
+const NOTES_THAT_FIT_IN_AN_INTENT = 114;
+
 const withReviewer = PolicySchema.parse({
   ...NO_REPLAN_POLICY,
   routes: { ...TEST_POLICY.routes, review: { runtime: "other-family", model: "reader" } },
+  maxDesignNoteChars: NOTE_LIMIT_CHARS,
 });
 
-const INTENT = filled("Sell books.", 2_000);
+const NAMES_OF_ONE_CHARACTER = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"];
+const SHORTEST_NOTES = [
+  ...NAMES_OF_ONE_CHARACTER,
+  ...NAMES_OF_ONE_CHARACTER.map((character) => `a${character}`),
+].map((name) => `docs/design/${name}.md`);
+const fitsInAnIntent = (count: number) => SHORTEST_NOTES.slice(0, count).join(" ").length <= MAX_INTENT_CHARS;
+const notesNamed = SHORTEST_NOTES.filter((_, index) => fitsInAnIntent(index + 1)).reverse();
+const wordsOfNote = (path: string) => filled(`The words of ${path}.`, NOTE_LIMIT_CHARS + 1);
+const notesShown = notesNamed
+  .slice(0, NOTES_WITH_ROOM)
+  .map(
+    (path) =>
+      `as the trunk holds it: ${path}\n${wordsOfNote(path).slice(0, NOTE_LIMIT_CHARS)}\n[This design note is longer than what a brief joins, so it was cut here. The rest of it is in the file ${path}.]\n\n`,
+  );
+const notesWithNoRoom = notesNamed
+  .slice(NOTES_WITH_ROOM)
+  .map((path) => `this brief has no room for. Read it in the file: ${path}\n\n`);
+
+const INTENT = filled(`${notesNamed.join(" ")} `, MAX_INTENT_CHARS);
 const GUIDANCE = filled("Leave style to the linter.", 5_000);
 const COMMENT_RULE = filled("No comments but the kinds a program reads.", 1_500);
 const NO_VERDICT = filled("The reviewer said nothing.", MAX_SUMMARY_CHARS);
@@ -93,6 +117,7 @@ async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   app.world.pathsChangedByStep = async () => changedOutside;
   app.world.onChange = changeOfManyJudges;
   app.world.memory.repository.land("AGENTS.md", `${COMMENT_RULE}${"x".repeat(100_000)}`);
+  for (const path of notesNamed) app.world.memory.repository.land(path, wordsOfNote(path));
   app.world.onGates = () =>
     app.world.rounds.length % 2 === 1 ? { ...REFUSAL, gate: flakyGate } : { kind: "passed" };
   let reviews = 0;
@@ -121,6 +146,8 @@ describe("the largest brief of a review", () => {
     const parts = [
       INTENT,
       ...shownOfSteps,
+      ...notesShown,
+      ...notesWithNoRoom,
       ...assumptions,
       `git diff ${project.trunk}...HEAD`,
       ...gates.map((gate) => gate.name),
@@ -136,6 +163,7 @@ describe("the largest brief of a review", () => {
       ]),
       `It was refused because: ${NO_VERDICT}`,
     ];
+    expect(notesNamed).toHaveLength(NOTES_THAT_FIT_IN_AN_INTENT);
     expect(opening.split(shownOutside)).toHaveLength(MAX_STEPS + 1);
     expect(parts.filter((part) => !opening.includes(part))).toEqual([]);
     expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
@@ -145,7 +173,9 @@ describe("the largest brief of a review", () => {
   it("parses as a run request also when the paths outside are short and many", async () => {
     const request = await lastReviewRequestAtEveryLimit(pathsOutsideOf(50));
 
-    expect(request?.brief.opening).toContain(`did not expect:\n- ${pathsOutsideOf(50)[0]}\n`);
+    const opening = request?.brief.opening ?? "";
+    expect(opening).toContain(`did not expect:\n- ${pathsOutsideOf(50)[0]}\n`);
+    expect([...notesShown, ...notesWithNoRoom].filter((note) => !opening.includes(note))).toEqual([]);
     expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
     expect(RunRequestSchema.safeParse(request).data).toEqual(request);
   });

@@ -88,6 +88,40 @@ describe("the brief of a review", () => {
   });
 });
 
+describe("the design notes in the brief of a review", () => {
+  const designNotes = "A design note that the request names: docs/design/search.md\nSearch by author.";
+  const commentRule = { guideFile: "AGENTS.md", text: "Write no comments." };
+
+  it("are shown right after the step text, and before how to answer", () => {
+    expect(reviewBriefOf({ ...change, designNotes })).toContain(
+      `\n\nLeave style to the linter.\n\n${designNotes}\n\nAnswer approve when you found no problem that has evidence.`,
+    );
+  });
+
+  it("are shown before what the project asks of a review and what it says of comments", () => {
+    const reviewNotes = ["Prices are in cents."];
+    expect(reviewBriefOf({ ...change, designNotes, reviewNotes, commentRule })).toContain(
+      `\n\nLeave style to the linter.\n\n${designNotes}\n\nWhat this project asks of a review:\n- Prices are in cents.\n\nWhat this project says of comments, `,
+    );
+    expect(reviewBriefOf({ ...change, designNotes, commentRule })).toContain(
+      `\n\nLeave style to the linter.\n\n${designNotes}\n\nWhat this project says of comments, `,
+    );
+  });
+
+  it("are shown before what an earlier review found", () => {
+    expect(reviewBriefOf({ ...change, designNotes, earlier: [finding] })).toContain(
+      `\n\nLeave style to the linter.\n\n${designNotes}\n\nThe earlier review found these problems:\n`,
+    );
+  });
+
+  it("leave the brief word for word as it was when they are missing or empty", () => {
+    const before = reviewBriefOf(change);
+    expect(before).toContain("\n\nLeave style to the linter.\n\nAnswer approve when you found no problem");
+    expect(reviewBriefOf({ ...change, designNotes: "" })).toBe(before);
+    expect(reviewBriefOf({ ...change, designNotes: undefined })).toBe(before);
+  });
+});
+
 describe("the reviewer of a change that changes no file", () => {
   it("is told that the stream changed nothing and asked whether the trunk already does it all", async () => {
     const app = testApplication({ policy: withReviewer });
