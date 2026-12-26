@@ -3,6 +3,7 @@ import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
 import { visibleLinesPrinted, withoutTerminalSequences } from "./history.ts";
+import { earlierRunShown } from "./history-words.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -40,7 +41,7 @@ const letIn = (stream: string, head: string | undefined) =>
 function describeTrunkAfterEntry(trunk: WorkSummary["merged"][number]["trunk"]): string {
   switch (trunk.kind) {
     case "green":
-      return "trunk green after it";
+      return `trunk green after it${withoutTerminalSequences(earlierRunShown(trunk.standsOn))}`;
     case "red":
       return `trunk red after it, gate ${withoutTerminalSequences(oneLine(trunk.gate))}`;
     case "unread":

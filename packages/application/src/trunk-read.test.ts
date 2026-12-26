@@ -1,5 +1,4 @@
 import {
-  type CommitId,
   EffectIdSchema,
   type GateOutcome,
   InstantSchema,
@@ -14,7 +13,6 @@ import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { summaryOf } from "./summary.ts";
 import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
-import { FakeChecks } from "./testing/checks.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -22,6 +20,7 @@ import { MemoryStore } from "./testing/memory-store.ts";
 import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
+import { checksWithTrunkAnswers, type TrunkAnswer } from "./testing/trunk-answers.ts";
 
 const remote = { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] };
 const checked = ProjectConfigSchema.parse({ ...TEST_PROJECT, remote, checks: { repository: "acme/shop" } });
@@ -31,20 +30,8 @@ const BEGINNING = InstantSchema.parse(0);
 const FAR_AWAY = InstantSchema.parse(1_000_000_000_000);
 const NOT_JUDGED = "The checks at the remote did not judge the commit: no check was started for it.";
 
-type TrunkAnswer = GateOutcome | Error;
-
-function checksWithTrunkAnswers(world: FakeWorld, trunk: readonly TrunkAnswer[]): FakeChecks {
-  const checks = new FakeChecks();
-  let readings = 0;
-  checks.onChecks = (commit: CommitId) => {
-    if (commit !== world.trunk) return { kind: "passed" };
-    const said = trunk[Math.min(readings, trunk.length - 1)];
-    readings += 1;
-    if (said instanceof Error) throw said;
-    return said ?? { kind: "passed" };
-  };
-  return checks;
-}
+const EARLIER_RUN = { address: "https://github.com/acme/shop/actions/runs/41", number: 41 };
+const STOOD = { kind: "passed", standsOn: EARLIER_RUN } as const;
 
 async function workUntilTrunkIsRead(trunk: readonly TrunkAnswer[], project = checked) {
   const world = new FakeWorld();
@@ -83,9 +70,16 @@ describe("the trunk after a change entered it", () => {
   it("is green when its checks passed it at once, and asked no more", async () => {
     const { app, world, checks, read } = await workUntilTrunkIsRead([{ kind: "passed" }]);
 
-    expect(read).toEqual([{ type: "TrunkPassed" }]);
+    expect(read).toStrictEqual([{ type: "TrunkPassed" }]);
     expect(await statusOf(app, stream)).toMatchObject({ status: "merged", trunk: { verdict: "green" } });
     expect(checks.judged.slice(1)).toEqual([world.trunk]);
+  });
+
+  it("is green when its run stood on an earlier one, and the log says where that one is seen", async () => {
+    const { app, read } = await workUntilTrunkIsRead([STOOD]);
+
+    expect(read).toStrictEqual([{ type: "TrunkPassed", standsOn: EARLIER_RUN }]);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "merged", trunk: { verdict: "green" } });
   });
 
   it("is unread when nothing judged it, which fails nothing and says why", async () => {
@@ -241,50 +235,64 @@ describe("the trunk after a change entered it", () => {
   });
 });
 
+const refusal = { gate: "verify", detail: "2 tests failed on main" };
 const verdicts = [
-  { verdict: "green", trunk: [{ kind: "passed" }], read: ["TrunkPassed"], readings: 1 },
-  { verdict: "red", trunk: [REFUSED], read: ["TrunkAskedAgain", "TrunkFailed"], readings: 2 },
-  { verdict: "unread", trunk: [new Error(NOT_JUDGED)], read: ["TrunkUnread"], readings: 1 },
+  { how: "green", verdict: "green", trunk: [{ kind: "passed" }], read: [{ type: "TrunkPassed" }] },
+  {
+    how: "green on an earlier run",
+    verdict: "green",
+    trunk: [STOOD],
+    read: [{ type: "TrunkPassed", standsOn: EARLIER_RUN }],
+  },
+  {
+    how: "red",
+    verdict: "red",
+    trunk: [REFUSED],
+    read: ["TrunkAskedAgain", "TrunkFailed"].map((type) => ({ type, ...refusal })),
+  },
+  {
+    how: "unread",
+    verdict: "unread",
+    trunk: [new Error(NOT_JUDGED)],
+    read: [{ type: "TrunkUnread", why: NOT_JUDGED }],
+  },
 ] as const;
 
 const CALLS_THAT_JUDGE_AT_THE_REMOTE = 3;
 const CALLS_BEFORE_TRUNK_IS_READ = CALLS_OF_A_STEP + CALLS_THAT_JUDGE_AT_THE_REMOTE + CALLS_FROM_THE_TRUNK_ON;
 
-describe.each(verdicts)(
-  "the process dying while the trunk is read $verdict",
-  ({ verdict, trunk, read, readings }) => {
-    const calls = CALLS_BEFORE_TRUNK_IS_READ + readings;
+describe.each(verdicts)("the process dying while the trunk is read $how", ({ verdict, trunk, read }) => {
+  const calls = CALLS_BEFORE_TRUNK_IS_READ + read.length;
 
-    it("dies at every call that the work makes: none is left out", async () => {
-      const world = new FakeWorld();
-      const app = testApplication({ world, checks: checksWithTrunkAnswers(world, trunk), project: checked });
-      const made = await callsIn(app, async (living) => {
-        await plan(living, stream, oneStep);
-        await runUntilIdle(living);
-      });
-      expect(made).toBe(calls);
+  it("dies at every call that the work makes: none is left out", async () => {
+    const world = new FakeWorld();
+    const app = testApplication({ world, checks: checksWithTrunkAnswers(world, trunk), project: checked });
+    const made = await callsIn(app, async (living) => {
+      await plan(living, stream, oneStep);
+      await runUntilIdle(living);
     });
+    expect(made).toBe(calls);
+  });
 
-    it.each(everyDeath(calls))(
-      "at call $atCall, $moment it took effect: a new process reads the trunk as one that lived through it",
-      async (death) => {
-        const store = new MemoryStore();
-        const world = new FakeWorld();
-        const checks = checksWithTrunkAnswers(world, trunk);
-        const parts = { store, world, checks, project: checked };
-        const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
-        await plan(dying.app, stream, oneStep);
-        await Promise.race([runUntilIdle(dying.app), dying.died]);
-        await dying.atRest();
+  it.each(everyDeath(calls))(
+    "at call $atCall, $moment it took effect: a new process reads the trunk as one that lived through it",
+    async (death) => {
+      const store = new MemoryStore();
+      const world = new FakeWorld();
+      const checks = checksWithTrunkAnswers(world, trunk);
+      const parts = { store, world, checks, project: checked };
+      const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
+      await plan(dying.app, stream, oneStep);
+      await Promise.race([runUntilIdle(dying.app), dying.died]);
+      await dying.atRest();
 
-        const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
-        await runUntilIdle(survivor);
+      const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
+      await runUntilIdle(survivor);
 
-        const kinds = (await historyOf(survivor, stream)).map((event) => event.body.type);
-        expect(kinds.filter((kind) => kind.startsWith("Trunk"))).toEqual(read);
-        expect(await statusOf(survivor, stream)).toMatchObject({ status: "merged", trunk: { verdict } });
-        expect(await survivor.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
-      },
-    );
-  },
-);
+      const bodies = (await historyOf(survivor, stream)).map((event) => event.body);
+      expect(bodies.filter((body) => body.type.startsWith("Trunk"))).toStrictEqual(read);
+      expect(await statusOf(survivor, stream)).toMatchObject({ status: "merged", trunk: { verdict } });
+      expect(await survivor.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+    },
+  );
+});

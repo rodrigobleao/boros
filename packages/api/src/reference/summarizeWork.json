@@ -84,6 +84,24 @@
                               "kind": {
                                 "type": "string",
                                 "const": "green"
+                              },
+                              "standsOn": {
+                                "readOnly": true,
+                                "type": "object",
+                                "properties": {
+                                  "address": {
+                                    "type": "string",
+                                    "maxLength": 2000,
+                                    "format": "uri"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["address"],
+                                "additionalProperties": false
                               }
                             },
                             "required": ["kind"],

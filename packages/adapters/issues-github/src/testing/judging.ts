@@ -8,7 +8,14 @@ export const COMMIT = CommitIdSchema.parse("a".repeat(40));
 export const RUNS = `/repos/${REPOSITORY}/commits/${COMMIT}/check-runs?per_page=100&filter=all`;
 
 /** A run of a check, as GitHub lists one. */
-export type Run = { id: number; name: string; status: string; conclusion: string | null; html_url?: string };
+export type Run = {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  html_url?: string;
+  check_suite?: { id: number } | null;
+};
 
 export const run = (name: string, status: string, conclusion: string | null = null, id = 1): Run => ({
   id,

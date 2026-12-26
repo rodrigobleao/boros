@@ -45,6 +45,17 @@ describe("what the summary says of the trunk after an entry", () => {
     ]);
   });
 
+  it("says the earlier run that a green trunk stood on, and has no such field when its own checks ran", () => {
+    const standsOn = { address: "https://forge.test/shop/runs/41", number: 41 };
+    const trunkSaidAfterEntry = (passed: unknown) =>
+      summaryOf([historyOfBodies("good", [...entry, [5_000, passed]])], BEGINNING, FAR_AWAY).merged[0]?.trunk;
+    expect(trunkSaidAfterEntry({ type: "TrunkPassed", standsOn })).toStrictEqual({ kind: "green", standsOn });
+    expect(trunkSaidAfterEntry({ type: "TrunkPassed" })).toStrictEqual({ kind: "green" });
+    expect(trunkReadBackAfterEntry([5_000, { type: "TrunkPassed", standsOn }])).toStrictEqual([
+      { kind: "green", standsOn },
+    ]);
+  });
+
   it("is unread, never green, when nothing was read or the question failed", () => {
     expect(trunkReadBackAfterEntry()).toEqual([UNREAD]);
     expect(
@@ -65,5 +76,11 @@ describe("what the summary says of the trunk after an entry", () => {
     const written = { stream: "good", commit: COMMIT, at: 5_000 };
     const parsed = WorkSummarySchema.parse({ ...summaryOf([], BEGINNING, FAR_AWAY), merged: [written] });
     expect(parsed.merged).toEqual([{ ...written, trunk: UNREAD }]);
+  });
+
+  it("is green, on no earlier run, in a summary written before one could be named", () => {
+    const written = { stream: "good", commit: COMMIT, trunk: { kind: "green" }, at: 5_000 };
+    const parsed = WorkSummarySchema.parse({ ...summaryOf([], BEGINNING, FAR_AWAY), merged: [written] });
+    expect(parsed.merged).toStrictEqual([written]);
   });
 });

@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { commitId, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { commitId, passedTrunk, place, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { approved, effectsOfTurn, mergedBeforeTrunkWasRead, reviewing, told } from "../testing/telling.ts";
 import { apply, commitNumber, type Turn, walk } from "../testing/walk.ts";
 import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
@@ -17,11 +17,7 @@ const refusal = fc.record({
   detail: fc.string({ maxLength: 60 }),
 });
 const unread = fc.record({ kind: fc.constant("unread" as const), why: fc.string({ maxLength: 60 }) });
-const outcome: fc.Arbitrary<TrunkOutcome> = fc.oneof(
-  fc.constant({ kind: "passed" } as const),
-  refusal,
-  unread,
-);
+const outcome: fc.Arbitrary<TrunkOutcome> = fc.oneof(passedTrunk, refusal, unread);
 const REFUSED = { kind: "refused", gate: "tests", detail: "1 failed" } as const;
 const reading = fc.integer({ min: FIRST_READING, max: TRUNK_READINGS });
 
@@ -95,6 +91,35 @@ describe("the trunk after a stream entered it", () => {
         ).toEqual([]);
       }),
     );
+  });
+
+  it("keeps the earlier run it stands on as it was told, or no such field, and is green all the same", async () => {
+    await fc.assert(
+      fc.property(commitId, fc.array(refusal, { maxLength: 1 }), place, (commit, before, standsOn) => {
+        const entered = mergedBeforeTrunkWasRead(commit);
+        const ran = tellEachTrunkOutcome(entered, [...before, { kind: "passed" }]);
+        const stood = tellEachTrunkOutcome(entered, [...before, { kind: "passed", standsOn }]);
+        expect(ran.at(-1)?.events).toStrictEqual([{ type: "TrunkPassed" }]);
+        expect(stood.at(-1)?.events).toStrictEqual([{ type: "TrunkPassed", standsOn }]);
+        expect(verdictOf(stood.at(-1)?.after ?? entered)).toBe("green");
+        expect(stood.map(({ after }) => after)).toStrictEqual(ran.map(({ after }) => after));
+        expect(stood.map(effectsOfTurn)).toStrictEqual(ran.map(effectsOfTurn));
+        for (const { command } of [...ran, ...stood]) {
+          expect(StreamCommandSchema.parse(command)).toEqual(command);
+        }
+      }),
+    );
+  });
+
+  it("stands on nothing but a place of the web", () => {
+    const report = { type: "ReportTrunk", commit: commitNumber(1), reading: FIRST_READING };
+    const canStandOn = (address: string) => [
+      StreamCommandSchema.safeParse({ ...report, outcome: { kind: "passed", standsOn: { address } } })
+        .success,
+      StreamEventSchema.safeParse({ type: "TrunkPassed", standsOn: { address } }).success,
+    ];
+    expect(canStandOn("https://forge.test/shop/runs/41")).toEqual([true, true]);
+    expect(canStandOn("javascript:alert(1)")).toEqual([false, false]);
   });
 
   it("is never red or green when a question about it failed, and red only after as many refusals as it is read", async () => {

@@ -3,6 +3,7 @@ import { accept } from "../shared/result.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { type EventOf, from, inconsistent, isIn } from "./evolution.ts";
+import { PlaceSchema } from "./place.ts";
 import { SummarySchema } from "./plan.ts";
 import { GateFailureSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -15,7 +16,7 @@ export const FIRST_READING = 1;
 export const ReadingSchema = z.number().int().min(FIRST_READING).max(TRUNK_READINGS);
 
 export const TrunkOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("passed") }),
+  z.object({ kind: z.literal("passed"), standsOn: PlaceSchema.optional() }),
   z.object({ kind: z.literal("refused"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("unread"), why: SummarySchema }),
 ]);
@@ -29,8 +30,10 @@ export function onTrunkReport(state: StreamState, command: CommandOf<"ReportTrun
   if (!awaited || command.commit !== state.commit) return accept([]);
   const { outcome } = command;
   switch (outcome.kind) {
-    case "passed":
-      return accept([{ type: "TrunkPassed" }]);
+    case "passed": {
+      const { standsOn } = outcome;
+      return accept([{ type: "TrunkPassed", ...(standsOn === undefined ? {} : { standsOn }) }]);
+    }
     case "unread":
       return accept([{ type: "TrunkUnread", why: outcome.why }]);
     case "refused": {

@@ -2,10 +2,12 @@ import { join } from "node:path";
 import { type Application, type ProjectConfig, ProjectConfigSchema, summaryOver } from "@boros/application";
 import { GitHubChecks } from "@boros/issues-github";
 import {
+  answerChecksOf,
   type CredentialProgram,
   credentialProgram,
   FakeGitHub,
   reachOnly,
+  SUITE_OF_A_BRANCH,
 } from "@boros/issues-github/testing";
 import { createRemote } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -18,7 +20,6 @@ import { installTestProject, requestOf, type TestInstallation } from "./testing/
 const TIMEOUT_MS = 60_000;
 
 const REPOSITORY = "acme/shop";
-const CHECKED = /^\/repos\/acme\/shop\/commits\/([0-9a-f]{40})\/check-runs/;
 const ENTRY = /^ {2}books \(Sell books in the shop\.\) {2}commit [0-9a-f]{10}, /;
 
 let installed: TestInstallation;
@@ -28,6 +29,7 @@ let project: ProjectConfig;
 let unguard: () => void;
 let judged: string[];
 let conclusionOfEachCheck: string[];
+let checksOfTrunk: readonly object[] | undefined;
 
 beforeEach(async () => {
   installed = await installTestProject();
@@ -35,15 +37,14 @@ beforeEach(async () => {
   helper = credentialProgram(join(installed.folder, "credentials"), github.token);
   const remote = await createRemote(installed.folder, installed.project.repository);
   judged = [];
-  github.answer = (call) => {
-    const [, commit] = CHECKED.exec(call.path) ?? [];
-    if (commit === undefined) return undefined;
+  checksOfTrunk = undefined;
+  github.answer = answerChecksOf(REPOSITORY, (commit) => {
     const conclusion =
       conclusionOfEachCheck[Math.min(judged.length, conclusionOfEachCheck.length - 1)] ?? "success";
     judged.push(commit);
-    const run = { id: judged.length, name: "verify", status: "completed", conclusion };
-    return { status: 200, body: { check_runs: conclusion === "none" ? [] : [run] } };
-  };
+    if (judged.length > 1 && checksOfTrunk) return checksOfTrunk;
+    return conclusion === "none" ? [] : [{ id: judged.length, name: "verify", conclusion }];
+  });
   project = ProjectConfigSchema.parse({
     ...installed.project,
     remote: { url: remote, credentials: helper.program },
@@ -104,6 +105,27 @@ describe("the summary of a project whose checks run at its remote", () => {
 
       expect(await entryLinesAfterWork()).toEqual([expect.stringMatching(/, trunk green after it$/)]);
       expect(judged).toHaveLength(3);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "shows an entry whose trunk stood on an earlier run, with where that run is seen",
+    async () => {
+      conclusionOfEachCheck = ["success"];
+      checksOfTrunk = [
+        { name: "verify", conclusion: "success", check_suite: SUITE_OF_A_BRANCH },
+        { name: "lookup", conclusion: "success" },
+        { name: "stands on run 41", conclusion: "success" },
+        { name: "verify", conclusion: "skipped" },
+      ];
+
+      expect(await entryLinesAfterWork()).toEqual([
+        expect.stringMatching(
+          /, trunk green after it, stands on an earlier run at https:\/\/github\.com\/acme\/shop\/actions\/runs\/41$/,
+        ),
+      ]);
+      expect(judged).toHaveLength(2);
     },
     TIMEOUT_MS,
   );

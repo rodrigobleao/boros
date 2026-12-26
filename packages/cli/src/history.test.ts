@@ -263,6 +263,16 @@ describe("the history of a stream as lines", () => {
     ]);
   });
 
+  it("tells a green trunk that ran from one that stands on an earlier run, whose address only shows", () => {
+    const standsOn = { address: "https://forge.test/shop/\u001b[31mruns\n/41\u0007", number: 41 };
+    const lines = historyLines(listed([{ type: "TrunkPassed" }, { type: "TrunkPassed", standsOn }]));
+
+    expect(lines.map((line) => line.replace(/^\S+ {2}/, ""))).toEqual([
+      "trunk read green after the merge",
+      "trunk read green after the merge, stands on an earlier run at https://forge.test/shop/runs/41",
+    ]);
+  });
+
   it("lists under a request of boros itself each fact that it rests on, as text that only shows", () => {
     const esc = "\u001b";
     const evidence = ["gate: tests refused work 2 times,\n in broken", `parked: ${esc}[31mbroken`];

@@ -1,6 +1,6 @@
-import { CommitIdSchema } from "@boros/kernel";
+import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { FakeChecks } from "./checks.ts";
+import { FakeChecks, type RanCheck } from "./checks.ts";
 import { describeRemoteChecks } from "./checks-contract.ts";
 import { TEST_PROJECT } from "./projects.ts";
 
@@ -8,14 +8,25 @@ const commitOf = (n: number) => CommitIdSchema.parse(n.toString(16).padStart(40,
 
 describeRemoteChecks("the checks in memory", () => {
   const checks = new FakeChecks();
+  const earlierRun = { address: "https://forge.test/shop/runs/41", number: 41 };
+  const stood = new Set<CommitId>();
+  checks.earlierRunOfTrunk = (commit) => (stood.has(commit) ? earlierRun : undefined);
   let made = 0;
+  const commitWith = (ran: readonly RanCheck[]) => {
+    made += 1;
+    const commit = commitOf(made);
+    checks.ran(commit, ran);
+    return commit;
+  };
   return {
     checks,
     project: TEST_PROJECT,
-    commit: (ran) => {
-      made += 1;
-      const commit = commitOf(made);
-      checks.ran(commit, ran);
+    commit: commitWith,
+    earlierRun,
+    trunkThatRan: commitWith,
+    trunkThatStood: (ran) => {
+      const commit = commitWith(ran);
+      stood.add(commit);
       return commit;
     },
   };

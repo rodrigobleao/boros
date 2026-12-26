@@ -1,4 +1,4 @@
-import type { Actor, Feedback, Judges } from "@boros/kernel";
+import type { Actor, Feedback, Judges, Place } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 
 /** The words that several kinds of lines of the history are made of. */
@@ -6,6 +6,10 @@ import { SHORT_COMMIT_CHARS } from "./constants.ts";
 /** Who is behind an event: boros when it acted for itself, or the name of whoever asked. */
 export function whoOf(actor: Actor): string {
   return actor.kind === "system" ? "boros itself" : actor.id;
+}
+
+export function earlierRunShown(earlierRun: Place | undefined): string {
+  return earlierRun === undefined ? "" : `, stands on an earlier run at ${earlierRun.address}`;
 }
 
 export function shortCommitShown(commit: string): string {

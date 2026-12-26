@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema, streamOf } from "@boros/application";
 import {
+  answerChecksOf,
   type CredentialProgram,
   credentialProgram,
   FakeGitHub,
@@ -18,7 +19,6 @@ import { installTestProject, requestOf, type TestInstallation } from "./testing/
 const TIMEOUT_MS = 60_000;
 
 const REPOSITORY = "acme/shop";
-const CHECKED = /^\/repos\/acme\/shop\/commits\/([0-9a-f]{40})\/check-runs/;
 
 let installed: TestInstallation;
 let github: FakeGitHub;
@@ -38,16 +38,11 @@ beforeEach(async () => {
   remote = await createRemote(installed.folder, installed.project.repository);
   judged = [];
   conclusions = ["success"];
-  github.answer = (call) => {
-    const [, commit] = CHECKED.exec(call.path) ?? [];
-    if (commit === undefined) return undefined;
+  github.answer = answerChecksOf(REPOSITORY, (commit) => {
     const conclusion = conclusions[Math.min(judged.length, conclusions.length - 1)] ?? "success";
     judged.push(commit);
-    return {
-      status: 200,
-      body: { check_runs: [{ id: judged.length, name: "verify", status: "completed", conclusion }] },
-    };
-  };
+    return [{ id: judged.length, name: "verify", conclusion }];
+  });
   project = ProjectConfigSchema.parse({
     ...installed.project,
     remote: { url: remote, credentials: helper.program },

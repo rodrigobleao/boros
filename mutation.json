@@ -11,6 +11,7 @@
     "packages/adapters/issues-github/src/checks-could-not-tell.test.ts",
     "packages/adapters/issues-github/src/checks-long-names.test.ts",
     "packages/adapters/issues-github/src/checks-many-runs.test.ts",
+    "packages/adapters/issues-github/src/checks-trunk.test.ts",
     "packages/adapters/issues-github/src/checks-unjudged.test.ts",
     "packages/adapters/issues-github/src/checks.test.ts",
     "packages/adapters/issues-github/src/checkup-refused.test.ts",

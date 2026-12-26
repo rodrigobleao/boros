@@ -93,7 +93,7 @@ export {
   type RuntimeQuota,
   RuntimeQuotaSchema,
 } from "./quota.ts";
-export { isCheckCoveredByCertainName, type RemoteChecks } from "./remote-checks.ts";
+export { isCheckCoveredByCertainName, type RemoteChecks, type TrunkJudgement } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";
 export { reviewBriefOf } from "./review-brief.ts";

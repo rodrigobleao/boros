@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { CALLS_OF_A_STEP, callsIn, type Death, mortal } from "@boros/application/testing";
 import {
+  answerChecksOf,
   type CredentialProgram,
   credentialProgram,
   FakeGitHub,
@@ -115,13 +116,7 @@ describe("a project that asks for a pull request for each stream", () => {
     "has one opened from the branch that holds the verified commit onto the trunk of the remote, which GitHub then shows as merged",
     async () => {
       // The checks of the remote pass whatever they are asked.
-      github.answer = (call) =>
-        CHECKED.test(call.path)
-          ? {
-              status: 200,
-              body: { check_runs: [{ id: 1, name: "verify", status: "completed", conclusion: "success" }] },
-            }
-          : undefined;
+      github.answer = answerChecksOf(REPOSITORY, () => [{ name: "verify", conclusion: "success" }]);
       const project = shopWith({
         checks: { repository: REPOSITORY },
         pullRequests: { repository: REPOSITORY },

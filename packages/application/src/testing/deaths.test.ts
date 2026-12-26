@@ -55,6 +55,7 @@ const counted: [string, Call][] = [
   ["telling that a stream is over", (app) => app.notifier.announce(TEST_PROJECT, noticeOf(app))],
   ["telling that a request was taken", (app) => app.inbox.acknowledge(TEST_PROJECT, waitingRequest(1))],
   ["asking the checks at the remote", (app) => app.checks.judge(TEST_PROJECT, app.world.trunk)],
+  ["asking the checks about the trunk", (app) => app.checks.judgeTrunk(TEST_PROJECT, app.world.trunk)],
 ];
 
 /** The calls that are no moment of death: the ones that only read, and a transaction of the store. */
@@ -132,7 +133,11 @@ describe("a process that dies at a call to the outside world", () => {
     const sent: string[] = [];
     const grown = {
       ...app,
-      checks: { judge: app.checks.judge, forget: async (what: string) => sent.push(`forgot ${what}`) },
+      checks: {
+        judge: app.checks.judge,
+        judgeTrunk: app.checks.judgeTrunk,
+        forget: async (what: string) => sent.push(`forgot ${what}`),
+      },
       mail: { send: async (what: string) => sent.push(`sent ${what}`) },
     };
 

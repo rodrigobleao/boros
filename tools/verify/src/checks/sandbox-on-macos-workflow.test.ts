@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { pasted } from "./testing/workflows.ts";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "../../../..");
 const VERIFY_PATH = ".github/workflows/verify.yml";
@@ -31,13 +32,18 @@ describe("the tests of the sandbox at the remote", () => {
     expect(commands).toEqual(["pnpm install --frozen-lockfile", TESTS_OF_THE_SANDBOX]);
   });
 
-  it("run on every push to the trunk and to a branch of the checks, whatever the push changed", () => {
+  it("are in a workflow that every push to the trunk and to a branch of the checks starts, whatever it changed", () => {
     expect(workflow.on).toEqual({ push: { branches: ["main", "boros/checks/**"] } });
   });
 
-  it("wait for no condition and no other job, and a failure of theirs is one of the workflow", () => {
+  it("are left out only where the trunk stands on a run that passed them, and a failure of theirs is one of the workflow", () => {
     const jobs = jobsThatTestTheSandbox();
-    expect(jobs.map((job) => Object.keys(job).toSorted())).toEqual([["runs-on", "steps", "timeout-minutes"]]);
+    expect(jobs.map((job) => [job["needs"], job["if"]])).toEqual([
+      ["earlier-run", pasted("!cancelled() && needs.earlier-run.outputs.run == ''")],
+    ]);
+    expect(jobs.map((job) => Object.keys(job).toSorted())).toEqual([
+      ["if", "needs", "runs-on", "steps", "timeout-minutes"],
+    ]);
     const keysOfSteps = jobs.flatMap((job) => job.steps.flatMap((step) => Object.keys(step)));
     expect([...new Set(keysOfSteps)].toSorted()).toEqual(["run", "uses", "with"]);
   });

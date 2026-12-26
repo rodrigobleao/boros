@@ -3,7 +3,7 @@ import { type Actor, type Finding, type RunUsage, type Tier, totalTokens } from 
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { FAILURE_IN_WORDS, judgesShown, shortCommitShown, whoOf } from "./history-words.ts";
+import { earlierRunShown, FAILURE_IN_WORDS, judgesShown, shortCommitShown, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -251,7 +251,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "TrunkAskedAgain":
       return `trunk refused after the merge, gate ${event.gate}, asked again`;
     case "TrunkPassed":
-      return "trunk read green after the merge";
+      return `trunk read green after the merge${earlierRunShown(event.standsOn)}`;
     case "TrunkFailed":
       return `trunk read red after the merge, gate ${event.gate}`;
     case "TrunkUnread":

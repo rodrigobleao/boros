@@ -8,6 +8,7 @@ import {
   InstantSchema,
   NO_USAGE,
   ParkReasonSchema,
+  PlaceSchema,
   RunUsageSchema,
   StreamIdSchema,
   type StreamState,
@@ -36,7 +37,7 @@ const stream = StreamIdSchema;
 const intent = z.string().optional();
 
 const TrunkAfterSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("green") }),
+  z.object({ kind: z.literal("green"), standsOn: PlaceSchema.optional() }),
   z.object({ kind: z.literal("red"), gate: z.string(), detail: z.string() }),
   z.object({ kind: z.literal("unread") }),
 ]);
@@ -145,7 +146,8 @@ function trunkReadAfterEntry(history: readonly StoredEvent[]): TrunkAfter {
     ({ body }) => body.type === "TrunkPassed" || body.type === "TrunkFailed",
   )?.body;
   if (read?.type === "TrunkFailed") return { kind: "red", gate: read.gate, detail: read.detail };
-  return read?.type === "TrunkPassed" ? { kind: "green" } : TRUNK_NOT_READ;
+  if (read?.type !== "TrunkPassed") return TRUNK_NOT_READ;
+  return { kind: "green", ...(read.standsOn === undefined ? {} : { standsOn: read.standsOn }) };
 }
 
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {

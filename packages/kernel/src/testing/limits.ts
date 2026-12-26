@@ -157,7 +157,10 @@ function fullGates(outcome: GateOutcome): GateOutcome {
 }
 
 function fullTrunk(outcome: TrunkOutcome): TrunkOutcome {
-  if (outcome.kind === "passed") return outcome;
+  if (outcome.kind === "passed") {
+    const { standsOn } = outcome;
+    return standsOn === undefined ? outcome : { ...outcome, standsOn: fullPlace(standsOn) };
+  }
   if (outcome.kind === "unread") return { ...outcome, why: summary(outcome.why) };
   return {
     ...outcome,

@@ -650,13 +650,42 @@ The checks are asked once more after a stream entered the trunk, about the commi
 Red means red twice.
 A first refusal is not red: the log says that the trunk was asked again, and only a second refusal records it as red.
 A pass at either reading records it as green.
+A pass may name the earlier run of the checks that the trunk stands on, and the event keeps it as it was told: such a trunk is green like any other, and no rule reads the name.
 A question that nothing answered records it as unread, which is neither, and fails nothing.
 Each reading is numbered, so the answer of an earlier one that comes back after a crash counts no more, and once the trunk is read any answer adds nothing.
 What was read of the trunk is no part of the work of the stream, whose time ends at its entry in the report, in its notice and in what is said of the longest streams.
 A project without checks at its remote has nothing to read the trunk with, and its log says nothing of it.
+
+The trunk is read by the checks that the push to it started.
+The commit that enters is often the very commit that was checked on the branch of its stream, so its list of checks holds passed ones before the run of the trunk begins: those do not answer for the trunk.
+When GitHub lists no check of the trunk within the three minutes that any check has to start, the reading answers from all the checks of the commit, and names no earlier run.
+The trunk does not pass while the workflow run behind one of its listed checks goes on, though every check listed so far ended well: a first job that decides whether the others run is, for a moment, the only one listed.
+A run that still goes on past the time of the project leaves the trunk unread, and no check is blamed for it.
+A listed check that has not ended by then refuses the trunk, as it refuses a candidate.
+A run with no check listed, as other programs leave at GitHub, is not waited for.
+
+So a trunk is green in one of two ways.
+Its checks ran on it, and the log names no earlier run.
+Or it stands on an earlier run: a check of the trunk named `stands on run` and the number of a run of GitHub Actions ended as `success`, which is how a workflow says that the same files passed in that run and that it did not check them again.
+The log then holds the page of that run, and the history and the summary show it.
+A check of that name that was skipped, or that holds no such number, says nothing, and a check of the trunk that refused still refuses it.
+Only a reading of the trunk names an earlier run: the answer about a candidate never does.
+
+The workflow `verify` of this repository stands on an earlier run in that way, so that what a stream brings into the trunk is not checked twice.
+On a push to the trunk its first job, `earlier-run`, compares the tree of the pushed commit with the tree of the head commit of the newest 100 runs of the workflow, and never one commit with the other.
+It takes a run only when a push to a branch under `boros/checks/` started it, it passed as a whole, and the two trees are the same.
+Then the jobs that judge the tree, `static`, `verify`, `sandbox-on-macos` and `pattern-scan`, do not run, and a job named `stands on run` and the number of that run passes in their place.
+A tree that was not checked before is told apart by finding no such run, and every doubt counts as not checked.
+So everything runs on a push made by hand and on a merge that changed the tree, when the only runs with that tree failed, were cancelled, have not ended or are of the trunk itself, and when GitHub did not give the list or it could not be read; the log of `earlier-run` says which.
+`key-scan` runs on every push: an equal tree says nothing of a key that one commit added and the next took out.
+Since the trunk may stand on the run of a branch alone, that run judges all that the branch brings and not only its last push: `pattern-scan` reads there every file of code that the branch changed since it left the trunk, so a line that refused an earlier push refuses the next one too, and it reads every file of code when the trunk already holds the commit.
+On a branch under `boros/checks/` the job `earlier-run` is skipped and every other job runs; `key-scan` and the shards of the mutation gate wait for no other job there, so the list that boros reads never holds only a skipped check.
+The list of runs is read with no token and within a time limit.
+That call to GitHub was not tried from the sandbox where it was written, which does not reach GitHub: the tests run the script of the job with a stand-in for the program that calls.
+
 The summary is made from the events inside its window, but for two things.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
-It says of each entry how the trunk read after it, even when the reading came after its window: green, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
+It says of each entry how the trunk read after it, even when the reading came after its window: green, with the earlier run it stands on when the reading named one, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 
 ## A pull request as the record of a change
 

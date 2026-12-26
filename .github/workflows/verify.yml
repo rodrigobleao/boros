@@ -4,6 +4,12 @@ name: verify
 # boros waits for the checks of that commit and takes them for gates, so that the machine it works on
 # is free for the next stream. A pull request starts nothing: boros opens one only from a branch under
 # `boros/checks/`, and the push of that branch already runs these checks on the same commit.
+#
+# A push to the trunk whose tree already passed on a branch under `boros/checks/` stands on that run: the
+# job `earlier-run` looks for it by the tree, the jobs that judge the tree do not run, and a job named
+# `stands on run` and the number of that run passes in their place. boros reads that name, as
+# STANDS_ON_RUN_WORDS of the GitHub adapter declares it: the two change together. Every doubt counts as a
+# tree that was not checked, and everything runs then. `key-scan` reads commits, and runs on every push.
 on:
   push:
     branches: [main, "boros/checks/**"]
@@ -23,10 +29,78 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Looks, on the trunk, for a run of this workflow that a push to a branch under `boros/checks/` started,
+  # that passed as a whole, and whose head commit has the very tree of this push. The commits are never
+  # compared: the same files may enter as another commit. It is given no token, since the list of runs of
+  # a public repository is read without one. It never fails, which would read as a red trunk: it says in
+  # its log why no run was found, and everything runs.
+  earlier-run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - id: look
+        env:
+          TREE: ${{ github.event.head_commit.tree_id }}
+        run: |
+          if ! [[ "$TREE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "The push does not say which tree it brings, so every job runs."
+            exit 0
+          fi
+          list="$RUNNER_TEMP/earlier-runs.json"
+          if ! curl --silent --show-error --fail --max-time 20 \
+            --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?per_page=100" > "$list"; then
+            echo "GitHub did not give the list of earlier runs, so every job runs."
+            exit 0
+          fi
+          if ! alike=$(jq --exit-status --raw-output --arg tree "$TREE" --arg own "$GITHUB_RUN_ID" '
+            def how:
+              if .head_branch == "main" then "is a run of the trunk itself"
+              elif .event != "push" or (.head_branch | tostring | startswith("boros/checks/") | not)
+              then "was not started by a push to a branch of checks"
+              elif .conclusion == null then "has not ended"
+              elif .conclusion != "success" then "ended as \(.conclusion)"
+              else "passed" end;
+            .workflow_runs
+            | if type == "array" then . else error("it holds no list of runs") end
+            | map(select(.head_commit.tree_id == $tree and (.id | tostring) != $own) | "\(.id) \(how)")
+            | join("\n")' "$list"); then
+            echo "The list of earlier runs that GitHub gave could not be read, so every job runs."
+            exit 0
+          fi
+          run=$(printf '%s\n' "$alike" | sed -n 's/^\([1-9][0-9]*\) passed$/\1/p' | head -n 1)
+          if [ -n "$run" ]; then
+            echo "The tree of this push passed in run $run, so the trunk stands on it."
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+          elif [ -z "$alike" ]; then
+            echo "None of the newest 100 runs had the tree of this push, so every job runs."
+          else
+            echo "No run with the tree of this push is one to stand on, so every job runs:"
+            printf '%s\n' "$alike" | sed 's/^/run /'
+          fi
+
+  stands-on-run:
+    needs: earlier-run
+    if: needs.earlier-run.outputs.run != ''
+    name: stands on run ${{ needs.earlier-run.outputs.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RUN: ${{ needs.earlier-run.outputs.run }}
+        run: echo "The trunk stands on $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN, where the tree of this push passed."
+
   # Lint, the types and the rules of the repository say the same whenever they are asked about the same
   # tree, so they run in a job of their own: a project names this check as certain, and its refusal is
   # not asked again. The tests, which may fail now and then, are in the next job.
+  # On a branch `earlier-run` is skipped, and GitHub skips with it a job that needs it, unless the job's
+  # condition says otherwise: `!cancelled()` does, here and in the other jobs that judge the tree.
   static:
+    needs: earlier-run
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -46,6 +120,8 @@ jobs:
       - run: pnpm rules
 
   verify:
+    needs: earlier-run
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -81,6 +157,8 @@ jobs:
   # The tests that start a sandbox are skipped on the other runners, which lack what it needs on Linux.
   # macOS always has it, so a sandbox that cannot be started there fails its tests, and this job too.
   sandbox-on-macos:
+    needs: earlier-run
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -100,6 +178,9 @@ jobs:
   # scanner it builds against the public log of the checksums of modules, so that version is the same
   # code on every run. Only `.github/gitleaks.toml` lets a finding through, by its value and its file:
   # a comment in a file does not, and neither does a list of findings to ignore.
+  # It has no condition: an equal tree says nothing of a key that one commit added and the next took out.
+  # It and the shards of the mutation gate wait for no other job: boros reads the checks listed so far, and
+  # a list with only a skipped job would pass a candidate that nothing judged.
   key-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -139,7 +220,13 @@ jobs:
           "$(go env GOPATH)/bin/gitleaks" git --config .github/gitleaks.toml --log-opts="$commits" \
             --redact --no-banner --ignore-gitleaks-allow --exit-code 1 .
 
+  # Reads files of code with the rules of `.github/semgrep`. On a branch it reads every file that the
+  # branch changed since it left the trunk, and not only those of the last push: the trunk may stand on
+  # this run alone, so what an earlier push to the branch was refused for has to refuse this one too. When
+  # the trunk already holds the commit of a branch there is nothing to compare it with, and every file is read.
   pattern-scan:
+    needs: earlier-run
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -161,29 +248,32 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD:/src:ro" -w /src semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
             semgrep --test --metrics=off --disable-version-check .github/semgrep
-      - name: No file of code that the push changed holds a line a rule finds
+      - name: No file of code that the push to the trunk, or the whole branch, changed holds a line a rule finds
         env:
           BEFORE: ${{ github.event.before }}
         run: |
           code=(-- '*.ts' '*.mts' '*.js' '*.mjs' ':!.github/semgrep/**')
-          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            mapfile -t changed < <(git diff --name-only --diff-filter=d "$BEFORE" "$GITHUB_SHA" "${code[@]}")
-          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            mapfile -t changed < <(git ls-files "${code[@]}")
+          list="$RUNNER_TEMP/files-of-code"
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            git diff --name-only --diff-filter=d "$BEFORE" "$GITHUB_SHA" "${code[@]}" > "$list"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ] || git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            git ls-files "${code[@]}" > "$list"
           else
-            mapfile -t changed < <(git diff --name-only --diff-filter=d "origin/main...$GITHUB_SHA" "${code[@]}")
+            git diff --name-only --diff-filter=d "origin/main...$GITHUB_SHA" "${code[@]}" > "$list"
           fi
-          if [ "${#changed[@]}" -eq 0 ]; then
-            echo "The push changed no file of code, so the pattern scanner had nothing to read."
+          files=()
+          while IFS= read -r file; do files+=("$file"); done < "$list"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No file of code changed, so the pattern scanner had nothing to read."
             exit 0
           fi
           status=0
           docker run --rm --network none -v "$PWD:/src:ro" -w /src semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
             semgrep scan --config .github/semgrep --metrics=off --disable-version-check --error --json \
-            "${changed[@]}" > "$RUNNER_TEMP/pattern-scan.json" || status=$?
+            "${files[@]}" > "$RUNNER_TEMP/pattern-scan.json" || status=$?
           jq -r '.results[] | "\(.path):\(.start.line) \(.extra.message)"' "$RUNNER_TEMP/pattern-scan.json"
           if [ "$(jq '.paths.scanned | length' "$RUNNER_TEMP/pattern-scan.json")" -eq 0 ]; then
-            echo "The pattern scanner read none of the ${#changed[@]} files of code that the push changed."
+            echo "The pattern scanner read none of the ${#files[@]} files of code it was given."
             exit 1
           fi
           exit "$status"

@@ -76,6 +76,11 @@ describe("the walks that a property draws", () => {
     expect(missed, "kinds of event that no walk produced").toEqual([]);
   });
 
+  it("read a trunk green on checks that ran and on an earlier run that it stands on", () => {
+    const green = drawnTurns.flatMap(({ events }) => events.filter(({ type }) => type === "TrunkPassed"));
+    expect(new Set(green.map((event) => "standsOn" in event))).toEqual(new Set([true, false]));
+  });
+
   it("park a stream before and after it has its plan, for each way that one it was to come after may end", () => {
     const endings = drawnTurns.flatMap(({ before, command, after }) =>
       command.type === "AfterEnded" && after.status === "parked" && before.status !== "parked"
@@ -117,7 +122,13 @@ describe("a stream in the trunk whose trunk is not read yet", () => {
     const told = answers({ status: "merged", commit, trunk: { kind: "asked", reading: 2 } }, 7);
     expect(
       told.map((command) => (command.type === "ReportTrunk" ? command.outcome.kind : command.type)),
-    ).toEqual(["passed", "refused", "unread"]);
+    ).toEqual(["passed", "passed", "refused", "unread"]);
+    expect(told).toContainEqual({
+      type: "ReportTrunk",
+      commit,
+      reading: 2,
+      outcome: { kind: "passed", standsOn: { address: "https://forge.test/shop/runs/8", number: 8 } },
+    });
     expect(told).toContainEqual({
       type: "ReportTrunk",
       commit,

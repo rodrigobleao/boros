@@ -1,0 +1,12 @@
+{
+  "type": "ReportTrunk",
+  "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "reading": 1,
+  "outcome": {
+    "kind": "passed",
+    "standsOn": {
+      "address": "https://forge.test/shop/runs/41",
+      "number": 41
+    }
+  }
+}

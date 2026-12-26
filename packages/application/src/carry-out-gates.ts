@@ -5,7 +5,7 @@ import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
-import { remotelyChecked } from "./remote-checks.ts";
+import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
@@ -54,7 +54,9 @@ function untaken(thrown: unknown): GateOutcome {
  * first line is kept too when it is short: a check at a forge says there which check it is, how it
  * ended and where it is seen, and whoever mends the work needs that as much as the end.
  */
-export function withTail(outcome: GateOutcome): GateOutcome {
+export function withTail<Pass extends { readonly kind: "passed" }>(
+  outcome: Pass | GateRefusal,
+): Pass | GateRefusal {
   if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
   const { detail } = outcome;
   // Nothing, for output of one line: no line ends in it.

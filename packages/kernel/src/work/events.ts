@@ -292,7 +292,7 @@ export const changeEventSchemas = [
    */
   z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
   z.object({ type: z.literal("TrunkAskedAgain"), ...GateFailureSchema.shape }),
-  z.object({ type: z.literal("TrunkPassed") }),
+  z.object({ type: z.literal("TrunkPassed"), standsOn: PlaceSchema.optional() }),
   z.object({ type: z.literal("TrunkFailed"), ...GateFailureSchema.shape }),
   z.object({ type: z.literal("TrunkUnread"), why: SummarySchema }),
 ] as const;

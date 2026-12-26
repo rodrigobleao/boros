@@ -33,6 +33,8 @@ export const LINES_THAT_TELL_NOTHING = [
   SCANNER_IMAGE_NOT_PULLED_LINE,
 ];
 
+export const STANDS_ON_RUN_WORDS = "stands on run";
+
 /** How many entries of a list GitHub is asked for at a time: the most it gives. */
 export const PAGE_SIZE = 100;
 

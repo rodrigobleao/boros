@@ -82,6 +82,11 @@ export const place = fc
   .filter((raw) => PlaceSchema.safeParse(raw).success)
   .map((raw) => PlaceSchema.parse(raw));
 
+export const passedTrunk = fc.record(
+  { kind: fc.constant("passed" as const), standsOn: place },
+  { requiredKeys: ["kind"], noNullPrototype: true },
+);
+
 export const stepPathPattern = fc.constantFrom(
   "packages/api/**",
   "packages/kernel/src/*.ts",

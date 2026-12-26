@@ -127,7 +127,7 @@ async function judgeTrunkAtCommit(
 ): Promise<TrunkOutcome> {
   try {
     // why: a refusal longer than the log holds would never be recorded; held by "is red when a check printed more than the log holds, with its first line and the end of what it printed"
-    const outcome = withTail(await app.checks.judge(project, commit));
+    const outcome = withTail(await app.checks.judgeTrunk(project, commit));
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {

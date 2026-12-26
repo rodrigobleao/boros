@@ -8,6 +8,7 @@ import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
 import { EffectSchema, effectsAfter } from "./effects.ts";
 import { StreamEventSchema } from "./events.ts";
 import { failureOf } from "./ladder.ts";
+import { MAX_WEB_ADDRESS_CHARS } from "./place.ts";
 import { MAX_GATE_NAME_CHARS, MAX_STEPS, MAX_SUMMARY_CHARS, PlanSchema } from "./plan.ts";
 import { type Feedback, MAX_FINDING_CHARS, MAX_FINDINGS, MAX_GATE_DETAIL_CHARS, NO_USAGE } from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
@@ -85,6 +86,18 @@ describe("a stream that is told texts as long as their fields hold", () => {
     const longer = { ...refused, outcome: { kind: "failed", gate: filled("tests", 61), detail: "1 failed" } };
     expect(StreamCommandSchema.safeParse(refused).success).toBe(true);
     expect(StreamCommandSchema.safeParse(longer).success).toBe(false);
+  });
+
+  it("is told the longest address of the earlier run that the trunk stands on, and of none when it ran", () => {
+    const read = { type: "ReportTrunk", commit: commitNumber(1), reading: 1 } as const;
+    const standingOn = (address: string) =>
+      ({ ...read, outcome: { kind: "passed", standsOn: { address, number: 7 } } }) as const;
+    const longest = filled("https://forge.test/shop/runs/7?", MAX_WEB_ADDRESS_CHARS);
+    const ran = { ...read, outcome: { kind: "passed" } } as const;
+    expect(atItsLimits(standingOn("https://forge.test/shop/runs/7"))).toStrictEqual(standingOn(longest));
+    expect(atItsLimits(ran)).toStrictEqual(ran);
+    expect(StreamCommandSchema.safeParse(standingOn(longest)).success).toBe(true);
+    expect(StreamCommandSchema.safeParse(standingOn(`${longest}x`)).success).toBe(false);
   });
 });
 

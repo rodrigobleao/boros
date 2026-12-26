@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema, streamOf } from "@boros/application";
 import {
+  answerChecksOf,
   type CredentialProgram,
   credentialProgram,
   FakeGitHub,
@@ -22,7 +23,6 @@ import {
 const TIMEOUT_MS = 60_000;
 
 const REPOSITORY = "acme/shop";
-const CHECKED = /^\/repos\/acme\/shop\/commits\/([0-9a-f]{40})\/check-runs/;
 
 const keyOfGitHub = ["gh", "p_", "Q7w".repeat(12)].join("");
 
@@ -95,13 +95,10 @@ describe("a step whose work adds a key, with real git and a remote", () => {
         github.token,
       );
       const judged: string[] = [];
-      github.answer = (call) => {
-        const [, commit] = CHECKED.exec(call.path) ?? [];
-        if (commit === undefined) return undefined;
+      github.answer = answerChecksOf(REPOSITORY, (commit) => {
         judged.push(commit);
-        const run = { id: judged.length, name: "verify", status: "completed", conclusion: "success" };
-        return { status: 200, body: { check_runs: [run] } };
-      };
+        return [{ name: "verify", conclusion: "success" }];
+      });
       process.env[GITHUB_API_VARIABLE] = github.url;
       const unguard = reachOnly(github.url);
       try {

@@ -36,6 +36,8 @@ const ONE = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
 const REPOSITORY = /^\/repos\/([^/]+\/[^/]+)$/;
 const CHECK_RUNS = /^\/repos\/([^/]+\/[^/]+)\/commits\/[^/]+\/check-runs$/;
 
+const CHECK_SUITES = /^\/repos\/([^/]+\/[^/]+)\/commits\/[^/]+\/check-suites$/;
+
 /** What GitHub gives of a list when the call does not say how much. */
 const DEFAULT_PAGE_SIZE = 30;
 
@@ -173,6 +175,7 @@ export class FakeGitHub {
       const permissions = this.permissions === undefined ? {} : { permissions: this.permissions };
       return { status: 200, body: { full_name: repository, ...permissions } };
     }
+    if (CHECK_SUITES.test(path)) return { status: 200, body: { total_count: 0, check_suites: [] } };
     return CHECK_RUNS.test(path) ? { status: 200, body: { total_count: 0, check_runs: [] } } : undefined;
   }
 

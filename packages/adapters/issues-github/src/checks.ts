@@ -4,6 +4,7 @@ import {
   isCheckCoveredByCertainName,
   type ProjectConfig,
   type RemoteChecks,
+  type TrunkJudgement,
 } from "@boros/application";
 import {
   type CommitId,
@@ -12,22 +13,20 @@ import {
   MS_PER_MINUTE,
   MS_PER_SECOND,
 } from "@boros/kernel";
-import { z } from "zod";
 import { fetchAnnotationNamingTimeLimit } from "./annotations.ts";
+import { fetchEveryRunOfCommit, type Run } from "./check-runs.ts";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
 import type { LogReading } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
-import { attempt, call, type Reach } from "./rest.ts";
+import { attempt, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
+import { type AnsweringChecks, answeringChecksOfTrunk, fetchSuitesOfBranch } from "./trunk-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
 const POLL_MS = 15 * MS_PER_SECOND;
 
 /** A forge starts the checks of a commit within seconds. Past this, no workflow is going to start one. */
 const START_GRACE_MS = 3 * MS_PER_MINUTE;
-
-/** The most checks of one commit that are read: the most GitHub gives at a time. */
-const MAX_CHECKS = 100;
 
 /** The ways a check ends that do not refuse the work. */
 const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
@@ -46,16 +45,6 @@ const SKIPPED_RUN_WEIGHT = 0;
 const ENDED_RUN_WEIGHT = 1;
 const UNFINISHED_RUN_WEIGHT = 2;
 const REFUSING_RUN_WEIGHT = 3;
-
-const RunSchema = z.object({
-  id: z.number().int(),
-  name: z.string().min(1),
-  status: z.string(),
-  conclusion: z.string().nullable(),
-  html_url: z.string().nullish(),
-});
-type Run = z.infer<typeof RunSchema>;
-const RunsSchema = z.object({ check_runs: z.array(RunSchema) });
 
 export type GitHubChecksOptions = {
   /** Where the API of GitHub is. A test names a server of its own. */
@@ -160,7 +149,27 @@ type Look = {
   readonly rerun: Set<number>;
   /** How long the judgement has waited. */
   readonly waitedMs: number;
+  readonly trunkBranch: string | undefined;
 };
+
+function timeOfProjectMs(look: Look): number {
+  return look.asked.timeoutMinutes * MS_PER_MINUTE;
+}
+
+function isPastTimeToStart(look: Look): boolean {
+  return look.waitedMs >= Math.min(START_GRACE_MS, timeOfProjectMs(look));
+}
+
+async function fetchAnsweringChecks(look: Look): Promise<AnsweringChecks> {
+  const { reach, asked, commit, trunkBranch } = look;
+  if (trunkBranch === undefined)
+    return { every: await fetchEveryRunOfCommit(reach, asked.repository, commit) };
+  // why: the last checks of a run that ends between the two calls would be missed; held by "is refused by a check that was listed while boros asked whether the run had ended"
+  const suites = await fetchSuitesOfBranch(reach, asked.repository, commit, trunkBranch);
+  const listed = await fetchEveryRunOfCommit(reach, asked.repository, commit);
+  const ofTrunk = answeringChecksOfTrunk(listed, suites, asked.repository);
+  return ofTrunk ?? { every: isPastTimeToStart(look) ? listed : [] };
+}
 
 /**
  * The checks that GitHub runs on a commit, as one more gate of a project: the workflows of the
@@ -211,10 +220,10 @@ export class GitHubChecks implements RemoteChecks {
    */
   private async settle(
     look: Look,
-    every: readonly Run[],
+    { every, inUnendedRun, standsOn }: AnsweringChecks,
     dropped: readonly Run[],
     blind: readonly Run[],
-  ): Promise<GateOutcome | undefined> {
+  ): Promise<TrunkJudgement | undefined> {
     const { reach, asked, commit } = look;
     for (const run of dropped) {
       const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
@@ -226,6 +235,11 @@ export class GitHubChecks implements RemoteChecks {
       if (isRunEndedForTime(run, log, annotation))
         return outcomeOfRefusedCheck(run, log, [], beside, annotation);
     }
+    if (inUnendedRun) {
+      if (look.waitedMs < timeOfProjectMs(look)) return undefined;
+      const told = `the workflow run of the check ${inUnendedRun.name} did not end in ${asked.timeoutMinutes} minutes.`;
+      throw notJudged(commit, `${told}${whereOf(inUnendedRun)}`);
+    }
     const [unsure] = blind;
     if (unsure) {
       throw notJudged(
@@ -234,7 +248,7 @@ export class GitHubChecks implements RemoteChecks {
       );
     }
     const [first] = dropped;
-    if (!first) return { kind: "passed" };
+    if (!first) return { kind: "passed", ...(standsOn === undefined ? {} : { standsOn }) };
     const ran = every.filter((run) => run.name === first.name && run.conclusion !== "skipped").length;
     const told = `the check ${first.name} ended as ${first.conclusion}. Times it was run: ${ran}.${whereOf(first)}`;
     if (ran > asked.reruns) throw notJudged(commit, told);
@@ -250,13 +264,11 @@ export class GitHubChecks implements RemoteChecks {
    * One look at the checks of a commit. Answers how they ended, or nothing while there is something
    * to wait for. A check that refused the work ends the wait at once, whatever the others do.
    */
-  private async look(look: Look): Promise<GateOutcome | undefined> {
+  private async look(look: Look): Promise<TrunkJudgement | undefined> {
     const { reach, commit, waitedMs } = look;
     const { repository, timeoutMinutes } = look.asked;
-    // Every run of each check and not only its newest: how many there are is how many times it was run.
-    const path = `/repos/${repository}/commits/${commit}/check-runs?per_page=${MAX_CHECKS}&filter=all`;
-    const every = RunsSchema.parse(await call(reach, "GET", path)).check_runs;
-    const runs = answeringRunOfEachCheck(every);
+    const answering = await fetchAnsweringChecks(look);
+    const runs = answeringRunOfEachCheck(answering.every);
     const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
     const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
     const failed = certainChecksFirst(
@@ -271,28 +283,40 @@ export class GitHubChecks implements RemoteChecks {
         return outcomeOfRefusedCheck(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
       blind.push(refused);
     }
-    const patienceMs = timeoutMinutes * MS_PER_MINUTE;
     // Nothing judged a commit that no check was started for, however little time the project gives.
-    if (runs.length === 0 && waitedMs >= Math.min(START_GRACE_MS, patienceMs)) {
+    if (runs.length === 0 && isPastTimeToStart(look)) {
       throw notJudged(commit, "no check was started for it.");
     }
     const slow = runs.find((run) => run.status !== "completed" || look.rerun.has(run.id));
-    if (slow && waitedMs >= patienceMs) {
+    if (slow && waitedMs >= timeOfProjectMs(look)) {
       const detail = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
       return { kind: "failed", gate: gateOf(slow), detail };
     }
     if (slow || runs.length === 0) return undefined;
-    return this.settle(look, every, dropped, blind);
+    return this.settle(look, answering, dropped, blind);
   }
 
-  async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
+  judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
+    return this.judgeChecksOf(project, commit);
+  }
+
+  judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {
+    return this.judgeChecksOf(project, commit, project.remote?.branch ?? project.trunk);
+  }
+
+  private async judgeChecksOf(
+    project: ProjectConfig,
+    commit: CommitId,
+    trunkBranch?: string,
+  ): Promise<TrunkJudgement> {
     const asked = project.checks;
     if (asked === undefined) throw new Error(`The project ${project.id} names no checks at its remote.`);
     const started = this.now();
     const rerun = new Set<number>();
     for (;;) {
       const reach = await this.reach(project);
-      const outcome = await this.look({ reach, asked, commit, rerun, waitedMs: this.now() - started });
+      const waitedMs = this.now() - started;
+      const outcome = await this.look({ reach, asked, commit, rerun, waitedMs, trunkBranch });
       if (outcome) return outcome;
       await this.pause(POLL_MS);
     }

@@ -1,7 +1,7 @@
-import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS } from "@boros/kernel";
+import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from "@boros/kernel";
 import { clipTo } from "../ask-runtime.ts";
 import type { ProjectConfig } from "../project.ts";
-import type { RemoteChecks } from "../remote-checks.ts";
+import type { RemoteChecks, TrunkJudgement } from "../remote-checks.ts";
 
 /**
  * A check that the remote ran on a commit, and how it ended: well, refusing the work and why, or
@@ -56,6 +56,7 @@ export class FakeChecks implements RemoteChecks {
   readonly judged: CommitId[] = [];
   /** What the checks say of each commit they were not told the checks of. They pass unless a test says otherwise. */
   onChecks: (commit: CommitId) => GateOutcome = () => ({ kind: "passed" });
+  earlierRunOfTrunk: (commit: CommitId) => Place | undefined = () => undefined;
   private readonly runs = new Map<CommitId, readonly RanCheck[]>();
   /** How many of the next questions are to be held, and the way to let each held one go. */
   private toHold = 0;
@@ -88,5 +89,11 @@ export class FakeChecks implements RemoteChecks {
     }
     const checks = this.runs.get(commit);
     return checks === undefined ? this.onChecks(commit) : outcomeOf(commit, checks);
+  }
+
+  async judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {
+    const outcome = await this.judge(project, commit);
+    const standsOn = this.earlierRunOfTrunk(commit);
+    return outcome.kind === "failed" || standsOn === undefined ? outcome : { kind: "passed", standsOn };
   }
 }

@@ -1,6 +1,10 @@
-import type { CommitId, GateOutcome, StreamId } from "@boros/kernel";
+import type { CommitId, GateOutcome, Place, StreamId } from "@boros/kernel";
 import type { Application } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+
+export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
+
+export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Place } | GateRefusal;
 
 /**
  * Checks that run where the remote of a project is, and not on this machine: the ones that a forge
@@ -19,6 +23,8 @@ export interface RemoteChecks {
    * same.
    */
   judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome>;
+
+  judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement>;
 }
 
 /**
