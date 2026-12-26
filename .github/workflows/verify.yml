@@ -78,6 +78,23 @@ jobs:
       # named, and the whole check is not asked again.
       - run: pnpm test --retry=1 --config vitest.forge.config.ts
 
+  # The tests that start a sandbox are skipped on the other runners, which lack what it needs on Linux.
+  # macOS always has it, so a sandbox that cannot be started there fails its tests, and this job too.
+  sandbox-on-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test packages/adapters/sandbox-srt/ --retry=1 --config vitest.forge.config.ts
+
   # Looks for a key in the commits that a push brings, with a published scanner: work pushed by hand
   # never passes through boros, which looks for one itself before it offers a stream. Go checks the
   # scanner it builds against the public log of the checksums of modules, so that version is the same
