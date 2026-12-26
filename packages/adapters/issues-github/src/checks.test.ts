@@ -124,18 +124,26 @@ describe("the checks that GitHub runs on a commit", () => {
       kind: "failed",
       gate: "audit",
       detail: `The check audit at the remote ended as timed_out. https://github.com/${REPOSITORY}/runs/9\nThe end of what it printed:\ntoo slow\n\nThese checks refused the work too: mutation, verify.`,
+      certain: false,
     });
   });
 
-  it.each(["failure", "timed_out", "action_required", "a way that nobody knows", null])(
+  it.each([
+    ["failure", {}],
+    ["timed_out", { certain: false }],
+    ["action_required", {}],
+    ["a way that nobody knows", {}],
+    [null, {}],
+  ])(
     "refuse the work when a check ended as %s, also without its log",
-    async (conclusion) => {
+    async (conclusion, saidOfCertainty) => {
       const opened = await stage.open();
       const { checks, project } = checksOf(opened, [[run("verify", "completed", conclusion, 7)]]);
       expect(await checks.judge(project, COMMIT)).toEqual({
         kind: "failed",
         gate: "verify",
         detail: `The check verify at the remote ended as ${conclusion}. https://github.com/${REPOSITORY}/runs/7`,
+        ...saidOfCertainty,
       });
       // GitHub was asked for the checks and for the log, and for nothing else.
       expect(opened.github.asked()).toEqual([`GET ${RUNS}`, `GET /repos/${REPOSITORY}/actions/jobs/7/logs`]);

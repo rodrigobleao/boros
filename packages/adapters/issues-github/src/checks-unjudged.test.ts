@@ -132,6 +132,7 @@ describe("a check that GitHub ended before it judged the work", () => {
       kind: "failed",
       gate: "verify",
       detail: `The check verify at the remote ended as cancelled. ${SEEN(7)}\nThe end of what it printed:\n41 tests passed\n##[error]The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 30 minutes.\n##[error]The operation was canceled.\n`,
+      certain: false,
     });
     expect(changed()).toEqual([]);
   });
@@ -239,6 +240,7 @@ describe("a check that refused the work, beside one that GitHub ended", () => {
       kind: "failed",
       gate: "verify",
       detail: `The check verify at the remote ended as cancelled. ${SEEN(7)}\nThe end of what it printed:\n41 tests passed\n##[error]The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 30 minutes.\n##[error]The operation was canceled.\n\nThese checks did not end well either: audit (cancelled), zip (cancelled).`,
+      certain: false,
     });
     expect(changed()).toEqual([]);
   });

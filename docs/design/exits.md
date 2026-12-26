@@ -34,7 +34,7 @@ boros's own checks of a candidate.
 - Each refuses as `conflict-marks` and `candidate` do (`:21`, `:38`): a refusal that is certain, in words for whoever did the work.
 - `keys` runs for every project, also one that names no remote and no checks.
 - `checks-definition` reads the paths that the candidate changes from `Workspaces.changes` (`ports.ts:256`), which is there already.
-- One function says whether a refusal is certain, for a gate and for a check at the remote; it takes the place of `withCertainty` (`carry-out-gates.ts:66`) and of the lines `remote-checks.ts:40-42`.
+- One function says whether a refusal is certain, for a gate and for a check at the remote; it takes the place of `withCertainty` (`carry-out-gates.ts:66`) and of the lines `remote-checks.ts:40-43`.
 
 The key check.
 

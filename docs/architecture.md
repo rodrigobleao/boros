@@ -593,6 +593,11 @@ A project may name checks at its remote: the workflows that its forge runs on ev
 When the gates of this machine passed, which are the cheap ones, boros takes the candidate of the round to a branch of its own at the remote, `boros/checks/` and the name of the stream.
 Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
 A project says which of them are certain.
+A name that it gives there covers the check of that very name and the jobs of its matrix, which are the checks whose name is that name, a space and anything more: `mutation` covers `mutation shard 3` and `mutation (3)`, and neither `mutation-report` nor `mutations`.
+The name of a check that is longer than a gate name holds is compared as boros cut it.
+The refusal of a check that such a name covers counts at once, and it is told before the refusals of the other checks.
+A check that the forge ended for time, at a limit of the forge or of the job, is no certain refusal whatever its name: it is asked again like any other, and is not told before the others.
+The adapter says so with the refusal, since it alone knows how the check ended, and the name does not change what it said.
 The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each other's checks, and a stream that waits for its own holds no place of the policy.
 The wait is an effect of its own, asked for once the gates of this machine passed: a boros that died during it asks the checks about the same commit again, and runs no gate again.
 

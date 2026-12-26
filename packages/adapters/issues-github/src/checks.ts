@@ -1,5 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { clipTo, type ProjectConfig, type RemoteChecks } from "@boros/application";
+import {
+  clipTo,
+  isCheckCoveredByCertainName,
+  type ProjectConfig,
+  type RemoteChecks,
+} from "@boros/application";
 import {
   type CommitId,
   type GateOutcome,
@@ -31,6 +36,8 @@ const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skip
  * work is not refused for them: the forge is asked to run the check again.
  */
 const NOT_JUDGED: ReadonlySet<string | null> = new Set(["cancelled", "startup_failure", "stale"]);
+
+const ENDED_FOR_TIME_CONCLUSION = "timed_out";
 
 const SKIPPED_RUN_WEIGHT = 0;
 const ENDED_RUN_WEIGHT = 1;
@@ -92,8 +99,15 @@ function gateOf(run: Run): string {
 }
 
 function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): Run[] {
-  const isCertain = (run: Run) => certain.includes(gateOf(run));
+  const isCertain = (run: Run) =>
+    run.conclusion !== ENDED_FOR_TIME_CONCLUSION &&
+    certain.some((name) => isCheckCoveredByCertainName(gateOf(run), name));
   return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
+}
+
+function isRunEndedForTime(run: Run, log: LogReading): boolean {
+  if (run.conclusion === ENDED_FOR_TIME_CONCLUSION) return true;
+  return NOT_JUDGED.has(run.conclusion) && log.ranOutOfTime;
 }
 
 /**
@@ -118,6 +132,7 @@ function outcomeOfRefusedCheck(
     kind: "failed",
     gate: gateOf(run),
     detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${also}${beside}`,
+    ...(isRunEndedForTime(run, log) ? { certain: false } : {}),
   };
 }
 
@@ -199,7 +214,7 @@ export class GitHubChecks implements RemoteChecks {
     for (const run of dropped) {
       const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
       const beside = dropped.filter((each) => each !== run);
-      if (log.ranOutOfTime) return outcomeOfRefusedCheck(run, log, [], beside);
+      if (isRunEndedForTime(run, log)) return outcomeOfRefusedCheck(run, log, [], beside);
     }
     const [unsure] = blind;
     if (unsure) {
