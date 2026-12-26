@@ -3,7 +3,7 @@ import type { Held } from "../policy/request.ts";
 import { diagnoseRoutingOf, plannerOf, routeOf } from "../policy/routing.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason } from "./plan.ts";
+import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { Feedback, Route } from "./run.ts";
 
@@ -47,7 +47,7 @@ export type Rung =
   | { readonly kind: "diagnose"; readonly route: Route }
   | { readonly kind: "rescue"; readonly clean: boolean; readonly newSession: boolean }
   | { readonly kind: "compete"; readonly contender: number }
-  | { readonly kind: "replan" }
+  | { readonly kind: "replan"; readonly step: number }
   | { readonly kind: "park" };
 
 /**
@@ -63,19 +63,18 @@ function isOfSameModel(route: Route, other: Route): boolean {
   return route.runtime === other.runtime && route.model === other.model;
 }
 
-/**
- * The ladder. The order is fixed, and no model chooses it: the same hands again, a diagnosis, the
- * rescue, each contender in turn, a new plan of what is left, and then the stream is parked. A rung
- * that the policy does not name is skipped. None is taken twice for a step until the stream is
- * planned again, because each one leaves its mark in the progress of the stream, and a stream that
- * a contender holds is past the rescue even when the policy named one only later.
- *
- * A stream whose steps were all sealed is a change that is committed. It is repaired where it is,
- * with what a review found, what the trunk took first, or what its gates said once it was put on
- * top of a trunk that moved under it, so the rungs that start a step again are not for it: it has
- * its tries and the rescue, which goes on from the commit.
- */
+function earliestStepFoundAgainst(plan: Plan, feedback: Feedback): number | undefined {
+  if (feedback.kind !== "review_rejected") return undefined;
+  const steps = feedback.findings.flatMap(({ againstStep }) =>
+    againstStep !== undefined && againstStep < plan.length ? [againstStep] : [],
+  );
+  return steps.length === 0 ? undefined : Math.min(...steps);
+}
+
 export function nextRung(progress: Progress, policy: Policy, feedback: Feedback): Rung {
+  const hasReplanLeft = progress.replans < policy.replan.times;
+  const wronglyAsked = earliestStepFoundAgainst(progress.plan, feedback);
+  if (wronglyAsked !== undefined && hasReplanLeft) return { kind: "replan", step: wronglyAsked };
   if (triesLeft(progress, policy, feedback)) return { kind: "retry" };
   const startsAgain = !progress.allSealed;
   const { rescue, compete } = policy.routes;
@@ -90,7 +89,7 @@ export function nextRung(progress: Progress, policy: Policy, feedback: Feedback)
   }
   const contender = progress.contender === undefined ? 0 : progress.contender + 1;
   if (startsAgain && contender < compete.length) return { kind: "compete", contender };
-  if (startsAgain && progress.replans < policy.replan.times) return { kind: "replan" };
+  if (startsAgain && hasReplanLeft) return { kind: "replan", step: progress.step };
   return { kind: "park" };
 }
 
@@ -124,6 +123,6 @@ export function climb(
     case "compete":
       return [{ ...granted, rescue: false, contender: rung.contender, clean: true, newSession: true }];
     case "replan":
-      return [{ type: "ReplanningStarted", step, feedback, route: plannerOf(policy) }];
+      return [{ type: "ReplanningStarted", step: rung.step, feedback, route: plannerOf(policy) }];
   }
 }

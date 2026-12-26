@@ -12,6 +12,7 @@ export {
   PublicFindingSchema,
   publicOf,
 } from "./checkup.ts";
+export { GUIDE_FILES } from "./comment-rule.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
 export { gigabytesIn } from "./disk.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";

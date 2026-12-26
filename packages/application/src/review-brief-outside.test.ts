@@ -77,6 +77,8 @@ Its risk tier is T2.
 
 No automatic check ran on this change.
 
+A step of the plan may ask for what a rule of this repository forbids. Work that obeyed the rule is right: give no finding against it for what that step asked and the rule forbids. Answer reject with a finding against the plan instead, which has the plan made again from that step: fill its field \`stepAgainstRule\` with the number of the step, name the rule in its problem, and give as its evidence the words of the step and those of the rule, with the file that states it. Leave that field out of every other finding.
+
 Leave style to the linter.
 
 Answer approve when you found no problem that has evidence. Otherwise answer reject, with one finding for each problem: only the first 10 are kept.`,

@@ -57,6 +57,24 @@ export function describePathsChangedByStep(name: string, make: MakeWorkspaces): 
       expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["model.txt", "prices.txt"]);
     });
 
+    it("answers for a new step that takes the place of an earlier one what it changed on top of the commits of the steps it replaces, which stay", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, { "README.md": "A shop of books.\n" }, 1);
+      await sealed(under, first, { "model.txt": "a book\n" }, 2);
+      const reviewed = await sealed(under, first, { "endpoint.txt": "GET /books\n" }, 3);
+      await workspaces.clearAndKeepReviewed(project, first, reviewed);
+      const { path } = await workspaces.prepare(project, first);
+      expect(await under.read(path, "model.txt")).toBe("a book\n");
+      expect(await under.read(path, "endpoint.txt")).toBe("GET /books\n");
+      await under.write(path, "prices.txt", "12\n");
+      await workspaces.seal(project, first, { ...labelOf(4), step: 1 });
+
+      expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["prices.txt"]);
+      expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["prices.txt"]);
+      expect(await under.read(path, "endpoint.txt")).toBe("GET /books\n");
+    });
+
     it("answers a file removed, a file added and a rename as one that went and one that came, from the root of the repository", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

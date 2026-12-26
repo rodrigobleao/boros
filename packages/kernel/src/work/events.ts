@@ -184,14 +184,12 @@ export const ladderEventSchemas = [
     movesTo,
     usage: RunUsageSchema,
   }),
-  /** Nothing finished the step, and a new plan is asked for it and for every step after it. */
   z.object({
     type: z.literal("ReplanningStarted"),
     step: StepIndexSchema,
     feedback: FeedbackSchema,
     route: RouteSchema,
   }),
-  /** The step that failed and every step after it are replaced by these. The sealed ones stay. */
   z.object({
     type: z.literal("StreamReplanned"),
     step: StepIndexSchema,

@@ -23,7 +23,7 @@ const finding = {
 
 const REFUSED = "An earlier answer to this review could not be used. It was refused because:";
 const WHY_FINDINGS =
-  "The reviewer ended without the verdict that was asked. What was wrong: findings (An approval lists no findings: answer reject with them, or approve with none).";
+  "The reviewer ended without the verdict that was asked. What was wrong: findings (An approval lists no findings but ones that fill reasonKeptIn: answer reject with the others, or approve without them).";
 
 describe("an approval that lists findings", () => {
   it("is no verdict: the reviewer is told why and asked again", async () => {

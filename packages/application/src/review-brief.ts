@@ -6,6 +6,7 @@ import {
   type Outside,
   type Tier,
 } from "@boros/kernel";
+import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
 import type { GateSpec } from "./project.ts";
 import { oneLine } from "./text.ts";
@@ -36,6 +37,7 @@ export type ReviewBriefInput = {
   /** How to review here: the text of the `review` skill. */
   readonly guidance: string;
   readonly reviewNotes?: readonly string[] | undefined;
+  readonly commentRule?: CommentRule | undefined;
   /** What an earlier review of this change found, when the change comes back after being sent away. */
   readonly earlier?: readonly Finding[];
   /** What of its own judges the change touches, when it touches any. */
@@ -217,6 +219,12 @@ function assumed(assumptions: readonly string[]): string {
   return `What the planner took for granted, where the request did not say:\n${lines}`;
 }
 
+const DELETED_COMMENTS =
+  "A comment that the change deleted is not a finding when its reason is kept where this rule sends it: in a test, in a line of a kind that the rule allows, such as a `// why:` line, or in a document of the repository, such as docs/architecture.md. Do not reject for such a comment: if you list it, fill the field `reasonKeptIn` of its finding with the path where the reason is kept. A deleted comment whose reason is lost is still a finding, with that field left out. The same holds when a step of the plan asked for the comment.";
+
+const STEP_AGAINST_A_RULE =
+  "A step of the plan may ask for what a rule of this repository forbids. Work that obeyed the rule is right: give no finding against it for what that step asked and the rule forbids. Answer reject with a finding against the plan instead, which has the plan made again from that step: fill its field `stepAgainstRule` with the number of the step, name the rule in its problem, and give as its evidence the words of the step and those of the rule, with the file that states it. Leave that field out of every other finding.";
+
 function listProjectReviewNotes(reviewNotes: readonly string[]): string {
   if (reviewNotes.length === 0) return "";
   return `What this project asks of a review:\n${reviewNotes.map((note) => `- ${note}`).join("\n")}`;
@@ -249,8 +257,10 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     checked(gates),
     flakedCheck(input.flaked),
     ownJudges(input.judges),
+    STEP_AGAINST_A_RULE,
     guidance.trim(),
     listProjectReviewNotes(input.reviewNotes ?? []),
+    describeCommentRule(input.commentRule, DELETED_COMMENTS),
     again ? `The earlier review found these problems:\n${listFindingsWithEvidence(earlier)}` : "",
     answer,
     refusedAnswer(input.refused),

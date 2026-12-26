@@ -21,7 +21,7 @@ const MAX_LISTED = 200;
 const MAX_DOMAIN_CHARS = 253;
 
 // why: a review brief may hold every part at its own limit, and a request with a longer one never starts; held by "parses as a run request with every part of it as long as it may be"
-const MAX_BRIEF_CHARS = 100_000;
+const MAX_BRIEF_CHARS = 105_000;
 
 /** What a runtime says about how a run ended. It is clipped again before it becomes an event. */
 export const MAX_ENDING_CHARS = 10_000;
@@ -225,6 +225,10 @@ export const RUN_VERDICT_JSON_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+export function hasReasonKeptElsewhere(finding: { readonly reasonKeptIn?: string | undefined }): boolean {
+  return finding.reasonKeptIn !== undefined && finding.reasonKeptIn.trim() !== "";
+}
+
 /**
  * What a reviewer answers. The findings are read leniently and cut to size afterwards: a review
  * that found problems must not be lost because it wrote too much about one of them. An approval
@@ -241,13 +245,16 @@ export const ReviewVerdictSchema = z
           line: z.number().int().positive().optional(),
           problem: z.string().min(1),
           evidence: z.string().min(1),
+          reasonKeptIn: z.string().optional(),
+          stepAgainstRule: z.number().optional(),
         }),
       )
       .default([]),
   })
-  .refine((answer) => answer.verdict === "reject" || answer.findings.length === 0, {
+  .refine((answer) => answer.verdict === "reject" || answer.findings.every(hasReasonKeptElsewhere), {
     path: ["findings"],
-    message: "An approval lists no findings: answer reject with them, or approve with none",
+    message:
+      "An approval lists no findings but ones that fill reasonKeptIn: answer reject with the others, or approve without them",
   });
 export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
 
@@ -258,12 +265,12 @@ export const REVIEW_VERDICT_JSON_SCHEMA = {
       type: "string",
       enum: ["approve", "reject"],
       description:
-        "approve when you found no problem that has evidence, with an empty list of findings; reject otherwise",
+        "approve when you found no problem that has evidence, with no finding but one that fills reasonKeptIn; reject otherwise",
     },
     findings: {
       type: "array",
       description:
-        "One entry for each problem. Empty when you approve: an approval that lists one is refused.",
+        "One entry for each problem. Empty when you approve, but for one that fills reasonKeptIn: an approval that lists any other is refused.",
       items: {
         type: "object",
         properties: {
@@ -274,6 +281,16 @@ export const REVIEW_VERDICT_JSON_SCHEMA = {
             type: "string",
             description:
               "What shows it: a command you ran and what it printed, or the lines that contradict each other",
+          },
+          reasonKeptIn: {
+            type: "string",
+            description:
+              "Only for a comment that the change deleted: where its reason is kept now, as the path of the test, of the file with the `// why:` line or of the document. A finding that fills this is not held against the change. Leave it out when the reason is lost, and for every other problem",
+          },
+          stepAgainstRule: {
+            type: "integer",
+            description:
+              "Only for a finding against the plan: the number, as the steps are listed, of the step that asks for what a rule of the repository forbids. Leave it out for every other problem",
           },
         },
         required: ["path", "problem", "evidence"],

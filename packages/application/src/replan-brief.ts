@@ -1,22 +1,32 @@
-import { type Diagnosis, type Feedback, type GateFailure, MAX_STEPS, type Plan } from "@boros/kernel";
+import {
+  type Diagnosis,
+  type Feedback,
+  type Finding,
+  type GateFailure,
+  MAX_STEPS,
+  type Plan,
+} from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
 import { commandsOf, diagnosisTold, failureTold, refusalsTold } from "./brief.ts";
+import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
+import { listFindingsWithEvidence } from "./findings-told.ts";
+import { STEPS_FOLLOW_COMMENT_RULE } from "./plan-brief.ts";
 import type { GateSpec } from "./project.ts";
 
 export type ReplanBriefInput = {
   readonly intent: string;
   /** The plan as it was, whole. */
   readonly plan: Plan;
-  /** The step that nothing finished. The steps before it are sealed. */
   readonly step: number;
+  readonly trunk: string;
   readonly gates: readonly GateSpec[];
   /** How to plan here: the text of the `plan` skill. */
   readonly guidance: string;
-  /** The failure that the step could not get past. */
   readonly feedback: Feedback;
   readonly diagnosis?: Diagnosis | undefined;
   /** What the gates answered to the attempts at the step, each distinct refusal once. */
   readonly refusals?: readonly GateFailure[] | undefined;
+  readonly commentRule?: CommentRule | undefined;
 };
 
 /**
@@ -59,33 +69,82 @@ function laterTold(plan: Plan, failed: number): string {
   return ["The steps after it, which were asked like this and are planned again too:", ...told].join("\n\n");
 }
 
-/**
- * What a planner is told to plan again what is left: what was wanted, the plan as it was, the step
- * that failed as it was asked, why it failed, and how many steps the stream still has room for.
- */
-export function replanBriefOf(input: ReplanBriefInput): string {
-  const { intent, plan, step, gates, guidance, feedback, diagnosis } = input;
-  // The first of the steps that are left is the one that failed.
-  const [asked] = plan
-    .slice(step)
-    .map(({ title, instructions }) => `${title}\n${clipTo(instructions, MAX_FAILED_STEP_CHARS)}`);
-  const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
+type ReplanBriefParts = {
+  readonly frame: string;
+  readonly whatHappened: readonly string[];
+  readonly answer: string;
+};
+
+function showStepAsAsked(plan: Plan, step: number): string {
+  return plan
+    .slice(step, step + 1)
+    .map(({ title, instructions }) => `${title}\n${clipTo(instructions, MAX_FAILED_STEP_CHARS)}`)
+    .join("");
+}
+
+function describeStepThatFailed(input: ReplanBriefInput): ReplanBriefParts {
+  const { plan, step, feedback } = input;
   const sealed =
     step === 0
       ? "None of its steps is done."
       : "The steps that are done stay as they are, and are not planned again.";
+  return {
+    frame: FRAME,
+    whatHappened: [
+      `${planTold(plan, step)}\n${sealed}`,
+      `The step that failed was asked like this:\n${showStepAsAsked(plan, step)}`,
+      laterTold(plan, step),
+      `${failureTold(feedback)}\n${HERE}`,
+      refusalsTold(input.refusals ?? [], feedback),
+      diagnosisTold(input.diagnosis),
+    ],
+    answer: ANSWER,
+  };
+}
+
+const FRAME_OF_REVIEWED_CHANGE =
+  "You are planning again a part of a piece of work in this repository. Every step of it is done and committed, and a review of the whole found that one of them was wrongly asked, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.";
+
+function listCommittedSteps(plan: Plan, step: number): string {
+  const titles = plan.map(({ title }, index) => `${index + 1}. ${title}`);
+  const kept =
+    step === 0 ? [] : [`The steps before step ${step + 1} stay as they are, and are not planned again.`];
+  return ["The plan as it was, with every step done and committed:", ...titles, ...kept].join("\n");
+}
+
+function describeReviewedChange(
+  { plan, step, trunk }: ReplanBriefInput,
+  findings: readonly Finding[],
+): ReplanBriefParts {
+  const wronglyAsked = `step ${step + 1}`;
+  return {
+    frame: FRAME_OF_REVIEWED_CHANGE,
+    whatHappened: [
+      listCommittedSteps(plan, step),
+      `See the work of all of them with: git diff ${trunk}...HEAD\nIt stays on the branch, and the first of the new steps starts from it.`,
+      `The review found that ${wronglyAsked} asks for what a rule of the repository forbids. These are all the problems it found:\n${listFindingsWithEvidence(findings)}`,
+      `What ${wronglyAsked} asked:\n${showStepAsAsked(plan, step)}`,
+      laterTold(plan, step),
+    ],
+    answer: `Answer with the steps that take the place of ${wronglyAsked} and of every step after it, in the order they are carried out. They start from the committed work, so they correct it and do not do it again: ask only for what has to change in it. Ask for nothing that the rule forbids, and have every other problem that the review found settled too. Say what you took for granted where the request did not say.`,
+  };
+}
+
+export function replanBriefOf(input: ReplanBriefInput): string {
+  const { intent, step, gates, guidance, feedback } = input;
+  const { frame, whatHappened, answer } =
+    feedback.kind === "review_rejected"
+      ? describeReviewedChange(input, feedback.findings)
+      : describeStepThatFailed(input);
+  const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   return [
-    FRAME,
+    frame,
     `What is wanted:\n${intent}`,
-    `${planTold(plan, step)}\n${sealed}`,
-    `The step that failed was asked like this:\n${asked}`,
-    laterTold(plan, step),
-    `${failureTold(feedback)}\n${HERE}`,
-    refusalsTold(input.refusals ?? [], feedback),
-    diagnosisTold(diagnosis),
+    ...whatHappened,
     checks,
     guidance.trim(),
-    `${ANSWER}\nThe stream has room for ${MAX_STEPS - step} more steps at most.`,
+    describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
+    `${answer}\nThe stream has room for ${MAX_STEPS - step} more steps at most.`,
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");

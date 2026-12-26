@@ -78,11 +78,6 @@ export type Progress = {
   /** How many times the stream got a new plan of what was left. */
   readonly replans: number;
   readonly runsWithoutTurnInARow: number;
-  /**
-   * Whether every step was sealed once. From then on a run repairs a change that is committed, for
-   * a review that found problems, a trunk that took the same lines first or a trunk that moved under
-   * it and broke it, and its step is not started again.
-   */
   readonly allSealed: boolean;
   readonly outsideOfSteps: readonly (Outside | undefined)[];
   /** What the last assessment of the change found. Nothing before the change was first assessed. */

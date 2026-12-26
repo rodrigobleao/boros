@@ -1,5 +1,6 @@
 import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "@boros/kernel";
 import { commandsOf } from "./brief.ts";
+import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
 import type { GateSpec } from "./project.ts";
 
 export type PlanBriefInput = {
@@ -9,6 +10,7 @@ export type PlanBriefInput = {
   readonly guidance: string;
   /** The map of the project, when the project asks for one and it could be made. */
   readonly map?: string | undefined;
+  readonly commentRule?: CommentRule | undefined;
 };
 
 const FRAME =
@@ -20,6 +22,9 @@ const CHECKS = "When a step is done, these checks of the project run on it, and 
 
 const MAP =
   "A map of the project, made by a program from the files of this folder at this moment, so nothing in it is out of date. Start from it instead of listing the folder:";
+
+export const STEPS_FOLLOW_COMMENT_RULE =
+  "The steps follow this rule: no step asks for a comment that it does not allow. Where a comment would hold a promise or a reason, the step asks for a test that holds it.";
 
 /** What the planner cannot see from here: what a stream holds, and who reads a step and what of it. */
 const READERS = [
@@ -40,7 +45,16 @@ export function planBriefOf(input: PlanBriefInput): string {
   const { intent, gates, guidance, map } = input;
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   const mapped = map === undefined ? "" : `${MAP}\n${map}`;
-  return [FRAME, `What is wanted:\n${intent}`, checks, mapped, guidance.trim(), READERS, ANSWER]
+  return [
+    FRAME,
+    `What is wanted:\n${intent}`,
+    checks,
+    mapped,
+    guidance.trim(),
+    describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
+    READERS,
+    ANSWER,
+  ]
     .filter((part) => part.length > 0)
     .join("\n\n");
 }

@@ -29,11 +29,11 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - Of the entries that are on, a run of a step or a review is given two at most, in this order of trust: those with `gate`, then those with neither, then those with `paths`; inside one kind, the order of the file.
 - The choice is one pure function of the project file and of the paths changed; no planner, no step and no answer of a model names a text.
 - `briefOf` (`packages/application/src/brief.ts:269`) takes the chosen texts as values, a name and its words, and joins them after the step text (`:279`), each under a line that says its name, each cut at 1,500 characters.
-- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review-brief.ts:235`), not by `briefOf`, and it joins the chosen texts the same way.
+- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review-brief.ts:243`), not by `briefOf`, and it joins the chosen texts the same way.
 - Texts go to the runs that carry out a step and to the reviewer of a change; a planner, a diagnosis and a look get none.
 - The reviewer gets the texts that the paths of the change and the gates of the project turn on, by the same rule and with the same limits as the brief of a step: two texts at most, 1,500 characters each, in the same order of trust.
 - The reason is that review is where a mistake of judgment is caught.
-- The guide of the project is not one of these texts: a reviewer gets the texts, and no guide.
+- The guide of the project is not one of these texts: a reviewer gets the texts and, of the guide of the trunk, only the rule on comments.
 - Corrected on 2026-12-24: this note said before that a reviewer gets no text; the owner decided on 2026-12-24 that a reviewer gets these texts.
 
 **The record** (`#2106`).
@@ -48,9 +48,9 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 **The words** (`#2107`).
 
 - The application reads the guide and the words of each chosen text with `trunkFile` of the port of the workspaces (`docs/design/interview.md`), at the commit the copy of the trunk holds when the run is asked for; it reads no remote for this.
-- The run request (`packages/application/src/run-contract.ts:124`) gains an optional `guide`, and the Claude adapter hands that text over and no longer reads a guide from the folder of the run (`packages/adapters/runtime-claude/src/claude-runtime.ts:112`, `guide.ts:35` beside it).
+- The run request (`packages/application/src/run-contract.ts:124`) gains an optional `guide`, and the Claude adapter hands that text over and no longer reads a guide from the folder of the run (`packages/adapters/runtime-claude/src/claude-runtime.ts:112`, `guide.ts:36` beside it).
 - So a stream that rewrites the guide or a text is told the version of the trunk until its own change has entered.
-- A reviewer still gets no guide, and neither does a run of an interview, whose brief already holds the guide of the commit it reads.
+- A reviewer still gets no more of the guide than its rule on comments, and none is handed to a run of an interview, whose brief already holds the guide of the commit it reads.
 - A text that the trunk does not hold is not given, and its name is not recorded.
 - Row 40 of the threat model is corrected with this change: no guide is read from a folder any more.
 

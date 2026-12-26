@@ -83,7 +83,7 @@ describe("the ladder, rung by rung", () => {
       kind: "compete",
       contender: 0,
     });
-    expect(nextRung(spent(), naming({}), REFUSED)).toEqual({ kind: "replan" });
+    expect(nextRung(spent(), naming({}), REFUSED)).toEqual({ kind: "replan", step: 0 });
     expect(nextRung(spent(), NO_RUNG, REFUSED)).toEqual({ kind: "park" });
   });
 
@@ -94,7 +94,7 @@ describe("the ladder, rung by rung", () => {
       kind: "compete",
       contender: 1,
     });
-    expect(nextRung({ ...rescued, contender: 1 }, EVERY_RUNG, REFUSED)).toEqual({ kind: "replan" });
+    expect(nextRung({ ...rescued, contender: 1 }, EVERY_RUNG, REFUSED)).toEqual({ kind: "replan", step: 0 });
   });
 
   it("does not go back to the rescue from a contender, when the policy names a rescue only later", () => {
@@ -104,7 +104,7 @@ describe("the ladder, rung by rung", () => {
 
   it("plans again what is left as many times as the policy says, and then parks the stream", () => {
     const tried = spent({ diagnosis: { kind: "missing" }, rescued: true, contender: 1 });
-    expect(nextRung(tried, EVERY_RUNG, REFUSED)).toEqual({ kind: "replan" });
+    expect(nextRung(tried, EVERY_RUNG, REFUSED)).toEqual({ kind: "replan", step: 0 });
     expect(nextRung({ ...tried, replans: 1 }, EVERY_RUNG, REFUSED)).toEqual({ kind: "park" });
     expect(nextRung(tried, naming(EVERY_RUNG.routes, { replan: { times: 0 } }), REFUSED)).toEqual({
       kind: "park",

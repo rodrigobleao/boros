@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
-import { CommitIdSchema, GateNameSchema, SummarySchema } from "./plan.ts";
+import { CommitIdSchema, GateNameSchema, StepIndexSchema, SummarySchema } from "./plan.ts";
 
 /** Names travel in files and logs, so they stay short. */
 const MAX_NAME_CHARS = 80;
@@ -128,6 +128,7 @@ export const FindingSchema = z.object({
   line: z.number().int().positive().optional(),
   problem: z.string().min(1).max(MAX_FINDING_CHARS),
   evidence: z.string().min(1).max(MAX_FINDING_CHARS),
+  againstStep: StepIndexSchema.optional(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 

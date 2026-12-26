@@ -11,7 +11,7 @@ import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 import { FIRST_READING } from "../work/trunk.ts";
 import { recordAt, trunkReports } from "./asked-by-nothing.ts";
-import { baseReportedAt, passedAt } from "./walk-conditions.ts";
+import { baseReportedAt, findingsAgainstPlanAt, passedAt } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 import { endOfNamedStreamAt } from "./walk-named-stream.ts";
 
@@ -159,6 +159,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...reviewed, outcome: { kind: "rejected", findings: [FINDING] } },
         { ...reviewed, outcome: { kind: "failed", why: "the reviewer gave no verdict" } },
         { ...reviewed, outcome: postponedAt(turn) },
+        { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstPlanAt(turn, state.plan) } },
       ];
     }
     case "stopping":

@@ -44,6 +44,9 @@ for a change that a review sent back.
   A rescue of another model starts a session of its own there: to resume one, it would pay its own
   price for a conversation that another model wrote.
   The bound of record 0014 on a change that a reviewer keeps refusing does not change.
+- **A step that was wrongly asked is planned again at once.** A finding of a review may name a step of
+  the plan that a rule of the repository forbids. No try can satisfy both, so while a new plan is left
+  that rejection skips the other rungs, and what is planned again starts at the earliest step named.
 - **Each rung is counted.** The report says how many steps reached each rung and how many it finished.
 
 ## Consequences
@@ -63,5 +66,5 @@ for a change that a review sent back.
   stream keeps its sealed steps on its branch and nothing of it enters the trunk. Its risk tier and
   its review are of the whole change, and a part of a request in the trunk is a change nobody asked
   for.
-- Also not built: contenders side by side, a diagnosis or a new plan for a change that is committed,
-  and taking a stream up again by itself for a reason that is in its work.
+- Also not built: contenders side by side, a diagnosis for a change that is committed, a new plan for
+  one that no review found wrongly asked, and taking a stream up by itself for a reason in its work.

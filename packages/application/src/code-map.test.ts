@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_PLANNING, CALLS_OF_A_STEP } from "./testing/calls.ts";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_PLANNING,
+  CALLS_OF_A_STEP,
+  CALLS_OF_LOOKING_FOR_A_GUIDE,
+} from "./testing/calls.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, type Death, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -135,11 +140,8 @@ describe("a project that asks for no map", () => {
   });
 });
 
-/**
- * The calls to the outside world of a stream that boros plans. The making of the map is not one
- * of them: it only reads, between the workspace made ready for the planner, which is the first
- * call, and the planning, which is the second.
- */
+const CALL_THAT_OPENS_THE_WORKSPACE = 1;
+const CALL_THAT_ASKS_THE_PLANNER = CALL_THAT_OPENS_THE_WORKSPACE + CALLS_OF_LOOKING_FOR_A_GUIDE + 1;
 const CALLS_WITH_A_MAP = CALLS_OF_A_PLANNING + CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 /** A process that dies at a call, and the one that takes its place over the same store and the same world. */
@@ -184,10 +186,22 @@ describe("the process dying at any call, with a stream whose planner gets a map"
   );
 
   it.each([
-    ["before the workspace of the planner was made ready", { atCall: 1, moment: "before" }, 1],
-    ["after the workspace was made ready and before the map was made", { atCall: 1, moment: "after" }, 1],
-    ["after the map was made and before the planner was asked", { atCall: 2, moment: "before" }, 2],
-    ["after the planner answered", { atCall: 2, moment: "after" }, 1],
+    [
+      "before the workspace of the planner was made ready",
+      { atCall: CALL_THAT_OPENS_THE_WORKSPACE, moment: "before" },
+      1,
+    ],
+    [
+      "after the workspace was made ready and before the map was made",
+      { atCall: CALL_THAT_OPENS_THE_WORKSPACE, moment: "after" },
+      1,
+    ],
+    [
+      "after the map was made and before the planner was asked",
+      { atCall: CALL_THAT_ASKS_THE_PLANNER, moment: "before" },
+      2,
+    ],
+    ["after the planner answered", { atCall: CALL_THAT_ASKS_THE_PLANNER, moment: "after" }, 1],
   ] as const)(
     "%s: the map is made again only when the planner still has to be asked",
     async (_when, death, made) => {

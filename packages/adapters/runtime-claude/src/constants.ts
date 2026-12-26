@@ -44,9 +44,6 @@ export const APPROVED = ["Edit(*)", "Write(*)"];
 /** The file that ties a workspace to its repository. A run reads through it and never writes it. */
 export const WORKSPACE_LINK = ".git";
 
-/** Where a repository says how to work in it, in the order they are looked for. */
-export const GUIDE_FILES = ["AGENTS.md", "CLAUDE.md"];
-
 /** A guide longer than this is cut: it is read on every run, and a map is short. */
 export const MAX_GUIDE_CHARS = 30_000;
 

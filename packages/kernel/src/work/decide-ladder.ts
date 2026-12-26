@@ -74,11 +74,6 @@ function withoutNewPlan(state: StateIn<"replanning">, why: string, usage: RunUsa
   ];
 }
 
-/**
- * What comes of planning again what is left of a stream. The new steps take the place of the step
- * that failed and of every step after it, and the sealed ones stay, so together they have to fit in
- * one stream. The first of the new steps needs a run, so the budget is checked here too.
- */
 export function onReplanReport(
   state: StateIn<"replanning">,
   command: CommandOf<"ReportPlan">,

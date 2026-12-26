@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { GUIDE_FILES, MAX_GUIDE_CHARS } from "./constants.ts";
+import { GUIDE_FILES } from "@boros/application";
+import { MAX_GUIDE_CHARS } from "./constants.ts";
 
 /** Where a path leads once every link on it is followed, or nothing when it leads nowhere. */
 function realPathOf(path: string): string | undefined {

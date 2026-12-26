@@ -1,7 +1,7 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP, CALLS_OF_LOOKING_FOR_A_GUIDE } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
@@ -248,7 +248,7 @@ describe("a change that the policy wants reviewed", () => {
   });
 });
 
-const CALLS_OF_THE_REVIEW = 2;
+const CALLS_OF_THE_REVIEW = CALLS_OF_LOOKING_FOR_A_GUIDE + 2;
 const CALLS_WITH_A_REVIEW = CALLS_OF_A_STEP + CALLS_OF_THE_REVIEW + CALLS_FROM_THE_TRUNK_ON;
 
 describe("the process dying at any call, with a change that is reviewed", () => {

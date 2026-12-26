@@ -197,6 +197,7 @@ const left: ReplanBriefInput = {
   intent: step.intent,
   plan,
   step: 1,
+  trunk: "main",
   gates,
   guidance: "Use as few steps as the work has.\n",
   feedback: { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
@@ -233,6 +234,16 @@ describe("the brief of a new plan of what is left", () => {
     expect(told).toContain(
       `new steps starts.\n\n${DIAGNOSED}\nThe cause: c\nWhat shows it: e\nThe advice: a\n\nNo automatic check runs on the steps of this project.\n\nUse as few`,
     );
+  });
+
+  it("tells what the checks answered to the tries before the last one, and the last refusal only once", () => {
+    const earlier = { gate: "lint", detail: "unused import" };
+    const last = { gate: "tests", detail: "expected 2, got 3" };
+    const told = replanBriefOf({ ...left, refusals: [earlier, last] });
+    expect(told).toContain(
+      "\n1. The check lint refused the work. The end of what it printed:\nunused import\n\n",
+    );
+    expect(told.split("expected 2, got 3")).toHaveLength(2);
   });
 
   it("shows the step that failed whole up to a size, and each step after it in short", () => {
