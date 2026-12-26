@@ -5,6 +5,7 @@ import {
   evolve,
   type Finding,
   type GateFailure,
+  isParkedAsAfterEnded,
   isTrunkRead,
   NO_USAGE,
   type Opening,
@@ -326,6 +327,23 @@ export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly S
     doubted = [];
   }
   return found;
+}
+
+function isChangeOfNameInPark(before: StreamState, { body }: StoredEvent): boolean {
+  return isParkedAsAfterEnded(before) && body.type === "StreamParked" && body.reason === "after_ended";
+}
+
+export function foldChangesOfNameIntoParks(history: readonly StoredEvent[]): readonly StoredEvent[] {
+  const folded: StoredEvent[] = [];
+  let state: StreamState = ABSENT;
+  for (const event of history) {
+    const place = isChangeOfNameInPark(state, event)
+      ? folded.findLastIndex(({ body }) => body.type === "StreamParked")
+      : folded.length;
+    folded[place] = { meta: folded[place]?.meta ?? event.meta, body: event.body };
+    state = evolve(state, event.body);
+  }
+  return folded;
 }
 
 export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {

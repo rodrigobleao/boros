@@ -1,5 +1,4 @@
-import { isUnfinished, type StreamState } from "../work/state.ts";
-import { isParkedAsAfterEnded } from "./after.ts";
+import { isParkedAsAfterEnded, isUnfinished, type StreamState } from "../work/state.ts";
 import { isPassing } from "./revisit.ts";
 
 export function isOpen(state: StreamState): boolean {

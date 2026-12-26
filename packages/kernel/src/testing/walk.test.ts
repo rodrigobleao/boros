@@ -88,6 +88,21 @@ describe("the walks that a property draws", () => {
     expect([...new Set(endings)].sort()).toEqual(expected.sort());
   });
 
+  it("tell a stream parked for the end of one that another ended, in each way, and take it up after that", () => {
+    const seconds = drawnTurns.flatMap(({ before, command, events }, index) => {
+      if (command.type !== "AfterEnded" || events.length === 0 || before.status !== "parked") return [];
+      const { how, cameAfter } = command;
+      const next = drawnTurns[index + 1];
+      const isTakenUpNext = next?.command.type === "ResumeStream" && next.events.length > 0;
+      return [{ how, isOfAnother: !before.detail.includes(` ${cameAfter},`), isTakenUpNext }];
+    });
+    const ofAnother = seconds.filter(({ isOfAnother }) => isOfAnother);
+    expect([...new Set(ofAnother.map(({ how }) => how))].sort()).toEqual(
+      [...EndingShortOfTrunkSchema.options].sort(),
+    );
+    expect(ofAnother.some(({ isTakenUpNext }) => isTakenUpNext)).toBe(true);
+  });
+
   it("take up again a stream that was parked for the end of another", () => {
     const takenUp = drawnTurns.filter(
       ({ before, after }) =>

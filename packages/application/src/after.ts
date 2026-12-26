@@ -6,8 +6,6 @@ import {
   type StreamCommand,
   type StreamId,
   type StreamSnapshot,
-  type StreamState,
-  type Wait,
   waitOf,
 } from "@boros/kernel";
 import { systemCommandMeta } from "./dispatch.ts";
@@ -61,11 +59,22 @@ export async function addNamedStreamsToSnapshots<Read extends ReadStream>(
   return snapshots;
 }
 
-function commandThatFollowsWait(state: StreamState, wait: Wait): StreamCommand | undefined {
+function hasStreamOfLastParkEnded(history: readonly StoredEvent[], named: readonly NamedStream[]): boolean {
+  const namesInParks = history.flatMap(({ body }) => (body.type === "StreamParked" ? [body.cameAfter] : []));
+  const nameInLastPark = namesInParks.at(-1);
+  return waitOf(named.filter(({ id }) => id === nameInLastPark)).kind === "ended";
+}
+
+function commandThatFollowsWait(
+  { history, state }: Log,
+  named: readonly NamedStream[],
+): StreamCommand | undefined {
+  const wait = waitOf(named);
   const isParkedByWait = isParkedAsAfterEnded(state);
   if (wait.kind !== "ended") return isParkedByWait ? { type: "ResumeStream" } : undefined;
+  if (isParkedByWait && hasStreamOfLastParkEnded(history, named)) return undefined;
   const { cameAfter, how } = wait;
-  return isParkedByWait ? undefined : { type: "AfterEnded", cameAfter, how };
+  return { type: "AfterEnded", cameAfter, how };
 }
 
 export async function parkOrResumeStreamsNamingOthers<Read extends ReadStream & { readonly origin: Origin }>(
@@ -77,7 +86,7 @@ export async function parkOrResumeStreamsNamingOthers<Read extends ReadStream & 
   for (const stream of open) {
     const names = streamsNamedUntilFirstStart(stream.history);
     const after = await readNamedStreams(tx, names, settled, app.policy, app.troubles);
-    const command = commandThatFollowsWait(stream.state, waitOf(after));
+    const command = commandThatFollowsWait(stream, after);
     if (command === undefined) {
       settled.set(stream.id, { ...stream, after });
       continue;

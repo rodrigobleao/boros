@@ -18,7 +18,7 @@ import { type Start, startAmong } from "./held.ts";
 import type { Place } from "./place.ts";
 import type { After } from "./plan.ts";
 import type { Tier } from "./risk.ts";
-import { isInFlight, type StreamState } from "./state.ts";
+import { isInFlight, isParkedAsAfterEnded, type StreamState } from "./state.ts";
 import { onTrunkReport } from "./trunk.ts";
 
 export type { Rejection } from "./decision.ts";
@@ -81,7 +81,8 @@ const HOW_THE_OTHER_ENDED: Readonly<Record<EndingShortOfTrunk, string>> = {
 };
 
 function onAfterEnded(state: StreamState, { cameAfter, how }: CommandOf<"AfterEnded">): Decision {
-  if (state.status !== "queued" && state.status !== "ready") return reject(state, "unexpected_command");
+  const waitsForItsStart = state.status === "queued" || state.status === "ready";
+  if (!waitsForItsStart && !isParkedAsAfterEnded(state)) return reject(state, "unexpected_command");
   const detail = `The stream ${cameAfter}, which this one was to come after, ${HOW_THE_OTHER_ENDED[how]}.`;
   return accept([{ type: "StreamParked", reason: "after_ended", detail, cameAfter }]);
 }

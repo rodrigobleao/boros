@@ -145,6 +145,27 @@ describe("the id of a notice", () => {
     expect(new Set(app.world.notices.map((notice) => notice.id)).size).toBe(2);
   });
 
+  it("is the same for the next end of a stream whether or not its park named another stream before it", async () => {
+    const idOfNextEnd = async (names: readonly string[]) => {
+      const app = testApplication({});
+      await plan(app, stream, oneStep);
+      for (const name of names) {
+        const cameAfter = StreamIdSchema.parse(name);
+        const ended = { type: "AfterEnded", cameAfter, how: "parked" } as const;
+        const meta = fromOwner(`ended-${name}`);
+        await app.store.transaction((tx) => handleCommand(app, tx, meta, stream, ended));
+      }
+      expect(await waiting(app)).toHaveLength(1);
+      await tell(app, stream, resume);
+      await tell(app, stream, cancel);
+      return (await waiting(app)).at(-1)?.id;
+    };
+
+    const id = await idOfNextEnd(["books"]);
+    expect(id).toBeDefined();
+    expect(await idOfNextEnd(["books", "maps"])).toBe(id);
+  });
+
   it("is another for each stream", async () => {
     const app = testApplication({});
     for (const id of [StreamIdSchema.parse("books"), StreamIdSchema.parse("maps")]) {

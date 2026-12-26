@@ -11,7 +11,7 @@ import { writeFact } from "./evidence-fact.ts";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
 import { longIn } from "./evidence-long.ts";
 import { FACT_MARK, fitted, SHARE_PERCENT, said } from "./evidence-room.ts";
-import { ownOpening } from "./history.ts";
+import { foldChangesOfNameIntoParks, ownOpening } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { reportOf } from "./report.ts";
 import { summaryOf } from "./summary.ts";
@@ -225,7 +225,7 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
   const climbed = climbedIn(histories, since);
   const seen = seenIn(
     histories
-      .flat()
+      .flatMap(foldChangesOfNameIntoParks)
       .filter(({ meta }) => meta.occurredAt >= since)
       .sort(inTime),
     climbed,

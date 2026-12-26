@@ -8,7 +8,7 @@ import type { StreamEvent } from "../work/events.ts";
 import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import { ABSENT, isParkedAsAfterEnded, type StreamState } from "../work/state.ts";
 import { FIRST_READING } from "../work/trunk.ts";
 import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import { baseReportedAt, passedAt } from "./walk-conditions.ts";
@@ -203,6 +203,10 @@ export function steering(): StreamCommand[] {
   ];
 }
 
+function toldToParkedStream(parked: StreamState, turn: number): StreamCommand[] {
+  return isParkedAsAfterEnded(parked) ? [...steering(), endOfNamedStreamAt(turn)] : steering();
+}
+
 /**
  * Commands that may arrive at any moment, whether the stream waits for them or not: the request
  * again, a start, the failure of what it waits for, a report of each kind for the ask it waits on,
@@ -256,7 +260,7 @@ const EIGHT = 8;
  */
 function outOfPlaceAt(state: StreamState, plan: Plan, turn: number, rest: number) {
   const takenUp = state.status === "parked" && rest % 2 === 0;
-  return pick(takenUp ? steering() : noise(state, plan, turn), Math.floor(rest / 2));
+  return pick(takenUp ? toldToParkedStream(state, turn) : noise(state, plan, turn), Math.floor(rest / 2));
 }
 
 /**

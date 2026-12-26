@@ -33,8 +33,9 @@ Where it is written.
 - `OpenStream` and `PlanStream` (`work/commands.ts:115-127`) and their first events, `StreamOpened` and `StreamPlanned` (`work/events.ts:41-70`), gain the optional `after`, and `decide` copies it as it copies `autonomy` (`work/decide.ts:62-77`).
 - A `StreamPlanned` that a planner wrote never carries it: a stream that boros plans says it on `StreamOpened`.
 - `StreamParked` gains an optional `cameAfter`, the X that ended elsewhere, present only with the new reason `after_ended` of `ParkReasonSchema` (`work/plan.ts:110`).
-- The new command `AfterEnded { cameAfter, how }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued` and `ready` only, and decides one `StreamParked` whose detail names X and how it ended.
-- The fold reads none of it and does not change: the parked state keeps no `cameAfter`, and `after_ended` is a reason that does not pass and is neither refused work nor out of tries (`work/resume.ts:12-24`), so a resumed stream goes back to wait as it was.
+- The new command `AfterEnded { cameAfter, how }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued`, in `ready` and in a park as `after_ended`, and decides one `StreamParked` whose detail names X and how it ended.
+- The fold takes a second park as `after_ended` on top of the first: only the detail changes, and where the stream stopped stays (`work/evolve-steering.ts`).
+- The parked state keeps no `cameAfter`, and `after_ended` is a reason that does not pass and is neither refused work nor out of tries (`work/resume.ts:12-24`), so a resumed stream goes back to wait as it was.
 
 Who reads it.
 
@@ -43,6 +44,7 @@ Who reads it.
 - The starts of a pass (`run.ts:58`) read the edge from the first event of each stream that waits for a start, whose history the pass already holds (`run.ts:48-55`), and the log of each named stream that is not among the open ones, with `logOf`.
 - A wait that is `ended` becomes `AfterEnded` in the same transaction as the starts.
 - A wait that is not, of a stream parked as `after_ended`, becomes a `ResumeStream` of the system there: such a stream stays open for that (`scheduling/open.ts`), and that resume does not count as a revisit (`scheduling/revisit.ts`).
+- A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended (`packages/application/src/after.ts`): a pass runs again and again, and the rules do not compare the names.
 - An old log has no `after`: every stream that exists comes after nothing and starts as today.
 
 What is refused, at the request, in the transaction that records it (`recordRequest`, `front.ts:104`).

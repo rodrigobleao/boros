@@ -36,6 +36,9 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
       cancelledFrom: stoppedFor(state),
     };
   }
+  if (state.status === "parked" && state.reason === "after_ended" && event.reason === "after_ended") {
+    return { ...state, detail: event.detail };
+  }
   if (!isUnfinished(state)) return inconsistent(state, event);
   const at = keptAt(state.status === "stopping" ? state.at : state);
   return { status: "parked", reason: event.reason, detail: event.detail, at };

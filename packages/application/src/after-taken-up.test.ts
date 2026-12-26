@@ -1,17 +1,14 @@
 import { InstantSchema, MS_PER_MINUTE, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { WorkStore } from "./ports.ts";
 import { nextWake, runUntilIdle, startReadyStreams } from "./run.ts";
 import { askStreamAfter, eventTypesOf, named, parksOf, waiting } from "./testing/after.ts";
 import { handClock } from "./testing/clocks.ts";
 import { FakeDisk } from "./testing/disk.ts";
 import { NO_REPLAN_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
-import { MemoryStore } from "./testing/memory-store.ts";
 import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, tell } from "./testing/requests.ts";
 
 const third = StreamIdSchema.parse("the-third");
-const second = StreamIdSchema.parse("named-second");
 const SHORT_BYTES = 3_500_000_000;
 const REVISIT_WAIT_MS = 10 * MS_PER_MINUTE;
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
@@ -160,43 +157,6 @@ describe("a stream parked because one it names ended, once none that it names is
 });
 
 describe("a stream parked because one it names ended, while it is not to be taken up", () => {
-  it("stays parked with its reason while another that it names is still parked, and is told nothing again", async () => {
-    const store = new MemoryStore();
-    const told: string[] = [];
-    const noting: WorkStore = {
-      close: () => store.close(),
-      transaction: (work) =>
-        store.transaction((tx) =>
-          work({
-            ...tx,
-            recordCommand: (command) => {
-              told.push(`${command.type} ${command.stream}`);
-              return tx.recordCommand(command);
-            },
-          }),
-        ),
-    };
-    const app = testApplication({ store, clock: handClock() });
-    await plan(app, named, oneStep);
-    await plan(app, second, oneStep);
-    await askStreamAfter(app, waiting, [named, second]);
-    await tell(app, named, cancel);
-    await tell(app, second, cancel);
-    await startReadyStreams(app);
-    const parked = await historyOf(app, waiting);
-    expect(parked.at(-1)?.body).toMatchObject({ reason: "after_ended", cameAfter: named });
-
-    await tell(app, named, resume);
-    expect(await startReadyStreams({ ...app, store: noting })).toBe(1);
-    expect(await startReadyStreams({ ...app, store: noting })).toBe(0);
-    expect(told).toEqual([`StartWork ${named}`]);
-    expect(await historyOf(app, waiting)).toStrictEqual(parked);
-
-    await tell(app, second, resume);
-    await startReadyStreams(app);
-    expect((await statusOf(app, waiting)).status).toBe("ready");
-  });
-
   it("stays cancelled when its owner cancelled it on top of that park", async () => {
     const app = testApplication({ clock: handClock() });
     await cancelNamedAndParkWaiting(app);
