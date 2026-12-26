@@ -227,12 +227,13 @@ describe("the entries of the split report", () => {
   it("hold the rest of what the report counts of streams, with no look and no split of their own", async () => {
     const looks = [lookAt("propose-1", 1, { ...NO_USAGE, costMicroUsd: 40_000 })];
     const report = reportOf([await mergedUnder({ policyHash: FIRST_HASH })], undefined, 2, looks);
-    const { looks: _, byPolicyHash, byBorosCommit, usage, ...ofStreams } = report;
+    const { looks: _, byPolicyHash, byBorosCommit, byFirstPlanSize, usage, ...ofStreams } = report;
     const ofStreamsAlone = { ...ofStreams, usage: { ...usage, costMicroUsd: 20_000 } };
     expect(usage.costMicroUsd).toBe(60_000);
     expect(ofStreams.ladder.contenders).toHaveLength(2);
     expect(byPolicyHash).toEqual([{ policyHash: "0123456789abcdef", ...ofStreamsAlone }]);
     expect(byBorosCommit).toEqual([ofStreamsAlone]);
+    expect(byFirstPlanSize[0]).toEqual({ firstPlanSteps: "one", ...ofStreamsAlone });
   });
 
   it("leave out the streams that the report leaves out, and are none when there was no work", () => {

@@ -37,7 +37,7 @@ import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
-import { describeReworkInOneLine, reworkLines } from "./report-lines.ts";
+import { describeReworkInOneLine, describeShareOfFirstPlanGroup, reworkLines } from "./report-lines.ts";
 import { startWakeTimer } from "./wakes.ts";
 import { showWhyParked } from "./why-parked.ts";
 
@@ -204,7 +204,7 @@ function describeSplitEntry(entry: SplitEntry): string {
   return `${countWithNoun(entry.streams, "stream")}, ${entry.merged} merged, ${approval}, ${cost}, ${describeReworkInOneLine(entry)}`;
 }
 
-function splitLines({ byPolicyHash, byBorosCommit }: WorkReport): string[] {
+function splitLines({ byPolicyHash, byBorosCommit, byFirstPlanSize }: WorkReport): string[] {
   return [
     ...byPolicyHash.map(
       (entry) => `policy    ${entry.policyHash ?? CONDITION_NOT_RECORDED}: ${describeSplitEntry(entry)}`,
@@ -214,6 +214,10 @@ function splitLines({ byPolicyHash, byBorosCommit }: WorkReport): string[] {
       const commit = borosCommit === undefined ? CONDITION_NOT_RECORDED : shortCommitShown(borosCommit);
       return `boros     ${commit}: ${describeSplitEntry(entry)}`;
     }),
+    ...byFirstPlanSize.map(
+      (entry) =>
+        `size      ${describeShareOfFirstPlanGroup(entry, byFirstPlanSize)}: ${describeSplitEntry(entry)}`,
+    ),
   ];
 }
 

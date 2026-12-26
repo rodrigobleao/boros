@@ -129,6 +129,41 @@ describe("the numbers of each policy and each commit of boros, as a person reads
   });
 });
 
+describe("the numbers of each size of the first plan, as a person reads the report", () => {
+  const plannedIn = (steps: number) => ({
+    type: "StreamPlanned",
+    intent: "Sell books",
+    plan: Array.from({ length: steps }, () => ({ title: "Add it", instructions: "Write it." })),
+  });
+  const cancelled = { type: "StreamParked", reason: "cancelled", detail: "It stopped." };
+  const sizeLines = (streams: Parameters<typeof reportOf>[0]) =>
+    reportLines(reportOf(streams)).filter((line) => line.startsWith("size "));
+
+  it("has a line for each, with its share of the streams that have a plan, and not of those that have none", () => {
+    const streams = [
+      ...histories,
+      mergedAfterReview(60_000, ["ReviewRejected", "ReviewPassed"], {}),
+      mergedAfterReview(360_000, ["ReviewPassed"], {}),
+      listed([plannedIn(2)]),
+      listed([plannedIn(3), cancelled]),
+      listed([plannedIn(4)]),
+    ];
+    expect(sizeLines(streams)).toEqual([
+      "size      first plan of one step, 2 of 5 streams with a plan: 2 streams, 2 merged, 1 of 2 changes approved at the first reading, median cost per merged stream $0.24, 1 of 2 merged with no retry and no new plan, 0 of 2 streams retried for a clash with the trunk, which took 0 of 1 retry granted, 0 of 2 streams refused by a gate, 0 of 2 streams cancelled",
+      "size      first plan of two steps, 1 of 5 streams with a plan: 1 stream, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 1 stream retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 1 stream refused by a gate, 0 of 1 stream cancelled",
+      "size      first plan of three or more steps, 2 of 5 streams with a plan: 2 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 2 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 2 streams refused by a gate, 1 of 2 streams cancelled",
+    ]);
+  });
+
+  it("says one stream with a plan as one, and still has the line of a size that no stream has", () => {
+    expect(sizeLines([listed([plannedIn(2)])])).toEqual([
+      "size      first plan of one step, 0 of 1 stream with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+      "size      first plan of two steps, 1 of 1 stream with a plan: 1 stream, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 1 stream retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 1 stream refused by a gate, 0 of 1 stream cancelled",
+      "size      first plan of three or more steps, 0 of 1 stream with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+    ]);
+  });
+});
+
 describe("the whole report, as a person reads it", () => {
   const conditions = { policyHash: NEW_POLICY, borosCommit: COMMIT };
   const planned = {
@@ -187,6 +222,9 @@ describe("the whole report, as a person reads it", () => {
       "cancels   1 of 3 streams cancelled",
       `policy    0123456789abcdef: ${entry}`,
       `boros     0123456789: ${entry}`,
+      `size      first plan of one step, 3 of 3 streams with a plan: ${entry}`,
+      "size      first plan of two steps, 0 of 3 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+      "size      first plan of three or more steps, 0 of 3 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
       "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "spent     10.0k tokens, $0.60",
     ]);
@@ -210,6 +248,9 @@ describe("the whole report, as a person reads it", () => {
       "clashes   0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted",
       "refusals  0 of 0 streams refused by a gate",
       "cancels   0 of 0 streams cancelled",
+      "size      first plan of one step, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+      "size      first plan of two steps, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+      "size      first plan of three or more steps, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
       "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "spent     0 tokens, $0.00",
     ]);

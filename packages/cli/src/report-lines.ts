@@ -2,6 +2,13 @@ import { countWithNoun, oneLine, type WorkReport } from "@boros/application";
 import { withoutTerminalSequences } from "./history.ts";
 
 type CountsOfRework = Pick<WorkReport, "streams" | "merged" | "rework">;
+type FirstPlanGroup = WorkReport["byFirstPlanSize"][number];
+
+const WORDS_OF_FIRST_PLAN_STEPS: Readonly<Record<FirstPlanGroup["firstPlanSteps"], string>> = {
+  one: "one step",
+  two: "two steps",
+  three_or_more: "three or more steps",
+};
 
 function describeRetriesForTrunkClash({ streams, rework }: CountsOfRework): string {
   const { streamsRetriedForTrunkClash, retriesForTrunkClash, retriesGranted } = rework;
@@ -35,4 +42,13 @@ export function reworkLines(counts: CountsOfRework): string[] {
 
 export function describeReworkInOneLine(counts: CountsOfRework): string {
   return Object.values(describeEachCountOfRework(counts)).join(", ");
+}
+
+export function describeShareOfFirstPlanGroup(
+  { firstPlanSteps, streams }: FirstPlanGroup,
+  everyGroup: readonly FirstPlanGroup[],
+): string {
+  const streamsWithPlan = everyGroup.reduce((total, group) => total + group.streams, 0);
+  const share = `${streams} of ${countWithNoun(streamsWithPlan, "stream")} with a plan`;
+  return `first plan of ${WORDS_OF_FIRST_PLAN_STEPS[firstPlanSteps]}, ${share}`;
 }

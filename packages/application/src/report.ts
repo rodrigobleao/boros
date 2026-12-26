@@ -22,7 +22,11 @@ import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 import { countReworkOfStreams, ReworkReportSchema } from "./report-rework.ts";
-import { groupStreamsByStartCondition } from "./report-splits.ts";
+import {
+  FIRST_PLAN_SIZES,
+  groupStreamsByFirstPlanSize,
+  groupStreamsByStartCondition,
+} from "./report-splits.ts";
 
 const count = z.number().int().nonnegative();
 const middle = z.number().nonnegative().optional();
@@ -100,6 +104,9 @@ type StreamsReport = z.infer<typeof StreamsReportSchema>;
 export const WorkReportSchema = PeriodReportSchema.extend({
   byPolicyHash: z.array(StreamsReportSchema.extend({ policyHash: PolicyHashSchema.optional() })),
   byBorosCommit: z.array(StreamsReportSchema.extend({ borosCommit: CommitIdSchema.optional() })),
+  byFirstPlanSize: z
+    .array(StreamsReportSchema.extend({ firstPlanSteps: z.enum(FIRST_PLAN_SIZES) }))
+    .length(FIRST_PLAN_SIZES.length),
 });
 export type WorkReport = z.infer<typeof WorkReportSchema>;
 
@@ -215,6 +222,10 @@ export function reportOf(
         ...countStreams(started, firstReviewed, contenders),
       }),
     ),
+    byFirstPlanSize: groupStreamsByFirstPlanSize(inTime).map(({ firstPlanSteps, planned }) => ({
+      firstPlanSteps,
+      ...countStreams(planned, planned, contenders),
+    })),
   };
 }
 

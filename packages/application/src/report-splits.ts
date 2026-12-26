@@ -8,6 +8,19 @@ type SaidAtStart = {
 };
 type ReadCondition<Condition> = (said: SaidAtStart) => Condition | undefined;
 
+export const FIRST_PLAN_SIZES = ["one", "two", "three_or_more"] as const;
+type FirstPlanSize = (typeof FIRST_PLAN_SIZES)[number];
+
+const SIZE_OF_SMALL_PLAN_BY_STEPS: ReadonlyMap<number, FirstPlanSize> = new Map([
+  [1, "one"],
+  [2, "two"],
+]);
+
+type StreamsOfFirstPlanSize = {
+  readonly firstPlanSteps: FirstPlanSize;
+  readonly planned: Histories;
+};
+
 export type StreamsUnderCondition<Condition> = {
   readonly condition: Condition | undefined;
   readonly started: Histories;
@@ -52,4 +65,17 @@ export function groupStreamsByStartCondition<Condition>(
     if (review) groupUnder(readCondition(conditionsSaidByStart(review.body))).firstReviewed.push(history);
   }
   return [...groups].map(([condition, group]) => ({ condition, ...group }));
+}
+
+function sizeOfFirstPlan(history: readonly StoredEvent[]): FirstPlanSize | undefined {
+  const [firstPlan] = history.flatMap(({ body }) => (body.type === "StreamPlanned" ? [body.plan] : []));
+  if (firstPlan === undefined) return undefined;
+  return SIZE_OF_SMALL_PLAN_BY_STEPS.get(firstPlan.length) ?? "three_or_more";
+}
+
+export function groupStreamsByFirstPlanSize(histories: Histories): readonly StreamsOfFirstPlanSize[] {
+  return FIRST_PLAN_SIZES.map((firstPlanSteps) => ({
+    firstPlanSteps,
+    planned: histories.filter((history) => sizeOfFirstPlan(history) === firstPlanSteps),
+  }));
 }

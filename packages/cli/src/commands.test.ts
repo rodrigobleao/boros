@@ -224,6 +224,9 @@ describe("the report as a person reads it", () => {
       "clashes   0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted",
       "refusals  0 of 0 streams refused by a gate",
       "cancels   0 of 0 streams cancelled",
+      "size      first plan of one step, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+      "size      first plan of two steps, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
+      "size      first plan of three or more steps, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
       "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "spent     0 tokens, $0.00",
     ]);
