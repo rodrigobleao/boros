@@ -77,6 +77,8 @@ Its risk tier is T2.
 
 No automatic check ran on this change.
 
+The trunk may hold something now that the commit this change started from does not. When the repair of a problem needs it, as when a table of the change has to name a file that entered the trunk since, fill the field \`needsCurrentTrunk\` of its finding with true, and leave that field out of every other finding: whoever repairs the work cannot move its branch, and boros puts the work on the trunk as it is now only when a finding says so.
+
 A step of the plan may ask for what a rule of this repository forbids. Work that obeyed the rule is right: give no finding against it for what that step asked and the rule forbids. Answer reject with a finding against the plan instead, which has the plan made again from that step: fill its field \`stepAgainstRule\` with the number of the step, name the rule in its problem, and give as its evidence the words of the step and those of the rule, with the file that states it. Leave that field out of every other finding.
 
 Leave style to the linter.

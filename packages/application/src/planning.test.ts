@@ -1,7 +1,7 @@
 import { InstantSchema, MS_PER_MINUTE, PlanSchema, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { PlanAnswerSchema } from "./plan-answer.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
-import { PlanAnswerSchema } from "./run-contract.ts";
 import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_PLANNING, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";

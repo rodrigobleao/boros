@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { PLAN_JSON_SCHEMA } from "./plan-answer.ts";
 import { planBriefOf } from "./plan-brief.ts";
 import { GateSpecSchema } from "./project.ts";
-import { PLAN_JSON_SCHEMA } from "./run-contract.ts";
 import { NO_RUN_IN_THE_LOG } from "./testing/run-times.ts";
 
 const asked = {

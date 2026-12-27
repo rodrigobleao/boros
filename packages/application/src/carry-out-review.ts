@@ -43,6 +43,7 @@ function cutFindingToItsLimits(finding: FindingOfReviewer, steps: ReviewEffect["
     problem: clipTo(finding.problem, MAX_FINDING_CHARS),
     evidence: clipTo(finding.evidence, MAX_FINDING_CHARS),
     ...stepOfPlanFoundAgainst(finding, steps),
+    ...(finding.needsCurrentTrunk === true ? { needsCurrentTrunk: true } : {}),
   };
 }
 

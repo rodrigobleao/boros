@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "routes-table-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "routes-table",
+    "sequence": 14,
+    "causedBy": "routes-table-command-14",
+    "occurredAt": 1766700600000
+  },
+  "body": {
+    "type": "ReviewRejected",
+    "round": 1,
+    "findings": [
+      {
+        "path": "docs/routes.md",
+        "line": 8,
+        "problem": "The table of routes does not name the route of refunds.",
+        "evidence": "The trunk holds src/routes/refunds.ts since this change started, and its test wants every route in the table.",
+        "needsCurrentTrunk": true
+      }
+    ],
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

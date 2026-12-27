@@ -71,6 +71,7 @@ const findings = Array.from({ length: MAX_FINDINGS }, (_, index) => ({
   problem: filled(`Problem ${index}.`, MAX_FINDING_CHARS),
   evidence: filled(`Evidence ${index}.`, MAX_FINDING_CHARS),
   stepAgainstRule: MAX_STEPS,
+  needsCurrentTrunk: true,
 }));
 const gates = Array.from({ length: 12 }, (_, index) => ({
   name: filled(`gate-${index}-`, MAX_GATE_NAME_CHARS),

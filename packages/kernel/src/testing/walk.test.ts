@@ -79,6 +79,22 @@ describe("the walks that a property draws", () => {
     expect(missed, "kinds of event that no walk produced").toEqual([]);
   });
 
+  it("send a change back, to the same hands and to the rescue, for a repair that needs the trunk as it is now and for one that does not", () => {
+    const sentBack = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) => {
+        if (event.type !== "StepRetryGranted" || event.feedback.kind !== "review_rejected") return [];
+        const needsIt = event.feedback.findings.some(({ needsCurrentTrunk }) => needsCurrentTrunk === true);
+        return [`${event.rescue ? "the rescue" : "the same hands"}, ${needsIt ? "needs it" : "does not"}`];
+      }),
+    );
+    expect([...new Set(sentBack)].sort()).toEqual([
+      "the rescue, does not",
+      "the rescue, needs it",
+      "the same hands, does not",
+      "the same hands, needs it",
+    ]);
+  });
+
   it("read a trunk green on checks that ran and on an earlier run that it stands on", () => {
     const green = drawnTurns.flatMap(({ events }) => events.filter(({ type }) => type === "TrunkPassed"));
     expect(new Set(green.map((event) => "standsOn" in event))).toEqual(new Set([true, false]));

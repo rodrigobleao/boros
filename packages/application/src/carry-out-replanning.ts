@@ -3,10 +3,11 @@ import { isolationFor, limitsOf, reportOf } from "./ask-runtime.ts";
 import { planningOutcomeOf } from "./carry-out-planning.ts";
 import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
 import { failedAttempts, refusalsOf } from "./history.ts";
+import { PLAN_JSON_SCHEMA } from "./plan-answer.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { replanBriefOf } from "./replan-brief.ts";
-import { PLAN_JSON_SCHEMA, type RunRequest } from "./run-contract.ts";
+import type { RunRequest } from "./run-contract.ts";
 import { readRunTimesOfProject } from "./run-times.ts";
 
 type ReplanEffect = Extract<Effect, { kind: "ReplanWork" }>;

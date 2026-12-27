@@ -1,5 +1,6 @@
 import type { DiagnosisAnswer } from "../diagnosis-answer.ts";
-import { type PlanAnswer, type ReviewVerdict, type RunEnding, RunEndingSchema } from "../run-contract.ts";
+import type { PlanAnswer } from "../plan-answer.ts";
+import { type ReviewVerdict, type RunEnding, RunEndingSchema } from "../run-contract.ts";
 
 /**
  * How a run of a step ends, in the words of a test. A run that succeeded is an agent that answered

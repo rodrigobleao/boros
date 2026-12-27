@@ -15,6 +15,7 @@ import {
   analysesAt,
   baseReportedAt,
   findingsAgainstPlanAt,
+  findingsAgainstWorkAt,
   gatesReportsAt,
   integrationReportsAt,
   policyAfterMergesAt,
@@ -22,7 +23,7 @@ import {
   runsStoppedOutsideAt,
   sealReportAt,
 } from "./walk-conditions.ts";
-import { CHANGES, DIAGNOSIS, FINDING, SOME_PLAN } from "./walk-examples.ts";
+import { CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
 
 /**
@@ -155,7 +156,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       const reviewed = { type: "ReportReview", ask, usage: usageAt(turn) } as const;
       return [
         { ...reviewed, outcome: { kind: "approved" } },
-        { ...reviewed, outcome: { kind: "rejected", findings: [FINDING] } },
+        { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstWorkAt(turn) } },
         { ...reviewed, outcome: { kind: "failed", why: "the reviewer gave no verdict" } },
         { ...reviewed, outcome: postponedAt(turn) },
         { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstPlanAt(turn, state.plan) } },

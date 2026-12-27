@@ -133,6 +133,7 @@ export const FindingSchema = z.object({
   problem: z.string().min(1).max(MAX_FINDING_CHARS),
   evidence: z.string().min(1).max(MAX_FINDING_CHARS),
   againstStep: StepIndexSchema.optional(),
+  needsCurrentTrunk: z.literal(true).optional(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 

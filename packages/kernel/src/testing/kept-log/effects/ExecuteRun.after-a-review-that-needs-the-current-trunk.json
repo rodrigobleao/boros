@@ -1,0 +1,31 @@
+{
+  "kind": "ExecuteRun",
+  "ask": 7,
+  "step": 0,
+  "attempt": 1,
+  "title": "List the routes in one table",
+  "instructions": "Add a table to the documents that names every route of the shop.",
+  "intent": "Let a reader find every route of the shop in one place.",
+  "steps": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "continues": {
+    "interrupted": false,
+    "feedback": {
+      "kind": "review_rejected",
+      "findings": [
+        {
+          "path": "docs/routes.md",
+          "line": 8,
+          "problem": "The table of routes does not name the route of refunds.",
+          "evidence": "The trunk holds src/routes/refunds.ts since this change started, and its test wants every route in the table.",
+          "needsCurrentTrunk": true
+        }
+      ]
+    },
+    "session": "session-r1"
+  }
+}

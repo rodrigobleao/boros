@@ -223,6 +223,9 @@ function assumed(assumptions: readonly string[]): string {
 const DELETED_COMMENTS =
   "A comment that the change deleted is not a finding when its reason is kept where this rule sends it: in a test, in a line of a kind that the rule allows, such as a `// why:` line, or in a document of the repository, such as docs/architecture.md. Do not reject for such a comment: if you list it, fill the field `reasonKeptIn` of its finding with the path where the reason is kept. A deleted comment whose reason is lost is still a finding, with that field left out. The same holds when a step of the plan asked for the comment.";
 
+const REPAIR_NEEDS_CURRENT_TRUNK =
+  "The trunk may hold something now that the commit this change started from does not. When the repair of a problem needs it, as when a table of the change has to name a file that entered the trunk since, fill the field `needsCurrentTrunk` of its finding with true, and leave that field out of every other finding: whoever repairs the work cannot move its branch, and boros puts the work on the trunk as it is now only when a finding says so.";
+
 const STEP_AGAINST_A_RULE =
   "A step of the plan may ask for what a rule of this repository forbids. Work that obeyed the rule is right: give no finding against it for what that step asked and the rule forbids. Answer reject with a finding against the plan instead, which has the plan made again from that step: fill its field `stepAgainstRule` with the number of the step, name the rule in its problem, and give as its evidence the words of the step and those of the rule, with the file that states it. Leave that field out of every other finding.";
 
@@ -258,6 +261,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     checked(gates),
     flakedCheck(input.flaked),
     ownJudges(input.judges),
+    REPAIR_NEEDS_CURRENT_TRUNK,
     STEP_AGAINST_A_RULE,
     guidance.trim(),
     input.designNotes ?? "",

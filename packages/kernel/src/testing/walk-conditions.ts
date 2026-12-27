@@ -49,8 +49,16 @@ export function sealReportAt(turn: number, ask: number, commit: CommitId): Strea
   };
 }
 
+function findingAt(turn: number): Finding {
+  return turn % 2 === 0 ? FINDING : { ...FINDING, needsCurrentTrunk: true };
+}
+
+export function findingsAgainstWorkAt(turn: number): Finding[] {
+  return [findingAt(turn)];
+}
+
 export function findingsAgainstPlanAt(turn: number, steps: Plan): Finding[] {
-  return [FINDING, { ...FINDING, againstStep: turn % (steps.length + 1) }];
+  return [FINDING, { ...findingAt(turn), againstStep: turn % (steps.length + 1) }];
 }
 
 function refusedAt(turn: number): GateOutcome {

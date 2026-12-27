@@ -1,0 +1,25 @@
+{
+  "type": "ReportReview",
+  "ask": 6,
+  "outcome": {
+    "kind": "rejected",
+    "findings": [
+      {
+        "path": "docs/routes.md",
+        "line": 8,
+        "problem": "The table of routes does not name the route of refunds.",
+        "evidence": "The trunk holds src/routes/refunds.ts since this change started, and its test wants every route in the table.",
+        "needsCurrentTrunk": true
+      }
+    ]
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  }
+}

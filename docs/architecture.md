@@ -686,6 +686,9 @@ boros writes the message of that commit, and no agent does: the title of the ste
 - From that tier on, a clean session reads it first, against the request, the title and the instructions of each step, and what the planner took for granted.
   Under each step it is shown the paths that the step changed and its plan did not expect, to look at for work beyond what was asked: such a path is no finding by itself, and it changes neither the tier nor who reviews.
   The reviewer may change nothing, and only a finding with evidence sends the work back.
+  A finding may say, in `needsCurrentTrunk`, that its repair needs something that the trunk holds now and the commit the change started from does not, such as a file that entered since and that a table of the change has to name.
+  The finding keeps that field in the log and on its way to the next run, and has none when the reviewer did not say so.
+  The kernel decides nothing from it: the rung, the attempt and the round after such a refusal are those of any other.
   The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, or after a new plan reads the whole change again.
   A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
   After the rounds of the policy the work goes once to the strongest model, and then the stream is parked.
