@@ -1,16 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { EXIT_STOPPED, MAX_COPIES, PLAIN_RUNS, PROGRESS_EVERY, WORKERS_PER_COPY } from "./constants.ts";
 import {
-  EXIT_STOPPED,
-  MAX_COPIES,
-  MIN_RUN_TIMEOUT_MS,
-  PLAIN_RUN_TIMEOUT_MS,
-  PLAIN_RUNS,
-  PROGRESS_EVERY,
-  TIMEOUT_FACTOR,
-  WORKERS_PER_COPY,
-} from "./constants.ts";
+  LIMITS_ON_CODE_AS_IT_IS,
+  limitsOnWrongChange,
+  PATIENCE_WITH_WRONG_CHANGES,
+  type Patience,
+} from "./limits.ts";
 import { changed, MODULE } from "./mutant.ts";
 import type { Copy, Failing, Outcome, Passing, Result, Round, Target, Test } from "./outcome.ts";
 import { brokenAtTop, forget, marked, reached, reachKey } from "./reach.ts";
@@ -74,8 +71,7 @@ async function plainRun(copy: Copy, test: Test): Promise<Passing | Failing> {
   let output = "";
   for (let run = 0; run < PLAIN_RUNS; run += 1) {
     forget(copy.marks);
-    const limits = { timeoutMs: PLAIN_RUN_TIMEOUT_MS, workers: 1 };
-    const tests = await runTests(copy.dir, [test.file], limits, test.runner);
+    const tests = await runTests(copy.dir, [test.file], LIMITS_ON_CODE_AS_IT_IS, test.runner);
     if (tests.ending === "passed") {
       return { ...test, kind: "passing", ms: tests.ms, reached: reached(copy.marks) };
     }
@@ -104,20 +100,6 @@ function nearness(test: string, source: string): number {
   if (dirname(test) !== dirname(source)) return 0;
   // unobservable: order: how near a test is only decides which one is asked first, and the answer is the same
   return basename(test).startsWith(basename(source, ".ts")) ? 2 : 1;
-}
-
-/**
- * How long a test run on a wrong change is waited for: at least `leastMs`, and `times` the time the
- * same tests took on the right code. A wrong change may make a loop go round for ever.
- */
-export type Patience = { readonly leastMs: number; readonly times: number };
-
-const PATIENCE: Patience = { leastMs: MIN_RUN_TIMEOUT_MS, times: TIMEOUT_FACTOR };
-
-/** The time that test files get to run on a wrong change, from the time they took on the right code. */
-function limitsFor(tests: readonly Passing[], workers: number, patience: Patience): Limits {
-  const usual = tests.reduce((sum, test) => sum + test.ms, 0);
-  return { timeoutMs: Math.max(patience.leastMs, usual * patience.times), workers };
 }
 
 /** How a round is carried out. */
@@ -185,10 +167,10 @@ async function tryOne(
   writeFileSync(path, changed(text, mutant));
   try {
     // The test files of one wrong change are of one package, and so are all run as the first one is.
-    const nearest = await notice(copy, [first], limitsFor([first], 1, patience), first.runner);
+    const nearest = await notice(copy, [first], limitsOnWrongChange([first], 1, patience), first.runner);
     if (nearest !== "passed") return noticedBy(nearest);
     if (others.length === 0) return "unnoticed";
-    const limits = limitsFor(others, WORKERS_PER_COPY, patience);
+    const limits = limitsOnWrongChange(others, WORKERS_PER_COPY, patience);
     const rest = await notice(copy, others, limits, first.runner);
     return rest === "passed" ? "unnoticed" : noticedBy(rest);
   } finally {
@@ -228,7 +210,8 @@ async function unheldOf(
     const path = join(copy.dir, target.file);
     writeFileSync(path, brokenAtTop(target.text));
     try {
-      const ending = await notice(copy, loading, limitsFor(loading, WORKERS_PER_COPY, patience), runner);
+      const limits = limitsOnWrongChange(loading, WORKERS_PER_COPY, patience);
+      const ending = await notice(copy, loading, limits, runner);
       return ending === "passed" ? [target.file] : [];
     } finally {
       writeFileSync(path, target.text);
@@ -265,7 +248,7 @@ async function wrongRound(
  * end. It fails when the test runner cannot be run, or is not there, which says nothing of the code.
  */
 export async function tryAll(root: string, targets: readonly Target[], ways: Ways): Promise<Round> {
-  const { say, patience = PATIENCE, mostCopies = MAX_COPIES, settings, insideARun } = ways;
+  const { say, patience = PATIENCE_WITH_WRONG_CHANGES, mostCopies = MAX_COPIES, settings, insideARun } = ways;
   const wanted = targets.reduce((sum, target) => sum + target.mutants.length, 0);
   const packages = [...new Set(targets.map((target) => packageOf(root, target.file)))];
   const tests = packages.flatMap((inPackage) => {

@@ -480,7 +480,7 @@
       }
     },
     {
-      "includes": ["vitest.config.ts", "vitest.forge.config.ts"],
+      "includes": ["vitest.config.ts", "vitest.forge.config.ts", "tools/mutation/src/file-news-reporter.ts"],
       "linter": {
         "rules": {
           "style": {

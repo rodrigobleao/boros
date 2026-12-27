@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { isAnythingAtPath, isNoSuchProcess } from "./absent.ts";
 import { INSTALLED, OUTPUT_TAIL_CHARS, PACKAGE_FILE } from "./constants.ts";
+import { type FileNews, msOnClockOfEveryProcess, OUTPUT_NAME_OF_FILE_NEWS } from "./file-news.ts";
+import { type Look, lookForOvertime, type TimeLimits } from "./overtime.ts";
 
 /**
  * This file is the one place that knows which test runner a project has: vitest. Where its program
@@ -79,6 +82,10 @@ export function runnerOf(root: string, inPackage: string): Runner {
 /** The file, in the copy, where the runner writes how many tests failed. Without it, nothing is known to have failed. */
 const COUNTS_FILE = ".boros-mutation-counts.json";
 
+const FILE_NEWS_FILE = ".boros-mutation-file-news.jsonl";
+
+const FILE_NEWS_REPORTER = fileURLToPath(new URL("./file-news-reporter.ts", import.meta.url));
+
 /**
  * How the runner is asked to run: once, stopping at the first test that fails, and keeping nothing
  * from one run to the next. What it keeps is found again by the name of a file, and here the same
@@ -94,6 +101,7 @@ const ONCE = [
   "--no-fsModuleCache",
   "--reporter=dot",
   "--reporter=json",
+  `--reporter=${FILE_NEWS_REPORTER}`,
 ];
 
 // unobservable: fence: this runner also ends its tests when it is only asked to stop; this is for one that would not listen
@@ -113,8 +121,7 @@ export type TestRun = {
   readonly output: string;
 };
 
-export type Limits = {
-  readonly timeoutMs: number;
+export type Limits = TimeLimits & {
   /** How many test files run at the same time. */
   readonly workers: number;
 };
@@ -150,6 +157,46 @@ function endingByCount(file: string): Ending {
   }
 }
 
+const FileNewsSchema = z.object({
+  event: z.enum(["started", "ended"]),
+  file: z.string(),
+  atMs: z.number(),
+});
+
+function readFileNewsOfCopy(copy: string): FileNews[] {
+  const wholeLines = readFileSync(join(copy, FILE_NEWS_FILE), "utf8").split("\n").slice(0, -1);
+  const root = realpathSync(copy);
+  return wholeLines.map((line) => {
+    const news = FileNewsSchema.parse(JSON.parse(line));
+    return { ...news, file: relative(root, news.file) };
+  });
+}
+
+function lookAtRunInCopy(copy: string, limits: Limits, startedAtMs: number): Look {
+  // why: an end told after the news were read and before the clock was would be missed; held by "counts an end that was told in time and not read yet"
+  const nowMs = msOnClockOfEveryProcess();
+  return lookForOvertime(limits, startedAtMs, readFileNewsOfCopy(copy), nowMs);
+}
+
+function lookUntilOvertime(
+  lookAtRun: () => Look,
+  endForOvertime: () => void,
+  endForFailure: (error: unknown) => void,
+): () => void {
+  let nextLook: NodeJS.Timeout | undefined;
+  const lookOnce = (): void => {
+    try {
+      const look = lookAtRun();
+      if (look.kind === "look again") nextLook = setTimeout(lookOnce, look.inMs);
+      else endForOvertime();
+    } catch (error) {
+      endForFailure(error);
+    }
+  };
+  lookOnce();
+  return () => clearTimeout(nextLook);
+}
+
 /**
  * Runs test files in a copy of the repository, and answers how the run ended. The files are given
  * as paths from the root, and the runner is told them from the folder it is started in. The run is a group
@@ -166,8 +213,11 @@ export function runTests(
   const started = performance.now();
   const counts = join(copy, COUNTS_FILE);
   rmSync(counts, { force: true });
+  const news = join(copy, FILE_NEWS_FILE);
+  writeFileSync(news, "");
   const files = fromRoot.map((file) => relative(folder, file));
-  const asked = [...ONCE, `--outputFile.json=${counts}`, `--maxWorkers=${limits.workers}`, ...files];
+  const outputs = [`--outputFile.json=${counts}`, `--outputFile.${OUTPUT_NAME_OF_FILE_NEWS}=${news}`];
+  const asked = [...ONCE, ...outputs, `--maxWorkers=${limits.workers}`, ...files];
   return new Promise((resolve, reject) => {
     let output = "";
     let timedOut = false;
@@ -186,16 +236,27 @@ export function runTests(
     };
     runner.stdout.on("data", keep);
     runner.stderr.on("data", keep);
-    const tooLong = setTimeout(() => {
-      timedOut = true;
+    const endGroups = (): void => {
       for (const pid of groups) end(pid);
-    }, limits.timeoutMs);
+    };
+    const startedAtMs = msOnClockOfEveryProcess();
+    const stopLooking = lookUntilOvertime(
+      () => lookAtRunInCopy(copy, limits, startedAtMs),
+      () => {
+        timedOut = true;
+        endGroups();
+      },
+      (error) => {
+        reject(error);
+        endGroups();
+      },
+    );
     // A program that could not be started says why here, and then ends like any other.
     runner.on("error", (error) => {
       output = `${output}\n${error.message}`;
     });
     runner.on("close", (code) => {
-      clearTimeout(tooLong);
+      stopLooking();
       for (const pid of groups) underWay.delete(pid);
       if (timedOut) done("timed out");
       else if (code === 0) done("passed");

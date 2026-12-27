@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { endAll, runTests } from "./tests.ts";
+import { endAll, type Limits, runTests } from "./tests.ts";
 
 const copies: string[] = [];
 afterAll(() => {
@@ -19,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const LIMITS = { timeoutMs: 50_000, workers: 1 };
+const LIMITS: Limits = { kind: "whole run", timeoutMs: 50_000, workers: 1 };
 
 const RUNNER = { folder: "", program: "runner.mjs" };
 

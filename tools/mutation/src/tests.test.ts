@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { makeShop, writeIn } from "./testing/shop.ts";
-import { AT_ROOT, endAll, runTests } from "./tests.ts";
+import { AT_ROOT, endAll, type Limits, runTests } from "./tests.ts";
 
 /** Each of these starts a real test runner. */
 vi.setConfig({ testTimeout: 60_000 });
@@ -33,7 +33,8 @@ const loud =
   'it("says something both ways, and fails", () => { console.log("on the plain way"); console.error("on the way for errors"); expect(1).toBe(2); });';
 writeIn(root, "packages/shop/src/loud.test.ts", test(loud));
 
-const PATIENT = { timeoutMs: 50_000, workers: 1 };
+const PATIENT: Limits = { kind: "whole run", timeoutMs: 50_000, workers: 1 };
+const HURRIED: Limits = { ...PATIENT, timeoutMs: 3_000 };
 
 describe("a run of test files", () => {
   it("passed when every test passed, and says how long it took", async () => {
@@ -66,7 +67,7 @@ describe("a run of test files", () => {
   it("counts as under way only the runs that have not ended", async () => {
     expect(endAll()).toBe(0);
     // A run is counted from the moment it is started, so nothing is waited for before it is counted.
-    const going = runTests(root, ["packages/shop/src/endless.test.ts"], { timeoutMs: 40_000, workers: 1 });
+    const going = runTests(root, ["packages/shop/src/endless.test.ts"], { ...PATIENT, timeoutMs: 40_000 });
     expect(endAll()).toBe(1);
     expect((await going).ending).toBe("broke");
     expect(endAll()).toBe(0);
@@ -82,15 +83,12 @@ describe("a run of test files", () => {
   // of one of them ends only when it is ended: one that was left going would outlive the time
   // limit of the test, and one that was ended for another reason would not say that it timed out.
   it("timed out when it was still going at its limit, and is ended whole", async () => {
-    const run = await runTests(root, ["packages/shop/src/endless.test.ts"], { timeoutMs: 3_000, workers: 1 });
+    const run = await runTests(root, ["packages/shop/src/endless.test.ts"], HURRIED);
     expect(run.ending).toBe("timed out");
   });
 
   it("is ended at its limit also when it does not listen to being asked to stop", async () => {
-    const run = await runTests(root, ["packages/shop/src/stubborn.test.ts"], {
-      timeoutMs: 3_000,
-      workers: 1,
-    });
+    const run = await runTests(root, ["packages/shop/src/stubborn.test.ts"], HURRIED);
     expect(run.ending).toBe("timed out");
     expect(spawnSync("pgrep", ["-f", join(root, "node_modules", "vitest")]).status).not.toBe(0);
   });

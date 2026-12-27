@@ -286,8 +286,14 @@ layout are left out. The owner of boros decided it on 2026-12-24.
   a file whose tests still pass is named, and none of its wrong changes is tried. Then each wrong change
   costs one run of the nearest test file, and one more of the others when that one did not notice. That
   is minutes for a change of a hundred lines: boros took four for 113 wrong changes to itself. A run on
-  a wrong change that goes on for a minute, and for four times what the same tests took on the right
-  code, is ended and counts as a notice, and the result says how many were noticed only that way.
+  a wrong change is ended as soon as one test file has gone on for longer than its own limit: a minute,
+  or four times what that file took on the right code when that is more. The time of a file counts from
+  when the runner takes it up until the runner says that it ended, so a file that waits for its turn
+  ends nothing, and neither do many files that only together take long. While no file is known to be
+  going on, as when the runner starts or does not come to its end, the run is ended after a quiet time:
+  a minute, or four times what all its files took on the right code when that is more. That time starts
+  again whenever a file starts or ends. A run ended in either way counts as a notice, and the result
+  says how many were noticed only that way.
 - **The copies.** The folder of the project is copied up to four times where the system keeps what is
   temporary, and the tests run there at the same time. Tests that share something outside the folder,
   such as a port with a fixed number, get in each other's way: `--copies 1` runs them one at a time.
