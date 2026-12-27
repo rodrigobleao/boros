@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import {
+  analystRoutingOf,
   diagnoseRoutingOf,
   planRoutingOf,
   reviewRoutingOf,
@@ -11,6 +12,7 @@ import {
 import { holdsOf } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
+import { analyzing, policyWithForecastOfOneDollar } from "../testing/past-forecast.ts";
 import { apply, askOf, commitNumber, instantAt, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { effectsAfter } from "./effects.ts";
@@ -76,6 +78,15 @@ const ASKS = {
     }),
     report: "ReportPlan",
     reach: (limits: Policy) => failedOnce(limits),
+  },
+  "reading of the spending": {
+    limits: PolicySchema.parse({
+      ...LIMITS,
+      maxAttemptsPerStep: 2,
+      routes: { ...LIMITS.routes, diagnose: { ...opus, whileHeld: sonnet } },
+    }),
+    report: "ReportAnalysis",
+    reach: (limits: Policy) => analyzing(policyWithForecastOfOneDollar(limits, limits.routes)),
   },
 } as const;
 
@@ -163,13 +174,14 @@ function roleOf(event: StreamEvent, before: StreamState, limits: Policy) {
   if (event.type === "PlanningStarted" || event.type === "ReplanningPostponed") return planRoutingOf(limits);
   if (event.type === "RunStarted" && before.status === "ready") return runRoutingOf(limits, before);
   if (event.type === "DiagnosisPostponed") return diagnoseRoutingOf(limits);
+  if (event.type === "AnalystAsked" || event.type === "AnalystPostponed") return analystRoutingOf(limits);
   if (event.type === "ReviewPostponed") return reviewRoutingOf(limits);
   return undefined;
 }
 
 /** The route an event sends work to, and the one it says that route stands in for. */
 function standingOf(event: StreamEvent): { route: Route; standsInFor: Route | undefined } | undefined {
-  if (event.type === "PlanningStarted" || event.type === "RunStarted") {
+  if (event.type === "PlanningStarted" || event.type === "RunStarted" || event.type === "AnalystAsked") {
     return { route: event.route, standsInFor: event.standsInFor };
   }
   if ("movesTo" in event && event.movesTo) return { standsInFor: undefined, ...event.movesTo };
@@ -188,6 +200,30 @@ function expectOnlyItsRole(turn: Turn, limits: Policy): void {
   }
 }
 
+const plainly = policy.map((limits) => {
+  const routes = Object.fromEntries(
+    Object.entries(limits.routes).map(([name, held]) => [
+      name,
+      Array.isArray(held) ? held.map((each) => routingOf(each).own) : held && routingOf(held).own,
+    ]),
+  );
+  return PolicySchema.parse({ ...limits, routes });
+});
+
+const WALKS_THAT_REACH_A_NEW_PLAN_WHILE_THE_RUN_IS_HELD = { numRuns: 2_500, seed: 1 };
+
+type Ready = Extract<StreamState, { status: "ready" }>;
+
+function* newPlansAskedByAnalyst(turns: readonly Turn[]): Generator<{ before: Ready; after: Ready }> {
+  let asked: Ready | undefined;
+  for (const { before, events, after } of turns) {
+    const [first] = events;
+    if (before.status === "ready") asked = first?.type === "AnalystAsked" ? before : undefined;
+    if (asked && first?.type === "StreamReplanned" && after.status === "ready")
+      yield { before: asked, after };
+  }
+}
+
 describe("the route to use while the own route of a role is held", () => {
   it("is the only one that work of a role goes to besides its own, and work on it says so", async () => {
     await fc.assert(
@@ -198,15 +234,6 @@ describe("the route to use while the own route of a role is held", () => {
   });
 
   it("is never taken by a policy that names none: nothing stands in, and no ask moves", async () => {
-    const plainly = policy.map((limits) => {
-      const routes = Object.fromEntries(
-        Object.entries(limits.routes).map(([name, held]) => [
-          name,
-          Array.isArray(held) ? held.map((each) => routingOf(each).own) : held && routingOf(held).own,
-        ]),
-      );
-      return PolicySchema.parse({ ...limits, routes });
-    });
     await fc.assert(
       fc.property(plan, plainly, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
@@ -218,5 +245,18 @@ describe("the route to use while the own route of a role is held", () => {
         }
       }),
     );
+  });
+
+  it("leaves no hold aside when a policy names none, also once an analyst has the rest planned again while the run is held", async () => {
+    const drawn = await fc.sample(
+      fc.tuple(plan, plainly, choices),
+      WALKS_THAT_REACH_A_NEW_PLAN_WHILE_THE_RUN_IS_HELD,
+    );
+    const walks = drawn.map(([steps, limits, picks]) => walk(steps, limits, picks, true));
+    const aside = walks.flat().flatMap(({ after }) => ("otherHolds" in after ? after.otherHolds : []));
+    expect(aside).toEqual([]);
+    const plannedAgain = walks.flatMap((turns) => [...newPlansAskedByAnalyst(turns)]);
+    for (const { before, after } of plannedAgain) expect(after.hold).toEqual(before.hold);
+    expect(plannedAgain.filter(({ before }) => before.hold !== undefined)).not.toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { FORECAST_OF_TEST_POLICY } from "../testing/telling.ts";
 import { apply } from "../testing/walk.ts";
 import { StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
@@ -21,7 +22,13 @@ describe("a request that says up to which tier its change enters the trunk by it
       const brought = { type: "PlanStream", intent: "Sell books.", plan: steps, autonomy } as const;
       const planned = apply(ABSENT, brought, TEST_POLICY);
       expect(planned.events).toStrictEqual([
-        { type: "StreamPlanned", intent: "Sell books.", plan: steps, autonomy },
+        {
+          type: "StreamPlanned",
+          intent: "Sell books.",
+          plan: steps,
+          autonomy,
+          forecast: FORECAST_OF_TEST_POLICY,
+        },
       ]);
       for (const event of [...asked.events, ...planned.events]) {
         expect(StreamEventSchema.parse(event)).toStrictEqual(event);
@@ -32,7 +39,7 @@ describe("a request that says up to which tier its change enters the trunk by it
   it("names none when the request names none, and then no event says one", () => {
     const brought = { type: "PlanStream", intent: "Sell books.", plan: steps } as const;
     expect(apply(ABSENT, brought, TEST_POLICY).events).toStrictEqual([
-      { type: "StreamPlanned", intent: "Sell books.", plan: steps },
+      { type: "StreamPlanned", intent: "Sell books.", plan: steps, forecast: FORECAST_OF_TEST_POLICY },
     ]);
     const unnamed = { type: "OpenStream", intent: "Sell books.", autonomy: undefined } as const;
     expect(apply(ABSENT, unnamed, TEST_POLICY).events).toStrictEqual([

@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { runRoutingOf } from "../policy/routing.ts";
+import { analystRoutingOf, runRoutingOf } from "../policy/routing.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
 import { plan, policy, route } from "../testing/arbitraries.ts";
@@ -74,6 +74,11 @@ function startedBy(
   return { turn, started };
 }
 
+function isPastForecast(state: StreamState): boolean {
+  if (state.status !== "ready" || state.forecast === undefined) return false;
+  return state.spentMicroUsd > state.forecast.costMicroUsd;
+}
+
 const isStart = (event: StreamEvent | undefined) =>
   event?.type === "RunStarted" || event?.type === "PlanningStarted";
 
@@ -84,9 +89,10 @@ describe("a route to use while the own route of a role is held", () => {
         const holds = holdsOf(snapshots);
         const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot.state]));
         for (const id of selectStartable(snapshots, limits, at)) {
-          const { started } = startedBy(byId.get(id) ?? ABSENT, snapshots, at, limits);
-          if (started?.type !== "RunStarted" && started?.type !== "PlanningStarted")
-            throw new Error("no start");
+          const state = byId.get(id) ?? ABSENT;
+          const { started } = startedBy(state, snapshots, at, limits);
+          expect(started?.type === "AnalystAsked").toBe(isPastForecast(state));
+          if (started === undefined || !("route" in started)) throw new Error("no start");
           expect(heldUntil(holds, started.route, at)).toBeUndefined();
         }
       }),
@@ -122,12 +128,19 @@ describe("a route to use while the own route of a role is held", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const own = runRoutingOf(limits, { rescued: false, contender: undefined }).own;
-        const plain = PolicySchema.parse({ ...limits, routes: { ...limits.routes, implement: own } });
+        const analyst = analystRoutingOf(limits).own;
+        const routes = { ...limits.routes, implement: own, diagnose: analyst };
+        const plain = PolicySchema.parse({ ...limits, routes });
         const waiting = [...snapshots, readyStream("last", plain)];
         const byId = new Map(waiting.map((snapshot) => [snapshot.id, snapshot.state]));
         for (const id of selectStartable(waiting, plain, at)) {
           const state = byId.get(id) ?? ABSENT;
           const { started } = startedBy(state, waiting, at, plain);
+          if (isPastForecast(state)) {
+            expect(started).toMatchObject({ type: "AnalystAsked", route: analyst });
+            expect(started).not.toHaveProperty("standsInFor");
+            continue;
+          }
           expect(isStart(started)).toBe(true);
           if (state.status === "ready" && !state.rescued && state.contender === undefined) {
             expect(started).toStrictEqual({

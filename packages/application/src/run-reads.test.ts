@@ -6,7 +6,7 @@ import { handClock } from "./testing/clocks.ts";
 import { type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { runPastPauses } from "./testing/pauses.ts";
-import { oneStep, plan, statusOf, tell } from "./testing/requests.ts";
+import { oneStep, open, plan, statusOf, tell } from "./testing/requests.ts";
 
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
 const named = (name: string) => StreamIdSchema.parse(name);
@@ -137,5 +137,39 @@ describe("what a pass of the work reads", () => {
     const after = eventsReadOf(await askedByAPass(app));
     expect(new Set(after)).toEqual(new Set([...OPEN, named("one-more-waiting")]));
     expect(after.length).toBeGreaterThan(before.length);
+  });
+});
+
+describe("what making a plan and recording it read", () => {
+  const streamsRead = (asked: readonly string[]) => asked.filter((each) => each === "streamsOf");
+
+  it("is the streams of the project, once to record a request with its steps, and once for the brief and once to record a plan that boros made", async () => {
+    const app = testApplication({});
+    await end(app, 2, 1, "earlier");
+    const { store, asked } = noting(app.store);
+    const watched = { ...app, store };
+
+    await plan(watched, named("brings-its-steps"), oneStep);
+    expect(streamsRead(asked)).toHaveLength(1);
+    expect(eventsReadOf(asked)).toContain("earlier-merged-1");
+
+    await open(watched, named("planned-by-boros"));
+    expect(streamsRead(asked)).toHaveLength(1);
+    await runUntilIdle(watched);
+    expect(await statusOf(app, named("planned-by-boros"))).toMatchObject({ status: "merged" });
+    expect(streamsRead(asked)).toHaveLength(1 + 2);
+  });
+
+  it("is the streams of the project once for the brief of each planning that gave no plan, which records none", async () => {
+    const app = testApplication({});
+    app.world.onPlan = () => ({ kind: "failed", why: "the planner crashed" });
+    const { store, asked } = noting(app.store);
+    const watched = { ...app, store };
+    await open(watched, named("never-planned"));
+    await runUntilIdle(watched);
+    expect(await statusOf(app, named("never-planned"))).toMatchObject({ reason: "planning_failed" });
+    const plannings = app.world.requests.filter(({ purpose }) => purpose === "plan");
+    expect(plannings.length).toBeGreaterThan(0);
+    expect(streamsRead(asked)).toHaveLength(plannings.length);
   });
 });

@@ -1,4 +1,4 @@
-import type { Continuation, Diagnosis, Feedback, Finding, GateFailure } from "@boros/kernel";
+import type { Continuation, Diagnosis, Finding, GateFailure, StepFailure } from "@boros/kernel";
 import { diagnosisTold } from "./diagnosis-told.ts";
 import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
 import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
@@ -109,7 +109,7 @@ const PUT_ASIDE =
 
 const TRIED = "This step was tried before, and what was tried did not pass.";
 
-function feedbackToldToNewAgent(feedback: Feedback, input: BriefInput): string {
+function feedbackToldToNewAgent(feedback: StepFailure, input: BriefInput): string {
   switch (feedback.kind) {
     case "run_failed":
       return `An earlier run of this step stopped and said: ${feedback.why}\nIts work, if any, is in this folder.`;
@@ -138,7 +138,7 @@ function feedbackToldToNewAgent(feedback: Feedback, input: BriefInput): string {
   }
 }
 
-function feedbackToldToSameAgent(feedback: Feedback, input: BriefInput): string {
+function feedbackToldToSameAgent(feedback: StepFailure, input: BriefInput): string {
   switch (feedback.kind) {
     case "run_failed":
       return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;

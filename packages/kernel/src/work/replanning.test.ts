@@ -4,6 +4,7 @@ import { TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   diagnosed,
   effectsOfTurn,
+  FORECAST_OF_TEST_POLICY,
   gaveUp,
   noDiagnosis,
   noPlan,
@@ -117,6 +118,7 @@ describe("a stream whose step nothing finished", () => {
     const before = told(WITH_DIAGNOSIS, sealedOne.after, start, putOff, start, gaveUp, diagnosed).after;
     expect(before).toMatchObject({ status: "replanning", interrupted: true, session: "worker" });
     const turn = told(WITH_DIAGNOSIS, before, plannedAs(SMALLER, ["The model comes first."]));
+    const cost = usageAt(1).costMicroUsd;
     expect(turn.events).toEqual([
       {
         type: "StreamReplanned",
@@ -124,10 +126,13 @@ describe("a stream whose step nothing finished", () => {
         steps: SMALLER,
         assumptions: ["The model comes first."],
         usage: usageAt(1),
+        forecast: {
+          ...FORECAST_OF_TEST_POLICY,
+          costMicroUsd: 2 * cost + FORECAST_OF_TEST_POLICY.costMicroUsd,
+        },
       },
     ]);
     const [kept] = TWO_STEPS;
-    const cost = usageAt(1).costMicroUsd;
     expect(turn.after).toMatchObject({
       status: "ready",
       plan: [kept, ...SMALLER],

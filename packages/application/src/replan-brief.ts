@@ -5,6 +5,7 @@ import {
   type GateFailure,
   MAX_STEPS,
   type Plan,
+  type StepFailure,
 } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
 import { commandsOf } from "./brief.ts";
@@ -66,28 +67,35 @@ const ANSWER =
 const ANSWER_WITH_STEPS_THAT_FIT_A_RUN =
   "Answer with the steps that take the place of the step that failed and of every step after it, in the order they are carried out. Do not ask for the step that failed again as it was: ask for smaller steps in its place, each small enough to end well inside one run. Say what you took for granted where the request did not say.";
 
-function describeWhyWorkIsPlannedAgain(feedback: Feedback): string {
-  switch (feedback.kind) {
+function describeWhyWorkIsPlannedAgain(failure: StepFailure): string {
+  switch (failure.kind) {
     case "out_of_reach":
       return LEFT_OUT_OF_REACH;
     case "past_limit":
-      return describeWhyStepIsPlannedAgain(feedback);
+      return describeWhyStepIsPlannedAgain(failure);
     default:
       return TRIED_IN_EVERY_WAY;
   }
 }
 
-function describeWorkPlannedAgain(feedback: Feedback): string {
-  return `You are planning again what is left of a piece of work in this repository. ${describeWhyWorkIsPlannedAgain(feedback)}, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.`;
+function describeWorkPlannedAgain(failure: StepFailure): string {
+  return `You are planning again what is left of a piece of work in this repository. ${describeWhyWorkIsPlannedAgain(failure)}, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.`;
 }
 
-/** What each step of the plan was, and what became of it: done, failed, or never started. */
-function planTold(plan: Plan, failed: number): string {
-  const lines = plan.map(({ title }, index) => {
-    const state = index < failed ? "done and committed" : index === failed ? "failed" : "not started";
-    return `${index + 1}. ${title} (${state})`;
-  });
-  return ["The plan as it was:", ...lines].join("\n");
+export function describeStateOfStep(index: number, stepAtWork: number, stateAtWork: string): string {
+  if (index < stepAtWork) return "done and committed";
+  return index === stepAtWork ? stateAtWork : "not started";
+}
+
+function listStepsWithTheirState(plan: Plan, step: number, stateOfStep: string): string {
+  const lines = plan.map(
+    ({ title }, index) => `${index + 1}. ${title} (${describeStateOfStep(index, step, stateOfStep)})`,
+  );
+  const sealed =
+    step === 0
+      ? "None of its steps is done."
+      : "The steps that are done stay as they are, and are not planned again.";
+  return ["The plan as it was:", ...lines, sealed].join("\n");
 }
 
 function laterTold(plan: Plan, failed: number): string {
@@ -112,24 +120,47 @@ function showStepAsAsked(plan: Plan, step: number): string {
     .join("");
 }
 
-function describeStepThatFailed(input: ReplanBriefInput): ReplanBriefParts {
-  const { plan, step, feedback } = input;
-  const sealed =
-    step === 0
-      ? "None of its steps is done."
-      : "The steps that are done stay as they are, and are not planned again.";
+function describeStepThatFailed(input: ReplanBriefInput, failure: StepFailure): ReplanBriefParts {
+  const { plan, step } = input;
   return {
-    frame: describeWorkPlannedAgain(feedback),
+    frame: describeWorkPlannedAgain(failure),
     whatHappened: [
-      `${planTold(plan, step)}\n${sealed}`,
+      listStepsWithTheirState(plan, step, "failed"),
       `The step that failed was asked like this:\n${showStepAsAsked(plan, step)}`,
       laterTold(plan, step),
-      `${failureTold(feedback)}\n${HERE}`,
-      listEarlierRunsPastLimit(input.attempts ?? [], feedback),
-      refusalsTold(input.refusals ?? [], feedback),
+      `${failureTold(failure)}\n${HERE}`,
+      listEarlierRunsPastLimit(input.attempts ?? [], failure),
+      refusalsTold(input.refusals ?? [], failure),
       diagnosisTold(input.diagnosis),
     ],
-    answer: feedback.kind === "past_limit" ? ANSWER_WITH_STEPS_THAT_FIT_A_RUN : ANSWER,
+    answer: failure.kind === "past_limit" ? ANSWER_WITH_STEPS_THAT_FIT_A_RUN : ANSWER,
+  };
+}
+
+const FRAME_OF_WORK_PAST_FORECAST =
+  "You are planning again what is left of a piece of work in this repository. The work has cost more than was forecast, and an analyst that read it asked for a new plan of the rest, so the step that the work is at and the steps after it get a new plan. You may read and run anything here, and change nothing.";
+
+const LEFT_BY_RUNS_OF_STEP =
+  "What earlier runs of this step left, when there was one, is in this folder, not committed: `git status` and `git diff` show it. It is put aside before the first of the new steps starts.";
+
+const ANSWER_PAST_FORECAST =
+  "Answer with the steps that take the place of the step that the work is at and of every step after it, in the order they are carried out. Say what you took for granted where the request did not say.";
+
+function describeWorkPastForecast(input: ReplanBriefInput, why: string): ReplanBriefParts {
+  const { plan, step } = input;
+  return {
+    frame: FRAME_OF_WORK_PAST_FORECAST,
+    whatHappened: [
+      `Why the analyst asked for a new plan:\n${why}`,
+      listStepsWithTheirState(plan, step, "the work is at this step"),
+      `The step that the work is at was asked like this:\n${showStepAsAsked(plan, step)}`,
+      laterTold(plan, step),
+      LEFT_BY_RUNS_OF_STEP,
+      listEarlierRunsPastLimit(input.attempts ?? [], input.feedback),
+      refusalsTold(input.refusals ?? []),
+      diagnosisTold(input.diagnosis),
+    ],
+    answer: ANSWER_PAST_FORECAST,
   };
 }
 
@@ -164,12 +195,27 @@ function describeReviewedChange(
   };
 }
 
+function describeWhyPlannedAgain(input: ReplanBriefInput): ReplanBriefParts {
+  const { feedback } = input;
+  switch (feedback.kind) {
+    case "review_rejected":
+      return describeReviewedChange(input, feedback.findings);
+    case "asked_by_analyst":
+      return describeWorkPastForecast(input, feedback.why);
+    case "run_failed":
+    case "out_of_reach":
+    case "past_limit":
+    case "gate_failed":
+    case "conflict":
+    case "broken_after_rebase":
+    case "change_refused":
+      return describeStepThatFailed(input, feedback);
+  }
+}
+
 export function replanBriefOf(input: ReplanBriefInput): string {
-  const { intent, step, gates, guidance, feedback } = input;
-  const { frame, whatHappened, answer } =
-    feedback.kind === "review_rejected"
-      ? describeReviewedChange(input, feedback.findings)
-      : describeStepThatFailed(input);
+  const { intent, step, gates, guidance } = input;
+  const { frame, whatHappened, answer } = describeWhyPlannedAgain(input);
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   return [
     frame,

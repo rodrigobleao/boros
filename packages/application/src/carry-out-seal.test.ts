@@ -109,12 +109,32 @@ describe("the seal of a step that names the paths it expects to change", () => {
   });
 });
 
+describe("the seal of a repair that changed nothing", () => {
+  it("still tells the paths outside the step that its first commit wrote, and the next review reads them again", async () => {
+    const world = worldWhereEachStepWrites(CHANGED);
+    world.onReview = () =>
+      reviewBriefsIn(world).length === 1
+        ? { verdict: "reject", findings: [{ path: OUTSIDE_API, problem: "A rule.", evidence: "AGENTS.md" }] }
+        : { verdict: "approve", findings: [] };
+    const { app, sealed } = await sealWork(world, apiStep);
+
+    const [first, repaired] = sealed;
+    expect(sealed).toHaveLength(2);
+    expect(repaired).toEqual(first);
+    expect(repaired?.outside).toEqual({ count: 1, paths: [OUTSIDE_API] });
+    const briefs = reviewBriefsIn(world);
+    expect(briefs).toHaveLength(2);
+    for (const brief of briefs) expect(brief).toContain(SHOWN_OUTSIDE.replace("2. ", "1. "));
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+});
+
 describe("the seal of a step that names no paths", () => {
   it("does not ask the workspace for them, and is reported with the commit alone", async () => {
     const world = worldWhereEachStepWrites(CHANGED, CHANGED);
     const asked: number[] = [];
-    world.pathsChangedByStep = async (_project, _stream, step) => {
-      asked.push(step);
+    world.pathsChangedBySeal = async (_project, _stream, ask) => {
+      asked.push(ask);
       return CHANGED;
     };
     const { sealed } = await sealWork(world, twoSteps);
@@ -193,14 +213,14 @@ describe("the process dying while a step that names its paths is sealed and revi
   it("dies at every call that the work makes, and asking for the changed paths comes right after the seal", async () => {
     const world = worldWhereEachStepWrites(CHANGED);
     const order: string[] = [];
-    const { seal, pathsChangedByStep } = world;
+    const { seal, pathsChangedBySeal } = world;
     world.seal = (...given) => {
       order.push("seal");
       return seal.apply(world, given);
     };
-    world.pathsChangedByStep = (...given) => {
+    world.pathsChangedBySeal = (...given) => {
       order.push("paths");
-      return pathsChangedByStep(...given);
+      return pathsChangedBySeal(...given);
     };
     const calls = await callsIn(testApplication({ world, policy }), async (app) => {
       await plan(app, stream, apiStep);

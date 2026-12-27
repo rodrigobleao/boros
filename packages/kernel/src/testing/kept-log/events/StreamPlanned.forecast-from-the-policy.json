@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "first-page-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "first-page",
+    "sequence": 1,
+    "causedBy": "first-page-command-01",
+    "occurredAt": 1767090000000
+  },
+  "body": {
+    "type": "StreamPlanned",
+    "intent": "Add the first page of the shop.",
+    "plan": [
+      {
+        "title": "Add the first page",
+        "instructions": "Add a page that names the shop, with its test."
+      }
+    ],
+    "forecast": {
+      "costMicroUsd": 50000000,
+      "basis": "policy",
+      "streams": 0
+    }
+  }
+}

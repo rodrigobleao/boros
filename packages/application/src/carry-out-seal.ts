@@ -7,9 +7,10 @@ import {
   type Outside,
 } from "@boros/kernel";
 import { commitLinesAskedIn } from "./commit-lines.ts";
-import { intentOfRequest, madeBy } from "./history.ts";
+import { intentOfRequest } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { madeBy } from "./who-ran.ts";
 
 type SealEffect = Extract<Effect, { kind: "SealStep" }>;
 type SealReport = Extract<Answer, { type: "ReportSeal" }>;
@@ -36,7 +37,7 @@ export async function carryOutSeal(
   const commit = await app.workspaces.seal(project, stream, label);
   const sealed: SealReport = { type: "ReportSeal", commit, ...(project.checks ? { checksNext: true } : {}) };
   if (expectedPaths === undefined) return sealed;
-  const changed = await app.workspaces.pathsChangedByStep(project, stream, step);
+  const changed = await app.workspaces.pathsChangedBySeal(project, stream, ask);
   const outside = changedPathsOutsideStep(expectedPaths, changed, app.policy.risk);
   return { ...sealed, outside: countAndNameOutsidePaths(outside) };
 }

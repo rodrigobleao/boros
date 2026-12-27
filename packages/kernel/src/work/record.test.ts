@@ -185,10 +185,10 @@ describe("where the record of the change of a stream is seen", () => {
 });
 
 /** The same commands without the ones that say where the record is, told to a stream of its own. */
-function withoutRecords(turns: readonly Turn[], limits: Parameters<typeof apply>[2]): StreamState[] {
+function withoutRecords(turns: readonly Turn[]): StreamState[] {
   let state: StreamState = ABSENT;
-  return turns.map(({ command }) => {
-    if (command.type !== "RecordChange") state = apply(state, command, limits).after;
+  return turns.map(({ command, policy: decidedUnder }) => {
+    if (command.type !== "RecordChange") state = apply(state, command, decidedUnder).after;
     return state;
   });
 }
@@ -235,7 +235,7 @@ describe("where the record of a change is seen, whatever the stream is doing", (
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         const turns = walk(steps, limits, picks, true);
-        const plain = withoutRecords(turns, limits);
+        const plain = withoutRecords(turns);
         turns.forEach(({ after }, index) => {
           const { record: _, ...doing } = after;
           expect(doing).toStrictEqual(plain[index]);

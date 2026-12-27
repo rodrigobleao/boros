@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "order-export-event-32",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 32,
+    "causedBy": "order-export-command-30",
+    "occurredAt": 1766701920000
+  },
+  "body": {
+    "type": "AnalystFailed",
+    "why": "The new forecast of $12.00 is not above the $12.43 that the stream spent, this session included.",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

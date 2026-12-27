@@ -1,6 +1,6 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { sessionsInPlace } from "./history.ts";
+import { inPlaceAfter, sessionsInPlace } from "./history.ts";
 import {
   failed,
   historyOfBodies,
@@ -17,6 +17,8 @@ import {
 const head = "a".repeat(40);
 const why = "It gave up.";
 const putOff = { runtime: "fake", until: 50, why: "The quota is spent.", usage: NO_USAGE };
+
+const forecast = { costMicroUsd: 2, basis: "all_streams", streams: 1 };
 
 const startedInPlace = {
   type: "RunStarted",
@@ -71,7 +73,19 @@ const eventsThatEndASession = [
   rejected("src/a.ts"),
   { type: "ReviewFailed", round: 1, why, usage: NO_USAGE },
   { type: "WorkStopped", usage: NO_USAGE },
+  { type: "AnalystSaidGoOn", forecast: { ...forecast, basis: "analyst" }, why, usage: NO_USAGE },
+  { type: "AnalystSaidReplan", why, usage: NO_USAGE },
+  { type: "AnalystSaidEnd", why, usage: NO_USAGE },
+  { type: "AnalystFailed", why, usage: NO_USAGE },
+  { type: "AnalystPostponed", ...putOff },
 ];
+
+const asked = {
+  type: "AnalystAsked",
+  spentMicroUsd: 3,
+  forecast,
+  route: { runtime: "fake", model: "the-own" },
+};
 
 function countSessionsInPlaceAround(event: unknown): number {
   return sessionsInPlace(
@@ -83,6 +97,45 @@ function countSessionsInPlaceAround(event: unknown): number {
   );
 }
 
+const standIn = { runtime: "fake", model: "the-other" };
+const askedInPlace = { ...asked, route: standIn, standsInFor: asked.route };
+const movedToOther = {
+  type: "AnalystPostponed",
+  ...putOff,
+  movesTo: { route: standIn, standsInFor: asked.route },
+};
+const movedBack = { type: "AnalystPostponed", ...putOff, movesTo: { route: asked.route } };
+const saidGoOn = {
+  type: "AnalystSaidGoOn",
+  forecast: { ...forecast, basis: "analyst" },
+  why,
+  usage: NO_USAGE,
+};
+const startedOnOwn = { type: "RunStarted", step: 0, attempt: 2, route: { runtime: "fake" } };
+
+describe("the sessions of an analyst that ran in place of the own route of its role", () => {
+  it.each([
+    [
+      "the one that started there, and not the run after it",
+      [askedInPlace, saidGoOn, startedOnOwn, failed],
+      1,
+    ],
+    ["only the one after its own route put it off", [asked, movedToOther, saidGoOn], 1],
+    [
+      "each one until a go on, when the other route leaves the ask there",
+      [askedInPlace, { type: "AnalystPostponed", ...putOff }, saidGoOn],
+      2,
+    ],
+    ["only the one before it came back to its own route", [askedInPlace, movedBack, saidGoOn], 1],
+  ])("are counted: %s", (_what, bodies, sessions) => {
+    const history = historyOfBodies(
+      "stream-1",
+      bodies.map((body, place) => [place + 1, body]),
+    );
+    expect(sessionsInPlace(history)).toBe(sessions);
+  });
+});
+
 describe("a session that ends after an event that leaves the work on the route used while its own was held", () => {
   it.each(eventsThatEndNoSession)("is counted alone after $type", (event) => {
     expect(countSessionsInPlaceAround(event)).toBe(1);
@@ -90,5 +143,16 @@ describe("a session that ends after an event that leaves the work on the route u
 
   it.each(eventsThatEndASession)("is counted with the session that ended at $type", (event) => {
     expect(countSessionsInPlaceAround(event)).toBe(2);
+  });
+  it("is counted without the session of the analyst that was asked after it, on the own route of its role", () => {
+    const ended = { type: "AnalystFailed", why, usage: NO_USAGE };
+    const history = historyOfBodies("stream-1", [
+      [1, startedInPlace],
+      [2, failed],
+      [3, asked],
+      [4, ended],
+    ]);
+    expect(sessionsInPlace(history)).toBe(1);
+    expect(history.map(({ body }) => inPlaceAfter(body, true))).toEqual([true, true, false, true]);
   });
 });

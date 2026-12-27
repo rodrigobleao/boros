@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "orders-export-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "orders-export",
+    "sequence": 1,
+    "causedBy": "orders-export-command-01",
+    "occurredAt": 1767100000000
+  },
+  "body": {
+    "type": "StreamPlanned",
+    "intent": "Let the owner download the orders of a month as a file.",
+    "plan": [
+      {
+        "title": "Write the orders to a file",
+        "instructions": "Write the orders of a month to a file, one order a line, with its tests."
+      }
+    ],
+    "forecast": {
+      "costMicroUsd": 12400000,
+      "basis": "like_streams",
+      "streams": 7
+    }
+  }
+}

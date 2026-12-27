@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EndingShortOfTrunkSchema } from "../work/commands.ts";
 import { StreamEventSchema } from "../work/events.ts";
 import { unreadable } from "../work/evolution.ts";
+import type { Route } from "../work/run.ts";
 import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../work/state.ts";
 import { plan, policy, TEST_POLICY } from "./arbitraries.ts";
 import { cancelled, planned } from "./telling.ts";
@@ -31,6 +32,7 @@ const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
   verifying: "reached",
   diagnosing: "reached",
   replanning: "reached",
+  analyzing: "reached",
   sealing: "reached",
   checking: "reached",
   assessing: "reached",
@@ -80,6 +82,45 @@ describe("the walks that a property draws", () => {
   it("read a trunk green on checks that ran and on an earlier run that it stands on", () => {
     const green = drawnTurns.flatMap(({ events }) => events.filter(({ type }) => type === "TrunkPassed"));
     expect(new Set(green.map((event) => "standsOn" in event))).toEqual(new Set([true, false]));
+  });
+
+  it("forecast a plan and a new plan from like streams, from all merged streams and from the policy", () => {
+    const bases = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) =>
+        event.type === "StreamPlanned" || event.type === "StreamReplanned"
+          ? [`${event.type}, ${event.forecast?.basis}`]
+          : [],
+      ),
+    );
+    expect([...new Set(bases)].sort()).toEqual([
+      "StreamPlanned, all_streams",
+      "StreamPlanned, like_streams",
+      "StreamPlanned, policy",
+      "StreamReplanned, all_streams",
+      "StreamReplanned, like_streams",
+      "StreamReplanned, policy",
+    ]);
+  });
+
+  it("ask an analyst on each route of its role, and send it from each one to the other or leave it there", () => {
+    const routeSaid = (standsInFor: Route | undefined) =>
+      standsInFor === undefined ? "its own" : "the other";
+    const asked = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) => {
+        if (event.type === "AnalystAsked") return [`asked, ${routeSaid(event.standsInFor)}`];
+        if (event.type !== "AnalystPostponed") return [];
+        return [
+          `put off, ${event.movesTo === undefined ? "the same" : routeSaid(event.movesTo.standsInFor)}`,
+        ];
+      }),
+    );
+    expect([...new Set(asked)].sort()).toEqual([
+      "asked, its own",
+      "asked, the other",
+      "put off, its own",
+      "put off, the other",
+      "put off, the same",
+    ]);
   });
 
   it("park a stream before and after it has its plan, for each way that one it was to come after may end", () => {

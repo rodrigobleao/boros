@@ -97,7 +97,7 @@ describe("the overview", () => {
     await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "maps" }));
 
     expect(await overview(app)).toEqual([
-      "books  ready, step 1 of 1, attempt 1",
+      "books  ready, step 1 of 1, attempt 1  $0.00 spent, forecast $50.00",
       "maps  waiting to be planned",
     ]);
     await work(app, dataDir);

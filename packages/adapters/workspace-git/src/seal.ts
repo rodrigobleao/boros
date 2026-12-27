@@ -1,9 +1,7 @@
-import type { ProjectConfig } from "@boros/application";
 import type { CommitId, StreamId } from "@boros/kernel";
 import { forget, treeKept } from "./candidate.ts";
-import { pathsChangedBetween } from "./changes.ts";
 import { commitWhereCheckoutLeftTrunk, headOf } from "./checkout.ts";
-import { type Bound, branchRef, git, gitOutput, outputInside } from "./git.ts";
+import { type Bound, git, gitOutput, outputInside } from "./git.ts";
 import { ownMark } from "./seal-message.ts";
 
 export const ENTRY_END = "\0";
@@ -54,32 +52,27 @@ export async function forgetSealed(repository: string, branch: string): Promise<
   await git(repository, ["update-ref", "-d", sealedRef(branch)]);
 }
 
+export async function listCommitsMarkedByStream(checkout: Bound, trunk: string, stream: StreamId) {
+  const fork = await commitWhereCheckoutLeftTrunk(checkout, trunk);
+  const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
+  const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
+  const marked = commits.flatMap((commit) => {
+    const [id = "", ...message] = commit.trim().split("\n");
+    const marks = message.filter((line) => line.startsWith(ownMark(stream)));
+    return marks.length === 0 ? [] : [{ id, marks }];
+  });
+  return { fork, marked };
+}
+
 export async function baseOfStepCommit(
   checkout: Bound,
   trunk: string,
   stream: StreamId,
   step: number,
 ): Promise<string> {
-  const fork = await commitWhereCheckoutLeftTrunk(checkout, trunk);
-  const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
-  const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
+  const { fork, marked } = await listCommitsMarkedByStream(checkout, trunk, stream);
   const ofThisStep = `${ownMark(stream)}step ${step} `;
-  for (const commit of commits) {
-    const [id = "", ...message] = commit.trim().split("\n");
-    const marks = message.filter((line) => line.startsWith(ownMark(stream)));
-    if (marks.some((line) => !line.startsWith(ofThisStep))) return id;
-  }
-  return fork;
-}
-
-export async function listPathsChangedByStep(
-  checkout: Bound,
-  { repository, trunk }: ProjectConfig,
-  stream: StreamId,
-  step: number,
-): Promise<string[]> {
-  const began = await baseOfStepCommit(checkout, branchRef(trunk), stream, step);
-  return pathsChangedBetween(repository, began, await headOf(checkout));
+  return marked.find(({ marks }) => marks.some((line) => !line.startsWith(ofThisStep)))?.id ?? fork;
 }
 
 /**

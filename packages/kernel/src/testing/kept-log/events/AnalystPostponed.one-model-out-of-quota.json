@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "order-export-event-34",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 34,
+    "causedBy": "order-export-command-31",
+    "occurredAt": 1766702040000
+  },
+  "body": {
+    "type": "AnalystPostponed",
+    "runtime": "claude",
+    "model": "model-c",
+    "until": 1766705000000,
+    "why": "The quota of the model is used up.",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

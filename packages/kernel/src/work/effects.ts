@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
+import { AnalyzeSpendingSchema, analysisOf } from "./effects-analyst.ts";
 import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
 import { ReviewChangeSchema, review } from "./effects-review.ts";
 import type { StreamEvent } from "./events.ts";
@@ -23,6 +24,7 @@ import {
   DiagnosisSchema,
   FeedbackSchema,
   RouteSchema,
+  StepFailureSchema,
 } from "./run.ts";
 import { isOver, type StreamState } from "./state.ts";
 import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "./step-paths.ts";
@@ -37,7 +39,7 @@ const failed = {
   route: RouteSchema,
   intent: IntentSchema,
   /** The failure that the step could not get past. */
-  feedback: FeedbackSchema,
+  feedback: StepFailureSchema,
   /** Not to be carried out before this instant, when whoever is asked could not take the work. */
   notBefore: InstantSchema.optional(),
 };
@@ -85,9 +87,11 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     kind: z.literal("ReplanWork"),
     ...asked,
     ...failed,
+    feedback: FeedbackSchema,
     plan: PlanSchema,
     diagnosis: DiagnosisSchema.optional(),
   }),
+  AnalyzeSpendingSchema,
   z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
   /** Asks for the rest of a round whose gates of this machine passed: what the checks at the remote say. */
   z.object({ kind: z.literal("AwaitChecks"), ...asked, purpose: GatePurposeSchema }),
@@ -202,6 +206,8 @@ function asBefore(after: StreamState): Wanted[] {
       return diagnosisOf(after);
     case "replanning":
       return replanningOf(after);
+    case "analyzing":
+      return analysisOf(after);
     case "sealing":
       return afterGates(after, "step");
     case "checking":
@@ -238,6 +244,9 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "DiagnosisPostponed":
     case "ReplanningStarted":
     case "ReplanningPostponed":
+    case "AnalystAsked":
+    case "AnalystFailed":
+    case "AnalystPostponed":
       return asBefore(after);
     case "StepSealed":
       return assessmentOf(after);

@@ -4,15 +4,14 @@ import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { choices, plan, policy, route } from "../testing/arbitraries.ts";
 import { isGivenEveryRungAnew } from "../testing/rungs-anew.ts";
 import { runsSeenIn, runtimeAndModelOf, turnsUntilAllSealed } from "../testing/runs-seen.ts";
-import { addressed, pastLimit } from "../testing/telling.ts";
+import { addressed, pastLimit, refusedAtOnceBy } from "../testing/telling.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
-import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { failureOf } from "./ladder.ts";
+import { describeStepFailure } from "./ladder.ts";
 import { FIRST_ATTEMPT, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
-import type { Feedback } from "./run.ts";
+import type { StepFailure } from "./run.ts";
 import { isOver, type StreamState } from "./state.ts";
 
 /** The same policy with money to spare, for properties that are not about the budget. */
@@ -42,9 +41,6 @@ function mostSessions(limits: Policy): number {
   return (limits.replan.times + 1) * perPlan + limits.replan.times;
 }
 
-/** A refusal that counts at once, so that a round of gates is one turn. */
-const REFUSAL = { kind: "failed", gate: "tests", detail: "1 failed", certain: true } as const;
-
 /**
  * What a stream is told when nothing ever works: its runs give up or their work is refused, its
  * reviews find problems, the trunk took the same lines first and its gates refuse it on top of the
@@ -54,7 +50,7 @@ const REFUSAL = { kind: "failed", gate: "tests", detail: "1 failed", certain: tr
 function failing(state: StreamState, steps: Plan, luck: number): StreamCommand | undefined {
   const ask = askOf(state);
   const [first, second] = answers(state, 0, steps);
-  if ("doubts" in state) return { type: "ReportGates", ask, outcome: REFUSAL };
+  if ("doubts" in state) return addressed(state, refusedAtOnceBy("tests"));
   switch (state.status) {
     case "running": {
       const pastTheLimit = [51, 50, undefined].map((commandsMs) => addressed(state, pastLimit(commandsMs)));
@@ -63,6 +59,7 @@ function failing(state: StreamState, steps: Plan, luck: number): StreamCommand |
     case "diagnosing":
     case "replanning":
       return luck % 2 === 0 ? first : second;
+    case "analyzing":
     case "reviewing":
       return second;
     case "integrating":
@@ -113,7 +110,8 @@ function replansByTakingUp(turns: readonly Turn[]): number[] {
   for (const turn of turns) {
     for (const event of turn.events) {
       if (event.type === "StreamResumed" && isGivenEveryRungAnew(turn, event)) counts.push(0);
-      if (event.type === "ReplanningStarted") counts.push((counts.pop() ?? 0) + 1);
+      const isOfLadder = event.type === "ReplanningStarted" && event.feedback.kind !== "asked_by_analyst";
+      if (isOfLadder) counts.push((counts.pop() ?? 0) + 1);
     }
   }
   return counts;
@@ -123,11 +121,10 @@ describe("the ladder, whatever state a stream is in", () => {
   it("ends within the sessions that the policy allows when nothing works from there on", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, choices, (steps, limits, picks, lucks) => {
-        const roomy = generous(limits);
-        const reached = lastState(walk(steps, roomy, picks, true));
-        const { sessions, state } = sessionsUntilOver(reached, steps, roomy, lucks);
+        const reached = lastState(walk(steps, limits, picks, true));
+        const { sessions, state } = sessionsUntilOver(reached, steps, limits, lucks);
         expect(isOver(state)).toBe(true);
-        expect(sessions).toBeLessThanOrEqual(mostSessions(roomy));
+        expect(sessions).toBeLessThanOrEqual(mostSessions(limits));
       }),
     );
   });
@@ -203,9 +200,8 @@ function asBefore(limits: Policy): Policy {
  */
 function before(
   progress: Progress,
-  spentMicroUsd: number,
   limits: Policy,
-  feedback: Feedback,
+  feedback: StepFailure,
   tries: {
     readonly left: boolean;
     readonly attempt: number;
@@ -214,17 +210,15 @@ function before(
 ): StreamEvent[] {
   const canBeRescued = limits.routes.rescue !== undefined && !progress.rescued;
   if (!tries.left && !canBeRescued) {
-    return [{ type: "StreamParked", reason: tries.reason, detail: failureOf(feedback) }];
+    return [{ type: "StreamParked", reason: tries.reason, detail: describeStepFailure(feedback) }];
   }
-  const broke = parkedForBudget(spentMicroUsd, limits);
-  if (broke.length > 0) return broke;
   const { step } = progress;
   return [
     { type: "StepRetryGranted", step, attempt: tries.attempt, feedback, rescue: !tries.left, ...GOES_ON },
   ];
 }
 
-type Attempts = Parameters<typeof before>[4];
+type Attempts = Parameters<typeof before>[3];
 
 /**
  * What the rule of before would have decided after gates that refused for good: those of a step, or
@@ -238,11 +232,11 @@ function gatesDecidedBefore(turn: Turn, limits: Policy, attempts: Attempts): Str
   const { gate, detail } = command.outcome;
   if (state.status === "verifying" || state.status === "checking") {
     const kind = state.status === "verifying" ? "gate_failed" : "change_refused";
-    return before(state, state.spentMicroUsd, limits, { kind, gate, detail }, attempts);
+    return before(state, limits, { kind, gate, detail }, attempts);
   }
   if (state.status !== "reverifying") return undefined;
   const broken = { kind: "broken_after_rebase", gate, detail } as const;
-  return before(state, state.spentMicroUsd, limits, broken, { ...attempts, reason: "broken_after_rebase" });
+  return before(state, limits, broken, { ...attempts, reason: "broken_after_rebase" });
 }
 
 /** What the rule of before would have decided after the failure that a turn reports. Nothing when the turn reports none. */
@@ -256,26 +250,24 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
   } as const;
   if (events[0]?.type === "RunWithoutTurn") return undefined;
   if (command.type === "ReportRun" && command.outcome.kind === "failed" && state.status === "running") {
-    const spent = state.spentMicroUsd + command.usage.costMicroUsd;
-    return before(state, spent, limits, { kind: "run_failed", why: command.outcome.why }, attempts);
+    return before(state, limits, { kind: "run_failed", why: command.outcome.why }, attempts);
   }
   if (command.type === "ReportGates") return gatesDecidedBefore(turn, limits, attempts);
   if (command.type === "ReportIntegration" && command.outcome.kind === "conflict") {
-    return before(state, state.spentMicroUsd, limits, command.outcome, attempts);
+    return before(state, limits, command.outcome, attempts);
   }
   if (
     command.type === "ReportReview" &&
     command.outcome.kind === "rejected" &&
     state.status === "reviewing"
   ) {
-    const spent = state.spentMicroUsd + command.usage.costMicroUsd;
     const { findings } = command.outcome;
     const rounds = {
       left: state.reviewRound < limits.review.maxRounds,
       attempt: FIRST_ATTEMPT,
       reason: "review_not_converging",
     } as const;
-    return before(state, spent, limits, { kind: "review_rejected", findings }, rounds);
+    return before(state, limits, { kind: "review_rejected", findings }, rounds);
   }
   return undefined;
 }

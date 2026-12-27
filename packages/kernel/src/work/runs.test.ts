@@ -1,12 +1,16 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { PolicySchema, streamBudgetMicroUsd } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
+import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { apply, askOf, instantAt, type Turn, usageAt, walk } from "../testing/walk.ts";
+import { plannedBeforeForecasts } from "../testing/past-forecast.ts";
+import { apply, askOf, instantAt, type Turn, usageAt, walk, walkFrom } from "../testing/walk.ts";
 import { effectsOf } from "./effects.ts";
-import { CommitIdSchema, PlanSchema } from "./plan.ts";
+import { PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
+
+const SAME_WALKS_EVERY_TIME = { numRuns: 300, seed: 1 };
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
@@ -37,6 +41,25 @@ function expectContinuation(before: Extract<StreamState, { status: "ready" }>, r
   expect(run).toMatchObject({ continues: session === undefined ? {} : { session } });
 }
 
+async function walkNewAndOlderLogs(judge: (turns: readonly Turn[], limits: Policy) => void) {
+  await fc.assert(
+    fc.property(plan, policy, choices, (steps, limits, picks) => {
+      judge(walk(steps, limits, picks, true), limits);
+      judge(walkFrom(plannedBeforeForecasts(steps), steps, limits, picks, true), limits);
+    }),
+    SAME_WALKS_EVERY_TIME,
+  );
+}
+
+function startsIn(turns: readonly Turn[]) {
+  return turns.flatMap(({ before, events }) =>
+    events.flatMap((event) => {
+      const isStart = event.type === "RunStarted" || event.type === "AnalystAsked";
+      return isStart && before.status === "ready" ? [{ ready: before, event }] : [];
+    }),
+  );
+}
+
 describe("the money of a stream", () => {
   it("is what its runs reported, added up, but for a run stopped by something outside its folder", async () => {
     await fc.assert(
@@ -52,75 +75,31 @@ describe("the money of a stream", () => {
     );
   });
 
-  it("is never spent past the budget on one more run", async () => {
-    await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const { after } of walk(steps, limits, picks, true)) {
-          if (after.status === "ready" || after.status === "queued") {
-            expect(after.spentMicroUsd).toBeLessThan(streamBudgetMicroUsd(limits));
-          }
-        }
-      }),
-    );
-  });
-
-  it("does not stop a stream whose last step is done", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...NO_USAGE, costMicroUsd: 3_000_000 };
-    const commit = CommitIdSchema.parse("b".repeat(40));
-    let state = runningUnder(tight);
-    const done = { kind: "succeeded", summary: "done" } as const;
-    state = apply(state, { type: "ReportRun", ask: askOf(state), outcome: done, usage: costly }, tight).after;
-    state = apply(
-      state,
-      { type: "ReportGates", ask: askOf(state), outcome: { kind: "passed" } },
-      tight,
-    ).after;
-    expect(apply(state, { type: "ReportSeal", ask: askOf(state), commit }, tight).after.status).toBe(
-      "assessing",
-    );
-  });
-
-  it("parks the stream after a sealed step when the next step would need a run it cannot pay for", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const twoSteps = PlanSchema.parse([...onePlan, { title: "Use the file", instructions: "Read it." }]);
-    const costly = { ...NO_USAGE, costMicroUsd: 1_000_000 };
-    const done = { kind: "succeeded", summary: "done" } as const;
-    let state = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: twoSteps }, tight).after;
-    state = apply(state, { type: "StartWork" }, tight).after;
-    state = apply(state, { type: "ReportRun", ask: askOf(state), outcome: done, usage: costly }, tight).after;
-    state = apply(
-      state,
-      { type: "ReportGates", ask: askOf(state), outcome: { kind: "passed" } },
-      tight,
-    ).after;
-    const sealed = apply(
-      state,
-      { type: "ReportSeal", ask: askOf(state), commit: CommitIdSchema.parse("c".repeat(40)) },
-      tight,
-    );
-
-    expect(sealed.events.map((event) => event.type)).toEqual(["StepSealed", "StreamParked"]);
-    expect(sealed.after).toMatchObject({ status: "parked", reason: "budget_exhausted" });
-  });
-
-  it("parks the stream, saying what was spent, when a failed run used it up", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...NO_USAGE, turns: 1, costMicroUsd: 1_250_000 };
-    const state = runningUnder(tight);
-    const failed = { kind: "failed", why: "no" } as const;
-    const turn = apply(
-      state,
-      { type: "ReportRun", ask: askOf(state), outcome: failed, usage: costly },
-      tight,
-    );
-    expect(turn.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
-    expect(turn.after).toMatchObject({
-      status: "parked",
-      reason: "budget_exhausted",
-      detail: "The stream spent $1.25 of the $1.00 it may spend.",
-      at: { status: "running", spentMicroUsd: 1_250_000 },
+  it("parks no stream for its budget", async () => {
+    await walkNewAndOlderLogs((turns) => {
+      const reasons = turns
+        .flatMap(({ events }) => events)
+        .flatMap((event) => (event.type === "StreamParked" ? [event.reason] : []));
+      expect(reasons).not.toContain("budget_exhausted");
     });
+  });
+
+  it("starts no run past the forecast of the stream, which is the budget of the policy when its log has none", async () => {
+    const started = new Set<string>();
+    await walkNewAndOlderLogs((turns, limits) => {
+      for (const { ready, event } of startsIn(turns)) {
+        const { spentMicroUsd, forecast } = ready;
+        const mostMicroUsd = forecast?.costMicroUsd ?? limits.budget.streamUsd * MICRO_USD_PER_USD;
+        expect(event.type).toBe(spentMicroUsd > mostMicroUsd ? "AnalystAsked" : "RunStarted");
+        started.add(`${event.type}, ${forecast === undefined ? "no forecast" : "a forecast"}`);
+      }
+    });
+    expect([...started].sort()).toEqual([
+      "AnalystAsked, a forecast",
+      "AnalystAsked, no forecast",
+      "RunStarted, a forecast",
+      "RunStarted, no forecast",
+    ]);
   });
 });
 

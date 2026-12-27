@@ -3,18 +3,26 @@ import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
+  costingMicroUsd,
+  policyWithForecastOfOneDollar,
+  SPENT_PAST_FORECAST_OF_TWO_STEPS_MICRO_USD,
+} from "../testing/past-forecast.ts";
+import {
   cancel,
   effectsOfTurn,
   gaveUp,
   ONE_STEP,
   passed,
   planned,
+  plannedAs,
   ran,
   refusedByGate,
   refusedForGood,
   resume,
+  saidReplan,
   sealed,
   start,
+  TWO_STEPS,
   told,
 } from "../testing/telling.ts";
 import { instantAt, type Turn, walk } from "../testing/walk.ts";
@@ -66,7 +74,7 @@ function expectNoAttemptSpent({ before, events, after }: Turn): SpentAttempt | u
 }
 
 describe("a run that ended with no turn and no answer", () => {
-  it("the attempts of a step count only runs with at least one turn", async () => {
+  it("the attempts of a step count only runs with at least one turn, until the step is planned again", async () => {
     let reached = 0;
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
@@ -80,6 +88,7 @@ describe("a run that ended with no turn and no answer", () => {
             command.usage.turns === 0 &&
             events.length > 0;
           expect(events.some((event) => event.type === "RunWithoutTurn")).toBe(triedNothing);
+          if (events.some((event) => event.type === "StreamReplanned")) waiting = undefined;
           const started = events.find((event) => event.type === "RunStarted");
           if (started && waiting) {
             expect(started).toMatchObject(waiting);
@@ -120,16 +129,6 @@ describe("a run that ended with no turn and no answer", () => {
     expect(typesOf(told(TEST_POLICY, running, unknown))).toEqual(["RunFailed", "StepRetryGranted"]);
     expect(typesOf(told(TEST_POLICY, running, gaveUp))).toEqual(["RunFailed", "StepRetryGranted"]);
     expect(typesOf(told(TEST_POLICY, running, ran))).toEqual(["RunSucceeded"]);
-  });
-
-  it("parks the stream for its budget when it used it up before the limit of such runs", () => {
-    const tight = PolicySchema.parse({ ...limitedTo(2), budget: { streamUsd: 1 } });
-    const costly = { ...noTurn, usage: { ...NO_USAGE, costMicroUsd: 1_000_000 } };
-    const first = told(tight, planned(tight), start, costly);
-    expect(typesOf(first)).toEqual(["RunWithoutTurn", "StreamParked"]);
-    expect(first.after).toMatchObject({ status: "parked", reason: "budget_exhausted" });
-    const second = told(tight, planned(tight), start, noTurn, start, costly);
-    expect(second.after).toMatchObject({ status: "parked", reason: "runs_without_turn" });
   });
 });
 
@@ -178,6 +177,15 @@ describe("a step whose runs keep ending with no turn", () => {
         }
       }),
     );
+  });
+
+  it("is counted from none in a new plan that an analyst asked for right after a run with no turn", () => {
+    const limits = policyWithForecastOfOneDollar({ maxRunsWithoutTurn: 2 });
+    const costly = costingMicroUsd(noTurn, SPENT_PAST_FORECAST_OF_TWO_STEPS_MICRO_USD);
+    const asked = told(limits, planned(limits, TWO_STEPS), start, costly, start).after;
+    expect(asked).toMatchObject({ status: "analyzing", runsWithoutTurnInARow: 1 });
+    const replanned = told(limits, asked, saidReplan, plannedAs(ONE_STEP)).after;
+    expect(replanned).toMatchObject({ status: "ready", runsWithoutTurnInARow: 0 });
   });
 
   it("keeps its count when a run is put off, and when it is stopped for another reason and taken up again", () => {

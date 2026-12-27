@@ -1,4 +1,5 @@
 import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart } from "./evolution.ts";
+import { MOVEMENT_OF_NEW_PLAN } from "./movement.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
 import type { StreamState } from "./state.ts";
 
@@ -32,6 +33,8 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     step: FIRST_STEP,
     attempt: FIRST_ATTEMPT,
     spentMicroUsd: planned.spentMicroUsd + (event.usage?.costMicroUsd ?? 0),
+    forecast: event.forecast,
+    movement: MOVEMENT_OF_NEW_PLAN,
     session: undefined,
     feedback: undefined,
     interrupted: false,

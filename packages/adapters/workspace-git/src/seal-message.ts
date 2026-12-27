@@ -23,7 +23,15 @@ export function listStepsNamedInMessage(stream: StreamId, message: readonly stri
  * also when the same step and attempt are sealed again after a review sent the work back.
  */
 export function trailerOf(stream: StreamId, label: SealLabel): string {
-  return `${ownMark(stream)}step ${label.step} attempt ${label.attempt} ask ${label.ask}`;
+  return `${ownMark(stream)}step ${label.step} attempt ${label.attempt}${endOfMarkOfAsk(label.ask)}`;
+}
+
+function endOfMarkOfAsk(ask: number): string {
+  return ` ask ${ask}`;
+}
+
+export function isMarkOfAsk(mark: string, ask: number): boolean {
+  return mark.endsWith(endOfMarkOfAsk(ask));
 }
 
 export function messageOf(label: SealLabel, trailer: string): string {

@@ -8,7 +8,7 @@ import { describeFilesPassedByRemoteChecks } from "./passed-files-contract.ts";
 import { describeIssueReferencesInMessage } from "./requested-lines-contract.ts";
 import { describeKeepingReviewed } from "./reviewed-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
-import { describePathsChangedByStep } from "./step-paths-contract.ts";
+import { describePathsChangedBySeal } from "./step-paths-contract.ts";
 import { describeStepsThatWroteLines } from "./steps-of-lines-contract.ts";
 import { describeTrunkCommitUnder } from "./trunk-commit-contract.ts";
 import { describeTheWayIntoTheTrunk } from "./trunk-contract.ts";
@@ -287,7 +287,7 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeTheWayIntoTheTrunk(name, make);
   describePathsThatClash(name, make);
   describeReadingTheTrunk(name, make);
-  describePathsChangedByStep(name, make);
+  describePathsChangedBySeal(name, make);
   describeStepsThatWroteLines(name, make);
   describeIssueReferencesInMessage(name, make);
 }

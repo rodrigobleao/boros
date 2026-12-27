@@ -121,6 +121,7 @@ export const RunPurposeSchema = z.enum([
   "propose",
   "diagnose",
   "replan",
+  "analyze",
   "interview",
   "research",
 ]);

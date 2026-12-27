@@ -2,13 +2,8 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
 import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
-import {
-  ENDING_WAITS,
-  makeRepositoryReady,
-  makeWorkspaceReady,
-  type OtherBoros,
-  Readied,
-} from "./at-work.ts";
+import type { OtherBoros } from "./at-work.ts";
+import { ENDING_WAITS, makeRepositoryReady, makeWorkspaceReady, Readied } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./checkout.ts";
@@ -27,9 +22,10 @@ import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { queueOperationsByRepository } from "./repository-turns.ts";
 import { keepReviewedCommit } from "./reviewed.ts";
-import { baseOfStepCommit, isSealed, listPathsChangedByStep, sealOn, settled } from "./seal.ts";
+import { baseOfStepCommit, isSealed, sealOn, settled } from "./seal.ts";
 import { messageOf, trailerOf } from "./seal-message.ts";
 import { bringBack, isShelved, shelve } from "./shelf.ts";
+import { listPathsChangedBySeal } from "./step-paths.ts";
 import { findStepsBehindLines } from "./steps-of-lines.ts";
 import { trackedFiles } from "./tracked.ts";
 import { readTrunkFile, readTrunkHead } from "./trunk-reading.ts";
@@ -276,8 +272,9 @@ export class GitWorkspaces implements Workspaces {
     return changeSince(project.repository, trunkOf(project), head);
   }
 
-  async pathsChangedByStep(project: ProjectConfig, stream: StreamId, step: number): Promise<string[]> {
-    return listPathsChangedByStep(await this.existing(project, stream), project, stream, step);
+  async pathsChangedBySeal(project: ProjectConfig, stream: StreamId, ask: number): Promise<string[]> {
+    const from = { repository: project.repository, trunk: trunkOf(project) };
+    return listPathsChangedBySeal(await this.existing(project, stream), from, stream, ask);
   }
 
   stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (project, stream, judged, lines) => {

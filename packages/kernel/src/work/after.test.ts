@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { FORECAST_OF_TEST_POLICY } from "../testing/telling.ts";
 import { apply } from "../testing/walk.ts";
 import { StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
@@ -36,6 +37,7 @@ describe("a request that names the streams it comes after", () => {
         intent: INTENT,
         plan: steps,
         after: ["orders-page", "prices-in-cents"],
+        forecast: FORECAST_OF_TEST_POLICY,
       },
     ]);
   });
@@ -46,7 +48,7 @@ describe("a request that names the streams it comes after", () => {
       expect(asked.events).toStrictEqual([{ type: "StreamOpened", intent: INTENT }]);
       const brought = { type: "PlanStream", intent: INTENT, plan: steps, ...unnamed } as const;
       expect(apply(ABSENT, brought, TEST_POLICY).events).toStrictEqual([
-        { type: "StreamPlanned", intent: INTENT, plan: steps },
+        { type: "StreamPlanned", intent: INTENT, plan: steps, forecast: FORECAST_OF_TEST_POLICY },
       ]);
     }
   });
@@ -61,7 +63,14 @@ describe("a request that names the streams it comes after", () => {
       TEST_POLICY,
     );
     expect(planned.events).toStrictEqual([
-      { type: "StreamPlanned", intent: INTENT, plan: steps, assumptions: [], usage: NO_USAGE },
+      {
+        type: "StreamPlanned",
+        intent: INTENT,
+        plan: steps,
+        assumptions: [],
+        usage: NO_USAGE,
+        forecast: FORECAST_OF_TEST_POLICY,
+      },
     ]);
   });
 });

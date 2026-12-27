@@ -6,7 +6,7 @@ const asked = (purpose: unknown) =>
   RunRequestSchema.safeParse({ ...runRequest({ path: "/workspaces/stream-1" }), purpose });
 
 describe("what a run is for", () => {
-  it.each(["plan", "implement", "review", "propose", "diagnose", "replan"])(
+  it.each(["plan", "implement", "review", "propose", "diagnose", "replan", "analyze"])(
     "may be to %s, and the request says so",
     (purpose) => {
       expect(asked(purpose).data?.purpose).toBe(purpose);

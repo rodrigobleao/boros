@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PolicySchema, streamBudgetMicroUsd } from "./policy.ts";
+import { PolicySchema } from "./policy.ts";
 import { proposerOf, reviewerOf, routeOf } from "./routing.ts";
 
 const routes = { implement: { runtime: "scripted" } };
@@ -142,10 +142,9 @@ describe("the policy", () => {
     refuses(30_000.5);
   });
 
-  it("gives the route of a run and the budget of a stream in the units the rules use", () => {
-    const policy = PolicySchema.parse({ routes, budget: { streamUsd: 1.5 } });
+  it("gives the route of a run", () => {
+    const policy = PolicySchema.parse({ routes });
     expect(routeOf(policy, USUAL)).toEqual({ runtime: "scripted" });
-    expect(streamBudgetMicroUsd(policy)).toBe(1_500_000);
   });
 
   it("sends a review and a rescue to the usual route when no other is named for them", () => {

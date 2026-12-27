@@ -51,8 +51,8 @@ for a change that a review sent back.
 
 ## Consequences
 
-- What a step can cost is known from the policy: its attempts, a diagnosis, a rescue and the
-  contenders, twice, and one planning between them. The budget of the stream is checked at every rung.
+- What the ladder of a step can cost is known from the policy: its attempts, a diagnosis, a rescue and
+  the contenders, twice, and one planning between them. No amount that the stream spent closes a rung.
 - By default a stream that was parked after its attempts now has what is left planned again first.
   `replan.times: 0` in the policy parks it there, as before.
 - The rescue no longer sees the failed work. It is told what stopped it, and why when a diagnosis is

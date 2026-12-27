@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Policy } from "../policy/policy.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { answers, apply, lastState, type Turn, walk } from "../testing/walk.ts";
-import { parkedForBudget } from "./decision.ts";
 import { StreamEventSchema } from "./events.ts";
-import { climb, failureOf } from "./ladder.ts";
+import { describeStepFailure, takeNextRung } from "./ladder.ts";
 import type { Feedback } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
@@ -83,10 +82,9 @@ async function eachBroken(check: (broken: Broken, limits: Policy) => void): Prom
 }
 
 describe("a stream that its gates refuse once it was put on top of a trunk that moved", () => {
-  it("is not parked while it has a try or an untaken rescue, and money left", async () => {
+  it("is not parked while it has a try or an untaken rescue, whatever it spent", async () => {
     await eachBroken(({ turn, state }, limits) => {
-      const broke = parkedForBudget(state.spentMicroUsd, limits).length > 0;
-      if (!hasRung(state, limits) || broke) return;
+      if (!hasRung(state, limits)) return;
       expect(turn.events.some((event) => event.type === "StreamParked")).toBe(false);
       expect(turn.after.status).toBe("ready");
     });
@@ -97,7 +95,7 @@ describe("a stream that its gates refuse once it was put on top of a trunk that 
       const { gate, detail } = feedback;
       expect(turn.events).toEqual([
         { type: "GatesFailed", purpose: "integration", gate, detail },
-        ...climb(state, state.spentMicroUsd, limits, feedback),
+        ...takeNextRung(state, limits, feedback),
       ]);
     });
   });
@@ -128,21 +126,16 @@ describe("a stream that its gates refuse once it was put on top of a trunk that 
       expect(turn.events[1]).toEqual({
         type: "StreamParked",
         reason: "broken_after_rebase",
-        detail: failureOf(feedback),
+        detail: describeStepFailure(feedback),
       });
       expect(turn.after).toMatchObject({ status: "parked", at: { status: "reverifying", feedback } });
     });
   });
 
   it("is repaired when it is taken up again after that, and its gates are not asked about the same commit", async () => {
-    await eachBroken(({ turn, state, feedback }, limits) => {
+    await eachBroken(({ turn, feedback }, limits) => {
       if (turn.after.status !== "parked" || turn.after.reason !== "broken_after_rebase") return;
       const taken = apply(turn.after, { type: "ResumeStream" }, limits);
-      // A stream that spent all it may is not taken up: the repair would be a session it cannot pay for.
-      if (parkedForBudget(state.spentMicroUsd, limits).length > 0) {
-        expect(taken.events).toEqual([]);
-        return;
-      }
       expect(taken.events).toEqual([{ type: "StreamResumed", repair: true }]);
       expect(StreamEventSchema.parse(taken.events[0])).toStrictEqual(taken.events[0]);
       expect(taken.after).toMatchObject({ status: "ready", feedback, rescued: false, reviewRound: 0 });

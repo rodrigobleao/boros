@@ -1,6 +1,6 @@
 # 0012. What a run cost and why it stopped are events
 
-Status: accepted, phase 2.
+Status: accepted, phase 2. Amended on 2026-12-27: no fixed amount stops a stream.
 
 ## Context
 
@@ -22,8 +22,9 @@ some paths and not in others.
   per waiting stream.
 - There is one rule about low quota: none. boros works until a runtime refuses, and waits for exactly
   what the runtime said. When it said nothing, it asks again after an interval set in policy.
-- The budget of a stream is a rule of the kernel: when a run would be needed and the stream has spent
-  what it may, it is parked with what it proved on its branch.
+- What a stream may spend before its work is looked at is a rule of the kernel: when a run would be
+  needed and the stream has spent more than its forecast, an analyst reads the work first. No fixed
+  amount parks a stream, and `budget.streamUsd` is only its forecast while none of its project merged.
 - Which runtime and model carry out a run is a route in policy, recorded in the event that starts the
   run.
 

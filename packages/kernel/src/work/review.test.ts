@@ -173,6 +173,16 @@ describe("a change, step by step", () => {
     ]);
   });
 
+  it("is asked again with no wait when a review that had waited for its reviewer ends without a verdict", () => {
+    const reviewing = changed(sealedUnder(), manifest).after;
+    const waiting = reviewed(reviewing, { kind: "postponed", until: instantAt(60), why: "out of quota" });
+    const failed = reviewed(waiting.after, { kind: "failed", why: "the reviewer answered nothing" });
+    expect(failed.after).toMatchObject({ status: "reviewing", failures: 1, hold: undefined });
+    const [asked] = failed.events.flatMap((event) => effectsOf(failed.after, event));
+    expect(asked).toMatchObject({ kind: "ReviewChange", round: 1 });
+    expect(asked).not.toHaveProperty("notBefore");
+  });
+
   it("counts a refusal of the reviewer once, however many times its report arrives", () => {
     const reviewing = changed(sealedUnder(), manifest).after;
     const refusal = { kind: "postponed", until: instantAt(60), why: "out of quota" } as const;

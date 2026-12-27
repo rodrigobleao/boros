@@ -118,7 +118,7 @@ const inAWorkspace = {
   "the added lines": (boros: GitWorkspaces) => boros.added(project, second, sealed),
   export: (boros: GitWorkspaces) => boros.export(project, second, sealed),
   seal: (boros: GitWorkspaces) => boros.seal(project, second, label),
-  "the paths of a step": (boros: GitWorkspaces) => boros.pathsChangedByStep(project, second, 0),
+  "the paths of a step": (boros: GitWorkspaces) => boros.pathsChangedBySeal(project, second, 1),
   tracked: (boros: GitWorkspaces) => boros.tracked(project, second),
   integrate: (boros: GitWorkspaces) => boros.integrate(project, second, sealed),
 };

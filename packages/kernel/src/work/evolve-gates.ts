@@ -1,4 +1,11 @@
-import { type EventOf, from, towardsTheTrunk } from "./evolution.ts";
+import { type EventOf, from, type StateIn, towardsTheTrunk } from "./evolution.ts";
+import {
+  movementAfterGatesOfMachine,
+  movementAfterRefusal,
+  movementAfterRoundPassed,
+  movementAfterWholeRoundPassed,
+  type PartOfRound,
+} from "./movement.ts";
 import type { GatePurpose } from "./plan.ts";
 import { progressWithoutStatusFields } from "./progress.ts";
 import type { Feedback } from "./run.ts";
@@ -16,6 +23,12 @@ const REFUSED_AS = {
   integration: "broken_after_rebase",
 } as const satisfies Record<GatePurpose, Feedback["kind"]>;
 
+type Judged = StateIn<"verifying" | "checking" | "reverifying">;
+
+function partOfRoundAnswering(judged: Judged): PartOfRound {
+  return judged.status === "checking" ? "checks" : judged.awaits;
+}
+
 /** The gates of this machine passed: from here on the stream waits only for the checks at the remote. */
 function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">): StreamState {
   if (event.purpose === "change") {
@@ -26,7 +39,11 @@ function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">)
       doubts: [],
     }));
   }
-  return from(state, STATUS_JUDGED_FOR[event.purpose], event, (judged) => ({ ...judged, awaits: "checks" }));
+  return from(state, STATUS_JUDGED_FOR[event.purpose], event, (judged) => ({
+    ...judged,
+    awaits: "checks",
+    movement: movementAfterGatesOfMachine(judged.movement),
+  }));
 }
 
 /**
@@ -37,7 +54,11 @@ function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): St
   const { purpose, gate, detail, writtenBySteps } = event;
   const steps = writtenBySteps === undefined ? {} : { writtenBySteps };
   const feedback = { kind: REFUSED_AS[purpose], gate, detail, ...steps };
-  return from(state, STATUS_JUDGED_FOR[purpose], event, (judged) => ({ ...judged, feedback }));
+  return from(state, STATUS_JUDGED_FOR[purpose], event, (judged) => ({
+    ...judged,
+    feedback,
+    movement: movementAfterRefusal(judged.movement, { gate, awaits: partOfRoundAnswering(judged) }),
+  }));
 }
 
 function afterGatesAskedAgain(state: StreamState, event: EventOf<"GatesAskedAgain">): StreamState {
@@ -70,6 +91,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         ...progressWithoutStatusFields(verifying),
         status: "sealing",
         flaked: verifying.doubts.at(-1) ?? verifying.flaked,
+        movement: movementAfterRoundPassed(verifying.movement, verifying.awaits),
       }));
     case "change":
       return from(state, "checking", event, (checking) => ({
@@ -77,9 +99,15 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         status: "assessing",
         head: checking.head,
         flaked: checking.doubts.at(-1) ?? checking.flaked,
+        movement: movementAfterWholeRoundPassed(checking.movement),
       }));
     case "integration":
-      return from(state, "reverifying", event, towardsTheTrunk);
+      return from(state, "reverifying", event, (reverifying) =>
+        towardsTheTrunk({
+          ...reverifying,
+          movement: movementAfterRoundPassed(reverifying.movement, reverifying.awaits),
+        }),
+      );
   }
 }
 

@@ -1,10 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { streamBudgetMicroUsd } from "../policy/policy.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { answers, apply, askOf, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
-import { spentBy, startsASession } from "./resume.ts";
 import { isAtWork, isUnfinished, needsAuthorization, type Steady } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
@@ -15,14 +13,15 @@ function keptOf<At extends object>(whereParked: At): At | (At & { letIn: undefin
 }
 
 describe("a stream that is told to stop, whatever it is doing", () => {
-  it("stops exactly when it has work ahead of it or is parked, is not entering the trunk and was not told already", async () => {
+  it("stops exactly when it has work ahead of it or is parked, has not begun to enter the trunk and was not told already", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events } of walk(steps, limits, picks, true)) {
           if (command.type !== "CancelStream") continue;
           const parked = before.status === "parked";
           const told = (parked && before.reason === "cancelled") || before.status === "stopping";
-          const stops = (isUnfinished(before) || parked) && before.status !== "integrating" && !told;
+          const hasBegunToEnter = before.status === "integrating" && !command.integrationNotBegun;
+          const stops = (isUnfinished(before) || parked) && !hasBegunToEnter && !told;
           expect(events.length > 0).toBe(stops);
         }
       }),
@@ -98,13 +97,14 @@ function takenUp(turns: readonly Turn[]): { at: Steady; after: Steady }[] {
 
 const planOf = (state: Steady) => ("plan" in state ? state.plan : undefined);
 const stepOf = (state: Steady) => ("step" in state ? state.step : undefined);
+const spendingOf = (state: Steady) => ("spentMicroUsd" in state ? state.spentMicroUsd : undefined);
 
 describe("a stream that is taken up again, whatever stopped it", () => {
   it("has work ahead of it, and lost nothing: what it spent, its plan and its step are as they were", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { at, after } of takenUp(walk(steps, limits, picks, true))) {
-          expect(spentBy(after)).toBe(spentBy(at));
+          expect(spendingOf(after)).toBe(spendingOf(at));
           expect(askOf(after)).toBeGreaterThanOrEqual(askOf(at));
           expect(planOf(after)).toEqual(planOf(at));
           expect(stepOf(after)).toBe(stepOf(at));
@@ -124,22 +124,13 @@ describe("a stream that is taken up again, whatever stopped it", () => {
     );
   });
 
-  it("starts no session while its budget is spent", async () => {
-    await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const { after } of takenUp(walk(steps, limits, picks, true))) {
-          if (startsASession(after)) expect(spentBy(after)).toBeLessThan(streamBudgetMicroUsd(limits));
-        }
-      }),
-    );
-  });
-
-  it("is never one whose change is above what its request lets into the trunk", async () => {
+  it("is one that was parked and whose change is not above what its request lets into the trunk, whatever it spent", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events } of walk(steps, limits, picks, true)) {
-          const waits = before.status === "parked" && needsAuthorization(before);
-          if (waits && command.type === "ResumeStream") expect(events).toEqual([]);
+          if (command.type !== "ResumeStream") continue;
+          const isTakenUp = before.status === "parked" && !needsAuthorization(before);
+          expect(events.map(({ type }) => type)).toEqual(isTakenUp ? ["StreamResumed"] : []);
         }
       }),
     );

@@ -6,6 +6,8 @@ import { type ProjectConfig, ProjectConfigSchema, type ProjectDirectory } from "
 /** The defaults of the policy, with a runtime that exists only in tests. */
 export const TEST_POLICY: Policy = PolicySchema.parse({ routes: { implement: { runtime: "fake" } } });
 
+export const FORECAST_OF_TEST_POLICY = { costMicroUsd: 50_000_000, basis: "policy", streams: 0 };
+
 /**
  * The same policy without a new plan of what is left: a stream whose step nothing finished is
  * parked there. For the tests of what a parked stream is, and of what is done with it afterwards.

@@ -12,7 +12,7 @@ import {
   testApplication,
   until,
 } from "@boros/application/testing";
-import { ActorIdSchema, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
+import { ActorIdSchema, InstantSchema, PolicySchema, StreamIdSchema, type StreamState } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { openApiOf } from "./openapi.ts";
 import { ROUTES } from "./routes.ts";
@@ -217,7 +217,34 @@ describe("the card of a cancelled stream", () => {
   });
 });
 
+type StatusOfWork = Exclude<StreamState["status"], "absent" | "inconsistent">;
+
+const EVERY_STATUS_OF_WORK: Readonly<Record<StatusOfWork, true>> = {
+  queued: true,
+  planning: true,
+  ready: true,
+  running: true,
+  verifying: true,
+  diagnosing: true,
+  replanning: true,
+  analyzing: true,
+  sealing: true,
+  checking: true,
+  assessing: true,
+  reviewing: true,
+  integrating: true,
+  reverifying: true,
+  stopping: true,
+  merged: true,
+  parked: true,
+};
+
 describe("the document of the API", () => {
+  it("names every status that the work of a stream can be in", () => {
+    const statuses = Object.keys(EVERY_STATUS_OF_WORK).join(", ");
+    expect(StreamViewSchema.shape.status.description).toContain(`Where the stream is: ${statuses}.`);
+  });
+
   it("describes the report with the ladder that a failing step climbs, rung by rung", () => {
     const document = JSON.stringify(openApiOf(ROUTES, "0.5.0-test"));
     for (const name of ["ladder", "attempts", "rescue", "contenders", "replan", "reached", "solved"]) {

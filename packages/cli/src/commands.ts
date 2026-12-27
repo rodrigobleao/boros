@@ -38,6 +38,7 @@ import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHAR
 import { costShown, durationShown, looksShown, shortened, tokensShown, usageShown } from "./format.ts";
 import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { describeForecastAndLastAnswer } from "./overview-forecast.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
 import { describeReworkInOneLine, describeShareOfFirstPlanGroup, reworkLines } from "./report-lines.ts";
@@ -139,6 +140,8 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
       return `diagnosing why step ${state.step + 1} of ${state.plan.length} keeps failing${waiting(state.hold)}`;
     case "replanning":
       return `planning again from step ${state.step + 1} of ${state.plan.length}${waiting(state.hold)}`;
+    case "analyzing":
+      return `asking the analyst, as it passed its forecast, step ${state.step + 1} of ${state.plan.length}${waiting(state.hold)}`;
     case "queued":
       return `waiting to be planned${waiting(state.hold)}`;
     case "planning":
@@ -158,10 +161,6 @@ function describePositionInEntryLine(found: PositionInEntryLine | undefined): st
   return found === undefined ? "" : `, ${found.position} of ${found.streamsInLine} in the line to the trunk`;
 }
 
-/**
- * One line per stream of the projects of this boros, in the order they were created: where it is,
- * and what its sessions consumed.
- */
 export async function overview(app: Application): Promise<string[]> {
   const lines: string[] = [];
   for (const project of app.projects.all()) {
@@ -170,7 +169,9 @@ export async function overview(app: Application): Promise<string[]> {
     for (const { id, state, history, sessions, usage } of streams) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
       const inLine = describePositionInEntryLine(positions.get(id));
-      lines.push(`${id}  ${describeState(state, history)}${inLine}${consumed}`);
+      const forecast = describeForecastAndLastAnswer(state, history);
+      const besideForecast = forecast === "" ? "" : `  ${forecast}`;
+      lines.push(`${id}  ${describeState(state, history)}${inLine}${consumed}${besideForecast}`);
     }
   }
   return lines;

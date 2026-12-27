@@ -119,7 +119,7 @@ describe("the boros command", () => {
       const run = boros("run", ...withProject);
 
       expect(run.status).toBe(0);
-      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, .+\)\n$/);
+      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, .+50\.00\n$/);
       expect(boros("status", ...withProject).stdout).toBe(
         `0 under way, 1 merged in the last 24 hours\n${run.stdout}`,
       );
@@ -297,7 +297,7 @@ describe("the boros process, killed for real", () => {
 
       const survivor = boros("run", ...withProject);
       expect(survivor.stderr).toBe(expectedError);
-      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d sessions, .+\)\n$/);
+      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d sessions, .+50\.00\n$/);
       expect(await subjectsOf(installed.project.repository, "main")).toEqual(DELIVERED);
       expect(await fileAt(installed.project.repository, "main", "model.txt")).toBe("a book");
       expect(await fileAt(installed.project.repository, "main", "endpoint.txt")).toBe("GET /books");

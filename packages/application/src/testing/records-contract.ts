@@ -29,7 +29,8 @@ const SECOND = CommitIdSchema.parse("b".repeat(40));
 const THIRD = CommitIdSchema.parse("c".repeat(40));
 
 /** The sentence that a record is closed with, the way boros says it. */
-const WHY = "boros will not take this change into the trunk: the stream spent all that it may spend.";
+const WHY =
+  "boros will not take this change into the trunk: the stream spent more than was forecast, and the analyst that read it said to end it.";
 
 /** The record of a change of a stream, as the application asks for it, with the title and the text it is given. */
 function recordOf(stream: StreamId, commit: CommitId, title: string): ChangeRecord {

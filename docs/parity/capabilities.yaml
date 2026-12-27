@@ -192,8 +192,9 @@ capabilities:
     status: removed
     reason: Each of them brought false stops of its own.
     insteadOf: >-
-      A budget for each run and each stream, two attempts for each step before the ladder, and gates
-      that run again on a stream that the trunk left behind.
+      A budget for each run, a forecast for each stream past which an analyst reads the work before
+      the next run, two attempts for each step before the ladder, and gates that run again on a stream
+      that the trunk left behind.
 
   - id: waves-and-promotion
     capability: Waves, promotion of backlog cards and versions of a card.

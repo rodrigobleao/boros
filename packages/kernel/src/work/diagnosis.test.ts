@@ -179,21 +179,6 @@ describe("the diagnosis of a step", () => {
     expect(failed.events.map((event) => event.type)).toEqual(["RunFailed", "DiagnosisStarted"]);
   });
 
-  it("is paid out of the money of the stream, which is parked when the diagnosis took the last of it", () => {
-    const tight = naming({ diagnose: strongest, rescue: strongest }, { budget: { streamUsd: 0.05 } });
-    const costly = { ...diagnosed, usage: { ...NO_USAGE, costMicroUsd: 50_000 } };
-    const turn = told(tight, diagnosing(tight), costly);
-    expect(turn.events).toMatchObject([
-      { type: "StepDiagnosed" },
-      { type: "StreamParked", reason: "budget_exhausted" },
-    ]);
-    const cheaper = { ...diagnosed, usage: { ...NO_USAGE, costMicroUsd: 49_999 } };
-    expect(told(tight, diagnosing(tight), cheaper).events).toMatchObject([
-      { type: "StepDiagnosed" },
-      { type: "StepRetryGranted" },
-    ]);
-  });
-
   it("is stopped like any work of an agent, and asked again when the stream is taken up", () => {
     const before = diagnosing(THEN_RESCUE);
     const stopping = told(THEN_RESCUE, before, cancel);
@@ -209,16 +194,6 @@ describe("the diagnosis of a step", () => {
     expect(again.after).toMatchObject({ status: "diagnosing", failure: GAVE_UP, route: strongest });
     expect(effectsOfTurn(again)).toMatchObject([{ kind: "DiagnoseStep", ask: askOf(again.after), step: 0 }]);
     expect(askOf(again.after)).toBeGreaterThan(askOf(before));
-  });
-
-  it("is not asked again by taking the stream up when the stream has nothing left to spend", () => {
-    const tight = naming({ diagnose: strongest }, { budget: { streamUsd: 0.05 } });
-    const lastWord = { ...stoppedDiagnosis, usage: { ...NO_USAGE, costMicroUsd: 50_000 } };
-    const stopped = told(tight, diagnosing(tight), cancel, lastWord).after;
-    expect(decide(stopped, { type: "ResumeStream" }, tight)).toEqual({
-      ok: false,
-      refusal: { reason: "budget_exhausted", status: "parked" },
-    });
   });
 
   it("is answered only by a stream that waits for one", () => {

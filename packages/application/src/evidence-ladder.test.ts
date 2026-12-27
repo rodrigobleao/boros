@@ -185,4 +185,30 @@ describe("a line of the ladder", () => {
     expect(ladderOf([[SINCE - 1, rescued]])).toEqual([]);
     expect(ladderOf([[SINCE, granted()]])).toEqual([]);
   });
+
+  it("tells nothing of a new plan that an analyst asked for, and tells the one of the ladder in the same stream", () => {
+    const byAnalyst = { ...replanning, feedback: { kind: "asked_by_analyst", why: "It is one change." } };
+    const cameBack = {
+      type: "StreamReplanned",
+      step: 0,
+      steps: [{ title: "Add both", instructions: "Create both." }],
+      assumptions: [],
+      usage: NO_USAGE,
+    };
+    const ofAnalyst = [byAnalyst, cameBack].map((body) => [SINCE, body] as const);
+    const ofLadderWithNoPlan = [replanning, notReplanned].map((body) => [SINCE, body] as const);
+    expect(ladderOf([[SINCE, opened], ...ofAnalyst])).toEqual([]);
+    expect(
+      ladderOf([
+        [SINCE - 1, byAnalyst],
+        [SINCE, cameBack],
+      ]),
+    ).toEqual([]);
+    expect(ladderOf([...ofAnalyst, ...ofLadderWithNoPlan])).toEqual([
+      "ladder: s0 » was planned again, with no plan back",
+    ]);
+    expect(ladderOf([...ofAnalyst, [SINCE, replanning], [SINCE, cameBack]])).toEqual([
+      "ladder: s0 » was planned again",
+    ]);
+  });
 });

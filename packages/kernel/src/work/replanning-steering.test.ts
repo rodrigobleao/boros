@@ -23,7 +23,6 @@ import {
   told,
 } from "../testing/telling.ts";
 import { apply, askOf, instantAt, usageAt } from "../testing/walk.ts";
-import { decide } from "./decide.ts";
 import { StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
 import { PlanSchema } from "./plan.ts";
@@ -121,18 +120,6 @@ describe("a stream that waits for a new plan of what is left", () => {
     ).toBe(instantAt(40));
   });
 
-  it("is parked when the new plan took the last of its money, since the first of the new steps needs a run", () => {
-    const tight = naming({}, { budget: { streamUsd: 0.05 } });
-    const costly = { ...plannedAs(SMALLER), usage: { ...NO_USAGE, costMicroUsd: 50_000 } };
-    const turn = told(tight, replanning(tight), costly);
-    expect(turn.events).toMatchObject([
-      { type: "StreamReplanned" },
-      { type: "StreamParked", reason: "budget_exhausted" },
-    ]);
-    const cheaper = { ...plannedAs(SMALLER), usage: { ...NO_USAGE, costMicroUsd: 49_999 } };
-    expect(told(tight, replanning(tight), cheaper).events).toMatchObject([{ type: "StreamReplanned" }]);
-  });
-
   it("is stopped like any work of an agent, and the new plan is asked again when the stream is taken up", () => {
     const before = replanning();
     const stopping = told(DEFAULT, before, cancel);
@@ -147,16 +134,6 @@ describe("a stream that waits for a new plan of what is left", () => {
     const again = told(DEFAULT, stopped.after, resume);
     expect(again.after).toMatchObject({ status: "replanning", failure: GAVE_UP, route: planner });
     expect(effectsOfTurn(again)).toMatchObject([{ kind: "ReplanWork", ask: askOf(again.after), step: 1 }]);
-  });
-
-  it("is not planned again by taking it up when it has nothing left to spend", () => {
-    const tight = naming({}, { budget: { streamUsd: 0.05 } });
-    const lastWord = { ...stoppedPlan, usage: { ...NO_USAGE, costMicroUsd: 50_000 } };
-    const stopped = told(tight, replanning(tight), cancel, lastWord).after;
-    expect(decide(stopped, { type: "ResumeStream" }, tight)).toEqual({
-      ok: false,
-      refusal: { reason: "budget_exhausted", status: "parked" },
-    });
   });
 
   it("is planned again as a fact that the log takes and gives back, and only from where a new plan was asked", () => {

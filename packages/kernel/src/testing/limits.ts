@@ -1,6 +1,7 @@
 import { ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
 import { type Clashing, MAX_NAMED_CLASHING_PATHS } from "../work/clashing-paths.ts";
 import type {
+  AnalysisOutcome,
   DiagnosisOutcome,
   GateOutcome,
   IntegrationOutcome,
@@ -164,6 +165,10 @@ function fullDiagnosis(outcome: DiagnosisOutcome): DiagnosisOutcome {
   };
 }
 
+function fullAnalysis(outcome: AnalysisOutcome): AnalysisOutcome {
+  return { ...outcome, why: summary(outcome.why) };
+}
+
 function fullGates(outcome: GateOutcome): GateOutcome {
   if (outcome.kind === "passed") {
     const { gates } = outcome;
@@ -222,6 +227,8 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     }
     case "ReportDiagnosis":
       return { ...command, outcome: fullDiagnosis(command.outcome) };
+    case "ReportAnalysis":
+      return { ...command, outcome: fullAnalysis(command.outcome) };
     case "ReportGates":
       return { ...command, outcome: fullGates(command.outcome) };
     case "ReportChange":

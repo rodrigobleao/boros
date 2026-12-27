@@ -1,7 +1,10 @@
+import { type Forecast, forecastOfPolicy } from "../policy/forecast.ts";
+import type { Policy } from "../policy/policy.ts";
 import type { Instant } from "../shared/instant.ts";
+import type { Movement } from "./movement.ts";
 import type { Assumptions, CommitId, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Diagnosis, Feedback, GateFailure, RuntimeName } from "./run.ts";
+import type { Diagnosis, GateFailure, RuntimeName, StepFailure } from "./run.ts";
 import type { Outside } from "./step-paths.ts";
 
 /**
@@ -57,10 +60,12 @@ export type Progress = {
   readonly attempt: number;
   /** What the runs of the stream cost so far, in millionths of a dollar. */
   readonly spentMicroUsd: number;
+  readonly forecast: Forecast | undefined;
+  readonly movement: Movement;
   /** The session that the last run of this step left, when the runtime keeps sessions. */
   readonly session: string | undefined;
   /** Why the last run of this step that finished was not enough. */
-  readonly feedback: Feedback | undefined;
+  readonly feedback: StepFailure | undefined;
   /** Whether the last run of this step was cut short, so the next one goes on from its work. */
   readonly interrupted: boolean;
   readonly faultOutside: string | undefined;
@@ -76,7 +81,6 @@ export type Progress = {
   readonly contender: number | undefined;
   /** Whether the work that `feedback` speaks of was put aside: the next run starts again from the last commit that passed. */
   readonly startsClean: boolean;
-  /** How many times the stream got a new plan of what was left. */
   readonly replans: number;
   readonly runsWithoutTurnInARow: number;
   readonly passedTimeLimit: boolean;
@@ -93,12 +97,21 @@ export type Progress = {
 } & Asked &
   Aside;
 
+export function forecastPassedBy(
+  { spentMicroUsd, forecast: ownForecast }: Progress,
+  policy: Policy,
+): Forecast | undefined {
+  const forecast = ownForecast ?? forecastOfPolicy(policy);
+  return spentMicroUsd > forecast.costMicroUsd ? forecast : undefined;
+}
+
 /** The progress of a stream, without what belongs to one status only. */
 export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
-  const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside } = state;
-  const { passedTimeLimit } = state;
+  const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside, forecast } =
+    state;
+  const { movement, passedTimeLimit } = state;
   return {
     intent,
     plan,
@@ -106,6 +119,8 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     step,
     attempt,
     spentMicroUsd,
+    forecast,
+    movement,
     session,
     feedback,
     interrupted,

@@ -2,16 +2,9 @@ import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
 import type { GateOutcome, GateRefusal, GateThatCouldNotRun, SetupThatCouldNotRun } from "./commands.ts";
-import {
-  type CommandOf,
-  type Decision,
-  holdOfPostponedRoute,
-  parkedForBudget,
-  reject,
-  type StateIn,
-} from "./decision.ts";
+import { type CommandOf, type Decision, holdOfPostponedRoute, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { climb } from "./ladder.ts";
+import { takeNextRung } from "./ladder.ts";
 import { type GatePurpose, MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { RunUsage, TimeWentTo } from "./run.ts";
@@ -31,14 +24,9 @@ function whereMostTimeOfRunWent({ commandsMs, durationMs }: RunUsage): TimeWentT
   return commandsMs > durationMs / 2 ? "commands" : "model";
 }
 
-function parkedAfterRunWithoutTurn(
-  progress: Progress,
-  spentMicroUsd: number,
-  policy: Policy,
-  why: string,
-): StreamEvent[] {
+function parkedAfterRunWithoutTurn(progress: Progress, policy: Policy, why: string): StreamEvent[] {
   const inARow = progress.runsWithoutTurnInARow + 1;
-  if (inARow < policy.maxRunsWithoutTurn) return parkedForBudget(spentMicroUsd, policy);
+  if (inARow < policy.maxRunsWithoutTurn) return [];
   const detail = `Runs in a row that ended before the agent had a turn: ${inARow}. The last one said: ${why}`;
   return [{ type: "StreamParked", reason: "runs_without_turn", detail: detail.slice(0, MAX_SUMMARY_CHARS) }];
 }
@@ -69,7 +57,6 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
     ...(command.session === undefined ? {} : { session: command.session }),
     ...(command.base === undefined ? {} : { base: command.base }),
   };
-  const spent = state.spentMicroUsd + usage.costMicroUsd;
   switch (outcome.kind) {
     case "succeeded":
       return accept([{ type: "RunSucceeded", ...ran, summary: outcome.summary }]);
@@ -78,30 +65,27 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
       if (hadNoTurn(usage)) {
         return accept([
           { type: "RunWithoutTurn", ...ran, why: outcome.why },
-          ...parkedAfterRunWithoutTurn(state, spent, policy, outcome.why),
+          ...parkedAfterRunWithoutTurn(state, policy, outcome.why),
         ]);
       }
       if (outcome.kind === "past_limit") {
         const passed = { why: outcome.why, timeWentTo: whereMostTimeOfRunWent(usage) };
         return accept([
           { type: "RunPastLimit", ...ran, ...passed },
-          ...climb(state, spent, policy, { kind: "past_limit", ...passed }),
+          ...takeNextRung(state, policy, { kind: "past_limit", ...passed }),
         ]);
       }
       return accept([
         { type: "RunFailed", ...ran, why: outcome.why },
-        ...climb(state, spent, policy, { kind: "run_failed", why: outcome.why }),
+        ...takeNextRung(state, policy, { kind: "run_failed", why: outcome.why }),
       ]);
     case "out_of_reach":
       return accept([
         { type: "RunOutOfReach", ...ran, why: outcome.why },
-        ...climb(state, spent, policy, { kind: "out_of_reach", why: outcome.why }),
+        ...takeNextRung(state, policy, { kind: "out_of_reach", why: outcome.why }),
       ]);
     case "postponed":
-      return accept([
-        { type: "RunPostponed", ...ran, ...holdOfPostponedRoute(state.route, outcome) },
-        ...parkedForBudget(spent, policy),
-      ]);
+      return accept([{ type: "RunPostponed", ...ran, ...holdOfPostponedRoute(state.route, outcome) }]);
     case "setup_could_not_run":
       return accept(parkWhenSetupCouldNotRun(state, outcome));
     case "blocked_outside":
@@ -163,7 +147,7 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
   if (again.length > 0) return accept(again);
   return accept([
     { type: "GatesFailed", purpose: "step", gate, detail },
-    ...climb(state, state.spentMicroUsd, policy, { kind: "gate_failed", gate, detail }),
+    ...takeNextRung(state, policy, { kind: "gate_failed", gate, detail }),
   ]);
 }
 
@@ -177,8 +161,7 @@ export function onLocalGatesPassed(state: StreamState): Decision {
   return accept([{ type: "ChecksAwaited", purpose: state.status === "verifying" ? "step" : "integration" }]);
 }
 
-/** A sealed step that is not the last one needs another run, so the budget is checked here too. */
-export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">, policy: Policy): Decision {
+export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">): Decision {
   if (state.status !== "sealing") return reject(state, "stale_report");
   const isLastStep = state.step === state.plan.length - 1;
   const { outside, checksNext } = command;
@@ -188,6 +171,5 @@ export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal"
     commit: command.commit,
     ...(outside === undefined ? {} : { outside }),
   };
-  if (!isLastStep) return accept([sealed, ...parkedForBudget(state.spentMicroUsd, policy)]);
-  return accept(checksNext ? [sealed, { type: "ChecksAwaited", purpose: "change" }] : [sealed]);
+  return accept(isLastStep && checksNext ? [sealed, { type: "ChecksAwaited", purpose: "change" }] : [sealed]);
 }

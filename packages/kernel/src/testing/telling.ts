@@ -19,6 +19,8 @@ export const TWO_STEPS = PlanSchema.parse([
 ]);
 export const ONE_STEP = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
 
+export const FORECAST_OF_TEST_POLICY = { costMicroUsd: 50_000_000, basis: "policy", streams: 0 };
+
 /** The commit that every stream of these tests seals. */
 export const SEALED = commitNumber(7);
 
@@ -83,6 +85,11 @@ export const refusedByGate = {
   ask: 0,
   outcome: { kind: "failed", gate: "tests", detail: "1 failed" },
 };
+export const refusedAtOnceBy = (gate: string) => ({
+  type: "ReportGates",
+  ask: 0,
+  outcome: { kind: "failed", gate, detail: "1 failed", certain: true },
+});
 /** The gates refuse the work, and refuse it again when asked again: under the default policy, that counts. */
 export const refusedForGood = [refusedByGate, refusedByGate];
 export const sealed = { type: "ReportSeal", ask: 0, commit: SEALED };
@@ -128,6 +135,30 @@ export const plannedAs = (plan: Plan, assumptions: string[] = []) => ({
   outcome: { kind: "planned", plan, assumptions },
   usage: usageAt(1),
 });
+export const saidGoOn = (forecastMicroUsd: number, costMicroUsd: number = usageAt(1).costMicroUsd) => ({
+  type: "ReportAnalysis",
+  ask: 0,
+  outcome: { kind: "go_on", forecastMicroUsd, why: "Only the tests are left." },
+  usage: { ...usageAt(1), costMicroUsd },
+});
+export const saidEnd = {
+  type: "ReportAnalysis",
+  ask: 0,
+  outcome: { kind: "end", why: "What is left costs more than it is worth." },
+  usage: usageAt(1),
+};
+export const saidReplan = {
+  type: "ReportAnalysis",
+  ask: 0,
+  outcome: { kind: "replan", why: "Each step left builds what the first one built." },
+  usage: usageAt(1),
+};
+export const noAnalysis = {
+  type: "ReportAnalysis",
+  ask: 0,
+  outcome: { kind: "failed", why: "nothing" },
+  usage: usageAt(1),
+};
 export const noPlan = {
   type: "ReportPlan",
   ask: 0,
@@ -141,11 +172,13 @@ export const stoppedRun = { type: "ReportRun", ask: 0, ...stoppedWork, session: 
 export const stoppedReview = { type: "ReportReview", ask: 0, ...stoppedWork };
 export const stoppedPlan = { type: "ReportPlan", ask: 0, ...stoppedWork };
 export const stoppedDiagnosis = { type: "ReportDiagnosis", ask: 0, ...stoppedWork };
+export const stoppedAnalysis = { type: "ReportAnalysis", ask: 0, ...stoppedWork };
 const LAST_WORDS = {
   planning: stoppedPlan,
   running: stoppedRun,
   diagnosing: stoppedDiagnosis,
   replanning: stoppedPlan,
+  analyzing: stoppedAnalysis,
   reviewing: stoppedReview,
 };
 
@@ -156,7 +189,7 @@ export function addressed(state: StreamState, command: object): StreamCommand {
 
 /** Tells a stream each thing in turn, and answers the last turn. */
 export function told(limits: Policy, state: StreamState, ...commands: object[]): Turn {
-  let turn: Turn = { before: state, command: cancel, events: [], after: state };
+  let turn: Turn = { before: state, command: cancel, policy: limits, events: [], after: state };
   for (const command of commands) turn = apply(turn.after, addressed(turn.after, command), limits);
   return turn;
 }

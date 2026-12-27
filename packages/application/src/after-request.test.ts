@@ -5,6 +5,7 @@ import { ProjectConfigSchema } from "./project.ts";
 import { startReadyStreams } from "./run.ts";
 import { applicationThatKeepsCommands } from "./testing/after.ts";
 import { TEST_PROJECT, type TestApplication } from "./testing/fakes.ts";
+import { FORECAST_OF_TEST_POLICY } from "./testing/projects.ts";
 import { oneStep } from "./testing/requests.ts";
 import { spoil } from "./testing/unreadable.ts";
 
@@ -46,7 +47,13 @@ describe("a request that names the streams it comes after", () => {
     await askForWork(planned, person(), booksRequest);
     await askForWork(planned, person(), { ...requestAfter("books"), steps: oneStep });
     expect(await openingOf(planned)).toStrictEqual([
-      { type: "StreamPlanned", intent, plan: oneStep, after: [books] },
+      {
+        type: "StreamPlanned",
+        intent,
+        plan: oneStep,
+        after: [books],
+        forecast: FORECAST_OF_TEST_POLICY,
+      },
     ]);
   });
 

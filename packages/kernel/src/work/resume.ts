@@ -41,15 +41,6 @@ function isRefused(parked: Parked, repair: boolean): boolean {
   return REFUSED.has(stoppedFor(parked)) && (parked.at.status !== "reverifying" || repair);
 }
 
-/** The statuses whose next move is a session of an agent, which costs money. */
-const STARTS_A_SESSION: ReadonlySet<Steady["status"]> = new Set([
-  "queued",
-  "ready",
-  "diagnosing",
-  "replanning",
-  "reviewing",
-]);
-
 /**
  * The step done again with everything the policy allows: its attempts, its rounds of review and
  * every rung of the ladder, from the diagnosis to a new plan. What the last run left stays: its
@@ -70,6 +61,15 @@ function anew(progress: Progress, interrupted: boolean): Steady {
     interrupted,
     hold: undefined,
   };
+}
+
+function goOnFromAnalyst(
+  stopped: Extract<Steady, { status: "analyzing" }>,
+  reason: ParkReason,
+  refused: boolean,
+): Steady {
+  if (refused) return anew(stopped, stopped.interrupted);
+  return reason === "effect_failed" ? { ...stopped, failures: 0 } : stopped;
 }
 
 /** A stream with no plan waits to be planned, with the tries it had left or with all of them. */
@@ -121,6 +121,8 @@ export function resumed(parked: Parked, repair: boolean): Steady {
       // nothing left to try the work is done again, and not asked about the same commit, and
       // otherwise the same is asked again.
       return refused ? anew(at, false) : at;
+    case "analyzing":
+      return goOnFromAnalyst(at, reason, refused);
     case "reviewing":
       if (refused) return anew(at, false);
       return afresh ? { ...at, failures: 0, hold: undefined } : at;
@@ -131,14 +133,4 @@ export function resumed(parked: Parked, repair: boolean): Steady {
     case "assessing":
       return at;
   }
-}
-
-/** Whether the next move of a stream is a session of an agent. */
-export function startsASession(state: Steady): boolean {
-  return STARTS_A_SESSION.has(state.status);
-}
-
-/** What a stream spent so far. A stream with no plan yet says what its plannings cost. */
-export function spentBy(state: Steady): number {
-  return "spentMicroUsd" in state ? state.spentMicroUsd : 0;
 }

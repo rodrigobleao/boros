@@ -12,10 +12,12 @@ import { ABSENT, type StreamState } from "../work/state.ts";
 import { FIRST_READING } from "../work/trunk.ts";
 import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
+  analysesAt,
   baseReportedAt,
   findingsAgainstPlanAt,
   gatesReportsAt,
   integrationReportsAt,
+  policyAfterMergesAt,
   runPastLimitAt,
   runsStoppedOutsideAt,
   sealReportAt,
@@ -34,6 +36,7 @@ export { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.
 export type Turn = {
   readonly before: StreamState;
   readonly command: StreamCommand;
+  readonly policy: Policy;
   readonly events: readonly StreamEvent[];
   readonly after: StreamState;
 };
@@ -42,7 +45,6 @@ export function commitNumber(n: number) {
   return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
 }
 
-/** One run in this many is costly. The others cost little, so most walks get far before they run out of money. */
 const COSTLY_EVERY = 6;
 const COSTLY_MICRO_USD = 1_500_000;
 const USUAL_MICRO_USD = 20_000;
@@ -138,6 +140,8 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...told, outcome: postponedAt(turn) },
       ];
     }
+    case "analyzing":
+      return analysesAt(ask, usageAt(turn), state, postponedAt(turn));
     case "verifying":
     case "reverifying":
       return gatesReportsAt(turn, ask, commitNumber(turn), state.awaits);
@@ -232,7 +236,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
 export function apply(state: StreamState, command: StreamCommand, policy: Policy): Turn {
   const decision = decide(state, command, policy);
   const events = decision.ok ? decision.value : [];
-  return { before: state, command, events, after: events.reduce(evolve, state) };
+  return { before: state, command, policy, events, after: events.reduce(evolve, state) };
 }
 
 function pick<T>(options: readonly T[], choice: number): T | undefined {
@@ -297,7 +301,7 @@ export function walkFrom(
   choices.forEach((choice, turn) => {
     const now = turns.at(-1)?.after ?? state;
     const command = commandAt(now, plan, turn, choice, withNoise);
-    if (command) turns.push(apply(now, told(command), policy));
+    if (command) turns.push(apply(now, told(command), policyAfterMergesAt(policy, choice)));
   });
   return turns;
 }
@@ -310,7 +314,7 @@ export function walk(
   withNoise: boolean,
   told: (command: StreamCommand) => StreamCommand = (command) => command,
 ): Turn[] {
-  const planned = apply(ABSENT, told(opening(plan, choices)), policy);
+  const planned = apply(ABSENT, told(opening(plan, choices)), policyAfterMergesAt(policy, choices[0] ?? 0));
   return [planned, ...walkFrom(planned.after, plan, policy, choices, withNoise, told)];
 }
 

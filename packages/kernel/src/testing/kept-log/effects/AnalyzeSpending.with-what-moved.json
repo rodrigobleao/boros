@@ -1,0 +1,35 @@
+{
+  "kind": "AnalyzeSpending",
+  "step": 1,
+  "attempt": 2,
+  "title": "Add the page of the export",
+  "instructions": "Show the orders that can be exported.",
+  "intent": "Export the orders of the shop.",
+  "steps": 3,
+  "route": {
+    "runtime": "claude",
+    "model": "model-c"
+  },
+  "spentMicroUsd": 12410000,
+  "forecast": {
+    "costMicroUsd": 12350000,
+    "basis": "like_streams",
+    "streams": 7
+  },
+  "moved": {
+    "steps": [
+      {
+        "step": 0,
+        "title": "Add the file of the export"
+      }
+    ],
+    "findings": [
+      {
+        "path": "src/export.ts",
+        "problem": "The total of an order is rounded twice."
+      }
+    ],
+    "checks": ["types", "tests"]
+  },
+  "ask": 24
+}

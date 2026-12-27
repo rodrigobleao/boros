@@ -220,7 +220,7 @@ describe("the access of a run, by what the run is for", () => {
     },
   );
 
-  it.each(["plan", "implement", "review", "propose", "diagnose", "replan"])(
+  it.each(["plan", "implement", "review", "propose", "diagnose", "replan", "analyze"])(
     "refuses the web for a run that is to %s, at the access, saying what to ask",
     (purpose) => {
       expect(asked({ purpose, access: "web" }).error?.issues).toEqual(refusedAtAccess(webOnlyForResearch));

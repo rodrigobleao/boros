@@ -1,0 +1,29 @@
+{
+  "kind": "ReplanWork",
+  "step": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "intent": "Sell gift cards in the shop.",
+  "plan": [
+    {
+      "title": "Keep the gift cards",
+      "instructions": "Keep the number and the amount of every gift card."
+    },
+    {
+      "title": "List the gift cards",
+      "instructions": "List the gift cards on the page of the shop."
+    },
+    {
+      "title": "Sell the gift cards",
+      "instructions": "Let a customer buy a gift card on the page of the shop."
+    }
+  ],
+  "feedback": {
+    "kind": "asked_by_analyst",
+    "why": "Both steps left change the same page, and one step can do that."
+  },
+  "ask": 19
+}

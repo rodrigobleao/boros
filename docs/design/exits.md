@@ -58,6 +58,7 @@ The key check.
 - The detail of a stream parked for a refusal names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
   That of a stream whose gate or setup command could not run holds the beginning of what it printed, and that of one whose setup failed before a run holds what it printed, with a key replaced as said above.
   That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; the notice of that stream does not carry them.
+  That of a stream parked as `ended_by_analyst` holds the reason that its analyst gave, in the analyst's own words, and the notice of that stream does not carry it either.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
 - No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 

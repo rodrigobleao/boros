@@ -19,7 +19,7 @@ const cancelOf = (words: string | undefined): StreamCommand =>
 
 const AFTER_EVERY_HOLD_OF_A_WALK = instantAt(100_000);
 
-const WALKS_THAT_REACH_A_HELD_NEW_PLAN = 300;
+const WALKS_THAT_REACH_A_HELD_NEW_PLAN = { numRuns: 1_500, seed: 1 };
 
 function withoutWhatWasLetIn<State extends object>(state: State): State | (State & { letIn: undefined }) {
   return "letIn" in state ? { ...state, letIn: undefined } : state;
@@ -64,8 +64,8 @@ describe("a stream whose diagnosis, new plan or review was put off and carries i
           }
         },
       ),
-      { numRuns: WALKS_THAT_REACH_A_HELD_NEW_PLAN },
+      WALKS_THAT_REACH_A_HELD_NEW_PLAN,
     );
-    expect([...seen].sort()).toEqual(["diagnosing", "replanning", "reviewing"]);
+    expect([...seen].sort()).toEqual(["analyzing", "diagnosing", "replanning", "reviewing"]);
   });
 });

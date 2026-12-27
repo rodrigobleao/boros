@@ -4,25 +4,18 @@ import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   approved,
   cancel,
-  changed,
   effectsOfTurn,
   gaveUp,
-  ONE_STEP,
-  passed,
   planned,
-  ran,
   refusedForGood,
   resume,
   reviewing,
-  sealed,
   start,
   told,
 } from "../testing/telling.ts";
 import { commitNumber } from "../testing/walk.ts";
-import { decide } from "./decide.ts";
 import { StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
-import { NO_USAGE } from "./run.ts";
 
 describe("a stream that its gates refused on top of the trunk, taken up again", () => {
   const once = PolicySchema.parse({ ...NO_REPLAN_POLICY, maxAttemptsPerStep: 1 });
@@ -76,34 +69,6 @@ describe("a stream that its gates refused on top of the trunk, taken up again", 
     const turn = told(once, exhausted, resume);
     expect(turn.events).toEqual([{ type: "StreamResumed" }]);
     expect(turn.after).toMatchObject({ status: "ready", attempt: 1 });
-  });
-
-  it("is not taken up to be repaired on top of the trunk once it spent what it may", () => {
-    const tight = PolicySchema.parse({ ...once, budget: { streamUsd: 1 } });
-    const costly = { ...ran, usage: { ...NO_USAGE, costMicroUsd: 1_250_000 } };
-    const rebased = {
-      type: "ReportIntegration",
-      ask: 0,
-      outcome: { kind: "rebased", head: commitNumber(9) },
-    };
-    const broken = told(
-      tight,
-      planned(tight, ONE_STEP),
-      start,
-      costly,
-      passed,
-      sealed,
-      changed(),
-      approved,
-      rebased,
-      ...refusedForGood,
-    ).after;
-    expect(broken).toMatchObject({ status: "parked", reason: "broken_after_rebase" });
-    // The repair is a run, which the stream cannot pay for: going back to the same gates would cost nothing.
-    expect(decide(broken, resume, tight)).toEqual({
-      ok: false,
-      refusal: { reason: "budget_exhausted", status: "parked" },
-    });
   });
 
   it("asks the gates of a rebased stream again when it was stopped there for a reason that was not in its work", () => {

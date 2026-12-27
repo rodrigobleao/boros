@@ -55,7 +55,7 @@ Open [`ladder.ts`](../packages/kernel/src/work/ladder.ts), then
   rung, and every failure of a stream comes through this file.
 - The properties run it over generated streams in any state. They hold that a stream that never
   succeeds ends within the sessions that the policy allows, that no rung is taken twice for a step, and
-  that what is left is planned again at most as often as the policy says.
+  that what is left is planned again after a failure at most as often as the policy says.
 
 ## 5. The gate that tries a change wrong holds its own code
 

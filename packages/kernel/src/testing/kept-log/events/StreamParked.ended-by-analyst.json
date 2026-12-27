@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "order-export-event-44",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 44,
+    "causedBy": "order-export-command-39",
+    "occurredAt": 1766705700000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "ended_by_analyst",
+    "detail": "The page of the export needs a price that the shop does not keep, and each round found that again."
+  }
+}

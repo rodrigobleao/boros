@@ -3,7 +3,7 @@ import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
 import { planned, TWO_STEPS } from "../testing/telling.ts";
 import { DIAGNOSIS, FINDING } from "../testing/walk.ts";
-import { climb, nextRung } from "./ladder.ts";
+import { nextRung, takeNextRung } from "./ladder.ts";
 import type { Progress } from "./progress.ts";
 import type { Feedback } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -137,7 +137,7 @@ describe("the ladder, rung by rung", () => {
       const limits = naming({ implement, rescue });
       const committed = spent({ allSealed: true, session: "worker" });
       expect(nextRung(committed, limits, REFUSED)).toEqual({ kind: "rescue", clean: false, newSession });
-      expect(climb(committed, 0, limits, REFUSED)).toEqual([
+      expect(takeNextRung(committed, limits, REFUSED)).toEqual([
         {
           type: "StepRetryGranted",
           step: 0,
@@ -161,7 +161,7 @@ describe("the event that takes a rung", () => {
   const granted = { type: "StepRetryGranted", step: 0, feedback: REFUSED };
 
   it("grants the next attempt to the same hands, which go on from the work", () => {
-    expect(climb(progress(), 0, EVERY_RUNG, REFUSED)).toEqual([
+    expect(takeNextRung(progress(), EVERY_RUNG, REFUSED)).toEqual([
       { ...granted, attempt: 2, rescue: false, clean: false, newSession: false },
     ]);
   });
@@ -169,66 +169,55 @@ describe("the event that takes a rung", () => {
   it("starts the attempts over for a change that a review sent back, by the same hands and by the rescue", () => {
     const read = progress({ attempt: 2, reviewRound: 1, allSealed: true });
     const sentBack = { type: "StepRetryGranted", step: 0, attempt: 1, feedback: SENT_BACK };
-    expect(climb(read, 0, EVERY_RUNG, SENT_BACK)).toEqual([
+    expect(takeNextRung(read, EVERY_RUNG, SENT_BACK)).toEqual([
       { ...sentBack, rescue: false, clean: false, newSession: false },
     ]);
-    expect(climb({ ...read, reviewRound: 2 }, 0, EVERY_RUNG, SENT_BACK)).toEqual([
+    expect(takeNextRung({ ...read, reviewRound: 2 }, EVERY_RUNG, SENT_BACK)).toEqual([
       { ...sentBack, rescue: true, clean: false, newSession: true },
     ]);
   });
 
   it("says who diagnoses, who is handed the step and who plans again, with the failure that led there", () => {
     const second = progress({ step: 1, attempt: 2 }, planned(EVERY_RUNG, TWO_STEPS));
-    expect(climb(second, 0, EVERY_RUNG, REFUSED)).toEqual([
+    expect(takeNextRung(second, EVERY_RUNG, REFUSED)).toEqual([
       { type: "DiagnosisStarted", step: 1, feedback: REFUSED, route: strongest },
     ]);
     const asked = { ...second, diagnosis: { kind: "missing" } as const };
-    expect(climb(asked, 0, EVERY_RUNG, REFUSED)).toEqual([
+    expect(takeNextRung(asked, EVERY_RUNG, REFUSED)).toEqual([
       { ...granted, step: 1, attempt: 3, rescue: true, clean: true, newSession: true },
     ]);
-    expect(climb({ ...asked, attempt: 3, rescued: true }, 0, EVERY_RUNG, REFUSED)).toEqual([
+    expect(takeNextRung({ ...asked, attempt: 3, rescued: true }, EVERY_RUNG, REFUSED)).toEqual([
       { ...granted, step: 1, attempt: 4, rescue: false, contender: 0, clean: true, newSession: true },
     ]);
-    expect(climb({ ...asked, attempt: 5, rescued: true, contender: 1 }, 0, EVERY_RUNG, REFUSED)).toEqual([
+    expect(takeNextRung({ ...asked, attempt: 5, rescued: true, contender: 1 }, EVERY_RUNG, REFUSED)).toEqual([
       { type: "ReplanningStarted", step: 1, feedback: REFUSED, route: planner },
     ]);
   });
 
   it("parks the stream for its attempts, or for reviews that do not converge, saying what was wrong", () => {
-    expect(climb(spent(), 0, NO_RUNG, GAVE_UP)).toEqual([
+    expect(takeNextRung(spent(), NO_RUNG, GAVE_UP)).toEqual([
       { type: "StreamParked", reason: "attempts_exhausted", detail: "it does not build" },
     ]);
-    expect(climb(spent(), 0, NO_RUNG, REFUSED)).toEqual([
+    expect(takeNextRung(spent(), NO_RUNG, REFUSED)).toEqual([
       {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "The gate tests failed.",
       },
     ]);
-    expect(climb(spent({ allSealed: true }), 0, NO_RUNG, CLASHED)).toEqual([
+    expect(takeNextRung(spent({ allSealed: true }), NO_RUNG, CLASHED)).toEqual([
       {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "The stream changes the same lines as a commit that entered the trunk first.",
       },
     ]);
-    expect(climb(spent({ reviewRound: 2, allSealed: true }), 0, NO_RUNG, SENT_BACK)).toEqual([
+    expect(takeNextRung(spent({ reviewRound: 2, allSealed: true }), NO_RUNG, SENT_BACK)).toEqual([
       {
         type: "StreamParked",
         reason: "review_not_converging",
         detail: `The review still finds problems. The first one: ${FINDING.problem}`,
       },
     ]);
-  });
-
-  it("takes no rung once the stream spent what it may, and says so instead of saying that nothing is left", () => {
-    const budget = 50_000_000;
-    for (const tried of [progress(), spent(), spent({ diagnosis: { kind: "missing" }, rescued: true })]) {
-      expect(climb(tried, budget - 1, EVERY_RUNG, REFUSED)).not.toMatchObject([{ type: "StreamParked" }]);
-      expect(climb(tried, budget, EVERY_RUNG, REFUSED)).toMatchObject([
-        { type: "StreamParked", reason: "budget_exhausted" },
-      ]);
-    }
-    expect(climb(spent(), budget, NO_RUNG, REFUSED)).toMatchObject([{ reason: "attempts_exhausted" }]);
   });
 });

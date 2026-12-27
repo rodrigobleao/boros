@@ -1,7 +1,8 @@
-import { afterPutOff, type EventOf, inconsistent, isIn } from "./evolution.ts";
+import { afterPutOff, type EventOf, inconsistent, isIn, type StateIn } from "./evolution.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
 import { type Diagnosed, type Progress, progressWithoutStatusFields } from "./progress.ts";
-import type { StreamState } from "./state.ts";
+import type { Feedback } from "./run.ts";
+import type { Hold, StreamState } from "./state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
 
@@ -49,19 +50,32 @@ function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState 
   return { ...state, spentMicroUsd, route: asked, ...after };
 }
 
-/** The stream waits for a new plan of what is left, with the failure that nothing got past. */
+function replanningAskedBy(
+  { step, route, feedback }: EventOf<"ReplanningStarted">,
+  progress: Progress,
+  holdOfRun?: Hold,
+): StateIn<"replanning"> {
+  return {
+    ...progressWithoutStatusFields(progress),
+    status: "replanning",
+    step,
+    route,
+    standsInFor: undefined,
+    failure: feedback,
+    hold: undefined,
+    holdOfRun,
+  };
+}
+
 function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningStarted">): StreamState {
+  if (isIn(state, "analyzing")) return replanningAskedBy(event, state, state.holdOfRun);
   const failed = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "diagnosing");
   if (!failed && !isIn(state, "reviewing")) return inconsistent(state, event);
-  return {
-    ...progressWithoutStatusFields(state),
-    status: "replanning",
-    step: event.step,
-    route: event.route,
-    standsInFor: undefined,
-    failure: event.feedback,
-    hold: undefined,
-  };
+  return replanningAskedBy(event, state);
+}
+
+function isAskedByLadder({ kind }: Feedback): boolean {
+  return kind !== "asked_by_analyst";
 }
 
 function stepLeftWithoutNewPlan({ allSealed, plan, step }: Progress): number {
@@ -83,7 +97,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     return { ...state, step: stepLeftWithoutNewPlan(state), spentMicroUsd, hold: undefined };
   }
   if (event.type === "ReplanningPostponed") {
-    const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event);
+    const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event, state.holdOfRun);
     return { ...state, spentMicroUsd, route: asked, ...after };
   }
   return {
@@ -93,20 +107,23 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     assumptions: [...state.assumptions, ...event.assumptions].slice(0, MAX_ASSUMPTIONS),
     attempt: FIRST_ATTEMPT,
     spentMicroUsd,
+    forecast: event.forecast,
     session: undefined,
     feedback: undefined,
     interrupted: false,
+    faultOutside: undefined,
+    runsWithoutTurnInARow: 0,
     rescued: false,
     diagnosis: undefined,
     contender: undefined,
     startsClean: false,
-    replans: state.replans + 1,
+    replans: isAskedByLadder(state.failure) ? state.replans + 1 : state.replans,
     passedTimeLimit: false,
     reviewRound: 0,
     allSealed: false,
     outsideOfSteps: state.outsideOfSteps.slice(0, event.step),
     letIn: undefined,
-    hold: undefined,
+    hold: state.holdOfRun,
   };
 }
 

@@ -88,10 +88,10 @@ function conditionsSaidAndLeftOut({ command, events }: Turn): string[] {
   });
 }
 
-async function forEveryTurnOfTheWalks(judge: (turn: Turn, limits: Parameters<typeof apply>[2]) => void) {
+async function forEveryTurnOfTheWalks(judge: (turn: Turn) => void) {
   await fc.assert(
     fc.property(plan, policy, choices, (steps, limits, picks) => {
-      for (const turn of walk(steps, limits, picks, true)) judge(turn, limits);
+      for (const turn of walk(steps, limits, picks, true)) judge(turn);
     }),
     SAME_WALKS_EVERY_TIME,
   );
@@ -121,8 +121,8 @@ describe("the event of a run that ended, or of gates that passed", () => {
 
 describe("a report that says none of the conditions", () => {
   it("gives the same events but for them, and leaves the stream in the same state", async () => {
-    await forEveryTurnOfTheWalks(({ before, command, events, after }, limits) => {
-      const bare = apply(before, reportWithoutConditions(command), limits);
+    await forEveryTurnOfTheWalks(({ before, command, policy: decidedUnder, events, after }) => {
+      const bare = apply(before, reportWithoutConditions(command), decidedUnder);
       expect(bare.events).toStrictEqual(events.map(eventWithoutConditions));
       expect(bare.after).toStrictEqual(after);
     });

@@ -17,7 +17,7 @@ In the order they are asked; each waits for this note unless its line says other
 - `#1946` whose hands a step is in is one field, and the ladder is folded once; T3, since it changes `policy/policy.ts`; after `#1945`.
 - `#1948` the fields of a step and of a climb are reset as one; T2; after `#1946` and `#1947`.
 - `#1950` each closed list has one table; T2; after `#1944`.
-- `#1949` five functions answer for a state; T2; after `#1944`, `#1948` and `#1935`; **pivot of `state.ts`**.
+- `#1949` four functions answer for a state; T2; after `#1944`, `#1948` and `#1935`; **pivot of `state.ts`**.
 - `#1953` the report, the evidence and the history read the kernel's fold of the ladder; T2; after `#1946` and `#1943`.
 - `#1961` the application, the card and the command line probe no state; T2; after `#1949`, `#1958` and `#1960`.
 - `#1951` the decision and the fold are cut in parts; T2; after `#1949`, `#1950` and `#1922`; **last on `evolve.ts`, on purpose**.
@@ -31,16 +31,16 @@ At most one unit is open on each of `effects.ts`, `evolve.ts`, `state.ts` and `r
 Paths are under `packages/kernel/src` unless they name a package.
 The five families of events, which `#1922` declares and `#1951`, `#1943` and `#1995` cut by:
 
-| Family   | Type            | Events                                                                                                                                                                                                                                                                        |
-| -------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                                                                                                                                     |
-| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunWithoutTurn`, `RunOutOfReach`, `RunPastLimit`, `RunBlockedOutside`, `SetupCouldNotRun`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `GatesCouldNotRun`, `StepRetryGranted`, `StepSealed` |
-| ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed`                                                                                                               |
-| change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                                                                                                                                      |
-| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`, `AfterReplaced`                                                                                                                                                    |
+| Family   | Type            | Events                                                                                                                                                                                                                                                                         |
+| -------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| planning | `PlanningEvent` | `StreamOpened`, `PlanningStarted`, `PlanningFailed`, `PlanningPostponed`, `StreamPlanned`                                                                                                                                                                                      |
+| step     | `StepEvent`     | `RunStarted`, `RunSucceeded`, `RunFailed`, `RunWithoutTurn`, `RunOutOfReach`, `RunPastLimit`, `RunBlockedOutside`, `SetupCouldNotRun`, `RunPostponed`, `ChecksAwaited`, `GatesPassed`, `GatesFailed`, `GatesAskedAgain`, `GatesCouldNotRun`, `StepRetryGranted`, `StepSealed`  |
+| ladder   | `LadderEvent`   | `DiagnosisStarted`, `StepDiagnosed`, `DiagnosisFailed`, `DiagnosisPostponed`, `ReplanningStarted`, `StreamReplanned`, `ReplanningFailed`, `ReplanningPostponed`, `AnalystAsked`, `AnalystSaidGoOn`, `AnalystSaidReplan`, `AnalystSaidEnd`, `AnalystFailed`, `AnalystPostponed` |
+| change   | `ChangeEvent`   | `ChangeAssessed`, `ReviewPassed`, `ReviewRejected`, `ReviewFailed`, `ReviewPostponed`, `StreamRebased`, `StreamMerged`, `ChangeRecorded`                                                                                                                                       |
+| steering | `SteeringEvent` | `StreamStopping`, `WorkStopped`, `StreamParked`, `StreamResumed`, `StreamAuthorized`, `AuthorizationHeld`, `AfterReplaced`                                                                                                                                                     |
 
 - The five are the lists that `StreamEventSchema` (`work/events.ts:273`) is built from, so their union is every event; a new event goes in one of them: `RunRefused` (`#2036`) in `step`.
-  `LadderEvent` is the set of today's `RungEvent` (`work/evolve-ladder.ts:12`), which `#1951` removes.
+  `LadderEvent` is the set of today's `RungEvent` (`work/evolve-ladder.ts:12`), which `#1951` removes, and the six events of the analyst that a stream past its forecast is read by, which `work/evolve-analyst.ts` folds.
 
 A run (`#1945`): `ExecuteRun` (`work/effects.ts:50`) carries these in place of `continues`.
 
@@ -63,20 +63,19 @@ earlier?: // what the earlier runs of the step left; absent for its first run
 - **The progress** (`#1948`): `Progress` stays flat and is three types joined: of the stream (`intent`, `plan`, `assumptions`, `step`, `spentMicroUsd`, `flaked`, `allSealed`, `ask`), of the step (`attempt`, `left`, `diagnosis`) and of the climb (`hands`, `replans`, `reviewRound`).
 - The last two have one constant each for "not started yet": "the next step starts clean" spreads the constant of the step (`work/evolve.ts:40-51` today), and the names of a group are written once, where `progressOf` (`work/progress.ts:74`) picks them.
 - **What a stream waits for** (`#1944`): `wantedBy(state): Wanted[]` in `work/effects.ts` names every status and has no `default`; `effectsAfter` asks it when the last event of a decision numbers a new ask, and that list keeps its one home (`work/evolve.ts:287-306`); `wantedAfter`, `asBefore`, the export of `effectsOf` and the table of `work/effects-properties.test.ts` go.
-- **One table for each closed list** (`#1950`), typed `Record<Member, ...>` as `WHY_PARKED` is (`application/src/change-record.ts:132-143`): the statuses (the four sets of `work/state.ts:157-188`, and `STARTS_A_SESSION` of `work/resume.ts:44`), the reasons to park (`REFUSED` and `OUT_OF_TRIES` of `work/resume.ts:12-24`, and `PASSING` of `scheduling/revisit.ts:13`), the events (`ASKS`, and `PROGRESS` of `scheduling/revisit.ts:27`).
+- **One table for each closed list** (`#1950`), typed `Record<Member, ...>` as `WHY_PARKED` is (`application/src/change-record.ts:132-143`): the statuses (the four sets of `work/state.ts:157-188`), the reasons to park (`REFUSED` and `OUT_OF_TRIES` of `work/resume.ts:12-24`, and `PASSING` of `scheduling/revisit.ts:13`), the events (`ASKS`, and `PROGRESS` of `scheduling/revisit.ts:27`).
 - **Cut in parts** (`#1951`): the fold has one file for each family, named as the files of the decision are: `evolve-planning.ts`, `evolve-step.ts`, `evolve-ladder.ts`, `evolve-change.ts`, `evolve-steering.ts`; `evolve-gates.ts` stays beside `evolve-step.ts`, which hands it the events of the gates.
 - `evolve.ts` keeps `evolve`, the numbering of the ask, and a switch that names the events of some families and hands the rest on, so the compiler still asks about a new event.
 - `decide` (`work/decide.ts:58-111`) switches over commands, so it is cut by who sends one: a report, a request that opens a stream, an order of the owner, the work (`StartWork`, and `AfterEnded` of `docs/design/stream-order.md`), a record.
 - **One way to wait** (`#1963`): a review, a diagnosis or a new plan that is put off goes to a state that waits for a start, as a run and a planning do, and `notBefore` leaves `DiagnoseStep`, `ReplanWork` and `ReviewChange` (`work/effects.ts:39`, `work/effects-review.ts:52`); a clash with no try left parks as `conflict` (`work/ladder.ts:24-27`).
 
-Five functions (`#1949`, `#1961`), in `work/state.ts` and exported by the kernel:
+Four functions (`#1949`, `#1961`), in `work/state.ts` and exported by the kernel:
 
 | Function                                   | Answers                                                                | Replaces the probe at                                                                                                          |
 | ------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `askOf(state): number \| undefined`        | the number of the ask a stream waits on                                | `work/decide.ts:28`, `work/effects.ts:246`, `work/evolve.ts:314`, `testing/walk.ts:83` and `:172`, `application/src/run.ts:84` |
 | `holdOf(state): Hold \| undefined`         | the runtime it waits for                                               | `scheduling/schedule.ts:18`, `application/src/run.ts:181`, `api/src/views.ts:86`                                               |
 | `headOf(state): CommitId \| undefined`     | the commit its change is judged by, also where a parked stream stopped | `work/decide-steering.ts:88`, `work/evolve-steering.ts:81`, `api/src/views.ts:94`, `cli/src/orders.ts:32`                      |
-| `spentBy(state: Steady): number`           | what it spent                                                          | `work/resume.ts:138`, from where it moves                                                                                      |
 | `progressIn(state): Progress \| undefined` | where it is in its plan                                                | `api/src/views.ts:81`                                                                                                          |
 
 - The walk's own `askOf` (`testing/walk.ts:82`) and the private `holdOf` of `scheduling/schedule.ts:16` go; `StateIn` is declared once, in `work/state.ts`, and its copies at `work/decision.ts:36`, `work/evolution.ts:7` and `work/effects-ladder.ts:8` go.

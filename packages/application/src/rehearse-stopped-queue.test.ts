@@ -132,7 +132,7 @@ describe("a stopped queue whose trunk passes its rehearsal", () => {
     ]);
   });
 
-  it("takes up a stream whose setup could not run, and does not name one with nothing left to spend", async () => {
+  it("takes up each stream whose setup could not run, also one that spent the whole budget of the policy, and names both", async () => {
     const { app, clock } = shopWithNoRevisits(REHEARSED);
     app.world.usage = { ...app.world.usage, costMicroUsd: SPENT_USD * MICRO_USD_PER_USD };
     let isBroken = false;
@@ -161,8 +161,8 @@ describe("a stopped queue whose trunk passes its rehearsal", () => {
     };
     clock.advance(PACE_MS);
     await runUntilIdle(poor);
-    expect((await readStopsOf(app))[0]?.ended?.resumed).toEqual([stream]);
-    expect(await statusOf(app, other)).toMatchObject({ status: "parked", reason: "could_not_run" });
+    expect((await readStopsOf(app))[0]?.ended?.resumed).toEqual([stream, other]);
+    for (const id of [stream, other]) expect((await statusOf(app, id)).status).toBe("merged");
   });
 
   it("goes on in the same way when the project names no setup and no gate any more, and runs no command", async () => {

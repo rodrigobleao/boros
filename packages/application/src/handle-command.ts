@@ -1,6 +1,7 @@
 import {
   CommandIdSchema,
   type CommandMeta,
+  canCommandRecordPlan,
   decide,
   type Effect,
   EffectIdSchema,
@@ -22,6 +23,7 @@ import {
 } from "@boros/kernel";
 import { foldChangesOfNameIntoParks, openedAs, originOf } from "./history.ts";
 import { logOf, refusedIn } from "./log.ts";
+import { readMergedStreams } from "./merged-streams.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
 /**
@@ -188,7 +190,8 @@ export async function handleCommand(
   }
   // A stream is held to what was said when it was opened: what its request lets into the trunk, and
   // more than the owner asks of the rest, never less, when boros opened it for itself.
-  const held = policyOfStream(app.policy, openedAs(history), app.startConditions);
+  const mergedStreams = canCommandRecordPlan(command) ? await readMergedStreams(tx, meta) : undefined;
+  const held = policyOfStream(app.policy, openedAs(history), app.startConditions, mergedStreams);
   const decision = decide(before, command, held);
   if (!decision.ok) {
     await tx.recordCommand({ meta, stream, type, disposition: "rejected" });

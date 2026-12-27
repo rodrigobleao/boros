@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "order-export-event-35",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 35,
+    "causedBy": "order-export-command-32",
+    "occurredAt": 1766702100000
+  },
+  "body": {
+    "type": "AnalystSaidGoOn",
+    "forecast": {
+      "costMicroUsd": 18000000,
+      "basis": "analyst",
+      "streams": 0
+    },
+    "why": "Only the page of the export is left, and its tests are written.",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

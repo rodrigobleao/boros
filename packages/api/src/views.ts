@@ -28,7 +28,7 @@ export const StreamViewSchema = z.object({
   status: z
     .string()
     .describe(
-      "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, sealing, checking, assessing, reviewing, integrating, reverifying, stopping, merged, parked. While it is checking, it waits for the checks at the remote of its whole change. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit` and `reason`.",
+      "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, stopping, merged, parked. While it is checking, it waits for the checks at the remote of its whole change. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit` and `reason`.",
     ),
   intent: IntentSchema.optional(),
   /** Up to which tier the request lets its change into the trunk by itself, when a person named one: the policy says it when it is missing. */

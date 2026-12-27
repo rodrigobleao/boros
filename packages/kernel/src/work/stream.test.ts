@@ -28,8 +28,7 @@ function expectMoveOfParkedStream({ before, command, after }: Turn): void {
 
 const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set(["AfterEnded", "ReplaceAfter"]);
 
-/** The same policy with money to spare, for properties that are not about the budget. */
-const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
+const TURNS_OF_A_STEP_THAT_AN_ANALYST_LETS_GO_ON = 6;
 
 /**
  * The same policy with its rules of risk and its size of a large change fixed at the default ones: a
@@ -144,7 +143,7 @@ describe("a stream whose effects always succeed", () => {
       fc.property(plan, policy, (steps, limits) => {
         // Four turns for each step, then the look at the change, a review if the policy wants one, and the trunk.
         const alwaysTheFirstAnswer = Array.from({ length: steps.length * 4 + 4 }, () => 0);
-        const turns = walk(steps, lettingTextIn(generous(limits)), alwaysTheFirstAnswer, false);
+        const turns = walk(steps, lettingTextIn(limits), alwaysTheFirstAnswer, false);
         const sealed = turns.flatMap((turn) => turn.events).filter((event) => event.type === "StepSealed");
         expect(lastState(turns).status).toBe("merged");
         expect(sealed.map((event) => event.step)).toEqual(steps.map((_, index) => index));
@@ -157,7 +156,10 @@ describe("a stream whose effects answer anything", () => {
   it("always ends, merged or parked, once the surprises run out", async () => {
     await fc.assert(
       fc.property(plan, policy, fc.array(fc.nat(), { maxLength: 40 }), (steps, limits, surprises) => {
-        const enoughToFinish = Array.from({ length: steps.length * 4 + 8 }, () => 0);
+        const enoughToFinish = Array.from(
+          { length: steps.length * TURNS_OF_A_STEP_THAT_AN_ANALYST_LETS_GO_ON + 8 },
+          () => 0,
+        );
         const turns = walk(steps, limits, [...surprises, ...enoughToFinish], false);
         expect(["merged", "parked"]).toContain(lastState(turns).status);
       }),

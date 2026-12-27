@@ -211,7 +211,7 @@ describe("a workspace whose last commit holds a link to a repository inside it",
     const { paths } = await workspaces.changes(project, stream, sealed);
 
     expect(paths).toContain("sub");
-    expect(await workspaces.pathsChangedByStep(project, stream, 0)).toEqual(paths);
+    expect(await workspaces.pathsChangedBySeal(project, stream, label.ask)).toEqual(paths);
     expect(existsSync(marker)).toBe(false);
   });
 });

@@ -52,7 +52,9 @@ describe("a scripted request, with real git, a real database and a real gate", (
     expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
     expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
     expect(lines).toEqual([
-      expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, 0 tokens, \$0\.00, \d+s\)$/),
+      expect.stringMatching(
+        /^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, 0 tokens, \$0\.00, \d+s\) {2}\$0\.00 spent, forecast \$50\.00$/,
+      ),
     ]);
     // A stream that is in the trunk keeps nothing on the machine but its record: no folder, no branch.
     expect(existsSync(join(installed.dataDir, "workspaces", "books"))).toBe(false);
@@ -209,7 +211,9 @@ describe("a request written for an agent", () => {
         steps: [{ title: "Add the model", instructions: "Create the book model and test it." }],
       });
       expect((await submit(app, installed.project, request)).result.kind).toBe("accepted");
-      expect(await overview(app)).toEqual(["words  ready, step 1 of 1, attempt 1"]);
+      expect(await overview(app)).toEqual([
+        "words  ready, step 1 of 1, attempt 1  $0.00 spent, forecast $50.00",
+      ]);
     } finally {
       await app.store.close();
     }

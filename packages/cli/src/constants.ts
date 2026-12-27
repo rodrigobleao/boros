@@ -67,7 +67,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   status                  say how many streams of the project are under way and how many
                           reached the trunk in the last day, and, while one cause stops the
                           queue of the project, since when and why; then list the streams,
-                          where each one is and what it consumed
+                          where each one is, what it consumed, what it spent beside its
+                          forecast and the last answer of the analyst that read it once it
+                          passed that
   report [--days <n>] [--json]
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended

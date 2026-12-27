@@ -86,6 +86,24 @@ describe("the policy that one stream is held to", () => {
       }),
     );
   });
+
+  it("passes on the merged streams as given, whoever opened the stream, and changes nothing else for them", async () => {
+    const merged = [{ steps: 2, costMicroUsd: 3_000_000 }];
+    await fc.assert(
+      fc.property(policy, fc.boolean(), named, startConditions, (owner, own, autonomy, conditions) => {
+        const opening = { own, autonomy };
+        const without = policyOfStream(owner, opening, conditions);
+        expect(policyOfStream(owner, opening, conditions, merged)).toStrictEqual({
+          ...without,
+          mergedStreams: merged,
+        });
+        expect(policyOfStream(owner, opening, undefined, [])).toStrictEqual({
+          ...policyOfStream(owner, opening),
+          mergedStreams: [],
+        });
+      }),
+    );
+  });
 });
 
 describe("the change of a request that names up to which tier it enters the trunk by itself", () => {

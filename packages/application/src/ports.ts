@@ -291,7 +291,7 @@ export interface Workspaces {
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */
   changes(project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change>;
-  pathsChangedByStep(project: ProjectConfig, stream: StreamId, step: number): Promise<string[]>;
+  pathsChangedBySeal(project: ProjectConfig, stream: StreamId, ask: number): Promise<string[]>;
   stepsThatWroteLines: AskStepsThatWroteLines;
   /**
    * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that

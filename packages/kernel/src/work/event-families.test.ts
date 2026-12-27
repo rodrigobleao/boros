@@ -43,6 +43,12 @@ const MEMBERS_OF_EACH_FAMILY = {
     "StreamReplanned",
     "ReplanningFailed",
     "ReplanningPostponed",
+    "AnalystAsked",
+    "AnalystSaidGoOn",
+    "AnalystSaidReplan",
+    "AnalystSaidEnd",
+    "AnalystFailed",
+    "AnalystPostponed",
   ],
   change: [
     "ChangeAssessed",

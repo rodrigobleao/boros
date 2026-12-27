@@ -193,7 +193,9 @@ describe("the sentence that closes the record of a parked stream", () => {
     conflict: "the trunk refused the change because other work changed the same lines first.",
     broken_after_rebase: "put on top of the trunk as it is now, the change no longer passes its gates.",
     effect_failed: "a part of the work that boros carries out kept failing, so the stream stopped.",
-    budget_exhausted: "the stream spent all that it may spend.",
+    budget_exhausted:
+      "an older boros stopped the stream at a limit on what one could spend, which boros no longer has.",
+    ended_by_analyst: "the stream spent more than was forecast, and the analyst that read it said to end it.",
     planning_failed: "the work could not be planned.",
     review_not_converging: "its reviews kept finding problems, round after round.",
     review_failed: "its review could not be carried out.",

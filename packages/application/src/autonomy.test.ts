@@ -8,6 +8,7 @@ import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { FakeInbox, waitingRequest } from "./testing/inbox.ts";
+import { FORECAST_OF_TEST_POLICY } from "./testing/projects.ts";
 import { historyOf, oneStep, statusOf } from "./testing/requests.ts";
 
 const ana: Asker = { project: TEST_PROJECT, actor: { kind: "person", id: ActorIdSchema.parse("ana") } };
@@ -93,6 +94,7 @@ describe("a request that says up to which tier its change enters the trunk by it
       intent: "Sell books.",
       plan: oneStep,
       autonomy: "T3",
+      forecast: FORECAST_OF_TEST_POLICY,
     });
     const asked = await historyOf(app, maps);
     expect(asked[0]?.body).toStrictEqual({ type: "StreamOpened", intent: "Sell maps.", autonomy: "T3" });
@@ -164,6 +166,7 @@ describe("a request that boros makes for itself", () => {
       type: "StreamPlanned",
       intent: "Fix the gate.",
       plan: oneStep,
+      forecast: FORECAST_OF_TEST_POLICY,
     });
     // The same request, asked by a person, names the tier.
     expect((await historyOf(app, id("pens")))[0]?.body).toMatchObject({ autonomy: "T3" });

@@ -1,0 +1,17 @@
+{
+  "type": "ReportAnalysis",
+  "ask": 24,
+  "outcome": {
+    "kind": "end",
+    "why": "The page of the export needs a price that the shop does not keep, and each round found that again."
+  },
+  "usage": {
+    "inputTokens": 1500,
+    "cacheWriteTokens": 400,
+    "cacheReadTokens": 5200,
+    "outputTokens": 380,
+    "costMicroUsd": 26000,
+    "durationMs": 71000,
+    "turns": 9
+  }
+}

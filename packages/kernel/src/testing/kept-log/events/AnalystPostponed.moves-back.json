@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "stock-count-event-45",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 45,
+    "causedBy": "stock-count-command-44",
+    "occurredAt": 1766702640000
+  },
+  "body": {
+    "type": "AnalystPostponed",
+    "runtime": "codex",
+    "until": 1766706000000,
+    "why": "The quota of the runtime is used up.",
+    "movesTo": {
+      "route": {
+        "runtime": "claude",
+        "model": "model-a",
+        "effort": "high"
+      }
+    },
+    "usage": {
+      "inputTokens": 1500,
+      "cacheWriteTokens": 200,
+      "cacheReadTokens": 4100,
+      "outputTokens": 380,
+      "costMicroUsd": 26000,
+      "durationMs": 58000,
+      "turns": 6
+    }
+  }
+}

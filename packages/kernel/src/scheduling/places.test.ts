@@ -32,8 +32,7 @@ function underWay(state: StreamState): string {
   }
 }
 
-/** One walk in twenty comes to a diagnosis: with this many, that none does is not to be met. */
-const WALKS_THAT_REACH_A_DIAGNOSIS = 300;
+const WALKS_THAT_REACH_A_DIAGNOSIS = { numRuns: 300, seed: 1 };
 
 /** What keeps nothing of this machine busy, of what `underWay` answers. */
 const NOT_ON_THIS_MACHINE = new Set(["checks", "nothing"]);
@@ -60,7 +59,7 @@ describe("the only place of one machine", () => {
           seen.add(underWay(state));
         }
       }),
-      { numRuns: WALKS_THAT_REACH_A_DIAGNOSIS },
+      WALKS_THAT_REACH_A_DIAGNOSIS,
     );
     expect([...seen]).toEqual(
       expect.arrayContaining(["checks", "running", "gates", "diagnosing", "reviewing"]),

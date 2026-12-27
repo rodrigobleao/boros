@@ -48,7 +48,12 @@ export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reve
 }
 
 type PostponedEvent = EventOf<
-  "PlanningPostponed" | "RunPostponed" | "DiagnosisPostponed" | "ReplanningPostponed" | "ReviewPostponed"
+  | "PlanningPostponed"
+  | "RunPostponed"
+  | "DiagnosisPostponed"
+  | "ReplanningPostponed"
+  | "AnalystPostponed"
+  | "ReviewPostponed"
 >;
 
 /** The hold that work put off leaves: of the model that the event names, or of the whole runtime. */
@@ -88,12 +93,13 @@ type Asking = {
  */
 export function afterPutOff(
   aside: readonly Hold[],
-  event: EventOf<"DiagnosisPostponed" | "ReplanningPostponed" | "ReviewPostponed">,
+  event: EventOf<"DiagnosisPostponed" | "ReplanningPostponed" | "AnalystPostponed" | "ReviewPostponed">,
+  holdOfRun?: Hold,
 ): Asking {
   const refused = holdOf(event);
   const moved = event.movesTo;
   if (moved === undefined) return { hold: refused };
   const otherHolds = rememberLatestHold(aside, refused);
-  const hold = holdOn(otherHolds, moved.route);
+  const hold = holdOn(rememberLatestHold(otherHolds, holdOfRun), moved.route);
   return { asked: moved.route, standsInFor: moved.standsInFor, hold, otherHolds };
 }

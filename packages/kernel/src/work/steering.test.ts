@@ -181,49 +181,6 @@ describe("a stream that is taken up again", () => {
     });
   });
 
-  it("spends nothing more while its budget is spent, and goes on once the policy gives it more", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...gaveUp, usage: { ...NO_USAGE, turns: 1, costMicroUsd: 1_250_000 } };
-    const parked = told(tight, planned(tight), start, costly).after;
-    expect(parked).toMatchObject({ status: "parked", reason: "budget_exhausted" });
-    expect(decide(parked, resume, tight)).toEqual({
-      ok: false,
-      refusal: { reason: "budget_exhausted", status: "parked" },
-    });
-    // A stream that spent exactly what it may has nothing left either.
-    const exact = { ...gaveUp, usage: { ...NO_USAGE, turns: 1, costMicroUsd: 1_000_000 } };
-    expect(decide(told(tight, planned(tight), start, exact).after, resume, tight).ok).toBe(false);
-    const raised = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 5 } });
-    expect(apply(parked, resume, raised).after).toMatchObject({ status: "ready", spentMicroUsd: 1_250_000 });
-  });
-
-  it("is not read again while its budget is spent: a review is a session like a run", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...ran, usage: { ...NO_USAGE, costMicroUsd: 1_250_000 } };
-    const waitingForReview = told(
-      tight,
-      planned(tight, ONE_STEP),
-      start,
-      costly,
-      passed,
-      sealed,
-      changed(),
-    ).after;
-    expect(waitingForReview.status).toBe("reviewing");
-    const parked = cancelled(tight, waitingForReview);
-    expect(decide(parked, resume, tight)).toMatchObject({
-      ok: false,
-      refusal: { reason: "budget_exhausted" },
-    });
-  });
-
-  it("goes on with what costs nothing though its budget is spent", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...ran, usage: { ...NO_USAGE, costMicroUsd: 1_250_000 } };
-    const verifying = told(tight, planned(tight), start, costly).after;
-    expect(told(tight, verifying, cancel, resume).after.status).toBe("verifying");
-  });
-
   it("is not taken up when it is not parked, and not twice", () => {
     const running = told(TEST_POLICY, planned(), start).after;
     expect(decide(running, resume, TEST_POLICY).ok).toBe(false);

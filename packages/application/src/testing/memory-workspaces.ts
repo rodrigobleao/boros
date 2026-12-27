@@ -5,6 +5,7 @@ import { oneLine } from "../text.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
+import { keepSealOfReplayedCommit, listPathsOfSealInMemory } from "./paths-of-seal.ts";
 import { findStepsBehindLinesInMemory } from "./steps-behind-lines.ts";
 
 /** What the repository knows of the workspace of a stream, besides the files in its folder. */
@@ -22,6 +23,7 @@ type Workspace = {
   /** What the folder held when the stream was shelved, until something that needs the folder brings it back. */
   shelf?: Files | undefined;
   readonly steps: Map<CommitId, number | undefined>;
+  readonly asks: Map<CommitId, number | undefined>;
   messageOfLastSeal?: string;
 };
 
@@ -116,7 +118,7 @@ export class MemoryWorkspaces {
     const found = this.found(stream);
     if (found) return found;
     const { trunk } = this.repository;
-    const created = { head: trunk, marked: [], steps: new Map() };
+    const created = { head: trunk, marked: [], steps: new Map(), asks: new Map() };
     this.streams.set(stream, created);
     this.hold(stream, this.repository.filesOf(trunk));
     return created;
@@ -223,19 +225,20 @@ export class MemoryWorkspaces {
   /** A step that changes nothing gets no commit: the branch stays where it was. */
   seal(stream: StreamId, { ask, step, title, issueReferencesAskedByIntent = [] }: SealLabel): CommitId {
     const workspace = this.existing(stream);
-    const { repository } = this;
     if (workspace.sealed !== ask) {
       const files = this.keptFiles(stream);
-      const changed = changeBetween(repository.filesOf(workspace.head), files).paths.length > 0;
+      const changed = changeBetween(this.repository.filesOf(workspace.head), files).paths.length > 0;
+      if (workspace.steps.get(workspace.head) === step) workspace.asks.delete(workspace.head);
       if (changed) {
-        workspace.head = repository.commit(files, workspace.head);
+        workspace.head = this.repository.commit(files, workspace.head);
         workspace.steps.set(workspace.head, step);
         workspace.messageOfLastSeal = [title, "", ...issueReferencesAskedByIntent.map(oneLine)].join("\n");
       }
+      if (workspace.steps.get(workspace.head) === step) workspace.asks.set(workspace.head, ask);
       workspace.sealed = ask;
     }
     workspace.kept = undefined;
-    this.hold(stream, repository.filesOf(workspace.head));
+    this.hold(stream, this.repository.filesOf(workspace.head));
     return workspace.head;
   }
 
@@ -245,11 +248,8 @@ export class MemoryWorkspaces {
     return messageOfLastSeal;
   }
 
-  pathsChangedByStep(stream: StreamId, step: number): string[] {
-    const { head, steps } = this.existing(stream);
-    const { repository } = this;
-    const began = repository.lineOf(head).findLast((commit) => steps.get(commit) !== step) ?? head;
-    return changeBetween(repository.filesOf(began), repository.filesOf(head)).paths;
+  pathsChangedBySeal(stream: StreamId, ask: number): string[] {
+    return listPathsOfSealInMemory(this.repository, this.existing(stream), ask);
   }
 
   stepsThatWroteLines(stream: StreamId, judged: CommitId, lines: readonly NamedLine[]): number[] {
@@ -299,7 +299,7 @@ export class MemoryWorkspaces {
     const replay = repository.replayOnTrunk(workspace.head);
     if (replay.kind === "conflict") return replay;
     for (const { was, made } of replay.commits) {
-      workspace.steps.set(made, workspace.steps.get(was));
+      keepSealOfReplayedCommit(workspace, was, made);
       workspace.head = made;
     }
     this.hold(stream, repository.filesOf(workspace.head));

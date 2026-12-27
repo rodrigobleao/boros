@@ -114,7 +114,7 @@ function changeOfManyJudges() {
 async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   const tested = testApplication({ policy: withReviewer, project });
   const app = { ...tested, skills: { ...tested.skills, review: GUIDANCE } };
-  app.world.pathsChangedByStep = async () => changedOutside;
+  app.world.pathsChangedBySeal = async () => changedOutside;
   app.world.onChange = changeOfManyJudges;
   app.world.memory.repository.land("AGENTS.md", `${COMMENT_RULE}${"x".repeat(100_000)}`);
   for (const path of notesNamed) app.world.memory.repository.land(path, wordsOfNote(path));

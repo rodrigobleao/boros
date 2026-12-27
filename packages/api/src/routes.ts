@@ -132,7 +132,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/streams/{stream}/resume",
     id: "resumeStream",
     summary:
-      "Takes a parked stream up again from where it stopped. Not one whose change is above what its request lets into the trunk, which authorize lets in, and not one with nothing left to spend.",
+      "Takes a parked stream up again from where it stopped, whatever it spent. Not one whose change is above what its request lets into the trunk, which authorize lets in.",
     status: OK,
     answers: StreamViewSchema,
     handle: resumeStream,

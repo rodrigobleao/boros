@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "gift-cards-event-31",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 31,
+    "causedBy": "gift-cards-command-27",
+    "occurredAt": 1766706300000
+  },
+  "body": {
+    "type": "AnalystSaidReplan",
+    "why": "Both steps left change the same page, and one step can do that.",
+    "usage": {
+      "inputTokens": 1500,
+      "cacheWriteTokens": 400,
+      "cacheReadTokens": 5200,
+      "outputTokens": 380,
+      "costMicroUsd": 26000,
+      "durationMs": 71000,
+      "turns": 9
+    }
+  }
+}

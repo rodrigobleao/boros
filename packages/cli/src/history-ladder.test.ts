@@ -103,6 +103,16 @@ describe("what each event of the ladder says in the history of a stream", () => 
       "planning again from step 1, after a run whose only work left was out of its reach, by claude opus high",
     ],
     [
+      "a new plan that an analyst asked for, which is after no failure",
+      {
+        type: "ReplanningStarted",
+        step: 1,
+        feedback: { kind: "asked_by_analyst", why: "Both steps left change the same page." },
+        route: OPUS,
+      },
+      "planning again from step 2, after its analyst asked for it, by claude opus high",
+    ],
+    [
       "a new plan of one step",
       {
         type: "StreamReplanned",
