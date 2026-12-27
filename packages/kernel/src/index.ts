@@ -40,6 +40,11 @@ export {
 } from "./policy/routing.ts";
 export { type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
+export {
+  type EntryLine,
+  linesOfStreamsReadyToEnter,
+  type StreamWithLog,
+} from "./scheduling/entry-line.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
 export {

@@ -63,16 +63,24 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
 
 const STATUSES_OF_THE_REPOSITORY_ALONE: ReadonlySet<StreamStatus> = new Set(["sealing", "integrating"]);
 
-const takesPlace = (state: StreamState, now: Instant) =>
-  wantsPlace(state, now) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(state.status);
+const NO_STREAMS: ReadonlySet<StreamId> = new Set();
+
+function streamsWantingPlace(
+  streams: readonly StreamSnapshot[],
+  now: Instant,
+  behindFirstInLine: ReadonlySet<StreamId>,
+): StreamSnapshot[] {
+  return streams.filter(({ id, state }) => wantsPlace(state, now) && !behindFirstInLine.has(id));
+}
 
 export function placesHeld(
   streams: readonly StreamSnapshot[],
   policy: Policy,
   now: Instant,
   underWay: ReadonlySet<StreamId>,
+  behindFirstInLine = NO_STREAMS,
 ): StreamId[] {
-  const wanting = streams.filter(({ state }) => wantsPlace(state, now));
+  const wanting = streamsWantingPlace(streams, now, behindFirstInLine);
   const workGoesOn = (stream: StreamSnapshot) =>
     underWay.has(stream.id) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(stream.state.status);
   const first = [...wanting.filter(workGoesOn), ...wanting.filter((stream) => !workGoesOn(stream))];
@@ -84,10 +92,11 @@ export function waitingForPlace(
   policy: Policy,
   now: Instant,
   underWay: ReadonlySet<StreamId>,
+  behindFirstInLine = NO_STREAMS,
 ): StreamId[] {
-  const held = new Set(placesHeld(streams, policy, now, underWay));
-  return streams
-    .filter(({ id, state }) => takesPlace(state, now) && !held.has(id))
+  const held = new Set(placesHeld(streams, policy, now, underWay, behindFirstInLine));
+  return streamsWantingPlace(streams, now, behindFirstInLine)
+    .filter(({ id, state }) => !STATUSES_OF_THE_REPOSITORY_ALONE.has(state.status) && !held.has(id))
     .map((stream) => stream.id);
 }
 
@@ -99,8 +108,9 @@ export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
   now: Instant,
+  behindFirstInLine = NO_STREAMS,
 ): StreamId[] {
-  const wanting = streams.filter((stream) => wantsPlace(stream.state, now)).length;
+  const wanting = streamsWantingPlace(streams, now, behindFirstInLine).length;
   const free = Math.max(0, policy.maxConcurrentStreams - wanting);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {

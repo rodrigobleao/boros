@@ -490,6 +490,12 @@ If every place is taken, that work waits, and the stream takes the first place t
 So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
+The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs, so nothing new is recorded for it.
+A stream is in the line while it is `integrating` or `reverifying`: it joins at the event that brings it to one of the two from any other status, it keeps its place while it goes from one to the other, and one that leaves and becomes ready again joins at the end.
+The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
+A caller may tell the scheduler which streams wait behind the first of their line: they want no place and hold none.
+Neither the work loop nor `boros status` asks for the line yet: every stream that is ready is still put on top of the trunk and checked at the same time as the others.
+
 A change that is committed is not started again.
 Once every step of a stream was sealed, checks at the remote that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.

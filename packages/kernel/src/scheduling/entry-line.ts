@@ -1,0 +1,84 @@
+import type { EventMeta } from "../envelope/event.ts";
+import type { StreamId } from "../shared/ids.ts";
+import type { StreamEvent } from "../work/events.ts";
+import { evolve } from "../work/evolve.ts";
+import { ABSENT, type StreamState } from "../work/state.ts";
+import type { StreamSnapshot } from "./schedule.ts";
+
+type HappenedInProject = {
+  readonly body: StreamEvent;
+  readonly meta: Pick<EventMeta, "organization" | "project" | "occurredAt">;
+};
+
+export type StreamWithLog = Pick<StreamSnapshot, "id" | "state"> & {
+  readonly history: readonly HappenedInProject[];
+};
+
+export type EntryLine = Pick<EventMeta, "organization" | "project"> & {
+  readonly first: StreamId;
+  readonly behind: readonly StreamId[];
+};
+
+type StreamInLine = {
+  readonly id: StreamId;
+  readonly joined: HappenedInProject["meta"];
+  readonly integrationWentOn: boolean;
+  readonly integrationIsUnderWay: boolean;
+};
+
+const EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON: ReadonlySet<StreamEvent["type"]> = new Set([
+  "ChangeRecorded",
+  "StreamRebased",
+  "ChecksAwaited",
+  "GatesAskedAgain",
+  "GatesPassed",
+]);
+
+function isReadyToEnterTrunk({ status }: StreamState): boolean {
+  return status === "integrating" || status === "reverifying";
+}
+
+function eventsSinceJoiningLine(history: readonly HappenedInProject[]): readonly HappenedInProject[] {
+  let state = ABSENT;
+  let sinceJoining: readonly HappenedInProject[] = [];
+  for (const event of history) {
+    state = evolve(state, event.body);
+    sinceJoining = isReadyToEnterTrunk(state) ? [...sinceJoining, event] : [];
+  }
+  return sinceJoining;
+}
+
+function compareTurnsInLine(one: StreamInLine, other: StreamInLine): number {
+  return (
+    Number(other.integrationWentOn) - Number(one.integrationWentOn) ||
+    Number(other.integrationIsUnderWay) - Number(one.integrationIsUnderWay) ||
+    one.joined.occurredAt - other.joined.occurredAt
+  );
+}
+
+function isOfSameProject({ joined: one }: StreamInLine, { joined: other }: StreamInLine): boolean {
+  return one.organization === other.organization && one.project === other.project;
+}
+
+export function linesOfStreamsReadyToEnter(
+  streamsAsCreated: readonly StreamWithLog[],
+  integrationsUnderWay: ReadonlySet<StreamId>,
+): EntryLine[] {
+  const inTurn = streamsAsCreated
+    .flatMap(({ id, state, history }): StreamInLine[] => {
+      const [joining, ...afterwards] = isReadyToEnterTrunk(state) ? eventsSinceJoiningLine(history) : [];
+      if (joining === undefined) return [];
+      const integrationWentOn = afterwards.some(({ body }) =>
+        EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON.has(body.type),
+      );
+      const integrationIsUnderWay = integrationsUnderWay.has(id);
+      return [{ id, joined: joining.meta, integrationWentOn, integrationIsUnderWay }];
+    })
+    .toSorted(compareTurnsInLine);
+  return inTurn.flatMap((stream) => {
+    const [first, ...behind] = inTurn.filter((other) => isOfSameProject(stream, other));
+    if (stream !== first) return [];
+    const { organization, project } = stream.joined;
+    return [{ organization, project, first: stream.id, behind: behind.map(({ id }) => id) }];
+  });
+}
