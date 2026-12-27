@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { makeShop, writeIn } from "./testing/shop.ts";
 import { AT_ROOT, endAll, type Limits, runTests } from "./tests.ts";
 
@@ -11,6 +11,9 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const folder = mkdtempSync(join(tmpdir(), "boros-tests-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const root = join(folder, "shop");
 makeShop(root);
@@ -54,6 +57,14 @@ describe("a run of test files", () => {
     expect(run.ending).toBe("failed");
     expect(run.output).toContain("on the plain way");
     expect(run.output).toContain("on the way for errors");
+  });
+
+  it("is given the environment that the tool has", async () => {
+    vi.stubEnv("GREETING_OF_THE_SHOP", "good morning");
+    const greeted =
+      'it("is greeted", () => { expect(process.env.GREETING_OF_THE_SHOP).toBe("good morning"); });';
+    writeIn(root, "packages/shop/src/greeted.test.ts", test(greeted));
+    expect((await runTests(root, ["packages/shop/src/greeted.test.ts"], PATIENT)).ending).toBe("passed");
   });
 
   it("keeps only the end of what a run printed, when that is long", async () => {

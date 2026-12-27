@@ -4,7 +4,13 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { isAnythingAtPath, isNoSuchProcess } from "./absent.ts";
-import { INSTALLED, OUTPUT_TAIL_CHARS, PACKAGE_FILE } from "./constants.ts";
+import {
+  INSTALLED,
+  OUTPUT_TAIL_CHARS,
+  PACKAGE_FILE,
+  SEED_OF_EVERY_TEST_RUN,
+  SEED_VARIABLE,
+} from "./constants.ts";
 import { type FileNews, msOnClockOfEveryProcess, OUTPUT_NAME_OF_FILE_NEWS } from "./file-news.ts";
 import { type Look, lookForOvertime, type TimeLimits } from "./overtime.ts";
 
@@ -224,6 +230,8 @@ export function runTests(
     const done = (ending: Ending): void => resolve({ ending, ms: performance.now() - started, output });
     const runner = spawn(node, [join(copy, program), ...asked], {
       cwd: join(copy, folder),
+      // why: with inputs drawn anew a wrong change passes one round and is refused in the next; held by "gives the same list of results in two rounds, whatever seed the environment held"
+      env: { ...process.env, [SEED_VARIABLE]: String(SEED_OF_EVERY_TEST_RUN) },
       detached: true,
       // unobservable: encoding: a program gets a pipe where nothing else is named, so what it prints is kept either way
       stdio: ["ignore", "pipe", "pipe"],

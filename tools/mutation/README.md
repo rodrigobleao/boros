@@ -256,11 +256,52 @@ the project:
 gate that refused once more before the refusal counts, since a test may fail now and then. This gate
 would only take its minutes again and refuse again, so its refusal counts at once.
 
+That holds for a project whose tests draw no random inputs, and for one that hands them the seed of the
+gate, as "Tests that draw random inputs" says. For any other project, leave `certain` out.
+
 The path of the tool is whole, from the root of the machine: a gate runs in the workspace, not where
 boros is kept. A gate that runs in a sandbox or in a container has to be able to read the checkout of
 boros there, so the image of a container holds it. The packages of the project have to be installed in
 the workspace before this gate runs. It comes after the gate that runs the tests: a test file that fails
 with the code as it is notices nothing, and is left out and named.
+
+## Tests that draw random inputs
+
+A property test draws new inputs on every run, so a wrong change that only some inputs notice passes in
+one round and is refused in the next. So the gate sets the variable `BOROS_MUTATION_SEED`, to the same
+whole number in every test run that it starts: on the code as it is, also with `--prepare`, on a file
+broken at its top, and on a wrong change. The number is the same on every machine, in every shard and in
+every round. It takes the place of any value that the variable had, and no option sets it.
+
+The tool does not know what draws the inputs of a project. **A project whose tests draw random inputs has
+to hand them the seed, in a set-up file of its own.** With fast-check, that file is `vitest.seed.ts`:
+
+```ts
+import * as fc from "fast-check";
+
+fc.configureGlobal({ ...fc.readConfigureGlobal(), seed: Number(process.env.BOROS_MUTATION_SEED) });
+```
+
+The `vitest.config.ts` beside it names the file only when the variable is there, so the tests draw new
+inputs everywhere else:
+
+```ts
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    setupFiles: process.env.BOROS_MUTATION_SEED === undefined ? [] : ["./vitest.seed.ts"],
+  },
+});
+```
+
+fast-check keeps its settings inside its own module, so the set-up file has to import the same fast-check
+as the tests: a package that installs one of its own needs a set-up file of its own. A property that
+names its own seed keeps it. This repository does the same in the two files of those names at its root,
+and its set-up file also ends the run when the variable holds no seed.
+
+**Without this the gate is not `certain` for that project**: asked again about the same work, it may
+answer something else.
 
 ## Inside a run of boros
 

@@ -10,6 +10,7 @@ const TEST_TIMEOUT_MS = 30_000;
 export default defineConfig({
   test: {
     include: ["packages/**/src/**/*.test.ts", "tools/*/src/**/*.test.ts"],
+    setupFiles: process.env["BOROS_MUTATION_SEED"] === undefined ? [] : ["./vitest.seed.ts"],
     testTimeout: TEST_TIMEOUT_MS,
     hookTimeout: TEST_TIMEOUT_MS,
     allowOnly: false,

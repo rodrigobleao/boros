@@ -64,6 +64,10 @@ export const MIN_TEST_FILES_TO_PREPARE_IN_PARTS = 100;
 /** The variable in which boros names the file that holds the change of a stream. */
 export const PATCH_VARIABLE = "BOROS_PATCH";
 
+export const SEED_VARIABLE = "BOROS_MUTATION_SEED";
+
+export const SEED_OF_EVERY_TEST_RUN = 1;
+
 /** The file that marks the folder of a package. */
 export const PACKAGE_FILE = "package.json";
 
