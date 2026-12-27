@@ -20,6 +20,7 @@ import { settingsOf } from "./settings.ts";
 import { targetsAskedOfShard } from "./shard.ts";
 import { commitOfProjectFolder } from "./since.ts";
 import { commitProjectOfTest } from "./testing/commits.ts";
+import { SEED_GIVEN } from "./testing/found.ts";
 import {
   CODE_WITH_ONE_TEST_FILE,
   changeJustLargeEnoughForParts,
@@ -123,6 +124,7 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
       ]);
       expect(lines.slice(4)).toEqual([
         "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one.",
+        SEED_GIVEN,
         "",
       ]);
       expect(shard.status).toBe(0);

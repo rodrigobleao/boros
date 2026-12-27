@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { SEED_GIVEN } from "./testing/found.ts";
 import { addingAll, makeBare, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -49,9 +50,10 @@ describe("the mutation tool asked for one shard of a change", () => {
     expect(counts[1] ?? 0).toBeGreaterThan(0);
     expect((counts[0] ?? 0) + (counts[1] ?? 0)).toBe(6);
     for (const [index, { status, printed }] of shards.entries()) {
-      expect(printed.trimEnd().split("\n").at(-1)).toBe(
+      expect(printed.trimEnd().split("\n").slice(-2)).toEqual([
         `Mutation: ${counts[index]} wrong changes were made to the lines of this change, one at a time, and a test noticed every one.`,
-      );
+        SEED_GIVEN,
+      ]);
       expect(status).toBe(0);
     }
   });

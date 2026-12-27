@@ -847,8 +847,9 @@ A change may excuse one line in ten that way, and whoever reviews it checks the 
 Gates that refuse are asked again before the refusal counts, since a test may fail now and then.
 A project may say that a gate is certain: it answers the same whenever it is asked about the same work.
 The refusal of such a gate counts at once.
-This one is certain, and takes minutes.
-Every test run that it starts is given the same seed, in the variable `BOROS_MUTATION_SEED`, and `vitest.seed.ts` hands it to the property tests: they draw the same inputs in every round and in every shard, and new ones in `pnpm test`.
+This one is certain, since its property tests draw the same inputs in every round, and it takes minutes.
+Every test run that it starts, in every shard, is given the same seed, in the variable `BOROS_MUTATION_SEED`, and `vitest.seed.ts` hands it to the property tests, which draw new inputs in `pnpm test`.
+The result names that seed.
 
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 

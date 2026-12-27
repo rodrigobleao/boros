@@ -2,6 +2,8 @@ import { MODULE, type Mutant } from "../mutant.ts";
 import type { Outcome, Result } from "../outcome.ts";
 import type { Found } from "../verdict.ts";
 
+export const SEED_GIVEN = "Every test run was given the same seed: `BOROS_MUTATION_SEED=1`.";
+
 export function outcome(file: string, line: number, shown: string, result: Result = "unnoticed"): Outcome {
   const mutant: Mutant = {
     file,

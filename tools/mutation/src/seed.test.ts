@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,8 @@ import {
   makeProjectWithOwnSettings,
   runVitestByHand,
 } from "./testing/drawing.ts";
+import { SEED_GIVEN } from "./testing/found.ts";
+import { runMutationTool } from "./testing/mutation-tool.ts";
 import { addingAll, PRICE } from "./testing/shop.ts";
 
 const SLOW_MS = 240_000;
@@ -114,6 +116,22 @@ describe("a round over a property that notices each wrong change for about half 
     const { status, drawn } = runVitestByHand(project);
     expect(status).toBe(0);
     expect(drawnWith("no seed", drawn)).toEqual(drawnWith("no seed", first.drawn).slice(0, 1));
+  });
+});
+
+describe("the result of the tool run as a program", () => {
+  it("names, right after the counts, the seed that every test file found in its environment", () => {
+    const project = makeProjectHoldingSomeNames(join(folder, "program"));
+    const patch = join(folder, "program.patch");
+    writeFileSync(patch, addingAll(PRICE, CODE_OF_NAMES));
+    vi.stubEnv(SEED_VARIABLE, "5");
+    const { status, printed } = runMutationTool(["--root", project.root, "--patch", patch, "--copies", "2"]);
+    expect(status).toBe(1);
+    const [counts, seedLine] = printed.slice(printed.lastIndexOf("\nMutation: ") + 1).split("\n");
+    expect(counts).toMatch(/^Mutation: 10 wrong changes were made to the lines of this change, /);
+    expect(seedLine).toBe(SEED_GIVEN);
+    const named = /BOROS_MUTATION_SEED=(-?\d+)/.exec(seedLine ?? "")?.[1];
+    expect(new Set(project.takeDrawn().map(({ given }) => given))).toEqual(new Set([named]));
   });
 });
 

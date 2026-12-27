@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { found, noticed, outcome } from "./testing/found.ts";
+import { found, noticed, outcome, SEED_GIVEN } from "./testing/found.ts";
 import { nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
 
 describe("what the verdict says it did not try, or tried only in part", () => {
@@ -8,6 +8,7 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     expect(verdict.passes).toBe(false);
     expect(reportOf(verdict).split("\n")).toEqual([
       "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 40 more were not tried.",
+      SEED_GIVEN,
       "The work is refused: 40 wrong changes that the change offers were not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.",
     ]);
     const one = reportOf(verdictOf(found({ outcomes: noticed(2), lines: 2, notTried: 1 })));
@@ -31,6 +32,7 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     expect(verdict.passes).toBe(true);
     expect(reportOf(verdict).split("\n")).toEqual([
       "Mutation: 5 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
+      SEED_GIVEN,
       "2 of them were noticed only because the tests had to be ended for taking too long: a loop that never ends does that, and so does a machine under load.",
     ]);
     const one = reportOf(verdictOf(found({ outcomes: [...noticed(1), late(7)], lines: 2 })));
@@ -51,7 +53,8 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     expect(closing[1]).toBe(
       "src/lazy.ts:4 `load();` left out, in a file whose tests pass even when it is broken at its top",
     );
-    expect(closing[4]).toBe(
+    expect(closing[4]).toBe(SEED_GIVEN);
+    expect(closing[5]).toBe(
       "No test of its package fails when this is broken at its top, so none of its wrong changes was tried: src/lazy.ts. First write a test that loads it and fails when it breaks.",
     );
   });
@@ -98,6 +101,7 @@ describe("lines that say no test can see them go wrong and name no kind", () => 
       "src/types.ts:4 only the types need it",
       "",
       "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
+      SEED_GIVEN,
       `The work is refused: 1 line says that no test can see the line below go wrong, and not which kind of line that is. ${KINDS}`,
     ]);
     const two = reportOf(

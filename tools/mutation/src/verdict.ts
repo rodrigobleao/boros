@@ -5,6 +5,8 @@ import {
   MAX_UNOBSERVABLE_PERCENT,
   MIN_UNOBSERVABLE_LINES,
   PERCENT,
+  SEED_OF_EVERY_TEST_RUN,
+  SEED_VARIABLE,
 } from "./constants.ts";
 import { KINDS } from "./marks.ts";
 import type { Touched } from "./offer.ts";
@@ -140,6 +142,11 @@ function headline(verdict: Verdict): string {
   return `Mutation: ${tried} made to the lines of this change, one at a time, and ${noticed}.${told}${left}${beyond}`;
 }
 
+function describeSeedOfTestRuns({ outcomes }: Verdict): string[] {
+  if (outcomes.length === 0) return [];
+  return [`Every test run was given the same seed: \`${SEED_VARIABLE}=${SEED_OF_EVERY_TEST_RUN}\`.`];
+}
+
 function leftUntried({ notTried }: Verdict): string[] {
   if (notTried === 0) return [];
   return [
@@ -215,6 +222,7 @@ function closingOf(verdict: Verdict): string {
   const refused = [...leftUntried(verdict), ...tooManyExcused(verdict), ...withoutKind(verdict)];
   const first = [
     headline(verdict),
+    ...describeSeedOfTestRuns(verdict),
     ...outOfTime(verdict),
     ...leftOut(verdict),
     ...describeTestsNotRun(verdict),

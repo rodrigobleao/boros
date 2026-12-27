@@ -303,6 +303,25 @@ and its set-up file also ends the run when the variable holds no seed.
 **Without this the gate is not `certain` for that project**: asked again about the same work, it may
 answer something else.
 
+## Try one wrong change again
+
+The closing lines of a result with a wrong change in it name the seed, right after the counts:
+
+```text
+Every test run was given the same seed: `BOROS_MUTATION_SEED=1`.
+```
+
+To see again what the tests make of one wrong change:
+
+1. Make the change by hand, at the file and the line that the result shows.
+2. Run the test files of that package with the seed of the result, as in
+   `BOROS_MUTATION_SEED=<seed> pnpm exec vitest run <test file>`.
+3. Put the line back.
+
+The same command without the variable draws new inputs, so there a wrong change that only some inputs
+notice may be noticed or not. In another project this works once its set-up hands the seed to its tests:
+"Tests that draw random inputs" says how.
+
 ## Inside a run of boros
 
 An agent that boros runs may ask the tool about its own work after a refusal, for the files the refusal

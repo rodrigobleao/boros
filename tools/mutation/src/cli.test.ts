@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { SEED_GIVEN } from "./testing/found.ts";
 import {
   addingAll,
   makeBare,
@@ -86,6 +87,7 @@ describe("the mutation tool, run as a program on a small repository", () => {
     expect(Number(took)).toBeLessThanOrEqual(wholeSeconds);
     expect(printed.slice(printed.indexOf("Mutation: 11 wrong changes were")).trimEnd().split("\n")).toEqual([
       "Mutation: 11 wrong changes were made to the lines of this change, one at a time, and a test noticed 8. Every one has to be noticed.",
+      SEED_GIVEN,
       "The work is refused: 3 went unnoticed, on these lines:",
       "packages/shop/src/price.ts: 11, 15",
       "The first of them:",
@@ -100,9 +102,10 @@ describe("the mutation tool, run as a program on a small repository", () => {
     const root = names(2);
     const { status, printed } = mutation(["--root", root, "--patch", patchFor(root)]);
 
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual([
       "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
-    );
+      SEED_GIVEN,
+    ]);
     expect(status).toBe(0);
   });
 
@@ -116,6 +119,7 @@ describe("the mutation tool, run as a program on a small repository", () => {
       "packages/shop/src/price.ts:3 quiet: this one is shown to nobody",
       "",
       "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one. 1 line says that no test can see it go wrong.",
+      SEED_GIVEN,
     ]);
     expect(status).toBe(0);
   });
@@ -155,9 +159,10 @@ describe("the mutation tool, run as a program on a small repository", () => {
     writeFileSync(join(root, PRICE), namesCode(2));
 
     const { status, printed } = mutation(["--since", "HEAD"], { cwd: root });
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual([
       "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one.",
-    );
+      SEED_GIVEN,
+    ]);
     expect(status).toBe(0);
   });
 
@@ -231,8 +236,9 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
       "Mutation: 3 wrong changes to try, in 1 files.",
       "Running the tests of the packages on the code as it is, in 1 copy, to see which code each one runs.",
     ]);
-    expect(printed.trimEnd().split("\n").slice(-2)).toEqual([
+    expect(printed.trimEnd().split("\n").slice(-3)).toEqual([
       "Mutation: 3 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 2 more were not tried.",
+      SEED_GIVEN,
       "The work is refused: 2 wrong changes that the change offers were not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.",
     ]);
     expect(status).toBe(1);

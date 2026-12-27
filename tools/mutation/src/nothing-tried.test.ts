@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { SEED_GIVEN } from "./testing/found.ts";
 import {
   addingAll,
   makeBare,
@@ -88,6 +89,7 @@ describe("a line that says no test can see it go wrong and names no kind", () =>
       `${PRICE}:2 only the types need it`,
       "",
       "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one.",
+      SEED_GIVEN,
       "The work is refused: 1 line says that no test can see the line below go wrong, and not which kind of line that is. Say which kind of line each is, as `// unobservable: <kind>: <reason>`: quiet, encoding, duration, order, fence. A line that is there for the compiler is none of them: make the type say what is true and delete the line.",
     ]);
     expect(status).toBe(1);

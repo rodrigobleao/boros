@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { SEED_GIVEN } from "./testing/found.ts";
 import {
   MARKS_OF_A_HELD_GATE,
   MARKS_OF_A_RUN,
@@ -43,6 +44,7 @@ describe("the mutation tool, on a project that names a test file as unable to pa
       status: 0,
       closing: [
         "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one. 1 more was not judged here.",
+        SEED_GIVEN,
         `1 test file was not run, since mutation.json names what cannot pass inside a run. The forge runs what was left out: ${SERVED_TEST}`,
         `1 wrong change is in code that no test file run here reaches. That refuses nothing here, and the forge, which runs the test files left out, judges it: ${PRICE}:5`,
       ],
@@ -58,6 +60,7 @@ describe("the mutation tool, on a project that names a test file as unable to pa
       status: 0,
       closing: [
         "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
+        SEED_GIVEN,
       ],
       startedServedTest: true,
     });

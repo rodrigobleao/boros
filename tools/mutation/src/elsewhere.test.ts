@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { SEED_GIVEN } from "./testing/found.ts";
 import {
   breakingOnce,
   makeProject,
@@ -52,8 +53,10 @@ function closing(printed: string, from: string): string[] {
   return printed.slice(printed.indexOf(from)).trimEnd().split("\n");
 }
 
-const EVERY_ONE =
-  "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.";
+const EVERY_ONE = [
+  "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
+  SEED_GIVEN,
+];
 
 const WHAT_TO_DO =
   "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.";
@@ -62,6 +65,7 @@ const WHAT_TO_DO =
 function refusedAt(file: string): string[] {
   return [
     "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed 1. Every one has to be noticed.",
+    SEED_GIVEN,
     "The work is refused: 1 went unnoticed, on these lines:",
     `${file}: 2`,
     "The first of them:",
@@ -73,7 +77,7 @@ function refusedAt(file: string): string[] {
 describe("the mutation tool, on a project that is one package", () => {
   it("passes a change whose tests notice every wrong change, finding by itself where the code and the tests are", () => {
     const { status, printed, complained } = gateOn(onePackage(2));
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual(EVERY_ONE);
     expect(complained).toBe("");
     expect(status).toBe(0);
   });
@@ -88,7 +92,7 @@ describe("the mutation tool, on a project that is one package", () => {
 describe("the mutation tool, on a project whose tests are in a folder apart from the code", () => {
   it("passes a change whose tests notice every wrong change", () => {
     const { status, printed } = gateOn(testsApart(2));
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual(EVERY_ONE);
     expect(status).toBe(0);
   });
 
@@ -102,7 +106,7 @@ describe("the mutation tool, on a project whose tests are in a folder apart from
 describe("the mutation tool, on a workspace whose packages each have a runner and say how it runs", () => {
   it("passes a change that the tests of its own package notice, run where that package says how", () => {
     const { status, printed } = gateOn(workspace(2));
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual(EVERY_ONE);
     expect(status).toBe(0);
   });
 
@@ -119,7 +123,7 @@ describe("the mutation tool, on a workspace whose runner breaks once", () => {
   it("starts the runner once more where the package says, and once only, before it takes its word", () => {
     const starts = join(folder, "starts-of-the-runner");
     const { status, printed } = gateOn(breakingOnce(starts), ["--copies", "1"]);
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual(EVERY_ONE);
     expect(status).toBe(0);
     expect(readFileSync(starts, "utf8")).toBe("started\n".repeat(5));
   });
@@ -128,7 +132,7 @@ describe("the mutation tool, on a workspace whose runner breaks once", () => {
 describe("the mutation tool, on a project that tells what cannot be found", () => {
   it("passes a change whose tests notice every wrong change, where the project says its code and tests are", () => {
     const { status, printed } = gateOn(told(2, TOLD));
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual(EVERY_ONE);
     expect(status).toBe(0);
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CLOSING_CHARS } from "./constants.ts";
-import { found, noticed, outcome } from "./testing/found.ts";
+import { found, noticed, outcome, SEED_GIVEN } from "./testing/found.ts";
 import { reportOf, verdictOf } from "./verdict.ts";
 
 const unjudged = (file: string, line: number) => outcome(file, line, "`listen();` left out", "unjudged");
@@ -20,6 +20,7 @@ describe("test files that were not run inside a run", () => {
       "src/watch.test.ts",
       "",
       "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
+      SEED_GIVEN,
       "2 test files were not run, since mutation.json names what cannot pass inside a run. The forge runs what was left out: src/serve.test.ts, src/watch.test.ts",
     ]);
     const one = verdictOf(found({ outcomes: noticed(1), lines: 1, notRun: ["src/serve.test.ts"] }));
@@ -47,6 +48,7 @@ describe("wrong changes that nothing here could judge", () => {
       "src/watch.ts:9 `listen();` left out",
       "",
       "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 3 more were not judged here.",
+      SEED_GIVEN,
       "3 wrong changes are in code that no test file run here reaches. That refuses nothing here, and the forge, which runs the test files left out, judges it: src/serve.ts:7, src/watch.ts:9",
     ]);
   });
@@ -57,8 +59,9 @@ describe("wrong changes that nothing here could judge", () => {
     const verdict = verdictOf(found({ outcomes, lines: 4 }));
     expect(verdict.passes).toBe(false);
     expect(verdict.unnoticed).toEqual([loose]);
-    expect(closingOf(reportOf(verdict)).split("\n").slice(0, 6)).toEqual([
+    expect(closingOf(reportOf(verdict)).split("\n").slice(0, 7)).toEqual([
       "Mutation: 3 wrong changes were made to the lines of this change, one at a time, and a test noticed 2. Every one has to be noticed. 1 more was not judged here.",
+      SEED_GIVEN,
       "1 wrong change is in code that no test file run here reaches. That refuses nothing here, and the forge, which runs the test files left out, judges it: src/serve.ts:7",
       "The work is refused: 1 went unnoticed, on these lines:",
       "src/price.ts: 3",
