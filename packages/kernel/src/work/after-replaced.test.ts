@@ -32,6 +32,7 @@ const ANSWER_WHILE: Record<Exclude<StreamStatus, "parked">, "taken" | "refused">
   diagnosing: "refused",
   replanning: "refused",
   sealing: "refused",
+  checking: "refused",
   assessing: "refused",
   reviewing: "refused",
   integrating: "refused",

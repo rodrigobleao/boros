@@ -141,7 +141,7 @@ const ON_A_MOVED_TRUNK: ReadonlySet<Feedback["kind"]> = new Set(["conflict", "br
 function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted">): StreamState {
   const worked = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "reviewing");
   const judged = worked || isIn(state, "diagnosing");
-  const offered = isIn(state, "integrating") || isIn(state, "reverifying");
+  const offered = isIn(state, "checking") || isIn(state, "integrating") || isIn(state, "reverifying");
   if (!judged && !offered) return inconsistent(state, event);
   return {
     ...progressWithoutStatusFields(state),

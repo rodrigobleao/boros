@@ -32,6 +32,7 @@ export const FAILURE_IN_WORDS: Readonly<Record<Feedback["kind"], string>> = {
   review_rejected: "a review that found problems",
   conflict: "a trunk that took the same lines",
   broken_after_rebase: "a trunk that moved under the work and broke it",
+  change_refused: "a whole change that its checks refused",
 };
 
 function describeClashingFiles(clashing: Clashing | undefined): string {

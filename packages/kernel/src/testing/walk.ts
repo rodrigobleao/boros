@@ -13,13 +13,12 @@ import { FIRST_READING } from "../work/trunk.ts";
 import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   baseReportedAt,
-  couldNotRunAt,
   findingsAgainstPlanAt,
+  gatesReportsAt,
   integrationReportsAt,
-  outsideOfSealAt,
-  passedAt,
   runPastLimitAt,
   runsStoppedOutsideAt,
+  sealReportAt,
 } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, FINDING, SOME_PLAN } from "./walk-examples.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
@@ -72,11 +71,6 @@ function postponedAt(turn: number) {
     why: "out of quota",
     ...(model === undefined ? {} : { model }),
   } as const;
-}
-
-/** What gates that refuse the work say, different at each turn so that one refusal is told from another. */
-function refusalAt(turn: number) {
-  return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` } as const;
 }
 
 /** The number of the last thing the stream asked for. */
@@ -146,15 +140,11 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     }
     case "verifying":
     case "reverifying":
-      return [
-        { type: "ReportGates", ask, outcome: passedAt(turn, commitNumber(turn)) },
-        { type: "ReportGates", ask, outcome: refusalAt(turn) },
-        { type: "ReportGates", ask, outcome: couldNotRunAt(turn) },
-        // Once the gates of this machine passed, only the checks at the remote are left to answer.
-        ...(state.awaits === "checks" ? [] : [{ type: "ReportLocalGatesPassed", ask } as const]),
-      ];
+      return gatesReportsAt(turn, ask, commitNumber(turn), state.awaits);
+    case "checking":
+      return gatesReportsAt(turn, ask, commitNumber(turn), "checks");
     case "sealing":
-      return [{ type: "ReportSeal", ask, commit: commitNumber(turn), ...outsideOfSealAt(turn) }];
+      return [sealReportAt(turn, ask, commitNumber(turn))];
     case "assessing":
       return CHANGES.map((change) => ({ type: "ReportChange", ask, change }));
     case "reviewing": {

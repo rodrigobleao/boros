@@ -4,7 +4,7 @@ import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "./commands.ts";
 import {
   onChangeReport,
-  onIntegrationGates,
+  onGatesOfCommittedChange,
   onIntegrationReport,
   onRecord,
   onReviewReport,
@@ -138,8 +138,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportRun":
       return onRunReport(state, command, policy);
     case "ReportGates":
-      return state.status === "reverifying"
-        ? onIntegrationGates(state, command, policy)
+      return state.status === "checking" || state.status === "reverifying"
+        ? onGatesOfCommittedChange(state, command, policy)
         : onStepGates(state, command, policy);
     case "ReportLocalGatesPassed":
       return onLocalGatesPassed(state);

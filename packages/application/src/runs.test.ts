@@ -34,6 +34,11 @@ describe("a run", () => {
     const remote = { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] };
     const checks = { repository: "acme/shop", certain: ["mutation"] };
     const checked = ProjectConfigSchema.parse({ ...TEST_PROJECT, remote, checks });
+    const checkedAtEveryStep = ProjectConfigSchema.parse({
+      ...TEST_PROJECT,
+      remote,
+      checks: { ...checks, everyStep: true },
+    });
     const openingOf = async (project: typeof checked) => {
       const app = testApplication({ project });
       await plan(app, stream, oneStep);
@@ -44,6 +49,8 @@ describe("a run", () => {
     expect(await openingOf(checked)).toContain(
       "One refusal by any of these sends the work back: `mutation`.",
     );
+    expect(await openingOf(checked)).toContain("the whole change is pushed for you");
+    expect(await openingOf(checkedAtEveryStep)).toContain("it is pushed for you");
     expect(await openingOf(TEST_PROJECT)).not.toContain("the checks at the project's remote");
   });
 

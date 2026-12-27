@@ -251,6 +251,7 @@ export const ProjectConfigSchema = z
           .default(DEFAULT_CHECKS_MINUTES),
         reruns: z.number().int().nonnegative().max(MAX_CHECK_RERUNS).default(DEFAULT_CHECK_RERUNS),
         certain: z.array(GateNameSchema).max(MAX_GATES).default([]),
+        everyStep: z.boolean().default(false),
       })
       .optional(),
     /**

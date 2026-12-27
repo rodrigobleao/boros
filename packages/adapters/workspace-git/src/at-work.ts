@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isAbsence } from "@boros/kernel";
 import { CANDIDATE_INDEX_LOCK, candidateRef } from "./candidate.ts";
 import { AT_WORK, branchRef, STARTED_BY } from "./git.ts";
+import { passedFilesRef } from "./passed-files.ts";
 import type { Retries } from "./rebase.ts";
 import { keptOf } from "./replant.ts";
 import { REVIEWED_PREFIX } from "./reviewed.ts";
@@ -107,7 +108,8 @@ export function repositoryLocks(repository: string, trunk: string): string[] {
 
 /** The locks that a git which was ended may have left in the data of a workspace, and on what the repository keeps of its stream. */
 export function workspaceLocks(repository: string, gitDir: string, branch: string): string[] {
-  const kept = [branchRef(branch), candidateRef(branch), sealedRef(branch), keptOf(branch), shelfRef(branch)];
+  const namesOf = [branchRef, candidateRef, sealedRef, keptOf, shelfRef, passedFilesRef];
+  const kept = namesOf.map((nameOf) => nameOf(branch));
   return [
     ...["index", "HEAD"].map((held) => join(gitDir, `${held}${LOCK_SUFFIX}`)),
     join(gitDir, CANDIDATE_INDEX_LOCK),

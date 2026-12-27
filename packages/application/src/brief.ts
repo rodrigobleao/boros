@@ -1,10 +1,12 @@
 import type { Continuation, Diagnosis, Feedback, Finding, GateFailure } from "@boros/kernel";
 import { diagnosisTold } from "./diagnosis-told.ts";
 import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
-import { brokenOnTop, failureTold, refusalsTold } from "./earlier-tries-told.ts";
+import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
 import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
 import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import type { GateSpec } from "./project.ts";
+import { askToMendRefusedChange, askToMendWorkOnTop, type WholeChange } from "./refused-once-committed.ts";
+import { type ChecksAtTheRemote, tellChecksAtTheRemote } from "./remote-checks-told.ts";
 import type { Brief } from "./run-contract.ts";
 
 export type BriefInput = {
@@ -15,7 +17,7 @@ export type BriefInput = {
   readonly instructions: string;
   readonly designNotes?: string | undefined;
   readonly gates: readonly GateSpec[];
-  readonly remoteChecks?: { readonly certain: readonly string[] } | undefined;
+  readonly remoteChecks?: ChecksAtTheRemote | undefined;
   /** The commands that make the workspace ready, which run before the run and before the checks. */
   readonly setup?: readonly GateSpec[] | undefined;
   /** The files that a program makes, which a clash with the trunk takes as the trunk has them. */
@@ -28,6 +30,7 @@ export type BriefInput = {
   /** What the gates answered to the earlier attempts at the step, for a run that starts it again. */
   readonly refusals?: readonly GateFailure[] | undefined;
   readonly owed?: readonly Finding[] | undefined;
+  readonly refusedWhole?: WholeChange | undefined;
 };
 
 const FRAME = "You are carrying out one step of a larger piece of work in this repository.";
@@ -39,14 +42,6 @@ const CHECKS =
 
 export const CHECK_NOT_GIVEN_WHAT_IT_NEEDS =
   "A check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.";
-
-const CHECKS_AT_THE_REMOTE =
-  "Once your work passes every check of this machine, it is pushed for you, and the checks at the project's remote judge it there.";
-
-const CERTAIN_CHECKS_AT_THE_REMOTE = "One refusal by any of these sends the work back:";
-
-const TRY_THE_CHECKS_AT_THE_REMOTE =
-  "The project's own instructions tell which of those checks to try in this folder and which to leave to the remote: what the remote refuses comes back to you.";
 
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
@@ -70,20 +65,12 @@ export function commandsOf(commands: readonly GateSpec[]): string[] {
 }
 
 function isStepChecked({ gates, remoteChecks }: BriefInput): boolean {
-  return gates.length > 0 || remoteChecks !== undefined;
+  return gates.length > 0 || remoteChecks?.everyStep === true;
 }
 
-function describeChecksOfThisMachine(input: BriefInput): string {
-  if (!isStepChecked(input)) return NO_CHECKS;
-  if (input.gates.length === 0) return "";
-  return [CHECKS, ...commandsOf(input.gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
-}
-
-function describeChecksAtTheRemote({ remoteChecks }: BriefInput): string {
-  if (!remoteChecks) return "";
-  const names = remoteChecks.certain.map((name) => `\`${name}\``).join(", ");
-  const certain = names === "" ? [] : [`${CERTAIN_CHECKS_AT_THE_REMOTE} ${names}.`];
-  return [CHECKS_AT_THE_REMOTE, ...certain, TRY_THE_CHECKS_AT_THE_REMOTE].join("\n");
+function describeChecksOfThisMachine({ gates, remoteChecks }: BriefInput): string {
+  if (gates.length > 0) return [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
+  return remoteChecks ? "" : NO_CHECKS;
 }
 
 function setupOf(setup: readonly GateSpec[]): string {
@@ -117,10 +104,6 @@ function settleOf({ generated = [], setup = [] }: BriefInput): string {
   return [SETTLE_EACH, generatedTold(generated, setup)].filter((part) => part.length > 0).join("\n");
 }
 
-/** What an agent does with work that the trunk moved under, once it is on top of it. */
-const PASS_ON_TOP =
-  "It is in this folder, on top of the trunk. Make the work pass the checks on top of the trunk as it is now, and keep what the trunk did.";
-
 const PUT_ASIDE =
   "That work was put aside. This folder is as it was before the step, and you start the step again.";
 
@@ -149,7 +132,9 @@ function feedbackToldToNewAgent(feedback: Feedback, input: BriefInput): string {
     case "conflict":
       return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settleOf(input)}`;
     case "broken_after_rebase":
-      return `${brokenOnTop(feedback, "The work")}\n${PASS_ON_TOP}`;
+      return askToMendWorkOnTop(feedback, "The work", input.refusedWhole);
+    case "change_refused":
+      return askToMendRefusedChange(feedback, input.refusedWhole);
   }
 }
 
@@ -176,7 +161,9 @@ function feedbackToldToSameAgent(feedback: Feedback, input: BriefInput): string 
     case "conflict":
       return `The trunk took other work that changed the same lines as yours.\n${settleOf(input)}`;
     case "broken_after_rebase":
-      return `${brokenOnTop(feedback, "Your work")}\n${PASS_ON_TOP}`;
+      return askToMendWorkOnTop(feedback, "Your work", input.refusedWhole);
+    case "change_refused":
+      return askToMendRefusedChange(feedback, input.refusedWhole);
   }
 }
 
@@ -229,7 +216,7 @@ export function briefOf(input: BriefInput): Brief {
     `The goal of the whole work:\n${intent}`,
     `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
     describeChecksOfThisMachine(input),
-    describeChecksAtTheRemote(input),
+    tellChecksAtTheRemote(input.remoteChecks),
     COMMIT_MESSAGE_WRITTEN_BY_BOROS,
     setupOf(setup ?? []),
     guidance.trim(),

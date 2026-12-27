@@ -192,31 +192,26 @@ export function onReviewReport(
   }
 }
 
-/**
- * A stream that was put on top of a trunk that moved, with no clash of lines, and that its gates
- * refuse there, is repaired as a change that is committed: the ladder gives it to the same hands,
- * told what the gates said and that the trunk moved under the work, then to the rescue, and parks
- * it only when no rung is left. The gates are asked again first, as the policy says: finished work
- * is not sent back for a check that fails now and then.
- */
-export function onIntegrationGates(
-  state: StreamState,
-  command: CommandOf<"ReportGates">,
+const ROUND_OF_COMMITTED_CHANGE = {
+  checking: { purpose: "change", refusedAs: "change_refused" },
+  reverifying: { purpose: "integration", refusedAs: "broken_after_rebase" },
+} as const;
+
+export function onGatesOfCommittedChange(
+  state: StateIn<"checking" | "reverifying">,
+  { outcome }: CommandOf<"ReportGates">,
   policy: Held,
 ): Decision {
-  if (state.status !== "reverifying") return reject(state, "stale_report");
-  if (command.outcome.kind === "passed") {
-    return accept([gatesPassedAsReported("integration", command.outcome)]);
-  }
-  if (command.outcome.kind === "could_not_run") {
-    return accept(parkWhenGateCouldNotRun("integration", command.outcome));
-  }
-  const { gate, detail } = command.outcome;
-  const again = askedAgain(state, "integration", command.outcome, policy);
+  const { purpose, refusedAs } = ROUND_OF_COMMITTED_CHANGE[state.status];
+  if (outcome.kind === "passed") return accept([gatesPassedAsReported(purpose, outcome)]);
+  if (outcome.kind === "could_not_run") return accept(parkWhenGateCouldNotRun(purpose, outcome));
+  const again = askedAgain(state, purpose, outcome, policy);
   if (again.length > 0) return accept(again);
+  const { gate, detail, writtenBySteps } = outcome;
+  const refused = { gate, detail, ...(writtenBySteps === undefined ? {} : { writtenBySteps }) };
   return accept([
-    { type: "GatesFailed", purpose: "integration", gate, detail },
-    ...climb(state, state.spentMicroUsd, policy, { kind: "broken_after_rebase", gate, detail }),
+    { type: "GatesFailed", purpose, ...refused },
+    ...climb(state, state.spentMicroUsd, policy, { kind: refusedAs, ...refused }),
   ]);
 }
 

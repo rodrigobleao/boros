@@ -345,6 +345,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
    - commit
 
+   - once the last step is committed, wait for the checks at the remote of the whole change, when the project names some
+
    - list what changed
 
    - have it reviewed
@@ -356,7 +358,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    When a report says the commit of the trunk under its run, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads it.
    A run of a step says the commit of the trunk under the workspace of its stream, asked once the run ended, so that a run found again after a crash says it too.
    A round of gates that passed says the candidate it judged and the gates that the project file names at that moment, and never the setup.
-   When the checks at the remote passed too, it says that as well, and the commit is still the candidate, the one that sealing commits, even when the trunk had moved and the checks ran on a commit made of both.
+   When the checks at the remote passed too, as they do for a rebase, and for a step of a project that asks for them after every step, it says that as well, and the commit is still the candidate, the one that sealing commits, even when the trunk had moved and the checks ran on a commit made of both.
+   The round of the whole change, which comes after the last seal, says the commit that was sealed, the gates of the project and that the checks at the remote passed: both are true of its files, whichever commit took them to the remote.
    A round whose project file stopped naming checks while the stream waited for them says the gates alone.
    `boros history` says the base of a run, what passed and on which commit, and the model that answered from these events alone, and never from the project file as it is now.
    The record of a change says which gates passed, on which commit, and whether the checks did, from the last round of gates that passed.
@@ -397,6 +400,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A notice or a reading that is given up after its tries is told once as a trouble, because no stream is told of it and nothing else would say that it was lost.
 
 Gates that refuse the work are asked again on the same work before the refusal counts, as many times as the policy says: once, unless it says otherwise.
+A round that refused is asked again from the gates of this machine on, whichever part of it refused, but for the checks of the whole change, which are asked again alone.
 A check that fails now and then is not the work being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the trunk.
 A refusal that did not repeat stays in the log with what the check printed, is counted by the report, and is shown to whoever reviews the change, who judges whether the change is behind it.
 
@@ -463,7 +467,8 @@ Whoever plans the step again is told too which runs of it before the last one pa
 
 A run is told that the gates are run for it after it ends, where they can run.
 A gate that it cannot execute in its sandbox does not block it, and is no fault to answer `outside` for: it finishes the work and says which gate it could not run.
-When the project names checks at its remote, a run is told too that they judge the work after the gates, which of them are certain, that the project's own instructions tell which of them to try in its folder and which to leave to the remote, and that what the remote refuses comes back to it.
+When the project names checks at its remote, a run is told too that they judge the whole change once every step passed the gates, which of them are certain, that the project's own instructions tell which of them to try in its folder and which to leave to the remote, and that what the remote refuses comes back to a run.
+With `everyStep` it is told that they judge its own work after the gates, and that what they refuse comes back to it.
 
 6. The stream is parked for its attempts.
    Its sealed steps stay on its branch, and nothing of it enters the trunk.
@@ -478,7 +483,7 @@ Taking a parked stream up again gives it every rung anew when its work was refus
 
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
-A stream that waits only for the checks at its remote holds no place, because nothing of it runs here, and the scheduler may start another in it.
+A stream that waits only for the checks at its remote, about a step, its whole change or a rebase, holds no place, because nothing of it runs here, and the scheduler may start another in it.
 Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, are not held back.
@@ -486,7 +491,7 @@ So the streams that hold a place are never more than the limit: the scheduler gi
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
 A change that is committed is not started again.
-Once every step of a stream was sealed, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
+Once every step of a stream was sealed, checks at the remote that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
 The rescue of such a stream goes on from the commit, and picks up the session of the hands before it only when its route names the same runtime and the same model: another model would pay its own price to read a conversation it did not write, so it starts a session of its own and is told what was refused.
 
@@ -545,7 +550,7 @@ A reading that fails stops no work and is told as a trouble of the disk too.
 
 ## Before the trunk
 
-When the last step of a stream is committed, boros lists what the stream changed and the kernel gives the change a risk tier, from the paths and the size, with the rules of the policy.
+When the last step of a stream is committed, and the checks of its whole change passed if the seal said that they are next, boros lists what the stream changed and the kernel gives the change a risk tier, from the paths and the size, with the rules of the policy.
 The tier is that of the riskiest path, at least T2 for a change larger than `risk.largeChangeLines`, and raised for a change that touches what judges it, as said below; a change of no file is T0, and a change with a file that could not be listed is T3, since a file that nobody named cannot be known to be safe.
 The tier comes with a reason in words, shown in the history of the stream, in the text of its change and to whoever is asked to let the change in, which says what set the tier, but for a change reported with a test whose version in the trunk fails on it or with a kind of risk in its content, below.
 A step may name the paths it expects to change, and the kernel answers which of the paths it changed are outside them, never counting a path that the policy puts at T0; nothing refuses a step for them.
@@ -587,10 +592,11 @@ boros writes the message of that commit, and no agent does: the title of the ste
 ## What a round of gates judges
 
 A round of gates judges one candidate.
+The round of the whole change is the exception: it comes after the last seal, only the checks at the remote judge it, and what they judge is the sealed commit, as "Checks that run where the remote is" says.
 Before anything of the round runs, boros takes what the workspace of the stream holds, with what is new and without what is gone or ignored, as a commit on top of the last commit of the stream.
 That commit is part of no branch: the repository keeps it under a name of boros's own, one for each stream, and a new one takes the place of the one before.
 
-Everything that the round reads comes from that commit: the patch that the gates are told of, the copy of the files for a container, and the commit that goes to the checks at the remote.
+Everything that the round reads comes from that commit: the patch that the gates are told of, the copy of the files for a container, and the commit that goes to the checks at the remote when they are part of the round.
 Sealing the step commits that same candidate, and the branch goes to the new commit in one move.
 So what a gate or a setup command writes in the workspace while the round runs is in no commit behind the back of the gates.
 It is no part of the work, and sealing throws it away: after a seal the workspace holds the sealed commit and nothing else, besides what the project ignores, such as the packages that were installed there.
@@ -675,8 +681,20 @@ It finds where the code and the tests of a project are, or is told in a `mutatio
 ## Checks that run where the remote is
 
 A project may name checks at its remote: the workflows that its forge runs on every commit it is sent.
-When the gates of this machine passed, which are the cheap ones, boros takes the candidate of the round to a branch of its own at the remote, `boros/checks/` and the name of the stream.
+The gates of this machine, which are the cheap ones, come first, and a step is sealed when they pass on it: nothing of it goes to the remote, and its round does not say that the remote passed.
+Once the last step is sealed, and before the change is assessed and reviewed, boros takes the sealed commit to a branch of its own at the remote, `boros/checks/` and the name of the stream.
 Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
+A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review.
+After every rebase the gates of this machine run, and the remote is asked again only when the rebase changed the files.
+So no change of a project that names checks enters the trunk before the remote passed its files.
+Only a stream that was past its last seal when its project began to name them was never asked about, and it is asked about if it is rebased.
+
+A project may ask for them after every step too, with `everyStep` under `checks` in its file, which is false when left out.
+Each step then waits for the remote before its seal, with the candidate of its round, and the whole change is still asked for after the last one, which sends nothing when its files are those that just passed.
+It costs a round of the whole workflow for each step, and a check that judges everything since the trunk tries the lines of the first step again after each later one; what it gives is that a mistake of one step is known before the next is built on it.
+A stream that waits for the checks of a step when the setting is taken away finishes that wait and goes on.
+One whose project stops naming checks while it waits goes on with the gates alone.
+
 A project says which of them are certain.
 A name that it gives there covers the check of that very name and the jobs of its matrix, which are the checks whose name is that name, a space and anything more: `mutation` covers `mutation shard 3` and `mutation (3)`, and neither `mutation-report` nor `mutations`.
 The name of a check that is longer than a gate name holds is compared as boros cut it.
@@ -686,17 +704,45 @@ The adapter says so with the refusal, since it alone knows how the check ended, 
 The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each other's checks, and a stream that waits for its own holds no place of the policy.
 The wait is an effect of its own, asked for once the gates of this machine passed: a boros that died during it asks the checks about the same commit again, and runs no gate again.
 
-What goes to the remote is the candidate as it would be in the trunk: put on top of the trunk as the remote holds it at that moment, as one commit that is part of no branch here, and that is the same commit when it is asked again.
+The report of a seal says, in `checksNext`, that the checks of the whole change are next, whenever the project names checks.
+After the seal of the last step such a stream waits for those checks, in the status `checking`, and its change is assessed, and so reviewed, only once they passed.
+The seal of any other step goes on as if nothing was said, and a last seal that says nothing, as every one in a log written before the field, goes straight to the assessment.
+A refusal that is not certain asks those checks again and runs no gate of this machine again: the sealed commit already passed them.
+A forge repeats its first answer about a commit that it judged, so the sealed commit is sent only the first time: asked again after a refusal, or once the stream is taken up again, the same files go as a new commit, made from the workspace after it is cleared back to the seal, and the same effect asked again after a crash sends the same one.
+One that counts leaves a committed change to repair, as "A step that keeps failing" says, and its attempts go on from those of the last step.
+When no rung is left the stream is parked as `attempts_exhausted`, and taking it up again repairs the change with what the check printed; parked because the question could not be asked, it asks the same checks again.
+
+A refusal of the whole change by these checks, after its last seal or on top of a trunk that moved, may be about lines that any of its steps wrote.
+So boros reads the places that the check printed, each a path, a colon and a number, in all that the adapter answered and before it is cut for the report, and asks the workspaces which steps wrote those lines.
+A path is only looked up among the files that the stream changed, and is never handed to git: one that is none of them names no step.
+The step of a line is the one whose commit last wrote it.
+The number counts lines of the commit that was judged, so when that commit holds another version of the file than the branch, or the line is of the trunk, the steps that changed the file are named in its place.
+A commit of a step that a new plan replaced names no step of the plan in force, and its lines are treated in the same way.
+The refusal carries the steps in `writtenBySteps`, and leaves the field out when none was found.
+A lookup that fails changes nothing of the refusal, which is reported without steps, and is told as a trouble.
+The run that answers such a refusal, in its session or in a new one, is told the title of every step by its number, that each is done and committed, how to see the work of all of them, which steps wrote the refused lines or changed their files, or that the refusal names no line of the change as far as boros can tell, and that it may mend the work of any step.
+
+What goes to the remote is that commit, the candidate or the sealed one, as it would be in the trunk: put on top of the trunk as the remote holds it at that moment, as one commit that is part of no branch here, and that is the same commit when it is asked again.
 So a check that the trunk cured while the stream was at work, or was parked, does not refuse the stream for it.
-When the two changed the same lines the candidate goes as it is, and the way into the trunk finds the clash and tells it.
+When the two changed the same lines it goes as it is, and the way into the trunk finds the clash and tells it.
 The workspace, its branch and the candidate that sealing commits are left as they are.
+
+Files that these checks already passed are not sent to them again.
+When they pass, boros keeps the commit that they judged in the repository that it owns, under a name of its own for the stream, as it keeps the candidate, and a later pass takes the place of the one before.
+The next commit of that stream that would go there, as it would be in the trunk at that moment, is compared with it by its files alone.
+When the two hold exactly the same files, nothing is taken to the remote, the forge is not asked, and the round says that the checks at the remote passed, whatever the round is for.
+So a stream that was judged with what the trunk had brought, and is then put on top of that same trunk, goes through the gates of this machine again and spares the forge.
+A trunk that moved since and brought other files makes another commit with other files, and the forge is asked.
+Only a pass is kept: after a refusal, a check that did not judge or a question that failed, the forge is asked about the same files again.
+A boros that died after the forge passed the work ends the same: with the pass kept it asks nothing, and without it the forge answers about the same commit again.
+The name is given back with the others once the stream is in the trunk, and no reading of the trunk after an entry is answered from it.
 
 A check that did not judge the work is no refusal of the work.
 The forge ended it, or never ran it: a run that was cancelled, one that could not start, an outage of its machines.
 A stream that was charged for it would spend its attempts and its ladder on code that is fine.
 So when every check has ended, boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
-With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new candidate that the forge judges afresh.
+With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
 No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and checks that did not end in the time of the project.
@@ -1003,6 +1049,7 @@ It stops only when that step has no attempt left.
 
 A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once they were asked again, is not stopped either.
 Its branch is already at the work on top of the trunk, so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the trunk moved under the work.
+When it was a check at the remote that refused it, the attempt is told the whole change too, as "Checks that run where the remote is" says.
 Then it goes the same whole way again.
 
 ## A run

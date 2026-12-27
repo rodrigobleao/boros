@@ -170,9 +170,9 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     case "ReplanWork":
       return carryOutReplanning(app, project, pending, effect);
     case "RunGates":
-      return carryOutGates(app, project, pending);
+      return carryOutGates(app, project, pending, effect);
     case "AwaitChecks":
-      return carryOutChecks(app, project, pending);
+      return carryOutChecks(app, project, pending, effect);
     case "SealStep":
       return carryOutSeal(app, project, pending, effect);
     case "AssessChange": {

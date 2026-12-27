@@ -61,6 +61,7 @@ function progressKeptBy(state: StreamState): Progress | undefined {
     case "diagnosing":
     case "replanning":
     case "sealing":
+    case "checking":
     case "assessing":
     case "reviewing":
     case "integrating":
@@ -86,6 +87,7 @@ function spentKeptBy(state: StreamState): number | undefined {
     case "diagnosing":
     case "replanning":
     case "sealing":
+    case "checking":
     case "assessing":
     case "reviewing":
     case "integrating":

@@ -280,6 +280,10 @@
             "minLength": 1,
             "maxLength": 60
           }
+        },
+        "everyStep": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": ["repository"],

@@ -156,9 +156,8 @@ function runOf(after: StreamState): Wanted[] {
 }
 
 function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
-  if (purpose === "integration") {
-    return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
-  }
+  if (purpose === "integration") return integrate(after);
+  if (purpose === "change") return assessmentOf(after);
   if (after.status !== "sealing") return [];
   const step = after.plan[after.step];
   if (!step) return [];
@@ -176,6 +175,14 @@ function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
 
 function integrate(after: StreamState): Wanted[] {
   return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
+}
+
+function assessmentOf(after: StreamState): Wanted[] {
+  return after.status === "assessing" ? [{ kind: "AssessChange", head: after.head }] : [];
+}
+
+function roundAskedAgain(purpose: GatePurpose): Wanted[] {
+  return [{ kind: purpose === "change" ? "AwaitChecks" : "RunGates", purpose }];
 }
 
 /** The part of a round of gates that a stream waits for: the whole round, or only the checks at the remote. */
@@ -197,8 +204,10 @@ function asBefore(after: StreamState): Wanted[] {
       return replanningOf(after);
     case "sealing":
       return afterGates(after, "step");
+    case "checking":
+      return roundAskedAgain("change");
     case "assessing":
-      return [{ kind: "AssessChange", head: after.head }];
+      return assessmentOf(after);
     case "reviewing":
       return review(after);
     case "integrating":
@@ -223,7 +232,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "GatesPassed":
       return afterGates(after, event.purpose);
     case "GatesAskedAgain":
-      return [{ kind: "RunGates", purpose: event.purpose }];
+      return roundAskedAgain(event.purpose);
     // A stream that climbs to a rung that only asks, or is told to wait there, asks as its status says.
     case "DiagnosisStarted":
     case "DiagnosisPostponed":
@@ -231,7 +240,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "ReplanningPostponed":
       return asBefore(after);
     case "StepSealed":
-      return after.status === "assessing" ? [{ kind: "AssessChange", head: after.head }] : [];
+      return assessmentOf(after);
     case "ChangeAssessed":
       return [...review(after), ...integrate(after)];
     case "ReviewFailed":

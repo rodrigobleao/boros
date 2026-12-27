@@ -8,7 +8,7 @@ When all of it is in, a stream that is due is taken up when it is due, a pass th
 - `#1997` the loop takes up a stream that is due while other work is under way, and a pass that failed does not forget what is under way; T2; **first in `run.ts`**.
 - `#1998` the tests of the loop go through the loop, and eight names are not exported for them; T2; after `#1997` and `#1979`.
 - `#1999` the tests of the kernel go through its interface, and three names are not exported for them; T3; after `#1944` and `#1946`, which rewrite the same tests.
-- `#2000` boros reads the trunk after a change entered; T2; no order; it shares `standing` with `#1842` of the note `forge`, and whichever enters first brings it.
+- `#2000` boros reads the trunk after a change entered; T2; no order; it brings `standing` by itself, since `#1842` of the note `forge` was built without it.
 - `#2001` a change that was undone says why it got in, and the report counts what was touched again; T2; after `#2000`.
 - Later, each in a note of its own or as its open issue is written: `#1821` a trunk that is already red, `#2002` a stream that undoes a change, `#2003` no entry while the trunk is red, `#2004` a sample of changes nobody read, `#2005` the reading after a clash, `#1824` an outage of the forge, `#1825` a gate that ran out of time.
 

@@ -46,6 +46,14 @@ const counted: [string, Call][] = [
     "putting a candidate on the trunk",
     (app) => app.workspaces.onTrunk(TEST_PROJECT, stream, app.world.trunk),
   ],
+  [
+    "comparing with the files that passed the remote checks",
+    (app) => app.workspaces.hasFilesPassedByRemoteChecks(TEST_PROJECT, stream, app.world.trunk),
+  ],
+  [
+    "keeping the files that passed the remote checks",
+    (app) => app.workspaces.keepFilesPassedByRemoteChecks(TEST_PROJECT, stream, app.world.trunk),
+  ],
   ["offering a candidate", (app) => app.workspaces.offer(TEST_PROJECT, stream, app.world.trunk)],
   ["sealing a step", (app) => app.workspaces.seal(TEST_PROJECT, stream, label)],
   ["entering the trunk", (app) => app.workspaces.integrate(TEST_PROJECT, stream, app.world.trunk)],

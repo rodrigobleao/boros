@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { describePathsThatClash } from "./clashing-paths-contract.ts";
 import { describeKeptCandidates } from "./kept-candidate-contract.ts";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
+import { describeFilesPassedByRemoteChecks } from "./passed-files-contract.ts";
 import { describeIssueReferencesInMessage } from "./requested-lines-contract.ts";
 import { describeKeepingReviewed } from "./reviewed-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
 import { describePathsChangedByStep } from "./step-paths-contract.ts";
+import { describeStepsThatWroteLines } from "./steps-of-lines-contract.ts";
 import { describeTrunkCommitUnder } from "./trunk-commit-contract.ts";
 import { describeTheWayIntoTheTrunk } from "./trunk-contract.ts";
 import { describeReadingTheTrunk } from "./trunk-reading-contract.ts";
@@ -277,11 +279,13 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeTrunkCommitUnder(name, make);
   describeKeptCandidates(name, make);
   describeOnTrunk(name, make);
+  describeFilesPassedByRemoteChecks(name, make);
   describeKeepingReviewed(name, make);
   describeShelving(name, make);
   describeTheWayIntoTheTrunk(name, make);
   describePathsThatClash(name, make);
   describeReadingTheTrunk(name, make);
   describePathsChangedByStep(name, make);
+  describeStepsThatWroteLines(name, make);
   describeIssueReferencesInMessage(name, make);
 }

@@ -48,17 +48,20 @@ describe("the brief of a run that goes on after one that passed its time limit",
     for (const told of [opening, followUp]) expect(told).not.toMatch(/stopped and said|refused|did not pass/);
   });
 
-  it("says that the checks are run for the step also when only the remote of the project has any", () => {
+  it("says that the checks are run for the step also when only the remote of the project has any, and judges every step", () => {
     const { opening, followUp } = briefAfter("commands", {
       ...step,
       gates: [],
-      remoteChecks: { certain: [] },
+      remoteChecks: { certain: [], everyStep: true },
     });
     for (const told of [opening, followUp]) expect(told).toContain(RUN_FOR_IT);
   });
 
-  it("promises no check when none runs on the step", () => {
-    const { opening, followUp } = briefAfter("commands", { ...step, gates: [] });
+  it.each([
+    ["the project has none", {}],
+    ["the remote judges only the whole change", { remoteChecks: { certain: [], everyStep: false } }],
+  ])("promises no check when none runs on the step, since %s", (_why, checks) => {
+    const { opening, followUp } = briefAfter("commands", { ...step, gates: [], ...checks });
     const notAgain = "Do not run those commands again.";
     expect(opening).toContain(`\n\n${wentToCommands("An earlier run of this step", notAgain)}\n\n`);
     expect(followUp?.startsWith(`${wentToCommands("Your last run", notAgain)}\n\n`)).toBe(true);

@@ -12,6 +12,12 @@ export function ownMark(stream: StreamId): string {
   return `${RUN_TRAILER}: ${stream} `;
 }
 
+export function listStepsNamedInMessage(stream: StreamId, message: readonly string[]): number[] {
+  const start = `${ownMark(stream)}step `;
+  const marks = message.filter((line) => line.startsWith(start));
+  return marks.flatMap((mark) => mark.slice(start.length).split(" ", 1).map(Number));
+}
+
 /**
  * The line that names the seal. The ask makes it different every time the stream asks for a seal,
  * also when the same step and attempt are sealed again after a review sent the work back.

@@ -32,6 +32,8 @@ const certainProjectWithChecks = ProjectConfigSchema.parse({
   checks: { repository: "acme/shop", certain: ["tests"] },
 });
 
+const OF_A_STEP = { purpose: "step" } as const;
+
 const pendingOf = (kind: "RunGates" | "AwaitChecks"): PendingEffect => ({
   id: EffectIdSchema.parse("round-of-the-step"),
   stream,
@@ -43,7 +45,7 @@ async function answeredByGates(outcome: GateOutcome) {
   const app = testApplication({ project: certainProject });
   app.world.onGates = () => outcome;
   await app.workspaces.prepare(certainProject, stream);
-  return carryOutGates(app, certainProject, pendingOf("RunGates"));
+  return carryOutGates(app, certainProject, pendingOf("RunGates"), OF_A_STEP);
 }
 
 async function answeredByChecks(outcome: GateOutcome) {
@@ -51,8 +53,8 @@ async function answeredByChecks(outcome: GateOutcome) {
   checks.onChecks = () => outcome;
   const app = testApplication({ project: certainProjectWithChecks, checks });
   await app.workspaces.prepare(certainProjectWithChecks, stream);
-  await carryOutGates(app, certainProjectWithChecks, pendingOf("RunGates"));
-  return carryOutChecks(app, certainProjectWithChecks, pendingOf("AwaitChecks"));
+  await carryOutGates(app, certainProjectWithChecks, pendingOf("RunGates"), OF_A_STEP);
+  return carryOutChecks(app, certainProjectWithChecks, pendingOf("AwaitChecks"), OF_A_STEP);
 }
 
 describe.each([

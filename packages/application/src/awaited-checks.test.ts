@@ -11,6 +11,11 @@ import { dispatch } from "./dispatch.ts";
 import type { PendingEffect } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle, startReadyStreams } from "./run.ts";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_REMOTE_PASS,
+  CALLS_THAT_COMPARE_WITH_PASSED_FILES,
+} from "./testing/calls.ts";
 import { FakeChecks } from "./testing/checks.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
@@ -29,7 +34,7 @@ import { stopStrays } from "./work.ts";
 const checked = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
   remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
-  checks: { repository: "acme/shop", certain: ["mutation"] },
+  checks: { repository: "acme/shop", certain: ["mutation"], everyStep: true },
 });
 const FOLDER = `memory://${stream}`;
 const WRITTEN_BY_A_GATE = "written-by-a-gate.txt";
@@ -70,11 +75,13 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     await runUntilIdle(app);
 
     expect(await statusOf(app, stream)).toMatchObject({ status: "merged" });
-    expect((await kindsOf(app)).slice(-7)).toEqual([
+    expect((await kindsOf(app)).slice(-9)).toEqual([
       "RunSucceeded",
       "ChecksAwaited",
       "GatesPassed",
       "StepSealed",
+      "ChecksAwaited",
+      "GatesPassed",
       "ChangeAssessed",
       "StreamMerged",
       "TrunkPassed",
@@ -136,6 +143,19 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     expect(await statusOf(app, stream)).toMatchObject({ status: "merged" });
     expect(checks.judged).toEqual([]);
     expect(world.candidates.offered).toEqual([]);
+  });
+
+  it("finishes that wait when its project does not ask after every step any more, and is asked about no more once it is sealed", async () => {
+    const parts = { store: new MemoryStore(), world: new FakeWorld(), checks: new FakeChecks() };
+    const candidate = await passedHere(testApplication({ ...parts, project: checked }));
+    const project = ProjectConfigSchema.parse({ ...checked, checks: { repository: "acme/shop" } });
+    const app = testApplication({ ...parts, project, ids: sequentialIds("second") });
+    await runUntilIdle(app);
+
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect(parts.checks.judged).toEqual([candidate, parts.world.trunk]);
+    expect(parts.world.candidates.offered).toEqual([candidate]);
+    expect(parts.world.rounds).toHaveLength(1);
   });
 
   it("asks for the checks alone, with the same files as a new commit, each time it is taken up again after a forge that judged nothing", async () => {
@@ -229,12 +249,14 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
   });
 });
 
-/**
- * What a process does outside for a stream that waits for its checks: the candidate put on the
- * trunk and offered, the checks, and then the commit, the trunk and the notice.
- */
-const CALLS = 6;
-const CALLS_WITH_TRUNK_READ_AFTER_ENTRY = CALLS + 1;
+const STEP_SEALED = 1;
+const TRUNK_READ_AFTER_ENTRY = 1;
+const CALLS_WITH_TRUNK_READ_AFTER_ENTRY =
+  CALLS_OF_A_REMOTE_PASS +
+  STEP_SEALED +
+  CALLS_THAT_COMPARE_WITH_PASSED_FILES +
+  CALLS_FROM_THE_TRUNK_ON +
+  TRUNK_READ_AFTER_ENTRY;
 
 describe("the process dying at any call, while a stream waits for the checks at the remote", () => {
   it("dies at every call that the work makes: none is left out", async () => {
@@ -263,7 +285,13 @@ describe("the process dying at any call, while a stream waits for the checks at 
       });
       expect(new Set(parts.checks.judged)).toEqual(new Set([candidate, parts.world.trunk]));
       expect(new Set(parts.world.candidates.offered)).toEqual(new Set([candidate]));
-      expect((await kindsOf(survivor)).filter((kind) => kind === "GatesPassed")).toHaveLength(1);
+      const passed = (await historyOf(survivor, stream)).flatMap(({ body }) =>
+        body.type === "GatesPassed" ? [body] : [],
+      );
+      expect(passed).toMatchObject([
+        { purpose: "step", commit: candidate, remote: true },
+        { purpose: "change", commit: parts.world.trunk, remote: true },
+      ]);
       expect(parts.world.rounds).toHaveLength(1);
     },
   );

@@ -60,6 +60,31 @@ export function describeKeptCandidates(name: string, make: MakeWorkspaces): void
       expect(await under.read(path, "model.txt")).toBe("a book\n");
     });
 
+    it("is taken anew of the sealed files alone by each round that follows a seal, once the workspace is prepared, and leaves the branch at the seal", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const { path } = await workspaces.prepare(project, first);
+      await under.write(path, "model.txt", "a book\n");
+      await workspaces.candidate(project, first, roundOf(1));
+      const sealed = await workspaces.seal(project, first, labelOf(1));
+
+      const renewed: string[] = [];
+      for (const round of [2, 3]) {
+        await under.write(path, "model.txt", "a book, changed after the seal\n");
+        await under.write(path, "late.txt", "written after the seal\n");
+        await workspaces.prepare(project, first);
+        const commit = await workspaces.renewCandidate(project, first, roundOf(round));
+        await workspaces.prepare(project, first);
+        expect(await workspaces.renewCandidate(project, first, roundOf(round))).toBe(commit);
+        const folder = await workspaces.export(project, first, commit);
+        expect(await under.read(folder, "model.txt")).toBe("a book\n");
+        expect(await under.read(folder, "late.txt")).toBeUndefined();
+        renewed.push(commit);
+      }
+      expect(new Set([sealed, ...renewed]).size).toBe(3);
+      expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    });
+
     it("is taken anew of what the workspace holds when none is kept", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

@@ -16,6 +16,7 @@ const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
   diagnosing: "DiagnoseStep",
   replanning: "ReplanWork",
   sealing: "SealStep",
+  checking: "AwaitChecks",
   assessing: "AssessChange",
   reviewing: "ReviewChange",
   integrating: "Integrate",

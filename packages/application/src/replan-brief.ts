@@ -17,6 +17,7 @@ import type { FailedAttempt } from "./history.ts";
 import { describeWhyStepIsPlannedAgain, listEarlierRunsPastLimit } from "./past-limit-told.ts";
 import { STEPS_FOLLOW_COMMENT_RULE } from "./plan-brief.ts";
 import type { GateSpec } from "./project.ts";
+import { listStepsByNumber, tellHowToSeeEveryStep } from "./refused-once-committed.ts";
 import type { RunTimes } from "./run-times.ts";
 import { describeWhatFitsOneRun } from "./run-times-told.ts";
 
@@ -136,10 +137,13 @@ const FRAME_OF_REVIEWED_CHANGE =
   "You are planning again a part of a piece of work in this repository. Every step of it is done and committed, and a review of the whole found that one of them was wrongly asked, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.";
 
 function listCommittedSteps(plan: Plan, step: number): string {
-  const titles = plan.map(({ title }, index) => `${index + 1}. ${title}`);
   const kept =
     step === 0 ? [] : [`The steps before step ${step + 1} stay as they are, and are not planned again.`];
-  return ["The plan as it was, with every step done and committed:", ...titles, ...kept].join("\n");
+  return [
+    "The plan as it was, with every step done and committed:",
+    ...listStepsByNumber(plan),
+    ...kept,
+  ].join("\n");
 }
 
 function describeReviewedChange(
@@ -151,7 +155,7 @@ function describeReviewedChange(
     frame: FRAME_OF_REVIEWED_CHANGE,
     whatHappened: [
       listCommittedSteps(plan, step),
-      `See the work of all of them with: git diff ${trunk}...HEAD\nIt stays on the branch, and the first of the new steps starts from it.`,
+      `${tellHowToSeeEveryStep(trunk)}\nIt stays on the branch, and the first of the new steps starts from it.`,
       `The review found that ${wronglyAsked} asks for what a rule of the repository forbids. These are all the problems it found:\n${listFindingsWithEvidence(findings)}`,
       `What ${wronglyAsked} asked:\n${showStepAsAsked(plan, step)}`,
       laterTold(plan, step),

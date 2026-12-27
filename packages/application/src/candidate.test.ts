@@ -15,7 +15,7 @@ const project = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
   container: { image: "shop-checks:3" },
   remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
-  checks: { repository: "acme/shop" },
+  checks: { repository: "acme/shop", everyStep: true },
 });
 
 const CANDIDATE_TAKEN_AND_COPIED = 2;

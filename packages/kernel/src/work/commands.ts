@@ -16,6 +16,7 @@ import {
 } from "./plan.ts";
 import { ChangeSchema, TierSchema } from "./risk.ts";
 import {
+  ChangeFailureSchema,
   DiagnosisSchema,
   FindingsSchema,
   GateFailureSchema,
@@ -62,7 +63,7 @@ const GateOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("passed"), ...GatePassSchema.shape }),
   z.object({
     kind: z.literal("failed"),
-    ...GateFailureSchema.shape,
+    ...ChangeFailureSchema.shape,
     /**
      * Said of a gate that answers the same whenever it is asked about the same work. Its refusal
      * counts at once: asking it again would only cost its time once more.
@@ -209,6 +210,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     ...answering,
     commit: CommitIdSchema,
     outside: OutsideSchema.optional(),
+    checksNext: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("ReportChange"), ...answering, change: ChangeSchema }),
   z.object({

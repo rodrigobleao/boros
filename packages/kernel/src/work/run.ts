@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import { ClashingSchema } from "./clashing-paths.ts";
-import { CommitIdSchema, GateNameSchema, StepIndexSchema, SummarySchema } from "./plan.ts";
+import { CommitIdSchema, GateNameSchema, MAX_STEPS, StepIndexSchema, SummarySchema } from "./plan.ts";
 
 /** Names travel in files and logs, so they stay short. */
 const MAX_NAME_CHARS = 80;
@@ -143,6 +143,21 @@ export const GateFailureSchema = z.object({
 });
 export type GateFailure = z.infer<typeof GateFailureSchema>;
 
+function areInOrderEachOnce(steps: readonly number[]): boolean {
+  return steps.every((step, index) => steps.slice(0, index).every((earlier) => earlier < step));
+}
+
+export const WritingStepsSchema = z
+  .array(StepIndexSchema)
+  .min(1)
+  .max(MAX_STEPS)
+  .refine(areInOrderEachOnce, { error: "the steps are not in order, each once" })
+  .readonly();
+
+export const ChangeFailureSchema = GateFailureSchema.extend({
+  writtenBySteps: WritingStepsSchema.optional(),
+});
+
 export const MAX_PASSED_GATES = 100;
 
 export const GatePassSchema = z.object({
@@ -166,7 +181,8 @@ export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
   z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
-  z.object({ kind: z.literal("broken_after_rebase"), ...GateFailureSchema.shape }),
+  z.object({ kind: z.literal("broken_after_rebase"), ...ChangeFailureSchema.shape }),
+  z.object({ kind: z.literal("change_refused"), ...ChangeFailureSchema.shape }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;
 

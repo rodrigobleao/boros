@@ -127,8 +127,9 @@ describe("a project that asks for a pull request for each stream", () => {
       const entered = await commitAt(remote, "main");
       expect(await fileAt(remote, "main", "model.txt")).toBe("a book");
       const [judgedAtForge = ""] = github.calls.flatMap(({ path }) => CHECKED.exec(path)?.[1] ?? []);
+      expect(judgedAtForge).toBe(entered);
       expect(await subjectsOf(installed.project.repository, judgedAtForge)).toEqual([
-        "The candidate of boros/books",
+        "Add the book model",
         "Start the project",
       ]);
       expect(github.pulls.of(REPOSITORY)).toEqual([

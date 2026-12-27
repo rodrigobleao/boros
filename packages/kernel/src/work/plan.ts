@@ -118,8 +118,7 @@ export const CommitPrefixSchema = z
   .max(MAX_COMMIT_ID_CHARS)
   .regex(/^[0-9a-f]+$/);
 
-/** Gates run after each step, and again when a stream was rebased before it enters the trunk. */
-export const GatePurposeSchema = z.enum(["step", "integration"]);
+export const GatePurposeSchema = z.enum(["step", "change", "integration"]);
 export type GatePurpose = z.infer<typeof GatePurposeSchema>;
 
 export const ParkReasonSchema = z.enum([

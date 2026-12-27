@@ -28,6 +28,7 @@ import type { Look } from "./look.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig, ProjectDirectory } from "./project.ts";
 import type { Quotas } from "./quota.ts";
+import type { AskStepsThatWroteLines } from "./refused-lines.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 import type { Troubles } from "./troubles.ts";
@@ -273,6 +274,8 @@ export interface Workspaces {
    * same candidate on the same trunk is the same commit, also when it is asked again.
    */
   onTrunk(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<CommitId>;
+  hasFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId): Promise<boolean>;
+  keepFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId): Promise<void>;
   trunkHead(project: ProjectConfig): Promise<CommitId>;
   trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined>;
   /**
@@ -290,6 +293,7 @@ export interface Workspaces {
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */
   changes(project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change>;
   pathsChangedByStep(project: ProjectConfig, stream: StreamId, step: number): Promise<string[]>;
+  stepsThatWroteLines: AskStepsThatWroteLines;
   /**
    * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that
    * passed the gates, may enter. If the branch is at another commit, for example because a process

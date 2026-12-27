@@ -113,6 +113,7 @@ export function resumed(parked: Parked, repair: boolean): Steady {
         ? anew(at, false)
         : { ...progressWithoutStatusFields(at), status: "ready", interrupted: true, hold: undefined };
     case "verifying":
+    case "checking":
     case "reverifying":
     case "diagnosing":
     case "replanning":

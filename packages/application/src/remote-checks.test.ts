@@ -2,7 +2,14 @@ import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_RUN } from "./testing/calls.ts";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_LOCAL_ROUND,
+  CALLS_OF_A_REMOTE_REFUSAL,
+  CALLS_OF_A_RUN,
+  CALLS_THAT_COMPARE_WITH_PASSED_FILES,
+  CALLS_UP_TO_THE_OFFER,
+} from "./testing/calls.ts";
 import { FakeChecks } from "./testing/checks.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
@@ -16,6 +23,10 @@ const checked = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
   remote,
   checks: { repository: "acme/shop", certain: ["mutation"] },
+});
+const checkedAtEveryStep = ProjectConfigSchema.parse({
+  ...checked,
+  checks: { repository: "acme/shop", certain: ["mutation"], everyStep: true },
 });
 const patient = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 2 } });
 
@@ -182,21 +193,29 @@ const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFai
 
 const readGreen = { kind: "read", verdict: "green" };
 const CALLS_THAT_READ_TRUNK_AFTER_ENTRY = 1;
-const CANDIDATE_PUT_ON_THE_TRUNK = 1;
-const OFFER = CALLS_OF_A_RUN + CALLS_OF_A_LOCAL_ROUND + CANDIDATE_PUT_ON_THE_TRUNK + 1;
-const CALLS_OF_A_ROUND = OFFER + 1;
-const CALLS_ONCE_PASSED = 1 + CALLS_FROM_THE_TRUNK_ON + CALLS_THAT_READ_TRUNK_AFTER_ENTRY;
+const PASSED_FILES_KEPT = 1;
+const STEP_SEALED = 1;
+const OFFER = CALLS_OF_A_RUN + CALLS_OF_A_LOCAL_ROUND + CALLS_UP_TO_THE_OFFER;
+const CALLS_OF_A_ROUND = CALLS_OF_A_RUN + CALLS_OF_A_LOCAL_ROUND + CALLS_OF_A_REMOTE_REFUSAL;
+const CALLS_ONCE_PASSED =
+  PASSED_FILES_KEPT +
+  STEP_SEALED +
+  CALLS_THAT_COMPARE_WITH_PASSED_FILES +
+  CALLS_FROM_THE_TRUNK_ON +
+  CALLS_THAT_READ_TRUNK_AFTER_ENTRY;
 const passing = {
   checks: "pass",
   calls: CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
   offers: [OFFER],
   judgments: [CALLS_OF_A_ROUND],
+  keptAt: CALLS_OF_A_ROUND + PASSED_FILES_KEPT,
 };
 const refusedOnce = {
   checks: "refuse the first candidate",
   calls: 2 * CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
   offers: [OFFER, CALLS_OF_A_ROUND + OFFER],
   judgments: [CALLS_OF_A_ROUND, 2 * CALLS_OF_A_ROUND],
+  keptAt: 2 * CALLS_OF_A_ROUND + PASSED_FILES_KEPT,
 };
 
 /** The world and the checks of such work. The checks say the same of a commit every time they are asked. */
@@ -211,12 +230,16 @@ function checkedWorld(refusals: number) {
 }
 
 describe.each([passing, refusedOnce])(
-  "the process dying at any call, with checks at the remote that $checks",
-  ({ calls, offers, judgments }) => {
+  "the process dying at any call, with checks at the remote after every step that $checks",
+  ({ calls, offers, judgments, keptAt }) => {
     const rounds = judgments.length;
 
     it("dies at every call that the work makes: none is left out", async () => {
-      const app = testApplication({ ...checkedWorld(rounds - 1), project: checked, policy: believedAtOnce });
+      const app = testApplication({
+        ...checkedWorld(rounds - 1),
+        project: checkedAtEveryStep,
+        policy: believedAtOnce,
+      });
       const made = await callsIn(app, async (living) => {
         await plan(living, stream, oneStep);
         await runUntilIdle(living);
@@ -229,7 +252,7 @@ describe.each([passing, refusedOnce])(
       async (death) => {
         const store = new MemoryStore();
         const { world, checks } = checkedWorld(rounds - 1);
-        const parts = { store, world, checks, project: checked, policy: believedAtOnce };
+        const parts = { store, world, checks, project: checkedAtEveryStep, policy: believedAtOnce };
         const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
         await plan(dying.app, stream, oneStep);
         await Promise.race([runUntilIdle(dying.app), dying.died]);
@@ -251,18 +274,18 @@ describe.each([passing, refusedOnce])(
         const candidates = world.candidates.taken.map((taken) => taken.commit);
         expect(candidates).toHaveLength(rounds);
         expect(new Set(candidates).size).toBe(rounds);
-        // A candidate is offered again only by a process that finds its round still to be reported,
-        // and judged again only when the first answer reached nobody.
         const diedAfter = (call: number | undefined) => death.atCall === call && death.moment === "after";
-        const offeredAgain = (round: number) => diedAfter(offers[round]) || death.atCall === judgments[round];
+        const passWasNotKept = (round: number) =>
+          round === rounds - 1 && death.atCall === keptAt && death.moment === "before";
+        const judgedAgain = (round: number) => diedAfter(judgments[round]) || passWasNotKept(round);
+        const offeredAgain = (round: number) =>
+          diedAfter(offers[round]) || death.atCall === judgments[round] || passWasNotKept(round);
         expect(world.candidates.offered).toEqual(
           candidates.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
         );
         const trunkReadLast = diedAfter(calls) ? [world.trunk, world.trunk] : [world.trunk];
         expect(checks.judged).toEqual([
-          ...candidates.flatMap((commit, round) =>
-            diedAfter(judgments[round]) ? [commit, commit] : [commit],
-          ),
+          ...candidates.flatMap((commit, round) => (judgedAgain(round) ? [commit, commit] : [commit])),
           ...trunkReadLast,
         ]);
       },

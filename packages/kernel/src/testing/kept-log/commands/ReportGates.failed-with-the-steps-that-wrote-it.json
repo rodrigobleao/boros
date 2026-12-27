@@ -1,0 +1,11 @@
+{
+  "type": "ReportGates",
+  "ask": 9,
+  "outcome": {
+    "kind": "failed",
+    "gate": "mutation",
+    "detail": "src/gift-card.ts:12: 1 wrong change survived in the total of a gift card",
+    "writtenBySteps": [0, 2],
+    "certain": true
+  }
+}

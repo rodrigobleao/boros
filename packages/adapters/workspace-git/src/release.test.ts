@@ -39,6 +39,7 @@ async function work(stream: typeof first, file: string) {
 async function judged(stream: typeof first): Promise<void> {
   const { commit } = await workspaces.candidate(project, stream, round);
   await workspaces.export(project, stream, commit);
+  await workspaces.keepFilesPassedByRemoteChecks(project, stream, commit);
 }
 
 /** Whether a repository has something under a name. */
@@ -58,6 +59,7 @@ async function leftOf(stream: typeof first) {
     exported: existsSync(join(folder, "workspaces", ".exports", stream)),
     patch: existsSync(join(folder, "workspaces", ".exports", `${stream}.patch`)),
     candidate: await holds(`refs/boros/candidate/boros/${stream}`),
+    passedFiles: await holds(`refs/boros/passed/boros/${stream}`),
     branch: await holds(`refs/heads/boros/${stream}`),
     registered: listed.includes(`workspaces/${stream}\n`),
   };
@@ -68,6 +70,7 @@ const NOTHING = {
   exported: false,
   patch: false,
   candidate: false,
+  passedFiles: false,
   branch: false,
   registered: false,
 };
@@ -76,12 +79,13 @@ const EVERYTHING = {
   exported: true,
   patch: true,
   candidate: true,
+  passedFiles: true,
   branch: true,
   registered: true,
 };
 
 describe("a stream that reaches the trunk", () => {
-  it("gives back its workspace, the copy and the patch that its gates read, its candidate and its branch", async () => {
+  it("gives back its workspace, the copy and the patch that its gates read, its candidate, the files that passed the remote checks and its branch", async () => {
     const sealed = await work(first, "model.txt");
     await judged(first);
     expect(await leftOf(first)).toEqual(EVERYTHING);

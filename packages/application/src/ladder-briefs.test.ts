@@ -79,6 +79,11 @@ const STOPPED: [string, Feedback, string][] = [
     { kind: "broken_after_rebase", gate: "tests", detail: "expected 2, got 3" },
     "The work of this request was done, checked and read. Then the trunk took other work and moved under it, and the work was put on top of the trunk as it is now, with no clash of lines. There the check tests refused it. The end of what the check printed:\nexpected 2, got 3",
   ],
+  [
+    "a whole change that the checks at the remote refused",
+    { kind: "change_refused", gate: "mutation", detail: "survived: search.ts:12" },
+    "Every step of this request was done and committed. Then the checks at the project's remote judged the whole change, and the check mutation refused it. The end of what the check printed:\nsurvived: search.ts:12",
+  ],
 ];
 
 describe("the brief of a run that starts a step again", () => {

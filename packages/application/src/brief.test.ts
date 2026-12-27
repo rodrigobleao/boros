@@ -50,17 +50,6 @@ describe("the brief of a run", () => {
     expect(opening).not.toContain("these checks are run");
   });
 
-  it.each([
-    [["mutation", "static"], "\nOne refusal by any of these sends the work back: `mutation`, `static`."],
-    [[], ""],
-  ])("says that the remote judges the work next, with %j as certain", async (certain, named) => {
-    const told = `Once your work passes every check of this machine, it is pushed for you, and the checks at the project's remote judge it there.${named}\nThe project's own instructions tell which of those checks to try in this folder and which to leave to the remote: what the remote refuses comes back to you.`;
-    expect(briefOf({ ...step, remoteChecks: { certain } }).opening).toContain(
-      `step's.\n\n${told}\n\nboros writes`,
-    );
-    expect(briefOf({ ...step, gates: [], remoteChecks: { certain } }).opening).toContain(`test.\n\n${told}`);
-  });
-
   it("says how the folder was made ready, when the project has commands for that", async () => {
     const setup = [
       GateSpecSchema.parse({ name: "install", command: ["pnpm", "install", "--frozen-lockfile"] }),
@@ -151,6 +140,7 @@ describe("the brief of a run", () => {
       { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
       { kind: "review_rejected", findings: [] },
       { kind: "broken_after_rebase", gate: "tests", detail: "search.test.ts: 1 failed" },
+      { kind: "change_refused", gate: "tests", detail: "search.test.ts: 1 failed" },
     ] satisfies Feedback[];
     for (const feedback of feedbacks) {
       const continues = { interrupted: false, feedback };
@@ -184,14 +174,18 @@ describe("the brief of a run", () => {
   it("passes on what a run that gave up said", async () => {
     const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
     const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
-    expect(opening).toContain("An earlier run of this step stopped and said: The schema file is missing.");
-    expect(followUp).toContain("Your last run stopped and said: The schema file is missing.");
+    expect(opening).toContain(
+      "\n\nAn earlier run of this step stopped and said: The schema file is missing.\nIts work, if any, is in this folder.\n\n",
+    );
+    expect(followUp).toMatch(
+      /^Your last run stopped and said: The schema file is missing\.\nGo on with the step\.\n\nEnd with your report/,
+    );
   });
 
   it("tells a run that follows one cut short to look at what is there, and its own agent just to go on", async () => {
     const { opening, followUp } = briefOf({ ...step, continues: { interrupted: true } });
     expect(opening).toContain(
-      "Leave your changes uncommitted.\n\nAn earlier run of this step was cut short.",
+      "Leave your changes uncommitted.\n\nAn earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.\n\n",
     );
     expect(followUp).toMatch(/^You were cut short\. Go on with the step from where you stopped\./);
   });

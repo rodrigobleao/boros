@@ -1,0 +1,25 @@
+{
+  "kind": "ExecuteRun",
+  "ask": 12,
+  "step": 2,
+  "attempt": 2,
+  "title": "Pay with a gift card",
+  "instructions": "Take the total of an order from the balance.",
+  "intent": "Let a customer pay with a gift card.",
+  "steps": 3,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "continues": {
+    "interrupted": false,
+    "feedback": {
+      "kind": "broken_after_rebase",
+      "gate": "mutation",
+      "detail": "src/gift-card.ts:12: 1 wrong change survived in the total of a gift card",
+      "writtenBySteps": [0, 2]
+    },
+    "session": "session-g2"
+  }
+}

@@ -13,6 +13,7 @@ import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { overview, RequestSchema, status, submit } from "./commands.ts";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS } from "./constants.ts";
+import { COMMIT, listed, USAGE } from "./testing/stored-events.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
 const DAY_MS = 86_400_000;
@@ -83,6 +84,22 @@ describe("boros status", () => {
     expect((await summaryOver(app, BLOG, DEFAULT_SUMMARY_DAYS)).merged).toHaveLength(1);
     expect(ofShop.slice(1)).toEqual(await overview(app));
     expect(ofBlog.slice(1)).toHaveLength(3);
+  });
+
+  it("says that a stream whose steps are all sealed waits for the checks at the remote of its whole change", async () => {
+    const app = testApplication({ clock: handClock(START_MS) });
+    const waiting = listed([
+      { type: "StreamPlanned", intent: "Sell books", plan: oneStep },
+      { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "fake" } },
+      { type: "RunSucceeded", step: 0, attempt: 1, usage: USAGE, summary: "done" },
+      { type: "GatesPassed", purpose: "step" },
+      { type: "StepSealed", step: 0, commit: COMMIT },
+      { type: "ChecksAwaited", purpose: "change" },
+    ]);
+    await app.store.transaction((tx) => tx.append(waiting));
+    expect(await overview(app)).toEqual([
+      expect.stringMatching(/^books {2}waiting for the checks at the remote of its whole change {2}\(/),
+    ]);
   });
 
   it("says on one line why a stream was parked by its gate, when what the gate printed spans several", async () => {

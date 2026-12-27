@@ -2,21 +2,12 @@ import type { Feedback, GateFailure } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
 import { describeEndOfRunPastLimit } from "./past-limit-told.ts";
+import { describeRefusedChange, describeWorkBrokenOnTop } from "./refused-once-committed.ts";
 
 // why: the latest refusals are about the work closest to what passes; held by "are the latest when there are many, and say how many older ones are not shown"
 const MAX_REFUSALS_TOLD = 5;
 
 const MAX_TOLD_REFUSAL_CHARS = 1_500;
-
-export function brokenOnTop(
-  feedback: Extract<Feedback, { kind: "broken_after_rebase" }>,
-  whose: string,
-): string {
-  return [
-    `${whose} of this request was done, checked and read. Then the trunk took other work and moved under it, and ${whose.toLowerCase()} was put on top of the trunk as it is now, with no clash of lines. There the check ${feedback.gate} refused it. The end of what the check printed:`,
-    feedback.detail,
-  ].join("\n");
-}
 
 export function failureTold(feedback: Feedback): string {
   switch (feedback.kind) {
@@ -39,7 +30,9 @@ export function failureTold(feedback: Feedback): string {
     case "conflict":
       return "The work of this step was done, and then the trunk took other work that changed the same lines.";
     case "broken_after_rebase":
-      return brokenOnTop(feedback, "The work");
+      return describeWorkBrokenOnTop(feedback, "The work");
+    case "change_refused":
+      return describeRefusedChange(feedback);
   }
 }
 

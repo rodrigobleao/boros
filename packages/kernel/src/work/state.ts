@@ -43,6 +43,12 @@ type Climbing = {
   readonly hold: Hold | undefined;
 } & Progress;
 
+type WaitingForChecksOfWholeChange = {
+  readonly status: "checking";
+  readonly head: CommitId;
+} & Doubted &
+  Progress;
+
 type HoldsOfWaitingStream = { readonly hold: Hold | undefined } & Aside;
 
 /**
@@ -79,6 +85,7 @@ export type Steady =
   | ({ readonly status: "diagnosing" } & Climbing)
   | ({ readonly status: "replanning" } & Climbing)
   | ({ readonly status: "sealing" } & Progress)
+  | WaitingForChecksOfWholeChange
   | ({ readonly status: "assessing"; readonly head: CommitId } & Progress)
   | ({
       readonly status: "reviewing";
@@ -181,6 +188,7 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "diagnosing",
   "replanning",
   "sealing",
+  "checking",
   "assessing",
   "reviewing",
   "integrating",
@@ -216,6 +224,8 @@ export function wantsPlace(state: StreamState, now: Instant): boolean {
     case "verifying":
     case "reverifying":
       return state.awaits === "gates";
+    case "checking":
+      return false;
     case "diagnosing":
     case "replanning":
     case "reviewing":

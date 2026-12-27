@@ -3,6 +3,23 @@ import { shortCommitShown } from "./history-words.ts";
 
 const CHECKS_AT_REMOTE = "the checks at the remote";
 
+type ChecksNext = Extract<StoredEvent["body"], { type: "ChecksAwaited" }>;
+
+export function describeChecksThatAreNext({ purpose }: ChecksNext): string {
+  return purpose === "change"
+    ? "every step is sealed, the checks at the remote of the whole change are next"
+    : `gates of this machine passed (${purpose}), ${CHECKS_AT_REMOTE} are next`;
+}
+
+type RoundRefused = Extract<StoredEvent["body"], { type: "GatesFailed" }>;
+
+export function describeRefusedRound({ purpose, gate, writtenBySteps = [] }: RoundRefused): string {
+  const refused = `gates failed (${purpose}), gate ${gate}`;
+  if (writtenBySteps.length === 0) return refused;
+  const numbers = writtenBySteps.map((step) => step + 1).join(", ");
+  return `${refused}, lines of ${writtenBySteps.length === 1 ? "step" : "steps"} ${numbers}`;
+}
+
 type RoundPassed = Extract<StoredEvent["body"], { type: "GatesPassed" }>;
 
 export function describePassedRound({ purpose, commit, gates, remote }: RoundPassed): string {

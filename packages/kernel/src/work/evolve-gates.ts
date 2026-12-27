@@ -1,13 +1,32 @@
 import { type EventOf, from, towardsTheTrunk } from "./evolution.ts";
+import type { GatePurpose } from "./plan.ts";
 import { progressWithoutStatusFields } from "./progress.ts";
-import type { StreamState } from "./state.ts";
+import type { Feedback } from "./run.ts";
+import type { StreamState, StreamStatus } from "./state.ts";
+
+const STATUS_JUDGED_FOR = {
+  step: "verifying",
+  change: "checking",
+  integration: "reverifying",
+} as const satisfies Record<GatePurpose, StreamStatus>;
+
+const REFUSED_AS = {
+  step: "gate_failed",
+  change: "change_refused",
+  integration: "broken_after_rebase",
+} as const satisfies Record<GatePurpose, Feedback["kind"]>;
 
 /** The gates of this machine passed: from here on the stream waits only for the checks at the remote. */
 function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">): StreamState {
-  if (event.purpose === "integration") {
-    return from(state, "reverifying", event, (reverifying) => ({ ...reverifying, awaits: "checks" }));
+  if (event.purpose === "change") {
+    return from(state, "assessing", event, (sealed) => ({
+      ...progressWithoutStatusFields(sealed),
+      status: "checking",
+      head: sealed.head,
+      doubts: [],
+    }));
   }
-  return from(state, "verifying", event, (verifying) => ({ ...verifying, awaits: "checks" }));
+  return from(state, STATUS_JUDGED_FOR[event.purpose], event, (judged) => ({ ...judged, awaits: "checks" }));
 }
 
 /**
@@ -15,39 +34,29 @@ function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">)
  * that the trunk moved under the work, so that a stream parked from there keeps what was wrong.
  */
 function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): StreamState {
-  const { gate, detail } = event;
-  if (event.purpose === "integration") {
-    const feedback = { kind: "broken_after_rebase", gate, detail } as const;
-    return from(state, "reverifying", event, (reverifying) => ({ ...reverifying, feedback }));
-  }
-  const feedback = { kind: "gate_failed", gate, detail } as const;
-  return from(state, "verifying", event, (verifying) => ({ ...verifying, feedback }));
+  const { purpose, gate, detail, writtenBySteps } = event;
+  const steps = writtenBySteps === undefined ? {} : { writtenBySteps };
+  const feedback = { kind: REFUSED_AS[purpose], gate, detail, ...steps };
+  return from(state, STATUS_JUDGED_FOR[purpose], event, (judged) => ({ ...judged, feedback }));
 }
 
-/**
- * A refusal that does not count yet is kept beside the work, and the gates are asked again: the
- * whole round, from the gates of this machine, whichever part of it refused. What the work is does
- * not change: nothing ran in between.
- */
 function afterGatesAskedAgain(state: StreamState, event: EventOf<"GatesAskedAgain">): StreamState {
   const doubt = { gate: event.gate, detail: event.detail };
-  if (event.purpose === "integration") {
-    return from(state, "reverifying", event, (reverifying) => ({
-      ...reverifying,
-      awaits: "gates",
-      doubts: [...reverifying.doubts, doubt],
+  if (event.purpose === "change") {
+    return from(state, "checking", event, (checking) => ({
+      ...checking,
+      doubts: [...checking.doubts, doubt],
     }));
   }
-  return from(state, "verifying", event, (verifying) => ({
-    ...verifying,
+  return from(state, STATUS_JUDGED_FOR[event.purpose], event, (judged) => ({
+    ...judged,
     awaits: "gates",
-    doubts: [...verifying.doubts, doubt],
+    doubts: [...judged.doubts, doubt],
   }));
 }
 
 function afterGatesCouldNotRun(state: StreamState, event: EventOf<"GatesCouldNotRun">): StreamState {
-  const judged = event.purpose === "integration" ? "reverifying" : "verifying";
-  return from(state, judged, event, (asBeforeTheRound) => asBeforeTheRound);
+  return from(state, STATUS_JUDGED_FOR[event.purpose], event, (asBeforeTheRound) => asBeforeTheRound);
 }
 
 /**
@@ -55,14 +64,23 @@ function afterGatesCouldNotRun(state: StreamState, event: EventOf<"GatesCouldNot
  * the refusal, for whoever reads its change to judge whether the change is behind it.
  */
 function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): StreamState {
-  if (event.purpose === "step") {
-    return from(state, "verifying", event, (verifying) => ({
-      ...progressWithoutStatusFields(verifying),
-      status: "sealing",
-      flaked: verifying.doubts.at(-1) ?? verifying.flaked,
-    }));
+  switch (event.purpose) {
+    case "step":
+      return from(state, "verifying", event, (verifying) => ({
+        ...progressWithoutStatusFields(verifying),
+        status: "sealing",
+        flaked: verifying.doubts.at(-1) ?? verifying.flaked,
+      }));
+    case "change":
+      return from(state, "checking", event, (checking) => ({
+        ...progressWithoutStatusFields(checking),
+        status: "assessing",
+        head: checking.head,
+        flaked: checking.doubts.at(-1) ?? checking.flaked,
+      }));
+    case "integration":
+      return from(state, "reverifying", event, towardsTheTrunk);
   }
-  return from(state, "reverifying", event, towardsTheTrunk);
 }
 
 /** What an event of a round of gates makes of the state. */

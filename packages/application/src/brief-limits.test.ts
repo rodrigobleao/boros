@@ -108,6 +108,29 @@ describe("the largest brief with what boros does by itself in it", () => {
     expect(brief.opening).toContain(designNotes);
     expect(BriefSchema.safeParse(brief).data).toEqual(brief);
   });
+
+  it("parses for a run that answers the remote refusing lines of every step of a full plan", () => {
+    const plan = fullPlanOf(MAX_STEPS);
+    const writtenBySteps = plan.map((_, step) => step);
+    const detail = filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS);
+    const refused: Feedback = { kind: "change_refused", gate: "mutation", detail, writtenBySteps };
+    const brief = briefOf({
+      intent,
+      step: MAX_STEPS - 1,
+      steps: MAX_STEPS,
+      title: filled("Add the model", MAX_TITLE_CHARS),
+      instructions: filled("Create the model.", MAX_INSTRUCTIONS_CHARS),
+      designNotes,
+      gates,
+      setup: gates,
+      guidance,
+      continues: { interrupted: false, feedback: refused, session: "s-1" },
+      refusedWhole: { trunk: "main", plan },
+    });
+
+    expect(brief.followUp).toContain(`${MAX_STEPS}. ${plan.at(-1)?.title}`);
+    expect(BriefSchema.safeParse(brief).data).toEqual(brief);
+  });
 });
 
 describe("the brief of a run that is asked nothing", () => {

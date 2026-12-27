@@ -139,6 +139,7 @@ describe("a git that a dead boros left at work in a workspace", () => {
         join(repository, "refs", "boros", "sealed", "boros", `${second}.lock`),
         join(repository, "refs", "boros", "replanted", "boros", `${second}.lock`),
         join(repository, "refs", "boros", "shelved", "boros", `${second}.lock`),
+        join(repository, "refs", "boros", "passed", "boros", `${second}.lock`),
       ]);
       const beside = watchingBeside(record);
       const ended = once(orphan, "exit");
@@ -200,6 +201,12 @@ const inARepository = {
   seal: (boros: GitWorkspaces) => boros.seal(project, second, label),
   changes: (boros: GitWorkspaces) => boros.changes(project, second, sealed),
   onTrunk: (boros: GitWorkspaces) => boros.onTrunk(project, second, sealed),
+  "the steps that wrote refused lines": (boros: GitWorkspaces) =>
+    boros.stepsThatWroteLines(project, second, sealed, [{ path: "endpoint.txt", line: 1 }]),
+  "comparing with the files that passed": (boros: GitWorkspaces) =>
+    boros.hasFilesPassedByRemoteChecks(project, second, sealed),
+  "keeping the files that passed": (boros: GitWorkspaces) =>
+    boros.keepFilesPassedByRemoteChecks(project, second, sealed),
   trunkHead: (boros: GitWorkspaces) => boros.trunkHead(project),
   trunkFile: (boros: GitWorkspaces) => boros.trunkFile(project, "README.md"),
   offer: (boros: GitWorkspaces) => boros.offer(project, second, sealed),

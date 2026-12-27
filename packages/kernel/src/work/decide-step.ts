@@ -119,7 +119,7 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
  * its answer is not asked again: it would say the same, and take as long to say it.
  */
 export function askedAgain(
-  state: StateIn<"verifying" | "reverifying">,
+  state: StateIn<"verifying" | "checking" | "reverifying">,
   purpose: GatePurpose,
   refusal: GateRefusal,
   policy: Policy,
@@ -181,14 +181,13 @@ export function onLocalGatesPassed(state: StreamState): Decision {
 export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">, policy: Policy): Decision {
   if (state.status !== "sealing") return reject(state, "stale_report");
   const isLastStep = state.step === state.plan.length - 1;
-  const { outside } = command;
-  return accept([
-    {
-      type: "StepSealed",
-      step: state.step,
-      commit: command.commit,
-      ...(outside === undefined ? {} : { outside }),
-    },
-    ...(isLastStep ? [] : parkedForBudget(state.spentMicroUsd, policy)),
-  ]);
+  const { outside, checksNext } = command;
+  const sealed: StreamEvent = {
+    type: "StepSealed",
+    step: state.step,
+    commit: command.commit,
+    ...(outside === undefined ? {} : { outside }),
+  };
+  if (!isLastStep) return accept([sealed, ...parkedForBudget(state.spentMicroUsd, policy)]);
+  return accept(checksNext ? [sealed, { type: "ChecksAwaited", purpose: "change" }] : [sealed]);
 }

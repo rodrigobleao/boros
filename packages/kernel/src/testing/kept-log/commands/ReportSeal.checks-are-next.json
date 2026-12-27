@@ -1,0 +1,6 @@
+{
+  "type": "ReportSeal",
+  "ask": 4,
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "checksNext": true
+}

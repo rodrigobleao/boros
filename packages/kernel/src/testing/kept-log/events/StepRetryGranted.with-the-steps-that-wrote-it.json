@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "gift-cards-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 13,
+    "causedBy": "gift-cards-command-11",
+    "occurredAt": 1767100660000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 2,
+    "attempt": 2,
+    "feedback": {
+      "kind": "change_refused",
+      "gate": "mutation",
+      "detail": "src/gift-card.ts:12: 1 wrong change survived in the total of a gift card",
+      "writtenBySteps": [0, 2]
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

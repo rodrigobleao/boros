@@ -13,7 +13,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  scenarioSettings,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 /** These tests run real git, a real database, real commands and a server that plays GitHub. */
 const TIMEOUT_MS = 60_000;
@@ -61,11 +66,26 @@ afterEach(async () => {
 
 const books = requestOf("books", { title: "Add the book model", path: "model.txt", content: "a book\n" });
 
+const threeStepsToReview = requestOf(
+  "books",
+  { title: "Add the book model", path: "model.txt", content: "a book\n" },
+  { title: "Add the price of a book", path: "price.txt", content: "12\n" },
+  { title: "Add the manifest", path: "package.json", content: '{ "name": "shop" }\n' },
+);
+const readByAReviewer = scenarioSettings({
+  routes: { implement: { runtime: "scripted" }, review: { runtime: "scripted" } },
+  isolation: { gates: "open" },
+  effectTries: { firstPauseSeconds: 0 },
+});
+
 /** A boros over the data folder takes the request and works until idle, as `boros run` does. */
-async function deliver(): Promise<{ lines: string[]; kinds: string[] }> {
-  const app = compose({ ...installed, project });
+async function deliver(
+  request = books,
+  settings = installed.settings,
+): Promise<{ lines: string[]; kinds: string[] }> {
+  const app = compose({ ...installed, settings, project });
   try {
-    await submit(app, project, books);
+    await submit(app, project, request);
     await work(app, installed.dataDir);
     const events = (await streamOf(app, project, StreamIdSchema.parse("books")))?.history ?? [];
     return { lines: await overview(app), kinds: events.map((event) => event.body.type) };
@@ -90,6 +110,34 @@ describe("a project whose checks run at its remote", () => {
       expect(await commitAt(remote, "main")).toBe(await commitAt(installed.project.repository, "main"));
       expect(await fileAt(remote, "main", "model.txt")).toBe("a book");
       expect(helper.times()).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "has the three steps of a stream judged there once, as the commit of the third seal, before its review",
+    async () => {
+      const { lines, kinds } = await deliver(threeStepsToReview, readByAReviewer);
+
+      expect(lines).toEqual([expect.stringMatching(/^books {2}merged at /)]);
+      const step = ["RunStarted", "RunSucceeded", "GatesPassed", "StepSealed"];
+      expect(kinds).toEqual([
+        "StreamPlanned",
+        ...step,
+        ...step,
+        ...step,
+        "ChecksAwaited",
+        "GatesPassed",
+        "ChangeAssessed",
+        "ReviewPassed",
+        "StreamMerged",
+        "TrunkPassed",
+      ]);
+      const [ofTheWholeChange, ...ofTheTrunkAfterTheEntry] = judged;
+      expect(ofTheWholeChange).toBe(await commitAt(remote, "main"));
+      expect(ofTheTrunkAfterTheEntry).toEqual([ofTheWholeChange]);
+      expect(await fileAt(remote, "main", "model.txt")).toBe("a book");
+      expect(await fileAt(remote, "main", "package.json")).toBe('{ "name": "shop" }');
     },
     TIMEOUT_MS,
   );

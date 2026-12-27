@@ -1,11 +1,14 @@
-import type { Answer, CommitId, GateOutcome } from "@boros/kernel";
+import type { Answer, CommitId, Effect, GateOutcome, StreamId } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
 import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
-import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
+import type { Application, MarkLeft, PendingEffect, StoredEvent } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
+import { readLinesNamedInRefusal } from "./refused-lines.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
+import { isFirstWaitForSealedCommit, lastSealedCommit } from "./sealed-commit.ts";
+import { saidBy } from "./troubles.ts";
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
@@ -94,17 +97,13 @@ function namingWhatPassed(
   return { kind: "passed", ...judged, gates: namesOfProjectGates(project) };
 }
 
+type RoundEffect = Extract<Effect, { kind: "RunGates" | "AwaitChecks" }>;
+
+function isRemoteNextAfterLocalGates({ checks }: ProjectConfig, purpose: RoundEffect["purpose"]): boolean {
+  return checks !== undefined && (checks.everyStep || purpose !== "step");
+}
+
 /**
- * Runs the gates of a project on the work of a stream, and reports how they ended. Those are the
- * gates of this machine. When they pass and the project has checks at its remote, the round is not
- * over: the report says that those checks are next, and `carryOutChecks` waits for them. They come
- * after the gates because the gates are the cheap ones.
- *
- * The round judges one candidate, taken before anything of it runs: the gates are told what it
- * changes, a container gets a copy of its files, and the checks at the remote are sent that commit.
- * Sealing commits the same candidate and throws away what a gate or a setup command wrote in the
- * workspace meanwhile, so nothing is committed behind the back of the gates.
- *
  * In the workspace, the setup comes first: what the run changed may need installing before it can
  * be checked. In a container the gates get the copy, and the container makes it ready by itself:
  * the setup of the workspace is for the agent, and is no part of it.
@@ -120,6 +119,7 @@ export async function carryOutGates(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
+  { purpose }: Pick<RoundEffect, "purpose">,
 ): Promise<Answer> {
   const { stream } = pending;
   const marks = await app.workspaces.marksLeft(project, stream);
@@ -138,36 +138,83 @@ export async function carryOutGates(
     ? { inContainer: { container, tree: await app.workspaces.export(project, stream, commit) } }
     : {};
   const here = await app.gates.run({ ref, workspace, repository, gates, environment, patch, ...inContainer });
-  if (here.kind === "passed" && project.checks) return { type: "ReportLocalGatesPassed" };
+  if (here.kind === "passed" && isRemoteNextAfterLocalGates(project, purpose))
+    return { type: "ReportLocalGatesPassed" };
   const outcome = namingWhatPassed(withCertainty(here, gates), project, { commit });
   return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
 }
 
-/**
- * Waits for the checks at the remote of a project, once the gates of this machine passed, and
- * reports how they ended: the end of the same round. Nothing runs on this machine meanwhile.
- *
- * They judge the candidate that those gates judged, which the repository keeps, whatever was
- * written in the workspace since. Asked again after a crash it is the same commit. A stream that
- * stopped meanwhile and was taken up again sends the same files as a new commit, so a forge that
- * left the one before unjudged judges them afresh.
- *
- * A project whose file names no checks any more has none to wait for.
- */
+type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: CommitId };
+
+async function chooseCandidateForRemoteChecks(
+  app: Pick<Application, "workspaces">,
+  project: ProjectConfig,
+  { stream, id }: PendingEffect,
+  history: readonly StoredEvent[],
+): Promise<CommitsForRemoteChecks> {
+  const judgedHere = isStreamJustResumed(history)
+    ? undefined
+    : await app.workspaces.keptCandidate(project, stream);
+  const candidate = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
+  return { judged: candidate, sent: candidate };
+}
+
+async function chooseSealedChangeForRemoteChecks(
+  app: Pick<Application, "workspaces">,
+  project: ProjectConfig,
+  { stream, id }: PendingEffect,
+  history: readonly StoredEvent[],
+): Promise<CommitsForRemoteChecks> {
+  const sealed = lastSealedCommit(history);
+  if (sealed === undefined) throw new Error(`No step of the stream ${stream} is sealed.`);
+  if (isFirstWaitForSealedCommit(history, sealed)) return { judged: sealed, sent: sealed };
+  // why: files that were written in the workspace after the seal are in no commit that enters the trunk; held by "holds the sealed files alone, and is another one each time, whatever was written in the workspace since"
+  await app.workspaces.prepare(project, stream);
+  return { judged: sealed, sent: await app.workspaces.renewCandidate(project, stream, id) };
+}
+
+async function nameStepsThatWroteRefusedLines(
+  app: Pick<Application, "workspaces" | "troubles">,
+  project: ProjectConfig,
+  stream: StreamId,
+  judged: CommitId,
+  refusal: GateRefusal,
+): Promise<GateRefusal> {
+  const lines = readLinesNamedInRefusal(refusal.detail);
+  if (lines.length === 0) return refusal;
+  const about = `the steps behind a refusal of the stream ${stream}`;
+  try {
+    const writtenBySteps = await app.workspaces.stepsThatWroteLines(project, stream, judged, lines);
+    app.troubles.tell(about, []);
+    return writtenBySteps.length === 0 ? refusal : { ...refusal, writtenBySteps };
+  } catch (failure) {
+    app.troubles.tell(about, [
+      `${about} could not be looked up, and the refusal is told without them: ${saidBy(failure)}`,
+    ]);
+    return refusal;
+  }
+}
+
 export async function carryOutChecks(
   app: Application,
   project: ProjectConfig,
-  { stream, id }: PendingEffect,
+  pending: PendingEffect,
+  { purpose }: Pick<RoundEffect, "purpose">,
 ): Promise<Answer> {
   if (!project.checks) {
     return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfProjectGates(project) } };
   }
+  const { stream } = pending;
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));
-  const judgedHere = isStreamJustResumed(history)
-    ? undefined
-    : await app.workspaces.keptCandidate(project, stream);
-  const commit = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
-  const there = await remotelyChecked(app, project, stream, commit);
-  const outcome = namingWhatPassed(there, project, { commit, remote: true });
+  const chooseCommits =
+    purpose === "change" ? chooseSealedChangeForRemoteChecks : chooseCandidateForRemoteChecks;
+  const { judged, sent } = await chooseCommits(app, project, pending, history);
+  const sentOnTrunk = await app.workspaces.onTrunk(project, stream, sent);
+  const there = await remotelyChecked(app, project, stream, sentOnTrunk);
+  const isWholeChangeRefused = there.kind === "failed" && purpose !== "step";
+  const answered = isWholeChangeRefused
+    ? await nameStepsThatWroteRefusedLines(app, project, stream, sentOnTrunk, there)
+    : there;
+  const outcome = namingWhatPassed(answered, project, { commit: judged, remote: true });
   return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
 }

@@ -20,28 +20,40 @@ function linesKeptFromEachPair(before: readonly string[], after: readonly string
   return kept;
 }
 
-export function compareLinesOfTexts(beforeText: string, afterText: string): LinesCompared {
-  const before = linesWithEndsOf(beforeText);
-  const after = linesWithEndsOf(afterText);
+type MoveBetweenTexts = Readonly<{ kind: "kept" | "removed" | "added"; from: number; to: number }>;
+
+function listMovesBetween(before: readonly string[], after: readonly string[]): MoveBetweenTexts[] {
   const kept = linesKeptFromEachPair(before, after);
   const keptAt = (from: number, to: number) => kept[from]?.[to] ?? 0;
-  const added: LineOfText[] = [];
-  let removed = 0;
+  const moves: MoveBetweenTexts[] = [];
   let from = 0;
   let to = 0;
   while (from < before.length || to < after.length) {
     const isSame = from < before.length && to < after.length && before[from] === after[to];
     const isRemoval = !isSame && from < before.length && keptAt(from + 1, to) >= keptAt(from, to + 1);
-    if (isSame) {
-      from += 1;
-      to += 1;
-    } else if (isRemoval) {
-      removed += 1;
-      from += 1;
-    } else {
-      added.push({ line: to + 1, text: (after[to] ?? "").replace(/\n$/, "") });
-      to += 1;
-    }
+    const kind = isSame ? "kept" : isRemoval ? "removed" : "added";
+    moves.push({ kind, from, to });
+    if (kind !== "added") from += 1;
+    if (kind !== "removed") to += 1;
   }
-  return { added, removed };
+  return moves;
+}
+
+export function compareLinesOfTexts(beforeText: string, afterText: string): LinesCompared {
+  const after = linesWithEndsOf(afterText);
+  const moves = listMovesBetween(linesWithEndsOf(beforeText), after);
+  const added = moves.flatMap(({ kind, to }) =>
+    kind === "added" ? [{ line: to + 1, text: (after[to] ?? "").replace(/\n$/, "") }] : [],
+  );
+  return { added, removed: moves.filter(({ kind }) => kind === "removed").length };
+}
+
+export function lineBeforeChange(beforeText: string, afterText: string, line: number): number | undefined {
+  const moves = listMovesBetween(linesWithEndsOf(beforeText), linesWithEndsOf(afterText));
+  const kept = moves.find(({ kind, to }) => kind === "kept" && to + 1 === line);
+  return kept === undefined ? undefined : kept.from + 1;
+}
+
+export function countLinesOfText(text: string): number {
+  return linesWithEndsOf(text).length;
 }

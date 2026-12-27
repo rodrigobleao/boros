@@ -27,16 +27,19 @@ function afterEvent(seen: Seen, event: StreamEvent): Seen {
     case "RunSucceeded":
     case "StreamRebased":
       return { ...seen, again: 0 };
+    case "ChecksAwaited":
+      return event.purpose === "change" ? { ...seen, again: 0 } : seen;
     case "GatesAskedAgain": {
-      const doubted = event.purpose === "step" ? { gate: event.gate, detail: event.detail } : seen.doubted;
+      const doubted =
+        event.purpose === "integration" ? seen.doubted : { gate: event.gate, detail: event.detail };
       return { ...seen, again: seen.again + 1, doubted };
     }
     case "GatesFailed":
-      return event.purpose === "step" ? { ...seen, doubted: undefined } : seen;
+      return event.purpose === "integration" ? seen : { ...seen, doubted: undefined };
     case "GatesPassed":
-      return event.purpose === "step"
-        ? { ...seen, doubted: undefined, flaked: seen.doubted ?? seen.flaked }
-        : seen;
+      return event.purpose === "integration"
+        ? seen
+        : { ...seen, doubted: undefined, flaked: seen.doubted ?? seen.flaked };
     default:
       return seen;
   }
@@ -71,11 +74,11 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
         for (const { before, events, after } of walk(steps, limits, picks, true)) {
           const [event] = events;
           if (event?.type !== "GatesAskedAgain") continue;
-          if (before.status !== "verifying" && before.status !== "reverifying")
-            throw new Error(before.status);
+          if (!("doubts" in before)) throw new Error(before.status);
           expect(events).toHaveLength(1);
           const doubts = [...before.doubts, { gate: event.gate, detail: event.detail }];
-          expect(after).toEqual({ ...before, awaits: "gates", doubts, ask: before.ask + 1 });
+          const awaits = before.status === "checking" ? {} : { awaits: "gates" };
+          expect(after).toEqual({ ...before, ...awaits, doubts, ask: before.ask + 1 });
         }
       }),
     );

@@ -234,7 +234,12 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   `boros run --wait` waits when a window of the plan is spent.
 - **Checks at the forge.** `"checks": { "repository": "acme/shop" }` takes the workflows that GitHub runs
   on a commit for gates: boros offers the work on a branch `boros/checks/<stream>` and waits for them,
-  as it waits for [the workflow of this repository](.github/workflows/verify.yml). A job that GitHub
+  as it waits for [the workflow of this repository](.github/workflows/verify.yml). They are asked once
+  about the whole change, after its last step is committed and before its review, again after a step
+  that answers a refusal, a review or a clash, and before the trunk only when a rebase changed the
+  files. `"everyStep": true` there, false when left out, has them asked after every step as well: a
+  mistake of the first step is then known before the second, and each step waits for a whole round of
+  the workflow, which GitHub runs and counts once more. A job that GitHub
   cancelled or could not start did not judge the work: boros asks GitHub to run it again, twice unless
   `"reruns"` there says otherwise, and then stops the stream without charging the work. To have a job
   run again, a token whose rights are set repository by repository needs the right to write Actions,

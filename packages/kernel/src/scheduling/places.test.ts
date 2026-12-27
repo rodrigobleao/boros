@@ -18,6 +18,8 @@ function underWay(state: StreamState): string {
     case "verifying":
     case "reverifying":
       return state.awaits;
+    case "checking":
+      return "checks";
     case "absent":
     case "queued":
     case "ready":

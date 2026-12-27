@@ -154,11 +154,17 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   added: Workspaces["added"] = async (_, stream, candidate) => this.memory.added(stream, candidate);
   pathsChangedByStep: Workspaces["pathsChangedByStep"] = async (_, stream, step) =>
     this.memory.pathsChangedByStep(stream, step);
+  stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (_, stream, judged, lines) =>
+    this.memory.stepsThatWroteLines(stream, judged, lines);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
   };
   onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.onTrunk(candidate);
+  hasFilesPassedByRemoteChecks: Workspaces["hasFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
+    this.memory.passedFiles.isSameAsPassedFiles(stream, commit);
+  keepFilesPassedByRemoteChecks: Workspaces["keepFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
+    this.memory.passedFiles.keepPassedCommit(stream, commit);
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {

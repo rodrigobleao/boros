@@ -54,7 +54,7 @@ describe("streams that wait only for the checks at their remote, as many as the 
       return { kind: "succeeded", summary: "done" };
     };
     const theFour = () => Promise.all(firstFour.map((id) => statusOf(app, id)));
-    const waitingForChecks = firstFour.map(() => ({ status: "verifying", awaits: "checks" }));
+    const waitingForChecks = firstFour.map(() => ({ status: "checking" }));
 
     for (const id of all) await plan(app, id, oneStep);
     const working = runUntilIdle(app);

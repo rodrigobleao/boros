@@ -1,6 +1,11 @@
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { StreamId } from "@boros/kernel";
 import { forget } from "./candidate.ts";
+import { exportOf } from "./export.ts";
 import { branchRef, git } from "./git.ts";
+import { forgetPassedFiles } from "./passed-files.ts";
+import { patchBeside } from "./patch.ts";
 import { keptOf } from "./replant.ts";
 import { forgetSealed } from "./seal.ts";
 import { shelfRef } from "./shelf.ts";
@@ -15,6 +20,11 @@ export type Leftovers = {
   readonly patch: string;
   readonly branch: string;
 };
+
+export function leftoversOf(workspacesDir: string, stream: StreamId, branch: string): Leftovers {
+  const exported = exportOf(workspacesDir, stream);
+  return { workspace: join(workspacesDir, stream), exported, patch: patchBeside(exported), branch };
+}
 
 /**
  * Gives back what a stream worked in, once its commits are in the trunk: its workspace, the copy
@@ -34,6 +44,7 @@ export async function release(repository: string, left: Leftovers): Promise<void
   await git(repository, ["update-ref", "-d", keptOf(left.branch)]);
   await forget(repository, left.branch);
   await forgetSealed(repository, left.branch);
+  await forgetPassedFiles(repository, left.branch);
   // The folder of a shelved stream is brought back before it enters, so no shelf is kept by then. This holds it to that.
   await git(repository, ["update-ref", "-d", shelfRef(left.branch)]);
 }

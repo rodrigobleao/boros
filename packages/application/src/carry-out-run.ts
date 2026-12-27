@@ -22,6 +22,7 @@ import { joinDesignNotesFromTrunk } from "./design-notes.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
 import {
   RUN_VERDICT_JSON_SCHEMA,
   type RunEnding,
@@ -141,6 +142,7 @@ async function requestOf(
     diagnosis,
     refusals: refusalsFor(history, effect),
     owed: findingsOwed(history),
+    refusedWhole: readWholeChangeRefusedByRemote(project, history),
   });
   return {
     run: { stream, id: pending.id },

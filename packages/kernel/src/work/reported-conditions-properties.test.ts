@@ -16,7 +16,14 @@ const FIELDS_OF_EACH_EVENT = {
   RunBlockedOutside: ["base"],
   RunPostponed: ["base"],
   "GatesPassed of a step": ["commit", "gates", "remote"],
+  "GatesPassed of a change": ["commit", "gates", "remote"],
   "GatesPassed of an integration": ["commit", "gates", "remote"],
+} as const;
+
+const NAME_OF_PASSED_ROUND = {
+  step: "GatesPassed of a step",
+  change: "GatesPassed of a change",
+  integration: "GatesPassed of an integration",
 } as const;
 
 const SAME_WALKS_EVERY_TIME = { numRuns: 150, seed: 1 };
@@ -57,7 +64,7 @@ function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_E
     case "RunPostponed":
       return event.type;
     case "GatesPassed":
-      return event.purpose === "step" ? "GatesPassed of a step" : "GatesPassed of an integration";
+      return NAME_OF_PASSED_ROUND[event.purpose];
     default:
       return undefined;
   }

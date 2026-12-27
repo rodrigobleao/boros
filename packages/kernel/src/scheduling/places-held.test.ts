@@ -32,7 +32,8 @@ const STATUSES_OF_THE_REPOSITORY_ALONE = new Set(["sealing", "integrating"]);
 const waitsForAStart = (state: StreamState) => state.status === "ready" || state.status === "queued";
 
 const waitsForChecks = (state: StreamState) =>
-  (state.status === "verifying" || state.status === "reverifying") && state.awaits === "checks";
+  state.status === "checking" ||
+  ((state.status === "verifying" || state.status === "reverifying") && state.awaits === "checks");
 
 type Walker = { readonly id: StreamId; state: StreamState; carried: boolean; started: boolean };
 

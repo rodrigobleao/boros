@@ -86,6 +86,7 @@ export const refusedByGate = {
 /** The gates refuse the work, and refuse it again when asked again: under the default policy, that counts. */
 export const refusedForGood = [refusedByGate, refusedByGate];
 export const sealed = { type: "ReportSeal", ask: 0, commit: SEALED };
+export const sealedWithChecksNext = { ...sealed, checksNext: true };
 export const approved = { type: "ReportReview", ask: 0, outcome: { kind: "approved" }, usage: usageAt(1) };
 export const rejected = {
   type: "ReportReview",
@@ -173,6 +174,11 @@ export function cancelled(limits: Policy, state: StreamState): StreamState {
 /** A stream whose steps were written by whoever asked, waiting to start. */
 export function planned(limits: Policy = TEST_POLICY, plan: Plan = TWO_STEPS): StreamState {
   return apply(ABSENT, { type: "PlanStream", intent: "a request", plan }, limits).after;
+}
+
+export function checkingWholeChange(limits: Policy = TEST_POLICY, plan: Plan = ONE_STEP): StreamState {
+  const earlierSteps = plan.slice(1).flatMap(() => [start, ran, passed, sealed]);
+  return told(limits, planned(limits, plan), ...earlierSteps, start, ran, passed, sealedWithChecksNext).after;
 }
 
 /** A stream of one step whose change waits for its review. */

@@ -1,11 +1,9 @@
 import { EffectIdSchema, EffectSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { CandidateRefused } from "./candidate.ts";
-import { carryOutChecks, carryOutGates } from "./carry-out-gates.ts";
+import { carryOutGates } from "./carry-out-gates.ts";
 import type { MarkLeft, PendingEffect } from "./ports.ts";
-import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
-import { callsIn } from "./testing/deaths.ts";
 import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
@@ -16,15 +14,9 @@ const gatesOf: PendingEffect = {
   effect: EffectSchema.parse({ kind: "RunGates", ask: 4, purpose: "step" }),
 };
 
-/** The wait for the checks at the remote that comes once the gates of this machine passed. */
-const checksOf: PendingEffect = {
-  ...gatesOf,
-  id: EffectIdSchema.parse("checks-of-the-step"),
-  effect: EffectSchema.parse({ kind: "AwaitChecks", ask: 5, purpose: "step" }),
-};
+const OF_A_STEP = { purpose: "step" } as const;
 
 const FIRST_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000001";
-const SECOND_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000002";
 
 /** A world where only the stream under test has marks left, so that the stream is what is asked about. */
 function leaving(marks: MarkLeft[]) {
@@ -40,7 +32,7 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
       { path: "README.md", line: 12, text: ">>>>>>> 1a2b3c" },
     ]);
 
-    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toEqual({
+    expect(await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP)).toEqual({
       type: "ReportGates",
       outcome: {
         kind: "failed",
@@ -59,7 +51,7 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
 
   it("refuse it for one line left", async () => {
     const app = leaving([{ path: "prices.txt", line: 1, text: "<<<<<<< HEAD" }]);
-    const answer = await carryOutGates(app, TEST_PROJECT, gatesOf);
+    const answer = await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP);
 
     expect(answer).toMatchObject({ outcome: { kind: "failed", gate: "conflict-marks" } });
     expect(app.world.rounds).toEqual([]);
@@ -70,7 +62,7 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
     const other = { ...gatesOf, stream: StreamIdSchema.parse("stream-2") };
     await app.workspaces.prepare(TEST_PROJECT, other.stream);
 
-    expect(await carryOutGates(app, TEST_PROJECT, other)).toEqual({
+    expect(await carryOutGates(app, TEST_PROJECT, other, OF_A_STEP)).toEqual({
       type: "ReportGates",
       outcome: { kind: "passed", commit: FIRST_COMMIT_AFTER_THE_TRUNK, gates: ["tests"] },
     });
@@ -92,7 +84,7 @@ describe("the gates of a step of which the workspace gives no candidate", () => 
     const app = refusing(new CandidateRefused(why));
     await app.workspaces.prepare(TEST_PROJECT, stream);
 
-    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toEqual({
+    expect(await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP)).toEqual({
       type: "ReportGates",
       outcome: { kind: "failed", gate: "candidate", certain: true, detail: why },
     });
@@ -103,7 +95,7 @@ describe("the gates of a step of which the workspace gives no candidate", () => 
     const app = refusing(new CandidateRefused("x".repeat(MAX_GATE_DETAIL_CHARS + 1)));
     await app.workspaces.prepare(TEST_PROJECT, stream);
 
-    const answer = await carryOutGates(app, TEST_PROJECT, gatesOf);
+    const answer = await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP);
     if (answer.type !== "ReportGates" || answer.outcome.kind !== "failed") throw new Error("Not refused.");
     expect(answer.outcome.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
   });
@@ -112,7 +104,9 @@ describe("the gates of a step of which the workspace gives no candidate", () => 
     const app = refusing(new Error("git add --all failed"));
     await app.workspaces.prepare(TEST_PROJECT, stream);
 
-    await expect(carryOutGates(app, TEST_PROJECT, gatesOf)).rejects.toThrow("git add --all failed");
+    await expect(carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP)).rejects.toThrow(
+      "git add --all failed",
+    );
     expect(app.world.rounds).toEqual([]);
   });
 });
@@ -144,7 +138,7 @@ async function reportedOf(detail: string): Promise<string> {
   const app = testApplication({});
   app.world.onGates = () => ({ kind: "failed", gate: "tests", detail });
   await app.workspaces.prepare(TEST_PROJECT, stream);
-  const answer = await carryOutGates(app, TEST_PROJECT, gatesOf);
+  const answer = await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP);
   if (answer.type !== "ReportGates" || answer.outcome.kind !== "failed") throw new Error("No gate refused.");
   return answer.outcome.detail;
 }
@@ -183,101 +177,5 @@ describe("what a gate printed, when it is more than a report holds", () => {
     const reported = await reportedOf(`${"x".repeat(MAX_GATE_DETAIL_CHARS)}the end`);
     expect(reported).toMatch(/^\[the start of the output is not shown\]\nx+the end$/);
     expect(reported).toHaveLength(MAX_GATE_DETAIL_CHARS);
-  });
-});
-
-const preparedProject = ProjectConfigSchema.parse({
-  ...TEST_PROJECT,
-  setup: [{ name: "install", command: ["install-it"] }],
-  gates: [
-    { name: "types", command: ["check-the-types"] },
-    { name: "tests", command: ["run-the-tests"] },
-    { name: "lint", command: ["read-the-style"] },
-  ],
-});
-
-const preparedProjectWithChecks = ProjectConfigSchema.parse({
-  ...preparedProject,
-  remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
-  checks: { repository: "acme/shop" },
-});
-
-const GATES_WITHOUT_THE_SETUP = ["types", "tests", "lint"];
-
-describe("a round that passed on this machine", () => {
-  it("names the commit it judged and the gates of the project in their order, and leaves the setup out", async () => {
-    const app = testApplication({ project: preparedProject });
-    await app.workspaces.prepare(preparedProject, stream);
-
-    expect(await carryOutGates(app, preparedProject, gatesOf)).toStrictEqual({
-      type: "ReportGates",
-      outcome: { kind: "passed", commit: FIRST_COMMIT_AFTER_THE_TRUNK, gates: GATES_WITHOUT_THE_SETUP },
-    });
-    const ran = app.world.rounds.flatMap((round) => round.gates.map((gate) => gate.name));
-    expect(ran).toEqual(["install", "types", "tests", "lint"]);
-  });
-
-  it.each([
-    { where: "on this machine alone", project: preparedProject, there: {} },
-    { where: "at the remote too", project: preparedProjectWithChecks, there: { remote: true } },
-  ])("$where is in the log with its commit and its gates", async ({ project, there }) => {
-    const app = testApplication({ project });
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-
-    const passed = (await historyOf(app, stream)).filter(({ body }) => body.type === "GatesPassed");
-    expect(passed.map(({ body }) => body)).toStrictEqual([
-      {
-        type: "GatesPassed",
-        purpose: "step",
-        commit: FIRST_COMMIT_AFTER_THE_TRUNK,
-        gates: GATES_WITHOUT_THE_SETUP,
-        ...there,
-      },
-    ]);
-  });
-});
-
-async function passedOnThisMachine() {
-  const app = testApplication({ project: preparedProjectWithChecks });
-  await app.workspaces.prepare(preparedProjectWithChecks, stream);
-  expect(await carryOutGates(app, preparedProjectWithChecks, gatesOf)).toEqual({
-    type: "ReportLocalGatesPassed",
-  });
-  return app;
-}
-
-function passedAtTheRemoteOn(commit: string) {
-  const outcome = { kind: "passed", commit, gates: GATES_WITHOUT_THE_SETUP, remote: true };
-  return { type: "ReportGates", outcome };
-}
-
-describe("a round whose checks at the remote passed", () => {
-  it("names the candidate that was kept, and not the commit made of it on a trunk that moved", async () => {
-    const app = await passedOnThisMachine();
-    app.world.memory.repository.land("notes.txt", "from elsewhere\n");
-
-    const answer = await carryOutChecks(app, preparedProjectWithChecks, checksOf);
-    expect(answer).toStrictEqual(passedAtTheRemoteOn(FIRST_COMMIT_AFTER_THE_TRUNK));
-    expect(app.world.candidates.offered).toHaveLength(1);
-    expect(app.world.candidates.offered).not.toContain(FIRST_COMMIT_AFTER_THE_TRUNK);
-  });
-
-  it("names the candidate that was renewed when none is kept any more", async () => {
-    const app = await passedOnThisMachine();
-    app.world.keptCandidate = async () => undefined;
-
-    const answer = await carryOutChecks(app, preparedProjectWithChecks, checksOf);
-    expect(answer).toStrictEqual(passedAtTheRemoteOn(SECOND_COMMIT_AFTER_THE_TRUNK));
-  });
-
-  it("names the gates alone, and makes no call that a process could die at, when the project names no checks any more", async () => {
-    const app = await passedOnThisMachine();
-
-    expect(await carryOutChecks(app, preparedProject, checksOf)).toStrictEqual({
-      type: "ReportGates",
-      outcome: { kind: "passed", gates: GATES_WITHOUT_THE_SETUP },
-    });
-    expect(await callsIn(app, (counted) => carryOutChecks(counted, preparedProject, checksOf))).toBe(0);
   });
 });

@@ -31,6 +31,8 @@ export function failureOf(feedback: Feedback): string {
       return CONFLICT;
     case "broken_after_rebase":
       return `The gate ${feedback.gate} refused the stream once it was put on top of the trunk.`;
+    case "change_refused":
+      return `The gate ${feedback.gate} refused the whole change once every step was committed.`;
   }
 }
 
@@ -44,6 +46,7 @@ export function parkReasonOf(feedback: Feedback): ParkReason {
     case "run_failed":
     case "past_limit":
     case "gate_failed":
+    case "change_refused":
     case "conflict":
       return "attempts_exhausted";
   }

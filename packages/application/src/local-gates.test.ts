@@ -14,27 +14,49 @@ const gatesOf: PendingEffect = {
   effect: EffectSchema.parse({ kind: "RunGates", ask: 4, purpose: "step" }),
 };
 
-/** The same project, with checks at its remote as well. */
-const checked = ProjectConfigSchema.parse({
+const checksOf = { repository: "acme/shop", certain: ["tests"] };
+const remote = { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] };
+const checked = ProjectConfigSchema.parse({ ...TEST_PROJECT, remote, checks: checksOf });
+const checkedAtEveryStep = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
-  remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
-  checks: { repository: "acme/shop", certain: ["tests"] },
+  remote,
+  checks: { ...checksOf, everyStep: true },
 });
 
+type Purpose = "step" | "integration";
+const PASSED_HERE = {
+  type: "ReportGates",
+  outcome: { kind: "passed", commit: "0000000000000000000000000000000000000001", gates: ["tests"] },
+};
+
 /** The gates of a step of one project, asked in a workspace that is there. */
-async function gatesAnswering(project: ProjectConfig, outcome: GateOutcome) {
+async function gatesAnswering(project: ProjectConfig, outcome: GateOutcome, purpose: Purpose = "step") {
   const checks = new FakeChecks();
   const app = testApplication({ project, checks });
   app.world.onGates = () => outcome;
   await app.workspaces.prepare(project, stream);
-  return { answer: await carryOutGates(app, project, gatesOf), app, checks };
+  return { answer: await carryOutGates(app, project, gatesOf, { purpose }), app, checks };
 }
 
 describe("the gates of this machine, of a project with checks at its remote", () => {
-  it("say that they passed and that those checks are next, and take nothing to the remote themselves", async () => {
+  it.each([
+    { project: checkedAtEveryStep, purpose: "step" as const, when: "a step, when it asks after every step" },
+    { project: checkedAtEveryStep, purpose: "integration" as const, when: "a rebase, also then" },
+    { project: checked, purpose: "integration" as const, when: "a rebase, when it does not" },
+  ])(
+    "say that they passed and that those checks are next, and take nothing to the remote themselves, for $when",
+    async ({ project, purpose }) => {
+      const { answer, app, checks } = await gatesAnswering(project, { kind: "passed" }, purpose);
+      expect(answer).toEqual({ type: "ReportLocalGatesPassed" });
+      expect(app.world.rounds).toHaveLength(1);
+      expect(app.world.candidates.offered).toEqual([]);
+      expect(checks.judged).toEqual([]);
+    },
+  );
+
+  it("end the round of a step when they pass, and say nothing of the remote, unless it asks after every step", async () => {
     const { answer, app, checks } = await gatesAnswering(checked, { kind: "passed" });
-    expect(answer).toEqual({ type: "ReportLocalGatesPassed" });
-    expect(app.world.rounds).toHaveLength(1);
+    expect(answer).toStrictEqual(PASSED_HERE);
     expect(app.world.candidates.offered).toEqual([]);
     expect(checks.judged).toEqual([]);
   });
@@ -48,11 +70,11 @@ describe("the gates of this machine, of a project with checks at its remote", ()
     expect(checks.judged).toEqual([]);
   });
 
-  it("end the round when they pass and the project has no such checks", async () => {
-    const { answer } = await gatesAnswering(TEST_PROJECT, { kind: "passed" });
-    expect(answer).toEqual({
-      type: "ReportGates",
-      outcome: { kind: "passed", commit: "0000000000000000000000000000000000000001", gates: ["tests"] },
-    });
-  });
+  it.each(["step", "integration"] as const)(
+    "end the round of a %s when they pass and the project has no such checks",
+    async (purpose) => {
+      const { answer } = await gatesAnswering(TEST_PROJECT, { kind: "passed" }, purpose);
+      expect(answer).toStrictEqual(PASSED_HERE);
+    },
+  );
 });

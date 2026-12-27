@@ -7,7 +7,7 @@ export function baseReportedAt(turn: number, commit: CommitId) {
   return turn % 3 === 0 ? {} : { base: commit };
 }
 
-export function passedAt(turn: number, commit: CommitId): GateOutcome {
+function passedAt(turn: number, commit: CommitId): GateOutcome {
   const gates = [undefined, [], ["types", "tests"]][turn % 3];
   return {
     kind: "passed",
@@ -17,16 +17,38 @@ export function passedAt(turn: number, commit: CommitId): GateOutcome {
   };
 }
 
-export function outsideOfSealAt(turn: number) {
-  return turn % 2 === 0 ? { outside: OUTSIDE_OF_A_STEP } : {};
+export function sealReportAt(turn: number, ask: number, commit: CommitId): StreamCommand {
+  return {
+    type: "ReportSeal",
+    ask,
+    commit,
+    ...(turn % 2 === 0 ? { outside: OUTSIDE_OF_A_STEP } : {}),
+    ...(turn % 3 === 0 ? {} : { checksNext: true }),
+  };
 }
 
 export function findingsAgainstPlanAt(turn: number, steps: Plan): Finding[] {
   return [FINDING, { ...FINDING, againstStep: turn % (steps.length + 1) }];
 }
 
-export function couldNotRunAt(turn: number): GateOutcome {
+function refusedAt(turn: number): GateOutcome {
+  return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` };
+}
+
+function couldNotRunAt(turn: number): GateOutcome {
   return { kind: "could_not_run", gate: "rules", detail: `The program said nothing at turn ${turn}.` };
+}
+
+export function gatesReportsAt(
+  turn: number,
+  ask: number,
+  commit: CommitId,
+  awaits: "gates" | "checks",
+): StreamCommand[] {
+  const ofTheRound = [passedAt(turn, commit), refusedAt(turn), couldNotRunAt(turn)].map(
+    (outcome) => ({ type: "ReportGates", ask, outcome }) as const,
+  );
+  return awaits === "checks" ? ofTheRound : [...ofTheRound, { type: "ReportLocalGatesPassed", ask }];
 }
 
 type RunReport = Extract<StreamCommand, { readonly type: "ReportRun" }>;

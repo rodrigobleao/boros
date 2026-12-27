@@ -10,7 +10,7 @@ import {
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
-import { describePassedRound } from "./history-rounds.ts";
+import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import {
   describeFailureBeforeRetry,
@@ -193,11 +193,11 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "RunPostponed":
       return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ChecksAwaited":
-      return `gates of this machine passed (${event.purpose}), the checks at the remote are next`;
+      return describeChecksThatAreNext(event);
     case "GatesPassed":
       return describePassedRound(event);
     case "GatesFailed":
-      return `gates failed (${event.purpose}), gate ${event.gate}`;
+      return describeRefusedRound(event);
     case "GatesAskedAgain":
       return `gates failed (${event.purpose}), gate ${event.gate}, asked again`;
     case "GatesCouldNotRun":

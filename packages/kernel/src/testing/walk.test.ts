@@ -32,6 +32,7 @@ const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
   diagnosing: "reached",
   replanning: "reached",
   sealing: "reached",
+  checking: "reached",
   assessing: "reached",
   reviewing: "reached",
   integrating: "reached",

@@ -54,6 +54,7 @@ const REFUSAL = { kind: "failed", gate: "tests", detail: "1 failed", certain: tr
 function failing(state: StreamState, steps: Plan, luck: number): StreamCommand | undefined {
   const ask = askOf(state);
   const [first, second] = answers(state, 0, steps);
+  if ("doubts" in state) return { type: "ReportGates", ask, outcome: REFUSAL };
   switch (state.status) {
     case "running": {
       const pastTheLimit = [51, 50, undefined].map((commandsMs) => addressed(state, pastLimit(commandsMs)));
@@ -62,9 +63,6 @@ function failing(state: StreamState, steps: Plan, luck: number): StreamCommand |
     case "diagnosing":
     case "replanning":
       return luck % 2 === 0 ? first : second;
-    case "verifying":
-    case "reverifying":
-      return { type: "ReportGates", ask, outcome: REFUSAL };
     case "reviewing":
       return second;
     case "integrating":
@@ -238,8 +236,9 @@ function gatesDecidedBefore(turn: Turn, limits: Policy, attempts: Attempts): Str
   if (command.type !== "ReportGates" || command.outcome.kind !== "failed") return undefined;
   if (events[0]?.type !== "GatesFailed") return undefined;
   const { gate, detail } = command.outcome;
-  if (state.status === "verifying") {
-    return before(state, state.spentMicroUsd, limits, { kind: "gate_failed", gate, detail }, attempts);
+  if (state.status === "verifying" || state.status === "checking") {
+    const kind = state.status === "verifying" ? "gate_failed" : "change_refused";
+    return before(state, state.spentMicroUsd, limits, { kind, gate, detail }, attempts);
   }
   if (state.status !== "reverifying") return undefined;
   const broken = { kind: "broken_after_rebase", gate, detail } as const;

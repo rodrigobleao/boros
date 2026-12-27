@@ -12,6 +12,7 @@ import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 
 type SealEffect = Extract<Effect, { kind: "SealStep" }>;
+type SealReport = Extract<Answer, { type: "ReportSeal" }>;
 
 function countAndNameOutsidePaths(outside: readonly string[]): Outside {
   const nameable = outside.filter((path) => path.length <= MAX_CHANGED_PATH_CHARS);
@@ -33,8 +34,9 @@ export async function carryOutSeal(
   });
   const label = { ask, step, attempt, title, ...saidByLog };
   const commit = await app.workspaces.seal(project, stream, label);
-  if (expectedPaths === undefined) return { type: "ReportSeal", commit };
+  const sealed: SealReport = { type: "ReportSeal", commit, ...(project.checks ? { checksNext: true } : {}) };
+  if (expectedPaths === undefined) return sealed;
   const changed = await app.workspaces.pathsChangedByStep(project, stream, step);
   const outside = changedPathsOutsideStep(expectedPaths, changed, app.policy.risk);
-  return { type: "ReportSeal", commit, outside: countAndNameOutsidePaths(outside) };
+  return { ...sealed, outside: countAndNameOutsidePaths(outside) };
 }

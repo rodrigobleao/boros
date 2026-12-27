@@ -5,6 +5,7 @@ import {
   CommitIdSchema,
   countAndNameClashingPaths,
   type IntegrationOutcome,
+  type StreamId,
 } from "@boros/kernel";
 import { compareLinesOfTexts } from "./line-diff.ts";
 
@@ -93,6 +94,11 @@ export class MemoryRepository {
     return this.known(commit).files;
   }
 
+  holdSameFiles(one: CommitId, other: CommitId): boolean {
+    const [files, others] = [this.filesOf(one), this.filesOf(other)];
+    return files.size === others.size && [...files].every(([path, content]) => others.get(path) === content);
+  }
+
   lineOf(commit: CommitId): readonly CommitId[] {
     return this.known(commit).line;
   }
@@ -169,5 +175,27 @@ export class MemoryRepository {
     const made = this.onTrunks.get(key) ?? this.commit(files, this.trunk);
     this.onTrunks.set(key, made);
     return made;
+  }
+}
+
+export class MemoryPassedFiles {
+  private readonly passedCommits = new Map<StreamId, CommitId>();
+  private readonly repository: MemoryRepository;
+
+  constructor(repository: MemoryRepository) {
+    this.repository = repository;
+  }
+
+  isSameAsPassedFiles(stream: StreamId, commit: CommitId): boolean {
+    const passed = this.passedCommits.get(stream);
+    return passed !== undefined && this.repository.holdSameFiles(passed, commit);
+  }
+
+  keepPassedCommit(stream: StreamId, commit: CommitId): void {
+    this.passedCommits.set(stream, commit);
+  }
+
+  forgetPassedCommit(stream: StreamId): void {
+    this.passedCommits.delete(stream);
   }
 }

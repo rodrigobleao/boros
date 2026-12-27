@@ -14,6 +14,8 @@ const gatesOf: PendingEffect = {
   effect: EffectSchema.parse({ kind: "RunGates", ask: 4, purpose: "step" }),
 };
 
+const OF_A_STEP = { purpose: "step" } as const;
+
 const checksOf: PendingEffect = {
   ...gatesOf,
   id: EffectIdSchema.parse("checks-of-the-step"),
@@ -24,7 +26,7 @@ const keyedProject = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
   container: { image: "shop-checks:3" },
   remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
-  checks: { repository: "acme/shop" },
+  checks: { repository: "acme/shop", everyStep: true },
 });
 
 const keyOfGitHub = ["gh", "p_", "Q7w".repeat(12)].join("");
@@ -34,7 +36,7 @@ async function gatesOfWorkHolding(path: string, content: string) {
   const app = testApplication({ project: keyedProject, checks });
   const workspace = await app.workspaces.prepare(keyedProject, stream);
   app.world.memory.write(workspace.path, path, content);
-  const answer = await carryOutGates(app, keyedProject, gatesOf);
+  const answer = await carryOutGates(app, keyedProject, gatesOf, OF_A_STEP);
   return { app, checks, answer };
 }
 
@@ -77,7 +79,7 @@ describe("the gates of a step whose candidate adds a key", () => {
 
     expect(answer).toEqual({ type: "ReportLocalGatesPassed" });
     expect(app.world.rounds).toHaveLength(1);
-    const there = await carryOutChecks(app, keyedProject, checksOf);
+    const there = await carryOutChecks(app, keyedProject, checksOf, OF_A_STEP);
     expect(there).toEqual({
       type: "ReportGates",
       outcome: {
@@ -119,7 +121,7 @@ describe("the gates of a step whose candidate adds a key", () => {
     app.world.added = async () => addedLinesOfPatch(patch);
     const told = "\na file whose name git could not write, line 1: GitHub token\n";
 
-    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toMatchObject({
+    expect(await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP)).toMatchObject({
       outcome: { kind: "failed", gate: "keys", detail: expect.stringContaining(told) },
     });
   });
@@ -129,7 +131,7 @@ describe("the gates of a step whose candidate adds a key", () => {
     const workspace = await app.workspaces.prepare(TEST_PROJECT, stream);
     app.world.memory.write(workspace.path, "notes.txt", `the key is ${keyOfGitHub}\n`);
 
-    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toMatchObject({
+    expect(await carryOutGates(app, TEST_PROJECT, gatesOf, OF_A_STEP)).toMatchObject({
       outcome: { kind: "failed", gate: "keys", certain: true },
     });
     expect(app.world.rounds).toEqual([]);

@@ -12,7 +12,7 @@ import { handleCommand } from "./handle-command.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { summaryOf } from "./summary.ts";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_REMOTE_PASS, CALLS_OF_A_STEP } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -173,10 +173,11 @@ describe("the trunk after a change entered it", () => {
     };
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
-    expect(checks.judged).not.toContain(world.trunk);
+    expect(checks.judged).toHaveLength(1);
 
     await runPastPauses(app, clock);
     expect(world.notices).toHaveLength(1);
+    expect(checks.judged).toHaveLength(2);
     expect(checks.judged.at(-1)).toBe(world.trunk);
   });
 
@@ -258,8 +259,7 @@ const verdicts = [
   },
 ] as const;
 
-const CALLS_THAT_JUDGE_AT_THE_REMOTE = 3;
-const CALLS_BEFORE_TRUNK_IS_READ = CALLS_OF_A_STEP + CALLS_THAT_JUDGE_AT_THE_REMOTE + CALLS_FROM_THE_TRUNK_ON;
+const CALLS_BEFORE_TRUNK_IS_READ = CALLS_OF_A_STEP + CALLS_OF_A_REMOTE_PASS + CALLS_FROM_THE_TRUNK_ON;
 
 describe.each(verdicts)("the process dying while the trunk is read $how", ({ verdict, trunk, read }) => {
   const calls = CALLS_BEFORE_TRUNK_IS_READ + read.length;

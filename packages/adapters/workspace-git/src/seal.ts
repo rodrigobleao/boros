@@ -1,12 +1,14 @@
+import type { ProjectConfig } from "@boros/application";
 import type { CommitId, StreamId } from "@boros/kernel";
 import { forget, treeKept } from "./candidate.ts";
+import { pathsChangedBetween } from "./changes.ts";
 import { commitWhereCheckoutLeftTrunk, headOf } from "./checkout.ts";
-import { type Bound, git, gitOutput, outputInside } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput, outputInside } from "./git.ts";
 import { ownMark } from "./seal-message.ts";
 
-const ENTRY_END = "\0";
+export const ENTRY_END = "\0";
 
-const COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE = "--format=%H%n%B%x00";
+export const COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE = "--format=%H%n%B%x00";
 
 /** Where the commit of a step goes, and what it says. */
 export type Sealing = {
@@ -68,6 +70,16 @@ export async function baseOfStepCommit(
     if (marks.some((line) => !line.startsWith(ofThisStep))) return id;
   }
   return fork;
+}
+
+export async function listPathsChangedByStep(
+  checkout: Bound,
+  { repository, trunk }: ProjectConfig,
+  stream: StreamId,
+  step: number,
+): Promise<string[]> {
+  const began = await baseOfStepCommit(checkout, branchRef(trunk), stream, step);
+  return pathsChangedBetween(repository, began, await headOf(checkout));
 }
 
 /**

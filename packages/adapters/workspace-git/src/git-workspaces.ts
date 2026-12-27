@@ -1,33 +1,29 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type {
-  Candidate,
-  MarkLeft,
-  ProjectConfig,
-  SealLabel,
-  WorkspaceRef,
-  Workspaces,
-} from "@boros/application";
+import { type ProjectConfig, Turns, type WorkspaceRef, type Workspaces } from "@boros/application";
 import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
-import { changeSince, pathsChangedBetween } from "./changes.ts";
-import { checkoutAt, commitWhereCheckoutLeftTrunk, headOf, restoreLink } from "./checkout.ts";
+import { changeSince } from "./changes.ts";
+import { checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./checkout.ts";
 import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { forgetMarked, marksLeftIn } from "./marks.ts";
 import { offerTo } from "./offer.ts";
 import { onTrunkOf } from "./on-trunk.ts";
+import { isTreeOfPassedFiles, keepPassedFiles } from "./passed-files.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
+import { leftoversOf } from "./release.ts";
 import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./remote.ts";
 import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { keepReviewedCommit } from "./reviewed.ts";
-import { baseOfStepCommit, isSealed, sealOn, settled } from "./seal.ts";
+import { baseOfStepCommit, isSealed, listPathsChangedByStep, sealOn, settled } from "./seal.ts";
 import { messageOf, trailerOf } from "./seal-message.ts";
 import { bringBack, isShelved, shelve } from "./shelf.ts";
+import { findStepsBehindLines } from "./steps-of-lines.ts";
 import { trackedFiles } from "./tracked.ts";
 import { readTrunkFile, readTrunkHead } from "./trunk-reading.ts";
 
@@ -49,8 +45,7 @@ export class GitWorkspaces implements Workspaces {
   private readonly endingWaits: Retries;
   /** The repositories and the workspaces that this boros already made ready. */
   private readonly readied = new Readied();
-  /** The last operation on each repository that the others must not overlap. */
-  private readonly turns = new Map<string, Promise<unknown>>();
+  private readonly turnsOfRepositories = new Map<string, Turns>();
 
   /**
    * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
@@ -80,13 +75,9 @@ export class GitWorkspaces implements Workspaces {
    * each other, so each waits for the one before. Work inside one workspace needs no turn.
    */
   private inTurn<Value>(repository: string, operation: () => Promise<Value>): Promise<Value> {
-    const before = this.turns.get(repository) ?? Promise.resolve();
-    const mine = before.then(operation, operation);
-    this.turns.set(
-      repository,
-      mine.catch(() => undefined),
-    );
-    return mine;
+    const turns = this.turnsOfRepositories.get(repository) ?? new Turns();
+    this.turnsOfRepositories.set(repository, turns);
+    return turns.take(operation);
   }
 
   /**
@@ -196,7 +187,7 @@ export class GitWorkspaces implements Workspaces {
   }
 
   /** It reads only, so it waits for no turn. */
-  async marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]> {
+  async marksLeft(project: ProjectConfig, stream: StreamId) {
     return marksLeftIn(await this.existing(project, stream));
   }
 
@@ -208,7 +199,7 @@ export class GitWorkspaces implements Workspaces {
     return commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project));
   }
 
-  async seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
+  seal: Workspaces["seal"] = async (project, stream, label) => {
     const checkout = await this.existing(project, stream);
     const branch = `${BRANCH_PREFIX}${stream}`;
     const trailer = trailerOf(stream, label);
@@ -219,9 +210,9 @@ export class GitWorkspaces implements Workspaces {
     // by itself is folded in, and so is the commit of this same step from before a review.
     const base = await baseOfStepCommit(checkout, trunkOf(project), stream, label.step);
     return sealOn(checkout, project.repository, { branch, base, message: messageOf(label, trailer) });
-  }
+  };
 
-  async candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate> {
+  async candidate(project: ProjectConfig, stream: StreamId, round: EffectId) {
     const checkout = await this.existing(project, stream);
     const commit = await candidateOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
     const patch = patchBeside(exportOf(this.workspacesDir, stream));
@@ -252,6 +243,16 @@ export class GitWorkspaces implements Workspaces {
   async onTrunk(project: ProjectConfig, _stream: StreamId, candidate: CommitId): Promise<CommitId> {
     await this.repositoryReady(project);
     return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteReading));
+  }
+
+  async hasFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId) {
+    await this.repositoryReady(project);
+    return isTreeOfPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit);
+  }
+
+  async keepFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId) {
+    await this.repositoryReady(project);
+    await keepPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit);
   }
 
   async trunkHead(project: ProjectConfig): Promise<CommitId> {
@@ -287,10 +288,13 @@ export class GitWorkspaces implements Workspaces {
   }
 
   async pathsChangedByStep(project: ProjectConfig, stream: StreamId, step: number): Promise<string[]> {
-    const checkout = await this.existing(project, stream);
-    const began = await baseOfStepCommit(checkout, trunkOf(project), stream, step);
-    return pathsChangedBetween(project.repository, began, await headOf(checkout));
+    return listPathsChangedByStep(await this.existing(project, stream), project, stream, step);
   }
+
+  stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (project, stream, judged, lines) => {
+    await this.repositoryReady(project);
+    return findStepsBehindLines({ project, branch: `${BRANCH_PREFIX}${stream}`, stream }, judged, lines);
+  };
 
   async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
     // Before its turn: making the repository ready, and bringing a folder back, take turns of their own.
@@ -309,18 +313,11 @@ export class GitWorkspaces implements Workspaces {
   private async integrateInTurn(project: ProjectConfig, stream: StreamId, verified: CommitId) {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
     if (checkout) await this.workspaceReady(project, stream, checkout);
-    const leftovers = {
-      workspace: this.pathOf(stream),
-      exported: exportOf(this.workspacesDir, stream),
-      patch: patchBeside(exportOf(this.workspacesDir, stream)),
-      branch: `${BRANCH_PREFIX}${stream}`,
-    };
+    const leftovers = leftoversOf(this.workspacesDir, stream, `${BRANCH_PREFIX}${stream}`);
     const { repository, trunk } = project;
     const { retries, remoteReading } = this;
     const remote = remoteOf(project);
-    return integrateStream(
-      { repository, trunk, project, stream, checkout, leftovers, retries, remote, remoteReading },
-      verified,
-    );
+    const entry = { repository, trunk, project, stream, checkout, leftovers, retries, remote, remoteReading };
+    return integrateStream(entry, verified);
   }
 }

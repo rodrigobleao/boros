@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "gift-cards-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 12,
+    "causedBy": "gift-cards-command-11",
+    "occurredAt": 1767100660000
+  },
+  "body": {
+    "type": "GatesFailed",
+    "purpose": "change",
+    "gate": "mutation",
+    "detail": "1 wrong change survived in the total of a gift card"
+  }
+}

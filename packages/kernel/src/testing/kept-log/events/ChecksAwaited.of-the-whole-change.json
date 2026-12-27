@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "gift-cards-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 10,
+    "causedBy": "gift-cards-command-09",
+    "occurredAt": 1767100540000
+  },
+  "body": {
+    "type": "ChecksAwaited",
+    "purpose": "change"
+  }
+}

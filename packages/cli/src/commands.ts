@@ -139,6 +139,8 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
       return `waiting to be planned${waiting(state.hold)}`;
     case "planning":
       return "planning";
+    case "checking":
+      return "waiting for the checks at the remote of its whole change";
     case "assessing":
       return "assessing what it changed";
     case "reviewing":
