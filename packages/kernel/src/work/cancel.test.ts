@@ -24,6 +24,7 @@ import {
   told,
 } from "../testing/telling.ts";
 import { apply, askOf, CHANGES } from "../testing/walk.ts";
+import { StreamCommandSchema } from "./commands.ts";
 import { decide } from "./decide.ts";
 import { evolve } from "./evolve.ts";
 import { ABSENT } from "./state.ts";
@@ -119,6 +120,20 @@ describe("a stream that is cancelled", () => {
       ok: false,
       refusal: { reason: "stale_report" },
     });
+  });
+
+  it("is parked at once when its integration has not begun, and asks for it again when it is taken up", () => {
+    const integrating = told(TEST_POLICY, reviewing(), approved).after;
+    const notBegun = { type: "CancelStream", why: "The feature was dropped.", integrationNotBegun: true };
+    const turn = told(TEST_POLICY, integrating, notBegun);
+    expect(turn.events).toEqual([
+      { type: "StreamParked", reason: "cancelled", detail: "The feature was dropped." },
+    ]);
+    expect(turn.after).toMatchObject({ status: "parked", at: { status: "integrating" } });
+    const takenUp = told(TEST_POLICY, turn.after, resume);
+    expect(takenUp.after.status).toBe("integrating");
+    expect(effectsOfTurn(takenUp)).toMatchObject([{ kind: "Integrate", ask: askOf(integrating) + 1 }]);
+    expect(StreamCommandSchema.safeParse({ ...notBegun, integrationNotBegun: false }).success).toBe(false);
   });
 
   it("is not stopped while it enters the trunk: by then it is too late to say no", () => {

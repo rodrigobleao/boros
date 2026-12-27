@@ -21,6 +21,7 @@ import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { carryOutSeal } from "./carry-out-seal.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
+import { recordThatIntegrationBegan } from "./entry-line.ts";
 import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
 import { logOf } from "./log.ts";
 import { noticeOf } from "./notice.ts";
@@ -222,11 +223,11 @@ function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, wh
   ]);
 }
 
-/** Whether an effect still waits to be carried out. One that a cancelled stream gave up does not. */
-function isWanted(app: Application, pending: PendingEffect): Promise<boolean> {
-  return app.store.transaction(async (tx) =>
-    (await tx.pendingEffects()).some((each) => each.id === pending.id),
-  );
+function takeUpEffectIfStillWanted(app: Application, pending: PendingEffect): Promise<boolean> {
+  return app.store.transaction(async (tx) => {
+    await recordThatIntegrationBegan(tx, pending);
+    return (await tx.pendingEffects()).some((each) => each.id === pending.id);
+  });
 }
 
 /**
@@ -270,7 +271,7 @@ function settle(app: Application, pending: PendingEffect, result: Attempt): Prom
  * stream is told why when it lasts. Left as an error, the effect would be carried out for ever.
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
-  if (!(await isWanted(app, pending))) return;
+  if (!(await takeUpEffectIfStillWanted(app, pending))) return;
   const result = await attempt(app, pending);
   try {
     await settle(app, pending, result);

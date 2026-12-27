@@ -193,6 +193,7 @@ export function steering(): StreamCommand[] {
     { type: "ResumeStream" },
     { type: "AuthorizeStream" },
     { type: "CancelStream", why: "no longer wanted" },
+    { type: "CancelStream", integrationNotBegun: true },
     { type: "AuthorizeStream", head: ANOTHER_COMMIT },
   ];
 }

@@ -77,10 +77,6 @@ export type PendingEffect = {
   readonly stream: StreamId;
   readonly origin: Origin;
   readonly effect: Effect;
-  /**
-   * The instant before which the effect is not tried again, because its last try failed. It is no
-   * part of the effect: the kernel never sees it, and an effect that never failed has none.
-   */
   readonly retryAt?: Instant;
 };
 

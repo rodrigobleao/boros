@@ -21,7 +21,7 @@ import {
 const CANCELLED = "The stream was cancelled.";
 
 export function onCancel(state: StreamState, command: CommandOf<"CancelStream">): Decision {
-  if (state.status === "integrating") return reject(state, "too_late");
+  if (state.status === "integrating" && !command.integrationNotBegun) return reject(state, "too_late");
   if (state.status === "parked" && state.reason === "cancelled") return accept([]);
   const parkable = isUnfinished(state) || state.status === "parked";
   if (!parkable || state.status === "stopping") return reject(state, "unexpected_command");

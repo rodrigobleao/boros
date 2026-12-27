@@ -1,4 +1,5 @@
 export { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./calls.ts";
+export { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 export { FakeChecks, type RanCheck } from "./checks.ts";
 export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";
@@ -7,6 +8,7 @@ export { type CodeMapUnderTest, describeCodeMap, type MakeCodeMap } from "./code
 export { callsIn, type Death, everyDeath, mortal } from "./deaths.ts";
 export { FakeDisk, ROOMY_BYTES } from "./disk.ts";
 export { type DiskUnderTest, describeDisk } from "./disk-contract.ts";
+export { ChecksAnsweredByHand, workUntilForgeAskedAboutEach } from "./entry-line.ts";
 export {
   directoryOf,
   type FakeEnding,

@@ -489,9 +489,9 @@ Neither does a diagnosis, a planning of what is left or a review that waits for 
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, wait for no place, and the move of the trunk waits only for the turn of its stream in the line.
 So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
-Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it unless it waits in the line as `integrating`, and it keeps its turn in the order of the streams.
+Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
-The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs, so nothing new is recorded for it.
+The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
 A stream is in the line while it is `integrating` or `reverifying`: it joins at the event that brings it to one of the two from any other status, it keeps its place while it goes from one to the other, and one that leaves and becomes ready again joins at the end.
 The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
 A caller may tell the scheduler which streams wait behind the first of their line: they want no place and hold none.
@@ -501,9 +501,11 @@ Any other effect of a stream that waits, as a notice that an earlier stop left, 
 So no other stream of boros enters between the moment the first is put on top of the trunk and the moment it ends, and the next is put on the trunk that the first left, once, unless someone outside boros moves it.
 A first that is refused there, clashes, is parked or is cancelled leaves the line, and the next goes on in the pass that follows, while an agent repairs the one that left.
 One whose integration failed and waits for its next try is still the first, and the others wait for it until it enters or is parked.
-The starts, the wait for a place and the next wake all ask for the line with the integrations that are being carried out at that moment: a stream whose assessment, review or notice is just ending does not count among them, and neither does one whose integration was given up by a cancel.
-Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the logs.
-`boros status` does not say yet where in the line a stream is.
+An integration is under way from the moment the work loop takes its effect up until that effect is done or given up, so also while it waits for its next try and after the boros that began it died.
+That it began is recorded in the store in the transaction that takes the effect up, in the place of the instant of its next try, as the first instant there is, which holds nothing back.
+So the starts, the wait for a place, the next wake and `boros status` all find the same line, whichever process asks: a stream whose assessment, review or notice is just ending does not count among those under way, and neither does one whose integration was given up by a cancel.
+Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the store.
+`boros status` says, after the status of each stream in a line, its position there and how many are in it, as `integrating, 2 of 3 in the line to the trunk`, and works it out at each reading from the logs and the effects that wait, by the rule of the work loop.
 
 A change that is committed is not started again.
 Once every step of a stream was sealed, checks at the remote that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
@@ -1003,8 +1005,9 @@ There are three orders, on the command line and in the API.
   Not one whose diagnosis, planning of what is left or review was put off by its runtime: it is parked at once and its work is ended, whether the hold is still in force or has ended and its agent started.
   The rules of a stream read no clock, so they go by the hold being set, and what such an agent consumed is then on no record and does not count against the budget of the stream.
   A run that ends with no word, or that waited for its next try after a failed one, is not tried after a pause: its failure is that last word at once.
-  A stream that is entering the trunk is not cancelled: the trunk may hold it already.
-  The rules of a stream do not see the line, so one that is `integrating` and waits for its turn is not cancelled either, though nothing of its entry began; one whose gates or checks run on top of the trunk is.
+  A stream that is entering the trunk is not cancelled: from the moment its integration began, also while it waits for its next try, the trunk may hold it already.
+  One that is `integrating` and whose integration has not begun, as while it waits for its turn in the line, is parked at once, and so is one whose gates or checks run on top of the trunk.
+  The rules of a stream see neither the line nor its effects, so the application reads in the store that the integration has not begun, and says it with the order, in the transaction that records it.
   A parked stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled one that needed authorization still needs it.
   The cancel gave that change up, so authorize refuses it too, and only a new request brings it again.
   A stream that was cancelled already changes nothing when it is cancelled again, and keeps the first words.

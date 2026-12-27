@@ -221,7 +221,11 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("ReportIntegration"), ...answering, outcome: IntegrationOutcomeSchema }),
   z.object({ type: z.literal("ReportEffectFailure"), ...answering, why: SummarySchema }),
-  z.object({ type: z.literal("CancelStream"), why: SummarySchema.min(1).optional() }),
+  z.object({
+    type: z.literal("CancelStream"),
+    why: SummarySchema.min(1).optional(),
+    integrationNotBegun: z.literal(true).optional(),
+  }),
   z.object({ type: z.literal("ResumeStream") }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),

@@ -1,11 +1,25 @@
-import { EffectIdSchema, EffectSchema, MS_PER_SECOND, PolicySchema, type StreamId } from "@boros/kernel";
+import {
+  EffectIdSchema,
+  EffectSchema,
+  InstantSchema,
+  MS_PER_SECOND,
+  PolicySchema,
+  type StreamId,
+} from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { streamsBehindFirstInLine, waitsForTurnInLine } from "./entry-line.ts";
+import {
+  hasIntegrationBegun,
+  positionsInEntryLine,
+  recordThatIntegrationBegan,
+  streamsBehindFirstInLine,
+  waitsForTurnInLine,
+} from "./entry-line.ts";
+import { streamsOf } from "./front.ts";
 import { logOf } from "./log.ts";
 import type { PendingEffect } from "./ports.ts";
 import { runUntilIdle } from "./run.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "./testing/checked-projects.ts";
-import { handClock } from "./testing/clocks.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import {
   ChecksAnsweredByHand,
   entriesInOrder,
@@ -72,6 +86,18 @@ describe("the effects that wait for the turn of their stream in the line", () =>
     expect(waiting.map(({ id }) => id)).toEqual(["effect-0", "effect-1", "effect-2"]);
   });
 
+  it("are the only ones for which it is recorded that an integration began", async () => {
+    const { store } = testApplication({});
+    await store.transaction((tx) => tx.enqueue(pending));
+    await store.transaction(async (tx) => {
+      for (const each of pending) await recordThatIntegrationBegan(tx, each);
+    });
+    const kept = await store.transaction((tx) => tx.pendingEffects());
+    const recorded = kept.filter(({ retryAt }) => retryAt !== undefined).map(({ id }) => id);
+    expect(recorded).toEqual(["effect-0", "effect-1", "effect-2"]);
+    expect(kept.filter(hasIntegrationBegun).map(({ id }) => id)).toEqual(recorded);
+  });
+
   it("are none of a stream that is not behind the first", () => {
     expect(pending.filter((each) => waitsForTurnInLine(each, new Set([first])))).toEqual([]);
   });
@@ -93,25 +119,80 @@ describe("the effects that wait for the turn of their stream in the line", () =>
 });
 
 describe("the stream whose integration counts as under way", () => {
-  it("is the one whose integration is being carried out, and not one with other work or with work that was given up", async () => {
+  it("is the one whose integration began, and not one with other work begun or with an integration that has not", async () => {
     const { app } = await firstWaitsForItsNextTry();
     const open = await app.store.transaction(async (tx) => [
       { id: first, ...(await logOf(tx, first)) },
       { id: second, ...(await logOf(tx, second)) },
     ]);
+    const begun = (pending: PendingEffect) => ({ ...pending, retryAt: InstantSchema.parse(0) });
+    const notBegun = (await pendingOf(app)).map(({ retryAt: _retryAt, ...pending }) => pending);
+    const secondBegun = notBegun.map((each) => (each.stream === second ? begun(each) : each));
     const notice = pendingEffect("notice", { kind: "Announce", ending: "parked" });
-    const pending = [notice, ...(await pendingOf(app))];
-    const integration = pending.find(
-      ({ stream, effect }) => stream === second && effect.kind === "Integrate",
-    );
-    if (!integration) throw new Error("The second stream does not wait to be integrated.");
-    const behindWith = (effect: PendingEffect["id"]) =>
-      streamsBehindFirstInLine(open, pending, new Map([[second, { effect }]]));
 
-    expect(streamsBehindFirstInLine(open, pending, new Map())).toEqual(new Set([second]));
-    expect(behindWith(integration.id)).toEqual(new Set([first]));
-    expect(behindWith(notice.id)).toEqual(new Set([second]));
-    expect(behindWith(EffectIdSchema.parse("given-up"))).toEqual(new Set([second]));
+    expect(streamsBehindFirstInLine(open, notBegun)).toEqual(new Set([second]));
+    expect(streamsBehindFirstInLine(open, secondBegun)).toEqual(new Set([first]));
+    expect(streamsBehindFirstInLine(open, [begun(notice), ...notBegun])).toEqual(new Set([second]));
+  });
+
+  it.each([
+    { when: "at the same instant", clockMovesMs: 0 },
+    { when: "at an earlier one, after the clock was set back", clockMovesMs: -500 },
+  ])(
+    "keeps its turn, and shows it, while it waits for its next try, though one created before it becomes ready $when",
+    async ({ clockMovesMs }) => {
+      const clock = handClock();
+      const checks = new ChecksAnsweredByHand();
+      const app = testApplication({ project: PROJECT_CHECKED_ONCE_WHOLE, checks, clock });
+      failNextIntegrationOf(app, second);
+      const { working } = await workUntilForgeAskedAboutEach(app, checks, [first, second]);
+      const triedAgainAt = clock.now() + FIRST_PAUSE_MS;
+      checks.answerQuestion(1);
+      await until(async () => (await pendingOf(app)).some(({ retryAt }) => retryAt === triedAgainAt));
+      clock.advance(clockMovesMs);
+      checks.answerQuestion(0);
+      await working;
+      expect((await statusOf(app, first)).status).toBe("integrating");
+      expect(entriesInOrder(app)).toEqual([]);
+      const positions = await positionsInEntryLine(app, await streamsOf(app, PROJECT_CHECKED_ONCE_WHOLE));
+      expect(Object.fromEntries(positions)).toEqual({
+        "stream-2": { position: 1, streamsInLine: 2 },
+        "stream-1": { position: 2, streamsInLine: 2 },
+      });
+
+      clock.advance(FIRST_PAUSE_MS - clockMovesMs);
+      checks.passAllFromNowOn();
+      await runUntilIdle(app);
+      expect(entriesInOrder(app)).toEqual([second, first]);
+    },
+  );
+
+  it("is asked for again at once by the next boros, though the clock was set back when the one before died", async () => {
+    const clock = handClock();
+    const checks = new ChecksAnsweredByHand();
+    const parts = { project: PROJECT_CHECKED_ONCE_WHOLE, checks, clock };
+    const dying = testApplication(parts);
+    const { world, store } = dying;
+    const ordered: StreamId[] = [];
+    const integrate = world.integrate.bind(world);
+    world.integrate = (_project, stream) => {
+      ordered.push(stream);
+      return new Promise(() => {});
+    };
+    await workUntilForgeAskedAboutEach(dying, checks, [first, second]);
+    checks.answerQuestion(1);
+    await until(() => ordered.length === 1);
+    checks.answerQuestion(0);
+    await until(async () => (await statusOf(dying, first)).status === "integrating");
+    await letWorkSettle();
+    expect(ordered).toEqual([second]);
+
+    world.integrate = integrate;
+    clock.advance(-500);
+    checks.passAllFromNowOn();
+    const next = testApplication({ ...parts, store, world, ids: sequentialIds("next") });
+    await runUntilIdle(next);
+    expect(entriesInOrder(next)).toEqual([second, first]);
   });
 
   it("keeps its turn though one created before it becomes ready at the same instant", async () => {

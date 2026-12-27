@@ -1,0 +1,5 @@
+{
+  "type": "CancelStream",
+  "why": "The search box is no longer wanted.",
+  "integrationNotBegun": true
+}

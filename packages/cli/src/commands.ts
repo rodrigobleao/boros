@@ -8,7 +8,9 @@ import {
   changedNothing,
   countWithNoun,
   gateRefusalBehindPark,
+  type PositionInEntryLine,
   type ProjectConfig,
+  positionsInEntryLine,
   type Steering,
   type StoredEvent,
   standingOf,
@@ -150,6 +152,10 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
   }
 }
 
+function describePositionInEntryLine(found: PositionInEntryLine | undefined): string {
+  return found === undefined ? "" : `, ${found.position} of ${found.streamsInLine} in the line to the trunk`;
+}
+
 /**
  * One line per stream of the projects of this boros, in the order they were created: where it is,
  * and what its sessions consumed.
@@ -157,9 +163,12 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
 export async function overview(app: Application): Promise<string[]> {
   const lines: string[] = [];
   for (const project of app.projects.all()) {
-    for (const { id, state, history, sessions, usage } of await streamsOf(app, project)) {
+    const streams = await streamsOf(app, project);
+    const positions = await positionsInEntryLine(app, streams);
+    for (const { id, state, history, sessions, usage } of streams) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
-      lines.push(`${id}  ${describeState(state, history)}${consumed}`);
+      const inLine = describePositionInEntryLine(positions.get(id));
+      lines.push(`${id}  ${describeState(state, history)}${inLine}${consumed}`);
     }
   }
   return lines;

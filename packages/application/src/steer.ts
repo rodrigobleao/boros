@@ -1,14 +1,15 @@
 import type { CommandMeta, StreamCommand, StreamId } from "@boros/kernel";
+import { hasIntegrationBegun } from "./entry-line.ts";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { stateOf } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import { workOf } from "./work.ts";
 
 /** What whoever answers for the work may tell a stream: stop, go on, or enter the trunk. */
-export type Steering = Extract<
-  StreamCommand,
-  { readonly type: "CancelStream" | "ResumeStream" | "AuthorizeStream" }
->;
+export type Steering =
+  CancelOrder | Extract<StreamCommand, { readonly type: "ResumeStream" | "AuthorizeStream" }>;
+
+type CancelOrder = Omit<Extract<StreamCommand, { readonly type: "CancelStream" }>, "integrationNotBegun">;
 
 type Cancelled = { readonly result: CommandResult; readonly toStop: readonly PendingEffect[] };
 
@@ -16,11 +17,13 @@ function cancelIn(
   app: Application,
   meta: CommandMeta,
   stream: StreamId,
-  command: Steering,
+  order: CancelOrder,
 ): Promise<Cancelled> {
   return app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
     const waitedFor = pending.filter((each) => each.stream === stream && "ask" in each.effect);
+    const notBegun = waitedFor.some((each) => !hasIntegrationBegun(each));
+    const command = notBegun ? ({ ...order, integrationNotBegun: true } as const) : order;
     const result = await handleCommand(app, tx, meta, stream, command);
     if (result.kind !== "accepted") return { result, toStop: [] };
     const parked = stateOf(await tx.eventsOf(stream)).status === "parked";

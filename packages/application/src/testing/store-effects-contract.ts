@@ -106,6 +106,17 @@ export function describeEffectsInStore(
       await store.close();
     });
 
+    it("still has the first instant there is as the one of the next try, after a process starts again", async () => {
+      const first = await open();
+      const pending = effect("effect-1", "stream-a");
+      const retryAt = InstantSchema.parse(0);
+      await first.transaction((tx) => tx.enqueue([pending]));
+      await first.transaction((tx) => tx.postponeEffect(pending.id, retryAt));
+      const store = await again(first);
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([{ ...pending, retryAt }]);
+      await store.close();
+    });
+
     it("still has the instant of the next try after a process starts again", async () => {
       const first = await open();
       const pending = effect("effect-1", "stream-a");

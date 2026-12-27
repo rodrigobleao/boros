@@ -181,27 +181,6 @@ describe("a stream that is cancelled at another moment", () => {
     expect(app.world.stopped).toEqual([]);
   });
 
-  it("is refused while the stream enters the trunk, and the trunk then takes it", async () => {
-    const app = testApplication({});
-    await plan(app, stream, oneStep);
-    await startReadyStreams(app);
-    // The run, the gates, the commit and the look at the change: then the trunk is asked.
-    for (let effects = 0; effects < 4; effects++) {
-      const [next] = await pendingOf(app);
-      if (next) await dispatch(app, next);
-    }
-    expect(await pendingOf(app)).toMatchObject([{ effect: { kind: "Integrate" } }]);
-
-    expect(await tell(app, stream, cancel)).toMatchObject({
-      kind: "rejected",
-      rejection: { reason: "too_late", status: "integrating" },
-    });
-    expect(await pendingOf(app)).toMatchObject([{ effect: { kind: "Integrate" } }]);
-    expect(app.world.stopped).toEqual([]);
-    await runUntilIdle(app);
-    expect((await statusOf(app, stream)).status).toBe("merged");
-  });
-
   it("leaves the other streams as they were", async () => {
     const app = testApplication({ policy: PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 2 }) });
     const other = StreamIdSchema.parse("stream-2");

@@ -90,7 +90,7 @@ describe("three streams that change different files and are ready to enter at on
     expect(pending.map(({ stream, effect, retryAt }) => [stream, effect.kind, retryAt])).toEqual([
       [first, "Integrate", undefined],
       [second, "Integrate", undefined],
-      [third, "AwaitChecks", undefined],
+      [third, "AwaitChecks", 0],
     ]);
 
     checks.passAllFromNowOn();
@@ -168,6 +168,46 @@ describe("the first of the line, when it leaves the line without entering", () =
     await runPastPauses(app, clock);
     expect(await statusOf(app, first)).toMatchObject({ status: "parked", reason: "effect_failed" });
     expect(await statusesOf(app, [second])).toEqual(["merged"]);
+  });
+});
+
+describe("a stream that is cancelled while it waits behind the first of the line", () => {
+  it("leaves the line at once with nothing of its integration begun, and joins at the end when it is taken up again", async () => {
+    const { app, checks, records, repository } = shopWithForgeAnsweredByHand();
+    const { working, lookAgain } = await workUntilForgeAskedAboutEach(app, checks, [first, second, third]);
+    repository.land("notes.txt", "from elsewhere\n");
+    for (const question of [0, 1, 2]) checks.answerQuestion(question);
+    await checks.untilAsked(4);
+    expect(await tell(app, second, { type: "CancelStream" })).toMatchObject({ kind: "accepted" });
+    await lookAgain();
+    expect(await statusOf(app, second)).toMatchObject({ status: "parked", reason: "cancelled" });
+    expect(await tell(app, second, { type: "ResumeStream" })).toMatchObject({ kind: "accepted" });
+    await lookAgain();
+    expect(await statusesOf(app, [first, second, third])).toEqual([
+      "reverifying",
+      "integrating",
+      "integrating",
+    ]);
+    expect(checks.judged).toHaveLength(4);
+    expect(records.asked.map(({ stream }) => stream)).toEqual([first]);
+
+    checks.passAllFromNowOn();
+    await working;
+    expect(entriesInOrder(app)).toEqual([first, third, second]);
+  });
+
+  it("never enters the trunk, and the one behind it enters after the first", async () => {
+    const { app, checks, repository } = shopWithForgeAnsweredByHand();
+    const { working } = await workUntilForgeAskedAboutEach(app, checks, [first, second, third]);
+    repository.land("notes.txt", "from elsewhere\n");
+    for (const question of [0, 1, 2]) checks.answerQuestion(question);
+    await checks.untilAsked(4);
+    await tell(app, second, { type: "CancelStream" });
+
+    checks.passAllFromNowOn();
+    await working;
+    expect(entriesInOrder(app)).toEqual([first, third]);
+    expect(await statusesOf(app, [first, second, third])).toEqual(["merged", "parked", "merged"]);
   });
 });
 
