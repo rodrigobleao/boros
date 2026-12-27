@@ -788,9 +788,19 @@ A tree that was not checked before is told apart by finding no such run, and eve
 So everything runs on a push made by hand and on a merge that changed the tree, when the only runs with that tree failed, were cancelled, have not ended or are of the trunk itself, and when GitHub did not give the list or it could not be read; the log of `earlier-run` says which.
 `key-scan` runs on every push: an equal tree says nothing of a key that one commit added and the next took out.
 Since the trunk may stand on the run of a branch alone, that run judges all that the branch brings and not only its last push: `pattern-scan` reads there every file of code that the branch changed since it left the trunk, so a line that refused an earlier push refuses the next one too, and it reads every file of code when the trunk already holds the commit.
-On a branch under `boros/checks/` the job `earlier-run` is skipped and every other job runs; `key-scan` and the shards of the mutation gate wait for no other job there, so the list that boros reads never holds only a skipped check.
+On a branch under `boros/checks/` the jobs `earlier-run` and `stands-on-run` are skipped, `static` runs only when the branch is one of work by hand, and every other job runs; `key-scan` and the shards of the mutation gate wait for no other job there, so the list that boros reads never holds only skipped checks.
 The list of runs is read with no token and within a time limit.
 That call to GitHub was not tried from the sandbox where it was written, which does not reach GitHub: the tests run the script of the job with a stand-in for the program that calls.
+
+In this repository each check of a stream runs in one place.
+Lint, typecheck and rules run as gates of this machine for the work of boros, after every session and again after every rebase.
+The tests, the sandbox on macOS, the two scans and the mutation gate run at the forge.
+Lint, typecheck and rules answer the same on the same tree, so the forge runs them, in the job `static`, only for a push that boros did not check here.
+That is a push made by hand to the trunk, when no earlier run answers for its tree, and a push to a branch under `boros/checks/hand-`, which is how work by hand is offered.
+Leaving `static` out for a stream is safe because every tree that boros takes into the trunk passed the gates here, after its last rebase too, so the trunk may stand on a run that skipped it.
+That holds while the project file of this repository names the three commands as gates, and while work by hand is offered under that prefix: any other branch under `boros/checks/` is taken for one of a stream.
+The condition of the job names the branches that are left out and not those that are let in, so a ref of any other kind would run it.
+The name `static` does not belong in `checks.certain` of that project file: the forge lists the check as skipped for a stream, which passes it, and it refuses nothing there.
 
 The summary is made from the events inside its window, but for two things.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.

@@ -142,6 +142,42 @@ describe("a project whose checks run at its remote", () => {
     TIMEOUT_MS,
   );
 
+  it.each([
+    { how: "does not list the check static", ofStatic: [] },
+    { how: "lists the check static as skipped", ofStatic: [{ name: "static", conclusion: "skipped" }] },
+  ])(
+    "takes a change into the trunk, asking once and refusing nothing, when the forge $how",
+    async ({ ofStatic }) => {
+      github.answer = answerChecksOf(REPOSITORY, (commit) => {
+        judged.push(commit);
+        return [{ name: "verify", conclusion: "success" }, ...ofStatic];
+      });
+      project = ProjectConfigSchema.parse({
+        ...project,
+        checks: { repository: REPOSITORY, certain: ["verify"] },
+      });
+      const { lines, kinds } = await deliver();
+
+      expect(project.gates.map((gate) => gate.name)).toEqual(["check"]);
+      expect(lines).toEqual([expect.stringMatching(/^books {2}merged at /)]);
+      expect(kinds).toEqual([
+        "StreamPlanned",
+        "RunStarted",
+        "RunSucceeded",
+        "GatesPassed",
+        "StepSealed",
+        "ChecksAwaited",
+        "GatesPassed",
+        "ChangeAssessed",
+        "StreamMerged",
+        "TrunkPassed",
+      ]);
+      const entered = await commitAt(remote, "main");
+      expect(judged).toEqual([entered, entered]);
+    },
+    TIMEOUT_MS,
+  );
+
   it(
     "sends the work back to its agent when a check there refuses it, and takes it in when the check passes",
     async () => {

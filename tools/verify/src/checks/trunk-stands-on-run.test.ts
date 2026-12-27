@@ -87,7 +87,7 @@ describe("the jobs of the workflow, on a trunk whose tree may have passed alread
     expect(early.steps[0]?.env).toEqual({ TREE: pasted("github.event.head_commit.tree_id") });
   });
 
-  it.each(["static", "verify", "sandbox-on-macos", "pattern-scan"])(
+  it.each(["verify", "sandbox-on-macos", "pattern-scan"])(
     "run %s only when no earlier run was found, and also where the early job was skipped",
     (key) => {
       expect(jobNamed(key).needs).toBe("earlier-run");

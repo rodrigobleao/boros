@@ -320,8 +320,10 @@ stops in the code and the documents that show it.
 ## How it is held to its own rules
 
 - **`pnpm verify`** is the definition of ready: formatter, linter with
-  [the rules of this repository](lint-rules/README.md), type check, repository rules and tests. The forge
-  runs it on each push to this branch, with [a check of the dependencies](.github/workflows/dependencies.yml).
+  [the rules of this repository](lint-rules/README.md), type check, repository rules and tests. On the
+  work of boros all of it but the tests runs as gates of the machine that boros works on, and the forge
+  runs the tests. The forge runs the whole of it on a push that boros did not check, as one made by hand,
+  and [a check of the dependencies](.github/workflows/dependencies.yml) on each push to this branch.
 - **Properties and contracts.** The rules of the kernel are tested over generated sequences of commands.
   Seven ports have one suite each, which the adapter and the fake of the tests both pass: the store, the
   workspaces, the two seams of a run, the inbox, what is under way, the checks at the remote. The gates,

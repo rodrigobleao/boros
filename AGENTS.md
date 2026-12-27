@@ -96,7 +96,7 @@ wait minutes before they fail: most of `packages/api` and `packages/jobs`, the s
 adapters that start programs. `mutation.json` lists them, under `notInARun`. So `pnpm verify` and `pnpm test` end at
 once there, saying so. Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests of the files you changed and the tests you wrote, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`, and not a whole package or the whole suite: several runs share one machine. Run a command and read its end: do not wait with `sleep` or a loop for a command you started.
 Do not run the mutation check before you hand the work over: the forge runs it once on the whole change, after the last step, and a refusal comes back to a run. Only when it sent you back with a refusal may you run it, and only for the files the refusal named: write `git diff --merge-base main -- <files>` to a file under `$TMPDIR`, then run `pnpm mutation --patch <that file>`. Inside a run it leaves out the test files that cannot pass there and names them, and the forge runs them.
-The whole verification runs then too, at the forge, which has what those tests need, and what it finds comes back to a run.
+All the tests run then too, at the forge, which has what they need, and what it finds comes back to a run. Lint, typecheck and rules are not asked there again: they are gates of the machine of boros, after every session and every rebase.
 
 ## Files
 

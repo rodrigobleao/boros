@@ -3,7 +3,7 @@ name: verify
 # It runs on the trunk, and on what boros offers of a stream before the stream may enter the trunk:
 # boros waits for the checks of that commit and takes them for gates, so that the machine it works on
 # is free for the next stream. A pull request starts nothing: boros opens one only from a branch under
-# `boros/checks/`, and the push of that branch already runs these checks on the same commit.
+# `boros/checks/`, and the push of that branch already starts this workflow on the same commit.
 #
 # A push to the trunk whose tree already passed on a branch under `boros/checks/` stands on that run: the
 # job `earlier-run` looks for it by the tree, the jobs that judge the tree do not run, and a job named
@@ -94,13 +94,12 @@ jobs:
         run: echo "The trunk stands on $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN, where the tree of this push passed."
 
   # Lint, the types and the rules of the repository say the same whenever they are asked about the same
-  # tree, so they run in a job of their own: a project names this check as certain, and its refusal is
-  # not asked again. The tests, which may fail now and then, are in the next job.
+  # tree, so they run in a job of their own. The tests, which may fail now and then, are in the next job.
   # On a branch `earlier-run` is skipped, and GitHub skips with it a job that needs it, unless the job's
   # condition says otherwise: `!cancelled()` does, here and in the other jobs that judge the tree.
   static:
     needs: earlier-run
-    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' && (!startsWith(github.ref, 'refs/heads/boros/checks/') || startsWith(github.ref, 'refs/heads/boros/checks/hand-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
