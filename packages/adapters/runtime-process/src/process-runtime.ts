@@ -3,17 +3,28 @@ import { join, relative, resolve, sep } from "node:path";
 import {
   type AgentRuntime,
   type EffectRef,
+  type LeftByWork,
   type RunReport,
   RunReportSchema,
   type RunRequest,
   type Troubles,
 } from "@boros/application";
-import { foldersOfJobsUnderWay, type JobCommand, startJob, stopJob, waitForJob } from "@boros/jobs";
+import {
+  endProcessesLeftByEndedJobs,
+  foldersOfJobsUnderWay,
+  type JobCommand,
+  type LeftByEndedJob,
+  processesEndedAfterJobs,
+  startJob,
+  stopJob,
+  waitForJob,
+} from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { writeRequestAllAtOnce } from "./run-folder.ts";
 
 const RUN_DEPTH = 2;
+const THE_FOLDER_ITSELF = 0;
 
 function reportLeftByEndedRun(result: unknown, dir: string): RunReport {
   const report = RunReportSchema.safeParse(result);
@@ -63,14 +74,39 @@ export class ProcessRuntime implements AgentRuntime {
     await stopJob(this.folderOfRun(run));
   }
 
+  private runsNamedByFolder(folder: string): EffectRef[] {
+    const [streamName, runName] = relative(this.runsDir, folder).split(sep);
+    const stream = StreamIdSchema.safeParse(streamName);
+    const id = EffectIdSchema.safeParse(runName);
+    return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
+  }
+
   async underWay(): Promise<EffectRef[]> {
     const folders = await foldersOfJobsUnderWay(this.runsDir, RUN_DEPTH);
-    return folders.flatMap((folder) => {
-      const [streamName, runName] = relative(this.runsDir, folder).split(sep);
-      const stream = StreamIdSchema.safeParse(streamName);
-      const id = EffectIdSchema.safeParse(runName);
-      return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
-    });
+    return folders.flatMap((folder) => this.runsNamedByFolder(folder));
+  }
+
+  private tellWhatRunLeft(left: LeftByEndedJob): LeftByWork[] {
+    const { folder } = left;
+    if (left.kind === "failed")
+      return [{ kind: "failed", why: `What ended runs left in ${folder} may still be running: ${left.why}` }];
+    const start = `${relative(this.runsDir, folder)}:${left.start}`;
+    return this.runsNamedByFolder(folder).map((ref) => ({
+      kind: "ended",
+      work: { kind: "run", ref },
+      start,
+      count: left.count,
+    }));
+  }
+
+  async endProcessesLeftByEndedRuns(): Promise<LeftByWork[]> {
+    const left = await endProcessesLeftByEndedJobs(this.runsDir, RUN_DEPTH);
+    return left.flatMap((each) => this.tellWhatRunLeft(each));
+  }
+
+  async processesEndedAfterRun(run: EffectRef): Promise<LeftByWork[]> {
+    const left = await processesEndedAfterJobs(this.folderOfRun(run), THE_FOLDER_ITSELF);
+    return left.flatMap((each) => this.tellWhatRunLeft(each));
   }
 
   async start(request: RunRequest): Promise<RunReport> {

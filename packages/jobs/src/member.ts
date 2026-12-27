@@ -1,4 +1,4 @@
-import { utimesSync, writeFileSync } from "node:fs";
+import { utimesSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import {
   ALIVE_FILE,
@@ -11,6 +11,7 @@ import {
   STOP_POLL_MS,
 } from "./constants.ts";
 import { isStopped, writeWhole } from "./job-files.ts";
+import { LeaderLooks } from "./leader-looks.ts";
 import { killGroup, ownStart } from "./process-table.ts";
 
 export type JobMembership = {
@@ -23,6 +24,10 @@ export type JobMembership = {
   readonly stopped: AbortSignal;
 };
 
+function tellInOutputOfJob(text: string): void {
+  writeSync(process.stderr.fd, text);
+}
+
 /**
  * What a process does first when it runs as a job: it names itself in the folder of the job, keeps
  * saying that it is alive, and makes sure that nothing it started outlives it.
@@ -32,7 +37,8 @@ export type JobMembership = {
  * the name: so one of the two always sees the other. From then on it keeps looking for the mark.
  */
 export function joinJob(dir: string): JobMembership {
-  writeWhole(join(dir, JOB_FILE), { pid: process.pid, startedAt: ownStart() });
+  const self = { pid: process.pid, startedAt: ownStart() };
+  writeWhole(join(dir, JOB_FILE), self);
   const sharedStop = process.env[SHARED_STOP_VARIABLE];
   if (isStopped(dir, sharedStop)) process.exit();
   const told = new AbortController();
@@ -55,8 +61,13 @@ export function joinJob(dir: string): JobMembership {
     process.on("exit", () => killGroup(process.pid));
   }
 
+  const looks =
+    process.env[LEADER_VARIABLE] === undefined ? undefined : new LeaderLooks(dir, self, tellInOutputOfJob);
+  looks?.lookAtEachInterval();
+
   return {
     finish(result) {
+      looks?.lookAndBlock();
       writeWhole(join(dir, RESULT_FILE), result);
       process.exit();
     },

@@ -59,6 +59,12 @@ export function underWayOf(runtime: ProcessRuntime, gates: CommandGates): UnderW
       ...(await runtime.underWay()).map((ref): Work => ({ kind: "run", ref })),
       ...(await gates.underWay()).map((ref): Work => ({ kind: "gates", ref })),
     ],
+    endProcessesLeftByEndedWork: async () => [
+      ...(await runtime.endProcessesLeftByEndedRuns()),
+      ...(await gates.endProcessesLeftByEndedRounds()),
+    ],
+    processesEndedAfterWork: ({ kind, ref }) =>
+      kind === "run" ? runtime.processesEndedAfterRun(ref) : gates.processesEndedAfterRound(ref),
   };
 }
 

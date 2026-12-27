@@ -10,7 +10,7 @@ import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 import { FIRST_READING } from "../work/trunk.ts";
-import { recordAt, trunkReports } from "./asked-by-nothing.ts";
+import { processesEndedAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   baseReportedAt,
   findingsAgainstPlanAt,
@@ -223,6 +223,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     { type: "ReportLocalGatesPassed", ask },
     recordAt(turn),
+    processesEndedAt(turn),
     { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),

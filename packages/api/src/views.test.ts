@@ -12,7 +12,7 @@ import {
   testApplication,
   until,
 } from "@boros/application/testing";
-import { ActorIdSchema, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
+import { ActorIdSchema, EffectIdSchema, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { openApiOf } from "./openapi.ts";
 import { ROUTES } from "./routes.ts";
@@ -153,6 +153,21 @@ describe("the card of a cancelled stream", () => {
     if (!reading) throw new Error("The stream was not found.");
     const history = reading.history.filter((event) => event.body.type !== "WorkStopped");
     expect(history.at(-2)?.body.type).toBe("StreamStopping");
+    expect(viewOf({ ...reading, history })).toMatchObject({ status: "parked", cancelledBy: ana });
+  });
+
+  it("names the stop, not boros, when processes left by the stopped work were ended before the parking and after it", async () => {
+    const { app } = await cancelledAtWork();
+    const reading = await streamOf(app, TEST_PROJECT, stream);
+    const last = reading?.history.at(-1);
+    if (!reading || !last) throw new Error("The stream was not found.");
+    const effect = EffectIdSchema.parse("effect-1");
+    const processesEnded = {
+      ...last,
+      body: { type: "ProcessesEnded", work: "run", effect, count: 2 } as const,
+    };
+    expect(last).toMatchObject({ meta: { actor: { kind: "system" } }, body: { type: "StreamParked" } });
+    const history = [...reading.history.slice(0, -1), processesEnded, last, processesEnded];
     expect(viewOf({ ...reading, history })).toMatchObject({ status: "parked", cancelledBy: ana });
   });
 

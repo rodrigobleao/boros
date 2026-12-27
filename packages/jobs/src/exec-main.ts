@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { timerDelayMs } from "@boros/kernel";
-import { COMMAND_FILE } from "./constants.ts";
+import { COMMAND_FILE, MARKS_VARIABLE } from "./constants.ts";
 import { type ExecResult, ExecSpecSchema } from "./exec.ts";
 import { readJson } from "./job-files.ts";
 import { joinJob } from "./member.ts";
@@ -13,10 +13,11 @@ import { joinJob } from "./member.ts";
 const dir = process.argv.at(-1) ?? "";
 const job = joinJob(dir);
 const spec = ExecSpecSchema.parse(readJson(join(dir, COMMAND_FILE)));
+const environment = { ...spec.env, [MARKS_VARIABLE]: process.env[MARKS_VARIABLE] };
 
 function startCommandOrFinishJob(): ChildProcess {
   try {
-    return spawn(spec.program, spec.args, { cwd: spec.cwd, env: spec.env, stdio: "inherit" });
+    return spawn(spec.program, spec.args, { cwd: spec.cwd, env: environment, stdio: "inherit" });
   } catch (error) {
     const notStarted: ExecResult = { exitCode: null, timedOut: false, startError: String(error) };
     return job.finish(notStarted);

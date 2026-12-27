@@ -6,7 +6,8 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { nodeJob } from "./exec.ts";
-import { ownStart, startInStat, startOf } from "./process-table.ts";
+import { kill, membersOf, ownStart, startInStat, startOf } from "./process-table.ts";
+import { startSleeperOfNoJob } from "./testing/sleepers.ts";
 
 /** The line that Linux keeps for a process, with its start as the twenty-second field. */
 const statOf = (name: string, state: string, start: number) =>
@@ -42,6 +43,19 @@ describe("the start of a living process", () => {
   it("is nothing for a process that does not exist", async () => {
     // The largest id a process may have on the systems boros runs on is far below this.
     expect(await startOf(2_000_000_000)).toBeUndefined();
+  });
+});
+
+describe("the members of a group of processes", () => {
+  it("are the ones of that group and no other process of the machine", async () => {
+    const sleeper = startSleeperOfNoJob();
+    try {
+      expect(await membersOf(sleeper)).toEqual([
+        { pid: sleeper, group: sleeper, startedAtMs: expect.any(Number) },
+      ]);
+    } finally {
+      kill(sleeper);
+    }
   });
 });
 

@@ -72,7 +72,8 @@ describe("the change of a stream, whatever is asked of it and in whatever order"
   it("is let in only as the commit that the stream kept, and by nothing but an authorization", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const turn of walk(steps, limits, picks, true)) {
+        const changesNothing = ({ command }: Turn) => command.type === "RecordProcessesEnded";
+        for (const turn of walk(steps, limits, picks, true).filter((each) => !changesNothing(each))) {
           const waits = turn.before.status === "parked" && turn.before.reason === "needs_authorization";
           if (!waits || turn.events.length === 0) continue;
           // A cancel gives the change up: it stays parked, and lets nothing in.

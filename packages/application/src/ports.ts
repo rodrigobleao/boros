@@ -35,6 +35,7 @@ import type { RehearsalTurns } from "./rehearsal.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 import type { Troubles } from "./troubles.ts";
+import type { LeftByWork } from "./work.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -383,6 +384,8 @@ export interface UnderWay {
   stop(work: Work): Promise<void>;
   /** Everything that is under way right now, whoever started it. */
   list(): Promise<Work[]>;
+  endProcessesLeftByEndedWork(): Promise<LeftByWork[]>;
+  processesEndedAfterWork(work: Work): Promise<LeftByWork[]>;
 }
 
 export interface Notifier {

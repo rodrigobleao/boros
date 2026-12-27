@@ -71,6 +71,13 @@ export function spawnedAt(dir: string): number | undefined {
   return modifiedAt(join(dir, SPAWNED_FILE));
 }
 
+export function markOfStart(dir: string): string | undefined {
+  const path = join(dir, SPAWNED_FILE);
+  // why: an older boros left this file empty, and nothing is no JSON; held by "is nothing when the file is empty, as an older boros left it"
+  if (statSync(path, { throwIfNoEntry: false })?.size === 0) return undefined;
+  return z.string().optional().parse(readJson(path));
+}
+
 /** The folders in a folder, by name. None when the folder is not there. */
 export function foldersIn(dir: string): string[] {
   try {

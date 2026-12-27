@@ -1,6 +1,7 @@
 import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
+import { eventsUpToEntryIntoTrunk, leaveOutProcessesEnded } from "./events-left-out.ts";
 import { writeFact } from "./evidence-fact.ts";
-import { eventsUpToEntryIntoTrunk, sessionsOf, stateOf, usageOf } from "./history.ts";
+import { sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { countWithNoun } from "./text.ts";
 
@@ -39,7 +40,7 @@ const GATE_ENDINGS: ReadonlySet<string> = new Set([
 function timeSpentWorking(history: History, first: number): number {
   let work = usageOf(history).durationMs;
   let before = first;
-  for (const { body, meta } of history) {
+  for (const { body, meta } of leaveOutProcessesEnded(history)) {
     if (GATE_ENDINGS.has(body.type)) work += meta.occurredAt - before;
     before = meta.occurredAt;
   }

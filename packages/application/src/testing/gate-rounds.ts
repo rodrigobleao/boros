@@ -9,6 +9,7 @@ import {
 import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
 import type { EffectRef } from "../run-contract.ts";
+import type { FakeProcessesLeft } from "./work-outside.ts";
 
 export type FakeGate =
   | { readonly kind: "passed" }
@@ -132,6 +133,11 @@ function removeRoundFromWork(work: Work[], { stream, id }: EffectRef): void {
 export class RememberedGates {
   private readonly kept = new Map<string, { readonly asked: string; readonly ended: FakeGate }>();
   readonly underWay = new RoundsUnderWay();
+  private readonly processesLeft: FakeProcessesLeft;
+
+  constructor(processesLeft: FakeProcessesLeft) {
+    this.processesLeft = processesLeft;
+  }
 
   /** The gates run one after the other, and the first that does not pass ends the round. */
   walk(request: GateRequest, onGate: OnGate): EndingOfRound {
@@ -151,8 +157,12 @@ export class RememberedGates {
   }
 
   async waitForScriptedRound(request: GateRequest, outcome: ReturnType<OnRound>): Promise<EndingOfRound> {
-    const scripted = "kind" in outcome ? outcome : await this.underWay.waitForRound(request.ref, outcome);
-    return placeRefusalOfScriptedRound(request, scripted);
+    try {
+      const scripted = "kind" in outcome ? outcome : await this.underWay.waitForRound(request.ref, outcome);
+      return placeRefusalOfScriptedRound(request, scripted);
+    } finally {
+      this.processesLeft.endAfterWork({ kind: "gates", ref: request.ref });
+    }
   }
 
   evidenceOfFailedGate(request: GateRequest): GateEvidence | undefined {
@@ -170,6 +180,7 @@ export class RememberedGates {
 
   forgetRound(ref: EffectRef, listsOfWork: readonly Work[][]): void {
     for (const work of listsOfWork) removeRoundFromWork(work, ref);
+    this.processesLeft.forgetWork({ kind: "gates", ref });
     this.underWay.cutRoundShort(ref);
     const { stream, id } = ref;
     const startOfItsPlaces = JSON.stringify([stream, id]).replace(/\]$/, ",");

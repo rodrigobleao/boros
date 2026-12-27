@@ -15,6 +15,7 @@ import {
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
+import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
   ChangeFailureSchema,
@@ -171,6 +172,7 @@ export const stepEventSchemas = [
     commit: CommitIdSchema,
     outside: OutsideSchema.optional(),
   }),
+  z.object({ type: z.literal("ProcessesEnded"), ...ProcessesEndedSchema.shape }),
 ] as const;
 export const ladderEventSchemas = [
   /** The attempts at a step are over, and someone is asked why before anyone else tries it. */

@@ -33,6 +33,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "GatesCouldNotRun",
     "StepRetryGranted",
     "StepSealed",
+    "ProcessesEnded",
   ],
   ladder: [
     "DiagnosisStarted",

@@ -22,7 +22,10 @@ and the next boros had to wait a moment before touching the same workspace.
 - The port of a runtime has two operations: `resume`, which answers the report of a run that already
   started, and `start`. The application asks `resume` first and prepares the workspace only when the
   run has to start, so a run under way never has its workspace cleaned under it.
-- A job ends with everything it started: it kills its own group when it exits. Before a job starts,
+- A job ends with everything it started. It kills its own group when it exits, and whoever waits for it
+  or stops it then ends the processes that left the group, found by a mark handed down to them and by a
+  list that the job keeps. That is done from outside the job, because a run may not list the processes
+  of the machine, and after the result is written, so it never costs a run. Before a job starts,
   whatever an earlier job left in its folder is ended.
 - A process is known by its id together with the time it started, never by the id alone. The start is
   read from what the system keeps for the process and never works out again: on Linux a count of

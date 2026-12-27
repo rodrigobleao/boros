@@ -1,4 +1,4 @@
-export { OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
+export { MARKS_VARIABLE, OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
 export {
   inspectJob,
   isUnderWay,
@@ -12,6 +12,11 @@ export {
   waitForJob,
 } from "./control.ts";
 export {
+  countEndedProcessesOfEachStart,
+  type EndedProcessesOfStart,
+  emptyFolderButForEndings,
+} from "./ended-processes.ts";
+export {
   type ExecResult,
   ExecResultSchema,
   type ExecSpec,
@@ -22,5 +27,10 @@ export {
 } from "./exec.ts";
 export { foldersIn, stopMarkOf } from "./job-files.ts";
 export { foldersOfJobsUnderWay } from "./jobs-under-way.ts";
+export {
+  endProcessesLeftByEndedJobs,
+  type LeftByEndedJob,
+  processesEndedAfterJobs,
+} from "./left-by-ended-jobs.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export { killGroup, ownStart, startOf } from "./process-table.ts";

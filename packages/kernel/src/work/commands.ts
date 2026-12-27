@@ -14,6 +14,7 @@ import {
   PlanSchema,
   SummarySchema,
 } from "./plan.ts";
+import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { ChangeSchema, TierSchema } from "./risk.ts";
 import {
   ChangeFailureSchema,
@@ -229,6 +230,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ResumeStream") }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
+  z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
   z.object({
     type: z.literal("ReportTrunk"),
     commit: CommitIdSchema,

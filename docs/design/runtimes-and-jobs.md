@@ -71,6 +71,52 @@ The jobs:
 - `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/stop.ts:8-10`).
 - Each caller keeps what is its own: the process runtime reads a stream and a run from the names, the gates adapter groups gates by round, `stop.ts` ends what it finds.
 - What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/at-work.ts:13`).
+- Two things mark a process as started by a job, also when it left the group of the job: the mark that it carries, and the list that the leader of the job keeps.
+  A process is known by its number and its start together, never by its number alone.
+- The mark is the random id that each start of a job writes in the file `spawned` of its folder.
+  It is handed down in one variable of the environment, `BOROS_JOB_MARKS`: `startJob` sets it whatever environment it is given, and `exec-main.ts` sets it on the command it runs, whose environment is otherwise exactly the one of its spec.
+  The agent of a run gets it whatever access the run has, and so do the shell commands it starts: `runtime-claude` hands its agent a closed list of variables (`PASSED_ON`), and this is one of them.
+  A command held in the sandbox of `sandbox-srt` gets it too, since the sandbox hands down the environment it is started with.
+  No variable of a project takes its place: `runtime-claude` leaves out one of that name, and `exec-main.ts` sets its own last.
+  A job started inside another carries the marks of both, with a comma between them, so what it starts belongs to both.
+- The list is the file `processes.json` of the folder.
+  The process that leads the job looks at the processes of the machine every two seconds (`PROCESS_LOOK_INTERVAL_MS`) and once more right before it leaves its result.
+  It writes down the living processes that descend from it or from one already on the list, or that share a group with one of these, and writes the file only when the list changed.
+  A look that fails is said in the output of the job, once for as long as the looks go on failing the same way, and never ends or fails the job.
+- `livingProcessesOfJob` (`packages/jobs/src/job-processes.ts`) answers the living processes of the job of a folder: the ones that carry its mark, the ones on its list, and what these started, without the process that asks and without the leader.
+  It works from the folder alone, after the leader is gone, and a folder of an older boros, with no list and an empty file `spawned`, is no error.
+- There are two ways because each misses what the other finds.
+  Measured on macOS 27: the system shows the environment of a Node process to its owner and hides it for its own programs, such as `/bin/sh`, `/bin/bash`, `/bin/zsh` and `/bin/sleep`, so a script that left its group cannot be found there by a variable; and any program can be started with an environment of its own.
+  The list finds those, and the mark finds what lost its parent between two looks.
+- What neither finds, on macOS: a program of the system that left the group and whose parent ended between two looks, or that was started in the moment between the look and the signal that ended its parent.
+- What is read of an environment is never written, logged or put in an error, since it holds secrets: only the marks leave the function that reads it.
+- A job ends with every process it started, however it ends: with a result, at its time limit, stopped, or with its leader killed.
+  Once `waitForJob`, `runCommand`, `stopJob` or `reapJob` has answered for a job that is over, none of the processes that the mark and the list find is left.
+- Whoever waits for the job, stops it or asks for what ended jobs left does the ending, never the job: a run may not list the processes of the machine.
+  The leader still ends its own group when it exits, after it wrote its result, so no ending loses or changes a result.
+- The group goes first, as a whole while the leader lives and one by one after.
+  Then the machine is looked at for what is outside the group, and each process found is ended with `SIGKILL`, again and again until a look finds none (`end-outside-group.ts`).
+  Its number and its start are read once more right before the signal, so a number that was given to another program is not signalled; neither is the process that does the ending.
+- The file `endings.json` of the folder keeps, for each start of the job, known by the id of that start, which processes outside the group were ended and whether the ending is complete.
+  They are written down before they are signalled, so an ending cut short and done again counts the same, and what an earlier start left stays when the job starts again.
+  An ending that is complete is not done again.
+- `countEndedProcessesOfEachStart` answers how many there were, for the starts whose ending is complete.
+  What ends with the group is the ordinary end of a job and is not counted.
+  A job that never named itself has no group that anyone knows, so all that carries its mark is counted.
+- An ending that takes longer than `REAP_TIMEOUT_MS`, or a machine that cannot be listed, fails whoever asked, with the folder and the processes in the message.
+  Asked again, it goes on from there, and the result is still in the folder.
+- `endProcessesLeftByEndedJobs` (`packages/jobs/src/left-by-ended-jobs.ts`) does this ending for every job that is over at a depth under a root, from the folders alone, since a job goes on when boros dies and may end with nobody waiting for it.
+  It lists the groups and the marks of the machine once for all the folders, and ends a job as above only when these lists show that it left something, after it asked once more whether that job is starting or running.
+  It answers, for each start that had processes ended, now or by an earlier ending, the folder, the id of the start and how many there were.
+  A job whose processes do not end, or whose folder cannot be read, is answered with its folder and why, keeps no other from being ended, and is tried again by the next call.
+  So is a job that is over and started one under the same root that is still under way: what the inner one started belongs to both, and nothing of a job under way is ended.
+  So is a machine that cannot be listed, with the root in the place of the folder: what was ended before is still answered.
+- `processesEndedAfterJobs`, in the same file, answers the same from the folders under a root alone: it ends nothing and lists nothing of the machine.
+- The two adapters put both behind the port `UnderWay`, and `underWayOf` (`packages/cli/src/compose.ts`) joins them in one list.
+  The process runtime answers a run for its own job, and the gates adapter answers a round for each of its gates and probes.
+  The text that names a start is the folder under the root and the id of the start, since every start of an older boros has the same empty id.
+  A folder whose names are no stream and effect has its processes ended too, and is answered for nobody; what could not be ended is answered with the folder, whatever its names.
+- When a gate is asked something else, its folder is emptied but for `endings.json` (`emptyFolderButForEndings`), so what was ended there is still answered.
 
 ## Decided
 

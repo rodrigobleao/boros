@@ -18,15 +18,17 @@ const REASON_OF_A_PARK_ON_TOP_OF_ANOTHER: Partial<Record<StreamCommand["type"], 
   AfterEnded: "after_ended",
 };
 
+const CHANGES_NOTHING: ReadonlySet<StreamCommand["type"]> = new Set(["ReplaceAfter", "RecordProcessesEnded"]);
+
 function expectMoveOfParkedStream({ before, command, after }: Turn): void {
   expect(before.status).toBe("parked");
   const reason = REASON_OF_A_PARK_ON_TOP_OF_ANOTHER[command.type];
   if (reason !== undefined) expect(after).toMatchObject({ status: "parked", reason });
-  else if (command.type === "ReplaceAfter") expect(after).toStrictEqual(before);
+  else if (CHANGES_NOTHING.has(command.type)) expect(after).toStrictEqual(before);
   else expect(["ResumeStream", "AuthorizeStream"]).toContain(command.type);
 }
 
-const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set(["AfterEnded", "ReplaceAfter"]);
+const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set(["AfterEnded", ...CHANGES_NOTHING]);
 
 /** The same policy with money to spare, for properties that are not about the budget. */
 const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
@@ -63,7 +65,7 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("stays as it was when the same command arrives a second time, and refuses it, but for the end of a stream it was to come after and another name for one", async () => {
+  it("stays as it was when the same command arrives a second time, and refuses it, but for the end of a stream it was to come after, another name for one and what it left running", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
@@ -110,12 +112,12 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("stays in the trunk once it is merged, and is told only what the checks said of the trunk after it", async () => {
+  it("stays in the trunk once it is merged, and is told only what the checks said of the trunk after it and what it left running", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
           if (turn.before.status !== "merged" || turn.events.length === 0) continue;
-          expect(turn.command.type).toBe("ReportTrunk");
+          expect(["ReportTrunk", "RecordProcessesEnded"]).toContain(turn.command.type);
           expect(turn.after).toMatchObject({ status: "merged", commit: turn.before.commit });
         }
       }),

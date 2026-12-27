@@ -1,4 +1,11 @@
-import { labelOf, openedAs, placesOf, type StoredEvent, type StreamReading } from "@boros/application";
+import {
+  labelOf,
+  leaveOutProcessesEnded,
+  openedAs,
+  placesOf,
+  type StoredEvent,
+  type StreamReading,
+} from "@boros/application";
 import {
   ActorSchema,
   AssumptionsSchema,
@@ -122,7 +129,8 @@ function cancelOf(state: StreamState, history: readonly StoredEvent[]): Part {
   const cancelled =
     state.status === "stopping" || (state.status === "parked" && state.reason === "cancelled");
   if (!cancelled) return {};
-  const order = history.findLast((_, index) => cancelledAt(history, index));
+  const told = leaveOutProcessesEnded(history);
+  const order = told.findLast((_, index) => cancelledAt(told, index));
   return order === undefined ? {} : { cancelledBy: order.meta.actor };
 }
 

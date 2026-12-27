@@ -7,7 +7,6 @@ import {
   type Finding,
   type GateFailure,
   isParkedAsAfterEnded,
-  isTrunkRead,
   NO_USAGE,
   type Opening,
   type Route,
@@ -17,6 +16,7 @@ import {
   type StreamState,
   type Tier,
 } from "@boros/kernel";
+import { leaveOutProcessesEnded } from "./events-left-out.ts";
 import type { Origin, StoredEvent } from "./ports.ts";
 
 /** The state of a stream is its events applied in order. */
@@ -130,6 +130,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "GatesCouldNotRun":
     case "StepRetryGranted":
     case "StepSealed":
+    case "ProcessesEnded":
     case "StepDiagnosed":
     case "DiagnosisFailed":
     case "StreamReplanned":
@@ -254,7 +255,7 @@ export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
  * now is then what it waited for when it stopped, asked for once more about the same work.
  */
 export function isStreamJustResumed(history: readonly StoredEvent[]): boolean {
-  return history.at(-1)?.body.type === "StreamResumed";
+  return leaveOutProcessesEnded(history).at(-1)?.body.type === "StreamResumed";
 }
 
 export function lastFindings(history: readonly StoredEvent[]): readonly Finding[] {
@@ -290,10 +291,6 @@ export function lastReviewRefusal(history: readonly StoredEvent[]): string | und
 export function changedNothing(history: readonly StoredEvent[]): boolean {
   const assessed = history.findLast((event) => event.body.type === "ChangeAssessed");
   return assessed?.body.type === "ChangeAssessed" && assessed.body.files === 0;
-}
-
-export function eventsUpToEntryIntoTrunk(history: readonly StoredEvent[]): readonly StoredEvent[] {
-  return history.filter(({ body }) => !isTrunkRead(body));
 }
 
 /**

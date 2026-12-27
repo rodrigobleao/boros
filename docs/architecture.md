@@ -406,6 +406,24 @@ A round that refused is asked again from the gates of this machine on, whichever
 A check that fails now and then is not the work being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the trunk.
 A refusal that did not repeat stays in the log with what the check printed, is counted by the report, and is shown to whoever reviews the change, who judges whether the change is behind it.
 
+A run or a round of gates may leave processes behind.
+The port `UnderWay` ends what is left of all work that is over (`endProcessesLeftByEndedWork`), and says of one piece of work what was ended after it, ending and listing nothing (`processesEndedAfterWork`).
+Both answer each start that had processes ended, now or before, with its work, a text that names that start alone and how many there were, and a sentence for what could not be ended.
+Asked again, also by a boros that starts later, they answer the same.
+Work under way is left alone, with everything it started.
+A boros that starts asks the first, and asks the second after each effect that it carried out, whether the effect answered or failed, for every run and round of gates that the effect started, the setup of a run included (`processes-left.ts`).
+What could not be ended is said as a trouble, stops neither the start of boros nor any stream, and is tried again at the next start.
+
+The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
+The command `RecordProcessesEnded` gives that event.
+A stream takes it whatever it is doing, also stopping, parked or merged, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
+Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutProcessesEnded`: who stopped or resumed a stream, how long its gates and its way to the trunk took, and when it last changed.
+`boros history` says it in one line.
+
+The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
+Work of no stream, as a proposal or a rehearsal, has its processes ended and is told to nobody.
+So has the work of a stream whose log cannot be read, and that stream is told at the first start of boros after its log is mended.
+
 ## A step that keeps failing
 
 A step whose run gives up, or whose work the gates refuse, climbs a ladder.
@@ -707,7 +725,7 @@ The port of the gates can be asked for more once a round ended at a gate that di
   Such a line may have another cause, so it is quoted and nothing is concluded from it.
 - An output or a result that is there and cannot be read fails the question.
 
-A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence and the mark that stopped it included.
+A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence, the count of processes that were ended after it and the mark that stopped it included.
 The same round asked for again then runs its gates anew.
 boros forgets no round of a stream by itself.
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
@@ -1231,6 +1249,7 @@ There are three orders, on the command line and in the API.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later either.
 A boros that starts ends whatever no pending effect waits for.
+It then ends what jobs that are over left running, the ones it just ended included, before it does any other work, and `boros history` says how many processes there were.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 

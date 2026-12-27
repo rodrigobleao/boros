@@ -1,7 +1,10 @@
+import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { VendorRuntime } from "@boros/application";
+import { startStubbornNodeScript } from "@boros/jobs/testing";
 import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "@boros/runtime-process";
+import { PID_FILE_VARIABLE } from "./pid-file-variable.ts";
 
 /**
  * The process of a run that goes on until it is told to stop, for the tests of what is under way:
@@ -15,7 +18,10 @@ const LASTING_MS = 10 * MS_PER_MINUTE;
 const GRACE_MS = 500;
 
 const lasting: VendorRuntime = {
-  async start(_request, stop) {
+  async start({ environment }, stop) {
+    const pidFile = environment[PID_FILE_VARIABLE];
+    if (pidFile !== undefined)
+      spawn(process.execPath, ["-e", startStubbornNodeScript(pidFile)], { stdio: "ignore" });
     await sleep(LASTING_MS, undefined, { signal: stop }).catch(() => undefined);
     return { ending: { kind: "failed", why: "The run was stopped." }, usage: NO_USAGE };
   },

@@ -6,7 +6,6 @@ import { COMMAND_FILE, OWNER_ONLY_FOLDER_MODE } from "./constants.ts";
 import { inspectJob, startJob, waitForJob } from "./control.ts";
 import { writeWhole } from "./job-files.ts";
 
-/** A command to run as a job, with a time limit. It gets exactly this environment, and nothing else. */
 export const ExecSpecSchema = z.object({
   program: z.string().min(1),
   args: z.array(z.string()),

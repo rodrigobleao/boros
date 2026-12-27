@@ -8,11 +8,13 @@ import {
   FIRST_POLL_MS,
   JOB_FILE,
   LEADER_VARIABLE,
+  MARKS_VARIABLE,
   ORPHAN_MARGIN_MS,
   OUTPUT_FILE,
   OWNER_ONLY_FILE_MODE,
   OWNER_ONLY_FOLDER_MODE,
   POLL_GROWTH,
+  PROCESSES_FILE,
   REAP_POLL_MS,
   REAP_TIMEOUT_MS,
   RESULT_FILE,
@@ -22,8 +24,11 @@ import {
   STARTUP_GRACE_MS,
   STOP_GRACE_MS,
 } from "./constants.ts";
+import { endProcessesOutsideGroup } from "./end-outside-group.ts";
+import { idOfStart, isEndingOver } from "./ended-processes.ts";
 import {
   isStopped,
+  type JobRecord,
   lastSignOfLife,
   readJson,
   recordOf,
@@ -32,6 +37,8 @@ import {
   stopMarkOf,
   writeWhole,
 } from "./job-files.ts";
+import { marksHandedDownByJob } from "./job-marks.ts";
+import { processesNamedInFolder } from "./job-processes.ts";
 import { kill, killGroup, type Member, membersOf, startOf } from "./process-table.ts";
 
 /** What to run as a job. The folder of the job is not added: put it in the arguments if the program needs it. */
@@ -73,26 +80,57 @@ function unnamed(dir: string): JobStatus {
   return Date.now() - spawned < STARTUP_GRACE_MS ? { state: "starting" } : { state: "lost" };
 }
 
+type StartOfProcess = (pid: number) => Promise<string | undefined>;
+
 /** Looks at the folder of a job and at the processes of the machine, and says where the job is. */
-export async function inspectJob(dir: string): Promise<JobStatus> {
+async function inspectJobWithStarts(dir: string, startOfProcess: StartOfProcess): Promise<JobStatus> {
   const ended = resultOf(dir);
   if (ended) return { state: "ended", result: ended.result };
   const record = recordOf(dir);
   if (!record) return unnamed(dir);
-  if ((await startOf(record.pid)) === record.startedAt) return { state: "running", pid: record.pid };
+  if ((await startOfProcess(record.pid)) === record.startedAt) return { state: "running", pid: record.pid };
   // It may have left its result and ended between the two looks.
   const afterAll = resultOf(dir);
   return afterAll ? { state: "ended", result: afterAll.result } : { state: "lost" };
 }
 
+export async function inspectJob(dir: string): Promise<JobStatus> {
+  return inspectJobWithStarts(dir, startOf);
+}
+
+type MembersOfGroup = (group: number) => Promise<Member[]>;
+
 /**
  * The processes that a dead job left in its group: the ones that started while it was alive. By the
  * time anyone looks, the number of the group may belong to processes that have nothing to do with it.
  */
-async function orphansOf(dir: string, group: number): Promise<Member[]> {
+export async function orphansOf(
+  dir: string,
+  group: number,
+  membersOfGroup: MembersOfGroup,
+): Promise<Member[]> {
   const lastSign = lastSignOfLife(dir);
   if (lastSign === undefined) return [];
-  return (await membersOf(group)).filter((member) => member.startedAtMs <= lastSign + ORPHAN_MARGIN_MS);
+  return (await membersOfGroup(group)).filter((member) => member.startedAtMs <= lastSign + ORPHAN_MARGIN_MS);
+}
+
+type Numbered = { readonly pid: number };
+
+function numbersOfProcesses(processes: readonly Numbered[]): string {
+  return processes.map(({ pid }) => pid).join(", ") || "none";
+}
+
+async function endGroupOfJob(dir: string, leader: JobRecord): Promise<readonly Numbered[]> {
+  if ((await startOf(leader.pid)) === leader.startedAt) killGroup(leader.pid);
+  const left = await orphansOf(dir, leader.pid, membersOf);
+  for (const member of left) kill(member.pid);
+  return left;
+}
+
+async function endWhatIsLeftOfJob(dir: string, start: string): Promise<readonly Numbered[]> {
+  const leader = recordOf(dir);
+  const leftInGroup = leader === undefined ? [] : await endGroupOfJob(dir, leader);
+  return leftInGroup.length > 0 ? leftInGroup : endProcessesOutsideGroup(dir, start, leader?.pid);
 }
 
 /**
@@ -100,16 +138,26 @@ async function orphansOf(dir: string, group: number): Promise<Member[]> {
  * whose leader was killed can leave processes behind: those are ended one by one.
  */
 export async function reapJob(dir: string): Promise<void> {
-  const record = recordOf(dir);
-  if (!record) return;
-  if ((await startOf(record.pid)) === record.startedAt) killGroup(record.pid);
+  if (!recordOf(dir) && unnamed(dir).state !== "lost") return;
+  await endWhatStartLeftRunning(dir, idOfStart(dir));
+}
+
+export async function endWhatStartLeftRunning(dir: string, start: string): Promise<void> {
   const deadline = Date.now() + REAP_TIMEOUT_MS;
-  for (;;) {
-    const left = await orphansOf(dir, record.pid);
-    if (left.length === 0) return;
-    for (const member of left) kill(member.pid);
-    if (Date.now() > deadline) throw new Error(`Processes of the job in ${dir} do not end.`);
-    await sleep(REAP_POLL_MS);
+  let left: readonly Numbered[] = [];
+  try {
+    left = processesNamedInFolder(dir);
+    while (!isEndingOver(dir, start)) {
+      left = await endWhatIsLeftOfJob(dir, start);
+      if (left.length === 0) continue;
+      if (Date.now() > deadline) throw new Error("They do not end.");
+      await sleep(REAP_POLL_MS);
+    }
+  } catch (error) {
+    const known = `The last ones known: ${numbersOfProcesses(left)}.`;
+    throw new Error(`Processes of the job in ${dir} may be left. ${known} ${String(error)}`, {
+      cause: error,
+    });
   }
 }
 
@@ -169,6 +217,7 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   await reapJob(dir);
   mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
   for (const file of FILES_OF_A_RUN) rmSync(join(dir, file), { force: true });
+  rmSync(join(dir, PROCESSES_FILE), { force: true });
   const spawned = randomUUID();
   writeWhole(join(dir, SPAWNED_FILE), spawned);
   const output = openSync(join(dir, OUTPUT_FILE), "a", OWNER_ONLY_FILE_MODE);
@@ -178,6 +227,7 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
       env: {
         ...(command.env ?? process.env),
         [LEADER_VARIABLE]: "1",
+        [MARKS_VARIABLE]: marksHandedDownByJob(spawned),
         ...(command.sharedStop === undefined ? {} : { [SHARED_STOP_VARIABLE]: command.sharedStop }),
       },
       detached: true,
@@ -197,10 +247,14 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   }
 }
 
+export async function isUnderWayWithStarts(dir: string, startOfProcess: StartOfProcess): Promise<boolean> {
+  const { state } = await inspectJobWithStarts(dir, startOfProcess);
+  return state === "running" || state === "starting";
+}
+
 /** Whether a job is under way in a folder: spawned a moment ago, or alive. */
 export async function isUnderWay(dir: string): Promise<boolean> {
-  const { state } = await inspectJob(dir);
-  return state === "running" || state === "starting";
+  return isUnderWayWithStarts(dir, startOf);
 }
 
 /**
@@ -240,7 +294,10 @@ export async function waitForJob(dir: string, slowestPollMs?: number): Promise<J
   const pause = pauses(slowestPollMs);
   for (;;) {
     const status = await inspectJob(dir);
-    if (status.state !== "running" && status.state !== "starting") return status;
+    if (status.state !== "running" && status.state !== "starting") {
+      await reapJob(dir);
+      return status;
+    }
     await pause();
   }
 }

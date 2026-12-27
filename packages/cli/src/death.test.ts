@@ -5,6 +5,7 @@ import {
   CALLS_FROM_THE_TRUNK_ON,
   CALLS_OF_A_LOCAL_ROUND,
   CALLS_OF_A_STEP,
+  CALLS_OF_STARTING_BOROS,
   callsIn,
   type Death,
   everyDeath,
@@ -19,7 +20,8 @@ import { LOCK_FILE } from "./constants.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
 const STEPS_OF_BOOKS = 2;
-const CALLS_IN_A_FULL_RUN = STEPS_OF_BOOKS * CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
+const CALLS_IN_A_FULL_RUN =
+  CALLS_OF_STARTING_BOROS + STEPS_OF_BOOKS * CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
 
 const books = requestOf(
   "books",
@@ -119,7 +121,7 @@ const CALLS_OF_THE_REBASED =
   CALLS_UNTIL_THE_TRUNK_REBASES +
   ROUNDS_THAT_REFUSE_THE_REBASED * CALLS_OF_A_LOCAL_ROUND +
   NOTICE_THAT_IT_IS_PARKED;
-const CALLS_WITH_A_REBASE = CALLS_OF_THE_FIRST_TO_ENTER + CALLS_OF_THE_REBASED;
+const CALLS_WITH_A_REBASE = CALLS_OF_STARTING_BOROS + CALLS_OF_THE_FIRST_TO_ENTER + CALLS_OF_THE_REBASED;
 
 describe("a request that breaks on top of the trunk, the process dying at any call", () => {
   beforeEach(() => {

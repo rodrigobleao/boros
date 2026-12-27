@@ -1,8 +1,9 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UnderWay, Work } from "../ports.ts";
+import { describeWhatEndedWorkLeft, type WorkThatLeavesProcesses } from "./left-by-work-contract.ts";
 
-export type UnderWayUnderTest = {
+export type UnderWayUnderTest = WorkThatLeavesProcesses & {
   readonly underWay: UnderWay;
   /**
    * Starts a piece of work that goes on until it is ended. Resolves once the work is under way, and
@@ -122,5 +123,7 @@ export function describeUnderWay(
         expectListed(await underWay.list(), [ofTheOtherKind, elsewhere]);
       });
     }
+
+    describeWhatEndedWorkLeft({ world, work });
   });
 }

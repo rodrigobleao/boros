@@ -1,4 +1,5 @@
 import { TROUBLE_SUBJECT_OF_THE_DISK } from "../disk.ts";
+import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../processes-left.ts";
 import type { Troubles } from "../troubles.ts";
 
 /** How the troubles of a runtime are named, whichever runtime it is. */
@@ -21,10 +22,16 @@ export class RecordedTroubles implements Troubles {
   /** Every telling about the disk of the data folder. */
   readonly ofDisk: Telling[] = [];
   readonly ofQueues: Telling[] = [];
+  readonly ofProcessesLeft: Telling[] = [];
+
+  private tellingsOfKind(about: string): Telling[] {
+    if (about === TROUBLE_SUBJECT_OF_THE_DISK) return this.ofDisk;
+    if (TROUBLES_OF_QUEUE.test(about)) return this.ofQueues;
+    if (about.startsWith(TROUBLE_SUBJECT_OF_PROCESSES_LEFT)) return this.ofProcessesLeft;
+    return about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told;
+  }
 
   tell(about: string, wrong: readonly string[]): void {
-    if (about === TROUBLE_SUBJECT_OF_THE_DISK) this.ofDisk.push({ about, wrong });
-    else if (TROUBLES_OF_QUEUE.test(about)) this.ofQueues.push({ about, wrong });
-    else (about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told).push({ about, wrong });
+    this.tellingsOfKind(about).push({ about, wrong });
   }
 }

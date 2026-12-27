@@ -15,6 +15,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { readDisk } from "./disk.ts";
+import { leaveOutProcessesEnded } from "./events-left-out.ts";
 import type { CommandResult } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { startOfLastDays } from "./last-days.ts";
@@ -22,6 +23,7 @@ import { type Log, logOf } from "./log.ts";
 import type { Look } from "./look.ts";
 import { openStreamOfRequest, type RequestResult } from "./open-request.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
+import { endWhatEndedWorkLeft } from "./processes-left.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { QueueStop } from "./queue-stop.ts";
 import { reportOf, type WorkReport } from "./report.ts";
@@ -172,7 +174,6 @@ export type StreamReading = {
   /** How many sessions of an agent the stream had that are over, and what they consumed. */
   readonly sessions: number;
   readonly usage: RunUsage;
-  /** When its first event happened, and its last. */
   readonly createdAt: Instant;
   readonly updatedAt: Instant;
 };
@@ -187,7 +188,7 @@ function readingsOf(logs: readonly Log[]): StreamReading[] {
     const [first, ...later] = history;
     if (!first) return [];
     // The last event of a stream that has one event is its first.
-    const last = later.at(-1) ?? first;
+    const last = leaveOutProcessesEnded(later).at(-1) ?? first;
     const told = { state, sessions: sessionsOf(history), usage: usageOf(history) };
     const times = { createdAt: first.meta.occurredAt, updatedAt: last.meta.occurredAt };
     return [{ id: first.meta.stream, history, ...told, ...times }];
@@ -323,6 +324,7 @@ function earliest(...instants: (Instant | undefined)[]): number | undefined {
  */
 export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
   await stopStrays(app);
+  await endWhatEndedWorkLeft(app);
   await shift.before();
   for (;;) {
     shift.passes?.began();

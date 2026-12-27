@@ -16,6 +16,7 @@ export { GUIDE_FILES } from "./comment-rule.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
 export { gigabytesIn } from "./disk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./entry-line.ts";
+export { leaveOutProcessesEnded } from "./events-left-out.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
   type Asked,
@@ -171,3 +172,4 @@ export { countWithNoun, oneLine } from "./text.ts";
 export { saidBy, type Troubles } from "./troubles.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";
+export type { LeftByWork } from "./work.ts";

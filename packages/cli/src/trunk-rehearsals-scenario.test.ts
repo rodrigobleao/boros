@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ProjectConfig } from "@boros/application";
-import { ownStart, startOf } from "@boros/jobs";
+import { MARKS_VARIABLE, ownStart, startOf } from "@boros/jobs";
 import { gitOutput } from "@boros/workspace-git";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,14 +74,18 @@ const CommandSeenSchema = z.object({
 function takeCommandsNoted() {
   const lines = readFileSync(notes, "utf8").trimEnd().split("\n");
   rmSync(notes);
-  return lines.map((line) => {
+  const noted = lines.map((line) => {
     const { cwd } = CommandSeenSchema.parse(JSON.parse(line));
-    return CommandSeenSchema.parse(JSON.parse(line.replaceAll(basename(cwd), "name-of-the-stream")));
+    const written = line.replaceAll(basename(cwd), "name-of-the-stream");
+    const { environment, ...command } = CommandSeenSchema.parse(JSON.parse(written));
+    const { [MARKS_VARIABLE]: marks, ...others } = environment;
+    return { marks, command: { ...command, environment: others } };
   });
+  return { commands: noted.map(({ command }) => command), marks: noted.map(({ marks }) => marks) };
 }
 
 describe("the commands of a rehearsal", () => {
-  it("run in the order, the place and the environment of the last round of gates of a stream", async () => {
+  it("run in the order, the place and the environment of the last round of gates of a stream, but for the mark that each one has of its own job", async () => {
     const note = `require("node:fs").appendFileSync(process.env.NOTES, JSON.stringify({
       name: process.argv[1], cwd: process.cwd(), environment: process.env }) + "\\n")`;
     const project = shopWith({
@@ -91,8 +95,8 @@ describe("the commands of a rehearsal", () => {
     });
     expect(await rehearse([project])).toStrictEqual([PASSED]);
     const ofRehearsal = takeCommandsNoted();
-    expect(ofRehearsal.map(({ name }) => name)).toEqual(["install", "lint", "tests"]);
-    for (const { environment } of ofRehearsal) {
+    expect(ofRehearsal.commands.map(({ name }) => name)).toEqual(["install", "lint", "tests"]);
+    for (const { environment } of ofRehearsal.commands) {
       expect(environment).toMatchObject({ STORE_DIR: "/caches/store", BOROS_PATCH: expect.any(String) });
     }
 
@@ -105,7 +109,11 @@ describe("the commands of a rehearsal", () => {
     } finally {
       await app.store.close();
     }
-    expect(takeCommandsNoted().slice(-ofRehearsal.length)).toEqual(ofRehearsal);
+    const ofStream = takeCommandsNoted();
+    expect(ofStream.commands.slice(-ofRehearsal.commands.length)).toEqual(ofRehearsal.commands);
+    const marks = [...ofRehearsal.marks, ...ofStream.marks];
+    expect(marks).not.toContain(undefined);
+    expect(new Set(marks).size).toBe(marks.length);
   });
 });
 

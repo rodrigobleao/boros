@@ -90,16 +90,21 @@ export function ownStart(): string {
   return started;
 }
 
-export type Member = { readonly pid: number; readonly startedAtMs: number };
+export { HAS_PROC, PLAIN_OUTPUT, PROC, PS };
+
+export type Member = { readonly pid: number; readonly group: number; readonly startedAtMs: number };
 
 /** The living processes that belong to a group. */
 export async function membersOf(group: number): Promise<Member[]> {
+  return (await listMembersOfEveryGroup()).filter((member) => member.group === group);
+}
+
+export async function listMembersOfEveryGroup(): Promise<Member[]> {
   const rows = (await ps(ALL)).split("\n");
   return rows.flatMap((row) => {
-    const [, pid, pgid, state, started] = ALL_ROW.exec(row) ?? [];
-    if (pid === undefined || started === undefined || Number(pgid) !== group) return [];
-    if (state === undefined || state.startsWith(ENDED)) return [];
-    return [{ pid: Number(pid), startedAtMs: Date.parse(started) }];
+    const [, pid, group, state = ENDED, started = ""] = ALL_ROW.exec(row) ?? [];
+    if (state.startsWith(ENDED)) return [];
+    return [{ pid: Number(pid), group: Number(group), startedAtMs: Date.parse(started) }];
   });
 }
 

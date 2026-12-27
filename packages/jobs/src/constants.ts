@@ -7,6 +7,8 @@ export const ALIVE_FILE = "alive";
 export const RESULT_FILE = "result.json";
 export const OUTPUT_FILE = "output.log";
 export const COMMAND_FILE = "command.json";
+export const PROCESSES_FILE = "processes.json";
+export const ENDINGS_FILE = "endings.json";
 
 export const OWNER_ONLY_FILE_MODE = 0o600;
 export const OWNER_ONLY_FOLDER_MODE = 0o700;
@@ -22,6 +24,8 @@ export const LEADER_VARIABLE = "BOROS_JOB_LEADER";
 
 /** Holds the path of a stop mark that the job shares with others, when it has one. */
 export const SHARED_STOP_VARIABLE = "BOROS_JOB_SHARED_STOP";
+
+export const MARKS_VARIABLE = "BOROS_JOB_MARKS";
 
 /** How often a job looks whether it was told to stop. Often: whoever stops it is waiting. */
 export const STOP_POLL_MS = 250;
@@ -60,3 +64,7 @@ export const REAP_POLL_MS = 50;
 
 /** How long the system may take to list its processes. */
 export const PROCESS_LIST_TIMEOUT_MS = 5 * MS_PER_SECOND;
+
+export const LARGEST_PROCESS_LIST_BYTES = 256 * 1024 * 1024;
+
+export const PROCESS_LOOK_INTERVAL_MS = 2 * MS_PER_SECOND;

@@ -7,6 +7,7 @@ import {
   type GateRequest,
   type GateRunner,
   type GateSpec,
+  type LeftByWork,
   PATCH_VARIABLE,
   RoundCutShort,
 } from "@boros/application";
@@ -14,11 +15,15 @@ import {
   type ExecResult,
   type ExecSpec,
   type ExecWrapper,
+  emptyFolderButForEndings,
+  endProcessesLeftByEndedJobs,
   foldersIn,
   foldersOfJobsUnderWay,
   isUnderWay,
+  type LeftByEndedJob,
   markStopped,
   OUTPUT_FILE,
+  processesEndedAfterJobs,
   runCommand,
   stopJob,
   stopMarkOf,
@@ -45,6 +50,7 @@ const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
 const NO_GLOBAL_GIT_CONFIG = { GIT_CONFIG_GLOBAL: "/dev/null" };
 
 const GATE_DEPTH = 3;
+const GATE_DEPTH_IN_ITS_ROUND = 1;
 
 const OWNER_MAY_ALL_MODE = 0o700;
 
@@ -160,7 +166,7 @@ export class CommandGates implements GateRunner {
         if (await isUnderWay(dir)) await endForGood(dir);
       } else if (readTextIfThere(join(dir, ASKED_FILE)) !== now) {
         await endForGood(dir);
-        rmSync(dir, { recursive: true });
+        emptyFolderButForEndings(dir);
       }
     }
   }
@@ -269,11 +275,38 @@ export class CommandGates implements GateRunner {
   async underWay(): Promise<EffectRef[]> {
     const gates = await foldersOfJobsUnderWay(this.evidenceDir, GATE_DEPTH);
     const rounds = new Set(gates.map((gate) => dirname(gate)));
-    return [...rounds].flatMap((round) => {
-      const [streamName, roundName] = relative(this.evidenceDir, round).split(sep);
-      const stream = StreamIdSchema.safeParse(streamName);
-      const id = EffectIdSchema.safeParse(roundName);
-      return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
-    });
+    return [...rounds].flatMap((round) => this.roundsNamedByFolder(round));
+  }
+
+  private roundsNamedByFolder(folder: string): EffectRef[] {
+    const [streamName, roundName] = relative(this.evidenceDir, folder).split(sep);
+    const stream = StreamIdSchema.safeParse(streamName);
+    const id = EffectIdSchema.safeParse(roundName);
+    return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
+  }
+
+  private tellWhatGateLeft(left: LeftByEndedJob): LeftByWork[] {
+    const { folder } = left;
+    if (left.kind === "failed")
+      return [
+        { kind: "failed", why: `What ended gates left in ${folder} may still be running: ${left.why}` },
+      ];
+    const start = `${relative(this.evidenceDir, folder)}:${left.start}`;
+    return this.roundsNamedByFolder(folder).map((ref) => ({
+      kind: "ended",
+      work: { kind: "gates", ref },
+      start,
+      count: left.count,
+    }));
+  }
+
+  async endProcessesLeftByEndedRounds(): Promise<LeftByWork[]> {
+    const left = await endProcessesLeftByEndedJobs(this.evidenceDir, GATE_DEPTH);
+    return left.flatMap((each) => this.tellWhatGateLeft(each));
+  }
+
+  async processesEndedAfterRound(round: EffectRef): Promise<LeftByWork[]> {
+    const left = await processesEndedAfterJobs(this.folderOf(round), GATE_DEPTH_IN_ITS_ROUND);
+    return left.flatMap((each) => this.tellWhatGateLeft(each));
   }
 }
