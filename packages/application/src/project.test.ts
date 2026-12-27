@@ -157,6 +157,7 @@ describe("a key of a project file that boros does not know", () => {
 
 describe("a project file that holds every key boros knows", () => {
   const credentials = ["gh", "auth", "git-credential"];
+  const writtenTimes = { timeoutMinutes: 30, startTimeoutMinutes: 90 };
   const everything = {
     ...shop,
     trunk: "develop",
@@ -164,18 +165,12 @@ describe("a project file that holds every key boros knows", () => {
     gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 60_000, certain: true }],
     setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 120_000, certain: false }],
     generated: ["pnpm-lock.yaml"],
-    container: {
-      image: "shop-checks:3",
-      user: "ana",
-      prepare: [["pnpm", "install"]],
-      memoryMb: 512,
-      cpus: 2,
-    },
+    container: { image: "shop-gates:3", user: "ana", prepare: [["pnpm", "install"]], memoryMb: 512, cpus: 2 },
     environment: { STORE_DIR: "/caches/shop" },
     notices: { url: "https://hooks.acme.test/boros", secretVariable: "SHOP_SECRET", format: "chat" },
     codeMap: "builtin",
     issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
-    checks: { repository: "acme/shop", timeoutMinutes: 30, reruns: 1, certain: ["tests"], everyStep: true },
+    checks: { repository: "acme/shop", ...writtenTimes, reruns: 1, certain: ["tests"], everyStep: true },
     selfUpdate: true,
   };
 
@@ -193,6 +188,7 @@ describe("a project file that holds every key boros knows", () => {
       notices: { url: "https://hooks.acme.test/boros" },
       checks: { repository: "acme/shop" },
     };
+    const defaultTimes = { timeoutMinutes: 60, startTimeoutMinutes: 240 };
     expect(ProjectConfigSchema.parse(fewest)).toEqual({
       ...fewest,
       trunk: "main",
@@ -202,7 +198,7 @@ describe("a project file that holds every key boros knows", () => {
       container: { image: "shop-checks:3", prepare: [] },
       environment: {},
       notices: { url: "https://hooks.acme.test/boros", format: "boros" },
-      checks: { repository: "acme/shop", timeoutMinutes: 60, reruns: 2, certain: [], everyStep: false },
+      checks: { repository: "acme/shop", ...defaultTimes, reruns: 2, certain: [], everyStep: false },
     });
   });
 });

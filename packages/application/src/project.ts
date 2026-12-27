@@ -32,6 +32,10 @@ const MIN_CHECKS_MINUTES = 1;
 const DEFAULT_CHECKS_MINUTES = 60;
 const MAX_CHECKS_MINUTES = 240;
 
+const MIN_WAIT_FOR_CHECK_TO_START_MINUTES = 1;
+const DEFAULT_WAIT_FOR_CHECK_TO_START_MINUTES = 240;
+const MAX_WAIT_FOR_CHECK_TO_START_MINUTES = 1_440;
+
 /** A check that a forge dropped once mostly runs the next time. Past a few times the forge is down, and asking only spends its minutes. */
 const DEFAULT_CHECK_RERUNS = 2;
 const MAX_CHECK_RERUNS = 5;
@@ -249,6 +253,12 @@ export const ProjectConfigSchema = z
           .min(MIN_CHECKS_MINUTES)
           .max(MAX_CHECKS_MINUTES)
           .default(DEFAULT_CHECKS_MINUTES),
+        startTimeoutMinutes: z
+          .number()
+          .int()
+          .min(MIN_WAIT_FOR_CHECK_TO_START_MINUTES)
+          .max(MAX_WAIT_FOR_CHECK_TO_START_MINUTES)
+          .default(DEFAULT_WAIT_FOR_CHECK_TO_START_MINUTES),
         reruns: z.number().int().nonnegative().max(MAX_CHECK_RERUNS).default(DEFAULT_CHECK_RERUNS),
         certain: z.array(GateNameSchema).max(MAX_GATES).default([]),
         everyStep: z.boolean().default(false),

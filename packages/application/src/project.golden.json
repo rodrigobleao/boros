@@ -265,6 +265,12 @@
           "minimum": 1,
           "maximum": 240
         },
+        "startTimeoutMinutes": {
+          "default": 240,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
         "reruns": {
           "default": 2,
           "type": "integer",
