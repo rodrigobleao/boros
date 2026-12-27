@@ -33,7 +33,7 @@ describeRemoteChecks("the checks in memory", () => {
 });
 
 describe("the checks in memory", () => {
-  it("say why they refused, naming the check first by name that refused or that never ends", async () => {
+  it("say why each of them refused, naming the check first by name that refused or that never ends", async () => {
     const checks = new FakeChecks();
     checks.ran(commitOf(2), [
       { kind: "never-ends", name: "audit" },
@@ -55,7 +55,8 @@ describe("the checks in memory", () => {
     expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({
       kind: "failed",
       gate: "mutation",
-      detail: "The check mutation refused the work:\na line is not seen\nThese checks never ended: audit.",
+      detail:
+        "The check mutation refused the work:\na line is not seen\nThe check verify refused the work:\n3 tests failed\nThese checks never ended: audit.",
     });
     expect(await checks.judge(TEST_PROJECT, commitOf(3))).toEqual({
       kind: "failed",
@@ -66,7 +67,7 @@ describe("the checks in memory", () => {
       kind: "failed",
       gate: "mutation",
       detail:
-        "The check mutation refused the work:\na line is not seen\nThese checks never ended: audit, zip.",
+        "The check mutation refused the work:\na line is not seen\nThe check verify refused the work:\n3 tests failed\nThese checks never ended: audit, zip.",
     });
   });
 
@@ -90,6 +91,18 @@ describe("the checks in memory", () => {
     );
     // A check that is still awaited comes first, as at a forge, which is asked for no new run meanwhile.
     expect(await checks.judge(TEST_PROJECT, commitOf(3))).toMatchObject({ kind: "failed", gate: "verify" });
+  });
+
+  it("say why one check refused with all that it printed, however long", async () => {
+    const checks = new FakeChecks();
+    const why = `${"x".repeat(6_000)}the end`;
+    checks.ran(commitOf(1), [{ kind: "refused", name: "verify", why }]);
+
+    expect(await checks.judge(TEST_PROJECT, commitOf(1))).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: `The check verify refused the work:\n${why}`,
+    });
   });
 
   it("say what a test tells them of a commit they were not told the checks of, and write down every question", async () => {

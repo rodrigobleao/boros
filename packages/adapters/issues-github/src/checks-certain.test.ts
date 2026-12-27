@@ -14,7 +14,7 @@ const PAST_ITS_TIME =
   "##[error]The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 75 minutes.\n";
 
 describe("checks that refused the work, of which the project says one is certain", () => {
-  it("are told by the certain one first, whatever its name, and the other is named beside it", async () => {
+  it("are told with the certain one first, whatever its name, and then the other, each with the end of what it printed", async () => {
     const opened = await stage.open();
     const { checks, project, changed } = checksOf(
       opened,
@@ -26,7 +26,7 @@ describe("checks that refused the work, of which the project says one is certain
     expect(await checks.judge(project, COMMIT)).toEqual({
       kind: "failed",
       gate: "static",
-      detail: `The check static at the remote ended as failure. ${SEEN(3)}\nThe end of what it printed:\npolicy.ts has 314 lines\n\nThese checks refused the work too: key-scan.`,
+      detail: `The check static at the remote ended as failure. ${SEEN(3)}\nThe end of what it printed:\npolicy.ts has 314 lines\n\nThe check key-scan at the remote ended as failure. ${SEEN(4)}\nThe end of what it printed:\na key was found\n`,
     });
     expect(changed()).toEqual([]);
   });
@@ -67,7 +67,7 @@ describe("a job of the matrix of a check that the project says is certain", () =
     expect(await checks.judge(project, COMMIT)).toEqual({
       kind: "failed",
       gate: "mutation shard 3",
-      detail: `The check mutation shard 3 at the remote ended as failure. ${SEEN(5)}\nThe end of what it printed:\n3 wrong changes were not noticed\n\nThese checks refused the work too: key-scan.`,
+      detail: `The check mutation shard 3 at the remote ended as failure. ${SEEN(5)}\nThe end of what it printed:\n3 wrong changes were not noticed\n\nThe check key-scan at the remote ended as failure. ${SEEN(4)}\nThe end of what it printed:\na key was found\n`,
     });
     expect(changed()).toEqual([]);
   });
@@ -166,7 +166,7 @@ describe("a job of the matrix of a certain check that GitHub ended for time", ()
       expect(await checks.judge(project, COMMIT)).toEqual({
         kind: "failed",
         gate: other,
-        detail: `The check ${other} at the remote ended as failure. ${SEEN(6)}\nThese checks refused the work too: mutation shard 3.`,
+        detail: `The check ${other} at the remote ended as failure. ${SEEN(6)}\nThe check mutation shard 3 at the remote ended as timed_out. ${SEEN(5)}`,
       });
     },
   );

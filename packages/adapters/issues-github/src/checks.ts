@@ -4,6 +4,7 @@ import {
   isCheckCoveredByCertainName,
   type ProjectConfig,
   type RemoteChecks,
+  shareDetailAmongRefusingChecks,
   type TrunkJudgement,
 } from "@boros/application";
 import {
@@ -18,10 +19,16 @@ import { fetchEveryRunOfCommit, type Run } from "./check-runs.ts";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
 import type { LogReading } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
+import {
+  nameChecksNotEndedWell,
+  nameUnendedChecks,
+  type RunWithLog,
+  tellRefusingRun,
+  whereOf,
+} from "./refusal-words.ts";
 import { attempt, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 import { type AnsweringChecks, answeringChecksOfTrunk, fetchSuitesOfBranch } from "./trunk-checks.ts";
-import { addUnendedChecksToRefusal } from "./unended-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
 const POLL_MS = 15 * MS_PER_SECOND;
@@ -77,11 +84,6 @@ function answeringRunOfEachCheck(runs: readonly Run[]): Run[] {
   return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
 }
 
-/** Where a check is seen, after a space, when GitHub says where. */
-function whereOf(run: Run): string {
-  return run.html_url ? ` ${run.html_url}` : "";
-}
-
 /**
  * The name that a check has as a gate: its own when a gate name holds it, and otherwise its start,
  * with a mark where it was cut. A job of a matrix has a name longer than that, and a name that the
@@ -103,31 +105,19 @@ function isRunEndedForTime(run: Run, log: LogReading, limitAnnotation?: string):
   return NOT_JUDGED.has(run.conclusion) && (log.ranOutOfTime || limitAnnotation !== undefined);
 }
 
-/**
- * The refusal of a check, with the end of what it printed up to its failure. The others are named
- * last, where the end of a long detail is kept, so that whoever mends the work knows of them before
- * the next round: the ones that refused it too, then the ones that the forge ended, of which
- * nobody asked whether they judged it.
- */
-function outcomeOfRefusedCheck(
-  run: Run,
-  log: LogReading,
-  others: readonly Run[],
-  dropped: readonly Run[],
+function outcomeOfRefusingRuns(
+  first: RunWithLog,
+  others: readonly RunWithLog[],
+  closing: readonly string[],
   limitAnnotation?: string,
 ): Extract<GateOutcome, { kind: "failed" }> {
-  const { tail } = log;
-  const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
-  const annotated = limitAnnotation === undefined ? "" : `\nGitHub says of it: ${limitAnnotation}`;
-  const too = others.map((other) => other.name).join(", ");
-  const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
-  const rest = dropped.map((other) => `${other.name} (${other.conclusion})`).join(", ");
-  const beside = rest === "" ? "" : `\nThese checks did not end well either: ${rest}.`;
+  const annotated = limitAnnotation === undefined ? [] : [`GitHub says of it: ${limitAnnotation}`];
+  const told = [first, ...others].map(tellRefusingRun);
   return {
     kind: "failed",
-    gate: gateOf(run),
-    detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${annotated}${also}${beside}`,
-    ...(isRunEndedForTime(run, log, limitAnnotation) ? { certain: false } : {}),
+    gate: gateOf(first.run),
+    detail: shareDetailAmongRefusingChecks(told, [...annotated, ...closing]),
+    ...(isRunEndedForTime(first.run, first.log, limitAnnotation) ? { certain: false } : {}),
   };
 }
 
@@ -226,7 +216,7 @@ export class GitHubChecks implements RemoteChecks {
         : undefined;
       const beside = dropped.filter((each) => each !== run);
       if (isRunEndedForTime(run, log, annotation))
-        return outcomeOfRefusedCheck(run, log, [], beside, annotation);
+        return outcomeOfRefusingRuns({ run, log }, [], nameChecksNotEndedWell(beside), annotation);
     }
     if (inUnendedRun) {
       if (look.waitedMs < timeOfProjectMs(look)) return undefined;
@@ -268,13 +258,19 @@ export class GitHubChecks implements RemoteChecks {
     );
     // A check that failed and said it could tell nothing refuses nothing: the next one may.
     const blind: Run[] = [];
-    for (const [index, refused] of failed.entries()) {
-      const log = await fetchLogOfActionsJob(reach, repository, refused.id);
-      if (!log.couldTellNothing) {
-        const refusal = outcomeOfRefusedCheck(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
-        return addUnendedChecksToRefusal(refusal, unended, timeoutMinutes);
-      }
-      blind.push(refused);
+    const refusing: RunWithLog[] = [];
+    for (const run of failed) {
+      const log = await fetchLogOfActionsJob(reach, repository, run.id);
+      if (log.couldTellNothing) blind.push(run);
+      else refusing.push({ run, log });
+    }
+    const [first, ...others] = refusing;
+    if (first) {
+      const notEndedWell = nameChecksNotEndedWell([...blind, ...dropped]);
+      return outcomeOfRefusingRuns(first, others, [
+        ...notEndedWell,
+        ...nameUnendedChecks(unended, timeoutMinutes),
+      ]);
     }
     // Nothing judged a commit that no check was started for, however little time the project gives.
     if (runs.length === 0 && isPastTimeToStart(look)) {

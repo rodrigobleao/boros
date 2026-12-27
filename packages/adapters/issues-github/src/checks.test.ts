@@ -102,7 +102,7 @@ describe("the checks that GitHub runs on a commit", () => {
     });
   });
 
-  it("name last the other checks that refused the work, after what the first one printed", async () => {
+  it("tell every check that refused the work, in the order of their names, with the end of what it printed, or by its heading alone when its log cannot be had", async () => {
     const opened = await stage.open();
     const { checks, project } = checksOf(
       opened,
@@ -114,16 +114,13 @@ describe("the checks that GitHub runs on a commit", () => {
           run("audit", "completed", "timed_out", 9),
         ],
       ],
-      {
-        [`/repos/${REPOSITORY}/actions/jobs/9/logs`]: { status: 302, headers: { location: "/blob/9" } },
-        "/blob/9": { status: 200, body: "too slow\n" },
-      },
+      { ...logAt(9, "too slow\n"), ...logAt(7, "3 tests failed\n") },
     );
 
     expect(await checks.judge(project, COMMIT)).toEqual({
       kind: "failed",
       gate: "audit",
-      detail: `The check audit at the remote ended as timed_out. https://github.com/${REPOSITORY}/runs/9\nThe end of what it printed:\ntoo slow\n\nThese checks refused the work too: mutation, verify.`,
+      detail: `The check audit at the remote ended as timed_out. https://github.com/${REPOSITORY}/runs/9\nThe end of what it printed:\ntoo slow\n\nThe check mutation at the remote ended as failure. https://github.com/${REPOSITORY}/runs/2\nThe check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n`,
       certain: false,
     });
   });
