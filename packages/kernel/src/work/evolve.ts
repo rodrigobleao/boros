@@ -21,7 +21,13 @@ import {
   afterStopping,
   afterWorkStopped,
 } from "./evolve-steering.ts";
-import { afterRunBlockedOutside, afterRunWithoutTurn, afterSetupCouldNotRun } from "./evolve-step.ts";
+import {
+  afterRunBlockedOutside,
+  afterRunWithoutTurn,
+  afterSetupCouldNotRun,
+  progressOnceStepSealed,
+} from "./evolve-step.ts";
+import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { Feedback } from "./run.ts";
@@ -32,23 +38,15 @@ type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPos
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
-function afterRun(progress: Progress, event: RunEnded): Progress {
+function afterRun(progress: Progress, event: RunEnded & MayNamePartOfBoros): Progress {
   return {
     ...progressWithoutStatusFields(progress),
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
     session: event.session ?? progress.session,
     runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
     faultOutside: event.type === "RunPostponed" ? progress.faultOutside : undefined,
+    partOfBoros: partNamedByReportOrBefore([event], progress.partOfBoros),
   };
-}
-
-function outsideOfStepsAfterSeal(
-  sealing: Progress,
-  event: EventOf<"StepSealed">,
-): Progress["outsideOfSteps"] {
-  return sealing.plan.map((_, step) =>
-    step === sealing.step ? event.outside : sealing.outsideOfSteps[step],
-  );
 }
 
 /**
@@ -58,7 +56,7 @@ function outsideOfStepsAfterSeal(
  */
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
   return from(state, "sealing", event, (before) => {
-    const sealing = { ...before, outsideOfSteps: outsideOfStepsAfterSeal(before, event) };
+    const sealing = progressOnceStepSealed(before, event);
     const isLastStep = sealing.step === sealing.plan.length - 1;
     if (isLastStep) {
       return {
@@ -118,10 +116,13 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
 function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   return from(state, "reviewing", event, (reviewing) => {
     const spentMicroUsd = reviewing.spentMicroUsd + event.usage.costMicroUsd;
-    if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd });
+    if (event.type === "ReviewPassed") {
+      return towardsTheTrunk({ ...reviewing, spentMicroUsd, partOfBoros: undefined });
+    }
     if (event.type === "ReviewRejected") {
       const feedback = { kind: "review_rejected", findings: event.findings } as const;
-      return { ...reviewing, spentMicroUsd, feedback, letIn: undefined };
+      const partOfBoros = partNamedByReportOrBefore(event.findings, reviewing.partOfBoros);
+      return { ...reviewing, spentMicroUsd, feedback, partOfBoros, letIn: undefined };
     }
     if (event.type === "ReviewFailed") {
       return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };

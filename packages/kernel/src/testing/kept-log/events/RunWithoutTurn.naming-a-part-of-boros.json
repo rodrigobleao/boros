@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "price-notes-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 8,
+    "causedBy": "price-notes-command-08",
+    "occurredAt": 1767000480000
+  },
+  "body": {
+    "type": "RunWithoutTurn",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 0,
+      "cacheWriteTokens": 0,
+      "cacheReadTokens": 0,
+      "outputTokens": 0,
+      "costMicroUsd": 0,
+      "durationMs": 4000,
+      "turns": 0
+    },
+    "session": "session-g2",
+    "base": "1111111111111111111111111111111111111111",
+    "why": "The session could not start.",
+    "partOfBoros": {
+      "kind": "setup",
+      "name": "install",
+      "paths": ["package.json"]
+    }
+  }
+}

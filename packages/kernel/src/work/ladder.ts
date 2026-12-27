@@ -33,7 +33,7 @@ export function failureOf(feedback: Feedback): string {
   }
 }
 
-export function parkReasonOf(feedback: Feedback): ParkReason {
+function parkReasonOf(feedback: Feedback): ParkReason {
   switch (feedback.kind) {
     case "review_rejected":
       return "review_not_converging";
@@ -45,6 +45,29 @@ export function parkReasonOf(feedback: Feedback): ParkReason {
     case "conflict":
       return "attempts_exhausted";
   }
+}
+
+export const REASONS_THAT_SAY_WHERE_CAUSE_LIES: ReadonlySet<ParkReason> = new Set([
+  "attempts_exhausted",
+  "review_not_converging",
+]);
+
+export function parkWithNoRungLeft(
+  { partOfBoros }: Pick<Progress, "partOfBoros">,
+  { startConditions }: Held,
+  feedback: Feedback,
+  detail: string,
+): StreamEvent {
+  const reason = parkReasonOf(feedback);
+  if (!REASONS_THAT_SAY_WHERE_CAUSE_LIES.has(reason)) return { type: "StreamParked", reason, detail };
+  const borosCommit = startConditions?.borosCommit;
+  return {
+    type: "StreamParked",
+    reason,
+    detail,
+    causeLiesIn: partOfBoros === undefined ? { kind: "work" } : { kind: "boros", part: partOfBoros },
+    ...(borosCommit === undefined ? {} : { borosCommit }),
+  };
 }
 
 /** One rung of the ladder, with what whoever takes it has to know. */
@@ -116,9 +139,7 @@ export function climb(
   feedback: Feedback,
 ): StreamEvent[] {
   const rung = nextRung(progress, policy, feedback);
-  if (rung.kind === "park") {
-    return [{ type: "StreamParked", reason: parkReasonOf(feedback), detail: failureOf(feedback) }];
-  }
+  if (rung.kind === "park") return [parkWithNoRungLeft(progress, policy, feedback, failureOf(feedback))];
   const broke = parkedForBudget(spentMicroUsd, policy);
   if (broke.length > 0) return broke;
   const { step } = progress;

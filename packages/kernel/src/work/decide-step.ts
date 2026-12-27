@@ -12,6 +12,7 @@ import {
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
+import { copyPartOfBorosWhenNamed, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { type GatePurpose, MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { RunUsage } from "./run.ts";
@@ -67,18 +68,23 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
   const spent = state.spentMicroUsd + usage.costMicroUsd;
   switch (outcome.kind) {
     case "succeeded":
-      return accept([{ type: "RunSucceeded", ...ran, summary: outcome.summary }]);
-    case "failed":
+      return accept([
+        { type: "RunSucceeded", ...ran, summary: outcome.summary, ...copyPartOfBorosWhenNamed(outcome) },
+      ]);
+    case "failed": {
+      const failed = { ...ran, why: outcome.why, ...copyPartOfBorosWhenNamed(outcome) };
       if (hadNoTurn(usage)) {
         return accept([
-          { type: "RunWithoutTurn", ...ran, why: outcome.why },
+          { type: "RunWithoutTurn", ...failed },
           ...parkedAfterRunWithoutTurn(state, spent, policy, outcome.why),
         ]);
       }
+      const partOfBoros = partNamedByReportOrBefore([outcome], state.partOfBoros);
       return accept([
-        { type: "RunFailed", ...ran, why: outcome.why },
-        ...climb(state, spent, policy, { kind: "run_failed", why: outcome.why }),
+        { type: "RunFailed", ...failed },
+        ...climb({ ...state, partOfBoros }, spent, policy, { kind: "run_failed", why: outcome.why }),
       ]);
+    }
     case "out_of_reach":
       return accept([
         { type: "RunOutOfReach", ...ran, why: outcome.why },

@@ -14,13 +14,17 @@ import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   baseReportedAt,
   couldNotRunAt,
+  diagnosedAt,
+  findingAt,
   findingsAgainstPlanAt,
   integrationReportsAt,
   outsideOfSealAt,
+  partOfBorosNamedAt,
   passedAt,
   runsStoppedOutsideAt,
+  runWithoutTurnAt,
 } from "./walk-conditions.ts";
-import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
+import { CHANGES, DIAGNOSIS } from "./walk-examples.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
 
 /**
@@ -124,23 +128,19 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         usage: usageAt(turn),
         ...baseReportedAt(turn, commitNumber(turn)),
       } as const;
+      const named = partOfBorosNamedAt(turn);
       return [
-        { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
-        { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
+        { ...ran, outcome: { kind: "succeeded", summary: "done", ...named }, session: `session-${turn}` },
+        { ...ran, outcome: { kind: "failed", why: "the agent gave up", ...named } },
         { ...ran, outcome: postponedAt(turn), session: `session-${turn}` },
-        {
-          ...ran,
-          usage: { ...ran.usage, turns: 0 },
-          outcome: { kind: "failed", why: "the session could not start" },
-          session: `session-${turn}`,
-        },
+        runWithoutTurnAt(ran, turn),
         ...runsStoppedOutsideAt(ran, turn),
       ];
     }
     case "diagnosing": {
       const told = { type: "ReportDiagnosis", ask, usage: usageAt(turn) } as const;
       return [
-        { ...told, outcome: { kind: "diagnosed", ...DIAGNOSIS } },
+        { ...told, outcome: diagnosedAt(turn) },
         { ...told, outcome: { kind: "failed", why: "the diagnosis gave no cause" } },
         { ...told, outcome: postponedAt(turn) },
       ];
@@ -162,7 +162,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       const reviewed = { type: "ReportReview", ask, usage: usageAt(turn) } as const;
       return [
         { ...reviewed, outcome: { kind: "approved" } },
-        { ...reviewed, outcome: { kind: "rejected", findings: [FINDING] } },
+        { ...reviewed, outcome: { kind: "rejected", findings: [findingAt(turn)] } },
         { ...reviewed, outcome: { kind: "failed", why: "the reviewer gave no verdict" } },
         { ...reviewed, outcome: postponedAt(turn) },
         { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstPlanAt(turn, state.plan) } },

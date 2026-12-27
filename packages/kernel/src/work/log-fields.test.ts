@@ -1,198 +1,17 @@
 import { describe, expect, it } from "vitest";
+import {
+  FINDING_OF_LINE,
+  HOLDERS,
+  type Holder,
+  type Line,
+  type NewField,
+  VALID,
+} from "../testing/lines-with-new-fields.ts";
 import { StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
+import { MAX_PART_OF_BOROS_NAME_CHARS } from "./part-of-boros.ts";
 import { MAX_GATE_NAME_CHARS } from "./plan.ts";
 import { MAX_PASSED_GATES } from "./run.ts";
-
-type NewField = "base" | "commit" | "gates" | "remote" | "onto" | "corrects" | "policyHash" | "borosCommit";
-
-type Line = Readonly<Record<string, unknown>>;
-
-type Holder = Readonly<{
-  name: string;
-  read: "event" | "command";
-  line: Line;
-  inOutcome: boolean;
-  fields: readonly NewField[];
-}>;
-
-const COMMIT = "1111111111111111111111111111111111111111";
-const POLICY_HASH = "5555555555555555";
-const STREAM = "orders-page";
-const INTENT = "Add a page that lists the orders of the shop.";
-const PLAN = [
-  { title: "Add the list of orders", instructions: "Add a page that lists the orders, newest first." },
-];
-const USAGE = {
-  inputTokens: 2400,
-  cacheWriteTokens: 300,
-  cacheReadTokens: 4000,
-  outputTokens: 450,
-  costMicroUsd: 42000,
-  durationMs: 64000,
-  turns: 7,
-};
-const ROUTE = { runtime: "claude", model: "model-a" };
-const RAN = { step: 0, attempt: 1, usage: USAGE };
-const VALID: Readonly<Record<NewField, unknown>> = {
-  base: COMMIT,
-  commit: COMMIT,
-  gates: ["types", "tests"],
-  remote: true,
-  onto: COMMIT,
-  corrects: STREAM,
-  policyHash: POLICY_HASH,
-  borosCommit: COMMIT,
-};
-
-const HOLDERS: readonly Holder[] = [
-  {
-    name: "StreamOpened",
-    read: "event",
-    line: { type: "StreamOpened", intent: INTENT },
-    inOutcome: false,
-    fields: ["corrects"],
-  },
-  {
-    name: "StreamPlanned",
-    read: "event",
-    line: { type: "StreamPlanned", intent: INTENT, plan: PLAN },
-    inOutcome: false,
-    fields: ["corrects"],
-  },
-  {
-    name: "PlanningStarted",
-    read: "event",
-    line: { type: "PlanningStarted", route: ROUTE },
-    inOutcome: false,
-    fields: ["policyHash", "borosCommit"],
-  },
-  {
-    name: "RunStarted",
-    read: "event",
-    line: { type: "RunStarted", step: 0, attempt: 1, route: ROUTE },
-    inOutcome: false,
-    fields: ["policyHash", "borosCommit"],
-  },
-  {
-    name: "DiagnosisStarted",
-    read: "event",
-    line: {
-      type: "DiagnosisStarted",
-      step: 0,
-      feedback: { kind: "run_failed", why: "It does not build." },
-      route: ROUTE,
-    },
-    inOutcome: false,
-    fields: ["policyHash", "borosCommit"],
-  },
-  {
-    name: "ChangeAssessed",
-    read: "event",
-    line: {
-      type: "ChangeAssessed",
-      head: COMMIT,
-      tier: "T2",
-      because: "package.json is T2.",
-      files: 2,
-      lines: 12,
-      reviewer: ROUTE,
-    },
-    inOutcome: false,
-    fields: ["policyHash", "borosCommit"],
-  },
-  {
-    name: "RunSucceeded",
-    read: "event",
-    line: { type: "RunSucceeded", ...RAN, summary: "Done." },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "RunFailed",
-    read: "event",
-    line: { type: "RunFailed", ...RAN, why: "It does not build." },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "RunWithoutTurn",
-    read: "event",
-    line: { type: "RunWithoutTurn", ...RAN, why: "The session could not start." },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "RunOutOfReach",
-    read: "event",
-    line: { type: "RunOutOfReach", ...RAN, why: "Only the commit message is left." },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "RunBlockedOutside",
-    read: "event",
-    line: { type: "RunBlockedOutside", ...RAN, why: "Every program aborts when it starts." },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "RunPostponed",
-    read: "event",
-    line: { type: "RunPostponed", ...RAN, runtime: "claude", until: 1766704000000, why: "Out of quota." },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "GatesPassed",
-    read: "event",
-    line: { type: "GatesPassed", purpose: "step" },
-    inOutcome: false,
-    fields: ["commit", "gates", "remote"],
-  },
-  {
-    name: "StreamRebased",
-    read: "event",
-    line: { type: "StreamRebased", head: COMMIT },
-    inOutcome: false,
-    fields: ["onto"],
-  },
-  {
-    name: "OpenStream",
-    read: "command",
-    line: { type: "OpenStream", intent: INTENT },
-    inOutcome: false,
-    fields: ["corrects"],
-  },
-  {
-    name: "PlanStream",
-    read: "command",
-    line: { type: "PlanStream", intent: INTENT, plan: PLAN },
-    inOutcome: false,
-    fields: ["corrects"],
-  },
-  {
-    name: "ReportRun",
-    read: "command",
-    line: { type: "ReportRun", ask: 1, outcome: { kind: "succeeded", summary: "Done." }, usage: USAGE },
-    inOutcome: false,
-    fields: ["base"],
-  },
-  {
-    name: "the outcome passed of ReportGates",
-    read: "command",
-    line: { type: "ReportGates", ask: 1, outcome: { kind: "passed" } },
-    inOutcome: true,
-    fields: ["commit", "gates", "remote"],
-  },
-  {
-    name: "the outcome rebased of ReportIntegration",
-    read: "command",
-    line: { type: "ReportIntegration", ask: 1, outcome: { kind: "rebased", head: COMMIT } },
-    inOutcome: true,
-    fields: ["onto"],
-  },
-];
 
 const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "base",
@@ -203,6 +22,10 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "corrects",
   "policyHash",
   "borosCommit",
+  "partOfBoros",
+  "causeLiesIn",
+  "newVersionRuns",
+  "newVersion",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -226,6 +49,25 @@ const NOT_POLICY_HASHES: readonly unknown[] = [
 ];
 const NOT_STREAM_IDS: readonly unknown[] = ["", "-orders", "orders page", "orders/page", "o".repeat(65), 42];
 const NOT_GATE_NAMES: readonly unknown[] = ["", "g".repeat(MAX_GATE_NAME_CHARS + 1), 42, null];
+const NOT_PARTS_OF_BOROS: readonly unknown[] = [
+  "no-comment",
+  {},
+  null,
+  { kind: "work", name: "no-comment", paths: [] },
+  { kind: "rule", name: "", paths: [] },
+  { kind: "rule", name: "n".repeat(MAX_PART_OF_BOROS_NAME_CHARS + 1), paths: [] },
+  { kind: "rule", name: "no-comment" },
+  { kind: "rule", name: "no-comment", paths: [""] },
+];
+const NOT_NEW_VERSIONS: readonly unknown[] = [
+  true,
+  {},
+  null,
+  { borosCommit: VALID.borosCommit },
+  { part: VALID.partOfBoros },
+  ...NOT_COMMIT_IDS.map((borosCommit) => ({ borosCommit, part: VALID.partOfBoros })),
+  ...NOT_PARTS_OF_BOROS.map((part) => ({ borosCommit: VALID.borosCommit, part })),
+];
 const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   base: NOT_COMMIT_IDS,
   commit: NOT_COMMIT_IDS,
@@ -233,13 +75,20 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   corrects: NOT_STREAM_IDS,
   policyHash: NOT_POLICY_HASHES,
   borosCommit: NOT_COMMIT_IDS,
+  partOfBoros: NOT_PARTS_OF_BOROS,
+  causeLiesIn: ["work", {}, null, ...NOT_PARTS_OF_BOROS.map((part) => ({ kind: "boros", part }))],
+  newVersionRuns: [false, "true", 1, null],
+  newVersion: NOT_NEW_VERSIONS,
   remote: [false, "true", 1, null],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };
 
 function lineWithField(holder: Holder, field: NewField, written: unknown): Line {
-  if (!holder.inOutcome) return { ...holder.line, [field]: written };
-  return { ...holder.line, outcome: { ...Object(holder.line["outcome"]), [field]: written } };
+  const added = holder.inFinding
+    ? { findings: [{ ...FINDING_OF_LINE, [field]: written }] }
+    : { [field]: written };
+  if (!holder.inOutcome) return { ...holder.line, ...added };
+  return { ...holder.line, outcome: { ...Object(holder.line["outcome"]), ...added } };
 }
 
 function readLine(holder: Holder, line: Line) {
@@ -247,7 +96,8 @@ function readLine(holder: Holder, line: Line) {
 }
 
 function fieldsHeldBy(holder: Holder, read: unknown): Record<string, unknown> {
-  return holder.inOutcome ? Object(Object(read)["outcome"]) : Object(read);
+  const held = holder.inOutcome ? Object(Object(read)["outcome"]) : Object(read);
+  return holder.inFinding ? Object(held.findings?.[0]) : held;
 }
 
 function isReadWith(holder: Holder, field: NewField, written: unknown): boolean {

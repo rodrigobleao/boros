@@ -1,14 +1,13 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./run-answer.ts";
 import {
   BriefSchema,
   REVIEW_VERDICT_JSON_SCHEMA,
   ReviewVerdictSchema,
-  RUN_VERDICT_JSON_SCHEMA,
   RunEndingSchema,
   RunReportSchema,
   RunRequestSchema,
-  RunVerdictSchema,
 } from "./run-contract.ts";
 import { runRequest } from "./testing/runtime-contract.ts";
 

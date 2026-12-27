@@ -13,6 +13,7 @@ import {
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
+import { partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Assessed, LetIn } from "./progress.ts";
 import { assess, filesOf, isAtLeast, type Judges, MAX_NAMED_JUDGES, type Tier } from "./risk.ts";
@@ -174,9 +175,10 @@ export function onReviewReport(
       return accept([{ type: "ReviewPassed", round, usage }, ...afterApproval(state, policy)]);
     case "rejected": {
       const { findings } = outcome;
+      const partOfBoros = partNamedByReportOrBefore(findings, state.partOfBoros);
       return accept([
         { type: "ReviewRejected", round, findings, usage },
-        ...climb(state, spent, policy, { kind: "review_rejected", findings }),
+        ...climb({ ...state, partOfBoros }, spent, policy, { kind: "review_rejected", findings }),
       ]);
     }
     case "failed":

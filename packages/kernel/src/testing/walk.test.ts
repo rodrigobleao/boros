@@ -1,12 +1,18 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { EndingShortOfTrunkSchema } from "../work/commands.ts";
-import { StreamEventSchema } from "../work/events.ts";
+import { type StreamEvent, StreamEventSchema } from "../work/events.ts";
 import { unreadable } from "../work/evolution.ts";
 import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../work/state.ts";
 import { plan, policy, TEST_POLICY } from "./arbitraries.ts";
 import { cancelled, planned } from "./telling.ts";
 import { answers, commitNumber, walk } from "./walk.ts";
+import {
+  isTakenUpForNewVersion,
+  policyAcrossVersions,
+  startsOfBoros,
+  walkAcrossVersions,
+} from "./walk-versions.ts";
 
 const WALK_COUNT = 3_000;
 const WALK_SEED = 1;
@@ -44,6 +50,14 @@ const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
       "A walk records only what the kernel decides, and that always follows what came before.",
   },
 };
+
+const EVENTS_THAT_MAY_NAME_A_PART: ReadonlySet<StreamEvent["type"]> = new Set([
+  "RunSucceeded",
+  "RunFailed",
+  "RunWithoutTurn",
+  "StepDiagnosed",
+  "ReviewRejected",
+]);
 
 const EVENT_TYPES = StreamEventSchema.options.map((option) => option.shape.type.value);
 
@@ -116,12 +130,76 @@ describe("the walks that a property draws", () => {
     expect(refused.length).toBeGreaterThan(0);
   });
 
+  it("report a part of boros in every event that may name one, and in some of each name none", () => {
+    const seen = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) => {
+        const holders = event.type === "ReviewRejected" ? event.findings : [event];
+        return EVENTS_THAT_MAY_NAME_A_PART.has(event.type)
+          ? holders.map((holder) => `${event.type}, ${"partOfBoros" in holder ? "named" : "none"}`)
+          : [];
+      }),
+    );
+    const expected = [...EVENTS_THAT_MAY_NAME_A_PART].flatMap((type) => [`${type}, named`, `${type}, none`]);
+    expect([...new Set(seen)].sort()).toEqual(expected.sort());
+  });
+
+  it("park a stream whose tries are spent with the cause in the work and in boros, for either reason", () => {
+    const parks = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) =>
+        event.type === "StreamParked" && event.causeLiesIn !== undefined
+          ? [`${event.reason}, ${event.causeLiesIn.kind}`]
+          : [],
+      ),
+    );
+    expect([...new Set(parks)].sort()).toEqual([
+      "attempts_exhausted, boros",
+      "attempts_exhausted, work",
+      "review_not_converging, boros",
+      "review_not_converging, work",
+    ]);
+  });
+
   it("take up again a stream that was parked for the end of another", () => {
     const takenUp = drawnTurns.filter(
       ({ before, after }) =>
         before.status === "parked" && before.reason === "after_ended" && after.status !== "parked",
     );
     expect(takenUp.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the walks across versions of boros that a property draws", () => {
+  const starts = fc.tuple(plan, policyAcrossVersions, startsOfBoros);
+  const drawnWalks = fc
+    .sample(starts, SAME_WALKS_EVERY_TIME)
+    .then((drawn) => drawn.map((drawnWalk) => walkAcrossVersions(...drawnWalk)));
+
+  it("take a stream up for a new version after a park for either reason, and refuse one whose cause is in the work or whose version is the same", async () => {
+    const told = (await drawnWalks).flat().flatMap(({ before, command, commit, events }) => {
+      const isTold = command.type === "ResumeStream" && command.newVersionRuns === true;
+      if (!isTold || before.status !== "parked" || before.causeLiesIn === undefined) return [];
+      const isSameVersion = before.borosCommit !== undefined && before.borosCommit === commit;
+      const outcome = events.length > 0 ? "taken up" : "refused";
+      return [
+        `${before.reason}, ${before.causeLiesIn.kind}, ${isSameVersion ? "same" : "other"} version, ${outcome}`,
+      ];
+    });
+    const reasons = ["attempts_exhausted", "review_not_converging"];
+    const reached = new Set(told);
+    for (const reason of reasons) {
+      expect(reached).toContain(`${reason}, boros, other version, taken up`);
+      expect(reached).toContain(`${reason}, boros, same version, refused`);
+      expect(reached).toContain(`${reason}, work, other version, refused`);
+      expect(reached).not.toContain(`${reason}, boros, same version, taken up`);
+    }
+  });
+
+  it("take some stream up twice under one commit, once it stopped under another in between", async () => {
+    const twice = (await drawnWalks).filter((turns) => {
+      const commits = turns.filter(isTakenUpForNewVersion).map(({ commit }) => commit);
+      return new Set(commits).size < commits.length;
+    });
+    expect(twice.length).toBeGreaterThan(0);
   });
 });
 

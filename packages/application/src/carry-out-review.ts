@@ -12,6 +12,7 @@ import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf 
 import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
 import { joinDesignNotesFromTrunk } from "./design-notes.ts";
 import { changedNothing, lastFindings, lastReviewRefusal } from "./history.ts";
+import { reportPartOfBorosNamedIn } from "./part-of-boros-answer.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reviewBriefOf } from "./review-brief.ts";
@@ -43,6 +44,7 @@ function cutFindingToItsLimits(finding: FindingOfReviewer, steps: ReviewEffect["
     problem: clipTo(finding.problem, MAX_FINDING_CHARS),
     evidence: clipTo(finding.evidence, MAX_FINDING_CHARS),
     ...stepOfPlanFoundAgainst(finding, steps),
+    ...reportPartOfBorosNamedIn(finding),
   };
 }
 

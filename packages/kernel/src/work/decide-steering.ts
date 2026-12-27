@@ -1,8 +1,11 @@
-import { type Policy, streamBudgetMicroUsd } from "../policy/policy.ts";
+import { streamBudgetMicroUsd } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
 import type { Report } from "./commands.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { REASONS_THAT_SAY_WHERE_CAUSE_LIES } from "./ladder.ts";
+import type { NewVersion } from "./part-of-boros.ts";
 import { repairedOnTop, resumed, spentBy, startsASession } from "./resume.ts";
 import {
   canWaitOnNamedStreams,
@@ -62,20 +65,39 @@ export function onLastWord(state: StateIn<"stopping">, command: Report): Decisio
   return accept([stopped, parked]);
 }
 
+function newVersionThatMayTakeUp(
+  { reason, causeLiesIn, borosCommit: stoppedUnder }: StateIn<"parked">,
+  { startConditions }: Held,
+): NewVersion | undefined {
+  const borosCommit = startConditions?.borosCommit;
+  if (!REASONS_THAT_SAY_WHERE_CAUSE_LIES.has(reason) || causeLiesIn?.kind !== "boros") return undefined;
+  if (borosCommit === undefined || stoppedUnder === undefined || borosCommit === stoppedUnder)
+    return undefined;
+  return { borosCommit, part: causeLiesIn.part };
+}
+
 /**
  * A parked stream goes on from where it stopped. Not one whose change is above what its request
  * lets into the trunk: going on would let it in, and only an authorization does that. And not one
  * that would start a session with nothing left to spend: the budget is raised in the policy first.
  */
-export function onResume(state: StreamState, policy: Policy): Decision {
+export function onResume(state: StreamState, command: CommandOf<"ResumeStream">, policy: Held): Decision {
   if (state.status !== "parked") return reject(state, "unexpected_command");
   if (needsAuthorization(state)) return reject(state, "needs_authorization");
+  const newVersion = command.newVersionRuns ? newVersionThatMayTakeUp(state, policy) : undefined;
+  if (command.newVersionRuns && newVersion === undefined) return reject(state, "unexpected_command");
   const repair = repairedOnTop(state);
   const next = resumed(state, repair);
   if (startsASession(next) && spentBy(next) >= streamBudgetMicroUsd(policy)) {
     return reject(state, "budget_exhausted");
   }
-  return accept([{ type: "StreamResumed", ...(repair ? { repair } : {}) }]);
+  return accept([
+    {
+      type: "StreamResumed",
+      ...(repair ? { repair } : {}),
+      ...(newVersion === undefined ? {} : { newVersion }),
+    },
+  ]);
 }
 
 /**

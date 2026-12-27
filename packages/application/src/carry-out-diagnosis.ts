@@ -10,6 +10,7 @@ import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf 
 import { diagnoseBriefOf } from "./diagnose-brief.ts";
 import { DIAGNOSIS_JSON_SCHEMA, DiagnosisAnswerSchema } from "./diagnosis-answer.ts";
 import { failedAttempts } from "./history.ts";
+import { reportPartOfBorosNamedIn } from "./part-of-boros-answer.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { RunEnding, RunRequest } from "./run-contract.ts";
@@ -27,6 +28,7 @@ function diagnosisOf(answer: unknown): DiagnosisOutcome {
     cause: clipTo(read.data.cause, MAX_DIAGNOSIS_CAUSE_CHARS),
     evidence: clipTo(read.data.evidence, MAX_DIAGNOSIS_EVIDENCE_CHARS),
     advice: clipTo(read.data.advice, MAX_DIAGNOSIS_ADVICE_CHARS),
+    ...reportPartOfBorosNamedIn(read.data),
   };
 }
 

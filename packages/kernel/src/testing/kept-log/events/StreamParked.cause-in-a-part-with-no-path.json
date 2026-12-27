@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "price-notes-event-24",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 24,
+    "causedBy": "price-notes-command-24",
+    "occurredAt": 1767001440000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "attempts_exhausted",
+    "detail": "The gate rules failed.",
+    "causeLiesIn": {
+      "kind": "boros",
+      "part": {
+        "kind": "gate",
+        "name": "rules",
+        "paths": []
+      }
+    },
+    "borosCommit": "6666666666666666666666666666666666666666"
+  }
+}

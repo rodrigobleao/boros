@@ -4,6 +4,8 @@ export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts
 export { partThatFails, partThatFinds } from "./checkup.ts";
 export { type HandClock, handClock, sequentialIds, tickingClock } from "./clocks.ts";
 export { type CodeMapUnderTest, describeCodeMap, type MakeCodeMap } from "./code-map-contract.ts";
+export { FakeCodeOfBoros } from "./code-of-boros.ts";
+export { type CodeOfBorosUnderTest, describeCodeOfBoros } from "./code-of-boros-contract.ts";
 export { callsIn, type Death, everyDeath, mortal } from "./deaths.ts";
 export { FakeDisk, ROOMY_BYTES } from "./disk.ts";
 export { type DiskUnderTest, describeDisk } from "./disk-contract.ts";

@@ -113,6 +113,13 @@ export {
 export { unreadable } from "./work/evolution.ts";
 export { evolve } from "./work/evolve.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./work/held.ts";
+export {
+  isPartOfBorosChanged,
+  MAX_PART_OF_BOROS_NAME_CHARS,
+  MAX_PART_OF_BOROS_PATH_CHARS,
+  type PartOfBoros,
+  PartOfBorosSchema,
+} from "./work/part-of-boros.ts";
 export { type Place, PlaceSchema } from "./work/place.ts";
 export {
   type After,

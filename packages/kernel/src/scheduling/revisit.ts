@@ -3,6 +3,7 @@ import type { Policy } from "../policy/policy.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
 import { MS_PER_MINUTE } from "../shared/units.ts";
 import type { StreamEvent } from "../work/events.ts";
+import type { NewVersion } from "../work/part-of-boros.ts";
 import type { ParkReason } from "../work/plan.ts";
 
 const PASSING: ReadonlySet<ParkReason> = new Set([
@@ -39,7 +40,10 @@ type Park = Extract<StreamEvent, { readonly type: "StreamParked" }>;
 export type Happened = {
   readonly body:
     | Pick<Park, "type" | "reason">
-    | { readonly type: Exclude<StreamEvent["type"], Park["type"]> };
+    | {
+        readonly type: Exclude<StreamEvent["type"], Park["type"]>;
+        readonly newVersion?: NewVersion | undefined;
+      };
   readonly meta: { readonly actor: Actor };
 };
 
@@ -55,7 +59,13 @@ export function revisitsSinceProgress(history: readonly Happened[]): number {
   for (const event of history) {
     if (event.body.type === "StreamParked") lastParkedFor = event.body.reason;
     if (isProgress(event)) revisits = 0;
-    else if (event.body.type === "StreamResumed" && lastParkedFor !== "after_ended") revisits += 1;
+    else if (
+      event.body.type === "StreamResumed" &&
+      event.body.newVersion === undefined &&
+      lastParkedFor !== "after_ended"
+    ) {
+      revisits += 1;
+    }
   }
   return revisits;
 }

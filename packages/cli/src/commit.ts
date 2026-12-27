@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 
 /** The folder that holds this copy of boros, found from this file. */
-const THIS_BOROS = fileURLToPath(new URL(".", import.meta.url));
+export const THIS_BOROS = fileURLToPath(new URL(".", import.meta.url));
 
 /** The program that knows which commit a folder is at. Named here so that a test can put another in its place. */
 const GIT = "git";

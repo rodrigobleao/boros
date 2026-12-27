@@ -262,13 +262,12 @@ function gatesDecidedBefore(turn: Turn, limits: Policy, attempts: Attempts): Str
 /** What the rule of before would have decided after the failure that a turn reports. Nothing when the turn reports none. */
 function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
   const { before: state, command, events } = turn;
-  if (!("attempt" in state) || events.length === 0) return undefined;
+  if (!("attempt" in state) || events.length === 0 || events[0]?.type === "RunWithoutTurn") return undefined;
   const attempts = {
     left: state.attempt < limits.maxAttemptsPerStep,
     attempt: state.attempt + 1,
     reason: "attempts_exhausted",
   } as const;
-  if (events[0]?.type === "RunWithoutTurn") return undefined;
   if (command.type === "ReportRun" && command.outcome.kind === "failed" && state.status === "running") {
     const spent = state.spentMicroUsd + command.usage.costMicroUsd;
     return before(state, spent, limits, { kind: "run_failed", why: command.outcome.why }, attempts);
@@ -295,7 +294,7 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
 }
 
 describe("the ladder, under a policy that names nothing new and plans nothing again", () => {
-  it("decides after every failure what boros decided before it had one, but for where the rescue starts", async () => {
+  it("decides after every failure what boros decided before it had one, but for where the rescue starts and where the cause of a park lies", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         const old = asBefore(limits);
@@ -303,8 +302,9 @@ describe("the ladder, under a policy that names nothing new and plans nothing ag
           const expected = decidedBefore(turn, old);
           if (expected === undefined) continue;
           const decided = turn.events.slice(-expected.length);
+          const comparable = decided.map((event) => ({ ...event, causeLiesIn: undefined }));
           expect(
-            decided.map((event) => ("clean" in event && event.rescue ? { ...event, ...GOES_ON } : event)),
+            comparable.map((event) => ("clean" in event && event.rescue ? { ...event, ...GOES_ON } : event)),
           ).toEqual(expected);
           expect(turn.events.length - expected.length).toBeLessThanOrEqual(1);
         }

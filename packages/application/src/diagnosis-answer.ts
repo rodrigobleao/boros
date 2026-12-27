@@ -4,6 +4,7 @@ import {
   MAX_DIAGNOSIS_EVIDENCE_CHARS,
 } from "@boros/kernel";
 import { z } from "zod";
+import { PART_OF_BOROS_JSON_SCHEMA, PartOfBorosAnswerSchema } from "./part-of-boros-answer.ts";
 
 /**
  * What whoever is asked why a step keeps failing answers. It is read leniently and cut to the sizes
@@ -13,6 +14,7 @@ export const DiagnosisAnswerSchema = z.object({
   cause: z.string().min(1),
   evidence: z.string().min(1),
   advice: z.string().min(1),
+  partOfBoros: PartOfBorosAnswerSchema,
 });
 export type DiagnosisAnswer = z.infer<typeof DiagnosisAnswerSchema>;
 
@@ -36,6 +38,7 @@ export const DIAGNOSIS_JSON_SCHEMA = {
       type: "string",
       description: `What whoever tries the step next should do differently, in a few sentences. At most ${MAX_DIAGNOSIS_ADVICE_CHARS} characters`,
     },
+    partOfBoros: PART_OF_BOROS_JSON_SCHEMA,
   },
   required: ["cause", "evidence", "advice"],
   additionalProperties: false,

@@ -1,4 +1,3 @@
-import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { diagnoseRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
@@ -12,7 +11,8 @@ import {
   type StateIn,
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { climb, failureOf, parkReasonOf } from "./ladder.ts";
+import { climb, failureOf, parkWithNoRungLeft } from "./ladder.ts";
+import { copyPartOfBorosWhenNamed } from "./part-of-boros.ts";
 import { MAX_STEPS, MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { RunUsage } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -44,12 +44,14 @@ export function onDiagnosisReport(
   const { outcome, usage } = command;
   const { step, failure } = state;
   const spent = state.spentMicroUsd + usage.costMicroUsd;
+  const answered = outcome.kind === "diagnosed" ? { ...state, partOfBoros: outcome.partOfBoros } : state;
   // The next rung is the same with a diagnosis or without one: the step was asked about already.
-  const onwards = climb(state, spent, policy, failure);
+  const onwards = climb(answered, spent, policy, failure);
   switch (outcome.kind) {
     case "diagnosed": {
       const { cause, evidence, advice } = outcome;
-      return accept([{ type: "StepDiagnosed", step, cause, evidence, advice, usage }, ...onwards]);
+      const found = { cause, evidence, advice, ...copyPartOfBorosWhenNamed(outcome) };
+      return accept([{ type: "StepDiagnosed", step, ...found, usage }, ...onwards]);
     }
     case "failed":
       return accept([{ type: "DiagnosisFailed", step, why: outcome.why, usage }, ...onwards]);
@@ -65,19 +67,21 @@ export function onDiagnosisReport(
  * No new plan came, and nothing is left to try: the stream is parked for the failure that it would
  * have been parked for without this rung, and says that the rung was tried.
  */
-function withoutNewPlan(state: StateIn<"replanning">, why: string, usage: RunUsage): StreamEvent[] {
+function withoutNewPlan(
+  state: StateIn<"replanning">,
+  why: string,
+  usage: RunUsage,
+  policy: Held,
+): StreamEvent[] {
   const { failure } = state;
   const detail = saidWithoutNewPlan(failureOf(failure));
-  return [
-    { type: "ReplanningFailed", why, usage },
-    { type: "StreamParked", reason: parkReasonOf(failure), detail },
-  ];
+  return [{ type: "ReplanningFailed", why, usage }, parkWithNoRungLeft(state, policy, failure, detail)];
 }
 
 export function onReplanReport(
   state: StateIn<"replanning">,
   command: CommandOf<"ReportPlan">,
-  policy: Policy,
+  policy: Held,
 ): Decision {
   const { outcome, usage } = command;
   const { step } = state;
@@ -87,7 +91,7 @@ export function onReplanReport(
       const whole = step + steps.length;
       if (whole > MAX_STEPS) {
         const why = `The new plan makes the stream ${whole} steps long, and a stream holds ${MAX_STEPS}.`;
-        return accept(withoutNewPlan(state, why, usage));
+        return accept(withoutNewPlan(state, why, usage, policy));
       }
       const spent = state.spentMicroUsd + usage.costMicroUsd;
       return accept([
@@ -96,7 +100,7 @@ export function onReplanReport(
       ]);
     }
     case "failed":
-      return accept(withoutNewPlan(state, outcome.why, usage));
+      return accept(withoutNewPlan(state, outcome.why, usage, policy));
     case "postponed": {
       const held = holdOfPostponedRoute(state.route, outcome);
       const moved = movedBy({ asked: state.route, ...state }, planRoutingOf(policy).whileHeld, held);

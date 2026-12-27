@@ -44,7 +44,10 @@ function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState 
   if (!isIn(state, "diagnosing")) return inconsistent(state, event);
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
   const diagnosis = diagnosedBy(event, state.diagnosis);
-  if (event.type !== "DiagnosisPostponed") return { ...state, spentMicroUsd, diagnosis, hold: undefined };
+  if (event.type !== "DiagnosisPostponed") {
+    const partOfBoros = event.type === "StepDiagnosed" ? event.partOfBoros : state.partOfBoros;
+    return { ...state, spentMicroUsd, diagnosis, partOfBoros, hold: undefined };
+  }
   const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event);
   return { ...state, spentMicroUsd, route: asked, ...after };
 }
@@ -96,6 +99,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     session: undefined,
     feedback: undefined,
     interrupted: false,
+    partOfBoros: undefined,
     rescued: false,
     diagnosis: undefined,
     contender: undefined,

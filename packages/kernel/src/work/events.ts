@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
+import { CauseLiesInSchema, NewVersionSchema, partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
 import {
   AfterSchema,
@@ -118,9 +119,9 @@ export const stepEventSchemas = [
     standsInFor,
     ...startConditionFields,
   }),
-  z.object({ type: z.literal("RunSucceeded"), ...ranFields, summary: SummarySchema }),
-  z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
-  z.object({ type: z.literal("RunWithoutTurn"), ...ranFields, why: SummarySchema }),
+  z.object({ type: z.literal("RunSucceeded"), ...ranFields, ...partNamedFields, summary: SummarySchema }),
+  z.object({ type: z.literal("RunFailed"), ...ranFields, ...partNamedFields, why: SummarySchema }),
+  z.object({ type: z.literal("RunWithoutTurn"), ...ranFields, ...partNamedFields, why: SummarySchema }),
   z.object({ type: z.literal("RunOutOfReach"), ...ranFields, why: SummarySchema }),
   z.object({ type: z.literal("RunBlockedOutside"), ...ranFields, why: SummarySchema }),
   z.object({
@@ -177,6 +178,7 @@ export const ladderEventSchemas = [
     type: z.literal("StepDiagnosed"),
     step: StepIndexSchema,
     ...DiagnosisSchema.shape,
+    ...partNamedFields,
     usage: RunUsageSchema,
   }),
   /** The diagnosis ended without one. The step goes on up the ladder all the same. */
@@ -266,13 +268,19 @@ export const steeringEventSchemas = [
     detail: SummarySchema,
     cameAfter: StreamIdSchema.optional(),
     chainRoot: StreamIdSchema.optional(),
+    causeLiesIn: CauseLiesInSchema.optional(),
+    borosCommit: CommitIdSchema.optional(),
   }),
   /**
    * A parked stream was taken up again, from where it stopped. `repair` says that its work, which its
    * gates refused once it was put on top of the trunk, goes to a run. A log written before boros
    * repaired such work does not say it, and that stream went back to its gates with the same commit.
    */
-  z.object({ type: z.literal("StreamResumed"), repair: z.literal(true).optional() }),
+  z.object({
+    type: z.literal("StreamResumed"),
+    repair: z.literal(true).optional(),
+    newVersion: NewVersionSchema.optional(),
+  }),
   /**
    * Whoever answers for the work let this commit into the trunk afterwards: its tier is above what
    * its request lets in. `tier` and `judges` say what the commit was when it was let in, `judges`

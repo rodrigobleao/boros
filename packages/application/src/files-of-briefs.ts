@@ -1,0 +1,65 @@
+import type { RunRequest } from "./run-contract.ts";
+
+type WorkWithBrief = Exclude<RunRequest["purpose"], "interview" | "research">;
+
+export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string[]>> = {
+  review: [
+    "packages/cli/skills/review.md",
+    "packages/application/src/carry-out-review.ts",
+    "packages/application/src/review-brief.ts",
+    "packages/application/src/comment-rule.ts",
+    "packages/application/src/design-notes.ts",
+    "packages/application/src/findings-told.ts",
+    "packages/application/src/run-contract.ts",
+    "packages/application/src/part-of-boros-answer.ts",
+  ],
+  implement: [
+    "packages/cli/skills/implement.md",
+    "packages/application/src/carry-out-run.ts",
+    "packages/application/src/brief.ts",
+    "packages/application/src/design-notes.ts",
+    "packages/application/src/done-by-boros.ts",
+    "packages/application/src/findings-told.ts",
+    "packages/application/src/run-answer.ts",
+    "packages/application/src/part-of-boros-answer.ts",
+  ],
+  plan: [
+    "packages/cli/skills/plan.md",
+    "packages/application/src/carry-out-planning.ts",
+    "packages/application/src/plan-brief.ts",
+    "packages/application/src/brief.ts",
+    "packages/application/src/comment-rule.ts",
+    "packages/application/src/design-notes.ts",
+    "packages/application/src/done-by-boros.ts",
+    "packages/application/src/run-contract.ts",
+  ],
+  replan: [
+    "packages/cli/skills/plan.md",
+    "packages/application/src/carry-out-replanning.ts",
+    "packages/application/src/replan-brief.ts",
+    "packages/application/src/plan-brief.ts",
+    "packages/application/src/brief.ts",
+    "packages/application/src/comment-rule.ts",
+    "packages/application/src/done-by-boros.ts",
+    "packages/application/src/findings-told.ts",
+    "packages/application/src/run-contract.ts",
+  ],
+  diagnose: [
+    "packages/cli/skills/diagnose.md",
+    "packages/application/src/carry-out-diagnosis.ts",
+    "packages/application/src/diagnose-brief.ts",
+    "packages/application/src/brief.ts",
+    "packages/application/src/diagnosis-answer.ts",
+    "packages/application/src/part-of-boros-answer.ts",
+  ],
+  propose: [
+    "packages/cli/skills/propose.md",
+    "packages/application/src/propose.ts",
+    "packages/application/src/proposal.ts",
+    "packages/application/src/evidence.ts",
+    "packages/application/src/evidence-fact.ts",
+    "packages/application/src/evidence-ladder.ts",
+    "packages/application/src/evidence-long.ts",
+    "packages/application/src/evidence-room.ts",
+  ],
+};

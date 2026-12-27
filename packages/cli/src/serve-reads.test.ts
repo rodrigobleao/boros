@@ -15,7 +15,10 @@ import { type Serving, serve } from "./serve.ts";
 import { installTestProject, requestOf } from "./testing/installation.ts";
 
 const COMMIT = CommitIdSchema.parse("0123456789abcdef0123456789abcdef01234567");
-vi.mock("./commit.ts", () => ({ commitOf: vi.fn(() => COMMIT) }));
+vi.mock("./commit.ts", async (original) => ({
+  ...(await original<typeof import("./commit.ts")>()),
+  commitOf: vi.fn(() => COMMIT),
+}));
 
 const ana = mintToken("ana");
 const access = { tokens: [ana.entry] };

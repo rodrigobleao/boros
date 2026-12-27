@@ -1,3 +1,4 @@
+import type { PartOfBoros } from "../work/part-of-boros.ts";
 import type { Change } from "../work/risk.ts";
 
 /** What the streams of a walk change, and what the agents asked about them answer. */
@@ -25,6 +26,13 @@ export const FINDING = {
   problem: "The price is rounded before the discount is applied.",
   evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
 };
+
+export const PARTS_OF_BOROS: readonly PartOfBoros[] = [
+  { kind: "rule", name: "no-comment", paths: ["lint-rules/no-comment.grit", "AGENTS.md"] },
+  { kind: "brief", name: "the brief of a review", paths: ["packages/application/src/review-brief.ts"] },
+  { kind: "gate", name: "rules", paths: [] },
+  { kind: "setup", name: "install", paths: ["package.json"] },
+];
 
 /** What whoever is asked why a step keeps failing answers in a walk. */
 export const DIAGNOSIS = {

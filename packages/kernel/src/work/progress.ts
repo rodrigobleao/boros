@@ -1,4 +1,5 @@
 import type { Instant } from "../shared/instant.ts";
+import type { PartOfBoros } from "./part-of-boros.ts";
 import type { Assumptions, CommitId, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
 import type { Diagnosis, Feedback, GateFailure, RuntimeName } from "./run.ts";
@@ -64,6 +65,7 @@ export type Progress = {
   /** Whether the last run of this step was cut short, so the next one goes on from its work. */
   readonly interrupted: boolean;
   readonly faultOutside: string | undefined;
+  readonly partOfBoros: PartOfBoros | undefined;
   /** Whether the stream was handed to the rescue route. It is handed once and stays there. */
   readonly rescued: boolean;
   /** How many reviews the change of the stream had so far. */
@@ -97,6 +99,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside } = state;
+  const { partOfBoros } = state;
   return {
     intent,
     plan,
@@ -108,6 +111,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     feedback,
     interrupted,
     faultOutside,
+    partOfBoros,
     rescued,
     reviewRound,
     flaked,

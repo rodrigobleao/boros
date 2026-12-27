@@ -200,6 +200,7 @@ describe("a stream whose reviews do not converge, when the first problem is as l
         type: "StreamParked",
         reason: "review_not_converging",
         detail: whole.slice(0, MAX_SUMMARY_CHARS),
+        causeLiesIn: { kind: "work" },
       },
     ]);
     expect(third.after).toMatchObject({ status: "parked", reason: "review_not_converging" });

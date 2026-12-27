@@ -21,6 +21,7 @@ import type {
 import type { Candidate } from "./candidate.ts";
 import type { ChangeRecords } from "./change-record.ts";
 import type { Examinable } from "./checkup.ts";
+import type { CodeOfBoros } from "./code-of-boros.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
 import type { Inbox } from "./inbox.ts";
 import type { InstallationRecordKeeper } from "./installation.ts";
@@ -427,6 +428,7 @@ export type Application = {
   readonly projects: ProjectDirectory;
   readonly runtime: AgentRuntime;
   readonly workspaces: Workspaces;
+  readonly codeOfBoros: CodeOfBoros;
   readonly gates: GateRunner;
   /** The runs and the gates that are under way, to end the ones a stream no longer waits for. */
   readonly underWay: UnderWay;

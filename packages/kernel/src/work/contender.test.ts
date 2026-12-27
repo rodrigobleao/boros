@@ -167,6 +167,7 @@ describe("what the ladder writes down", () => {
       feedback: undefined,
       interrupted: false,
       faultOutside: undefined,
+      partOfBoros: undefined,
       rescued: false,
       reviewRound: 0,
       flaked: undefined,

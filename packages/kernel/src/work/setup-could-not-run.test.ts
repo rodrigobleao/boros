@@ -108,7 +108,12 @@ describe("a setup that could not run before a run, whatever happened to the stre
     await eachStartThatMetTheFault(({ waiting, go, started, running, turn, limits }) => {
       const again = apply(turn.after, { type: "ResumeStream" }, limits);
       expect(again.events).toEqual([{ type: "StreamResumed" }]);
-      expect(again.after).toStrictEqual({ ...waiting, letIn: undefined, ask: running.ask });
+      expect(again.after).toStrictEqual({
+        ...waiting,
+        letIn: undefined,
+        partOfBoros: undefined,
+        ask: running.ask,
+      });
       expect(effectsOfTurn(again)).toEqual([]);
 
       const restarted = apply(again.after, go, limits);

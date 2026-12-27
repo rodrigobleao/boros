@@ -5,6 +5,8 @@ import { ActorIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { MS_PER_MINUTE } from "../shared/units.ts";
 import { actor, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { RULE } from "../testing/naming-parts.ts";
+import { commitNumber } from "../testing/walk.ts";
 import { type ParkReason, ParkReasonSchema } from "../work/plan.ts";
 import { type Happened, revisitAt, revisitsSinceProgress } from "./revisit.ts";
 
@@ -76,6 +78,10 @@ const parkedFor = (reason: ParkReason): Happened => ({
 const parkedAfterEnded = parkedFor("after_ended");
 const reasonsOfItsOwn = reasons.filter((reason) => reason !== "after_ended");
 const byItself = happened("StreamResumed");
+const forNewVersion: Happened = {
+  body: { type: "StreamResumed", newVersion: { borosCommit: commitNumber(2), part: RULE } },
+  meta: { actor: SYSTEM },
+};
 const events: fc.Arbitrary<Happened> = fc.oneof(
   fc.constant(byItself),
   actor.map((by) => happened("StreamResumed", by)),
@@ -112,6 +118,21 @@ describe("the revisits of a stream", () => {
         const stops = [parkedFor(reason), ...after];
         expect(revisitsSinceProgress([...before, ...waits, ...stops])).toBe(
           revisitsSinceProgress([...before, ...stops]),
+        );
+      }),
+    );
+  });
+
+  it("neither grow nor start over when boros takes it up because a new version runs", () => {
+    expect(revisitsSinceProgress([forNewVersion])).toBe(0);
+    expect(revisitsSinceProgress([byItself, forNewVersion, byItself])).toBe(2);
+  });
+
+  it("are the same with such a take-up anywhere among the events as without it", async () => {
+    await fc.assert(
+      fc.property(histories, histories, (before, after) => {
+        expect(revisitsSinceProgress([...before, forNewVersion, ...after])).toBe(
+          revisitsSinceProgress([...before, ...after]),
         );
       }),
     );

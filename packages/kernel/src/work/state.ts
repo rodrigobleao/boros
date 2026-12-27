@@ -1,5 +1,6 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
+import type { CauseLiesIn } from "./part-of-boros.ts";
 import type { Place } from "./place.ts";
 import type { CommitId, ParkReason } from "./plan.ts";
 import type { Aside, Asked, Hold, Progress } from "./progress.ts";
@@ -150,6 +151,8 @@ type Doing =
        * still waits for one.
        */
       readonly cancelledFrom?: ParkReason;
+      readonly causeLiesIn?: CauseLiesIn;
+      readonly borosCommit?: CommitId;
     }
   | {
       readonly status: "inconsistent";
