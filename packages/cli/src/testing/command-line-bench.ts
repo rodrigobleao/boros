@@ -52,6 +52,8 @@ export type CommandLineBench = {
   readonly calls: Call[];
   readonly ofShop: readonly string[];
   write(name: string, content: unknown): string;
+  startInItsOwnFolder(): string;
+  makeDatabaseIn(dataDir: string): void;
   carryOut(words: readonly string[], answers?: Partial<PartsOfCommandLine>): Promise<Done>;
   callsAroundApplication(...inside: Call[]): Call[];
 };
@@ -163,8 +165,11 @@ function makeBench(folder: string): CommandLineBench {
     writeFileSync(path, JSON.stringify(content));
     return path;
   };
-  mkdirSync(dataDir);
-  writeFileSync(join(dataDir, "boros.db"), "");
+  const makeDatabaseIn = (dataDirOfDatabase: string): void => {
+    mkdirSync(dataDirOfDatabase, { recursive: true });
+    writeFileSync(join(dataDirOfDatabase, "boros.db"), "");
+  };
+  makeDatabaseIn(dataDir);
   const shop = write("shop.json", SHOP);
   const blog = write("blog.json", BLOG);
   return {
@@ -176,6 +181,11 @@ function makeBench(folder: string): CommandLineBench {
     calls,
     ofShop: ["--project", shop, "--data", dataDir],
     write,
+    startInItsOwnFolder: () => {
+      process.chdir(folder);
+      return process.cwd();
+    },
+    makeDatabaseIn,
     async carryOut(words, answers = {}) {
       const written = { errorOutput: "", errorOutputOfProcess: "" };
       const watched = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
@@ -208,11 +218,13 @@ function makeBench(folder: string): CommandLineBench {
 }
 
 export function useCommandLineBench(): () => CommandLineBench {
+  const startedIn = process.cwd();
   let bench: CommandLineBench | undefined;
   beforeEach(() => {
     bench = makeBench(mkdtempSync(join(tmpdir(), "boros-command-line-")));
   });
   afterEach(() => {
+    process.chdir(startedIn);
     if (bench !== undefined) rmSync(bench.folder, { recursive: true, force: true });
     bench = undefined;
   });

@@ -114,6 +114,27 @@ describe("boros service", () => {
       ],
     ]);
   });
+
+  it("is told of no project, no policy file, the usual folder and the usual address when nothing is named", async () => {
+    const bench = benchOfTest();
+    expect(await bench.carryOut(["service", "status"])).toEqual(ENDED_WELL);
+    expect(bench.calls).toStrictEqual([
+      ["thisMachine"],
+      [
+        "service",
+        "status",
+        { ...NOTHING_NAMED, command: "service", argument: "status" },
+        expect.objectContaining({ platform: "a machine of a test" }),
+      ],
+    ]);
+  });
+});
+
+it.each(["doctor", "service"])("tells %s of the one project file that is named", async (command) => {
+  const bench = benchOfTest();
+  expect(await bench.carryOut([command, "--project", "shop.json"])).toEqual(ENDED_WELL);
+  const handed = bench.calls.find(([part]) => part === command);
+  expect(handed).toContainEqual({ ...NOTHING_NAMED, command, projectFiles: ["shop.json"] });
 });
 
 describe("boros token", () => {
