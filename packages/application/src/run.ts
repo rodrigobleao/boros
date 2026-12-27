@@ -1,4 +1,5 @@
 import {
+  type EffectId,
   holdsInForce,
   type Instant,
   InstantSchema,
@@ -13,6 +14,12 @@ import {
 import { addNamedStreamsToSnapshots, parkOrResumeStreamsNamingOthers } from "./after.ts";
 import { DISK_LOOK_AGAIN_MS, type DiskReading, lookAtDisk, ROOM, waitsForDisk } from "./disk.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
+import {
+  type EffectsUnderWay,
+  NO_EFFECT_UNDER_WAY,
+  streamsBehindFirstInLine,
+  waitsForTurnInLine,
+} from "./entry-line.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stoppedOf } from "./history.ts";
 import { logOf } from "./log.ts";
@@ -56,12 +63,17 @@ async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStr
  * scheduler saw, so that it starts on the route that the scheduler found free: its own, or the one
  * that its role names to use while its own is held. Answers how many it started.
  */
-export function startReadyStreams(app: Application, seen: DiskReading = ROOM): Promise<number> {
+export function startReadyStreams(
+  app: Application,
+  seen: DiskReading = ROOM,
+  underWay = NO_EFFECT_UNDER_WAY,
+): Promise<number> {
   return app.store.transaction(async (tx) => {
     const open = await parkOrResumeStreamsNamingOthers(app, tx, await openIn(tx, app.troubles));
     if (seen.kind === "short") return 0;
     const at = app.clock.now();
-    const startable = selectStartable(open, app.policy, at);
+    const behind = streamsBehindFirstInLine(open, await tx.pendingEffects(), underWay);
+    const startable = selectStartable(open, app.policy, at, behind);
     const start = { type: "StartWork", held: holdsInForce(open, at) } as const;
     for (const { id, origin } of open) {
       if (startable.includes(id)) await handleCommand(app, tx, systemCommandMeta(app, origin), id, start);
@@ -153,9 +165,6 @@ const never = () => new Promise<never>(() => {});
 
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
- * Effects of different streams are carried out at the same time, and the effects of one stream one
- * after the other, in the order they were asked for. How many streams work at once is decided by
- * the scheduler, not here.
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
  *
@@ -181,7 +190,7 @@ export async function runUntilIdle(
   startWakeTimer?: WakeTimers["startWakeTimer"],
 ): Promise<DiskReading> {
   await releaseStranded(app);
-  const underWay = new Map<StreamId, Promise<void>>();
+  const underWay = new Map<StreamId, { readonly effect: EffectId; readonly carried: Promise<void> }>();
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
@@ -190,21 +199,22 @@ export async function runUntilIdle(
     const lookedSince = app.clock.now();
     await revisitStopped(app);
     const disk = await lookAtDisk(app);
-    await startReadyStreams(app, disk);
+    await startReadyStreams(app, disk, underWay);
     // why: an effect that ends while the next wake is read would leave the work waiting on nothing; held by "is set by a wake read before the effects are carried out, so work that ends at once is not missed"
-    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk));
+    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, underWay));
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
-      underWay.set(pending.stream, carried);
+      underWay.set(pending.stream, { effect: pending.id, carried });
     }
     if (underWay.size === 0 && !wasWorkUnderWay) return disk;
     if (underWay.size === 0) continue;
     const timer =
       startWakeTimer && wake !== undefined ? startWakeTimer(Math.max(0, wake - app.clock.now())) : undefined;
     const timeIsUp = timer ? [timer.ended] : [];
+    const endings = [...underWay.values()].map(({ carried }) => carried);
     passes.ended();
     try {
-      await Promise.race([...underWay.values(), news, ...timeIsUp]);
+      await Promise.race([...endings, news, ...timeIsUp]);
     } finally {
       timer?.clear();
       // Whatever ended the wait, the work looks at the store again, or its caller does with what failed.
@@ -218,15 +228,18 @@ function firstEffectOfEachStream(pending: readonly PendingEffect[]): PendingEffe
   return pending.filter(({ stream }) => !seen.has(stream) && seen.add(stream));
 }
 
-function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
+function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: EffectsUnderWay) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
-    const waiting = new Set(waitingForPlace(await openIn(tx), app.policy, now, new Set(underWay.keys())));
+    const open = await openIn(tx);
+    const behind = streamsBehindFirstInLine(open, pending, underWay);
+    const waiting = new Set(waitingForPlace(open, app.policy, now, new Set(underWay.keys()), behind));
     return firstEffectOfEachStream(pending).filter(
       (each) =>
         !underWay.has(each.stream) &&
         !waiting.has(each.stream) &&
+        !waitsForTurnInLine(each, behind) &&
         isDue(each, now) &&
         !waitsForDisk(disk, each),
     );
@@ -255,6 +268,7 @@ export function nextWake(
   app: Pick<Application, "store" | "clock" | "policy">,
   looked?: Instant,
   seen: DiskReading = ROOM,
+  underWay = NO_EFFECT_UNDER_WAY,
 ): Promise<Instant | undefined> {
   const now = app.clock.now();
   const since = looked ?? now;
@@ -262,14 +276,16 @@ export function nextWake(
   return app.store.transaction(async (tx) => {
     const open = await addNamedStreamsToSnapshots(tx, await openIn(tx), app.policy);
     const pending = await tx.pendingEffects();
+    const behind = streamsBehindFirstInLine(open, pending, underWay);
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
-    const startable = new Set(selectStartable(open, app.policy, now));
+    const startable = new Set(selectStartable(open, app.policy, now, behind));
     const held = open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold);
     if (held && !short) return now;
     // What the short disk held back starts at the next look at it: never now, or the work would spin.
-    const heldBack =
-      startable.size > 0 || pending.some((each) => isDue(each, now) && waitsForDisk(seen, each));
+    const waitsForRoom = (each: PendingEffect) =>
+      isDue(each, now) && waitsForDisk(seen, each) && !waitsForTurnInLine(each, behind);
+    const heldBack = startable.size > 0 || pending.some(waitsForRoom);
     const disk = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
     const released = nextRelease(open, since);
     const revisits = revisitsOf(app, open)

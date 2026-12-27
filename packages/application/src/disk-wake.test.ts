@@ -8,7 +8,7 @@ import { handClock } from "./testing/clocks.ts";
 import { FakeDisk } from "./testing/disk.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
-import { oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+import { oneStep, plan, statusOf, stream, tell } from "./testing/requests.ts";
 
 /** Three gigabytes and a half: under the floor of five of the test policy. */
 const SHORT_BYTES = 3_500_000_000;
@@ -100,6 +100,20 @@ describe("when the work wakes for a disk under the floor of the policy", () => {
       },
     });
     expect(waits).toEqual([undefined]);
+  });
+
+  it("keeps nobody awake for a move of the trunk, which waits for no room and is made while the disk is short", async () => {
+    const nothingEntersByItself = PolicySchema.parse({ ...TEST_POLICY, risk: { autonomy: "T0" } });
+    const { app, disk } = onDisk(6_000_000_000, nothingEntersByItself);
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    disk.free = SHORT_BYTES;
+    await tell(app, stream, { type: "AuthorizeStream" });
+    expect((await statusOf(app, stream)).status).toBe("integrating");
+    expect(await nextWake(app, undefined, { kind: "short", freeBytes: SHORT_BYTES })).toBeUndefined();
+
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("wakes an effect that is not due yet when it is due, and a minute ahead once it is due and held back", async () => {

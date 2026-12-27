@@ -13,7 +13,7 @@ export const failToReachRemote = () => {
   throw new Error("The remote did not answer.");
 };
 
-function handNews() {
+export function handNews() {
   let next = Promise.withResolvers<void>();
   const raise = () => {
     next.resolve();

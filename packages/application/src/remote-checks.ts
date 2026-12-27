@@ -6,11 +6,6 @@ export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 
 export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Place } | GateRefusal;
 
-/**
- * Checks that run where the remote of a project is, and not on this machine: the ones that a forge
- * runs on every commit it is sent. They cost this machine nothing, so streams that work at the same
- * time do not wait for each other's checks.
- */
 export interface RemoteChecks {
   /**
    * Waits until the checks of a commit that was taken to the remote have ended, and says how, the
