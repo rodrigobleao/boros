@@ -1,6 +1,8 @@
 import type { Answer, CommitId, Effect, GateOutcome, StreamId } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
+import { requestGatesOnCandidate } from "./gate-request.ts";
+import type { EndingOfRound } from "./gate-runner.ts";
 import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "./ports.ts";
@@ -78,10 +80,12 @@ export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, G
 }
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
-function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOutcome {
-  if (outcome.kind !== "failed") return outcome;
-  const refusing = gates.find((gate) => gate.name === outcome.gate);
-  return refusing?.certain ? { ...outcome, certain: true } : outcome;
+function withCertainty(
+  { indexInRound, ...notPassed }: Exclude<EndingOfRound, { kind: "passed" }>,
+  gates: readonly GateSpec[],
+): GateOutcome {
+  if (notPassed.kind !== "failed") return notPassed;
+  return gates[indexInRound]?.certain ? { ...notPassed, certain: true } : notPassed;
 }
 
 function namesOfProjectGates({ gates }: ProjectConfig) {
@@ -126,22 +130,19 @@ export async function carryOutGates(
   if (marks.length > 0) return { type: "ReportGates", outcome: cutDetailToReportLength(marksRefusal(marks)) };
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
-  const { repository, environment, container } = project;
   const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
   if ("kind" in taken) return { type: "ReportGates", outcome: cutDetailToReportLength(taken) };
-  const { commit, patch } = taken;
+  const { commit } = taken;
   const refused = await refusalByOwnChecks(app, project, stream, commit);
   if (refused) return { type: "ReportGates", outcome: cutDetailToReportLength(refused) };
-  // In a container the setup of the workspace is no part of what runs: the container readies its copy.
-  const gates = container ? project.gates : [...project.setup, ...project.gates];
-  const inContainer = container
-    ? { inContainer: { container, tree: await app.workspaces.export(project, stream, commit) } }
-    : {};
-  const here = await app.gates.run({ ref, workspace, repository, gates, environment, patch, ...inContainer });
-  if (here.kind === "passed" && isRemoteNextAfterLocalGates(project, purpose))
-    return { type: "ReportLocalGatesPassed" };
-  const outcome = namingWhatPassed(withCertainty(here, gates), project, { commit });
-  return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
+  const request = await requestGatesOnCandidate(app, project, { ref, workspace }, taken);
+  const here = await app.gates.runRound(request);
+  if (here.kind !== "passed") {
+    const outcome = withCertainty(here, request.gates);
+    return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
+  }
+  if (isRemoteNextAfterLocalGates(project, purpose)) return { type: "ReportLocalGatesPassed" };
+  return { type: "ReportGates", outcome: namingWhatPassed(here, project, { commit }) };
 }
 
 type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: CommitId };

@@ -208,6 +208,16 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   the default floor and room above it, an address on this machine, a log under 100 MB and the local ports
   closed by the default policy, those are four more `ok`, and since the trial never served it has no backup
   yet, so the same installation would end with `21 looked at: 16 ok, 0 warn, 0 wrong, 5 absent.`
+- **A rehearsal of the gates.** `boros doctor --project <project.json> --rehearse` makes the same look, and
+  then runs the setup and the gates of each project on its trunk, held as those of a stream are. The trunk
+  passed its gates to become the trunk, so a command that does not pass there speaks of the installation,
+  and the look alone does not see it: it only asks whether the machine has what the sandbox needs. The
+  rehearsal takes minutes and spends no model. It stops at the first command of a project that does not
+  pass, and names it with its exit code and its first lines. It works beside a `boros serve`. It is the one
+  exception to "a look changes nothing": before it makes the workspace it reads the remote, as the start of
+  a stream does, so the trunk of boros follows the one there, or is sent there when it is ahead. It leaves
+  nothing else behind, also when Ctrl-C stops it: it then ends the gate under way and cleans up before it
+  ends.
 - **A data folder.** `.boros` where boros is started, or `--data`. `submit`, `run` and `serve` start a
   new installation in a folder that holds no database, and say so on the error output. The commands that
   only read or steer, and `backup`, refuse such a folder, so that the wrong folder is never taken for an

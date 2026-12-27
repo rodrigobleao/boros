@@ -1,9 +1,15 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ContainerSchema, type GateRequest, type GateSpec, GateSpecSchema } from "@boros/application";
-import type { ExecSpec } from "@boros/jobs";
+import {
+  ContainerSchema,
+  type GateRequest,
+  type GateSpec,
+  GateSpecSchema,
+  RoundCutShort,
+} from "@boros/application";
+import { type ExecSpec, type ExecWrapper, markStopped } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { CommandGates } from "./command-gates.ts";
@@ -35,13 +41,13 @@ const countingIn = (file: string) => `require("node:fs").appendFileSync(${JSON.s
 
 describe("gates that are commands", () => {
   it("pass when every command exits with zero", async () => {
-    const outcome = await gates.run(round([gate("lint", NOTHING), gate("tests", NOTHING)]));
+    const outcome = await gates.runRound(round([gate("lint", NOTHING), gate("tests", NOTHING)]));
     expect(outcome).toEqual({ kind: "passed" });
   });
 
   it("fail at the first command that does not, name it, and skip the rest", async () => {
     const marker = join(folder, "ran-after.txt");
-    const outcome = await gates.run(
+    const outcome = await gates.runRound(
       round([gate("lint", NOTHING), gate("tests", "process.exit(3)"), gate("later", countingIn(marker))]),
     );
     expect(outcome).toMatchObject({ kind: "failed", gate: "tests" });
@@ -50,7 +56,7 @@ describe("gates that are commands", () => {
 
   it("say what the failing command printed last, and how it ended", async () => {
     const noisy = 'console.log("x".repeat(9000)); console.error("expected 2, got 3"); process.exit(1)';
-    const outcome = await gates.run(round([gate("tests", noisy)]));
+    const outcome = await gates.runRound(round([gate("tests", noisy)]));
     expect(outcome).toMatchObject({
       kind: "failed",
       detail: expect.stringMatching(/expected 2, got 3\nexit code 1$/),
@@ -61,12 +67,22 @@ describe("gates that are commands", () => {
   it("run in the workspace", async () => {
     writeFileSync(join(folder, "present.txt"), "here");
     const script = 'require("node:fs").readFileSync("present.txt")';
-    expect(await gates.run(round([gate("reads", script)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("reads", script)]))).toEqual({ kind: "passed" });
+  });
+
+  it("fail one that has no command, at its place in the round", async () => {
+    const empty = { ...gate("tests", NOTHING), command: [] };
+    expect(await gates.runRound(round([gate("lint", NOTHING), empty]))).toEqual({
+      kind: "failed",
+      gate: "tests",
+      detail: "The gate has no command.",
+      indexInRound: 1,
+    });
   });
 
   it("keep what each command printed as evidence, one folder per round and per gate", async () => {
     const request = round([gate("unit tests", 'console.log("2 tests failed"); process.exit(1)')]);
-    await gates.run(request);
+    await gates.runRound(request);
     const log = readFileSync(join(gates.folderOf(request.ref), "1-unit-tests", "output.log"), "utf8");
     expect(log).toContain("2 tests failed");
   });
@@ -75,10 +91,10 @@ describe("gates that are commands", () => {
     const patch = join(folder, "stream-1.patch");
     const told = `process.exit(process.env.BOROS_PATCH === ${JSON.stringify(patch)} ? 0 : 1)`;
     const request = { ...round([gate("lint", told), gate("tests", told)]), patch };
-    expect(await gates.run(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
 
     const renamed = { ...request, ref: round([]).ref, environment: { BOROS_PATCH: "/somewhere/else" } };
-    expect(await gates.run(renamed)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(renamed)).toEqual({ kind: "passed" });
   });
 
   it("hand what holds their commands the round, which names its change", async () => {
@@ -90,19 +106,19 @@ describe("gates that are commands", () => {
     };
     const held = new CommandGates(evidence, { slowestPollMs: 50, wrap });
     const request = { ...round([gate("lint", NOTHING), gate("tests", NOTHING)]), patch };
-    expect(await held.run(request)).toEqual({ kind: "passed" });
+    expect(await held.runRound(request)).toEqual({ kind: "passed" });
     expect(told).toEqual([patch]);
   });
 
   it("say nothing of a change to the commands of a round that has none", async () => {
     const untold = 'process.exit("BOROS_PATCH" in process.env ? 1 : 0)';
-    expect(await gates.run(round([gate("install", untold)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("install", untold)]))).toEqual({ kind: "passed" });
   });
 
   it("do not pass the environment of boros on to the command", async () => {
     process.env["BOROS_TEST_SECRET"] = "do-not-leak";
     const script = "process.exit(process.env.BOROS_TEST_SECRET ? 1 : 0)";
-    expect(await gates.run(round([gate("env", script)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("env", script)]))).toEqual({ kind: "passed" });
     delete process.env["BOROS_TEST_SECRET"];
   });
 });
@@ -110,7 +126,7 @@ describe("gates that are commands", () => {
 describe("the variables of a project", () => {
   it("reach every command, on top of the few that boros passes on", async () => {
     const script = 'process.exit(process.env.STORE_DIR === "/caches/store" && process.env.PATH ? 0 : 1)';
-    expect(await gates.run(round([gate("env", script)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("env", script)]))).toEqual({ kind: "passed" });
   });
 });
 
@@ -121,8 +137,8 @@ describe("a round of gates that is asked for again", () => {
       gate("first", countingIn(counter)),
       gate("second", `${countingIn(counter)}; process.exit(1)`),
     ];
-    const first = await gates.run(round(specs, "repeated"));
-    const second = await gates.run(round(specs, "repeated"));
+    const first = await gates.runRound(round(specs, "repeated"));
+    const second = await gates.runRound(round(specs, "repeated"));
 
     expect(second).toEqual(first);
     expect(readFileSync(counter, "utf8")).toBe("xx");
@@ -130,8 +146,8 @@ describe("a round of gates that is asked for again", () => {
 
   it("runs under another name as a new round", async () => {
     const counter = join(folder, "rounds.txt");
-    await gates.run(round([gate("count", countingIn(counter))]));
-    await gates.run(round([gate("count", countingIn(counter))]));
+    await gates.runRound(round([gate("count", countingIn(counter))]));
+    await gates.runRound(round([gate("count", countingIn(counter))]));
     expect(readFileSync(counter, "utf8")).toBe("xx");
   });
 });
@@ -150,7 +166,9 @@ describe("a round of gates that is told to stop", () => {
     const started = join(folder, "stop-started.txt");
     const later = join(folder, "stop-later.txt");
     const asked = round([gate("slow", waitingAfter(started)), gate("later", countingIn(later))]);
-    const failed = expect(gates.run(asked)).rejects.toThrow("ended without saying how");
+    const failed = expect(gates.runRound(asked)).rejects.toThrow(
+      `The gate slow ended without saying how. Its folder is ${join(gates.folderOf(asked.ref), "1-slow")}.`,
+    );
     await written(started);
     expect(await gates.underWay()).toContainEqual(asked.ref);
 
@@ -166,14 +184,42 @@ describe("a round of gates that is told to stop", () => {
     const asked = round([gate("tests", countingIn(marker))]);
     await gates.stop(asked.ref);
 
-    await expect(gates.run(asked)).rejects.toThrow("was stopped");
-    await expect(gates.run(asked)).rejects.toThrow("was stopped");
+    await expect(gates.runRound(asked)).rejects.toBeInstanceOf(RoundCutShort);
+    await expect(gates.runRound(asked)).rejects.toThrow("was stopped");
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it("is cut short when the order comes between two of its gates, and starts none after it", async () => {
+    const later = join(folder, "stop-between.txt");
+    const asked = round([gate("first", NOTHING), gate("later", countingIn(later))]);
+    const stopBeforeLater: ExecWrapper = (spec, dir) => {
+      if (basename(dir) === "2-later") markStopped(dirname(dir));
+      return spec;
+    };
+    const held = new CommandGates(evidence, { slowestPollMs: 50, wrap: () => stopBeforeLater });
+
+    const cut = held.runRound(asked);
+    await expect(cut).rejects.toBeInstanceOf(RoundCutShort);
+    await expect(cut).rejects.toThrow(
+      `The round was stopped before the gate later started. Its folder is ${join(held.folderOf(asked.ref), "2-later")}.`,
+    );
+    expect(existsSync(later)).toBe(false);
+  });
+
+  it("is not what a round says when a gate of it cannot be started for another reason", async () => {
+    const refusing: ExecWrapper = () => {
+      throw new Error("The sandbox cannot be set up here.");
+    };
+    const held = new CommandGates(evidence, { slowestPollMs: 50, wrap: () => refusing });
+
+    const failed = held.runRound(round([gate("tests", NOTHING)]));
+    await expect(failed).rejects.toThrow("The sandbox cannot be set up here.");
+    await expect(failed).rejects.not.toBeInstanceOf(RoundCutShort);
   });
 
   it("leaves the other rounds as they were", async () => {
     await gates.stop(round([gate("tests", NOTHING)]).ref);
-    expect(await gates.run(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
   });
 });
 
@@ -203,7 +249,7 @@ describe("a round of gates that asks for a container", () => {
   it("has each of its commands held by the container, after the container was checked once", async () => {
     noted.length = 0;
     const asksWhere = 'process.exit(process.env.HELD_IN === "a container" ? 0 : 1)';
-    const outcome = await held.run({
+    const outcome = await held.runRound({
       ...round([gate("one", asksWhere), gate("two", asksWhere)]),
       inContainer,
     });
@@ -215,21 +261,21 @@ describe("a round of gates that asks for a container", () => {
     const marker = join(folder, "container-missing.txt");
     const missing = { ...inContainer, container: ContainerSchema.parse({ image: "missing:1" }) };
     const asked = { ...round([gate("tests", countingIn(marker))]), inContainer: missing };
-    await expect(held.run(asked)).rejects.toThrow("The image missing:1 is not here.");
+    await expect(held.runRound(asked)).rejects.toThrow("The image missing:1 is not here.");
     expect(existsSync(marker)).toBe(false);
   });
 
   it("is never run with less than it asked for: without a way to run a container it does not run", async () => {
     const marker = join(folder, "container-none.txt");
     const asked = { ...round([gate("tests", countingIn(marker))]), inContainer };
-    await expect(gates.run(asked)).rejects.toThrow("was given no way to run one");
+    await expect(gates.runRound(asked)).rejects.toThrow("was given no way to run one");
     expect(existsSync(marker)).toBe(false);
   });
 
   it("leaves a round that asks for none held as before", async () => {
     const plain = new CommandGates(evidence, { slowestPollMs: 50, inContainer: runner });
     noted.length = 0;
-    expect(await plain.run(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
+    expect(await plain.runRound(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
     expect(noted).toEqual([]);
   });
 });

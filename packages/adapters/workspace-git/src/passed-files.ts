@@ -1,5 +1,5 @@
 import type { CommitId } from "@boros/kernel";
-import { git, gitOutput } from "./git.ts";
+import { gitOutput } from "./git.ts";
 
 const PASSED_FILES_PREFIX = "refs/boros/passed/";
 
@@ -19,8 +19,4 @@ export async function isTreeOfPassedFiles(
 
 export async function keepPassedFiles(repository: string, branch: string, commit: CommitId): Promise<void> {
   await gitOutput(repository, ["update-ref", passedFilesRef(branch), commit]);
-}
-
-export async function forgetPassedFiles(repository: string, branch: string): Promise<void> {
-  await git(repository, ["update-ref", "-d", passedFilesRef(branch)]);
 }

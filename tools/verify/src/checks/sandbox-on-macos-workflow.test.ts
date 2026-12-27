@@ -9,7 +9,7 @@ const REPOSITORY_ROOT = join(import.meta.dirname, "../../../..");
 const VERIFY_PATH = ".github/workflows/verify.yml";
 const RUNNER_OF_MACOS = /^macos-/;
 const TESTS_OF_THE_SANDBOX =
-  "pnpm test packages/adapters/sandbox-srt/ --retry=1 --config vitest.forge.config.ts";
+  "pnpm test packages/adapters/sandbox-srt/ packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts";
 
 const KeysSchema = z.record(z.string(), z.unknown());
 const JobSchema = z.looseObject({ "runs-on": z.unknown(), steps: z.array(KeysSchema) });

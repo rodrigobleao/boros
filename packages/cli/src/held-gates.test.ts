@@ -48,7 +48,7 @@ async function settingsFileOfAGate(
     environment: {},
   };
   try {
-    await app.gates.run(request);
+    await app.gates.runRound(request);
   } finally {
     await app.store.close();
   }

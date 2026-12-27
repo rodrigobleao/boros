@@ -1,7 +1,11 @@
 import { EffectIdSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type GateRequest, type GateRunner, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
+import type { GateRunner } from "../gate-runner.ts";
+import { type GateRequest, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
+import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
+import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
+import { LIMIT_WITH_TIME_TO_PRINT_MS } from "./gates-under-test.ts";
 import { TEST_PROJECT } from "./projects.ts";
 
 /** A runner of gates, a workspace to run them in, and the ways to make gates that behave in a given way. */
@@ -14,6 +18,7 @@ export type GatesUnderTest = {
   refusing(name: string, printed: string): GateSpec;
   endedBySignal(name: string, printed: string): GateSpec;
   lasting(name: string, timeoutMs: number, printed: string): GateSpec;
+  staying(name: string): GateSpec;
   /** A gate of that name that passes only if its command sees the variable with the value. */
   expecting(name: string, variable: string, value: string): GateSpec;
   /** A gate of that name that passes only if its command does not see the variable. */
@@ -21,11 +26,6 @@ export type GatesUnderTest = {
   /** How many times a gate of that name ran. */
   ran(name: string): number | Promise<number>;
 };
-
-/** The shortest time limit a gate may have: the gate that goes on past it keeps the case short. */
-const LIMIT_MS = 1_000;
-
-const LIMIT_WITH_TIME_TO_PRINT_MS = 3_000;
 
 /**
  * What every runner of gates owes the application, whatever stands behind it. An adapter calls this
@@ -50,7 +50,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
   describe(`${name}, as the gates of a project`, () => {
     it("passes when every gate passes, and runs each once", async () => {
       const under = await make();
-      const outcome = await under.gates.run(round(under, [under.passing("lint"), under.passing("tests")]));
+      const outcome = await under.gates.runRound(
+        round(under, [under.passing("lint"), under.passing("tests")]),
+      );
 
       expect(outcome).toEqual({ kind: "passed" });
       expect(await under.ran("lint")).toBe(1);
@@ -60,7 +62,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
     it("runs the gates in order and ends the round at the first that refuses, naming it", async () => {
       const under = await make();
       const gates = [under.passing("lint"), under.refusing("tests", "1 test failed"), under.passing("later")];
-      const outcome = await under.gates.run(round(under, gates));
+      const outcome = await under.gates.runRound(round(under, gates));
 
       expect(outcome).toMatchObject({
         kind: "failed",
@@ -72,10 +74,21 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       expect(await under.ran("later")).toBe(0);
     });
 
+    it("says the place in the round of the gate that refused, which its name alone does not tell", async () => {
+      const under = await make();
+      const twoOfOneName = [under.passing("tests"), under.refusing("tests", "1 test failed")];
+      const second = await under.gates.runRound(round(under, twoOfOneName));
+      expect(second).toMatchObject({ kind: "failed", gate: "tests", indexInRound: 1 });
+
+      const first = await under.gates.runRound(round(under, [...twoOfOneName].reverse()));
+      expect(first).toMatchObject({ kind: "failed", gate: "tests", indexInRound: 0 });
+      expect(await under.ran("tests")).toBe(3);
+    });
+
     it("says the end of what a refusing gate printed, cut at the beginning to the size of an event", async () => {
       const under = await make();
       const printed = `the beginning ${"x".repeat(MAX_GATE_DETAIL_CHARS * 3)} expected 2, got 3`;
-      const outcome = await under.gates.run(round(under, [under.refusing("tests", printed)]));
+      const outcome = await under.gates.runRound(round(under, [under.refusing("tests", printed)]));
 
       if (outcome.kind !== "failed") throw new Error("The gate did not refuse.");
       expect(outcome.gate).toBe("tests");
@@ -86,50 +99,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
 
     it("fails a gate that ends with an ordinary exit code and prints nothing", async () => {
       const under = await make();
-      const outcome = await under.gates.run(round(under, [under.refusing("tests", "")]));
+      const outcome = await under.gates.runRound(round(under, [under.refusing("tests", "")]));
 
       expect(outcome).toMatchObject({ kind: "failed", gate: "tests" });
-    });
-
-    it("says that a gate ended by a signal could not run, with what it printed, and runs none after it", async () => {
-      const under = await make();
-      const gates = [
-        under.passing("lint"),
-        under.endedBySignal("tests", "1 test failed"),
-        under.passing("later"),
-      ];
-      const outcome = await under.gates.run(round(under, gates));
-
-      expect(outcome).toEqual({
-        kind: "could_not_run",
-        gate: "tests",
-        detail: expect.stringMatching(/^ended by a signal, with .+\n1 test failed$/),
-      });
-      expect(await under.ran("lint")).toBe(1);
-      expect(await under.ran("tests")).toBe(1);
-      expect(await under.ran("later")).toBe(0);
-    });
-
-    it("says that a gate ended by a signal before it printed could not run, and that it printed nothing", async () => {
-      const under = await make();
-      const outcome = await under.gates.run(round(under, [under.endedBySignal("tests", "")]));
-
-      expect(outcome).toEqual({
-        kind: "could_not_run",
-        gate: "tests",
-        detail: expect.stringMatching(/^ended by a signal, with .+\nIt printed nothing\.$/),
-      });
-    });
-
-    it("says the beginning of what a gate that could not run printed, cut at the end to the size of an event", async () => {
-      const under = await make();
-      const printed = `the beginning ${"x".repeat(MAX_GATE_DETAIL_CHARS * 3)} the end`;
-      const outcome = await under.gates.run(round(under, [under.endedBySignal("tests", printed)]));
-
-      if (outcome.kind !== "could_not_run")
-        throw new Error("The gate was not told as one that could not run.");
-      expect(outcome.detail).toMatch(/^ended by a signal, with .+\nthe beginning x+$/);
-      expect(outcome.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
     });
 
     it("fails a gate that printed and went on past its time limit, says the limit, and runs none after it", async () => {
@@ -139,26 +111,13 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
         under.lasting("slow", LIMIT_WITH_TIME_TO_PRINT_MS, "still at the first test"),
         under.passing("later"),
       ];
-      const outcome = await under.gates.run(round(under, gates));
+      const outcome = await under.gates.runRound(round(under, gates));
 
       expect(outcome).toEqual({
         kind: "failed",
         gate: "slow",
         detail: "still at the first test\nstopped after 3000 ms",
-      });
-      expect(await under.ran("slow")).toBe(1);
-      expect(await under.ran("later")).toBe(0);
-    });
-
-    it("says that a gate that went past its time limit and printed nothing could not run, and runs none after it", async () => {
-      const under = await make();
-      const gates = [under.passing("lint"), under.lasting("slow", LIMIT_MS, ""), under.passing("later")];
-      const outcome = await under.gates.run(round(under, gates));
-
-      expect(outcome).toEqual({
-        kind: "could_not_run",
-        gate: "slow",
-        detail: "stopped after 1000 ms\nIt printed nothing.",
+        indexInRound: 1,
       });
       expect(await under.ran("slow")).toBe(1);
       expect(await under.ran("later")).toBe(0);
@@ -167,9 +126,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
     it("gives the same answer to a passing round asked again under the same name, and runs no gate again", async () => {
       const under = await make();
       const asked = round(under, [under.passing("lint"), under.passing("tests")]);
-      const first = await under.gates.run(asked);
+      const first = await under.gates.runRound(asked);
 
-      expect(await under.gates.run(asked)).toEqual(first);
+      expect(await under.gates.runRound(asked)).toEqual(first);
       expect(await under.ran("lint")).toBe(1);
       expect(await under.ran("tests")).toBe(1);
     });
@@ -177,37 +136,23 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
     it("gives the same answer to a refused round asked again under the same name, and runs no gate again", async () => {
       const under = await make();
       const asked = round(under, [under.passing("lint"), under.refusing("tests", "1 test failed")]);
-      const first = await under.gates.run(asked);
+      const first = await under.gates.runRound(asked);
 
       expect(first.kind).toBe("failed");
-      expect(await under.gates.run(asked)).toEqual(first);
+      expect(await under.gates.runRound(asked)).toEqual(first);
       expect(await under.ran("lint")).toBe(1);
       expect(await under.ran("tests")).toBe(1);
-    });
-
-    it("gives the same answer to a round that could not run asked again under the same name, and runs no gate again", async () => {
-      const under = await make();
-      for (const gate of [under.endedBySignal("aborted", ""), under.lasting("silent", LIMIT_MS, "")]) {
-        const asked = round(under, [under.passing("lint"), gate]);
-        const ranLint = await under.ran("lint");
-        const first = await under.gates.run(asked);
-
-        expect(first.kind).toBe("could_not_run");
-        expect(await under.gates.run(asked)).toEqual(first);
-        expect(await under.ran("lint")).toBe(ranLint + 1);
-        expect(await under.ran(gate.name)).toBe(1);
-      }
     });
 
     it("answers a round asked again under the same name with other gates by the gates it now has", async () => {
       const under = await make();
       const asked = round(under, [under.passing("lint"), under.refusing("tests", "1 test failed")]);
-      expect((await under.gates.run(asked)).kind).toBe("failed");
+      expect((await under.gates.runRound(asked)).kind).toBe("failed");
 
       const otherCommand = { ...asked, gates: [under.passing("lint"), under.passing("tests")] };
-      expect(await under.gates.run(otherCommand)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(otherCommand)).toEqual({ kind: "passed" });
       const otherGate = { ...asked, gates: [under.passing("lint"), under.passing("quick")] };
-      expect(await under.gates.run(otherGate)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(otherGate)).toEqual({ kind: "passed" });
 
       expect(await under.ran("lint")).toBe(1);
       expect(await under.ran("tests")).toBe(2);
@@ -217,23 +162,23 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
     it("runs anew a gate that is asked its earlier command again, after another under the same name", async () => {
       const under = await make();
       const asked = round(under, [under.refusing("tests", "1 test failed")]);
-      const first = await under.gates.run(asked);
+      const first = await under.gates.runRound(asked);
       expect(first.kind).toBe("failed");
-      expect(await under.gates.run({ ...asked, gates: [under.passing("tests")] })).toEqual({
+      expect(await under.gates.runRound({ ...asked, gates: [under.passing("tests")] })).toEqual({
         kind: "passed",
       });
 
-      expect(await under.gates.run(asked)).toEqual(first);
+      expect(await under.gates.runRound(asked)).toEqual(first);
       expect(await under.ran("tests")).toBe(3);
     });
 
     it("does not run again a gate that ended, left the round and is asked the same when it comes back", async () => {
       const under = await make();
       const asked = round(under, [under.passing("old")]);
-      await under.gates.run(asked);
-      await under.gates.run({ ...asked, gates: [under.passing("new")] });
+      await under.gates.runRound(asked);
+      await under.gates.runRound({ ...asked, gates: [under.passing("new")] });
 
-      expect(await under.gates.run(asked)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(asked)).toEqual({ kind: "passed" });
       expect(await under.ran("old")).toBe(1);
       expect(await under.ran("new")).toBe(1);
     });
@@ -241,10 +186,10 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
     it("runs the same gates again under another name, or under the same name in another stream", async () => {
       const under = await make();
       const asked = round(under, [under.passing("tests")]);
-      await under.gates.run(asked);
-      await under.gates.run(round(under, asked.gates));
+      await under.gates.runRound(asked);
+      await under.gates.runRound(round(under, asked.gates));
       const elsewhere = { ...asked.ref, stream: StreamIdSchema.parse(`other-${asked.ref.stream}`) };
-      await under.gates.run({ ...asked, ref: elsewhere });
+      await under.gates.runRound({ ...asked, ref: elsewhere });
 
       expect(await under.ran("tests")).toBe(3);
     });
@@ -257,9 +202,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
         under.expecting("third", "STORE_DIR", "/caches/store"),
       ];
       const environment = { STORE_DIR: "/caches/store", TOOLS: "on" };
-      expect(await under.gates.run(round(under, gates, { environment }))).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(round(under, gates, { environment }))).toEqual({ kind: "passed" });
 
-      const otherwise = await under.gates.run(
+      const otherwise = await under.gates.runRound(
         round(under, gates, { environment: { ...environment, TOOLS: "off" } }),
       );
       expect(otherwise).toMatchObject({ kind: "failed", gate: "second" });
@@ -274,9 +219,13 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
         under.expecting("kept", "STORE_DIR", "/caches/store"),
       ];
       const environment = { [PATCH_VARIABLE]: "/somewhere/else.patch", STORE_DIR: "/caches/store" };
-      expect(await under.gates.run(round(under, gates, { environment, patch }))).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(round(under, gates, { environment, patch }))).toEqual({
+        kind: "passed",
+      });
 
-      const told = await under.gates.run(round(under, [under.without("unaware", PATCH_VARIABLE)], { patch }));
+      const told = await under.gates.runRound(
+        round(under, [under.without("unaware", PATCH_VARIABLE)], { patch }),
+      );
       expect(told).toMatchObject({ kind: "failed", gate: "unaware" });
     });
 
@@ -284,7 +233,10 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       const under = await make();
       const gates = [under.without("first", PATCH_VARIABLE), under.without("second", PATCH_VARIABLE)];
       const environment = { STORE_DIR: "/caches/store" };
-      expect(await under.gates.run(round(under, gates, { environment }))).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(round(under, gates, { environment }))).toEqual({ kind: "passed" });
     });
   });
+
+  describeGatesThatCouldNotRun(name, make);
+  describeEvidenceOfGates(name, make);
 }

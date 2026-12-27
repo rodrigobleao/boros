@@ -60,11 +60,11 @@ describe("a round of gates that is asked for again by a boros started after", ()
     const started = join(folder, "again-started.txt");
     const earlier = round([gate("slow", waitingAfter(started))]);
     // The boros that started it is dead: nobody awaits its answer.
-    const dead = gates.run(earlier).catch(() => undefined);
+    const dead = gates.runRound(earlier).catch(() => undefined);
     const slow = await startedIn(started);
     const next = startedAgain();
 
-    const outcome = await next.run({ ...earlier, gates: [gate("quick", NOTHING)] });
+    const outcome = await next.runRound({ ...earlier, gates: [gate("quick", NOTHING)] });
 
     expect(outcome).toEqual({ kind: "passed" });
     expect(await next.underWay()).not.toContainEqual(earlier.ref);
@@ -77,23 +77,23 @@ describe("a round of gates that is asked for again by a boros started after", ()
     // It waits the first time it runs, and passes at once the second time.
     const script = `if (require("node:fs").existsSync(${JSON.stringify(started)})) process.exit(0); ${waitingAfter(started)}`;
     const earlier = round([gate("slow", script)]);
-    const dead = gates.run(earlier).catch(() => undefined);
+    const dead = gates.runRound(earlier).catch(() => undefined);
     await startedIn(started);
-    await startedAgain().run({ ...earlier, gates: [gate("quick", NOTHING)] });
+    await startedAgain().runRound({ ...earlier, gates: [gate("quick", NOTHING)] });
     await dead;
 
-    expect(await startedAgain().run(earlier)).toEqual({ kind: "passed" });
+    expect(await startedAgain().runRound(earlier)).toEqual({ kind: "passed" });
   });
 
   it("leaves as evidence, unmarked, a gate that ended and is no longer in the list", async () => {
     const counter = join(folder, "evidence-counter.txt");
     const asked = round([gate("old", countingIn(counter))]);
-    await gates.run(asked);
+    await gates.runRound(asked);
     const next = startedAgain();
-    await next.run({ ...asked, gates: [gate("new", NOTHING)] });
+    await next.runRound({ ...asked, gates: [gate("new", NOTHING)] });
 
     expect(existsSync(stopMarkOf(join(next.folderOf(asked.ref), "1-old")))).toBe(false);
-    expect(await next.run(asked)).toEqual({ kind: "passed" });
+    expect(await next.runRound(asked)).toEqual({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("x");
   });
 
@@ -101,10 +101,10 @@ describe("a round of gates that is asked for again by a boros started after", ()
     const counter = join(folder, "again-counter.txt");
     const script = `${countingIn(counter)}; setTimeout(() => {}, 600)`;
     const asked = round([gate("slow", script)]);
-    const first = gates.run(asked);
+    const first = gates.runRound(asked);
     for (let tries = 0; tries < 400 && !existsSync(counter); tries++) await sleep(25);
 
-    expect(await startedAgain().run(asked)).toEqual({ kind: "passed" });
+    expect(await startedAgain().runRound(asked)).toEqual({ kind: "passed" });
     expect(await first).toEqual({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("x");
   });
@@ -113,10 +113,13 @@ describe("a round of gates that is asked for again by a boros started after", ()
     const started = join(folder, "command-started.txt");
     const counter = join(folder, "command-counter.txt");
     const earlier = round([gate("tests", waitingAfter(started))]);
-    const dead = gates.run(earlier).catch(() => undefined);
+    const dead = gates.runRound(earlier).catch(() => undefined);
     const old = await startedIn(started);
 
-    const outcome = await startedAgain().run({ ...earlier, gates: [gate("tests", countingIn(counter))] });
+    const outcome = await startedAgain().runRound({
+      ...earlier,
+      gates: [gate("tests", countingIn(counter))],
+    });
 
     expect(outcome).toEqual({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("x");
@@ -155,11 +158,11 @@ describe("a round of gates that is asked for again by a boros started after", ()
     const counter = join(folder, `changed-${what.replaceAll(" ", "-")}.txt`);
     const [before, after] = asked(counter);
     const held = () => new CommandGates(evidence, { slowestPollMs: 50, inContainer });
-    await held().run(before);
-    await held().run(before);
+    await held().runRound(before);
+    await held().runRound(before);
     expect(readFileSync(counter, "utf8")).toBe("x");
 
-    expect(await held().run(after)).toEqual({ kind: "passed" });
+    expect(await held().runRound(after)).toEqual({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("xx");
   });
 });

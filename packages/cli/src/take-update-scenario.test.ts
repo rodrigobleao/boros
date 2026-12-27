@@ -123,11 +123,13 @@ async function serveFollowingTrunk(application: Application = app): Promise<Serv
 
 function gatesLosingSightOfHeldGate(gates: GateRunner): GateRunner {
   return {
-    run: async (request) => {
-      gates.run(request).catch(() => {});
+    runRound: async (request) => {
+      gates.runRound(request).catch(() => {});
       await waitOnTheClockUntil(() => existsSync(starts) && existsSync(bench.mark));
       throw new Error("The gate was lost sight of.");
     },
+    evidenceOfFailedGate: (request) => gates.evidenceOfFailedGate(request),
+    forgetRound: (ref) => gates.forgetRound(ref),
   };
 }
 

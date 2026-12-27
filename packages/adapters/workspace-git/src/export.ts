@@ -11,11 +11,15 @@ export const INDEX_VARIABLE = "GIT_INDEX_FILE";
  * The folder, beside the workspaces, that holds the files of the candidate of each stream. No
  * stream can have this name: the name of a stream starts with a letter or a digit.
  */
-const EXPORTS_FOLDER = ".exports";
+export const EXPORTS_FOLDER = ".exports";
 
 /** The folder that holds the copy of the files of the candidate of a stream. */
 export function exportOf(workspacesDir: string, stream: StreamId): string {
   return join(workspacesDir, EXPORTS_FOLDER, stream);
+}
+
+export function indexBesideExport(exported: string): string {
+  return `${exported}.index`;
 }
 
 /**
@@ -31,7 +35,7 @@ export async function exportTree(
   into: string,
   onlyMatching?: string,
 ): Promise<void> {
-  const index = `${into}.index`;
+  const index = indexBesideExport(into);
   const own = { [INDEX_VARIABLE]: index };
   await rm(into, { recursive: true, force: true });
   await rm(index, { force: true });

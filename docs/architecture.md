@@ -651,6 +651,69 @@ The commands of the setup also run by themselves before each run, to make its wo
 One that could not run is told by the same ends and parks the stream, as "A step that keeps failing" says.
 Every other end but zero fails the effect that asked for the run, which is tried again after a pause, and parks the stream as `effect_failed` when it lasts.
 
+Each gate of a round keeps what it printed and how it ended in a folder of its own, inside the folder of its round.
+A round that ends at a gate that did not pass answers its place in the round beside its name, since a command of the setup and a gate may have the same name: whether a refusal is certain, and whether a rehearsal ended in the setup or at a gate, is told by the place and never by the name.
+The port of the gates can be asked for more once a round ended at a gate that did not pass, by the operation `evidenceOfFailedGate`: its exit code, or why it has none, the first lines of what it printed, and whether it ran and failed or could not run.
+
+- The evidence knows more than the round, and may say otherwise: that a gate the round says failed could not run, or that one the round says could not run, as one that a signal ended or that went past its time limit and printed nothing, ran and failed.
+  What becomes of a stream follows from the round alone.
+- A gate could not run when it never started, or when its shell could not find or execute its command, which the shell says by ending with 126 or 127.
+- Any other gate that did not pass, one that a signal ended or that went past its time limit included, is told apart by a probe: a small command of boros, held as the gate was, in a job folder of the same kind and with the same environment, that writes a file in its temporary folder, reads it and prints it.
+  When the probe cannot do that, no command could, and the gate is told as one that could not run; when it can, the gate ran and failed.
+  The probe runs only when the evidence is asked for, and once for each time that the gate ran.
+- A gate in a container needs no probe: Docker says by 125, 126 or 127 that the command did not run.
+- What the sandbox refused is told by quoting the lines of the output that name a refusal of the system or are a message of the sandbox program, and only for a round that something held.
+  Such a line may have another cause, so it is quoted and nothing is concluded from it.
+- An output or a result that is there and cannot be read fails the question.
+
+A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence and the mark that stopped it included.
+The same round asked for again then runs its gates anew.
+boros forgets no round of a stream by itself.
+A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
+
+## Rehearsing the gates on the trunk
+
+The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
+The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the local gates, and answers what came of it.
+`rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, calls it for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
+The rehearsal of a backup, `boros rehearse`, is another thing.
+
+- The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gate-request.ts`, so both ask for the same gates in the same order, with the same repository opened to them, the same environment, a patch and the same container.
+  The patch of a rehearsal is empty.
+  When the gates run in a container the setup runs first in the workspace, as it does before a run.
+- It is given the workspaces, the gates and the ids, and nothing else: it can start no agent and records nothing.
+- Its round ends at the first command that does not pass, and the answer names that command, whether it is of the setup or a gate, and its evidence.
+  A workspace, a candidate or a container that could not be made ready is an answer with the reason, and so is a round that was cut short, which blames no gate.
+- It leaves nothing behind however it ends: its rounds are forgotten and then its workspace is discarded.
+  When that fails the answer says so beside what was found.
+- Its stream and its rounds have names made from the project, the same at every rehearsal, that start with `rehearsal-` and end in a digest.
+  A rehearsal starts by clearing what one that was killed left under them, and never touches the workspace of a stream.
+  So two rehearsals of one project at the same time would clear each other's work: whoever calls it asks for one at a time.
+  `takeRehearsalLock`, in `packages/cli/src/instance-lock.ts`, is how: it takes the file `rehearsal.lock` of the data folder, or answers which living process holds it.
+  That lock and `run.lock`, the one of the boros that works in the data folder, do not know each other, so a rehearsal can work beside a `boros serve`.
+- It can be told to stop: the command under way is ended, everything is cleared and the answer says that it was stopped.
+  An order that came before it began makes it touch nothing, not even what an earlier rehearsal left, and the answer says that it was not begun.
+
+`findingOfRehearsal` makes a finding of the answer, as the ones under "Looking at an installation": `ok` when everything passed, `wrong` when a command did not pass or something could not be made ready, `absent` when the project names no command, and `warn` when the rehearsal was cut short, stopped or not begun, or passed and left something behind.
+What a command printed, what the sandbox refused and every reason stay in the part of the finding that never leaves the machine.
+
+`rehearseProjectsOnTheirTrunk` takes the data folder, what `readFiles` read of the installation and a promise that comes when it is told to stop, and answers a finding for each project, which it rehearses one after the other.
+Once the order to stop has come it begins no other project: nothing is read or written in the repositories of those left, and the finding of each says that the rehearsal did not come to it.
+It knows nothing of the command line, so any part of boros may call it.
+
+- Its workspaces and its gates are the ones of `makeWorkspacesAndGates`, so nothing opens the database.
+- It takes the lock of a rehearsal.
+  When a living process holds that lock, the answer is one finding that names the process, and nothing is touched.
+- It takes no lock of the boros that works in the data folder, and asks before each project whether there is one.
+  While there is, the locks that a repository shares stay; when there is none, one that was left there is removed, as at the start of any boros.
+  git takes no branch away while another git holds the packed names, so a lock that never goes leaves the branch of the rehearsal behind: the finding says so, and the next rehearsal clears it.
+- The folders that were not there before it are gone after it: the data folder and those above it, and in the data folder the ones of the workspaces, of their exports and of the evidence.
+  Only an empty folder is taken away, so what something else wrote there stays, with the folders that hold it.
+- A policy that could not be read rehearses nothing, since how the gates would be held is not known.
+  A repository that is not there is not made, and a data folder that cannot be worked in is a finding with the reason.
+- What the finding quotes has its terminal sequences taken out, by the function that shows what a gate printed in the history of a stream.
+- What the workspaces tell of a remote, such as a trunk that was moved back there, is said on the error output, as for a stream.
+
 ## A gate that judges the change
 
 Every gate of a stream is told what the stream changes.
@@ -1150,6 +1213,8 @@ With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
 Whether this machine can hold a gate in the sandbox is found out by holding two commands there as a gate is held, node and a git that lists the tracked files: the answer is no when either does not end with 0, or when what they need cannot be made, as on a machine with no git.
 They run in a closed home made for the question, with a workspace, a folder for each job and a repository apart from each other in it: the workspace is always opened, so one folder in the place of all of them would hide what is still closed.
+One function, `makeWorkspacesAndGates` in `packages/cli/src/compose.ts`, makes the workspaces and the gates of a data folder with the isolation that holds them.
+It opens no database, makes no folder and starts nothing, so a part of boros that may not open the database can still hold a gate exactly as one of a stream is held.
 
 A project may name a container, and then its gates run there and not in the workspace.
 Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.
@@ -1248,6 +1313,12 @@ The name is made once the reviewer has ended, and before the stream is told what
 Nothing takes that name away, also when a review rejected the commit and a fix took its place, so that the trunk never holds it.
 Whoever measures how often an approval is wrong needs those commits, and git deletes in time a commit that no name holds.
 
+A stream whose work is never to enter the trunk can be discarded, by the operation `discard` of the port of the workspaces.
+It gives back the same as a stream that entered, whatever a boros that died left of it: its folder and what the repository knows of that folder, the copy and the patch that its gates read, its branch, and every name that the repository keeps of the stream.
+The trunk stays where it is, no other stream is touched, and the same stream made ready again starts from the trunk as it is then.
+When git cannot take one of the names away, as while another git holds it, the order fails and says which are left, and it can be given again.
+What the stream offered to the checks at the remote stays there, and so do the names of the commits that its reviews read.
+
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside its branch and the folder is removed, without what the project ignores, which its setup makes again, and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
 
@@ -1265,6 +1336,7 @@ A part that fails is itself a finding, and keeps no other from looking.
 A look changes nothing, spends nothing and asks nobody.
 It makes no data folder, opens no database the way the store does, fetches nothing into a repository, and writes nothing at a remote or at GitHub.
 What cannot be known without writing or spending is said as not known.
+`boros doctor --rehearse` is the one exception, and what follows the table says what it does.
 
 | What is looked at             | By                                 | How                                                           |
 | ----------------------------- | ---------------------------------- | ------------------------------------------------------------- |
@@ -1288,6 +1360,22 @@ What cannot be known without writing or spending is said as not known.
 The command line also reads the project files and the policy file that it is given, and a file that is missing or wrong is the first finding.
 It then looks at everything that does not need that file.
 The API has no such finding: a boros that serves read its files when it started.
+
+A look runs no gate, and of the sandbox it only asks whether the machine has what that needs, so it may say `ok` of an installation where no gate can run.
+`boros doctor --rehearse` looks as ever and then rehearses the gates, as "Rehearsing the gates on the trunk" says: it runs the setup and the gates of each project on its trunk, held as those of a stream are.
+
+- It takes minutes and spends no model.
+  It stops at the first command of a project that does not pass, and goes on to the next project.
+- Its findings come after those of the look, and the lines, `--json`, `canWork` and the exit status count them as any other.
+- It works beside a `boros serve`.
+  A second rehearsal in the same data folder is refused, with a warning that names the process of the first, and nothing is rehearsed when the policy file cannot be read.
+- Before it makes the workspace it reads the remote, as the start of a stream does: the trunk of boros follows the one there, or is sent there when it is ahead.
+  Apart from that it leaves nothing behind: no workspace, no branch, and no data folder where there was none.
+- SIGINT and SIGTERM are the order to stop: the gate under way is ended and everything is cleared before the process ends, because a gate is a job that outlives boros.
+  The projects that it had not come to by then are left as they are, each with a warning that says so.
+  The same signal a second time ends the process at once, and the next rehearsal clears the workspace and the rounds that it left.
+  The process listens for the two only once the rehearsal starts, so a plain look, and the look before a rehearsal, end at once.
+- It is no part of `partsOf`, so `GET /v1/checkup` never runs it.
 
 A finding is data: a name that is the same every time, the project it is of when it is of one, how the thing is, one sentence that boros wrote, and the advice when it warns or is wrong.
 `ok` is as boros needs it.
@@ -1337,10 +1425,16 @@ Everything boros knows is in the store, so the process may be killed and started
   A git whose boros is gone is ended and waited for, until the system no longer knows it, and only then are the locks removed that such a git may have left.
   One that will not end fails the order, which names the place and the process: boros does not work beside it.
   A git whose boros is still there is left alone, as the one of a backup that runs meanwhile.
+  The workspaces can be told, when they are built, that another boros may be at work in the same repositories: then no lock is removed on what the workspaces of a repository share, which is its packed names, its trunk and the names of reviewed commits, since a git of the other may hold it.
+  A git whose boros is gone is still ended then, and the locks on a workspace and on the names of its stream are still removed.
   A folder of those files, or of the names of reviewed commits, that is there and cannot be read fails the order before any lock is removed, and the next order that comes tries again.
 
 - That is done once for each place.
   A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.
+  Only a stream that is discarded and has no workspace has the locks on its names removed each time, since no git works on the names of a stream that has none.
+
+- What changes what the workspaces of a repository share, their list or the trunk, waits for its turn in the boros that does it: one at a time for each repository, in the order they were asked.
+  Work inside one workspace needs no turn.
 
 - A git that is ended midway may leave a folder half written.
   Every order that writes a folder is asked again after a death and starts by putting the folder right, and the ones that only read it come after one that did.

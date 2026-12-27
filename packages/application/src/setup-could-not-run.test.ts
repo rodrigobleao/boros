@@ -214,9 +214,9 @@ describe("a stream that was told to stop while its setup ran", () => {
   it("ends as cancelled when that setup could not run, with no session counted", async () => {
     const world = worldWithFault({ beforeAttempt: 1, ended: ABORTED });
     const app = testApplication({ project, world });
-    const run = world.run.bind(world);
-    world.run = async (request) => {
-      const outcome = await run(request);
+    const runRound = world.runRound.bind(world);
+    world.runRound = async (request) => {
+      const outcome = await runRound(request);
       await tell(app, stream, { type: "CancelStream", why: "No longer wanted." });
       return outcome;
     };

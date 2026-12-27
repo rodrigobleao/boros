@@ -1,4 +1,6 @@
-import { StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { RoundCutShort } from "../gate-runner.ts";
 import { type GateSpec, GateSpecSchema } from "../project.ts";
 import type { FakeGate } from "./gate-rounds.ts";
 import { describeGateRunner } from "./gates-contract.ts";
@@ -33,9 +35,17 @@ function behaviourOf([verb, ...rest]: readonly string[], seen: Readonly<Record<s
 describeGateRunner("the world in memory", () => {
   const world = new FakeWorld();
   const runs = new Map<string, number>();
+  const countRun = (name: string) => runs.set(name, (runs.get(name) ?? 0) + 1);
   world.onGate = ({ name, command }, seen) => {
-    runs.set(name, (runs.get(name) ?? 0) + 1);
+    countRun(name);
     return behaviourOf(command, seen);
+  };
+  const walkRound = world.onGates;
+  world.onGates = (request) => {
+    const [first] = request.gates;
+    if (first?.command[0] !== "stay") return walkRound(request);
+    countRun(first.name);
+    return new Promise(() => {});
   };
   return {
     gates: world,
@@ -44,8 +54,35 @@ describeGateRunner("the world in memory", () => {
     refusing: (name, printed) => gate(name, ["refuse", ...partsOf(printed)]),
     endedBySignal: (name, printed) => gate(name, ["abort", ...partsOf(printed)]),
     lasting: (name, timeoutMs, printed) => gate(name, ["last", ...partsOf(printed)], timeoutMs),
+    staying: (name) => gate(name, ["stay"]),
     expecting: (name, variable, value) => gate(name, ["expect", variable, value]),
     without: (name, variable) => gate(name, ["absent", variable]),
     ran: (name) => runs.get(name) ?? 0,
   };
+});
+
+describe("a round of the world in memory that was told to stop", () => {
+  it("is no longer under way and starts again once it is forgotten, and the run of the same name stays stopped", async () => {
+    const world = new FakeWorld();
+    const stream = StreamIdSchema.parse("stream-1");
+    const ref = { stream, id: EffectIdSchema.parse("round-1") };
+    const workspace = { stream, path: "memory://stream-1" };
+    const round = { ref, workspace, repository: "/repositories/shop.git", gates: [], environment: {} };
+    world.left = [
+      { kind: "gates", ref },
+      { kind: "run", ref },
+    ];
+    await world.stop({ kind: "run", ref: { ...ref, id: EffectIdSchema.parse("round-2") } });
+    await world.stop({ kind: "gates", ref: { ...ref, id: EffectIdSchema.parse("round-2") } });
+    await world.forgetRound(ref);
+    expect(await world.list()).toEqual([{ kind: "run", ref }]);
+    expect(world.stopped).toHaveLength(2);
+
+    await world.stop({ kind: "gates", ref });
+    const refused = world.runRound(round);
+    await expect(refused).rejects.toBeInstanceOf(RoundCutShort);
+    await expect(refused).rejects.toThrow("was stopped");
+    await world.forgetRound(ref);
+    expect(await world.runRound(round)).toEqual({ kind: "passed" });
+  });
 });

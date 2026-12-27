@@ -203,11 +203,26 @@ describe("boros doctor, from the command line", () => {
     TIMEOUT_MS,
   );
 
-  it("is in the usage text, which says that it changes nothing", () => {
+  it(
+    "says last, with --rehearse, that nothing was rehearsed when the policy file does not read",
+    () => {
+      writeFileSync(join(installed.folder, "policy.yaml"), "isolation: { gates: ajar }");
+      const result = boros("doctor", "--rehearse", ...USUAL);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      expect(marked(result.stdout).at(-1)).toBe("WRONG  rehearsal of the gates");
+      expect(result.stdout).toContain("is not known and nothing was rehearsed.\n");
+      expect(existsSync(installed.dataDir)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it("is in the usage text, which says that it changes nothing and what the flag of the rehearsal does", () => {
     const told = USAGE.replace(/\s+/g, " ");
-    expect(USAGE).toMatch(/^ {2}doctor \[--json\] {9}look at this machine/m);
+    expect(USAGE).toMatch(/^ {2}doctor \[--json\] \[--rehearse\]\n {26}look at this machine/m);
     expect(told).toContain(
-      "doctor [--json] look at this machine and this installation, and say of each part whether boros has what it needs there and what to do about what is wrong; it changes nothing, spends nothing, and ends with 0 when nothing is wrong; --project may be given several times, or not at all; --listen is the address that serve is given, when it is not the default",
+      "doctor [--json] [--rehearse] look at this machine and this installation, and say of each part whether boros has what it needs there and what to do about what is wrong; it changes nothing, spends nothing, and ends with 0 when nothing is wrong; --project may be given several times, or not at all; --listen is the address that serve is given, when it is not the default; with --rehearse, the one exception to a look that changes nothing, it then runs the setup and the gates of each project on its trunk, held as those of a stream are: it reads the remote, as the start of a stream does, and makes a workspace of the trunk; it takes minutes, spends no model, stops at the first command of a project that does not pass, works beside a boros serve, and leaves nothing behind",
     );
   });
 });

@@ -197,9 +197,9 @@ describe("streams that the policy lets work at once", () => {
       underWay.delete(stream);
       return value;
     };
-    const { start, run, seal } = app.world;
+    const { start, runRound: run, seal } = app.world;
     app.world.start = (request) => exclusive(request.workspace.stream, () => start.call(app.world, request));
-    app.world.run = (request) => exclusive(request.workspace.stream, () => run.call(app.world, request));
+    app.world.runRound = (request) => exclusive(request.workspace.stream, () => run.call(app.world, request));
     app.world.seal = (project, id, label) => exclusive(id, () => seal.call(app.world, project, id, label));
     for (const id of ids) await plan(app, id, twoSteps);
     await runUntilIdle(app);

@@ -22,7 +22,7 @@ const roundOf = (...command: string[]): GateRequest => ({
   environment: {},
 });
 
-const outcomeOfScript = (script: string) => gates.run(roundOf("sh", "-c", script));
+const outcomeOfScript = (script: string) => gates.runRound(roundOf("sh", "-c", script));
 
 describe.concurrent("a command that could not run", () => {
   it.each([129, 134, 137, 139, 159])(
@@ -33,11 +33,13 @@ describe.concurrent("a command that could not run", () => {
         kind: "could_not_run",
         gate: "rules",
         detail: `${ending}\nIt printed nothing.`,
+        indexInRound: 0,
       });
       expect(await outcomeOfScript(`echo 3 files read; echo out of memory >&2; exit ${exitCode}`)).toEqual({
         kind: "could_not_run",
         gate: "rules",
         detail: `${ending}\n3 files read\nout of memory`,
+        indexInRound: 0,
       });
     },
   );
@@ -49,6 +51,7 @@ describe.concurrent("a command that could not run", () => {
         kind: "failed",
         gate: "rules",
         detail: `\nexit code ${exitCode}`,
+        indexInRound: 0,
       });
     },
   );
@@ -58,24 +61,27 @@ describe.concurrent("a command that could not run", () => {
       kind: "could_not_run",
       gate: "rules",
       detail: "ended by a signal, with no exit code\nIt printed nothing.",
+      indexInRound: 0,
     });
   });
 
   it("is one whose program does not exist, and it says so", async () => {
-    expect(await gates.run(roundOf("no-such-program-here"))).toEqual({
+    expect(await gates.runRound(roundOf("no-such-program-here"))).toEqual({
       kind: "could_not_run",
       gate: "rules",
       detail: "could not start: spawn no-such-program-here ENOENT\nIt printed nothing.",
+      indexInRound: 0,
     });
   });
 
   it("is one whose program the system refuses to start for any other reason", async () => {
     const file = join(folder, "plain.txt");
     writeFileSync(file, "no folder");
-    expect(await gates.run(roundOf(join(file, "program")))).toEqual({
+    expect(await gates.runRound(roundOf(join(file, "program")))).toEqual({
       kind: "could_not_run",
       gate: "rules",
       detail: "could not start: Error: spawn ENOTDIR\nIt printed nothing.",
+      indexInRound: 0,
     });
   });
 
@@ -89,7 +95,7 @@ describe.concurrent("a command that could not run", () => {
     ].join(";");
     const command = GateSpecSchema.parse({ name: "rules", command: ["node", "-e", script] });
 
-    const outcome = await gates.run({ ...asked, gates: [command] });
+    const outcome = await gates.runRound({ ...asked, gates: [command] });
     if (outcome.kind !== "could_not_run") throw new Error("The gate was not told as one that could not run.");
     expect(outcome.detail).toMatch(/^ended by a signal, with exit code 134\nno sandbox for youx+$/);
     expect(outcome.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);

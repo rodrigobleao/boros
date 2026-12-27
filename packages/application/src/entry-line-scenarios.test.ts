@@ -218,11 +218,11 @@ describe("a stream that is taken up again on top of the trunk while another is f
     const work = await workUntilForgeAskedAboutEach(app, checks, [first, second]);
     repository.land("notes.txt", "from elsewhere\n");
     const gatesEnded = Promise.withResolvers<void>();
-    const run = world.run.bind(world);
+    const runRound = world.runRound.bind(world);
     if (awaits === "gates") {
-      world.run = async (request) => {
+      world.runRound = async (request) => {
         if (request.workspace.stream === first) await gatesEnded.promise;
-        return run(request);
+        return runRound(request);
       };
     }
     checks.answerQuestion(0);
@@ -232,7 +232,7 @@ describe("a stream that is taken up again on top of the trunk while another is f
     });
     await letWorkSettle();
     await tell(app, first, { type: "CancelStream" });
-    world.run = run;
+    world.runRound = runRound;
     gatesEnded.resolve();
     if (awaits === "checks") checks.answerQuestion(2, REFUSED_FOR_CERTAIN);
     await letWorkSettle();

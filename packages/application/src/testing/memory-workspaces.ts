@@ -3,11 +3,9 @@ import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports
 import type { NamedLine } from "../refused-lines.ts";
 import { oneLine } from "../text.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
-import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository, said } from "./memory-repository.ts";
+import { listMarksInClashingFiles } from "./memory-marks.ts";
+import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
 import { findStepsBehindLinesInMemory } from "./steps-behind-lines.ts";
-
-/** The start of a line that git writes before or after the two versions of a clash. */
-const MARK_LINE = /^(<{7}|>{7}) /;
 
 /** What the repository knows of the workspace of a stream, besides the files in its folder. */
 type Workspace = {
@@ -43,6 +41,10 @@ export class MemoryWorkspaces {
 
   private static refOf(stream: StreamId): WorkspaceRef {
     return { stream, path: `memory://${stream}` };
+  }
+
+  private static folderOfCopy(stream: StreamId): string {
+    return `${MemoryWorkspaces.refOf(stream).path}/tree`;
   }
 
   /** Writes a file in a folder, as a run does in its workspace. */
@@ -156,11 +158,7 @@ export class MemoryWorkspaces {
 
   marksLeft(stream: StreamId): MarkLeft[] {
     const { marked } = this.existing(stream);
-    const held = this.heldIn(MemoryWorkspaces.refOf(stream).path);
-    return marked.flatMap((path) => {
-      const lines = said(held, path).split("\n");
-      return lines.flatMap((text, at) => (MARK_LINE.test(text) ? [{ path, line: at + 1, text }] : []));
-    });
+    return listMarksInClashingFiles(this.heldIn(MemoryWorkspaces.refOf(stream).path), marked);
   }
 
   locate(stream: StreamId): WorkspaceRef {
@@ -205,7 +203,7 @@ export class MemoryWorkspaces {
   }
 
   export(stream: StreamId, candidate: CommitId): string {
-    const into = `${MemoryWorkspaces.refOf(stream).path}/tree`;
+    const into = MemoryWorkspaces.folderOfCopy(stream);
     this.folders.set(into, this.repository.filesOf(candidate));
     return into;
   }
@@ -275,10 +273,15 @@ export class MemoryWorkspaces {
 
   /** A stream that is in the trunk gives its workspace back, as with git: it never works again. */
   private inTheTrunk(stream: StreamId, commit: CommitId): IntegrationOutcome {
+    this.discard(stream);
+    return { kind: "merged", commit };
+  }
+
+  discard(stream: StreamId): void {
     this.streams.delete(stream);
     this.passedFiles.forgetPassedCommit(stream);
     this.folders.delete(MemoryWorkspaces.refOf(stream).path);
-    return { kind: "merged", commit };
+    this.folders.delete(MemoryWorkspaces.folderOfCopy(stream));
   }
 
   integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {

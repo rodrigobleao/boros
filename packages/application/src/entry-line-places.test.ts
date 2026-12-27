@@ -100,10 +100,10 @@ describe("a stream that waits behind the first with its gates to run", () => {
     const app = testApplication({ clock, policy: policyWithPlaces(2) });
     const { world } = app;
     const gatesEnded = Promise.withResolvers<void>();
-    const run = world.run.bind(world);
-    world.run = async (request) => {
+    const runRound = world.runRound.bind(world);
+    world.runRound = async (request) => {
       if (world.memory.repository.trunk !== trunkAtTheStart) await gatesEnded.promise;
-      return run(request);
+      return runRound(request);
     };
     const trunkAtTheStart = world.trunk;
     world.onRun = () => DONE;
@@ -117,7 +117,7 @@ describe("a stream that waits behind the first with its gates to run", () => {
     await until(async () => (await statusOf(app, second)).status === "reverifying");
     await tell(app, second, { type: "CancelStream" });
     raise();
-    world.run = run;
+    world.runRound = runRound;
     gatesEnded.resolve();
     await working;
     const rounds = world.rounds.length;

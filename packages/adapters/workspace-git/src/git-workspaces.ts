@@ -1,8 +1,14 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { type ProjectConfig, Turns, type WorkspaceRef, type Workspaces } from "@boros/application";
+import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
 import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
-import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
+import {
+  ENDING_WAITS,
+  makeRepositoryReady,
+  makeWorkspaceReady,
+  type OtherBoros,
+  Readied,
+} from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./checkout.ts";
@@ -15,10 +21,11 @@ import { onTrunkOf } from "./on-trunk.ts";
 import { isTreeOfPassedFiles, keepPassedFiles } from "./passed-files.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
-import { leftoversOf } from "./release.ts";
+import { discardStream, leftoversOf } from "./release.ts";
 import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./remote.ts";
 import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
+import { queueOperationsByRepository } from "./repository-turns.ts";
 import { keepReviewedCommit } from "./reviewed.ts";
 import { baseOfStepCommit, isSealed, listPathsChangedByStep, sealOn, settled } from "./seal.ts";
 import { messageOf, trailerOf } from "./seal-message.ts";
@@ -45,7 +52,8 @@ export class GitWorkspaces implements Workspaces {
   private readonly endingWaits: Retries;
   /** The repositories and the workspaces that this boros already made ready. */
   private readonly readied = new Readied();
-  private readonly turnsOfRepositories = new Map<string, Turns>();
+  private readonly otherBoros: OtherBoros | undefined;
+  private readonly inTurn = queueOperationsByRepository();
 
   /**
    * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
@@ -58,47 +66,28 @@ export class GitWorkspaces implements Workspaces {
     remoteRetries: Retries = REMOTE_RETRIES,
     endingWaits: Retries = ENDING_WAITS,
     troubles?: RemoteReading["troubles"],
+    otherBoros?: OtherBoros,
   ) {
     this.workspacesDir = resolve(workspacesDir);
     this.retries = retries;
     this.remoteReading = { retries: remoteRetries, troubles };
     this.endingWaits = endingWaits;
+    this.otherBoros = otherBoros;
   }
 
   private pathOf(stream: StreamId): string {
     return join(this.workspacesDir, stream);
   }
 
-  /**
-   * Runs an operation that changes what the workspaces of a repository share: the list of
-   * workspaces, or the trunk. Streams work at the same time, and two of these at once would step on
-   * each other, so each waits for the one before. Work inside one workspace needs no turn.
-   */
-  private inTurn<Value>(repository: string, operation: () => Promise<Value>): Promise<Value> {
-    const turns = this.turnsOfRepositories.get(repository) ?? new Turns();
-    this.turnsOfRepositories.set(repository, turns);
-    return turns.take(operation);
-  }
-
-  /**
-   * Makes the repository of a project ready the first time this boros works in it: in a turn of
-   * its own, before any stream works there. A git that an earlier boros left at work in it is
-   * ended, and the locks on what its workspaces share are removed. Never again after that: a lock
-   * that is found later is held by a git of this boros, as when two streams work at once.
-   */
   private repositoryReady(project: ProjectConfig): Promise<void> {
-    const { repository, trunk } = project;
-    const locks = repositoryLocks(repository, trunk);
-    return this.readied.once(repository, () =>
-      this.inTurn(repository, () => madeReady(repository, locks, this.endingWaits)),
-    );
+    const makeReady = () => makeRepositoryReady(project, this.otherBoros, this.endingWaits);
+    return this.readied.once(project.repository, () => this.inTurn(project.repository, makeReady));
   }
 
-  /** The same for the workspace of a stream, the first time this boros works in it, after its repository. */
-  private async workspaceReady(project: ProjectConfig, stream: StreamId, checkout: Bound): Promise<void> {
+  private async workspaceReady(project: ProjectConfig, stream: StreamId, { gitDir }: Bound): Promise<void> {
     await this.repositoryReady(project);
-    const locks = workspaceLocks(project.repository, checkout.gitDir, `${BRANCH_PREFIX}${stream}`);
-    await this.readied.once(checkout.gitDir, () => madeReady(checkout.gitDir, locks, this.endingWaits));
+    const place = { repository: project.repository, gitDir, branch: `${BRANCH_PREFIX}${stream}` };
+    await makeWorkspaceReady(place, this.readied, this.endingWaits);
   }
 
   private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<Bound> {
@@ -309,6 +298,13 @@ export class GitWorkspaces implements Workspaces {
     const shelf = { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}` };
     await this.inTurn(project.repository, () => shelve(shelf, checkout));
   }
+
+  discard: Workspaces["discard"] = async (project, stream) => {
+    await this.repositoryReady(project);
+    const left = leftoversOf(this.workspacesDir, stream, `${BRANCH_PREFIX}${stream}`);
+    const discardInTurn = () => discardStream(project.repository, left, this.readied, this.endingWaits);
+    await this.inTurn(project.repository, discardInTurn);
+  };
 
   private async integrateInTurn(project: ProjectConfig, stream: StreamId, verified: CommitId) {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
