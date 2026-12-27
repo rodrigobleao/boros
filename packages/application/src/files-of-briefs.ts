@@ -49,6 +49,7 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string
     "packages/application/src/carry-out-diagnosis.ts",
     "packages/application/src/diagnose-brief.ts",
     "packages/application/src/brief.ts",
+    "packages/application/src/findings-told.ts",
     "packages/application/src/diagnosis-answer.ts",
     "packages/application/src/part-of-boros-answer.ts",
   ],

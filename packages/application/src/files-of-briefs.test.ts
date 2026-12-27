@@ -63,8 +63,8 @@ const DIAGNOSE: PartOfBoros = {
   name: "diagnose",
   paths: [
     skill("diagnose"),
-    ...inApplication("carry-out-diagnosis", "diagnose-brief", "brief", "diagnosis-answer"),
-    ...inApplication("part-of-boros-answer"),
+    ...inApplication("carry-out-diagnosis", "diagnose-brief", "brief", "findings-told"),
+    ...inApplication("diagnosis-answer", "part-of-boros-answer"),
   ],
 };
 const PROPOSE: PartOfBoros = {
