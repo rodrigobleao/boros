@@ -192,11 +192,14 @@ describe("the work of a stream that the trunk refused, put on top of the trunk",
     expect(await commitAt(project.repository, KEPT)).toBe(noted);
   });
 
-  it("fails with what git said when the work cannot be put there for another reason, and marks nothing", async () => {
-    await clashing();
-    await gitOutput(project.repository, ["update-ref", "refs/heads/boros/stream-2", "main"]);
-    await gitOutput(project.repository, ["update-ref", "-d", KEPT]);
-    await expect(workspaces.replant(project, second)).rejects.toThrow(/refs\/boros\/replanted/);
+  it("fails with what git said when the commits kept aside cannot be read, and is not taken for a stream with no work", async () => {
+    const { lowered } = await clashing();
+    const { path } = await workspaces.replant(project, second);
+    failingAt('*"for-each-ref "*"refs/boros/replanted/"*');
+    await expect(workspaces.replant(project, second)).rejects.toThrow(/no room left/);
+    unwatch();
+    expect(await commitAt(project.repository, KEPT)).toBe(lowered);
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("cheaper\n");
   });
 
   it("says what git said when the work is there and still cannot be put on the trunk", async () => {

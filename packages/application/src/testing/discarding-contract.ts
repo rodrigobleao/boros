@@ -100,7 +100,10 @@ export function describeDiscarding(name: string, make: MakeWorkspaces): void {
 
       await workspaces.prepare(project, second);
       expect(await workspaces.marksLeft(project, second)).toEqual([]);
-      await expect(workspaces.replant(project, second)).rejects.toThrow();
+      const { path } = await workspaces.replant(project, second);
+      expect(await under.read(path, "notes.txt")).toBeUndefined();
+      expect(await under.read(path, "prices.txt")).toBe("12\n");
+      expect(await workspaces.marksLeft(project, second)).toEqual([]);
     });
 
     it("touches no other stream: one at work keeps its folder, its candidate and its commits, and one that is shelved comes back", async () => {

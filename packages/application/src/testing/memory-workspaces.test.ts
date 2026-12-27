@@ -54,14 +54,6 @@ describe("the world in memory, asked what git would refuse too", () => {
     );
   });
 
-  it("refuses to replant a stream that never had work of its own", async () => {
-    const world = worldWith(STARTING_FILES);
-    await world.prepare(TEST_PROJECT, first);
-    await expect(world.replant(TEST_PROJECT, first)).rejects.toThrow(
-      "The stream stream-1 has no work to replant.",
-    );
-  });
-
   it("has no message to read of a stream that committed nothing", async () => {
     const world = worldWith(STARTING_FILES);
     await world.prepare(TEST_PROJECT, first);

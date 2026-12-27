@@ -3,6 +3,7 @@ import {
   first,
   labelOf,
   type MakeWorkspaces,
+  roundOf,
   STARTING_FILES,
   sealed,
   second,
@@ -192,6 +193,82 @@ export function describeTheWayIntoTheTrunk(name: string, make: MakeWorkspaces): 
       const again = await workspaces.prepare(project, second);
       await under.write(again.path, "prices.txt", "<<<<<<< how a clash looks\n");
       expect(await workspaces.marksLeft(project, second)).toEqual([]);
+    });
+  });
+
+  describe(`${name}, replanting a stream with no commit of its own`, () => {
+    it("leaves it at the trunk as it is now, with nothing loose and no file marked", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const start = await sealed(under, first, {});
+      const { path } = await workspaces.reopen(project, first);
+      await under.write(path, "prices.txt", "8\n");
+      await under.write(path, "scratch.txt", "left by a run\n");
+      await under.moveTrunk("prices.txt", "12\n");
+      await under.moveTrunk("maps.txt", "a map\n");
+      const moved = await workspaces.trunkHead(project);
+      expect(moved).not.toBe(start);
+
+      expect(await workspaces.replant(project, first)).toEqual({ stream: first, path });
+      expect(await workspaces.locate(project, first)).toEqual({ stream: first, path });
+      expect(await under.read(path, "prices.txt")).toBe("12\n");
+      expect(await under.read(path, "maps.txt")).toBe("a map\n");
+      expect(await under.read(path, "scratch.txt")).toBeUndefined();
+      expect(await workspaces.marksLeft(project, first)).toEqual([]);
+      expect(await workspaces.trunkCommitUnder(project, first)).toBe(moved);
+      const { commit } = await workspaces.candidate(project, first, roundOf(1));
+      expect(await workspaces.changes(project, first, commit)).toEqual({ paths: [], lines: 0, tookFrom: [] });
+      expect(await under.trunk()).toBe(moved);
+    });
+
+    it("leaves it at the trunk of that moment when it is asked again, whether the trunk moved in between or not", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const { path } = await workspaces.prepare(project, first);
+      for (const maps of ["a map\n", "a better map\n"]) {
+        await under.moveTrunk("maps.txt", maps);
+        const trunk = await workspaces.trunkHead(project);
+        for (const _time of ["first", "second"]) {
+          await under.write(path, "scratch.txt", "left by a run that was cut short\n");
+
+          expect(await workspaces.replant(project, first)).toEqual({ stream: first, path });
+          expect(await under.read(path, "maps.txt")).toBe(maps);
+          expect(await under.read(path, "scratch.txt")).toBeUndefined();
+          expect(await workspaces.marksLeft(project, first)).toEqual([]);
+          expect(await workspaces.trunkCommitUnder(project, first)).toBe(trunk);
+        }
+      }
+    });
+
+    it("seals what a run then writes as the work of the stream, which the trunk takes", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, {});
+      await under.moveTrunk("maps.txt", "a map\n");
+      await workspaces.trunkHead(project);
+      const { path } = await workspaces.replant(project, first);
+      await under.write(path, "model.txt", "a book\n");
+      const commit = await workspaces.seal(project, first, { ...labelOf(2), step: 0 });
+
+      expect((await workspaces.changes(project, first, commit)).paths).toEqual(["model.txt"]);
+      expect(await workspaces.pathsChangedBySeal(project, first, 2)).toEqual(["model.txt"]);
+      expect(await workspaces.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
+      expect(await workspaces.trunkFile(project, "maps.txt")).toBe("a map\n");
+      expect(await workspaces.trunkFile(project, "model.txt")).toBe("a book\n");
+    });
+
+    it("enters the trunk as a stream that changed nothing does, when nothing is written after it either", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, {});
+      await under.moveTrunk("maps.txt", "a map\n");
+      const moved = await workspaces.trunkHead(project);
+      await workspaces.replant(project, first);
+      const commit = await workspaces.seal(project, first, { ...labelOf(2), step: 0 });
+
+      expect(commit).toBe(moved);
+      expect(await workspaces.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
+      expect(await under.trunk()).toBe(moved);
     });
   });
 }

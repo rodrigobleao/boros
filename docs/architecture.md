@@ -1686,6 +1686,9 @@ Everything boros knows is in the store, so the process may be killed and started
 - A stream that was put on top of the trunk again holds its work in its folder until it is sealed.
   If it then seals nothing, none of that work is in a commit of its branch, and the order to enter the trunk fails instead of answering that it entered: the commits it had are still kept aside.
 
+- A stream with no commit of its own, and none kept aside from before, has no work to put on top of the trunk.
+  Its branch and its folder are left at the trunk as it is now, with nothing loose and no file marked, and if it then seals nothing it enters the trunk as any stream that changed nothing does.
+
 A boros that hangs without dying ends itself.
 `boros serve` keeps in memory when each pass of its work began and ended, and a timer of its own, apart from the work, ends the process when a pass has been under way for longer than `longestPassMinutes` of the policy, sixty by default and never when zero.
 It says on the error output which pass, since when and for how long.

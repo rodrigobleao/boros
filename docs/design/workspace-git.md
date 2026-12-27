@@ -37,7 +37,7 @@ The files of `src/`:
 - `tracked.ts` folds into `changes.ts`.
 - The turns are one `Turns` of the application for each repository (`packages/application/src/turns.ts:7`): they are so already, in `repository-turns.ts`, which `stream-checkouts.ts` then uses.
 - "Hold a commit and nothing else" is one function of `checkout.ts`, which takes the checkout and the commit: a hard reset, then a clean forced twice.
-- It answers what git answered and throws nothing: `backOnBranch` (`rebase.ts:67-73`) trusts none of its steps, and the three other callers fail when it failed, as they do today (`git-workspaces.ts:186-188`, `replant.ts:78-80`, `seal.ts:83-85`).
+- It answers what git answered and throws nothing: `backOnBranch` (`rebase.ts:67-73`) trusts none of its steps, and the three other callers fail when it failed, as they do today (`git-workspaces.ts:186-188`, `replant.ts:80-82`, `seal.ts:83-85`).
 
 Names, in `names.ts`, new:
 

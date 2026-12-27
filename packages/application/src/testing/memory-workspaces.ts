@@ -145,13 +145,11 @@ export class MemoryWorkspaces {
     return MemoryWorkspaces.refOf(stream);
   }
 
-  /** A branch that the trunk already holds is one that this was started on before: its work was kept. */
   replant(stream: StreamId): WorkspaceRef {
     const workspace = this.opened(stream);
     const { repository } = this;
     if (!repository.isAncestor(workspace.head, repository.trunk)) workspace.replanted = workspace.head;
-    if (workspace.replanted === undefined) throw new Error(`The stream ${stream} has no work to replant.`);
-    const { files, clashing } = repository.onTop(workspace.replanted);
+    const { files, clashing } = repository.onTop(workspace.replanted ?? repository.trunk);
     workspace.head = repository.trunk;
     workspace.marked = clashing;
     this.hold(stream, files);

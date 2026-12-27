@@ -72,9 +72,11 @@ export async function replantOn(
   await forgetMarked(checkout);
   const kept = keptOf(branch);
   const head = await headOf(checkout);
-  // A branch that the trunk already holds is one that this was started on before: its work is kept.
+  // why: a replanting that was started before left the branch at the trunk, and its work is only in the commits kept aside; held by "is done again from the same work when the order is given twice, whatever a run left in between"
   if (!(await isAncestor(repository, head, trunk))) await gitOutput(repository, ["update-ref", kept, head]);
-  const work = await gitOutput(repository, ["rev-parse", kept]);
+  const keptAside = await gitOutput(repository, ["for-each-ref", "--format=%(objectname)", kept]);
+  // why: named by the trunk, which may move again before the merge, a stream with no work would hold what the trunk gained as loose changes; held by "holds nothing loose when the trunk moves again right after the branch was put on it"
+  const work = keptAside === "" ? "HEAD" : keptAside;
   await outputInside(checkout, ["reset", "--hard", trunk]);
   // Twice forced: a repository that a run created inside the workspace goes too.
   await outputInside(checkout, ["clean", "-ffd"]);
