@@ -1,13 +1,8 @@
 import type { AddedLine, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
 import { oneLine } from "../text.ts";
+import { mapFilesOfFolder } from "./memory-code-map.ts";
 import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
-
-/** What a map of a folder in memory says first when it was cut: a map that is cut says so, as the port asks. */
-const CUT_NOTICE = "Cut to fit:";
-
-/** What a map of a folder in memory says when it has no room for its notice: five characters at most, as the port asks. */
-const CUT_SHORTEST = "Cut.";
 
 /** The start of a line that git writes before or after the two versions of a clash. */
 const MARK_LINE = /^(<{7}|>{7}) /;
@@ -47,6 +42,10 @@ export class MemoryWorkspaces {
     return { stream, path: `memory://${stream}` };
   }
 
+  private static folderOfCopy(stream: StreamId): string {
+    return `${MemoryWorkspaces.refOf(stream).path}/tree`;
+  }
+
   /** Writes a file in a folder, as a run does in its workspace. */
   write(folder: string, path: string, content: string): void {
     this.folders.set(folder, new Map([...this.heldIn(folder), [path, content]]));
@@ -72,13 +71,8 @@ export class MemoryWorkspaces {
    * when there is room for it, else in one word, else it is the empty text, which is no map. It fails
    * for a folder that is not there.
    */
-  mapOf({ project, workspace, maxChars }: CodeMapRequest): string {
-    const files = this.filesIn(workspace.path);
-    if (!files) throw new Error(`The workspace ${workspace.path} is not there.`);
-    const whole = [`The project ${project.id} is one module.`, ...files.keys()].join("\n");
-    if (whole.length <= maxChars) return whole;
-    if (CUT_NOTICE.length <= maxChars) return `${CUT_NOTICE} ${whole}`.slice(0, maxChars);
-    return CUT_SHORTEST.length <= maxChars ? CUT_SHORTEST : "";
+  mapOf(request: CodeMapRequest): string {
+    return mapFilesOfFolder(this.filesIn(request.workspace.path), request);
   }
 
   /** The candidate of a stream that the remote holds for its checks, or nothing. */
@@ -218,7 +212,7 @@ export class MemoryWorkspaces {
   }
 
   export(stream: StreamId, candidate: CommitId): string {
-    const into = `${MemoryWorkspaces.refOf(stream).path}/tree`;
+    const into = MemoryWorkspaces.folderOfCopy(stream);
     this.folders.set(into, this.repository.filesOf(candidate));
     return into;
   }
@@ -282,9 +276,14 @@ export class MemoryWorkspaces {
 
   /** A stream that is in the trunk gives its workspace back, as with git: it never works again. */
   private inTheTrunk(stream: StreamId, commit: CommitId): IntegrationOutcome {
+    this.discard(stream);
+    return { kind: "merged", commit };
+  }
+
+  discard(stream: StreamId): void {
     this.streams.delete(stream);
     this.folders.delete(MemoryWorkspaces.refOf(stream).path);
-    return { kind: "merged", commit };
+    this.folders.delete(MemoryWorkspaces.folderOfCopy(stream));
   }
 
   integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {

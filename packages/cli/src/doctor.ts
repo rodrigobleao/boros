@@ -2,6 +2,8 @@ import { canWork, checkUp, type Examinable, type Finding } from "@boros/applicat
 import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 import { type FilesNamed, readFiles } from "./doctor-files.ts";
 import { partsOf } from "./doctor-parts.ts";
+import { waitForSignalToStop } from "./stop.ts";
+import { rehearseProjectsOnTheirTrunk } from "./trunk-rehearsals.ts";
 
 /** How each finding is marked at the start of its line, in letters that read without any colour. */
 const MARKS = { ok: "ok", warn: "WARN", wrong: "WRONG", absent: "--" } as const;
@@ -37,23 +39,24 @@ export function doctorLines(findings: readonly Finding[]): string[] {
 
 export type DoctorAsked = FilesNamed & {
   readonly json: boolean;
+  readonly rehearse?: boolean | undefined;
   /** The address of the command line, or the default: where boros listens when no service is installed. */
   readonly listen: string;
 };
 
-/**
- * `boros doctor`: looks at this machine and at this installation, says what it found, and ends with
- * the status that says whether boros can work. It reads, and changes nothing: it makes no data
- * folder and opens no database. A project file or a policy file that cannot be read is one more
- * thing that is wrong, and everything that does not need it is still looked at.
- */
 export async function doctor(
   asked: DoctorAsked,
   say: (line: string) => void,
   parts: readonly Examinable[] = partsOf(asked.dataDir, asked.listen),
 ): Promise<number> {
   const read = readFiles(asked);
-  const findings = [...read.findings, ...(await checkUp(parts, read.installed))];
+  const findings = [
+    ...read.findings,
+    ...(await checkUp(parts, read.installed)),
+    ...(asked.rehearse
+      ? await rehearseProjectsOnTheirTrunk(asked.dataDir, read.installed, waitForSignalToStop())
+      : []),
+  ];
   const works = canWork(findings);
   for (const line of asked.json ? [JSON.stringify({ canWork: works, findings })] : doctorLines(findings))
     say(line);

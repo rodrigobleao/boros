@@ -1,6 +1,7 @@
-import { type SpawnSyncReturns, spawnSync } from "node:child_process";
+import { type ChildProcessByStdio, type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { afterEach, beforeEach } from "vitest";
 import { installTestProject, TEST_POLICY_FILE, type TestInstallation } from "./installation.ts";
 
@@ -50,6 +51,7 @@ export function marked(output: string): string[] {
 export function doctorBench(): {
   installed(): TestInstallation;
   boros(...args: string[]): SpawnSyncReturns<string>;
+  startBoros(...args: string[]): ChildProcessByStdio<null, Readable, null>;
 } {
   let installed: TestInstallation | undefined;
   beforeEach(async () => {
@@ -64,13 +66,18 @@ export function doctorBench(): {
     if (installed === undefined) throw new Error("The bench of doctor is used outside of a test.");
     return installed;
   };
+  const placeOfBoros = () => ({
+    cwd: current().folder,
+    env: { ...process.env, HOME: join(current().folder, "home") },
+  });
   return {
     installed: current,
     boros: (...args) =>
-      spawnSync(process.execPath, [...NODE_FLAGS, BOROS, ...args], {
-        cwd: current().folder,
-        encoding: "utf8",
-        env: { ...process.env, HOME: join(current().folder, "home") },
+      spawnSync(process.execPath, [...NODE_FLAGS, BOROS, ...args], { ...placeOfBoros(), encoding: "utf8" }),
+    startBoros: (...args) =>
+      spawn(process.execPath, [...NODE_FLAGS, BOROS, ...args], {
+        ...placeOfBoros(),
+        stdio: ["ignore", "pipe", "inherit"],
       }),
   };
 }

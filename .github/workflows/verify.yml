@@ -156,6 +156,7 @@ jobs:
 
   # The tests that start a sandbox are skipped on the other runners, which lack what it needs on Linux.
   # macOS always has it, so a sandbox that cannot be started there fails its tests, and this job too.
+  # The rehearsal of the gates on the trunk is tried here too, held in the sandbox as a gate of a stream is.
   sandbox-on-macos:
     needs: earlier-run
     if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
@@ -171,7 +172,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test packages/adapters/sandbox-srt/ --retry=1 --config vitest.forge.config.ts
+      - run: pnpm test packages/adapters/sandbox-srt/ packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts
 
   # Looks for a key in the commits that a push brings, with a published scanner: work pushed by hand
   # never passes through boros, which looks for one itself before it offers a stream. Go checks the

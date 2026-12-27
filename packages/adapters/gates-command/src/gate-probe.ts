@@ -1,0 +1,24 @@
+import { MS_PER_SECOND } from "@boros/kernel";
+
+const PROBE_TIMEOUT_MS = 30 * MS_PER_SECOND;
+
+const WORD_OF_THE_PROBE = "written-and-read-back";
+
+const WRITE_READ_AND_PRINT = [
+  'const { mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } = require("node:fs");',
+  'const folder = mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "boros-probe-"));',
+  'writeFileSync(folder + "/word", process.argv[1]);',
+  'const word = readFileSync(folder + "/word", "utf8");',
+  "rmSync(folder, { recursive: true });",
+  "writeSync(1, word);",
+].join(" ");
+
+export const PROBE = {
+  program: process.execPath,
+  args: ["-e", WRITE_READ_AND_PRINT, WORD_OF_THE_PROBE],
+  timeoutMs: PROBE_TIMEOUT_MS,
+};
+
+export function didProbePrintItsWord(output: string): boolean {
+  return output.includes(WORD_OF_THE_PROBE);
+}

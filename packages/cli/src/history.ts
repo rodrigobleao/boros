@@ -46,16 +46,19 @@ export function withoutTerminalSequences(text: string): string {
   return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
 }
 
-export function visibleLinesPrinted(detail: string): string[] {
+export function splitIntoVisibleLines(printed: string): string[] {
   return (
-    detail
+    printed
       .replace(TERMINAL_SEQUENCES, "")
       .split(/[\r\n]+/)
       // White space is collapsed before the unseen marks go, so a tab between words is a space, not a join.
       .map((line) => oneLine(oneLine(line).replace(UNSEEN, "")))
       .filter((line) => line !== "")
-      .map((line) => `${OUTPUT_INDENT}${line}`)
   );
+}
+
+export function visibleLinesPrinted(detail: string): string[] {
+  return splitIntoVisibleLines(detail).map((line) => `${OUTPUT_INDENT}${line}`);
 }
 
 /**

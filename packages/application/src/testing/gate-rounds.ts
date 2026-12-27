@@ -1,6 +1,14 @@
 import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
-import { type GateRequest, PATCH_VARIABLE } from "../ports.ts";
+import {
+  cutToFirstLinesOfGate,
+  type EndingOfRound,
+  type GateEvidence,
+  type OutcomeOfGateNotPassed,
+  RoundCutShort,
+} from "../gate-runner.ts";
+import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
+import type { EffectRef } from "../run-contract.ts";
 
 export type FakeGate =
   | { readonly kind: "passed" }
@@ -14,6 +22,15 @@ export type OnGate = (
   seen: Readonly<Record<string, string>>,
   request: GateRequest,
 ) => FakeGate;
+
+export type ScriptedRound = GateOutcome | EndingOfRound;
+
+export type OnRound = (request: GateRequest) => ScriptedRound | Promise<ScriptedRound>;
+
+export function placeRefusalOfScriptedRound({ gates }: GateRequest, scripted: ScriptedRound): EndingOfRound {
+  if (scripted.kind === "passed" || "indexInRound" in scripted) return scripted;
+  return { ...scripted, indexInRound: gates.findIndex(({ name }) => name === scripted.gate) };
+}
 
 /** What every command of a round finds: the variables of the project, and the patch on top of them when there is one. */
 function seenBy(request: GateRequest): Readonly<Record<string, string>> {
@@ -32,11 +49,11 @@ function describeEndOfFakeGate(
   return `ended by a signal, with ${exitCode}`;
 }
 
-function refusalOfFakeGate(gate: GateSpec, printed: string): GateOutcome {
+function refusalOfFakeGate(gate: GateSpec, printed: string): OutcomeOfGateNotPassed {
   return { kind: "failed", gate: gate.name, detail: printed.slice(-MAX_GATE_DETAIL_CHARS) };
 }
 
-function outcomeOfFakeGateNotPassed(gate: GateSpec, ended: FakeGateNotPassed): GateOutcome {
+function outcomeOfFakeGateNotPassed(gate: GateSpec, ended: FakeGateNotPassed): OutcomeOfGateNotPassed {
   const { printed } = ended;
   if (ended.kind === "refused") return refusalOfFakeGate(gate, printed);
   const ending = describeEndOfFakeGate(gate, ended);
@@ -54,9 +71,55 @@ function placeOf(request: GateRequest, gate: GateSpec, position: number): string
   return JSON.stringify([stream, id, position, gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")]);
 }
 
+const EXIT_CODE_OF_A_REFUSAL = 1;
+
+function evidenceOfEndedGate(gate: GateSpec, ended: FakeGateNotPassed): GateEvidence {
+  const left = { gate: gate.name, firstLines: cutToFirstLinesOfGate(ended.printed) };
+  switch (ended.kind) {
+    case "refused":
+      return { ...left, kind: "failed", ending: { kind: "exited", exitCode: EXIT_CODE_OF_A_REFUSAL } };
+    case "lasted":
+      return { ...left, kind: "failed", ending: { kind: "timed_out" } };
+    case "ended_by_signal":
+      return { ...left, kind: "failed", ending: { kind: "signalled", exitCode: ended.exitCode } };
+  }
+}
+
 /** What a round asks of a gate, as the real adapter writes it: the command, its time limit, the variables of the project and the container. */
 function askedOf(request: GateRequest, gate: GateSpec): string {
   return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
+}
+
+class RoundsUnderWay {
+  private readonly rounds = new Map<string, { readonly ref: EffectRef; readonly cutShort: () => void }>();
+
+  async waitForRound(ref: EffectRef, outcome: Promise<ScriptedRound>): Promise<ScriptedRound> {
+    const name = JSON.stringify([ref.stream, ref.id]);
+    const cut = new Promise<never>((_, reject) => {
+      const why = `The round ${ref.id} ended without saying how.`;
+      this.rounds.set(name, { ref, cutShort: () => reject(new RoundCutShort(why)) });
+    });
+    try {
+      return await Promise.race([outcome, cut]);
+    } finally {
+      this.rounds.delete(name);
+    }
+  }
+
+  cutRoundShort({ stream, id }: EffectRef): void {
+    const name = JSON.stringify([stream, id]);
+    this.rounds.get(name)?.cutShort();
+    this.rounds.delete(name);
+  }
+
+  listRounds(): Work[] {
+    return [...this.rounds.values()].map(({ ref }) => ({ kind: "gates", ref }));
+  }
+}
+
+function removeRoundFromWork(work: Work[], { stream, id }: EffectRef): void {
+  const isOther = ({ kind, ref }: Work) => kind !== "gates" || ref.stream !== stream || ref.id !== id;
+  work.splice(0, work.length, ...work.filter(isOther));
 }
 
 /**
@@ -68,9 +131,10 @@ function askedOf(request: GateRequest, gate: GateSpec): string {
  */
 export class RememberedGates {
   private readonly kept = new Map<string, { readonly asked: string; readonly ended: FakeGate }>();
+  readonly underWay = new RoundsUnderWay();
 
   /** The gates run one after the other, and the first that does not pass ends the round. */
-  walk(request: GateRequest, onGate: OnGate): GateOutcome {
+  walk(request: GateRequest, onGate: OnGate): EndingOfRound {
     const seen = seenBy(request);
     const placed = request.gates.map((gate, index) => ({
       gate,
@@ -78,11 +142,33 @@ export class RememberedGates {
       asked: askedOf(request, gate),
     }));
     for (const { place, asked } of placed) if (this.kept.get(place)?.asked !== asked) this.kept.delete(place);
-    for (const { gate, place, asked } of placed) {
+    for (const [indexInRound, { gate, place, asked }] of placed.entries()) {
       const ended = this.kept.get(place)?.ended ?? onGate(gate, seen, request);
       this.kept.set(place, { asked, ended });
-      if (ended.kind !== "passed") return outcomeOfFakeGateNotPassed(gate, ended);
+      if (ended.kind !== "passed") return { ...outcomeOfFakeGateNotPassed(gate, ended), indexInRound };
     }
     return { kind: "passed" };
+  }
+
+  evidenceOfFailedGate(request: GateRequest): GateEvidence | undefined {
+    for (const [index, gate] of request.gates.entries()) {
+      const kept = this.kept.get(placeOf(request, gate, index + 1));
+      if (kept?.asked !== askedOf(request, gate)) return undefined;
+      if (kept.ended.kind !== "passed") return evidenceOfEndedGate(gate, kept.ended);
+    }
+    return undefined;
+  }
+
+  placesKept(): string[] {
+    return [...this.kept.keys()];
+  }
+
+  forgetRound(ref: EffectRef, listsOfWork: readonly Work[][]): void {
+    for (const work of listsOfWork) removeRoundFromWork(work, ref);
+    this.underWay.cutRoundShort(ref);
+    const { stream, id } = ref;
+    const startOfItsPlaces = JSON.stringify([stream, id]).replace(/\]$/, ",");
+    for (const place of [...this.kept.keys()])
+      if (place.startsWith(startOfItsPlaces)) this.kept.delete(place);
   }
 }

@@ -41,7 +41,7 @@ import { overReportDays } from "./report-days.ts";
 import { addressOf, addToken, DEFAULT_LISTEN, loadAccess, serve, USUAL_PACES } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
-import { stopAll } from "./stop.ts";
+import { stopAll, waitForSignalToStop } from "./stop.ts";
 import { summaryLines } from "./summary.ts";
 
 function readJson(path: string): unknown {
@@ -65,6 +65,7 @@ type Invocation = {
   /** A number of days, as it was written: how far back a report looks, or for how long a token works. */
   readonly days: string | undefined;
   readonly json: boolean;
+  readonly rehearse: boolean | undefined;
   /** The file that says who may call the API. */
   readonly accessFile: string;
   readonly listen: string;
@@ -84,6 +85,7 @@ function invocation(): Invocation {
       commit: { type: "string" },
       days: { type: "string" },
       json: { type: "boolean", default: false },
+      rehearse: { type: "boolean" },
       access: { type: "string" },
       listen: { type: "string" },
       name: { type: "string" },
@@ -102,6 +104,7 @@ function invocation(): Invocation {
     commit: values.commit,
     days: values.days,
     json: values.json,
+    rehearse: values.rehearse,
     accessFile: values.access ?? join(dataDir, ACCESS_FILE),
     listen: values.listen ?? DEFAULT_LISTEN,
     tokenName: values.name,
@@ -117,10 +120,7 @@ async function serveUntilTold({ asked, project, others, opening }: Asked): Promi
   const app = withPartsOfServing(opening.open(), asked.dataDir, asked.listen);
   const serving = await serve(app, asked.dataDir, access, asked.listen, ...USUAL_PACES, followedTrunk);
   // Until a listener is there, a signal ends the process at once, so it is there before the line that a caller waits for.
-  const told = new Promise<void>((resolve) => {
-    process.once("SIGTERM", resolve);
-    process.once("SIGINT", resolve);
-  });
+  const told = waitForSignalToStop();
   say(`listening on ${serving.url}`);
   await told;
   await serving.close();

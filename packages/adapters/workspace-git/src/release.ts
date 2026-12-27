@@ -1,9 +1,20 @@
 import { rm } from "node:fs/promises";
-import { forget } from "./candidate.ts";
-import { branchRef, git } from "./git.ts";
-import { keptOf } from "./replant.ts";
-import { forgetSealed } from "./seal.ts";
-import { shelfRef } from "./shelf.ts";
+import { join } from "node:path";
+import type { StreamId } from "@boros/kernel";
+import {
+  LOCK_SUFFIX,
+  locksOnNamesOfStream,
+  makeWorkspaceReady,
+  type Readied,
+  removeLocks,
+} from "./at-work.ts";
+import { exportOf, indexBesideExport } from "./export.ts";
+import { git, gitOutput } from "./git.ts";
+import { draftBesidePatch, patchBeside } from "./patch.ts";
+import type { Retries } from "./rebase.ts";
+import { registrationsOfWorkspace } from "./registrations.ts";
+import { removeFolder } from "./remove.ts";
+import { namesKeptOfStream } from "./stream-names.ts";
 
 /** What a stream leaves on the machine besides its commits. */
 export type Leftovers = {
@@ -16,24 +27,52 @@ export type Leftovers = {
   readonly branch: string;
 };
 
-/**
- * Gives back what a stream worked in, once its commits are in the trunk: its workspace, the copy
- * and the patch that its gates read, the candidate and the mark of a seal that the repository kept
- * of it, and its branch, whose commits the trunk now holds. The workspace of a project with its
- * packages installed is most of a gigabyte, and a stream that is in the trunk never works again.
- * Any of these may be gone already, because the order that leads here may be given twice: nothing
- * of this fails for what is not there.
- */
+export function leftoversOf(workspacesDir: string, stream: StreamId, branch: string): Leftovers {
+  const exported = exportOf(workspacesDir, stream);
+  return { workspace: join(workspacesDir, stream), exported, patch: patchBeside(exported), branch };
+}
+
+function filesHalfWrittenBeside({ exported, patch }: Leftovers): string[] {
+  const index = indexBesideExport(exported);
+  return [index, `${index}${LOCK_SUFFIX}`, draftBesidePatch(patch)];
+}
+
 export async function release(repository: string, left: Leftovers): Promise<void> {
-  await rm(left.workspace, { recursive: true, force: true });
+  const registrations = await registrationsOfWorkspace(repository, left.workspace);
+  await removeFolder(left.workspace);
   await rm(left.exported, { recursive: true, force: true });
-  await rm(left.patch, { force: true });
-  // The repository forgets a workspace whose folder is gone.
-  await git(repository, ["worktree", "prune"]);
-  await git(repository, ["update-ref", "-d", branchRef(left.branch)]);
-  await git(repository, ["update-ref", "-d", keptOf(left.branch)]);
-  await forget(repository, left.branch);
-  await forgetSealed(repository, left.branch);
-  // The folder of a shelved stream is brought back before it enters, so no shelf is kept by then. This holds it to that.
-  await git(repository, ["update-ref", "-d", shelfRef(left.branch)]);
+  for (const file of [left.patch, ...filesHalfWrittenBeside(left)]) await rm(file, { force: true });
+  // why: a prune would also forget the workspace of another stream whose run removed its link; held by "leaves the workspace of another stream whose run removed the file that ties it to the repository"
+  for (const registration of registrations) await removeFolder(registration);
+  for (const name of namesKeptOfStream(left.branch)) await git(repository, ["update-ref", "-d", name]);
+}
+
+async function endWorkLeftOnStream(
+  repository: string,
+  { workspace, branch }: Leftovers,
+  readied: Readied,
+  waits: Retries,
+): Promise<void> {
+  const registrations = await registrationsOfWorkspace(repository, workspace);
+  if (registrations.length === 0) await removeLocks(locksOnNamesOfStream(repository, branch));
+  for (const gitDir of registrations) {
+    await makeWorkspaceReady({ repository, gitDir, branch }, readied, waits);
+    readied.forget(gitDir);
+  }
+}
+
+export async function discardStream(
+  repository: string,
+  left: Leftovers,
+  readied: Readied,
+  waits: Retries,
+): Promise<void> {
+  await endWorkLeftOnStream(repository, left, readied, waits);
+  await release(repository, left);
+  const asked = ["for-each-ref", "--format=%(refname)", ...namesKeptOfStream(left.branch)];
+  const kept = await gitOutput(repository, asked);
+  if (kept === "") return;
+  throw new Error(
+    `The repository ${repository} still keeps ${kept.split("\n").join(", ")} of a stream that was discarded: another git may hold its names. Give the order again.`,
+  );
 }

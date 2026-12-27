@@ -205,6 +205,7 @@ const inARepository = {
   offer: (boros: GitWorkspaces) => boros.offer(project, second, sealed),
   integrate: (boros: GitWorkspaces) => boros.integrate(project, second, sealed),
   "the shelving of a stream that has no workspace": (boros: GitWorkspaces) => boros.shelve(project, third),
+  "the discarding of a stream that has no workspace": (boros: GitWorkspaces) => boros.discard(project, third),
 };
 
 describe("a git that a dead boros left at work in a repository", () => {

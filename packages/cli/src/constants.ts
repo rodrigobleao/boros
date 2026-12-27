@@ -14,6 +14,7 @@ export const WORKSPACES_FOLDER = "workspaces";
 export const EVIDENCE_FOLDER = "evidence";
 export const RUNS_FOLDER = "runs";
 export const LOCK_FILE = "run.lock";
+export const REHEARSAL_LOCK_FILE = "rehearsal.lock";
 
 /** Where `boros serve` keeps the backups of the database that it takes by itself, in the data folder. */
 export const BACKUPS_FOLDER = "backups";
@@ -92,11 +93,18 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   quota                   say how much of its plan each runtime that the routes of the policy
                           send work to has used, without spending any, and name each runtime
                           whose quota boros cannot read
-  doctor [--json]         look at this machine and this installation, and say of each part whether
+  doctor [--json] [--rehearse]
+                          look at this machine and this installation, and say of each part whether
                           boros has what it needs there and what to do about what is wrong; it
                           changes nothing, spends nothing, and ends with 0 when nothing is wrong;
                           --project may be given several times, or not at all; --listen is the
-                          address that serve is given, when it is not the default
+                          address that serve is given, when it is not the default;
+                          with --rehearse, the one exception to a look that changes nothing, it
+                          then runs the setup and the gates of each project on its trunk, held as
+                          those of a stream are: it reads the remote, as the start of a stream
+                          does, and makes a workspace of the trunk; it takes minutes, spends no
+                          model, stops at the first command of a project that does not pass, works
+                          beside a boros serve, and leaves nothing behind
   serve                   serve the API and work on what it is asked, until it is told to end
                             [--listen <host:port>] [--access <access.yaml>]
                             --project may be given several times, once for each project

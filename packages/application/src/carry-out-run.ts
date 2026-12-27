@@ -19,6 +19,7 @@ import {
 import { briefOf } from "./brief.ts";
 import { keepBeginningOfDetail } from "./carry-out-gates.ts";
 import { joinDesignNotesFromTrunk } from "./design-notes.ts";
+import { requestSetupOfWorkspace } from "./gate-request.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -72,9 +73,9 @@ async function runSetupOfWorkspace(
   workspace: WorkspaceRef,
 ): Promise<GateFailure | undefined> {
   if (project.setup.length === 0) return undefined;
-  const { repository, setup: gates, environment } = project;
-  const ref = setupOf(pending);
-  const outcome = await app.gates.run({ ref, workspace, repository, gates, environment });
+  const outcome = await app.gates.runRound(
+    requestSetupOfWorkspace(project, { ref: setupOf(pending), workspace }),
+  );
   if (outcome.kind === "passed") return undefined;
   if (outcome.kind === "could_not_run") {
     return { gate: outcome.gate, detail: keepBeginningOfDetail(outcome.detail) };

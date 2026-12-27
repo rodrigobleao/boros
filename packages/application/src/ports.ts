@@ -7,7 +7,6 @@ import type {
   Effect,
   EffectId,
   EventMeta,
-  GateOutcome,
   Instant,
   IntegrationOutcome,
   OrganizationId,
@@ -22,6 +21,7 @@ import type { Candidate } from "./candidate.ts";
 import type { ChangeRecords } from "./change-record.ts";
 import type { Examinable } from "./checkup.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
+import type { GateRunner } from "./gate-runner.ts";
 import type { Inbox } from "./inbox.ts";
 import type { InstallationRecordKeeper } from "./installation.ts";
 import type { Look } from "./look.ts";
@@ -305,6 +305,7 @@ export interface Workspaces {
    * is left as it is. It fails, and changes nothing, for a workspace where something is at work.
    */
   shelve(project: ProjectConfig, stream: StreamId): Promise<void>;
+  discard(project: ProjectConfig, stream: StreamId): Promise<void>;
 }
 
 /**
@@ -360,11 +361,6 @@ export type GateRequest = {
    */
   readonly patch?: string;
 };
-
-/** Runs the gates of a project on a workspace, and keeps what each one printed as evidence. */
-export interface GateRunner {
-  run(request: GateRequest): Promise<GateOutcome>;
-}
 
 /**
  * Something that boros started outside itself for a stream: a session of an agent, or a round of

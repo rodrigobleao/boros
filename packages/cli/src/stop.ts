@@ -29,6 +29,13 @@ async function stopWorker(dataDir: string): Promise<boolean> {
   return true;
 }
 
+export function waitForSignalToStop(): Promise<void> {
+  return new Promise((resolve) => {
+    process.once("SIGTERM", resolve);
+    process.once("SIGINT", resolve);
+  });
+}
+
 export type Stopped = {
   readonly worker: boolean;
   readonly jobs: number;

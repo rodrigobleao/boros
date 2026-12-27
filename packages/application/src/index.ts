@@ -33,6 +33,17 @@ export {
   workUntilTold,
 } from "./front.ts";
 export { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
+export {
+  cutToFirstLinesOfGate,
+  type EndingOfGate,
+  type EndingOfRound,
+  type GateEvidence,
+  type GateRunner,
+  MAX_FIRST_LINES_OF_GATE,
+  MAX_FIRST_LINES_OF_GATE_CHARS,
+  type OutcomeOfGateNotPassed,
+  RoundCutShort,
+} from "./gate-runner.ts";
 export type { CommandResult } from "./handle-command.ts";
 export { changedNothing, openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
@@ -60,7 +71,6 @@ export type {
   CodeMapRequest,
   Disk,
   GateRequest,
-  GateRunner,
   IdSource,
   MarkLeft,
   Notifier,
@@ -94,6 +104,8 @@ export {
   type RuntimeQuota,
   RuntimeQuotaSchema,
 } from "./quota.ts";
+export { type Rehearsal, rehearseTrunk } from "./rehearsal.ts";
+export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./rehearsal-finding.ts";
 export { isCheckCoveredByCertainName, type RemoteChecks, type TrunkJudgement } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";
