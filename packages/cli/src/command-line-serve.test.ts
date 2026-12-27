@@ -13,13 +13,13 @@ import {
   TOLD_SETTINGS,
   useCommandLineBench,
 } from "./testing/command-line-bench.ts";
-import { SERVING_WATCH } from "./watch.ts";
+import { PROCESS_ENDING } from "./watch.ts";
 
 const benchOfTest = useCommandLineBench();
 
 const URL_SERVED = "http://127.0.0.1:9000";
 const LISTENING = ["output", "listening on http://127.0.0.1:9000\n"];
-const PACES = [60_000, 3_600_000, 1_000, SERVING_WATCH, 3_600_000];
+const PACES = [60_000, 3_600_000, 1_000, { everyMs: 5_000, ending: PROCESS_ENDING }, 3_600_000];
 
 const FOLLOWED: TrunkFollowedWhileServing = {
   project: SHOP,
