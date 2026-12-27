@@ -64,9 +64,9 @@ function refusedAt(file: string): string[] {
     "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed 1. Every one has to be noticed.",
     "The work is refused: 1 went unnoticed, on these lines:",
     `${file}: 2`,
+    WHAT_TO_DO,
     "The first of them:",
     `1. ${file}:2 the text "name1" emptied`,
-    WHAT_TO_DO,
   ];
 }
 

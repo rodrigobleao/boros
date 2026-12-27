@@ -36,9 +36,9 @@ describe("the verdict on a change", () => {
         "Mutation: 201 wrong changes were made to the lines of this change, one at a time, and a test noticed 200. Every one has to be noticed.",
         "The work is refused: 1 went unnoticed, on these lines:",
         "packages/cli/src/serve.ts: 143",
+        WHAT_TO_DO,
         "The first of them:",
         "1. packages/cli/src/serve.ts:143 `app.clock` not handed to `TokenAccess`",
-        WHAT_TO_DO,
       ].join("\n"),
     );
   });
@@ -47,8 +47,8 @@ describe("the verdict on a change", () => {
     const outcomes = [outcome("packages/cli/src/main.ts", 210, "`say(line);` left out", "unreached")];
     const verdict = verdictOf(found({ outcomes, lines: 1 }));
     expect(verdict.passes).toBe(false);
-    expect(reportOf(verdict)).toContain(
-      "1. packages/cli/src/main.ts:210 `say(line);` left out, in code that no test of its package runs\n",
+    expect(reportOf(verdict).split("\n").at(-1)).toBe(
+      "1. packages/cli/src/main.ts:210 `say(line);` left out, in code that no test of its package runs",
     );
   });
 });
@@ -154,10 +154,10 @@ describe("the closing lines of a refusal", () => {
   const report = reportOf(verdictOf(found({ outcomes: many, lines: 300 })));
   const closing = report.slice(report.indexOf("Mutation: "));
 
-  it("fit in what a gate keeps of what it prints, whole, with what to do at the very end", () => {
+  it("fit in what a gate keeps of what it prints, whole, with what to do right after the lines of each file", () => {
     expect(closing.length).toBeLessThanOrEqual(1_800);
     expect(closing.length).toBeGreaterThan(1_500);
-    expect(report.endsWith(WHAT_TO_DO)).toBe(true);
+    expect(closing).toContain(`\nand 3 more files.\n${WHAT_TO_DO}\nThe first of them:\n1. packages/`);
   });
 
   it("show where every unnoticed change is in a few lines: the files, at most six, each with its lines, cut when too long", () => {
@@ -176,18 +176,75 @@ describe("the closing lines of a refusal", () => {
 
   it("name the first unnoticed changes word for word, as many as fit, and always one", () => {
     const lines = closing.split("\n");
-    expect(lines[9]).toBe("The first of them:");
-    expect(lines[10]).toBe(
+    expect(lines[10]).toBe("The first of them:");
+    expect(lines[11]).toBe(
       "1. packages/adapters/some-long-adapter-name/src/file-number-0.ts:10 `const value = aRatherLongFunctionName(withArguments, 0);` left out",
     );
-    const examples = lines.slice(10, -1);
+    const examples = lines.slice(11);
     expect(examples.length).toBeGreaterThan(1);
     expect(examples.length).toBeLessThan(10);
     expect(examples.at(-1)?.startsWith(`${examples.length}. packages/adapters/`)).toBe(true);
 
     const huge = outcome("src/a.ts", 1, `\`${"x".repeat(2_500)}\` left out`);
     const one = reportOf(verdictOf(found({ outcomes: [huge, huge], lines: 2 })));
-    expect(one.slice(one.indexOf("The first of them:")).split("\n")).toHaveLength(3);
+    expect(one.slice(one.indexOf("The first of them:")).split("\n")).toEqual([
+      "The first of them:",
+      `1. src/a.ts:1 \`${"x".repeat(2_500)}\` left out`,
+    ]);
+  });
+
+  it("end with the wrong changes shown, after what to do and every other reason to refuse the work", () => {
+    const excused = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        file: "src/timer.ts",
+        line: index + 1,
+        reason: "duration: the timer only keeps the program from ending late",
+      }));
+    const unkinded = [{ file: "src/types.ts", line: 4, reason: "only the types need it" }];
+    const closingWith = (outcomes: typeof many, excusedLines: number) => {
+      const verdict = verdictOf(
+        found({ outcomes, lines: outcomes.length, excused: excused(excusedLines), notTried: 1, unkinded }),
+      );
+      const report = reportOf(verdict);
+      return report.slice(report.indexOf("Mutation: "));
+    };
+    const reasons = (excusedLines: number, most: number) => [
+      "The work is refused: 1 wrong change that the change offers was not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.",
+      `The work is refused: ${excusedLines} lines say that no test can see them go wrong, and at most ${most} may in a change of this size. Test the ones that can be tested.`,
+      "The work is refused: 1 line says that no test can see the line below go wrong, and not which kind of line that is. Say which kind of line each is, as `// unobservable: <kind>: <reason>`: quiet, encoding, duration, order, fence. A line that is there for the compiler is none of them: make the type say what is true and delete the line.",
+    ];
+
+    expect(
+      closingWith([outcome("src/a.ts", 1, "`a();` left out")], 3)
+        .split("\n")
+        .slice(1),
+    ).toEqual([
+      ...reasons(3, 2),
+      "The work is refused: 1 went unnoticed, on these lines:",
+      "src/a.ts: 1",
+      WHAT_TO_DO,
+      "The first of them:",
+      "1. src/a.ts:1 `a();` left out",
+    ]);
+
+    const short = Array.from({ length: 300 }, (_, index) =>
+      outcome("src/a.ts", index + 1, `\`call(${index + 1});\` left out`),
+    );
+    const crowded = closingWith(short, 31);
+    expect(crowded.length).toBeLessThanOrEqual(1_800);
+    const lines = crowded.split("\n");
+    expect(lines.slice(1, 8)).toEqual([
+      ...reasons(31, 30),
+      "The work is refused: 300 went unnoticed, on these lines:",
+      "src/a.ts: 1-300",
+      WHAT_TO_DO,
+      "The first of them:",
+    ]);
+    const shown = lines.slice(8);
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown).toEqual(
+      shown.map((_, index) => `${index + 1}. src/a.ts:${index + 1} \`call(${index + 1});\` left out`),
+    );
   });
 
   it("take one more of them when it fits to the last character, and not when it is one too long", () => {
@@ -204,10 +261,10 @@ describe("the closing lines of a refusal", () => {
 
     const exact = closingOf(`\`b();\` left out${filling}`);
     expect(exact).toHaveLength(1_800);
-    expect(exact).toContain("\n2. src/a.ts:2 `b();` left out");
+    expect(exact.endsWith(`\n2. src/a.ts:2 \`b();\` left out${filling}`)).toBe(true);
     const over = closingOf(`\`b();\` left out${filling}x`);
     expect(over).not.toContain("\n2. src/a.ts:2");
-    expect(over).toContain("\n1. src/a.ts:1 `a();` left out\nFor each one,");
+    expect(over.endsWith("\nThe first of them:\n1. src/a.ts:1 `a();` left out")).toBe(true);
   });
 
   it("say one more file as one", () => {

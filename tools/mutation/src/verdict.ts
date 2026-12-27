@@ -205,11 +205,6 @@ function describeUnjudgedChanges({ unjudged }: Verdict): string[] {
   ];
 }
 
-/**
- * The lines that close the result. A gate keeps only the end of what it prints, so these say all
- * that whoever has to act needs: the count, where the unnoticed changes are, the first of them
- * word for word, as many as fit, and what to do.
- */
 function closingOf(verdict: Verdict): string {
   const { unnoticed } = verdict;
   const refused = [...leftUntried(verdict), ...tooManyExcused(verdict), ...withoutKind(verdict)];
@@ -222,16 +217,20 @@ function closingOf(verdict: Verdict): string {
     ...unheldFiles(verdict),
   ];
   if (unnoticed.length === 0) return [...first, ...refused].join("\n");
-  const fixed = [...first, `The work is refused: ${unnoticed.length} went unnoticed, on these lines:`];
+  const fixed = [
+    ...first,
+    ...refused,
+    `The work is refused: ${unnoticed.length} went unnoticed, on these lines:`,
+  ];
   const examples = unnoticed.map((outcome, index) => `${index + 1}. ${shownOf(outcome)}`);
+  // why: boros tells its proposer only the end of a refusal, and the advice there is the same every time; held by "end with the wrong changes shown, after what to do and every other reason to refuse the work"
   const withFirst = (count: number, files: number): string =>
     [
       ...fixed,
       ...listLinesOfEachFile(unnoticed, files),
+      WHAT_TO_DO,
       FIRST_OF_THEM,
       ...examples.slice(0, count),
-      ...refused,
-      WHAT_TO_DO,
     ].join("\n");
   // As many of the first ones as fit, and always one: without one, nobody knows what to look for.
   let count = examples.length;

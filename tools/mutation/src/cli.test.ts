@@ -88,11 +88,11 @@ describe("the mutation tool, run as a program on a small repository", () => {
       "Mutation: 11 wrong changes were made to the lines of this change, one at a time, and a test noticed 8. Every one has to be noticed.",
       "The work is refused: 3 went unnoticed, on these lines:",
       "packages/shop/src/price.ts: 11, 15",
+      "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.",
       "The first of them:",
       '1. packages/shop/src/price.ts:11 the text "Welcome back," cut to "back,"',
       '2. packages/shop/src/price.ts:15 the text "never called" cut to "called", in code that no test of its package runs',
       '3. packages/shop/src/price.ts:15 the text "never called" cut to "never", in code that no test of its package runs',
-      "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.",
     ]);
   });
 

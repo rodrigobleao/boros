@@ -57,14 +57,14 @@ describe("wrong changes that nothing here could judge", () => {
     const verdict = verdictOf(found({ outcomes, lines: 4 }));
     expect(verdict.passes).toBe(false);
     expect(verdict.unnoticed).toEqual([loose]);
-    expect(closingOf(reportOf(verdict)).split("\n").slice(0, 6)).toEqual([
+    const closing = closingOf(reportOf(verdict)).split("\n");
+    expect(closing.slice(0, 4)).toEqual([
       "Mutation: 3 wrong changes were made to the lines of this change, one at a time, and a test noticed 2. Every one has to be noticed. 1 more was not judged here.",
       "1 wrong change is in code that no test file run here reaches. That refuses nothing here, and the forge, which runs the test files left out, judges it: src/serve.ts:7",
       "The work is refused: 1 went unnoticed, on these lines:",
       "src/price.ts: 3",
-      "The first of them:",
-      "1. src/price.ts:3 `round();` left out",
     ]);
+    expect(closing.slice(-2)).toEqual(["The first of them:", "1. src/price.ts:3 `round();` left out"]);
   });
 });
 
@@ -86,7 +86,10 @@ describe("the closing lines when test files were not run", () => {
     expect(closing).toContain("\n300 wrong changes are in code that no test file run here reaches.");
     const lines = closing.split("\n");
     const from = lines.indexOf("The work is refused: 300 went unnoticed, on these lines:") + 1;
-    const named = lines.slice(from, lines.indexOf("The first of them:"));
+    const named = lines.slice(
+      from,
+      lines.findIndex((line) => line.startsWith("For each one, ")),
+    );
     expect(named.length).toBeGreaterThan(2);
     expect(named.length).toBeLessThan(7);
     expect(named.at(-1)).toBe(`and ${9 - (named.length - 1)} more files.`);
@@ -101,10 +104,10 @@ describe("the closing lines when test files were not run", () => {
     const room = MAX_CLOSING_CHARS - closingFor("").replace(second, "").length;
     const exact = closingFor("x".repeat(room));
     expect(exact).toHaveLength(MAX_CLOSING_CHARS);
-    expect(exact).toContain("\nsrc/a.ts: 1\nsrc/b.ts: 2\nThe first of them:");
-    expect(closingFor("x".repeat(room + 1))).toContain("\nsrc/a.ts: 1\nand 1 more file.\nThe first of them:");
+    expect(exact).toContain("\nsrc/a.ts: 1\nsrc/b.ts: 2\nFor each one, ");
+    expect(closingFor("x".repeat(room + 1))).toContain("\nsrc/a.ts: 1\nand 1 more file.\nFor each one, ");
     expect(closingFor("x".repeat(MAX_CLOSING_CHARS))).toContain(
-      "\nsrc/a.ts: 1\nand 1 more file.\nThe first of them:",
+      "\nsrc/a.ts: 1\nand 1 more file.\nFor each one, ",
     );
   });
 });
