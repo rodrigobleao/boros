@@ -7,16 +7,6 @@ export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Place } | GateRefusal;
 
 export interface RemoteChecks {
-  /**
-   * Waits until the checks of a commit that was taken to the remote have ended, and says how, the
-   * way a gate does: passed, or the name of a check that refused the work and what is known of
-   * why. A check whose name is longer than a gate name holds is named by its start, with the mark
-   * of a cut, and the detail says its name whole. A commit that nothing judged is not refused:
-   * when no check was started for it, the forge ended one before it judged the work and runs it
-   * no more, or one ran and said that it could tell nothing about the change, the question fails.
-   * Asked again about the same commit, as after a crash, it starts nothing over and answers the
-   * same.
-   */
   judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome>;
 
   judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement>;

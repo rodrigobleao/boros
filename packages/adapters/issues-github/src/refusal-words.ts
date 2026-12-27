@@ -25,3 +25,8 @@ export function nameUnendedChecks(unended: readonly Run[], minutes: number): str
   const names = unended.map((run) => run.name).join(", ");
   return [`These checks did not end in ${minutes} minutes: ${names}.`];
 }
+
+export function nameOtherUnendedChecks(others: readonly Run[]): string[] {
+  if (others.length === 0) return [];
+  return [`These checks had not ended: ${others.map((run) => run.name).join(", ")}.`];
+}

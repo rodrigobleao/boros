@@ -9,6 +9,7 @@
     "packages/adapters/issues-github/src/checks-certain.test.ts",
     "packages/adapters/issues-github/src/checks-contract.test.ts",
     "packages/adapters/issues-github/src/checks-could-not-tell.test.ts",
+    "packages/adapters/issues-github/src/checks-late-start.test.ts",
     "packages/adapters/issues-github/src/checks-long-names.test.ts",
     "packages/adapters/issues-github/src/checks-many-runs.test.ts",
     "packages/adapters/issues-github/src/checks-trunk.test.ts",

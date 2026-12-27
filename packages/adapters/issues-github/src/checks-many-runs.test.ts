@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMIT, checksOf, logAt, rerunOf, run } from "./testing/judging.ts";
+import { COMMIT, checksOf, logAt, rerunOf, run, startedAfter } from "./testing/judging.ts";
 import { REPOSITORY, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -70,6 +70,18 @@ describe("a check that GitHub ran more than once on a commit", () => {
       expect(waits).toEqual([15_000]);
     },
   );
+
+  it("refuses the work when one run of it is past its time since its start, though a newer one was not started", async () => {
+    const { checks, project, waits } = checksOf(await stage.open(), [
+      [startedAfter(-10, running("verify", 4)), run("verify", "queued", null, 9)],
+    ]);
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: "The check verify at the remote did not end in 10 minutes.",
+    });
+    expect(waits).toEqual([]);
+  });
 
   it("is answered by the newest of the runs that refused the work, in whatever order GitHub lists them", async () => {
     const both = [failed("verify", 3), failed("verify", 9)];

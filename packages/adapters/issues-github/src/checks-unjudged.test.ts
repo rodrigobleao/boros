@@ -204,18 +204,16 @@ describe("a check that GitHub ended before it judged the work", () => {
     expect(between).toBeGreaterThanOrEqual(2);
   });
 
-  it("is waited for no longer than the project says when the run that GitHub promised never shows", async () => {
+  it("is not judged when the run that GitHub promised never shows: it was not started in its time", async () => {
     const opened = await stage.open();
     const first = cancelled("verify", 7);
     const { checks, project, waits, changed } = checksOf(opened, [[first]], {}, { again: { 7: [[first]] } });
 
-    expect(await checks.judge(project, COMMIT)).toEqual({
-      kind: "failed",
-      gate: "verify",
-      detail: "The check verify at the remote did not end in 10 minutes.",
-    });
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(
+      new Error(`${NOT_JUDGED} the check verify was not started in 5 minutes. ${SEEN(7)}`),
+    );
     expect(changed()).toEqual([`POST ${rerunOf(7)}`]);
-    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(10 * MS_PER_MINUTE);
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(5 * MS_PER_MINUTE);
   });
 });
 

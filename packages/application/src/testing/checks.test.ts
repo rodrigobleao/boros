@@ -51,7 +51,19 @@ describe("the checks in memory", () => {
       { kind: "refuses-later", name: "mutation", why: "a line is not seen" },
       { kind: "never-ends", name: "audit" },
     ]);
+    checks.ran(commitOf(5), [
+      { kind: "never-starts", name: "zip" },
+      { kind: "never-ends", name: "build" },
+      { kind: "refused", name: "verify", why: "3 tests failed" },
+      { kind: "never-starts", name: "audit" },
+    ]);
 
+    expect(await checks.judge(TEST_PROJECT, commitOf(5))).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail:
+        "The check verify refused the work:\n3 tests failed\nThese checks never ended: build.\nThese checks had not ended: audit, zip.",
+    });
     expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({
       kind: "failed",
       gate: "mutation",
@@ -82,7 +94,15 @@ describe("the checks in memory", () => {
       { kind: "not-judged", name: "audit" },
       { kind: "never-ends", name: "verify" },
     ]);
+    checks.ran(commitOf(4), [
+      { kind: "not-judged", name: "audit" },
+      { kind: "never-starts", name: "zip" },
+      { kind: "never-starts", name: "verify" },
+    ]);
 
+    await expect(checks.judge(TEST_PROJECT, commitOf(4))).rejects.toThrow(
+      `The checks at the remote did not judge the commit ${commitOf(4)}: the check verify was never started.`,
+    );
     await expect(checks.judge(TEST_PROJECT, commitOf(1))).rejects.toThrow(
       `The checks at the remote did not judge the commit ${commitOf(1)}: no check was started for it.`,
     );

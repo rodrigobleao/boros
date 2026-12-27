@@ -1,30 +1,7 @@
-import {
-  type CommitId,
-  GateNameSchema,
-  type GateOutcome,
-  MAX_GATE_DETAIL_CHARS,
-  type Place,
-} from "@boros/kernel";
+import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { ProjectConfig } from "../project.ts";
-import type { RemoteChecks } from "../remote-checks.ts";
-import type { RanCheck } from "./checks.ts";
-
-export type ChecksUnderTest = {
-  readonly checks: RemoteChecks;
-  /** A project that names checks at its remote, and lets a check that was not judged be run again. */
-  readonly project: ProjectConfig;
-  /** A commit is taken to the remote, which runs these checks on it, or none. Answers the commit. */
-  commit(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
-  readonly earlierRun: Place;
-  trunkThatRan(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
-  trunkThatStood(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
-  /** How many times anything was started again at the remote, so far, where that can be told. */
-  readonly startedOver?: () => number | Promise<number>;
-};
-
-/** The why of a refusal, the way a check would print it. */
-const WHY = "3 tests failed in the cart";
+import { describeChecksStartedLate } from "./checks-started-late-contract.ts";
+import { failureOf, type MakeChecks, refusalOf, WHY } from "./checks-under-test.ts";
 
 const WHY_OF_LATER_REFUSAL = "a flaw was found in a package";
 
@@ -34,28 +11,11 @@ const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / 
 /** The gate name the long name is reported under, written out: worked out, it would be wrong with the sides. */
 const LONG_NAME_GATE = "build / test (ubuntu-latest, node 22, pnpm 9, postgres [cut]";
 
-/** The detail of a refusal, which only says something of a gate that refused. */
-function refusalOf(outcome: GateOutcome): { gate: string; detail: string } {
-  if (outcome.kind !== "failed") throw new Error("The checks did not refuse the work.");
-  return { gate: outcome.gate, detail: outcome.detail };
-}
-
-/** What a judgement said when it failed, or nothing when it answered. */
-function failureOf(judgement: Promise<unknown>): Promise<string | undefined> {
-  return judgement.then(
-    () => undefined,
-    (thrown: unknown) => String(thrown),
-  );
-}
-
 /**
  * What all checks at a remote owe the application, whatever stands behind them. An adapter calls this
  * from its own tests, with a remote that needs no network.
  */
-export function describeRemoteChecks(
-  name: string,
-  make: () => ChecksUnderTest | Promise<ChecksUnderTest>,
-): void {
+export function describeRemoteChecks(name: string, make: MakeChecks): void {
   describe(`${name}, as the checks at a remote`, () => {
     it("pass when every check ended well", async () => {
       const { checks, project, commit } = await make();
@@ -300,4 +260,6 @@ export function describeRemoteChecks(
       expect(await checks.judge(project, stood)).toStrictEqual({ kind: "passed" });
     });
   });
+
+  describeChecksStartedLate(name, make);
 }

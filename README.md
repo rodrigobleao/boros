@@ -249,12 +249,16 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   that answers a refusal, a review or a clash, and before the trunk only when a rebase changed the
   files. `"everyStep": true` there, false when left out, has them asked after every step as well: a
   mistake of the first step is then known before the second, and each step waits for a whole round of
-  the workflow, which GitHub runs and counts once more. A job that GitHub
-  cancelled or could not start did not judge the work: boros asks GitHub to run it again, twice unless
-  `"reruns"` there says otherwise, and then stops the stream without charging the work. To have a job
-  run again, a token whose rights are set repository by repository needs the right to write Actions,
-  and a token of the older kind the scope `repo`. Without it nothing is run again, and the stream
-  stops with what GitHub answered.
+  the workflow, which GitHub runs and counts once more. A check has `"timeoutMinutes"` there to end, 60
+  when left out, counted from the moment GitHub says that it started: one that runs for that long without
+  an end refuses the work. The queue of GitHub is not charged to it: a check has `"startTimeoutMinutes"`
+  there to be started, 240 when left out, counted from when boros first found it listed and not started.
+  Past that nothing judged the work: the stream stops without charging it, and boros asks again later.
+  A job that GitHub cancelled or could not start did not judge the work: boros asks GitHub to run it
+  again, twice unless `"reruns"` there says otherwise, and then stops the stream without charging the
+  work. To have a job run again, a token whose rights are set repository by repository needs the right
+  to write Actions, and a token of the older kind the scope `repo`. Without it nothing is run again,
+  and the stream stops with what GitHub answered.
 - **Issues.** `"issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }`: an issue
   with that label, opened by one of those people, becomes the stream `issue-<number>`. boros says there
   that it took it and how it ended, and closes it when the work is in the trunk.

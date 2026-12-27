@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "./check-runs.ts";
 import { NO_LOG } from "./log-tail.ts";
-import { nameChecksNotEndedWell, nameUnendedChecks, tellRefusingRun, whereOf } from "./refusal-words.ts";
+import {
+  nameChecksNotEndedWell,
+  nameOtherUnendedChecks,
+  nameUnendedChecks,
+  tellRefusingRun,
+  whereOf,
+} from "./refusal-words.ts";
 
 const SEEN = "https://github.com/acme/shop/actions/runs/41/job/7";
 
@@ -63,5 +69,16 @@ describe("the checks that did not end in the time of the project", () => {
 
   it("give no sentence when there are none", () => {
     expect(nameUnendedChecks([], 60)).toEqual([]);
+  });
+});
+
+describe("the other checks that had not ended", () => {
+  it("are named in one sentence that says only that", () => {
+    const runs = [ranAs("audit", null), ranAs("zip", null)];
+    expect(nameOtherUnendedChecks(runs)).toEqual(["These checks had not ended: audit, zip."]);
+  });
+
+  it("give no sentence when there are none", () => {
+    expect(nameOtherUnendedChecks([])).toEqual([]);
   });
 });

@@ -28,7 +28,6 @@ const DEFAULT_TRUNK = "main";
 
 const MIN_CHECKS_MINUTES = 1;
 
-/** Room for a queue at the forge and a whole verification. Past it nothing is going to answer. */
 const DEFAULT_CHECKS_MINUTES = 60;
 const MAX_CHECKS_MINUTES = 240;
 

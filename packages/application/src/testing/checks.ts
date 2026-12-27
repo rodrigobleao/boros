@@ -4,16 +4,13 @@ import type { ProjectConfig } from "../project.ts";
 import { shareDetailAmongRefusingChecks } from "../refusing-checks.ts";
 import type { RemoteChecks, TrunkJudgement } from "../remote-checks.ts";
 
-/**
- * A check that the remote ran on a commit, and how it ended: well, refusing the work and why, or
- * never. One that is not judged was ended by the forge before it said anything of the work, and
- * ends that way every time the forge runs it again.
- */
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }
   | { readonly kind: "refused"; readonly name: string; readonly why: string }
   | { readonly kind: "refuses-later"; readonly name: string; readonly why: string }
   | { readonly kind: "never-ends"; readonly name: string }
+  | { readonly kind: "starts-late"; readonly name: string }
+  | { readonly kind: "never-starts"; readonly name: string }
   | { readonly kind: "not-judged"; readonly name: string };
 
 /** The error of a commit that nothing judged, in the words that the adapter starts it with. */
@@ -26,9 +23,15 @@ function gateOf(check: RanCheck): string {
   return clipTo(check.name, MAX_GATE_NAME_CHARS);
 }
 
-function nameEndlessChecks(checks: readonly RanCheck[]): string[] {
-  const endless = checks.filter((check) => check.kind === "never-ends").map((check) => check.name);
-  return endless.length === 0 ? [] : [`These checks never ended: ${endless.join(", ")}.`];
+function nameChecksWithoutEnd(checks: readonly RanCheck[]): string[] {
+  const namesOf = (kind: RanCheck["kind"]) =>
+    checks.filter((check) => check.kind === kind).map((check) => check.name);
+  const endless = namesOf("never-ends");
+  const unstarted = namesOf("never-starts");
+  return [
+    ...(endless.length === 0 ? [] : [`These checks never ended: ${endless.join(", ")}.`]),
+    ...(unstarted.length === 0 ? [] : [`These checks had not ended: ${unstarted.join(", ")}.`]),
+  ];
 }
 
 /**
@@ -36,7 +39,7 @@ function nameEndlessChecks(checks: readonly RanCheck[]): string[] {
  * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
  * not judged fails the question at once: the double has no forge to ask for another run.
  */
-function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
+export function tellOutcomeOfRanChecks(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
   if (checks.length === 0) throw notJudged(commit, "no check was started for it.");
   // The adapter reads the checks in the order of their names, so the one named is the first by name.
   const named = [...checks].sort((one, other) => one.name.localeCompare(other.name));
@@ -48,12 +51,14 @@ function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
       heading: `The check ${name} refused the work:`,
       printed: why,
     }));
-    const detail = shareDetailAmongRefusingChecks(told, nameEndlessChecks(named));
+    const detail = shareDetailAmongRefusingChecks(told, nameChecksWithoutEnd(named));
     return { kind: "failed", gate: gateOf(first), detail };
   }
   const endless = named.find((check) => check.kind === "never-ends");
   if (endless)
     return { kind: "failed", gate: gateOf(endless), detail: `The check ${endless.name} never ended.` };
+  const unstarted = named.find((check) => check.kind === "never-starts");
+  if (unstarted) throw notJudged(commit, `the check ${unstarted.name} was never started.`);
   const dropped = named.find((check) => check.kind === "not-judged");
   if (dropped) throw notJudged(commit, `the check ${dropped.name} was ended before it judged the work.`);
   return { kind: "passed" };
@@ -97,7 +102,7 @@ export class FakeChecks implements RemoteChecks {
       await new Promise<void>((answer) => this.held.push(answer));
     }
     const checks = this.runs.get(commit);
-    return checks === undefined ? this.onChecks(commit) : outcomeOf(commit, checks);
+    return checks === undefined ? this.onChecks(commit) : tellOutcomeOfRanChecks(commit, checks);
   }
 
   async judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {

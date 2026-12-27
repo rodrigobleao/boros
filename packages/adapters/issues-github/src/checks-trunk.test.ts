@@ -92,7 +92,8 @@ describe("the trunk, which GitHub checks on a push of its own", () => {
       branch: "stable",
       credentials: opened.helper.program,
     };
-    const project = shopWith(opened.helper.program, { remote, checks: { repository: REPOSITORY } });
+    const ofChecks = { repository: REPOSITORY, startTimeoutMinutes: 5 };
+    const project = shopWith(opened.helper.program, { remote, checks: ofChecks });
 
     expect(await checks.judgeTrunk(project, COMMIT)).toStrictEqual(STOOD);
   });
@@ -171,16 +172,16 @@ describe("a run of the trunk that has not ended", () => {
     expect(waits).toEqual([15_000]);
   });
 
-  it("is not judged past the time of the project, and blames nobody", async () => {
+  it("is not judged when GitHub starts no other check in the time it has for that, and blames nobody", async () => {
     const other = checkIn(3, "audit", "success", 8);
     const { checks, project, waits } = trunkChecksOf(await stage.open(), [
       { suites: [trunkRun("completed", 3), trunkRun("in_progress")], runs: [other, lookup, standing] },
     ]);
 
     await expect(checks.judgeTrunk(project, COMMIT)).rejects.toThrow(
-      new Error(`${NOT_JUDGED} the workflow run of the check lookup did not end in 10 minutes. ${SEEN(5)}`),
+      new Error(`${NOT_JUDGED} the workflow run of the check lookup did not end in 5 minutes. ${SEEN(5)}`),
     );
-    expect(totalOf(waits)).toBe(10 * MS_PER_MINUTE);
+    expect(totalOf(waits)).toBe(5 * MS_PER_MINUTE);
   });
 
   it("is refused by a check that was listed while boros asked whether the run had ended", async () => {

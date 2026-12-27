@@ -232,19 +232,20 @@ describe("the checks that GitHub runs on a commit", () => {
     expect(opened.github.asked()).toEqual([listing, listing, listing, log, "GET /blob/7"]);
   });
 
-  it("refuse the work by the one that refused it when others do not end in the time of the project, and name those last", async () => {
+  it("refuse the work by the one that refused it when others do not end in the time of the project, and name those last, apart from the ones that had time left", async () => {
     const opened = await stage.open();
     const slow = [run("zip", "queued", null, 9), run("audit", "in_progress", null, 2)];
     const { checks, project, waits } = checksOf(
       opened,
       [[...slow, run("verify", "completed", "failure", 7), run("build", "completed", "stale", 4)]],
       logAt(7, "3 tests failed\n"),
+      { startTimeoutMinutes: 11 },
     );
 
     expect(await checks.judge(project, COMMIT)).toEqual({
       kind: "failed",
       gate: "verify",
-      detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: build (stale).\nThese checks did not end in 10 minutes: audit, zip.`,
+      detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: build (stale).\nThese checks did not end in 10 minutes: audit.\nThese checks had not ended: zip.`,
     });
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(10 * MS_PER_MINUTE);
     const logs = opened.github.asked().filter((call) => call !== `GET ${RUNS}`);

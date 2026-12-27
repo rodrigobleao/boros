@@ -1,4 +1,4 @@
-import { CommitIdSchema } from "@boros/kernel";
+import { CommitIdSchema, MS_PER_MINUTE } from "@boros/kernel";
 import { GitHubChecks } from "../checks.ts";
 import type { FakeAnswer } from "./fake-github.ts";
 import { REPOSITORY, type Stage, shopWith } from "./shop.ts";
@@ -13,6 +13,7 @@ export type Run = {
   name: string;
   status: string;
   conclusion: string | null;
+  started_at?: string | null;
   html_url?: string;
   check_suite?: { id: number } | null;
 };
@@ -24,6 +25,20 @@ export const run = (name: string, status: string, conclusion: string | null = nu
   conclusion,
   html_url: `https://github.com/${REPOSITORY}/runs/${id}`,
 });
+
+export const JUDGEMENT_BEGAN_MS = 1_000_000;
+const LOOKS_PER_MINUTE = 4;
+
+export const startedAfter = (minutes: number, begun: Run): Run => ({
+  ...begun,
+  started_at: new Date(JUDGEMENT_BEGAN_MS + minutes * MS_PER_MINUTE).toISOString(),
+});
+
+export const listedForMinutes = (minutes: number, runs: Run[]): Run[][] =>
+  Array.from({ length: minutes * LOOKS_PER_MINUTE }, () => runs);
+
+export const minutesWaited = (waits: readonly number[]) =>
+  waits.reduce((sum, ms) => sum + ms, 0) / MS_PER_MINUTE;
 
 /** Where GitHub is asked to run a job again. */
 export const rerunOf = (id: number) => `/repos/${REPOSITORY}/actions/jobs/${id}/rerun`;
@@ -49,6 +64,7 @@ export type Said = {
   /** The jobs that GitHub runs again when asked, by their number: what it lists from then on, as `rounds`. */
   readonly again?: Record<number, readonly Run[][]>;
   readonly timeoutMinutes?: number;
+  readonly startTimeoutMinutes?: number;
   readonly reruns?: number;
   readonly certain?: readonly string[];
 };
@@ -66,7 +82,7 @@ export function checksOf(
   said: Said = {},
 ) {
   // Not zero: how long was waited is told from two readings of the clock, not from one.
-  let clock = 1_000_000;
+  let clock = JUDGEMENT_BEGAN_MS;
   let listed = rounds;
   let asked = 0;
   const waits: number[] = [];
@@ -91,8 +107,8 @@ export function checksOf(
       clock += ms;
     },
   });
-  const { timeoutMinutes = 10, reruns, certain } = said;
-  const ofChecks = { repository: REPOSITORY, timeoutMinutes, reruns, certain };
+  const { timeoutMinutes = 10, startTimeoutMinutes = 5, reruns, certain } = said;
+  const ofChecks = { repository: REPOSITORY, timeoutMinutes, startTimeoutMinutes, reruns, certain };
   const project = shopWith(helper.program, { checks: ofChecks });
   /** The calls that changed something at GitHub, each as its method and its path. */
   const changed = () => github.asked().filter((call) => !call.startsWith("GET "));

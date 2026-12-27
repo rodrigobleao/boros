@@ -1,7 +1,8 @@
 export { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./calls.ts";
 export { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 export { FakeChecks, type RanCheck } from "./checks.ts";
-export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts";
+export { describeRemoteChecks } from "./checks-contract.ts";
+export type { ChecksUnderTest } from "./checks-under-test.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";
 export { type HandClock, handClock, sequentialIds, tickingClock } from "./clocks.ts";
 export { type CodeMapUnderTest, describeCodeMap, type MakeCodeMap } from "./code-map-contract.ts";

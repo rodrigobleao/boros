@@ -10,7 +10,7 @@ import {
   CALLS_THAT_COMPARE_WITH_PASSED_FILES,
   CALLS_UP_TO_THE_OFFER,
 } from "./testing/calls.ts";
-import { FakeChecks } from "./testing/checks.ts";
+import { FakeChecks, type RanCheck, tellOutcomeOfRanChecks } from "./testing/checks.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -133,38 +133,40 @@ describe("the checks of a project that run where its remote is", () => {
     expect(believed.kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
   });
 
-  it("stop the stream and blame nothing when they did not judge the work, and judge it when boros takes the stream up again", async () => {
-    const clock = handClock();
-    const checks = new FakeChecks();
-    const down = "The checks at the remote did not judge the commit: no check was started for it.";
-    let forge: "down" | "back" = "down";
-    checks.onChecks = () => {
-      if (forge === "down") throw new Error(down);
-      return { kind: "passed" };
-    };
-    const app = testApplication({ project: checked, checks, clock });
-    await plan(app, stream, oneStep);
-    await runPastPauses(app, clock);
+  it.each<{ ran: readonly RanCheck[]; how: string }>([
+    { ran: [], how: "no check was started for it." },
+    { ran: [{ kind: "never-starts", name: "verify" }], how: "the check verify was never started." },
+  ])(
+    "stop the stream and blame nothing when they did not judge the work, and judge it when boros takes the stream up again: $how",
+    async ({ ran, how }) => {
+      const clock = handClock();
+      const checks = new FakeChecks();
+      let forge: "down" | "back" = "down";
+      checks.onChecks = (commit) =>
+        forge === "down" ? tellOutcomeOfRanChecks(commit, ran) : { kind: "passed" };
+      const app = testApplication({ project: checked, checks, clock });
+      await plan(app, stream, oneStep);
+      await runPastPauses(app, clock);
 
-    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
-    const history = await historyOf(app, stream);
-    const kinds = history.map((event) => event.body.type);
-    expect(kinds).not.toContain("GatesFailed");
-    expect(kinds).not.toContain("GatesAskedAgain");
-    expect(history.at(-1)?.body).toMatchObject({ type: "StreamParked", detail: down });
+      expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
+      const history = await historyOf(app, stream);
+      const kinds = history.map((event) => event.body.type);
+      expect(kinds).not.toContain("GatesFailed");
+      expect(kinds).not.toContain("GatesAskedAgain");
+      const detail = `The checks at the remote did not judge the commit ${checks.judged[0]}: ${how}`;
+      expect(history.at(-1)?.body).toMatchObject({ type: "StreamParked", detail });
 
-    forge = "back";
-    clock.advance(TEST_POLICY.revisit.afterMinutes * MS_PER_MINUTE);
-    await runUntilIdle(app);
-    expect((await statusOf(app, stream)).status).toBe("merged");
-    // The agent was asked for the work once: no attempt was spent on checks that did not judge it.
-    expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
-    // The question was asked three times of the first candidate, and once of the one that the forge judged.
-    const judgedBeforeEntry = checks.judged.slice(0, -1);
-    expect(judgedBeforeEntry).toHaveLength(4);
-    expect(new Set(judgedBeforeEntry).size).toBe(2);
-    expect(checks.judged.at(-1)).toBe(app.world.trunk);
-  });
+      forge = "back";
+      clock.advance(TEST_POLICY.revisit.afterMinutes * MS_PER_MINUTE);
+      await runUntilIdle(app);
+      expect((await statusOf(app, stream)).status).toBe("merged");
+      expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
+      const judgedBeforeEntry = checks.judged.slice(0, -1);
+      expect(judgedBeforeEntry).toHaveLength(4);
+      expect(new Set(judgedBeforeEntry).size).toBe(2);
+      expect(checks.judged.at(-1)).toBe(app.world.trunk);
+    },
+  );
 
   it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
     const checks = new FakeChecks();

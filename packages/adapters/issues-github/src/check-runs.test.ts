@@ -33,8 +33,11 @@ describe("the runs of the checks of a commit", () => {
   });
 
   it("are read as GitHub lists them, with what it leaves out or does not know yet", async () => {
-    const seen = { ...ENDED, html_url: "https://github.com/shop/books/runs/7", check_suite: { id: 3 } };
-    const going = { ...ENDED, id: 8, status: "queued", conclusion: null, html_url: null, check_suite: null };
+    const started_at = "2026-12-27T12:00:00Z";
+    const html_url = "https://github.com/shop/books/runs/7";
+    const seen = { ...ENDED, started_at, html_url, check_suite: { id: 3 } };
+    const unknown = { started_at: null, html_url: null, check_suite: null };
+    const going = { ...ENDED, id: 8, status: "queued", conclusion: null, ...unknown };
 
     expect(await readRunsListedAs({ total_count: 3, check_runs: [seen, going, ENDED] })).toStrictEqual([
       seen,
@@ -48,6 +51,7 @@ describe("the runs of the checks of a commit", () => {
     ["a name with nothing in it", { ...ENDED, name: "" }],
     ["no status", { ...ENDED, status: undefined }],
     ["no word of how it ended", { ...ENDED, conclusion: undefined }],
+    ["a start that is no moment", { ...ENDED, started_at: "at noon" }],
     ["a page that is no text", { ...ENDED, html_url: 7 }],
     ["a suite with no number", { ...ENDED, check_suite: {} }],
   ])("are not read when one of them has %s", async (_, run) => {

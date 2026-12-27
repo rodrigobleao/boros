@@ -1,0 +1,30 @@
+import type { CommitId, GateOutcome, Place } from "@boros/kernel";
+import type { ProjectConfig } from "../project.ts";
+import type { RemoteChecks } from "../remote-checks.ts";
+import type { RanCheck } from "./checks.ts";
+
+export type ChecksUnderTest = {
+  readonly checks: RemoteChecks;
+  readonly project: ProjectConfig;
+  commit(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
+  readonly earlierRun: Place;
+  trunkThatRan(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
+  trunkThatStood(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
+  readonly startedOver?: () => number | Promise<number>;
+};
+
+export type MakeChecks = () => ChecksUnderTest | Promise<ChecksUnderTest>;
+
+export const WHY = "3 tests failed in the cart";
+
+export function refusalOf(outcome: GateOutcome): { gate: string; detail: string } {
+  if (outcome.kind !== "failed") throw new Error("The checks did not refuse the work.");
+  return { gate: outcome.gate, detail: outcome.detail };
+}
+
+export function failureOf(judgement: Promise<unknown>): Promise<string | undefined> {
+  return judgement.then(
+    () => undefined,
+    (thrown: unknown) => String(thrown),
+  );
+}

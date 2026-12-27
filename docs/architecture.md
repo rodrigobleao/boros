@@ -769,13 +769,24 @@ A project may name checks at its remote: the workflows that its forge runs on ev
 The gates of this machine, which are the cheap ones, come first, and a step is sealed when they pass on it: nothing of it goes to the remote, and its round does not say that the remote passed.
 Once the last step is sealed, and before the change is assessed and reviewed, boros takes the sealed commit to a branch of its own at the remote, `boros/checks/` and the name of the stream.
 Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
-A refusal is answered only when every check listed for that commit has ended, or at the time limit of the project, and then its last words name the checks that did not end.
+A refusal is answered only when every check listed for that commit has ended, or as soon as one of them is past its time, and then its last words name the checks that did not end in the time of the project, and apart from those any other that had not ended.
 Answered sooner, it would bring a push of the retry that cancels the checks still at work, and each round would show what one check found and hide the rest.
 When several checks refused, the refusal gives each of them in turn: which check it is, how it ended, where it is seen and the end of what it printed, or that without the end when its log cannot be had.
 All of it fits in the 2,000 characters that a report keeps, so the report does not cut it again.
 What the headings and the closing sentences leave of that room is shared alike by the ends, and what one does not use goes to the others, so a long end never pushes out a short one.
 An end that is longer than its share loses its start, with a mark there.
 When a share would be too small to be of use, the first checks in order are given with their ends, and the others are only named.
+
+A check has two times, both under `checks` in the project file, so that the queue of the forge is not charged to the work.
+`timeoutMinutes` is the time it has to end, counted from the moment the forge says that it started, however short a time boros has waited.
+`startTimeoutMinutes` is the time it has to be started, counted from the first look of the judgement that found it listed and not started.
+Only the status `in_progress` says that a check started, since GitHub may give a moment of start to a run that is still queued.
+A check in progress of which GitHub gives no such moment is counted from the first look that found it in progress.
+A check that boros had run again is counted from the start of its new run, and is one that is not started, from when that run was asked for, until GitHub lists it.
+While no check is past its time the wait goes on, also when another refused the work.
+Once one is, a check that refused the work is answered first, then one past its time since its start, and last one that was never started.
+The boros after one that died counts anew what is counted from a look, and not what is counted from a start that the forge says.
+
 A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review.
 After every rebase the gates of this machine run, and the remote is asked again only when the rebase changed the files.
 It is asked then about one stream of a project at a time, the first of the line to enter the trunk, so its answer is still about the trunk that the stream enters; about the whole change, before the review, it is asked for all streams side by side.
@@ -836,10 +847,10 @@ The forge ended it, or never ran it: a run that was cancelled, one that could no
 A stream that was charged for it would spend its attempts and its ladder on code that is fine.
 So when every check has ended, boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
-With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
+With no run left, with a forge that will not run the job again, with a check that was not started in the time it has for that, or with no check listed at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
 No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
-Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and checks that did not end in the time of the project.
+Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and a check that did not end in the time of the project since its start.
 Annotations that cannot be read leave the job as one that did not judge.
 When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
 So the log of every check that failed is read before the answer, wherever the check comes in the order.
@@ -862,10 +873,11 @@ A project without checks at its remote has nothing to read the trunk with, and i
 
 The trunk is read by the checks that the push to it started.
 The commit that enters is often the very commit that was checked on the branch of its stream, so its list of checks holds passed ones before the run of the trunk begins: those do not answer for the trunk.
-When GitHub lists no check of the trunk within the three minutes that any check has to start, the reading answers from all the checks of the commit, and names no earlier run.
+When GitHub lists no check of the trunk within the three minutes that it has to list one, the reading answers from all the checks of the commit, and names no earlier run.
 The trunk does not pass while the workflow run behind one of its listed checks goes on, though every check listed so far ended well: a first job that decides whether the others run is, for a moment, the only one listed.
-A run that still goes on past the time of the project leaves the trunk unread, and no check is blamed for it.
-A listed check that has not ended by then refuses the trunk, as it refuses a candidate.
+Such a run is waiting for the forge to start its next check, and is waited for up to `startTimeoutMinutes`, counted from the first look that found it so, and anew after each check that was started.
+Past that the trunk is left unread, and no check is blamed for it.
+A listed check has the two times that it has on a candidate: one past its time since its start refuses the trunk, and one that was never started leaves it unread.
 A run with no check listed, as other programs leave at GitHub, is not waited for.
 
 So a trunk is green in one of two ways.

@@ -8,6 +8,7 @@ const RunSchema = z.object({
   name: z.string().min(1),
   status: z.string(),
   conclusion: z.string().nullable(),
+  started_at: z.iso.datetime().nullish(),
   html_url: z.string().nullish(),
   check_suite: z.object({ id: z.number() }).nullish(),
 });
