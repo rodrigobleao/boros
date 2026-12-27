@@ -83,6 +83,12 @@ flowchart TD
   model from the last commit that passed, each contender in turn, one new plan of what is left, parking.
   A rung that the policy does not name is skipped: as it comes, there is no diagnosis and no contender.
   Delivering the part that is proven, and contenders side by side, are not built.
+- When one cause keeps two streams in a row from running a setup or a gate, the fault is not in their
+  work, and boros stops the queue of their project. No new run and no new round of gates starts there: a
+  stream that needs one waits where it is, is not parked for it and spends no attempt. boros rehearses the
+  trunk from time to time, and when that passes it goes on by itself and takes up the streams that the
+  cause had parked. Meanwhile `boros status` says, right after its counts, that the queue is stopped,
+  since when, which command could not run and what it printed first.
 - The boxes follow [the statuses of a stream](packages/kernel/src/work/state.ts), and
   [the architecture map](docs/architecture.md) has the rest.
 
@@ -267,6 +273,9 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 - **Work that boros asks of itself.** `"improve": { "perDay": 2, "open": 1 }` lets boros propose small
   changes from what it measured in the log of the project, and carry them out like any request. Such a
   change is always read by the reviewer, and one that touches what judges it enters only by its owner.
+  When one cause stops the queue of a project, boros asks one such change of the project that says
+  `selfUpdate`, with or without `improve`, so that what stopped it is mended. It tells the owner of the
+  stopped project once, at the address in `notices`, with what the command printed first.
 - **The API and the service.** `boros serve` works on what it is asked and serves the HTTP API on
   `127.0.0.1:8787`, with its document at `/v1/openapi.json`. It listens only on this machine: `--listen`
   may name `localhost`, an address in 127.0.0.0/8 or `[::1]`, and anything else is refused at start. A

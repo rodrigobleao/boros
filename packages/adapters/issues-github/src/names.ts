@@ -17,7 +17,7 @@ export function streamOf(issue: number): StreamId {
 
 /** The issue that a stream is named after, when it has such a name. */
 export function issueOf(stream: StreamId): number | undefined {
-  const named = STREAM_OF_ISSUE.exec(stream);
+  const named = stream.match(STREAM_OF_ISSUE);
   return named ? Number(named[1]) : undefined;
 }
 

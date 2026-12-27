@@ -23,7 +23,9 @@ import type {
   WorkStore,
   WorkTransaction,
 } from "../ports.ts";
+import type { QueueStop } from "../queue-stop.ts";
 import { Turns } from "../turns.ts";
+import { keepQueueStopsIn } from "./memory-queue-stops.ts";
 
 type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number; retryAt?: Instant };
 
@@ -36,6 +38,7 @@ type Tables = {
   /** The looks at the projects, in the order they were recorded. */
   looks: Look[];
   installation: InstallationRecord[];
+  queueStops: readonly QueueStop[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -46,6 +49,7 @@ function copyOf(tables: Tables): Tables {
     open: new Map(tables.open),
     looks: [...tables.looks],
     installation: [...tables.installation],
+    queueStops: tables.queueStops,
   };
 }
 
@@ -184,6 +188,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     },
     installationRecords: () => draft.installation.flatMap(readInstallationRecord),
     refusalOfUpdateTo: (tried) => readRefusalOfUpdateTo(tried, draft.installation),
+    ...keepQueueStopsIn(draft),
   };
 }
 
@@ -199,6 +204,7 @@ export class MemoryStore implements WorkStore {
     open: new Map(),
     looks: [],
     installation: [],
+    queueStops: [],
   };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;

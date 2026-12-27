@@ -145,6 +145,17 @@ update streams set open = 1
   );
 `;
 
+export const THE_QUEUE_STOPS = `
+create table queue_stops (
+  position integer primary key autoincrement,
+  organization text not null,
+  project text not null,
+  id text not null,
+  body text not null,
+  unique (organization, project, id)
+) strict;
+`;
+
 /**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
@@ -160,6 +171,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_LOOKS,
   THE_INSTALLATION_RECORDS,
   PARKS_AS_AFTER_ENDED_ARE_OPEN,
+  THE_QUEUE_STOPS,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

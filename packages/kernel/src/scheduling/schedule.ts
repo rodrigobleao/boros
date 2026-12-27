@@ -68,9 +68,9 @@ const NO_STREAMS: ReadonlySet<StreamId> = new Set();
 function streamsWantingPlace(
   streams: readonly StreamSnapshot[],
   now: Instant,
-  behindFirstInLine: ReadonlySet<StreamId>,
+  takingNoPlace: ReadonlySet<StreamId>,
 ): StreamSnapshot[] {
-  return streams.filter(({ id, state }) => wantsPlace(state, now) && !behindFirstInLine.has(id));
+  return streams.filter(({ id, state }) => wantsPlace(state, now) && !takingNoPlace.has(id));
 }
 
 export function placesHeld(
@@ -78,9 +78,9 @@ export function placesHeld(
   policy: Policy,
   now: Instant,
   underWay: ReadonlySet<StreamId>,
-  behindFirstInLine = NO_STREAMS,
+  takingNoPlace = NO_STREAMS,
 ): StreamId[] {
-  const wanting = streamsWantingPlace(streams, now, behindFirstInLine);
+  const wanting = streamsWantingPlace(streams, now, takingNoPlace);
   const workGoesOn = (stream: StreamSnapshot) =>
     underWay.has(stream.id) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(stream.state.status);
   const first = [...wanting.filter(workGoesOn), ...wanting.filter((stream) => !workGoesOn(stream))];
@@ -92,10 +92,10 @@ export function waitingForPlace(
   policy: Policy,
   now: Instant,
   underWay: ReadonlySet<StreamId>,
-  behindFirstInLine = NO_STREAMS,
+  takingNoPlace = NO_STREAMS,
 ): StreamId[] {
-  const held = new Set(placesHeld(streams, policy, now, underWay, behindFirstInLine));
-  return streamsWantingPlace(streams, now, behindFirstInLine)
+  const held = new Set(placesHeld(streams, policy, now, underWay, takingNoPlace));
+  return streamsWantingPlace(streams, now, takingNoPlace)
     .filter(({ id, state }) => !STATUSES_OF_THE_REPOSITORY_ALONE.has(state.status) && !held.has(id))
     .map((stream) => stream.id);
 }
@@ -108,9 +108,9 @@ export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
   now: Instant,
-  behindFirstInLine = NO_STREAMS,
+  takingNoPlace = NO_STREAMS,
 ): StreamId[] {
-  const wanting = streamsWantingPlace(streams, now, behindFirstInLine).length;
+  const wanting = streamsWantingPlace(streams, now, takingNoPlace).length;
   const free = Math.max(0, policy.maxConcurrentStreams - wanting);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {
@@ -118,6 +118,7 @@ export function selectStartable(
     return routing !== undefined && startOn(routing, holds, now) !== undefined;
   };
   return streams
+    .filter(({ id }) => !takingNoPlace.has(id))
     .filter((stream) => mayStartAfterNamedStreams(stream) && takesWork(stream.state))
     .slice(0, free)
     .map((stream) => stream.id);

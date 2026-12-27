@@ -113,7 +113,7 @@ Code carries no other comment but the kinds a program reads, which `.claude/skil
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
 | `packages/adapters/container-docker` | Phase 2 | The container that the gates of a project may run in                 |
-| `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
+| `packages/adapters/notices-webhook`  | Phase 6 | The notices of an ended stream and a stopped queue, signed           |
 | `packages/adapters/code-map-builtin` | Phase 3 | The map of a project that boros makes by itself, for its planner     |
 | `packages/adapters/issues-github`    | Later   | The issues, the checks and the pull requests of a GitHub repository  |
 | `packages/api`                       | Phase 4 | The HTTP API: requests in, and the streams that carry them out       |
@@ -184,8 +184,9 @@ It does four things, and each rule below is written there once.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
   The entry point also hands in the timer of the next wake, which ends a wait on effects under way too: a stream that stopped for a reason outside its work is taken up again at its instant, also while the run of another stream goes on.
   A timer whose wait ended for another reason is let go, so that none keeps the process alive once the work is over.
-  `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again or an effect that failed is tried again, and `boros serve` waits for that or for something new, until it is closed.
+  `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again, an effect that failed is tried again, the rehearsal of a stopped queue is due or a notice of it is to be tried again, and `boros serve` waits for that or for something new, until it is closed.
   While work waits for room on the disk of the data folder, the next look at the disk, a minute later, is one more instant to wake at.
+  While the queue of a project is stopped, the instant at which its next rehearsal is due is another, and so is the one at which a notice of the stop that was not taken is tried again.
   A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
   A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
   The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
@@ -390,6 +391,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
+   Only the notice that a queue stopped, of another kind, holds what a command printed and what a run answered, as "A stopped queue is told to its owner once" says.
    What the gate printed stays in the log, and the command line shows it: `boros status` and `boros summary` after the detail of the stream, `boros history` under the refusal.
    Nothing answers it.
    boros asks nobody anything, so this is how its owner hears of the work.
@@ -420,6 +422,9 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    The log says so as `SetupCouldNotRun`, with the step, the attempt, the command and what was reported, and the stream is parked at once as `could_not_run`, in the same form.
    It spends no attempt and no money, takes no rung, and is not counted as a run without a turn.
    Taken up again, the stream waits for the start of the same attempt as if that run had never been asked for, so a first run is not told that an earlier one was cut short.
+   When the last two of these failures of a project, of a setup or of gates, are of two streams, name the same command and begin with the same five lines, but for ids, numbers and addresses, and nothing recorded between them shows that the command ran, `findCauseSharedByLastFailures`, in `packages/kernel/src/scheduling/shared-cause.ts`, tells them as one cause.
+   The second of them then stops the queue of the project, as "What goes wrong and stops no work" says.
+   The first of those lines says how the command ended, so another exit code there is another cause.
    A run may also end by answering `outside`: what stops its work is a fault that no change in its folder can mend, in boros, the machine or the setup.
    The log says so as `RunBlockedOutside`, with all that a run that ended says and why, and the stream is parked at once as `blocked_outside`, with the words of the run.
    It spends no attempt and takes no rung: no retry, diagnosis, rescue, contender or new plan is asked, whatever is left of them.
@@ -485,6 +490,7 @@ The places of the policy, `maxConcurrentStreams`, are the number of streams at w
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
 A stream that waits only for the checks at its remote, about a step, its whole change or a rebase, holds no place, because nothing of it runs here, and the scheduler may start another in it.
 Neither does a stream that waits for its turn in the line to enter the trunk, told below, since nothing of its way there is under way.
+Neither does a stream that waits because the queue of its project is stopped, told under "What goes wrong and stops no work", unless this boros still has work of it under way.
 Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, wait for no place, and the move of the trunk waits only for the turn of its stream in the line.
@@ -494,7 +500,7 @@ Such a stream is still unfinished for everything else: `boros status` counts it 
 The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
 A stream is in the line while it is `integrating` or `reverifying`: it joins at the event that brings it to one of the two from any other status, it keeps its place while it goes from one to the other, and one that leaves and becomes ready again joins at the end.
 The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
-A caller may tell the scheduler which streams wait behind the first of their line: they want no place and hold none.
+A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
 Only the first of each line is put on top of the trunk and checked there.
 The work loop carries out its `Integrate`, and its `RunGates` and `AwaitChecks` whose purpose is `integration`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
@@ -532,7 +538,9 @@ Every contender that the policy names has a line, also one that no step reached.
 
 Some things go wrong and stop no work:
 
-- a notice that nobody received after three tries, which wait for each other longer each time
+- a notice of the end of a stream that nobody received after three tries, which wait for each other longer each time
+
+- a queue of a project that is stopped, for as long as it stands, and a notice of it that was not taken
 
 - a map that could not be made
 
@@ -568,6 +576,36 @@ When the first of a line has its gates to run on top of the trunk, they wait for
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
 A reading that fails stops no work and is told as a trouble of the disk too.
 `boros doctor` says the same of the disk: wrong under the floor or when it cannot be read, ok above it, and absent with no floor.
+
+A setup or a gate that no stream of a project can run is not charged to the work either.
+The queue of a project stops when one cause keeps two streams in a row from running a command, as "A step that keeps failing" says of the streams parked as `could_not_run`.
+The transaction that records the second failure asks for that cause and records the stop, in `packages/application/src/stop-queue-of-project.ts`, so a boros that dies there leaves both or neither.
+A run or a round of gates that a pass had read by then and not begun is held too: whether the queue is stopped is asked once more as each of them is taken up, so no session starts after that failure is in the log.
+The log of the project is read for it only when such a failure is recorded, and never at each pass.
+That transaction also asks one piece of work of boros itself for what stopped the queue, as "Work that boros asks of itself" says.
+
+- What was recorded before the last stop of the project ended does not count, and while a stop stands no other is recorded.
+- A stream that a passing rehearsal took up, and that failed for the same cause again with no progress in between, does not count: its cause is in its own work, and counting it would stop and start the queue for ever.
+- The failures of two projects are never put together.
+- The stop keeps the first lines cut as those of the evidence of a gate, by `cutToFirstLinesOfGate`, and a line that holds a key is replaced whole by a mark that names the kind of key, such as `[a key: npm token]`.
+  A failure is compared with a stop by its lines cut and marked in the same way.
+
+While the store holds a stop of the queue of a project that is not over, no stream of that project starts a step, and no `ExecuteRun` or `RunGates` of it is carried out, whatever its purpose, since a run is preceded by the setup of its workspace.
+A stream that waits for one of these stays as it is: that wait writes nothing in its log, parks nothing, counts no failure and spends no attempt and no revisit, and the stream takes no place, so other projects, and the plans of its own, work in the places there are.
+What reaches neither the setup nor the gates goes on: a planning, a diagnosis, a new plan, a review, a seal, an integration, the wait for the checks at the remote and a notice.
+What this boros already has under way is left to end, holds its place until then, and its report is taken.
+A stream that was told to stop is not held: its effect is carried out, with no wait for a place, since only the last word of its work ends it, and work that was told to stop never starts.
+The streams parked as `could_not_run` are not taken up by the clock while the stop stands, and those parked for another reason are.
+When the first of a line has its gates to run on top of the trunk, it waits, and the streams behind it wait with it.
+What a stop holds back wakes nobody: neither the next try of a held effect, nor the revisit of a stream parked as `could_not_run`, nor a stream that may start again since its runtime takes work.
+The instant at which that hold ends still wakes the work once, since a stream of another project may wait for the same runtime.
+The next rehearsal of the stopped queue wakes it too, at the instant it is due, and so does the next try of a notice of the stop that was not taken.
+What is held is worked out from the store at each pass, in `packages/application/src/stopped-queue.ts`, so a boros that starts again holds the same, and the first pass after the stop is over goes on with every stream from where it was.
+A stop ends by itself: boros rehearses the trunk of the project from time to time, and goes on when it passes, as "A stopped queue is rehearsed until it passes" says.
+Its owner is told of it, as "A stopped queue is told to its owner once" says.
+
+`boros status` says it too, on one line for each project whose queue is stopped, right after the counts and before the streams: since when, the command that could not run and the first lines it left, cut to the length of a detail and with what commands a terminal taken out.
+It asks `listStandingQueueStops`, in `packages/application/src/front.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
 
 ## Before the trunk
 
@@ -678,8 +716,10 @@ A round that something ended while a gate of it was under way, or between two of
 
 The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
 The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the local gates, and answers what came of it.
-`rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, calls it for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
+Two parts of boros call it.
+`rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, does for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
 A boros that follows its own trunk runs that command of each new commit before it takes it.
+The work loop does for a project whose queue is stopped, as "A stopped queue is rehearsed until it passes" says.
 The rehearsal of a backup, `boros rehearse`, is another thing.
 
 - The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gate-request.ts`, so both ask for the same gates in the same order, with the same repository opened to them, the same environment, a patch and the same container.
@@ -694,6 +734,7 @@ The rehearsal of a backup, `boros rehearse`, is another thing.
   A rehearsal starts by clearing what one that was killed left under them, and never touches the workspace of a stream.
   So two rehearsals of one project at the same time would clear each other's work: whoever calls it asks for one at a time.
   `takeRehearsalLock`, in `packages/cli/src/instance-lock.ts`, is how: it takes the file `rehearsal.lock` of the data folder, or answers which living process holds it.
+  The application asks for the same lock through a port, `RehearsalTurns`, so the rehearsal of a doctor and the one of a `boros serve` never run at once.
   That lock and `run.lock`, the one of the boros that works in the data folder, do not know each other, so a rehearsal can work beside a `boros serve`.
 - It can be told to stop: the command under way is ended, everything is cleared and the answer says that it was stopped.
   An order that came before it began makes it touch nothing, not even what an earlier rehearsal left, and the answer says that it was not begun.
@@ -717,6 +758,56 @@ It knows nothing of the command line, so any part of boros may call it.
   A repository that is not there is not made, and a data folder that cannot be worked in is a finding with the reason.
 - What the finding quotes has its terminal sequences taken out, by the function that shows what a gate printed in the history of a stream.
 - What the workspaces tell of a remote, such as a trunk that was moved back there, is said on the error output, as for a stream.
+
+## A stopped queue is rehearsed until it passes
+
+While a stop of the queue of a project stands, the fault is outside the work, so only trying the trunk tells that it is gone, and nobody has to say so.
+The work loop does that with `rehearseTrunk`, in `packages/application/src/rehearse-stopped-queue.ts`.
+
+- The first rehearsal is due `revisit.afterMinutes` of the policy after the stop began, and each next one that long after the last ended.
+  When one ends without passing, the instant is kept in the record of the stop, so a boros that starts again keeps the pace.
+- It runs beside the other work: no pass waits for it, and it takes no place of a stream.
+  It is work under way, so the idle moment of the entry point comes once it ended, and `boros run` ends after it.
+  One boros rehearses one project at a time, first the one that is due the longest, and the next with no wait.
+  None starts while the disk is short: the disk is looked at again a minute later.
+- Before it touches anything it asks for the turn, through the port `RehearsalTurns`, and gives it back however the rehearsal ends.
+  When something else holds the turn, as a `boros doctor --rehearse`, the try is skipped and comes at the next pace: its instant is kept in the record as the one of a rehearsal that did not pass.
+- A rehearsal that failed, could not be made ready, was cut short or threw ends no work and does not end the stop.
+  What went wrong is told as a trouble, with no word of what a command printed.
+- When it passes, one transaction ends the stop and takes up again, by a `ResumeStream` of the system, every stream of the project that this cause parked and that is still parked for it, however many revisits it already used.
+  The record of the stop names those streams.
+  One that the rules do not let go on, as one with nothing left to spend, stays parked and is not named, and so does a stream parked for another cause or another reason.
+  A project that names no setup and no gate any more goes on in the same way, since it has nothing to rehearse.
+- A stream that such a rehearsal took up, and that stopped for the same cause again with no progress since, is not taken up this way again: the trunk passes and the stream does not, so the cause is in its work.
+  Progress is what starts the count of the revisits over.
+  Its ordinary revisits still apply, and the time that a rehearsal took it up counts as one of them.
+  The command that takes a stream up has an id made from the stop and the stream, so the log of the stream tells which stop it was taken up by.
+- A boros that dies during a rehearsal, or between its end and that transaction, leaves the stop standing with no new instant, so the next boros rehearses again at once.
+  When what came of a rehearsal cannot be recorded, that is told as a trouble, and the project is not rehearsed again before the work next goes idle.
+
+## A stopped queue is told to its owner once
+
+For each stop of the queue of a project one notice goes to the address in `notices` of that project, through the port `Notifier`, written in `packages/application/src/queue-stop-notice.ts` and sent by `packages/application/src/tell-stopped-queues.ts`.
+
+- It is a kind of its own, told apart in its JSON from the notice of a stream by the field `kind`, which is `queue_stopped`.
+  It says the id of the stop, the organization, the project, since when, the command that could not run, its first lines and the two streams.
+  For each of the two it says what the last run that ended answered, its summary or its reason, or that no run had started.
+- It holds what a command printed and what a run answered, which no other notice does, by the request of the owner: whoever is told only that something stopped has to open the machine to know what.
+  Every text of it is cut to a limit, and a line that holds a key is replaced whole by a mark that names the kind, in the answers of the runs as in the first lines.
+- The `boros` form sends it whole.
+  The `chat` form says the same in a few lines with the id at the end: each line and each answer is cut to `MAX_QUOTE_IN_CHAT_CHARS` and shown letter by letter, with the marks of a call or a link taken out, so that nothing a command printed calls the people of a chat.
+  Nothing is written about it at the forge, since no issue asked for it.
+- It is sent beside the other work, as a rehearsal is: no pass waits for it, and it is work under way.
+  It is sent also while the disk is short.
+- Once it was taken, the instant is kept in the record of the stop, `ownerToldAt`, and it is never sent again: not at the next failure of the same cause, not when a rehearsal fails, and not by a boros that starts again.
+  A boros that dies between the sending and that record leaves it to be sent once more, with the same id.
+- When it was not taken, that is told as a trouble and stops no work.
+  The instant is kept too, `lastNoticeNotTakenAt`, and the notice is tried again `revisit.afterMinutes` of the policy after it, for as long as the stop stands.
+  When what came of it cannot be recorded, that is told as a trouble, and it is not sent again before the work next goes idle.
+- While the stop stands, each pass tells it as a trouble too, in words that stay the same and with nothing that a command printed, and tells it as over once it ended.
+  That, and `boros status`, is how the owner of a project that names no address hears of it.
+  Such a project is sent nothing, and its stop is not kept as told: an address that is added while the stop stands gets the notice.
+- The notices that say that a stream is parked are sent as for any other stream.
 
 ## A gate that judges the change
 
@@ -1003,6 +1094,7 @@ One that would be a request but has an empty title is ignored too, and said once
   The comment says why in boros's own sentence, made by code from the reason as in the notice, and never holds the detail of the stream or what a gate printed.
   A comment carries a mark and is written once, and a stream that is taken up again says each of its ends.
   The end is told in the issue and to the receiver of notices, and a try again goes only to the one of them that did not take it.
+  That a queue stopped is told in no issue, since none asked for it.
   When the issue still refuses it at the last try, the trouble names the issue and why: what GitHub said, or that the secret of github.com could not be had.
 
 - The issues are read when `boros run` starts, and every minute while boros serves.
@@ -1017,7 +1109,7 @@ One that would be a request but has an empty title is ignored too, and said once
 
 A project may let boros ask work of it by itself, with `improve` in its file.
 boros then looks at the work of the project when `boros run` starts and every hour while it serves, and asks for small changes that it carries out like any other request.
-A project that does not say so is never asked anything.
+A project that does not say so is never asked anything, but for the project of boros itself when a queue stops, as the last point below says.
 
 - **What it looks at.**
   A program reads the log of the project over the last seven days and writes what it finds as facts, one a line, kind by kind, what tells the most first:
@@ -1064,6 +1156,7 @@ A project that does not say so is never asked anything.
 
 - **The bounds are counts.**
   `perDay` is the most streams that boros opens for itself in any 24 hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor parked.
+  A stream opened for a stopped queue is opened whatever they say, and counts in both for the proposals after it.
   A parked one holds no place, whatever it was parked for: a parked stream is over, and boros waits for nobody.
   A look is named after its day and the number of streams boros opened so far, and its run is found again by that name: one that opened nothing is not taken again that day.
   A run that ended without an answer is followed by one more, and never by a third.
@@ -1075,10 +1168,20 @@ A project that does not say so is never asked anything.
   A change of it that touches what decides how a change is checked, or what tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner lets it in.
   Both hold whatever the policy says of other work, and a request of boros's own never names an `autonomy`: a proposal that tries has none.
 
+- **What stopped a queue.**
+  When one cause stops the queue of a project, boros asks one piece of work of itself for it, in the transaction that records the stop, by `packages/application/src/own-work-for-stop.ts`.
+  It is a stream in the project whose file says `selfUpdate`, whatever `improve` says there, and with no such project nothing is asked and the stop is recorded all the same.
+  Code writes the request, and no model: the command and the project, since when it cannot run, that streams of different work met the same, what must be true afterwards, and that no check is removed or loosened for it.
+  It quotes the first lines that the record of the stop keeps, each cut to a length that lets the whole fit an intent, and they are the facts it rests on.
+  The stream is named after the command, such as `improve-rules-cannot-run`, with a number after it when a stream has that name, and the record of the stop names it.
+  One piece of work stands for one cause, also when it stops the queues of two projects: while the one asked for an earlier stop by the same command with the same first lines is neither in the trunk nor cancelled, the new stop names that one.
+  A parked one stands too, since it may wait for its owner.
+
 `boros summary` lists what boros asked for itself, with the facts each request rests on and what became of it, and `boros history` says who asked for a stream and who stopped it, took it up again or let it in: the owner, or boros when it took a parked stream up again by itself.
 The report and the summary count the looks of their days on a line of their own, with how many asked for work and what they consumed, and what they consumed is in the total of the period.
 In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
 The facts stay in the log: they may quote a reviewer or name a folder of the machine.
+A line of the request that is one of its facts, as in the request for a stopped queue, is replaced there and in the notice of the stream by words that say it is kept in the log.
 
 `docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and what is not built.
 
@@ -1128,6 +1231,8 @@ A boros that starts ends whatever no pending effect waits for.
 A stream that stopped for one of these reasons, none of them in its work, is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer, runs that kept ending before their agent had a turn, gates or a setup that could not run.
 Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
+While the queue of its project is stopped, a stream whose gates or setup could not run is not taken up by the clock, and the wait spends neither of the two.
+A rehearsal of the trunk that passes takes it up, also when it has none of the two left, as "A stopped queue is rehearsed until it passes" says.
 The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.
 What a revisit repeats without moving the work, such as the gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream taken up for ever.
 A revisit of a stream whose gates could not run costs only those gates, and one of a stream whose setup could not run before a run costs only that setup while the fault lasts.
@@ -1273,14 +1378,22 @@ Whoever makes the brief of a plan or of a new plan reads every stream of the pro
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps two more things beside the log, which the log does not say.
+It keeps three more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened.
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
-The other is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.
+Another is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.
 Of what was said the last lines are kept, of a rehearsal that found what was wrong the start, and of a commit that the owner gave up with `boros put-back` nothing, since no program refused it.
 The summary shows the starts and the refusals, and no event, notice or issue holds any of the three.
 It leaves the moves out, since the starts already show which commit ran from when.
+The third is each stop of the queue of a project, in a table of its own, `queue_stops`: the command that could not run, its first lines, the two streams whose failures made the stop, and since when it stands.
+A stop belongs to a project and to no stream, and its record is replaced while it stands, which may be for days, so it is no event and no record of the boros that runs, which only add to a list.
+The record has room for when the last rehearsal ended without passing or was skipped, when the owner was told, when a notice of it was last not taken, the stream that boros asked of itself for it, and when it ended, with the last event that the log held by then and the streams that were taken up again.
+At most one stop of a project stands at a time: another that is recorded meanwhile changes nothing, and neither does a replacement that would make a second one stand.
+A stop that cannot be read is left out, and keeps no other from being recorded, since nothing could ever end it.
+Each pass of the work reads the stops of the projects it has work of, as "What goes wrong and stops no work" says, and those of every project of this boros for the rehearsals and the notices that are due, and to tell the stops that stand as troubles.
+An effect that starts a run or a round of gates reads the ones of its project as it is taken up, and `boros status` those of the projects it lists.
+The report of a failure records a stop, with the stream that boros asked of itself for it, and the rehearsals keep their instant in it and end it.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
@@ -1318,7 +1431,7 @@ That look runs no gate, so when it passes the copy rehearses them: its own `boro
 Both run in the folder that `serve` was started in, so a relative path, also the one of a repository inside a project file, means the same to them and to `serve`.
 Each of those programs has a time limit, which is an hour for the rehearsal, and the folder that boros runs from is not touched while a commit is prepared.
 The rehearsal passed when its program ended with 0 and its answer holds the finding of the rehearsal of that project as `ok`, or as `absent` when the project names no command; the exit status alone is not enough, since a doctor that only warns ends with 0 too.
-Anything else refuses the commit: a command that did not pass, a rehearsal that was cut short or found another one under way, an answer that cannot be read, a program that could not start and the time limit.
+Anything else refuses the commit: a command that did not pass, a rehearsal that was cut short or found another one under way, also when that is the one of a stopped queue, an answer that cannot be read, a program that could not start and the time limit.
 Of that answer boros reads only the parts it needs, and leaves what it does not know, since the doctor that wrote it is of a newer commit.
 A commit whose copy, install, doctor or rehearsal fails is recorded as refused with a part of what was said, its copy is removed, and it is not tried again; the boros that runs goes on, and the summary shows the refusal.
 That part is the last lines, but of a rehearsal the start is kept instead: the sentence of its finding, which names the gate, and then the first lines that the gate printed; only when no finding tells what was wrong is it the last lines too.
@@ -1427,7 +1540,7 @@ A look runs no gate, and of the sandbox it only asks whether the machine has wha
   It stops at the first command of a project that does not pass, and goes on to the next project.
 - Its findings come after those of the look, and the lines, `--json`, `canWork` and the exit status count them as any other.
 - It works beside a `boros serve`.
-  A second rehearsal in the same data folder is refused, with a warning that names the process of the first, and nothing is rehearsed when the policy file cannot be read.
+  A second rehearsal in the same data folder is refused, with a warning that names the process of the first, which may be the `boros serve` that rehearses a stopped queue, and nothing is rehearsed when the policy file cannot be read.
 - Before it makes the workspace it reads the remote, as the start of a stream does: the trunk of boros follows the one there, or is sent there when it is ahead.
   Apart from that it leaves nothing behind: no workspace, no branch, and no data folder where there was none.
 - SIGINT and SIGTERM are the order to stop: the gate under way is ended and everything is cleared before the process ends, because a gate is a job that outlives boros.
@@ -1532,6 +1645,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the inbox: `describeInbox`
 
 - the notifier: `describeNotifier`
+
+- the turns to rehearse: `describeRehearsalTurns`
 
 - the checks at the remote: `describeRemoteChecks`
 

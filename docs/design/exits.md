@@ -52,10 +52,12 @@ The key check.
   - what a round of gates reports, and what the checks say of the trunk after an entry (`judgeTrunkAtCommit`, `dispatch.ts`), in `cutDetailToReportLength` (`carry-out-gates.ts`), so the event of a refusal never holds the key, nor does anything that is read from it;
   - what a setup that could not run before a run printed, in `keepBeginningOfDetail` (`carry-out-gates.ts`), which `runSetupOfWorkspace` (`carry-out-run.ts`) calls without the function above;
   - what a setup that failed before a run printed, in the error that `runSetupOfWorkspace` throws, whose words become the detail of a stream parked as `effect_failed`.
-- A notice needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
+- The notice of a stream needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
+- The notice that a queue stopped is the one that holds what a command printed, by the request of the owner (`#2303`): the first lines of the command that could not run, and what the last run of each of the two streams answered.
+  Each is cut to a limit, and each line in which `kindsOfKeysInText` finds a key is replaced whole by the mark above, by `replaceLinesThatHoldKeys` (`cause-of-queue-stop.ts`), before it is cut.
 - The detail of a stream parked for a refusal names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
   That of a stream whose gate or setup command could not run holds the beginning of what it printed, and that of one whose setup failed before a run holds what it printed, with a key replaced as said above.
-  That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; a notice does not carry them.
+  That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; the notice of that stream does not carry them.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
 - No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 

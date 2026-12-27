@@ -1,6 +1,6 @@
 import { ProjectConfigSchema } from "../project.ts";
 import { FakeWorld, TEST_PROJECT } from "./fakes.ts";
-import { MERGED_NOTICE, PARKED_NOTICE } from "./notices.ts";
+import { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 import { describeNotifier } from "./notifier-contract.ts";
 
 describeNotifier("the world in memory", () => {
@@ -17,17 +17,25 @@ describeNotifier("the world in memory", () => {
       repository: "/repositories/quiet.git",
     }),
     notices: { merged: MERGED_NOTICE, parked: PARKED_NOTICE },
-    delivered: () => world.notices.map(({ id, ending }) => ({ id, ending })),
+    queueStop: { notice: QUEUE_STOP_NOTICE, isTold: true },
+    delivered: () => [
+      ...world.noticesOfQueueStops.map(({ id, kind }) => ({ id, kind })),
+      ...world.notices.map(({ id, ending }) => ({ id, ending })),
+    ],
     refuse: () => {
       world.onNotice = refused;
+      world.onNoticeOfQueueStop = refused;
     },
     away: () => {
-      world.onNotice = () => {
+      const unreachable = () => {
         throw new Error("The target cannot be reached.");
       };
+      world.onNotice = unreachable;
+      world.onNoticeOfQueueStop = unreachable;
     },
     restore: () => {
       world.onNotice = () => {};
+      world.onNoticeOfQueueStop = () => {};
     },
   };
 });

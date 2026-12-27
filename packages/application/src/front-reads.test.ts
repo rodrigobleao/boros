@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Asker,
   askForWork,
+  listStandingQueueStops,
   reportOn,
   streamOf,
   streamsOf,
@@ -13,9 +14,10 @@ import {
 import type { Application } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { handClock } from "./testing/clocks.ts";
-import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { directoryOf, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { oneStep } from "./testing/requests.ts";
+import { endStopOfQueue, readStopsOf, stopQueue } from "./testing/stopped-queues.ts";
 import { lookAt } from "./testing/stored.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
@@ -163,5 +165,25 @@ describe("the report and the summary of a project", () => {
     const today = await summaryOver(app, TEST_PROJECT, 1);
     expect(today.looks).toMatchObject({ runs: 1, askedForWork: 0, usage: { costMicroUsd: 30_000 } });
     expect(today.consumed).toEqual({ usage: today.looks.usage, sessions: 1 });
+  });
+});
+
+describe("the stops of the queues that stand", () => {
+  it("are those of every project of this boros, in the order of the projects, with none that ended and none of a project it does not have", async () => {
+    const { app } = standing();
+    const both = { ...app, projects: directoryOf(TEST_PROJECT, BLOG) };
+    expect(await listStandingQueueStops(both)).toEqual([]);
+
+    await stopQueue(app, BLOG);
+    await stopQueue(app, ELSEWHERE);
+    expect(await listStandingQueueStops(both)).toEqual(await readStopsOf(app, BLOG));
+    await stopQueue(app, TEST_PROJECT, { gate: "rules" });
+    expect((await listStandingQueueStops(both)).map(({ project, gate }) => [project, gate])).toEqual([
+      ["shop", "rules"],
+      ["blog", "install"],
+    ]);
+
+    await endStopOfQueue(app, BLOG);
+    expect((await listStandingQueueStops(both)).map(({ project }) => project)).toEqual(["shop"]);
   });
 });

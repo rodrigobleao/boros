@@ -1,4 +1,5 @@
 import {
+  CommandIdSchema,
   type CommandMeta,
   decide,
   type Effect,
@@ -37,6 +38,16 @@ export type CommandResult =
   | { readonly kind: "accepted"; readonly events: readonly StoredEvent[] };
 
 type Recorder = Pick<Application, "clock" | "ids" | "policy" | "startConditions">;
+
+export function systemCommandMeta(app: Pick<Application, "clock" | "ids">, origin: Origin): CommandMeta {
+  return {
+    id: CommandIdSchema.parse(app.ids.next()),
+    organization: origin.organization,
+    project: origin.project,
+    actor: { kind: "system" },
+    issuedAt: app.clock.now(),
+  };
+}
 
 function belongsElsewhere(history: readonly StoredEvent[], meta: CommandMeta): boolean {
   const origin = originOf(history);

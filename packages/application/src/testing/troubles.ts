@@ -4,6 +4,8 @@ import type { Troubles } from "../troubles.ts";
 /** How the troubles of a runtime are named, whichever runtime it is. */
 const RUNTIME_TROUBLES = "the runtime ";
 
+const TROUBLES_OF_QUEUE = /^(?:the notice of )?the queue of the project /;
+
 type Telling = { readonly about: string; readonly wrong: readonly string[] };
 
 /**
@@ -18,9 +20,11 @@ export class RecordedTroubles implements Troubles {
   readonly ofRuntimes: Telling[] = [];
   /** Every telling about the disk of the data folder. */
   readonly ofDisk: Telling[] = [];
+  readonly ofQueues: Telling[] = [];
 
   tell(about: string, wrong: readonly string[]): void {
     if (about === TROUBLE_SUBJECT_OF_THE_DISK) this.ofDisk.push({ about, wrong });
+    else if (TROUBLES_OF_QUEUE.test(about)) this.ofQueues.push({ about, wrong });
     else (about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told).push({ about, wrong });
   }
 }

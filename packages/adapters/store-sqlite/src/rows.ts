@@ -6,6 +6,8 @@ import {
   type Look,
   LookSchema,
   type PendingEffect,
+  type QueueStop,
+  QueueStopSchema,
   refusalOf,
   type StoredEvent,
   whyNoEvent,
@@ -40,6 +42,7 @@ const EffectRowSchema = z.object({
 });
 const LookRowSchema = z.object({ body: z.string() });
 const InstallationRowSchema = z.object({ body: z.string() });
+const QueueStopRowSchema = z.object({ body: z.string() });
 const PlaceRowSchema = z.object({ position: z.number() });
 
 /** What a text of a row says, read as JSON. Nothing for a text that is not JSON, which no schema then takes. */
@@ -100,4 +103,9 @@ export function lookIn(row: unknown): Look[] {
 export function installationRecordIn(row: unknown): InstallationRecord[] {
   const record = InstallationRecordSchema.safeParse(jsonIn(InstallationRowSchema.parse(row).body));
   return record.success ? [record.data] : [];
+}
+
+export function queueStopIn(row: unknown): QueueStop[] {
+  const stop = QueueStopSchema.safeParse(jsonIn(QueueStopRowSchema.parse(row).body));
+  return stop.success ? [stop.data] : [];
 }

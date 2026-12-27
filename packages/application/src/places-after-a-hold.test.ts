@@ -54,7 +54,7 @@ describe("a stream whose review waited out a hold of its runtime while another t
     await plan(app, first, oneStep);
     await plan(app, second, oneStep);
     const working = runUntilIdle(app, asked);
-    await until(async () => (await statusOf(app, second)).status === "running");
+    await until(() => app.world.requests.some(({ workspace }) => workspace.stream === second));
     expect(await statusOf(app, first)).toMatchObject({ status: "reviewing", hold: { until: resetsAt } });
 
     clock.advance(HOLD_MS);

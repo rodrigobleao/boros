@@ -1,5 +1,5 @@
 import { NoticeSchema, type WaitingRequest } from "@boros/application";
-import { type Delivery, describeNotifier } from "@boros/application/testing";
+import { type Delivery, describeNotifier, QUEUE_STOP_NOTICE } from "@boros/application/testing";
 import { afterEach } from "vitest";
 import { GitHubIssues } from "./github-issues.ts";
 import { noticeOf, REPOSITORY, shopWith, stages } from "./testing/shop.ts";
@@ -48,6 +48,7 @@ describeNotifier("the issues of a repository of GitHub", async () => {
         detail: "The gate tests failed.",
       }),
     },
+    queueStop: { notice: QUEUE_STOP_NOTICE, isTold: false },
     delivered: () =>
       github.issuesOf(REPOSITORY).flatMap((issue) =>
         issue.comments.flatMap((comment): Delivery[] => {

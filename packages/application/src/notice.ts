@@ -12,6 +12,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { describeParkReason } from "./change-record.ts";
+import { replaceFactsInIntent } from "./facts-in-intent.ts";
 import { changedNothing, lastEndOf, openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { PendingEffect, StoredEvent } from "./ports.ts";
 
@@ -63,7 +64,7 @@ export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]
     stream: pending.stream,
     openedBy: openingOf(history),
     ending: state.status,
-    ...(intent === undefined ? {} : { intent }),
+    intent: intent && replaceFactsInIntent(intent, history),
     ...(state.status === "merged"
       ? { commit: state.commit, ...(changedNothing(history) ? { changedNothing: true } : {}) }
       : { reason: state.reason, detail: describeParkReason(state.reason) }),

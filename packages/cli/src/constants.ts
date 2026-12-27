@@ -65,8 +65,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many
-                          reached the trunk in the last day, then list the streams, where
-                          each one is and what it consumed
+                          reached the trunk in the last day, and, while one cause stops the
+                          queue of the project, since when and why; then list the streams,
+                          where each one is and what it consumed
   report [--days <n>] [--json]
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
@@ -147,7 +148,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           a lock file: on a clash with the trunk, the trunk's is taken
   container               an image of the machine that the gates run in, with no network
   environment             variables for the commands and the agent, never a secret
-  notices                 the address where boros tells that a stream is over
+  notices                 the address where boros tells that a stream is over, or that one
+                          cause stopped the queue of the project
   codeMap                 a map of the project for whoever plans a request of it
   reviewNotes             sentences that every review of a change of the project is shown
   issues                  the GitHub issues where work is asked, by label and by author

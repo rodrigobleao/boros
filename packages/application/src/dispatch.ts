@@ -1,10 +1,9 @@
 import {
   type Answer,
   type Change,
-  CommandIdSchema,
-  type CommandMeta,
   type CommitId,
   type Effect,
+  isCouldNotRun,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   MAX_SUMMARY_CHARS,
@@ -22,11 +21,13 @@ import { carryOutRun } from "./carry-out-run.ts";
 import { carryOutSeal } from "./carry-out-seal.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
 import { recordThatIntegrationBegan } from "./entry-line.ts";
-import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
+import { type CommandResult, handleCommand, NotRecorded, systemCommandMeta } from "./handle-command.ts";
 import { logOf } from "./log.ts";
 import { noticeOf } from "./notice.ts";
-import type { Application, Origin, PendingEffect } from "./ports.ts";
+import type { Application, PendingEffect, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { stopQueueWhenCauseIsShared } from "./stop-queue-of-project.ts";
+import { isHeldByStoppedQueue } from "./stopped-queue.ts";
 import { saidBy } from "./troubles.ts";
 
 /**
@@ -81,17 +82,6 @@ function runByGates(project: ProjectConfig, change: Change): Change {
   const named = new Set(commands.flatMap(filesNamedBy));
   const run = change.paths.filter((path) => named.has(path));
   return run.length === 0 ? change : { ...change, runByGates: run };
-}
-
-/** A command that boros issues by itself, on behalf of the organization and project of the stream. */
-export function systemCommandMeta(app: Pick<Application, "clock" | "ids">, origin: Origin): CommandMeta {
-  return {
-    id: CommandIdSchema.parse(app.ids.next()),
-    organization: origin.organization,
-    project: origin.project,
-    actor: { kind: "system" },
-    issuedAt: app.clock.now(),
-  };
 }
 
 /**
@@ -225,9 +215,22 @@ function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, wh
 
 function takeUpEffectIfStillWanted(app: Application, pending: PendingEffect): Promise<boolean> {
   return app.store.transaction(async (tx) => {
+    // why: a report may stop the queue after the pass read this effect and before this moment; held by "is not carried out when the queue stopped after it was read, and is once the stop is over"
+    if (await isHeldByStoppedQueue(tx, pending)) return false;
     await recordThatIntegrationBegan(tx, pending);
     return (await tx.pendingEffects()).some((each) => each.id === pending.id);
   });
+}
+
+async function recordReport(
+  app: Application,
+  tx: WorkTransaction,
+  { origin, stream }: PendingEffect,
+  report: StreamCommand,
+): Promise<void> {
+  const recorded = await handleCommand(app, tx, systemCommandMeta(app, origin), stream, report);
+  if (recorded.kind === "accepted" && recorded.events.some(({ body }) => isCouldNotRun(body)))
+    await stopQueueWhenCauseIsShared(app, tx, origin);
 }
 
 /**
@@ -251,7 +254,7 @@ function settle(app: Application, pending: PendingEffect, result: Attempt): Prom
       }
     }
     const report = reportOf(pending, result);
-    if (report) await handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
+    if (report) await recordReport(app, tx, pending, report);
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);
   });

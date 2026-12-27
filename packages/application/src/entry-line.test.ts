@@ -232,6 +232,7 @@ describe("the stream whose integration counts as under way", () => {
     const noticesBegun: StreamId[] = [];
     const announce = world.announce.bind(world);
     world.announce = async (project, notice) => {
+      if ("kind" in notice) return announce(project, notice);
       noticesBegun.push(notice.stream);
       if (notice.stream === second) await noticeTold.promise;
       return announce(project, notice);

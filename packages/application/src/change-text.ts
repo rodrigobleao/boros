@@ -1,5 +1,6 @@
 import { type StreamId, totalTokens } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
+import { replaceFactsInIntent } from "./facts-in-intent.ts";
 import { autonomyNamed, ownOpening, refusalsNotRepeated, restingOn, sessionsOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -165,7 +166,7 @@ export function recordTextOf(
   history: readonly StoredEvent[],
 ): { readonly title: string; readonly body: string } {
   const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
-  const intent = planned?.type === "StreamPlanned" ? planned.intent : "";
+  const intent = replaceFactsInIntent(planned?.type === "StreamPlanned" ? planned.intent : "", history);
   const steps = planned?.type === "StreamPlanned" ? planned.plan : [];
   const body = [
     `boros takes the stream ${shown(stream)} into the trunk with this change. This is its record: nobody approves it here, and what judged it is said below.`,

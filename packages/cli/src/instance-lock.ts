@@ -1,6 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { RehearsalTurns } from "@boros/application";
 import { ownStart, startOf } from "@boros/jobs";
 import { failedWith, isAbsence, PRESENT_CODE } from "@boros/kernel";
 import { z } from "zod";
@@ -76,6 +77,10 @@ export async function acquireInstanceLock(dataDir: string): Promise<{ release: (
 
 export function takeRehearsalLock(dataDir: string): Promise<LockAnswer> {
   return takeLockUnlessHeld(join(dataDir, REHEARSAL_LOCK_FILE));
+}
+
+export function rehearsalTurnsIn(dataDir: string): RehearsalTurns {
+  return { take: () => takeRehearsalLock(dataDir) };
 }
 
 async function takeLockUnlessHeld(path: string): Promise<LockAnswer> {

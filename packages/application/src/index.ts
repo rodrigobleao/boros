@@ -21,6 +21,7 @@ export {
   type Asked,
   type Asker,
   askForWork,
+  listStandingQueueStops,
   type Once,
   reportOn,
   type Shift,
@@ -66,6 +67,7 @@ export { type Look, LookSchema } from "./look.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";
 export type { RequestResult } from "./open-request.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./outline.ts";
+export { writeInstantAsDate } from "./own-work-for-stop.ts";
 export type {
   AgentRuntime,
   Application,
@@ -101,6 +103,13 @@ export {
 } from "./project.ts";
 export { type Proposed, propose } from "./propose.ts";
 export {
+  isAnotherQueueStopStanding,
+  isQueueStopStanding,
+  type QueueStop,
+  QueueStopSchema,
+} from "./queue-stop.ts";
+export { type QueueStopNotice, QueueStopNoticeSchema, type StreamOfQueueStop } from "./queue-stop-notice.ts";
+export {
   type Quotas,
   type QuotaWindow,
   QuotaWindowSchema,
@@ -110,7 +119,13 @@ export {
 } from "./quota.ts";
 export type { NamedLine } from "./refused-lines.ts";
 export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./refusing-checks.ts";
-export { listenForStop, type OrderToStop, type Rehearsal, rehearseTrunk } from "./rehearsal.ts";
+export {
+  listenForStop,
+  type OrderToStop,
+  type Rehearsal,
+  type RehearsalTurns,
+  rehearseTrunk,
+} from "./rehearsal.ts";
 export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./rehearsal-finding.ts";
 export { isCheckCoveredByCertainName, type RemoteChecks, type TrunkJudgement } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";

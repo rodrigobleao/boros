@@ -46,7 +46,13 @@ export {
   type StreamWithLog,
 } from "./scheduling/entry-line.ts";
 export { isOpen } from "./scheduling/open.ts";
-export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
+export {
+  eventsSinceProgress,
+  type Happened,
+  revisitAt,
+  revisitsSinceProgress,
+  type Stopped,
+} from "./scheduling/revisit.ts";
 export {
   holdsInForce,
   nextRelease,
@@ -54,6 +60,15 @@ export {
   selectStartable,
   waitingForPlace,
 } from "./scheduling/schedule.ts";
+export {
+  type EventInLogOfProject,
+  type FailuresToRead,
+  findCauseSharedByLastFailures,
+  isCouldNotRun,
+  isFailureOfSharedCause,
+  isSameSharedCause,
+  type SharedCause,
+} from "./scheduling/shared-cause.ts";
 export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {
   type ActorId,

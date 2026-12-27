@@ -38,6 +38,13 @@ export type Rehearsal =
   | { readonly kind: "not_begun" }
   | (EndingOfRehearsal & { readonly cleaning: CleaningOfRehearsal });
 
+export type TurnToRehearse =
+  { readonly status: "taken"; readonly release: () => void } | { readonly status: "held" };
+
+export interface RehearsalTurns {
+  take(): Promise<TurnToRehearse>;
+}
+
 type NamesOfRehearsal = {
   readonly stream: StreamId;
   readonly setup: EffectRef;

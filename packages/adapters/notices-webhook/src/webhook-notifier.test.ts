@@ -1,8 +1,10 @@
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type Notice, NoticeSchema, ProjectConfigSchema } from "@boros/application";
+import { QUEUE_STOP_NOTICE } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatMessageOf } from "./chat-message.ts";
+import { writeQueueStopForChat } from "./queue-stop-message.ts";
 import { DATE_HEADER, SIGNATURE_HEADER, signatureOf, WebhookNotifier } from "./webhook-notifier.ts";
 
 type Received = {
@@ -166,6 +168,27 @@ describe("a notice that the project takes as a chat message", () => {
     await expect(new WebhookNotifier({}).announce(shop({ url, format: "chat" }), notice)).rejects.toThrow();
     expect(received).toHaveLength(1);
   });
+});
+
+describe("the notice of a stopped queue", () => {
+  it.each([
+    { format: "boros", sent: QUEUE_STOP_NOTICE },
+    { format: "chat", sent: { text: writeQueueStopForChat(QUEUE_STOP_NOTICE) } },
+  ])(
+    "is sent in the $format form with the instant of the stop as its date, signed over both",
+    async ({ format, sent }) => {
+      const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
+      await notifier.announce(
+        shop({ url, format, secretVariable: "SHOP_NOTICES_SECRET" }),
+        QUEUE_STOP_NOTICE,
+      );
+      const [got] = received;
+      const body = got?.body ?? "";
+      expect(JSON.parse(body)).toEqual(sent);
+      expect(got?.date).toBe("1766000000000");
+      expect(got?.signature).toBe(hmacOf(`1766000000000.${body}`, "a secret"));
+    },
+  );
 });
 
 describe("the format of the notices in a project file", () => {

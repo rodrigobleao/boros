@@ -23,11 +23,13 @@ import type { Look } from "./look.ts";
 import { openStreamOfRequest, type RequestResult } from "./open-request.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import type { QueueStop } from "./queue-stop.ts";
 import { reportOf, type WorkReport } from "./report.ts";
 import { type AskedOutside, commandOf, type Resting } from "./request.ts";
 import { nextWake, type Passes, runUntilIdle, type WakeTimers } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
+import { readQueuesOfProjects } from "./tell-stopped-queues.ts";
 import { saidBy } from "./troubles.ts";
 import { stopStrays } from "./work.ts";
 
@@ -218,6 +220,13 @@ export function streamsOf(app: Reader, project: ProjectConfig): Promise<StreamRe
     const logs: Log[] = [];
     for (const stream of await tx.streamsOf(origin)) logs.push(await logOf(tx, stream, app.troubles));
     return readingsOf(logs);
+  });
+}
+
+export function listStandingQueueStops(app: Pick<Application, "store" | "projects">): Promise<QueueStop[]> {
+  return app.store.transaction(async (tx) => {
+    const queues = await readQueuesOfProjects(app, tx);
+    return queues.flatMap(({ stop }) => stop ?? []);
   });
 }
 

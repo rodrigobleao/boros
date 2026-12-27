@@ -1,8 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Notice, NoticeSchema, type Notifier, ProjectConfigSchema } from "@boros/application";
-import { TEST_PROJECT } from "@boros/application/testing";
+import {
+  type Notice,
+  NoticeSchema,
+  type Notifier,
+  ProjectConfigSchema,
+  type QueueStopNotice,
+} from "@boros/application";
+import { QUEUE_STOP_NOTICE, TEST_PROJECT } from "@boros/application/testing";
 import { credentialProgram } from "@boros/issues-github/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiFrom, GITHUB_API_VARIABLE, type Receiver, toEvery, withGitHub } from "./issues.ts";
@@ -31,10 +37,10 @@ const notice: Notice = NoticeSchema.parse({
 });
 
 /** A notifier that writes down what it was told, and fails with what a test gives it, while it is given. */
-type Listening = Notifier & { readonly told: Notice[]; failure: unknown };
+type Listening = Notifier & { readonly told: (Notice | QueueStopNotice)[]; failure: unknown };
 
 function listening(failure?: unknown): Listening {
-  const told: Notice[] = [];
+  const told: (Notice | QueueStopNotice)[] = [];
   const listener: Listening = {
     told,
     failure,
@@ -127,6 +133,18 @@ describe("the end of a stream, told in more than one place", () => {
 
     expect(chat.told).toEqual([notice, other]);
     expect(issues.told).toEqual([notice, other]);
+  });
+
+  it("is told in each of them as the end of a stream is when it is that a queue stopped, and at the next try only where it was not taken", async () => {
+    const [chat, issues] = [listening(new Error("The chat is away.")), listening()];
+    const every = toEvery([named("the chat", chat), named("the issues", issues)]);
+    await expect(every.announce(TEST_PROJECT, QUEUE_STOP_NOTICE)).rejects.toThrow(
+      new Error("The notice stop-1 was not taken everywhere. the chat failed with: The chat is away."),
+    );
+    chat.failure = undefined;
+    await every.announce(TEST_PROJECT, QUEUE_STOP_NOTICE);
+    expect(chat.told).toEqual([QUEUE_STOP_NOTICE, QUEUE_STOP_NOTICE]);
+    expect(issues.told).toEqual([QUEUE_STOP_NOTICE]);
   });
 
   it("fails with the name of the place that did not take it, and what that place said", async () => {

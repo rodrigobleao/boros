@@ -27,8 +27,11 @@ import type { InstallationRecordKeeper } from "./installation.ts";
 import type { Look } from "./look.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig, ProjectDirectory } from "./project.ts";
+import type { QueueStopKeeper } from "./queue-stop.ts";
+import type { QueueStopNotice } from "./queue-stop-notice.ts";
 import type { Quotas } from "./quota.ts";
 import type { AskStepsThatWroteLines } from "./refused-lines.ts";
+import type { RehearsalTurns } from "./rehearsal.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 import type { Troubles } from "./troubles.ts";
@@ -92,7 +95,7 @@ export type RecordedCommand = {
 export type Awaitable<Value> = Value | Promise<Value>;
 
 /** What the application may do to the store inside one transaction. */
-export interface WorkTransaction extends InstallationRecordKeeper {
+export interface WorkTransaction extends InstallationRecordKeeper, QueueStopKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**
@@ -382,12 +385,8 @@ export interface UnderWay {
   list(): Promise<Work[]>;
 }
 
-/**
- * Tells the outside that a stream is over. A notice may be delivered more than once, and carries an
- * id so that whoever receives it can tell. A project that wants no notices gets none.
- */
 export interface Notifier {
-  announce(project: ProjectConfig, notice: Notice): Promise<void>;
+  announce(project: ProjectConfig, notice: Notice | QueueStopNotice): Promise<void>;
 }
 
 /** What a map of a project is asked with. */
@@ -424,6 +423,7 @@ export type Application = {
   readonly runtime: AgentRuntime;
   readonly workspaces: Workspaces;
   readonly gates: GateRunner;
+  readonly rehearsalTurns: RehearsalTurns;
   /** The runs and the gates that are under way, to end the ones a stream no longer waits for. */
   readonly underWay: UnderWay;
   readonly notifier: Notifier;

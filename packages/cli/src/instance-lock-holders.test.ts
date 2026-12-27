@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describeRehearsalTurns } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { acquireInstanceLock, takeRehearsalLock, workingIn } from "./instance-lock.ts";
+import { acquireInstanceLock, rehearsalTurnsIn, takeRehearsalLock, workingIn } from "./instance-lock.ts";
 
 const { startsOfLivingProcesses } = vi.hoisted(() => ({
   startsOfLivingProcesses: new Map<number, string>(),
@@ -149,6 +150,11 @@ describe("a lock that a living process holds", () => {
     expect(await takeRehearsalLock(dataDir)).toEqual({ status: "held", holder: OWN_HOLDER });
   });
 });
+
+describeRehearsalTurns("the lock of a rehearsal in a data folder", () => ({
+  turns: rehearsalTurnsIn(dataDir),
+  turnsOfAnother: rehearsalTurnsIn(dataDir),
+}));
 
 describe("a rehearsal lock that cannot be read", () => {
   it("is a failure and not a lock to take over", async () => {

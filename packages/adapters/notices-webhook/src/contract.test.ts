@@ -1,6 +1,11 @@
 import { createServer, type Server } from "node:http";
-import { NoticeSchema, ProjectConfigSchema } from "@boros/application";
-import { describeNotifier, MERGED_NOTICE, PARKED_NOTICE } from "@boros/application/testing";
+import { NoticeSchema, ProjectConfigSchema, QueueStopNoticeSchema } from "@boros/application";
+import {
+  describeNotifier,
+  MERGED_NOTICE,
+  PARKED_NOTICE,
+  QUEUE_STOP_NOTICE,
+} from "@boros/application/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebhookNotifier } from "./webhook-notifier.ts";
 
@@ -54,9 +59,13 @@ describeNotifier("a webhook on loopback", async () => {
     project: shop({ url }),
     silent: shop(),
     notices: { merged: MERGED_NOTICE, parked: PARKED_NOTICE },
+    queueStop: { notice: QUEUE_STOP_NOTICE, isTold: true },
     delivered: () =>
       taken.map((body) => {
-        const { id, ending } = NoticeSchema.parse(JSON.parse(body));
+        const sent: unknown = JSON.parse(body);
+        const stop = QueueStopNoticeSchema.safeParse(sent);
+        if (stop.success) return { id: stop.data.id, kind: stop.data.kind };
+        const { id, ending } = NoticeSchema.parse(sent);
         return { id, ending };
       }),
     refuse: () => {
@@ -91,6 +100,27 @@ describe("a webhook on loopback, for a project that takes the document of boros"
     expect(second).toEqual(PARKED_NOTICE);
     expect(second).toMatchObject({ reason: "attempts_exhausted", detail: PARKED_NOTICE.detail });
     expect(second).not.toHaveProperty("commit");
+  });
+
+  it("posts the whole notice of a stopped queue exactly as it was sent, told apart by its kind", async () => {
+    const { url, taken } = await receiver();
+    await new WebhookNotifier({}).announce(shop({ url }), QUEUE_STOP_NOTICE);
+    expect(taken.map((body): unknown => JSON.parse(body))).toEqual([
+      {
+        kind: "queue_stopped",
+        id: "stop-1",
+        organization: "acme",
+        project: "shop",
+        since: 1_766_000_000_000,
+        gate: "install",
+        firstLines: "ended by a signal, with exit code 134\nAborted",
+        streams: [
+          { stream: "books", lastRun: { kind: "answered", answer: "The model of a book is in place." } },
+          { stream: "maps", lastRun: { kind: "none_started" } },
+        ],
+      },
+    ]);
+    expect(MERGED_NOTICE).not.toHaveProperty("kind");
   });
 
   it("posts a notice sent twice twice, with the same id", async () => {

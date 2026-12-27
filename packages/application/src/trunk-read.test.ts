@@ -7,8 +7,7 @@ import {
   MAX_SUMMARY_CHARS,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { systemCommandMeta } from "./dispatch.ts";
-import { handleCommand } from "./handle-command.ts";
+import { handleCommand, systemCommandMeta } from "./handle-command.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { summaryOf } from "./summary.ts";

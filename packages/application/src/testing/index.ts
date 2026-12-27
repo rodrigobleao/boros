@@ -23,13 +23,14 @@ export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
-export { MERGED_NOTICE, PARKED_NOTICE } from "./notices.ts";
+export { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
 export { openOwn } from "./own.ts";
 export { runPastPauses } from "./pauses.ts";
 export { measured, proposal } from "./proposing.ts";
 export { FakeRecords } from "./records.ts";
 export { describeChangeRecords, type HeldRecord, type RecordsUnderTest } from "./records-contract.ts";
+export { describeRehearsalTurns, type RehearsalTurnsUnderTest } from "./rehearsal-turns-contract.ts";
 export {
   fromOwner,
   historyOf,
@@ -42,6 +43,7 @@ export {
   until,
 } from "./requests.ts";
 export { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
+export { endStopOfQueue, stopQueue } from "./stopped-queues.ts";
 export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";
 export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.ts";

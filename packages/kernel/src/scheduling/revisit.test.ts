@@ -6,7 +6,7 @@ import { InstantSchema } from "../shared/instant.ts";
 import { MS_PER_MINUTE } from "../shared/units.ts";
 import { actor, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { type ParkReason, ParkReasonSchema } from "../work/plan.ts";
-import { type Happened, revisitAt, revisitsSinceProgress } from "./revisit.ts";
+import { eventsSinceProgress, type Happened, revisitAt, revisitsSinceProgress } from "./revisit.ts";
 
 const at = InstantSchema.parse(5_000);
 const PASSING = [
@@ -161,6 +161,33 @@ describe("the revisits of a stream", () => {
         expect(revisitsSinceProgress([...before, happened("StepSealed"), ...stalled])).toBe(
           resumesByItself(stalled),
         );
+      }),
+    );
+  });
+});
+
+describe("the events of a stream since it last made progress", () => {
+  const byOwner = happened("StreamResumed", OWNER);
+
+  it.each([...PROGRESS.map((type) => happened(type)), byOwner])(
+    "are the ones after $body.type, by $meta.actor.kind",
+    (moved) => {
+      const [before, after] = [parkedFor("could_not_run"), parkedFor("effect_failed")];
+      expect(eventsSinceProgress([before, moved, before, moved, byItself, after])).toEqual([byItself, after]);
+      expect(eventsSinceProgress([before, moved])).toEqual([]);
+    },
+  );
+
+  it("are all of them when it never did", () => {
+    const history = [...REPEATED.map((type) => happened(type)), parkedFor("could_not_run"), byItself];
+    expect(eventsSinceProgress(history)).toEqual(history);
+  });
+
+  it("are the only ones that count the revisits", async () => {
+    await fc.assert(
+      fc.property(histories, (history) => {
+        const resumes = resumesByItself(eventsSinceProgress(history));
+        expect(revisitsSinceProgress(history)).toBe(resumes);
       }),
     );
   });

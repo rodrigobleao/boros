@@ -15,6 +15,7 @@ import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 import { FakeRecords } from "./records.ts";
+import { FakeRehearsalTurns } from "./rehearsal-turns.ts";
 import { RecordedTroubles } from "./troubles.ts";
 import { FakeWorld } from "./world.ts";
 
@@ -23,6 +24,7 @@ export type TestApplication = Application & {
   readonly world: FakeWorld;
   /** The parts that look at themselves. There is none until a test adds one. */
   readonly parts: Examinable[];
+  readonly rehearsalTurns: FakeRehearsalTurns;
 };
 
 /** An application over a store and a fake world, with a repeatable clock and repeatable ids. */
@@ -40,6 +42,7 @@ export function testApplication(parts: {
   troubles?: Troubles;
   quotas?: Quotas;
   disk?: Disk;
+  rehearsalTurns?: FakeRehearsalTurns;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   return {
@@ -52,6 +55,7 @@ export function testApplication(parts: {
     runtime: world,
     workspaces: world,
     gates: world,
+    rehearsalTurns: parts.rehearsalTurns ?? new FakeRehearsalTurns(),
     underWay: world,
     notifier: world,
     codeMap: world,

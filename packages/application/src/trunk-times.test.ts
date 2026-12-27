@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { systemCommandMeta } from "./dispatch.ts";
-import { handleCommand } from "./handle-command.ts";
+import { handleCommand, systemCommandMeta } from "./handle-command.ts";
 import type { StoredEvent } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { reportOf } from "./report.ts";

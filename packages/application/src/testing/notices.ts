@@ -1,4 +1,5 @@
 import { type Notice, NoticeSchema } from "../notice.ts";
+import { type QueueStopNotice, QueueStopNoticeSchema } from "../queue-stop-notice.ts";
 
 /** The notice of a merged stream of the project `shop`, for a target that takes any stream. */
 export const MERGED_NOTICE: Notice = NoticeSchema.parse({
@@ -42,4 +43,18 @@ export const PARKED_NOTICE: Notice = NoticeSchema.parse({
     turns: 1,
   },
   at: 1_766_000_000_500,
+});
+
+export const QUEUE_STOP_NOTICE: QueueStopNotice = QueueStopNoticeSchema.parse({
+  kind: "queue_stopped",
+  id: "stop-1",
+  organization: "acme",
+  project: "shop",
+  since: 1_766_000_000_000,
+  gate: "install",
+  firstLines: "ended by a signal, with exit code 134\nAborted",
+  streams: [
+    { stream: "books", lastRun: { kind: "answered", answer: "The model of a book is in place." } },
+    { stream: "maps", lastRun: { kind: "none_started" } },
+  ],
 });

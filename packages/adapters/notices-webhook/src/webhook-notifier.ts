@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
-import type { Notice, Notifier, ProjectConfig } from "@boros/application";
+import type { Notice, Notifier, ProjectConfig, QueueStopNotice } from "@boros/application";
 import { MS_PER_SECOND } from "@boros/kernel";
 import { chatMessageOf } from "./chat-message.ts";
+import { writeQueueStopForChat } from "./queue-stop-message.ts";
 
 /** A receiver that does not answer in this long is taken for down, and the notice is tried again later. */
 const TIMEOUT_MS = 10 * MS_PER_SECOND;
@@ -21,6 +22,10 @@ export function signatureOf(date: string, body: string, secret: string): string 
   return `sha256=${createHmac("sha256", secret).update(`${date}.${body}`).digest("hex")}`;
 }
 
+function writeNoticeForChat(notice: Notice | QueueStopNotice): string {
+  return "kind" in notice ? writeQueueStopForChat(notice) : chatMessageOf(notice);
+}
+
 /**
  * Sends each notice to the address that the project names, as JSON, or as a chat message when the
  * project asks. When the project names a variable that holds a secret, the notice is signed with
@@ -34,15 +39,15 @@ export class WebhookNotifier implements Notifier {
     this.environment = environment;
   }
 
-  async announce(project: ProjectConfig, notice: Notice): Promise<void> {
+  async announce(project: ProjectConfig, notice: Notice | QueueStopNotice): Promise<void> {
     const target = project.notices;
     if (!target) return;
-    const body = JSON.stringify(target.format === "chat" ? { text: chatMessageOf(notice) } : notice);
+    const body = JSON.stringify(target.format === "chat" ? { text: writeNoticeForChat(notice) } : notice);
     const secret = target.secretVariable === undefined ? undefined : this.environment[target.secretVariable];
     if (target.secretVariable !== undefined && !secret) {
       throw new Error(`The variable ${target.secretVariable}, which signs the notices, is not set.`);
     }
-    const date = String(notice.at);
+    const date = String("kind" in notice ? notice.since : notice.at);
     const response = await fetch(target.url, {
       method: "POST",
       headers: {

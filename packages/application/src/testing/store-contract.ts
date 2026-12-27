@@ -16,6 +16,7 @@ import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
 import { describeInstallationRecords } from "./store-installation-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
+import { describeQueueStops } from "./store-queue-stops-contract.ts";
 import { describeUnreadable } from "./store-unreadable-contract.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
@@ -88,7 +89,13 @@ export function describeWorkStore(
   open: () => Awaitable<WorkStore>,
   again: (store: WorkStore) => Awaitable<WorkStore>,
 ): void {
-  for (const part of [describeOpenStreams, describeUnreadable, describeLooks, describeInstallationRecords])
+  for (const part of [
+    describeOpenStreams,
+    describeUnreadable,
+    describeLooks,
+    describeInstallationRecords,
+    describeQueueStops,
+  ])
     part(name, open, again);
 
   describe(`${name}, as a log that is followed`, () => {

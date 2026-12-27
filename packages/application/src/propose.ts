@@ -32,7 +32,7 @@ import {
 } from "./proposal.ts";
 import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
 import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
-import { fitNameOfStream, MIN_QUOTE_CHARS, oneLine } from "./text.ts";
+import { fitNameOfStream, MIN_QUOTE_CHARS, OWN_STREAM_PREFIX, oneLine } from "./text.ts";
 import { PROPOSING } from "./work.ts";
 
 /**
@@ -50,9 +50,6 @@ export type Proposed = {
 };
 
 const NOTHING: Proposed = { opened: [], problems: [] };
-
-/** What starts the name of every stream that boros opens for itself, so that a person sees it in any list. */
-const OWN_PREFIX = "improve-";
 
 /**
  * How many runs a round may take: a second one when the first ended without an answer, as when
@@ -181,7 +178,7 @@ function fitted(
     const name = fitNameOfStream(proposal.name);
     const quotes = proposal.evidence.map(oneLine).filter((quote) => quote.length >= MIN_QUOTE_CHARS);
     const evidence = facts.filter((fact) => quotes.some((quote) => fact.includes(quote)));
-    const said = name === "" ? JSON.stringify(proposal.name) : `${OWN_PREFIX}${name}`;
+    const said = name === "" ? JSON.stringify(proposal.name) : `${OWN_STREAM_PREFIX}${name}`;
     if (name === "") problems.push(`The proposal ${said} was dropped: its name names nothing.`);
     else if (evidence.length === 0) {
       problems.push(`The proposal ${said} was dropped: it quotes no fact of what boros measured.`);

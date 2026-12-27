@@ -43,7 +43,7 @@ describe("a summary, as a person reads it", () => {
         {
           stream: "improve-tests",
           intent: "Make the tests pass. They fail.",
-          evidence: ["gate: tests refused work 2 times, in search", "parked: search, conflict."],
+          evidence: ["gate: tests refused work 2 times, in search", "\u001b[31mparked: search, conflict."],
           status: "parked",
           reason: "needs_authorization",
           at: 5,

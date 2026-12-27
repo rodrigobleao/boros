@@ -92,7 +92,7 @@ export function summaryLines(found: WorkSummary): string[] {
   ]);
   const proposed = found.proposed.flatMap((each) => [
     `${named(each.stream, each.intent)}  ${each.reason === undefined ? each.status : `${each.status}, ${each.reason}`}`,
-    ...each.evidence.map((fact) => `  - ${fact}`),
+    ...each.evidence.map((fact) => `  - ${withoutTerminalSequences(fact)}`),
   ]);
   const changed = found.checksThatChangedTheirMind.map(
     (each) => `${each.gate}  ${each.times} times, in ${each.streams.join(", ")}`,

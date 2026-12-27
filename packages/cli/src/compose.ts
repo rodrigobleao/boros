@@ -28,6 +28,7 @@ import type { Machine } from "./doctor-files.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { makeDataFolder } from "./folders.ts";
 import { IDS } from "./ids.ts";
+import { rehearsalTurnsIn } from "./instance-lock.ts";
 import { withGitHub } from "./issues.ts";
 import { policyHashOf } from "./policy-hash.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
@@ -149,6 +150,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     runtime,
     workspaces,
     gates,
+    rehearsalTurns: rehearsalTurnsIn(dataDir),
     underWay: underWayOf(runtime, gates),
     ...withGitHub(new WebhookNotifier(), troubles),
     codeMap,

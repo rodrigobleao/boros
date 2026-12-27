@@ -49,6 +49,10 @@ function isProgress({ body, meta }: Happened): boolean {
   return PROGRESS.has(body.type);
 }
 
+export function eventsSinceProgress<Event extends Happened>(history: readonly Event[]): readonly Event[] {
+  return history.slice(history.findLastIndex(isProgress) + 1);
+}
+
 export function revisitsSinceProgress(history: readonly Happened[]): number {
   let revisits = 0;
   let lastParkedFor: ParkReason | undefined;

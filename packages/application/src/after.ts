@@ -9,8 +9,7 @@ import {
   type Wait,
   waitOf,
 } from "@boros/kernel";
-import { systemCommandMeta } from "./dispatch.ts";
-import { handleCommand } from "./handle-command.ts";
+import { handleCommand, systemCommandMeta } from "./handle-command.ts";
 import { stoppedOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
 import type { Application, Origin, StoredEvent, WorkTransaction } from "./ports.ts";

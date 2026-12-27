@@ -8,6 +8,7 @@ import {
   changedNothing,
   countWithNoun,
   gateRefusalBehindPark,
+  listStandingQueueStops,
   type PositionInEntryLine,
   type ProjectConfig,
   positionsInEntryLine,
@@ -42,6 +43,7 @@ import { Readings } from "./readings.ts";
 import { describeReworkInOneLine, describeShareOfFirstPlanGroup, reworkLines } from "./report-lines.ts";
 import { startWakeTimer } from "./wakes.ts";
 import { showWhyParked } from "./why-parked.ts";
+import { describeStoppedQueueForStatus } from "./why-queue-stopped.ts";
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
@@ -174,15 +176,15 @@ export async function overview(app: Application): Promise<string[]> {
   return lines;
 }
 
-/**
- * What `boros status` prints: how many streams of the project are under way, neither merged nor parked,
- * and how many reached the trunk in the days that `boros summary` reads by default; then the overview.
- * The two numbers are the ones that the API gives of the whole boros, counted in the same place.
- */
 export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
   const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
   const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
-  return [`${underWay} under way, ${merged} merged in the last ${hours} hours`, ...(await overview(app))];
+  const stops = await listStandingQueueStops(app);
+  return [
+    `${underWay} under way, ${merged} merged in the last ${hours} hours`,
+    ...stops.map(describeStoppedQueueForStatus),
+    ...(await overview(app)),
+  ];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

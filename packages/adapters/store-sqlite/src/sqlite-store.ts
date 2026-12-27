@@ -4,10 +4,13 @@ import {
   type Awaitable,
   type Cursor,
   type InstallationRecord,
+  isAnotherQueueStopStanding,
+  isQueueStopStanding,
   type Look,
   type Origin,
   type PendingEffect,
   type PlacedEvent,
+  type QueueStop,
   type RecordedCommand,
   type RefusalOfUpdateRead,
   type StoredEvent,
@@ -26,7 +29,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
-import { eventIn, installationRecordIn, lookIn, pendingIn, toCursor } from "./rows.ts";
+import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING, SCHEMA_VERSION } from "./schema.ts";
 
 const StreamRowSchema = z.object({ stream: z.string() });
@@ -188,6 +191,29 @@ class SqliteTransaction implements WorkTransaction {
       .get("updateRefused", tried);
     if (row === undefined) return "none";
     return installationRecordIn(row).length === 0 ? "unreadable" : "readable";
+  }
+
+  recordQueueStop(stop: QueueStop): void {
+    if (isAnotherQueueStopStanding(stop, this.queueStopsOf(stop))) return;
+    this.db
+      .prepare(
+        "insert into queue_stops (organization, project, id, body) values (?, ?, ?, ?) on conflict do nothing",
+      )
+      .run(stop.organization, stop.project, stop.id, JSON.stringify(stop));
+  }
+
+  replaceQueueStop(stop: QueueStop): void {
+    if (isQueueStopStanding(stop) && isAnotherQueueStopStanding(stop, this.queueStopsOf(stop))) return;
+    this.db
+      .prepare("update queue_stops set body = ? where organization = ? and project = ? and id = ?")
+      .run(JSON.stringify(stop), stop.organization, stop.project, stop.id);
+  }
+
+  queueStopsOf({ organization, project }: Origin): QueueStop[] {
+    return this.db
+      .prepare("select body from queue_stops where organization = ? and project = ? order by position")
+      .all(organization, project)
+      .flatMap(queueStopIn);
   }
 }
 

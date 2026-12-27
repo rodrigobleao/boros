@@ -8,14 +8,12 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import { type EndingOfRound, type GateRunner, RoundCutShort } from "../gate-runner.ts";
-import type { Notice } from "../notice.ts";
 import type {
   AgentRuntime,
   CodeMap,
   CodeMapRequest,
   GateRequest,
   MarkLeft,
-  Notifier,
   SealLabel,
   UnderWay,
   Work,
@@ -25,6 +23,7 @@ import type { ProjectConfig } from "../project.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { FakeNotifier } from "./fake-notifier.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
@@ -44,18 +43,14 @@ const keyOf = (ref: EffectRef) => `${ref.stream}/${ref.id}`;
  * that the adapter of git passes. A run writes a file of its stream there, so every run leaves work
  * to commit, and two streams clash only when a test makes them.
  */
-export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier, UnderWay, CodeMap {
+export class FakeWorld
+  extends FakeNotifier
+  implements AgentRuntime, Workspaces, GateRunner, UnderWay, CodeMap
+{
   readonly log: string[] = [];
   /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
   readonly stopped: Work[] = [];
   left: Work[] = [];
-  /**
-   * Every notice that was delivered, in order, to a project that wants notices. A notice delivered
-   * twice is here twice; one announced for a project with no notices is not here at all.
-   */
-  readonly notices: Notice[] = [];
-  /** What delivering a notice does besides being recorded: nothing, unless a test makes it fail. */
-  onNotice: (notice: Notice) => void = () => {};
   /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
   /** Every round of gates, as it was asked for. */
@@ -277,12 +272,6 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.maps.push(request);
     this.log.push(`map ${request.workspace.stream}`);
     return this.onMap(request);
-  }
-
-  async announce(project: ProjectConfig, notice: Notice): Promise<void> {
-    if (!project.notices) return;
-    this.onNotice(notice);
-    this.notices.push(notice);
   }
 
   async changes(_project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change> {
