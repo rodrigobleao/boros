@@ -769,6 +769,13 @@ A project may name checks at its remote: the workflows that its forge runs on ev
 The gates of this machine, which are the cheap ones, come first, and a step is sealed when they pass on it: nothing of it goes to the remote, and its round does not say that the remote passed.
 Once the last step is sealed, and before the change is assessed and reviewed, boros takes the sealed commit to a branch of its own at the remote, `boros/checks/` and the name of the stream.
 Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
+A refusal is answered only when every check listed for that commit has ended, or at the time limit of the project, and then its last words name the checks that did not end.
+Answered sooner, it would bring a push of the retry that cancels the checks still at work, and each round would show what one check found and hide the rest.
+When several checks refused, the refusal gives each of them in turn: which check it is, how it ended, where it is seen and the end of what it printed, or that without the end when its log cannot be had.
+All of it fits in the 2,000 characters that a report keeps, so the report does not cut it again.
+What the headings and the closing sentences leave of that room is shared alike by the ends, and what one does not use goes to the others, so a long end never pushes out a short one.
+An end that is longer than its share loses its start, with a mark there.
+When a share would be too small to be of use, the first checks in order are given with their ends, and the others are only named.
 A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review.
 After every rebase the gates of this machine run, and the remote is asked again only when the rebase changed the files.
 It is asked then about one stream of a project at a time, the first of the line to enter the trunk, so its answer is still about the trunk that the stream enters; about the whole change, before the review, it is asked for all streams side by side.
@@ -800,6 +807,7 @@ When no rung is left the stream is parked as `attempts_exhausted`, and taking it
 
 A refusal of the whole change by these checks, after its last seal or on top of a trunk that moved, may be about lines that any of its steps wrote.
 So boros reads the places that the check printed, each a path, a colon and a number, in all that the adapter answered and before it is cut for the report, and asks the workspaces which steps wrote those lines.
+When several checks refused, those are the places in the ends that the refusal gives.
 A path is only looked up among the files that the stream changed, and is never handed to git: one that is none of them names no step.
 The step of a line is the one whose commit last wrote it.
 The number counts lines of the commit that was judged, so when that commit holds another version of the file than the branch, or the line is of the trunk, the steps that changed the file are named in its place.
@@ -834,11 +842,12 @@ The same holds for a check that ran and said it could tell nothing: the mutation
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and checks that did not end in the time of the project.
 Annotations that cannot be read leave the job as one that did not judge.
 When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
+So the log of every check that failed is read before the answer, wherever the check comes in the order.
 A check may have several runs on one commit: a job that the forge ran again, or the same job in another workflow run.
-A run that refused the work refuses it whatever a later run of the same commit says, since an honest run again makes a new commit.
-A run that has not ended is waited for, since it may still refuse the work.
+A run that refused the work refuses it whatever a later run of the same commit says, since an honest run again makes a new commit, and a check with such a run counts as ended.
+Any other check with a run that has not ended is waited for, since that run may still refuse the work.
 A run that was skipped ran nothing: it passes a check only when every run of the check was skipped, and it is not counted as a time the check was run.
-The detail of a refusal that is cut keeps its first line, which names the check and where to see it, and its end.
+The detail of a refusal that is cut, as that of one check alone may be, keeps its first line, which names the check and where to see it, and its end.
 That of a gate, a check or a setup command that could not run keeps its beginning, which says why.
 
 The checks are asked once more after a stream entered the trunk, about the commit that took it: the trunk as the remote holds it after the entry.

@@ -1,4 +1,10 @@
-import { type CommitId, GateNameSchema, type GateOutcome, type Place } from "@boros/kernel";
+import {
+  type CommitId,
+  GateNameSchema,
+  type GateOutcome,
+  MAX_GATE_DETAIL_CHARS,
+  type Place,
+} from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { ProjectConfig } from "../project.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
@@ -19,6 +25,8 @@ export type ChecksUnderTest = {
 
 /** The why of a refusal, the way a check would print it. */
 const WHY = "3 tests failed in the cart";
+
+const WHY_OF_LATER_REFUSAL = "a flaw was found in a package";
 
 /** The name of a job of a matrix, as a forge gives them: far longer than a gate name holds. */
 const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
@@ -79,6 +87,75 @@ export function describeRemoteChecks(
         { kind: "refused", name: "mutation", why: WHY },
       ]);
       expect(refusalOf(await checks.judge(project, refused)).gate).toBe("mutation");
+    });
+
+    it("wait for a check that still runs, though another refused the work, and name it when it refuses too and is first by name", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refuses-later", name: "audit", why: WHY_OF_LATER_REFUSAL },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("audit");
+      expect(detail).toContain(WHY_OF_LATER_REFUSAL);
+    });
+
+    it("give the end of what each check printed, when two refused the work", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "ended-well", name: "lint" },
+        { kind: "refused", name: "audit", why: WHY_OF_LATER_REFUSAL },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("audit");
+      expect(detail.split("\n")[0]).toContain("The check audit ");
+      expect(detail.indexOf(WHY_OF_LATER_REFUSAL)).toBeLessThan(detail.indexOf("\nThe check verify "));
+      expect(detail.indexOf(WHY)).toBeGreaterThan(detail.indexOf("\nThe check verify "));
+    });
+
+    it.each([
+      { place: "first", long: "audit", short: "verify" },
+      { place: "last", long: "verify", short: "audit" },
+    ])(
+      "leave whole the end of a check that refused the work beside one that printed far more than the room and comes $place",
+      async ({ long, short }) => {
+        const { checks, project, commit } = await make();
+        const whole = Array.from({ length: 20 }, (_, line) => `price.ts:${line + 1}: ${WHY}`).join("\n");
+        const refused = await commit([
+          { kind: "refused", name: long, why: `${"x".repeat(2 * MAX_GATE_DETAIL_CHARS)}the last words` },
+          { kind: "refused", name: short, why: whole },
+        ]);
+        const { gate, detail } = refusalOf(await checks.judge(project, refused));
+        expect(gate).toBe("audit");
+        expect(detail).toContain(`\n${whole}`);
+        expect(detail).toContain("xthe last words");
+        expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+      },
+    );
+
+    it("name each check that refused the work when they are too many to give the end of what each printed", async () => {
+      const { checks, project, commit } = await make();
+      const names = Array.from({ length: 30 }, (_, index) => `check-${index + 10}`);
+      const why = "x".repeat(MAX_GATE_DETAIL_CHARS);
+      const refused = await commit(names.map((name) => ({ kind: "refused", name, why })));
+      const { detail } = refusalOf(await checks.judge(project, refused));
+      for (const name of names) expect(detail).toContain(name);
+      expect(detail.split("\n").at(-1)).toMatch(
+        /^These checks refused the work too: (check-\d\d, )+check-39\.$/,
+      );
+    });
+
+    it("refuse the work by the check that refused it, and name last the one that did not end in time", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "never-ends", name: "audit" },
+        { kind: "refused", name: "verify", why: WHY },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("verify");
+      expect(detail).toContain(WHY);
+      expect(detail.split("\n").at(-1)).toContain("audit");
     });
 
     it("fail, and refuse nothing, for a commit that no check was started for: nothing judged it", async () => {

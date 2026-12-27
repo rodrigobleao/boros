@@ -102,7 +102,7 @@ describe("the checks that GitHub runs on a commit", () => {
     });
   });
 
-  it("name last the other checks that refused the work, after what the first one printed", async () => {
+  it("tell every check that refused the work, in the order of their names, with the end of what it printed, or by its heading alone when its log cannot be had", async () => {
     const opened = await stage.open();
     const { checks, project } = checksOf(
       opened,
@@ -114,16 +114,13 @@ describe("the checks that GitHub runs on a commit", () => {
           run("audit", "completed", "timed_out", 9),
         ],
       ],
-      {
-        [`/repos/${REPOSITORY}/actions/jobs/9/logs`]: { status: 302, headers: { location: "/blob/9" } },
-        "/blob/9": { status: 200, body: "too slow\n" },
-      },
+      { ...logAt(9, "too slow\n"), ...logAt(7, "3 tests failed\n") },
     );
 
     expect(await checks.judge(project, COMMIT)).toEqual({
       kind: "failed",
       gate: "audit",
-      detail: `The check audit at the remote ended as timed_out. https://github.com/${REPOSITORY}/runs/9\nThe end of what it printed:\ntoo slow\n\nThese checks refused the work too: mutation, verify.`,
+      detail: `The check audit at the remote ended as timed_out. https://github.com/${REPOSITORY}/runs/9\nThe end of what it printed:\ntoo slow\n\nThe check mutation at the remote ended as failure. https://github.com/${REPOSITORY}/runs/2\nThe check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n`,
       certain: false,
     });
   });
@@ -209,6 +206,49 @@ describe("the checks that GitHub runs on a commit", () => {
     const mixed = [run("a-done", "completed", "success", 1), run("verify", "in_progress", null, 2)];
     const slow = checksOf(await stage.open(), [mixed]);
     expect(await slow.checks.judge(slow.project, COMMIT)).toMatchObject({ gate: "verify" });
+  });
+
+  it("are not answered while one still runs, though another refused the work: no log is asked for until all ended", async () => {
+    const opened = await stage.open();
+    const refused = run("verify", "completed", "failure", 7);
+    const { checks, project, waits } = checksOf(
+      opened,
+      [
+        [refused, run("audit", "queued", null, 2)],
+        [refused, run("audit", "in_progress", null, 2)],
+        [refused, run("audit", "completed", "success", 2)],
+      ],
+      logAt(7, "3 tests failed\n"),
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n`,
+    });
+    expect(waits).toEqual([15_000, 15_000]);
+    const listing = `GET ${RUNS}`;
+    const log = `GET /repos/${REPOSITORY}/actions/jobs/7/logs`;
+    expect(opened.github.asked()).toEqual([listing, listing, listing, log, "GET /blob/7"]);
+  });
+
+  it("refuse the work by the one that refused it when others do not end in the time of the project, and name those last", async () => {
+    const opened = await stage.open();
+    const slow = [run("zip", "queued", null, 9), run("audit", "in_progress", null, 2)];
+    const { checks, project, waits } = checksOf(
+      opened,
+      [[...slow, run("verify", "completed", "failure", 7), run("build", "completed", "stale", 4)]],
+      logAt(7, "3 tests failed\n"),
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: build (stale).\nThese checks did not end in 10 minutes: audit, zip.`,
+    });
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(10 * MS_PER_MINUTE);
+    const logs = opened.github.asked().filter((call) => call !== `GET ${RUNS}`);
+    expect(logs).toEqual([`GET /repos/${REPOSITORY}/actions/jobs/7/logs`, "GET /blob/7"]);
   });
 
   it("do not follow the address of a log that is reached another way than the API is", async () => {

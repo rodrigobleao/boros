@@ -28,6 +28,14 @@ function runOf(id: number, check: RanCheck, suite: number) {
   };
 }
 
+type ListedRun = { readonly id: number; check: RanCheck; readonly suite: number };
+
+function endChecksThatRefuseLater(listed: readonly ListedRun[]): void {
+  for (const run of listed) {
+    if (run.check.kind === "refuses-later") run.check = { ...run.check, kind: "refused" };
+  }
+}
+
 const BRANCH_SUITE = 1;
 const TRUNK_SUITE = 2;
 const SUITES = [
@@ -40,16 +48,23 @@ const RERUN = new RegExp(`^/repos/${REPOSITORY}/actions/jobs/(\\d+)/rerun$`);
 describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
   const { github, helper } = await stage.open();
   const answers = new Map<string, FakeAnswer>();
+  const listings = new Map<string, ListedRun[]>();
   // The list that each run is part of, and the check that it ran: a job that is run again joins its list.
-  const jobs = new Map<number, { listed: object[]; check: RanCheck; suite: number }>();
+  const jobs = new Map<number, { listed: ListedRun[]; check: RanCheck; suite: number }>();
   let runs = 0;
-  const ran = (listed: object[], check: RanCheck, suite: number) => {
+  const ran = (listed: ListedRun[], check: RanCheck, suite: number) => {
     runs += 1;
     jobs.set(runs, { listed, check, suite });
-    listed.push(runOf(runs, check, suite));
+    listed.push({ id: runs, check, suite });
     return runs;
   };
   github.answer = (call) => {
+    const listed = listings.get(call.path);
+    if (listed) {
+      const check_runs = listed.map(({ id, check, suite }) => runOf(id, check, suite));
+      endChecksThatRefuseLater(listed);
+      return { status: 200, body: { check_runs } };
+    }
     const job = jobs.get(Number(RERUN.exec(call.path)?.[1]));
     if (call.method !== "POST" || !job) return answers.get(call.path);
     ran(job.listed, job.check, job.suite);
@@ -61,10 +76,10 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
   const commitWith = (checks: readonly RanCheck[], suite: number) => {
     commits += 1;
     const commit = CommitIdSchema.parse(commits.toString(16).padStart(40, "0"));
-    const check_runs: object[] = [];
+    const listed: ListedRun[] = [];
     for (const check of checks) {
-      const id = ran(check_runs, check, suite);
-      if (check.kind !== "refused") continue;
+      const id = ran(listed, check, suite);
+      if (check.kind !== "refused" && check.kind !== "refuses-later") continue;
       answers.set(`/repos/${REPOSITORY}/actions/jobs/${id}/logs`, {
         status: 302,
         headers: { location: `/blob/${id}` },
@@ -72,7 +87,7 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
       answers.set(`/blob/${id}`, { status: 200, body: `${check.why}\n` });
     }
     const about = `/repos/${REPOSITORY}/commits/${commit}`;
-    answers.set(`${about}/check-runs?per_page=100&filter=all`, { status: 200, body: { check_runs } });
+    listings.set(`${about}/check-runs?per_page=100&filter=all`, listed);
     answers.set(`${about}/check-suites?per_page=100`, { status: 200, body: { check_suites: SUITES } });
     return commit;
   };

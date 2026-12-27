@@ -1,6 +1,7 @@
 import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from "@boros/kernel";
 import { clipTo } from "../ask-runtime.ts";
 import type { ProjectConfig } from "../project.ts";
+import { shareDetailAmongRefusingChecks } from "../refusing-checks.ts";
 import type { RemoteChecks, TrunkJudgement } from "../remote-checks.ts";
 
 /**
@@ -11,6 +12,7 @@ import type { RemoteChecks, TrunkJudgement } from "../remote-checks.ts";
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }
   | { readonly kind: "refused"; readonly name: string; readonly why: string }
+  | { readonly kind: "refuses-later"; readonly name: string; readonly why: string }
   | { readonly kind: "never-ends"; readonly name: string }
   | { readonly kind: "not-judged"; readonly name: string };
 
@@ -24,6 +26,11 @@ function gateOf(check: RanCheck): string {
   return clipTo(check.name, MAX_GATE_NAME_CHARS);
 }
 
+function nameEndlessChecks(checks: readonly RanCheck[]): string[] {
+  const endless = checks.filter((check) => check.kind === "never-ends").map((check) => check.name);
+  return endless.length === 0 ? [] : [`These checks never ended: ${endless.join(", ")}.`];
+}
+
 /**
  * What the port promises of checks that ended as they did. A check that never ends is refused at
  * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
@@ -33,14 +40,16 @@ function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
   if (checks.length === 0) throw notJudged(commit, "no check was started for it.");
   // The adapter reads the checks in the order of their names, so the one named is the first by name.
   const named = [...checks].sort((one, other) => one.name.localeCompare(other.name));
-  for (const check of named) {
-    if (check.kind === "refused") {
-      return {
-        kind: "failed",
-        gate: gateOf(check),
-        detail: `The check ${check.name} refused the work:\n${check.why}`,
-      };
-    }
+  const refusing = named.filter((check) => check.kind === "refused" || check.kind === "refuses-later");
+  const [first] = refusing;
+  if (first) {
+    const told = refusing.map(({ name, why }) => ({
+      name,
+      heading: `The check ${name} refused the work:`,
+      printed: why,
+    }));
+    const detail = shareDetailAmongRefusingChecks(told, nameEndlessChecks(named));
+    return { kind: "failed", gate: gateOf(first), detail };
   }
   const endless = named.find((check) => check.kind === "never-ends");
   if (endless)

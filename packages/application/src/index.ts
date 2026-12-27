@@ -109,6 +109,7 @@ export {
   RuntimeQuotaSchema,
 } from "./quota.ts";
 export type { NamedLine } from "./refused-lines.ts";
+export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./refusing-checks.ts";
 export { listenForStop, type OrderToStop, type Rehearsal, rehearseTrunk } from "./rehearsal.ts";
 export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./rehearsal-finding.ts";
 export { isCheckCoveredByCertainName, type RemoteChecks, type TrunkJudgement } from "./remote-checks.ts";

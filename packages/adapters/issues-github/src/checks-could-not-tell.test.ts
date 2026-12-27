@@ -65,6 +65,41 @@ describe("a check that ran and said it could tell nothing about the change", () 
     expect(changed()).toEqual([]);
   });
 
+  it("refuses nothing either when it comes after one that refused the work and before another", async () => {
+    const opened = await stage.open();
+    const runs = [failed("audit", 3), failed("mutation", 5), failed("verify", 7), passed("lint", 2)];
+    const { checks, project, changed } = checksOf(
+      opened,
+      [[...runs, run("build", "completed", "stale", 4)]],
+      {
+        ...logAt(3, "a flaw was found\n"),
+        ...logAt(5, BLIND),
+        ...logAt(7, "3 tests failed\n"),
+      },
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "audit",
+      detail: `The check audit at the remote ended as failure. ${SEEN(3)}\nThe end of what it printed:\na flaw was found\n\nThe check verify at the remote ended as failure. ${SEEN(7)}\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: mutation (failure), build (stale).`,
+    });
+    expect(changed()).toEqual([]);
+  });
+
+  it("leaves the only check that refused the work to be told with all that is kept of its log", async () => {
+    const opened = await stage.open();
+    const { checks, project } = checksOf(opened, [[failed("audit", 3), failed("mutation", 5)]], {
+      ...logAt(3, `${"x".repeat(7_000)}\n`),
+      ...logAt(5, BLIND),
+    });
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "audit",
+      detail: `The check audit at the remote ended as failure. ${SEEN(3)}\nThe end of what it printed:\n${"x".repeat(5_999)}\n\nThese checks did not end well either: mutation (failure).`,
+    });
+  });
+
   it("does not end the wait while another check runs, which may still refuse the work", async () => {
     const opened = await stage.open();
     const blind = failed("mutation", 5);
@@ -79,6 +114,20 @@ describe("a check that ran and said it could tell nothing about the change", () 
 
     expect(await checks.judge(project, COMMIT)).toMatchObject({ kind: "failed", gate: "lint" });
     expect(waits).toEqual([15_000]);
+  });
+
+  it("is passed over at the time limit too: the check that did not end is the one that is named", async () => {
+    const { checks, project } = checksOf(
+      await stage.open(),
+      [[failed("mutation", 5), run("verify", "in_progress", null, 7)]],
+      logAt(5, BLIND),
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: "The check verify at the remote did not end in 10 minutes.",
+    });
   });
 
   it("is not run again, nor is a check beside it that GitHub ended", async () => {
