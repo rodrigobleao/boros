@@ -48,12 +48,7 @@ export class Opening<App extends Opened> {
   private readonly tell: (line: string) => void;
   private made: App | undefined;
 
-  constructor(
-    command: string,
-    dataDir: string,
-    make: () => App,
-    tell: (line: string) => void = (line) => process.stderr.write(line),
-  ) {
+  constructor(command: string, dataDir: string, make: () => App, tell: (line: string) => void) {
     this.command = command;
     this.dataDir = dataDir;
     this.make = make;
