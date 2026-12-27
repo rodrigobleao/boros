@@ -2,6 +2,7 @@ import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import {
   BriefSchema,
+  MAX_ENDING_CHARS,
   REVIEW_VERDICT_JSON_SCHEMA,
   ReviewVerdictSchema,
   RUN_VERDICT_JSON_SCHEMA,
@@ -142,6 +143,45 @@ describe("a run that its runtime put off", () => {
 
   it("holds the whole runtime when it names no model", () => {
     expect(RunEndingSchema.parse({ kind: "postponed", why: "Out of quota." })).not.toHaveProperty("model");
+  });
+});
+
+describe("what a runtime says of a run that did not answer", () => {
+  it.each(["failed", "postponed"])(
+    "is taken as long as the limit when the run %s, and refused one longer",
+    (kind) => {
+      const isRead = (why: string) => RunEndingSchema.safeParse({ kind, why }).success;
+      expect(isRead("w".repeat(MAX_ENDING_CHARS))).toBe(true);
+      expect(isRead("w".repeat(MAX_ENDING_CHARS + 1))).toBe(false);
+    },
+  );
+});
+
+describe("a run that failed", () => {
+  const failed = { kind: "failed", why: "The run passed its time limit of 60 minutes and was stopped." };
+
+  it("may say that its time limit ended it, and no other cause", () => {
+    const pastLimit = { ...failed, cause: "time_limit" };
+    expect(RunEndingSchema.parse(pastLimit)).toEqual(pastLimit);
+    for (const cause of ["stopped", "", null, true]) {
+      expect(RunEndingSchema.safeParse({ ...failed, cause }).success, String(cause)).toBe(false);
+    }
+  });
+
+  it("reads from a report written before it had a cause or a time of its commands, with neither", () => {
+    const report = { ending: failed, usage: NO_USAGE };
+    const read = RunReportSchema.parse(report);
+    expect(read).toEqual(report);
+    expect(read.ending).not.toHaveProperty("cause");
+    expect(read.usage).not.toHaveProperty("commandsMs");
+  });
+
+  it("keeps in its report the cause and how much of its time went to commands", () => {
+    const report = {
+      ending: { ...failed, cause: "time_limit" },
+      usage: { ...NO_USAGE, durationMs: 64_000, commandsMs: 41_000, notKnown: true },
+    };
+    expect(RunReportSchema.parse(report)).toEqual(report);
   });
 });
 

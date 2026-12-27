@@ -3,6 +3,7 @@ import {
   addUsage,
   type CommandId,
   evolve,
+  type Feedback,
   type Finding,
   type GateFailure,
   isParkedAsAfterEnded,
@@ -118,6 +119,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "RunFailed":
     case "RunWithoutTurn":
     case "RunOutOfReach":
+    case "RunPastLimit":
     case "RunBlockedOutside":
     case "SetupCouldNotRun":
     case "RunPostponed":
@@ -192,15 +194,12 @@ export function madeBy(history: readonly StoredEvent[], step: number): string | 
   return ranBy(started.body);
 }
 
-/**
- * An attempt at a step that was not enough: which one, who made it, and what stopped it. Either its
- * run gave up and said why, or a gate refused its work and printed why.
- */
 export type FailedAttempt = {
   readonly attempt: number;
   readonly by: string;
   readonly stopped:
     | { readonly kind: "run_failed" | "out_of_reach"; readonly why: string }
+    | Pick<Extract<Feedback, { kind: "past_limit" }>, "kind" | "timeWentTo">
     | ({ readonly kind: "gate_failed" } & GateFailure);
 };
 
@@ -210,6 +209,8 @@ function whatStoppedAttempt(body: StoredEvent["body"]): FailedAttempt["stopped"]
       return { kind: "run_failed", why: body.why };
     case "RunOutOfReach":
       return { kind: "out_of_reach", why: body.why };
+    case "RunPastLimit":
+      return { kind: "past_limit", timeWentTo: body.timeWentTo };
     case "GatesFailed":
       return { kind: "gate_failed", gate: body.gate, detail: body.detail };
     default:
@@ -217,11 +218,6 @@ function whatStoppedAttempt(body: StoredEvent["body"]): FailedAttempt["stopped"]
   }
 }
 
-/**
- * The attempts at a step that failed, in order, since the stream was last planned: a run that gave
- * up, or work that the gates refused. A new plan of what is left starts the list over, because the
- * step at that place is another one from then on.
- */
 export function failedAttempts(history: readonly StoredEvent[], step: number): FailedAttempt[] {
   let failed: FailedAttempt[] = [];
   let run: Pick<FailedAttempt, "attempt" | "by"> | undefined;

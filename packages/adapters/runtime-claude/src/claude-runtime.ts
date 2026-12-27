@@ -156,7 +156,7 @@ export class ClaudeRuntime implements VendorRuntime {
     let lastResort: NodeJS.Timeout | undefined;
     const end = () => {
       // Asked to end, the session still says what it consumed. One that does not answer is ended.
-      observer.stop();
+      observer.stop(this.now());
       void session.interrupt().catch(() => undefined);
       lastResort = setTimeout(() => abort.abort(), INTERRUPT_GRACE_MS);
       lastResort.unref();
@@ -166,7 +166,7 @@ export class ClaudeRuntime implements VendorRuntime {
 
     try {
       for await (const message of session) {
-        if (observer.see(message) === "ended") break;
+        if (observer.see(message, this.now()) === "ended") break;
       }
     } catch (error) {
       observer.broke(error);

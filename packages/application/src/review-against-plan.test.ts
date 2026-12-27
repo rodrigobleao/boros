@@ -8,6 +8,7 @@ import { runUntilIdle } from "./run.ts";
 import type { ReviewVerdict } from "./run-contract.ts";
 import { NO_REPLAN_POLICY, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { historyOf, plan, statusOf, stream } from "./testing/requests.ts";
+import { NO_RUN_IN_THE_LOG, toldOfOneRun } from "./testing/run-times.ts";
 
 const threeSteps = PlanSchema.parse([
   { title: "Add the model", instructions: "Create the book model." },
@@ -128,6 +129,7 @@ describe("a stream whose review found a step that contradicts a rule of the repo
         "The steps after it, which were asked like this and are planned again too:\n\nAdd the page\nShow the books.",
         "When a step is done, these checks of the project run on it, and every one has to pass:\n- tests: `run-the-tests`",
         "Use as few steps as the work has.",
+        toldOfOneRun("30 minutes"),
         [
           "boros makes the branch, commits each step and merges the work into the trunk by itself.",
           "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",
@@ -163,6 +165,7 @@ const reviewed: ReplanBriefInput = {
   gates,
   guidance: "Use as few steps as the work has.",
   feedback: { kind: "review_rejected", findings: found },
+  runTimes: NO_RUN_IN_THE_LOG,
 };
 
 describe("the brief of a new plan for a change that was reviewed", () => {

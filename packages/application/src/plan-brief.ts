@@ -3,6 +3,8 @@ import { commandsOf } from "./brief.ts";
 import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
 import { DONE_BY_BOROS } from "./done-by-boros.ts";
 import type { GateSpec } from "./project.ts";
+import type { RunTimes } from "./run-times.ts";
+import { describeWhatFitsOneRun } from "./run-times-told.ts";
 
 export type PlanBriefInput = {
   readonly intent: string;
@@ -13,6 +15,7 @@ export type PlanBriefInput = {
   /** The map of the project, when the project asks for one and it could be made. */
   readonly map?: string | undefined;
   readonly commentRule?: CommentRule | undefined;
+  readonly runTimes: RunTimes;
 };
 
 const FRAME =
@@ -56,6 +59,7 @@ export function planBriefOf(input: PlanBriefInput): string {
     input.designNotes ?? "",
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
     READERS,
+    describeWhatFitsOneRun(input.runTimes),
     DONE_BY_BOROS,
     ANSWER,
   ]

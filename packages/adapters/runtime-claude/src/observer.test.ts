@@ -21,6 +21,7 @@ describe("the report of a run of Claude Code", () => {
       costMicroUsd: 42_100,
       durationMs: 4_200,
       turns: 5,
+      commandsMs: 0,
       model: "claude-sonnet-5-5",
     });
     expect(readSessionRef(report.session ?? "")).toMatchObject({
@@ -47,11 +48,11 @@ describe("the report of a run of Claude Code", () => {
 
   it("tells every message that is the end of a turn, and only those", () => {
     const observer = new RunObserver(undefined, 0, LIMITS, "write");
-    expect(observer.see(init)).toBe("going");
-    expect(observer.see(assistant("Working."))).toBe("going");
-    expect(observer.see({ type: "something_new", payload: 1 })).toBe("going");
-    expect(observer.see("not even an object")).toBe("going");
-    expect(observer.see(result())).toBe("ended");
+    expect(observer.see(init, 10_000)).toBe("going");
+    expect(observer.see(assistant("Working."), 10_000)).toBe("going");
+    expect(observer.see({ type: "something_new", payload: 1 }, 10_000)).toBe("going");
+    expect(observer.see("not even an object", 10_000)).toBe("going");
+    expect(observer.see(result(), 10_000)).toBe("ended");
   });
 
   it.each([
@@ -79,7 +80,7 @@ describe("the report of a run of Claude Code", () => {
 
   it("fails the run, with its counts said to be not known, when Claude Code spoke and ended without a result", () => {
     const observer = new RunObserver(undefined, 10_000, LIMITS, "write");
-    observer.see(init);
+    observer.see(init, 10_000);
     observer.broke(new Error("the process exited with code 1"));
     const report = observer.report(11_000);
 
@@ -87,7 +88,7 @@ describe("the report of a run of Claude Code", () => {
       kind: "failed",
       why: "Claude Code ended without a result. the process exited with code 1",
     });
-    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1_000, notKnown: true });
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1_000, commandsMs: 0, notKnown: true });
     expect(RunReportSchema.parse(report).usage.notKnown).toBe(true);
     expect(readSessionRef(report.session ?? "").id).toBe(SESSION);
   });
@@ -98,6 +99,7 @@ describe("the report of a run of Claude Code", () => {
     expect(report.usage).toEqual({
       ...NO_USAGE,
       durationMs: 4_200,
+      commandsMs: 0,
       notKnown: true,
       model: "claude-sonnet-5-5",
     });
@@ -114,7 +116,7 @@ describe("the report of a run of Claude Code", () => {
     });
     const report = reportOf([init, refusedCredential]);
     expect(report.ending.kind).toBe("failed");
-    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 4_200 });
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 4_200, commandsMs: 0 });
   });
 });
 
@@ -152,7 +154,7 @@ describe("a session of Claude Code that never said anything", () => {
   it("is a failure of the run once the session said a message of any kind", () => {
     for (const first of [init, { type: "something_new" }]) {
       const observer = new RunObserver(undefined, 0, LIMITS, "write");
-      observer.see(first);
+      observer.see(first, 0);
       observer.broke(new Error("the process exited with code 1"));
       expect(observer.report(1).ending.kind).toBe("failed");
     }
@@ -160,7 +162,7 @@ describe("a session of Claude Code that never said anything", () => {
 
   it("is a failure of the run, with zero turns, when the run was told to stop before the session spoke", () => {
     const observer = new RunObserver(undefined, 0, LIMITS, "write");
-    observer.stop();
+    observer.stop(0);
     observer.broke(new Error("The operation was aborted"));
     const report = observer.report(1);
     expect(report.ending).toEqual({
@@ -224,11 +226,10 @@ describe("a run that picks up a session", () => {
 
   it("reads past the result that answered a notice the session before left, to the answer to the prompt", () => {
     const observer = new RunObserver(before, 0, LIMITS, "write");
-    expect(observer.see(noticeAnswered)).toBe("going");
-    expect(observer.see({ ...noticeAnswered, structured_output: null })).toBe("going");
-    expect(observer.see(result({ modelUsage: totals(1_500, 0, 50_000, 900), total_cost_usd: 0.05 }))).toBe(
-      "ended",
-    );
+    expect(observer.see(noticeAnswered, 0)).toBe("going");
+    expect(observer.see({ ...noticeAnswered, structured_output: null }, 0)).toBe("going");
+    const answered = result({ modelUsage: totals(1_500, 0, 50_000, 900), total_cost_usd: 0.05 });
+    expect(observer.see(answered, 0)).toBe("ended");
     const report = observer.report(1);
     expect(report.ending).toEqual({
       kind: "answered",
@@ -248,12 +249,12 @@ describe("a run that picks up a session", () => {
     ["an error", { subtype: "error_during_execution", is_error: true }],
   ])("ends at the first result of a resumed session when it has %s", (_, parts) => {
     const observer = new RunObserver(before, 0, LIMITS, "write");
-    expect(observer.see({ ...noticeAnswered, ...parts })).toBe("ended");
+    expect(observer.see({ ...noticeAnswered, ...parts }, 0)).toBe("ended");
   });
 
   it("ends at a result with no turn and no answer in a session that was not resumed", () => {
     const observer = new RunObserver(undefined, 0, LIMITS, "write");
-    expect(observer.see(noticeAnswered)).toBe("ended");
+    expect(observer.see(noticeAnswered, 0)).toBe("ended");
     expect(observer.report(1).ending).toEqual({
       kind: "failed",
       why: "The agent ended without the answer that was asked. No response requested.",

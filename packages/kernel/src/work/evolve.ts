@@ -21,14 +21,19 @@ import {
   afterStopping,
   afterWorkStopped,
 } from "./evolve-steering.ts";
-import { afterRunBlockedOutside, afterRunWithoutTurn, afterSetupCouldNotRun } from "./evolve-step.ts";
+import {
+  afterRunBlockedOutside,
+  afterRunWithoutTurn,
+  afterSetupCouldNotRun,
+  outsideOfStepsAfterSeal,
+} from "./evolve-step.ts";
 import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { Feedback } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "./trunk.ts";
 
-type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPostponed">;
+type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPastLimit" | "RunPostponed">;
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
@@ -42,15 +47,6 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
   };
 }
 
-function outsideOfStepsAfterSeal(
-  sealing: Progress,
-  event: EventOf<"StepSealed">,
-): Progress["outsideOfSteps"] {
-  return sealing.plan.map((_, step) =>
-    step === sealing.step ? event.outside : sealing.outsideOfSteps[step],
-  );
-}
-
 /**
  * The next step starts clean: nothing of the runs of the step before is carried into it, and nothing
  * that was let in, since its change is another. After the last step, what the stream changed is
@@ -58,7 +54,8 @@ function outsideOfStepsAfterSeal(
  */
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
   return from(state, "sealing", event, (before) => {
-    const sealing = { ...before, outsideOfSteps: outsideOfStepsAfterSeal(before, event) };
+    const outsideOfSteps = outsideOfStepsAfterSeal(before, event);
+    const sealing = { ...before, outsideOfSteps, passedTimeLimit: false };
     const isLastStep = sealing.step === sealing.plan.length - 1;
     if (isLastStep) {
       return {
@@ -209,6 +206,13 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         ...running,
         ...afterRun(running, event),
         feedback: { kind: "out_of_reach", why: event.why },
+      }));
+    case "RunPastLimit":
+      return from(state, "running", event, (running) => ({
+        ...running,
+        ...afterRun(running, event),
+        feedback: { kind: "past_limit", why: event.why, timeWentTo: event.timeWentTo },
+        passedTimeLimit: true,
       }));
     case "RunWithoutTurn":
       return afterRunWithoutTurn(state, event);

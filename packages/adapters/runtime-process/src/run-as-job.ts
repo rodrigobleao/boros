@@ -1,14 +1,15 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
+import type { RunEnding, RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { joinJob } from "@boros/jobs";
 import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { REQUEST_FILE, STOP_GRACE_MS } from "./constants.ts";
 import { readRequest } from "./run-folder.ts";
 
-function pastTimeLimit(request: RunRequest): string {
+function endingPastTimeLimit(request: RunRequest): RunEnding {
   const minutes = Math.round(request.limits.timeoutMs / MS_PER_MINUTE);
-  return `The run passed its time limit of ${minutes} minutes and was stopped.`;
+  const why = `The run passed its time limit of ${minutes} minutes and was stopped.`;
+  return { kind: "failed", why, cause: "time_limit" };
 }
 
 function failedReportOfRuntimeError(error: unknown): RunReport {
@@ -16,10 +17,9 @@ function failedReportOfRuntimeError(error: unknown): RunReport {
   return { ending: { kind: "failed", why: `The runtime failed: ${why}` }, usage: NO_USAGE };
 }
 
-const STOPPED = "The run was stopped.";
+const ENDING_OF_STOPPED_RUN: RunEnding = { kind: "failed", why: "The run was stopped." };
 
-function cutShort(why: string, report: RunReport | undefined): RunReport {
-  const ending = { kind: "failed", why } as const;
+function cutShort(ending: RunEnding, report: RunReport | undefined): RunReport {
   return report ? { ...report, ending } : { ending, usage: { ...NO_USAGE, notKnown: true } };
 }
 
@@ -40,6 +40,6 @@ export async function runAsJob(
     .then(async () => (await pick(request)).start(request, stop))
     .catch(failedReportOfRuntimeError);
   const report = await Promise.race([carried, overdue]);
-  if (job.stopped.aborted) return job.finish(cutShort(STOPPED, report));
-  return job.finish(pastLimit.aborted ? cutShort(pastTimeLimit(request), report) : report);
+  if (job.stopped.aborted) return job.finish(cutShort(ENDING_OF_STOPPED_RUN, report));
+  return job.finish(pastLimit.aborted ? cutShort(endingPastTimeLimit(request), report) : report);
 }

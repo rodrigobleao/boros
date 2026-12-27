@@ -75,6 +75,7 @@ export const RunUsageSchema = z
     costMicroUsd: CountSchema,
     durationMs: CountSchema,
     turns: CountSchema,
+    commandsMs: CountSchema.optional(),
     notKnown: z.literal(true).optional(),
     longestSilenceMs: CountSchema.optional(),
     toolOpenAtEnd: z.boolean().optional(),
@@ -150,6 +151,9 @@ export const GatePassSchema = z.object({
   remote: z.literal(true).optional(),
 });
 
+export const TimeWentToSchema = z.enum(["commands", "model", "not_known"]);
+export type TimeWentTo = z.infer<typeof TimeWentToSchema>;
+
 /**
  * Why a run that finished was not enough: it said so itself, a gate refused its work, a review
  * found problems in it, the trunk took other work first that changed the same lines, or the trunk
@@ -158,6 +162,7 @@ export const GatePassSchema = z.object({
 export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
+  z.object({ kind: z.literal("past_limit"), why: SummarySchema, timeWentTo: TimeWentToSchema }),
   z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
   z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),

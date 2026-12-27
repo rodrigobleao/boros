@@ -1,3 +1,4 @@
+import type { Plan } from "../work/plan.ts";
 import type { Change } from "../work/risk.ts";
 
 /** What the streams of a walk change, and what the agents asked about them answer. */
@@ -14,6 +15,8 @@ export const CHANGES: readonly Change[] = [
   { paths: ["src/model.ts"], lines: 12, trunkTests: { failing: ["src/model.test.ts"], unrunnable: [] } },
   { paths: ["src/model.ts"], lines: 14, trunkTests: { failing: [], unrunnable: ["src/model.test.ts"] } },
 ];
+
+export const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];
 
 export const OUTSIDE_OF_A_STEP = { count: 3, paths: ["src/billing.ts", "src/billing.test.ts"] };
 

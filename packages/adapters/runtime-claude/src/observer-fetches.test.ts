@@ -258,10 +258,10 @@ describe("the report of a research run of Claude Code", () => {
         fetchResult("f1", PAGE, PAGE_TEXT),
         fetchCall("f2", PAGE),
       ])
-        observer.see(message);
+        observer.see(message, 0);
     }
     broken.broke(new Error("socket closed"));
-    stopped.stop();
+    stopped.stop(1);
     const lists = [broken.report(1), stopped.report(1)].map(({ ending, fetched }) => ({
       kind: ending.kind,
       fetched,

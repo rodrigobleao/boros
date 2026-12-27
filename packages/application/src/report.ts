@@ -19,6 +19,7 @@ import {
   usageOf,
 } from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
+import { medianOf } from "./median.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 import { countReworkOfStreams, ReworkReportSchema } from "./report-rework.ts";
@@ -109,17 +110,6 @@ export const WorkReportSchema = PeriodReportSchema.extend({
     .length(FIRST_PLAN_SIZES.length),
 });
 export type WorkReport = z.infer<typeof WorkReportSchema>;
-
-const HALF = 2;
-
-/** The middle value. Nothing when there is no value to speak of. */
-function median(values: readonly number[]): number | undefined {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / HALF);
-  const upper = sorted[middle] ?? 0;
-  return sorted.length % HALF === 1 ? upper : ((sorted[middle - 1] ?? upper) + upper) / HALF;
-}
 
 function eventsOfType(history: readonly StoredEvent[], type: StoredEvent["body"]["type"]): number {
   return history.filter((event) => event.body.type === type).length;
@@ -259,10 +249,10 @@ function countStreams(
     mergedChangedNothing: merged.filter(changedNothing).length,
     open,
     parked,
-    sessionsPerMerged: median(merged.map(sessionsIn)),
-    tokensPerMerged: median(merged.map((history) => totalTokens(usageOf(history)))),
-    costMicroUsdPerMerged: median(merged.map((history) => usageOf(history).costMicroUsd)),
-    msToMerge: median(merged.map(msFromOpeningToEntry)),
+    sessionsPerMerged: medianOf(merged.map(sessionsIn)),
+    tokensPerMerged: medianOf(merged.map((history) => totalTokens(usageOf(history)))),
+    costMicroUsdPerMerged: medianOf(merged.map((history) => usageOf(history).costMicroUsd)),
+    msToMerge: medianOf(merged.map(msFromOpeningToEntry)),
     usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
     reviewed: verdicts.length,
     approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,

@@ -53,6 +53,26 @@ describe("a run of a stream that was parked when no new plan came", () => {
     ]);
   });
 
+  it("is told, when it passed its time limit, in the words of any run without its work, and once when the park says them", () => {
+    const pastLimit = { ...failed, type: "RunPastLimit", timeWentTo: "model", why: "The time ran out." };
+    const wentOn = historyOfBodies("went-on", [
+      [SINCE, planned()],
+      [SINCE + 10, pastLimit],
+    ]);
+    expect(ofKind("again", wentOn)).toEqual([
+      "again: a run ended without its work: The time ran out. » 1 time in 1 stream",
+    ]);
+    const stopped = historyOfBodies("stopped", [
+      [SINCE, planned()],
+      [SINCE + 10, pastLimit],
+      [SINCE + 20, parkedWithoutPlan(pastLimit.why)],
+    ]);
+    expect(ofKind("again", stopped)).toEqual([]);
+    expect(ofKind("parked", stopped)).toEqual([
+      `parked: stopped, attempts_exhausted » 1 time. The last time: ${NONE_CAME} The time ran out.`,
+    ]);
+  });
+
   it("is told once also when the park cut its words short, and a run that said other words is still told", () => {
     const cut = historyOfBodies("cut", [
       [SINCE, planned()],

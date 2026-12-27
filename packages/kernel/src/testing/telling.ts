@@ -64,6 +64,17 @@ export const outOfReach = {
   outcome: { kind: "out_of_reach", why: "only the commit message is left" },
   usage: { ...NO_USAGE, turns: 1 },
 };
+export const pastLimit = (commandsMsOf100?: number) => ({
+  type: "ReportRun",
+  ask: 0,
+  outcome: { kind: "past_limit", why: "the run passed its time limit of 60 minutes" },
+  usage: {
+    ...NO_USAGE,
+    durationMs: 100,
+    turns: 1,
+    ...(commandsMsOf100 === undefined ? {} : { commandsMs: commandsMsOf100 }),
+  },
+});
 export const passed = { type: "ReportGates", ask: 0, outcome: { kind: "passed" } };
 /** The gates of this machine passed, and the checks at the remote are next. */
 export const passedHere = { type: "ReportLocalGatesPassed", ask: 0 };

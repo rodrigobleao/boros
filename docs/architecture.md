@@ -319,6 +319,8 @@ It may bring the steps to carry it out.
 When it brings none, a planner reads the repository and writes them, together with what it took for granted where the request did not say.
 Nobody is asked: the assumptions are recorded with the plan.
 Whoever plans, or plans again what is left, is told what the guide for agents in the trunk says of comments, so that no step asks for a comment that whoever writes it has to delete.
+It is told too the time limit of one run, from the policy in force, and how many runs of steps the project had in the last seven days, their median and the share that passed the limit, read from the logs of the streams of the project when the brief is made; a stream whose log cannot be read is left out, and with nothing measured only the limit is told.
+It is asked for steps that each fit one run with room to spare, the time of their tests counted.
 
 A project may ask for a map, with `codeMap` in its file.
 Then the planner is given, in what it is told, a short text that a program makes at that moment from the files that git tracks in the workspace: the modules of the project, which are its packages and its top folders, the files of each with their number of lines, and the names that the TypeScript and JavaScript files export.
@@ -402,7 +404,7 @@ A refusal that did not repeat stays in the log with what the check printed, is c
 
 A step whose run gives up, or whose work the gates refuse, climbs a ladder.
 One function of the kernel says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy does not name is skipped.
-Two failures go past the first rungs, straight to a new plan: a review that finds a step of the plan wrongly asked, and a run whose only work left is outside what it may change, as told below.
+Three failures go past the first rungs, straight to a new plan: a review that finds a step of the plan wrongly asked, a run whose only work left is outside what it may change, and a run that passed its time limit, but for the one that goes on, as told below.
 
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
    A run that failed before its agent had a turn spends no attempt and is tried again in a new session, and `maxRunsWithoutTurn` of them in a row park the stream as `runs_without_turn`.
@@ -422,6 +424,12 @@ Two failures go past the first rungs, straight to a new plan: a review that find
    Taken up again, the stream starts the same attempt, which goes on in the folder as that run left it and in its session.
    That run is told what stopped the one before, in its own words, and that the step was taken up since, and not that it was cut short, until a run of the step finishes.
    A run that answers `blocked`, because the work itself cannot be done, gave up, and climbs the ladder.
+   A run that passed its time limit is recorded as `RunPastLimit`, with all that a run that ended says, why, and where most of its time went: to `commands` when they took more than half of it, to the `model` when they did not, or `not_known` when its runtime measured no time in commands.
+   When it went to commands and no earlier run of the step passed the limit, the step goes on once: the same attempt again, in the same folder and the same session, with no attempt spent.
+   The run that goes on is told that the one before passed its time limit and was stopped, that most of its time went to commands and waiting and not to the work, to look at what is in the folder and go on from there, and to run only what tells it whether what it still changes is right.
+   It is told not to run those commands again because the checks of the step are run for it after its run ends, or without that reason when no check runs on the step.
+   It is not told that it gave up or that its work was refused, and when it was answering a review it is told the findings that the change still owes.
+   Only a run of a step is recorded so: a planning, a review, a diagnosis or a new plan that passes the limit failed, as any other that ends without its answer.
 
 2. `routes.diagnose` says why the step keeps failing.
    It reads the folder as the last attempt left it and may write nothing, and answers with a cause, what shows it and an advice.
@@ -441,10 +449,17 @@ Two failures go past the first rungs, straight to a new plan: a review that find
    The steps before it stay, and the first new step has every rung once more.
    `replan.times` says how many times, one or none.
    A run that says that the only work left in its step is outside what it may change goes straight to this rung, since no other try could finish the step, and the stream is parked as `out_of_reach` with the words of the run when this rung is not open.
+   A run past its time limit that does not go on, because its time went to the model or is not known or because an earlier run of the step passed the limit too, goes straight to this rung as well: the step is too large for one run, and is not asked a third time the same way.
+   The planner is then told the true reason, and not that the step was tried in every way: that the step was too large for one run when the time went to the model, that a second run passed the limit when it went to commands, or that where it went is not known.
+   It is asked for smaller steps in the place of that step, each small enough to end well inside one run, and not for the same step again.
+   The stream is parked for its attempts, with the words of the run, when this rung is not open.
+   When every step is sealed and the run was repairing the change there is no step to divide, so it goes to the rescue when that was not used yet, and the stream is parked otherwise.
+   That a run of the step passed the limit is kept whatever happens before the next one does, and is forgotten when the step is sealed, when the stream is planned again and when a parked stream is given every rung anew.
 
 Whoever starts the step again, and whoever plans again a step that failed, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
 They are read from the log of the stream when the brief is made.
 Nothing of the work of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
+Whoever plans the step again is told too which runs of it before the last one passed the time limit, and where their time went, and whoever diagnoses it reads the same in the list of what was tried.
 
 A run is told that the gates are run for it after it ends, where they can run.
 A gate that it cannot execute in its sandbox does not block it, and is no fault to answer `outside` for: it finishes the work and says which gate it could not run.
@@ -458,7 +473,7 @@ A review does the same.
 Once one of them was put off, it holds no place until the instant its hold ends, from which its work is due.
 A cancel parks its stream at once and ends its work, with no last word to wait for, and also after that instant, when its agent may have started, since the rules of a stream read no clock.
 What that agent consumed is then on no record, and does not count against the budget of the stream.
-The budget is checked before every rung.
+The budget is checked before every rung, and before a run past its time limit goes on.
 Taking a parked stream up again gives it every rung anew when its work was refused or its budget was spent, and leaves the rungs as they were when it stopped for a reason outside its work.
 
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
@@ -1012,6 +1027,9 @@ No event says which notes a run was given: the brief kept in the folder of the r
 - The report says how the run ended and what it consumed.
   With what it consumed it names the model that answered, the last one that spoke as the agent, and names none when none did.
   The runtime that follows a script names the model of its route, or `scripted` when the route names none.
+  The Claude runtime says with it how much of the time of the run passed while at least one call of a tool was open, which is the time that went to commands and waiting: calls open at once count once, and the rest is the time of the model.
+  It says so also for a session that left no result, and a run whose time nobody measured in this way leaves it out.
+  A run that its time limit ended says so as the cause of its failure, beside the sentence for people, whether or not its runtime answered; one that was told to stop names no cause.
   A runtime that cannot take work says so, and the stream waits for it without spending an attempt.
 
 - A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.
@@ -1083,6 +1101,7 @@ The work starts what is ready, releases what is stranded and takes up again what
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
 So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
 Open are a stream with work ahead of it, one that stopped for a reason that boros takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
+Whoever makes the brief of a plan or of a new plan reads every stream of the project besides, once for each brief, for how long its runs took lately.
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 

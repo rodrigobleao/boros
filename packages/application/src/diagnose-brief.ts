@@ -1,6 +1,8 @@
 import type { Feedback } from "@boros/kernel";
-import { CHECK_NOT_GIVEN_WHAT_IT_NEEDS, commandsOf, failureTold } from "./brief.ts";
+import { CHECK_NOT_GIVEN_WHAT_IT_NEEDS, commandsOf } from "./brief.ts";
+import { failureTold } from "./earlier-tries-told.ts";
 import type { FailedAttempt } from "./history.ts";
+import { describeEndOfRunPastLimit } from "./past-limit-told.ts";
 import type { GateSpec } from "./project.ts";
 
 export type DiagnoseBriefInput = {
@@ -45,6 +47,8 @@ function ended(stopped: FailedAttempt["stopped"]): string {
       return `it stopped and said: ${stopped.why}`;
     case "out_of_reach":
       return `it said that the only work left is outside what a run may change: ${stopped.why}`;
+    case "past_limit":
+      return `it ${describeEndOfRunPastLimit(stopped.timeWentTo)}`;
     case "gate_failed":
       return `the check ${stopped.gate} refused its work`;
   }

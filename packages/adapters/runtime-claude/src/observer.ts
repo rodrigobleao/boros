@@ -6,6 +6,7 @@ import {
   type RunRequest,
 } from "@boros/application";
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
+import { CommandsTimed } from "./commands-timed.ts";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { FetchesSeen } from "./fetches-seen.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
@@ -92,6 +93,7 @@ export class RunObserver {
   private readonly model: string | undefined;
   private readonly access: RunRequest["access"];
   private readonly fetches = new FetchesSeen();
+  private readonly commands = new CommandsTimed();
   private session: string | undefined;
   private refusal: Refusal | undefined;
   private result: Result | undefined;
@@ -120,9 +122,10 @@ export class RunObserver {
   }
 
   /** Takes in one message. Answers whether the turn is over. */
-  see(message: unknown): "going" | "ended" {
+  see(message: unknown, atMs: number): "going" | "ended" {
     this.spoke = true;
     this.fetches.followMessageOfSession(message);
+    this.commands.followCallsOfMessage(message, atMs);
     const init = InitSchema.safeParse(message);
     if (init.success) this.session = init.data.session_id;
 
@@ -159,8 +162,9 @@ export class RunObserver {
   }
 
   /** Notes that the run was told to stop: a session cut short before it spoke still opened. */
-  stop(): void {
+  stop(atMs: number): void {
     this.stopped = true;
+    this.commands.closeCallsStillOpen(atMs);
   }
 
   /** A message in the voice of the agent. When the request to the model failed, it says why. */
@@ -226,16 +230,26 @@ export class RunObserver {
     const before = this.before?.totals ?? NO_USAGE;
     const totals = this.result ? totalsOf(this.result) : before;
     const consumed = this.result ? since(before, totals) : NO_USAGE;
+    const durationMs = Math.max(0, endedAtMs - this.startedAtMs);
     const usage = {
       ...consumed,
-      durationMs: Math.max(0, endedAtMs - this.startedAtMs),
+      durationMs,
       turns: Math.round(this.result?.num_turns ?? 0),
+      ...this.measureCommandsOfSpokenSession(endedAtMs, durationMs),
       ...this.markCountsLostWithoutResult(),
       ...(this.modelThatAnswered === undefined ? {} : { model: this.modelThatAnswered }),
     };
     const session =
       this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals }) };
     return this.addFetchesOfWebRun({ ending: this.ending(), usage, ...session });
+  }
+
+  private measureCommandsOfSpokenSession(
+    endedAtMs: number,
+    durationMs: number,
+  ): Pick<RunUsage, "commandsMs"> {
+    if (!this.spoke) return {};
+    return { commandsMs: Math.min(durationMs, this.commands.measureOpenTimeUntil(endedAtMs)) };
   }
 
   private markCountsLostWithoutResult(): Pick<RunUsage, "notKnown"> {

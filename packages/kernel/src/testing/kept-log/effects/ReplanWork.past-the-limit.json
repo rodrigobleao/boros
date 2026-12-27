@@ -1,0 +1,22 @@
+{
+  "kind": "ReplanWork",
+  "ask": 3,
+  "step": 0,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "intent": "Let the owner bring in the prices of a supplier.",
+  "plan": [
+    {
+      "title": "Read the prices",
+      "instructions": "Read the prices of a supplier from the file that it sends."
+    }
+  ],
+  "feedback": {
+    "kind": "past_limit",
+    "why": "The run passed its time limit of 60 minutes and was stopped.",
+    "timeWentTo": "model"
+  }
+}

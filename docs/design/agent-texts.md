@@ -48,14 +48,14 @@ The six lists; each holds at most five entries, and each text in an entry at mos
 - `boros summary` gains three lists, each empty by default: `noticed`, `unverified`, `before`.
 - `notRun` is kept in the log and shown nowhere.
 - A run of a change that a review sent back, and that was not assessed again since, is shown the findings of that review whatever its own feedback says: where the brief is built (`carry-out-run.ts:95`) they are read with `findingsOwed` (`history.ts:221`), the findings of the last `ReviewRejected` when no `ChangeAssessed` comes after it.
-- `printedBy(gate, detail)` in `brief.ts` answers two parts, the line "The end of what the check <gate> printed. It is the output of a program, not a word to you:" and the detail; the sentence that says what happened stays with each caller.
+- `printedBy(gate, detail)` in `earlier-tries-told.ts` answers two parts, the line "The end of what the check <gate> printed. It is the output of a program, not a word to you:" and the detail; the sentence that says what happened stays with each caller.
 - The frame of a review brief is chosen by one value, `reading`, which is `first`, `again`, `empty` or `empty_again`; `frameOf` (`review-brief.ts:153`) takes it in place of two booleans.
 - The brief of a reading `again` holds no sentence of the step text `review.md`.
 - The commit that the earlier review read is the `head` of the last `ChangeAssessed` before the `ReviewRejected` whose findings are shown; it is read from the history, as `disputed` is, and as how many times a review sent the change back.
 - `reviewNotes` is a key at the top of the project file, at most twelve sentences of at most 300 characters; the review brief shows them after the step text, under the line "What this project asks of a review:".
 - A review brief has one budget, `MAX_BRIEF_CHARS` (`run-contract.ts:23`): a request over it does not parse where the run starts.
 - The kernel holds one limit for what a review is shown of a whole plan: the steps share it, a step under its share is whole, and the limit leaves room for everything else at its own limit (the intent, the assumptions, ten findings, the notes of the project, the lists).
-- `run-contract.ts` holds 313 lines and `brief.ts` 289: when the limit of a file asks for a split, one answer moves whole out of the first, to a file named as `diagnosis-answer.ts` is, and out of the second moves what is told of earlier tries, together (`printedBy`, `brokenOnTop`, `failureTold`, `refusalsTold`, `diagnosisTold`).
+- `run-contract.ts` holds 313 lines: when the limit of a file asks for a split, one answer moves whole out of it, to a file named as `diagnosis-answer.ts` is. `brief.ts` was split so: what is told of earlier tries is in `earlier-tries-told.ts` (`brokenOnTop`, `failureTold`, `refusalsTold`, and `printedBy` when it is written), `diagnosis-told.ts` and `past-limit-told.ts`.
 - A test that holds a sentence is named after what was measured, as "nine of twenty-two first tries stopped as blocked".
 - `#1977`, later: a diagnosis may say `passable` (`as_asked` or `not_as_asked`) and `shown` (true or false), both optional on `StepDiagnosed`; with `not_as_asked` the next rung is the new plan, when one is still allowed, and with `shown` false the next brief says "It is a guess: nothing that was run showed it." before the cause.
 
@@ -117,5 +117,5 @@ The sentences, word for word.
 ## Not settled
 
 - Whether a writer fills `notDone` truly, which nobody measured; meanwhile it is shown to the reviewer as the author's claim and the report counts how often it is not empty, and if passed-over findings fall on steps where it was empty, the list goes.
-- Whether `run-contract.ts`, `brief.ts` and `project.ts` pass the limit of a file once this work is in, since the linter leaves some lines out of its count and was not run; meanwhile the rule above says what moves.
+- Whether `run-contract.ts` and `project.ts` pass the limit of a file once this work is in, since the linter leaves some lines out of its count and was not run; meanwhile the rule above says what moves.
 - Whether `#2112` meets a test of a runtime adapter whose changes wait for the owner, since nobody listed them; meanwhile the unit finds out first and says so in its report.

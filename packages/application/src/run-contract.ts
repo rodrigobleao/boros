@@ -28,6 +28,8 @@ export const MAX_ENDING_CHARS = 10_000;
 
 const PathSchema = z.string().min(1).max(MAX_PATH_CHARS);
 
+const EndingTextSchema = z.string().max(MAX_ENDING_CHARS);
+
 /**
  * What an effect is called outside the store: its stream and its own id. A run or a round of gates
  * that is asked for twice carries the same name both times, so whoever carries it out can tell.
@@ -175,10 +177,10 @@ export type RunRequest = z.infer<typeof RunRequestSchema>;
  */
 export const RunEndingSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("answered"), answer: z.unknown() }),
-  z.object({ kind: z.literal("failed"), why: z.string().max(MAX_ENDING_CHARS) }),
+  z.object({ kind: z.literal("failed"), why: EndingTextSchema, cause: z.literal("time_limit").optional() }),
   z.object({
     kind: z.literal("postponed"),
-    why: z.string().max(MAX_ENDING_CHARS),
+    why: EndingTextSchema,
     until: InstantSchema.optional(),
     unopened: z.literal(true).optional(),
     model: RouteSchema.unwrap().shape.model,

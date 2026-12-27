@@ -14,7 +14,7 @@ import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
 import { type GatePurpose, MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Progress } from "./progress.ts";
-import type { RunUsage } from "./run.ts";
+import type { RunUsage, TimeWentTo } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /**
@@ -24,6 +24,11 @@ import type { StreamState } from "./state.ts";
 
 function hadNoTurn(usage: RunUsage): boolean {
   return usage.turns === 0 && usage.notKnown !== true;
+}
+
+function whereMostTimeOfRunWent({ commandsMs, durationMs }: RunUsage): TimeWentTo {
+  if (commandsMs === undefined) return "not_known";
+  return commandsMs > durationMs / 2 ? "commands" : "model";
 }
 
 function parkedAfterRunWithoutTurn(
@@ -69,10 +74,18 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
     case "succeeded":
       return accept([{ type: "RunSucceeded", ...ran, summary: outcome.summary }]);
     case "failed":
+    case "past_limit":
       if (hadNoTurn(usage)) {
         return accept([
           { type: "RunWithoutTurn", ...ran, why: outcome.why },
           ...parkedAfterRunWithoutTurn(state, spent, policy, outcome.why),
+        ]);
+      }
+      if (outcome.kind === "past_limit") {
+        const passed = { why: outcome.why, timeWentTo: whereMostTimeOfRunWent(usage) };
+        return accept([
+          { type: "RunPastLimit", ...ran, ...passed },
+          ...climb(state, spent, policy, { kind: "past_limit", ...passed }),
         ]);
       }
       return accept([

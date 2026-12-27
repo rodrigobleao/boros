@@ -22,6 +22,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "RunFailed",
     "RunWithoutTurn",
     "RunOutOfReach",
+    "RunPastLimit",
     "RunBlockedOutside",
     "SetupCouldNotRun",
     "RunPostponed",

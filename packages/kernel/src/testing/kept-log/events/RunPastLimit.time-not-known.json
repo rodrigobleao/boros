@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "price-import-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-import",
+    "sequence": 3,
+    "causedBy": "price-import-command-03",
+    "occurredAt": 1766923600000
+  },
+  "body": {
+    "type": "RunPastLimit",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 0,
+      "cacheWriteTokens": 0,
+      "cacheReadTokens": 0,
+      "outputTokens": 0,
+      "costMicroUsd": 0,
+      "durationMs": 3600000,
+      "turns": 0,
+      "notKnown": true
+    },
+    "why": "The run passed its time limit of 60 minutes and was stopped.",
+    "timeWentTo": "not_known"
+  }
+}

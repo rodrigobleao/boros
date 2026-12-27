@@ -5,6 +5,7 @@ import { type DiagnoseBriefInput, diagnoseBriefOf } from "./diagnose-brief.ts";
 import type { FailedAttempt } from "./history.ts";
 import { GateSpecSchema } from "./project.ts";
 import { type ReplanBriefInput, replanBriefOf } from "./replan-brief.ts";
+import { NO_RUN_IN_THE_LOG, toldOfOneRun } from "./testing/run-times.ts";
 
 const NOT_GIVEN =
   "A check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.";
@@ -47,6 +48,11 @@ const STOPPED: [string, Feedback, string][] = [
     "a run that gave up",
     { kind: "run_failed", why: "The schema file is missing." },
     "The last attempt at this step stopped and said: The schema file is missing.",
+  ],
+  [
+    "a run that passed its time limit",
+    { kind: "past_limit", why: "The limit was 60 minutes.", timeWentTo: "model" },
+    "The last attempt at this step passed its time limit and was stopped, and most of its time went to the model, not to commands and waiting. Its runtime said: The limit was 60 minutes.",
   ],
   [
     "a run whose only work left was out of its reach",
@@ -181,11 +187,12 @@ describe("the brief of a diagnosis", () => {
     expect(told).not.toContain("these checks run");
   });
 
-  it("says in one line how each attempt ended: what its run said, or which check refused its work", () => {
+  it("says in one line how each attempt ended: what its run said, where the time of one past its limit went, or which check refused its work", () => {
     const attempts: FailedAttempt[] = [
       { attempt: 1, by: "fake", stopped: { kind: "run_failed", why: "no schema" } },
       { attempt: 2, by: "fake/strong", stopped: { kind: "gate_failed", gate: "lint", detail: "x" } },
       { attempt: 3, by: "fake", stopped: { kind: "out_of_reach", why: "only the merge is left" } },
+      { attempt: 4, by: "fake", stopped: { kind: "past_limit", timeWentTo: "commands" } },
     ];
     expect(diagnoseBriefOf({ ...failing, attempts })).toContain(
       [
@@ -194,6 +201,7 @@ describe("the brief of a diagnosis", () => {
         "- Attempt 1, by fake: it stopped and said: no schema",
         "- Attempt 2, by fake/strong: the check lint refused its work",
         "- Attempt 3, by fake: it said that the only work left is outside what a run may change: only the merge is left",
+        "- Attempt 4, by fake: it passed its time limit and was stopped, and most of its time went to commands and waiting, not to the work",
         "",
         "The last attempt at this step stopped",
       ].join("\n"),
@@ -214,6 +222,7 @@ const left: ReplanBriefInput = {
   gates,
   guidance: "Use as few steps as the work has.\n",
   feedback: { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
+  runTimes: NO_RUN_IN_THE_LOG,
 };
 
 describe("the brief of a new plan of what is left", () => {
@@ -230,7 +239,7 @@ describe("the brief of a new plan of what is left", () => {
     );
     expect(told).toContain("before the first of the new steps starts.\n\nWhen a step is done, these checks");
     expect(told).toContain(
-      `- tests: \`pnpm test\`\n\nUse as few steps as the work has.\n\n${DONE_BY_BOROS}\n\nAnswer with the steps`,
+      `- tests: \`pnpm test\`\n\nUse as few steps as the work has.\n\n${toldOfOneRun("30 minutes")}\n\n${DONE_BY_BOROS}\n\nAnswer with the steps`,
     );
     expect(told.endsWith("\nThe stream has room for 19 more steps at most.")).toBe(true);
   });

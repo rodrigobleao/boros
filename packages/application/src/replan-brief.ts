@@ -7,12 +7,18 @@ import {
   type Plan,
 } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
-import { commandsOf, diagnosisTold, failureTold, refusalsTold } from "./brief.ts";
+import { commandsOf } from "./brief.ts";
 import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
+import { diagnosisTold } from "./diagnosis-told.ts";
 import { DONE_BY_BOROS } from "./done-by-boros.ts";
+import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
+import type { FailedAttempt } from "./history.ts";
+import { describeWhyStepIsPlannedAgain, listEarlierRunsPastLimit } from "./past-limit-told.ts";
 import { STEPS_FOLLOW_COMMENT_RULE } from "./plan-brief.ts";
 import type { GateSpec } from "./project.ts";
+import type { RunTimes } from "./run-times.ts";
+import { describeWhatFitsOneRun } from "./run-times-told.ts";
 
 export type ReplanBriefInput = {
   readonly intent: string;
@@ -27,7 +33,9 @@ export type ReplanBriefInput = {
   readonly diagnosis?: Diagnosis | undefined;
   /** What the gates answered to the attempts at the step, each distinct refusal once. */
   readonly refusals?: readonly GateFailure[] | undefined;
+  readonly attempts?: readonly FailedAttempt[] | undefined;
   readonly commentRule?: CommentRule | undefined;
+  readonly runTimes: RunTimes;
 };
 
 /**
@@ -54,9 +62,22 @@ const HERE =
 const ANSWER =
   "Answer with the steps that take the place of the step that failed and of every step after it, in the order they are carried out: smaller steps, or the same work asked rightly when the step asked for the wrong thing. Say what you took for granted where the request did not say.";
 
-function describeWorkPlannedAgain({ kind }: Feedback): string {
-  const why = kind === "out_of_reach" ? LEFT_OUT_OF_REACH : TRIED_IN_EVERY_WAY;
-  return `You are planning again what is left of a piece of work in this repository. ${why}, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.`;
+const ANSWER_WITH_STEPS_THAT_FIT_A_RUN =
+  "Answer with the steps that take the place of the step that failed and of every step after it, in the order they are carried out. Do not ask for the step that failed again as it was: ask for smaller steps in its place, each small enough to end well inside one run. Say what you took for granted where the request did not say.";
+
+function describeWhyWorkIsPlannedAgain(feedback: Feedback): string {
+  switch (feedback.kind) {
+    case "out_of_reach":
+      return LEFT_OUT_OF_REACH;
+    case "past_limit":
+      return describeWhyStepIsPlannedAgain(feedback);
+    default:
+      return TRIED_IN_EVERY_WAY;
+  }
+}
+
+function describeWorkPlannedAgain(feedback: Feedback): string {
+  return `You are planning again what is left of a piece of work in this repository. ${describeWhyWorkIsPlannedAgain(feedback)}, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.`;
 }
 
 /** What each step of the plan was, and what became of it: done, failed, or never started. */
@@ -103,10 +124,11 @@ function describeStepThatFailed(input: ReplanBriefInput): ReplanBriefParts {
       `The step that failed was asked like this:\n${showStepAsAsked(plan, step)}`,
       laterTold(plan, step),
       `${failureTold(feedback)}\n${HERE}`,
+      listEarlierRunsPastLimit(input.attempts ?? [], feedback),
       refusalsTold(input.refusals ?? [], feedback),
       diagnosisTold(input.diagnosis),
     ],
-    answer: ANSWER,
+    answer: feedback.kind === "past_limit" ? ANSWER_WITH_STEPS_THAT_FIT_A_RUN : ANSWER,
   };
 }
 
@@ -152,6 +174,7 @@ export function replanBriefOf(input: ReplanBriefInput): string {
     checks,
     guidance.trim(),
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
+    describeWhatFitsOneRun(input.runTimes),
     DONE_BY_BOROS,
     `${answer}\nThe stream has room for ${MAX_STEPS - step} more steps at most.`,
   ]

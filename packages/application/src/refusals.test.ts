@@ -1,6 +1,7 @@
 import { type GateFailure, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type BriefInput, briefOf, refusalsTold } from "./brief.ts";
+import { type BriefInput, briefOf } from "./brief.ts";
+import { refusalsTold } from "./earlier-tries-told.ts";
 import { type FailedAttempt, refusalsOf } from "./history.ts";
 import { GateSpecSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";

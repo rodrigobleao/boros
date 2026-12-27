@@ -12,6 +12,7 @@ import { callsIn, type Death, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { open, statusOf, stream } from "./testing/requests.ts";
+import { toldOfOneRun } from "./testing/run-times.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 
 /** The project of the tests, asking for the map that boros makes by itself. */
@@ -33,6 +34,7 @@ function briefWith(map: readonly string[]): string {
       "A reviewer is shown a plan whole up to 20000 characters of instructions in all; in a longer one the longest steps lose their end, so put early in the instructions of a step whatever must hold in review.",
       "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
     ].join("\n"),
+    toldOfOneRun("30 minutes"),
     [
       "boros makes the branch, commits each step and merges the work into the trunk by itself.",
       "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",

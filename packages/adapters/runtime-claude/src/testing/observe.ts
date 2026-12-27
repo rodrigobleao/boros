@@ -16,6 +16,6 @@ export function reportOf(
   access: RunRequest["access"] = "write",
 ) {
   const observer = new RunObserver(before, 10_000, LIMITS, access, model);
-  for (const message of messages) observer.see(message);
+  for (const message of messages) observer.see(message, 10_000);
   return observer.report(14_200);
 }

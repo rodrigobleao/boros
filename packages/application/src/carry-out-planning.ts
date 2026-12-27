@@ -18,6 +18,7 @@ import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { PLAN_JSON_SCHEMA, PlanAnswerSchema, type RunEnding, type RunRequest } from "./run-contract.ts";
+import { readRunTimesOfProject } from "./run-times.ts";
 import { oneLine } from "./text.ts";
 import { saidBy } from "./troubles.ts";
 
@@ -108,6 +109,7 @@ async function requestOf(
   effect: PlanEffect,
 ): Promise<RunRequest> {
   const { stream } = pending;
+  const limits = limitsOf(app);
   const workspace = await app.workspaces.prepare(project, stream);
   const map = await mapOf(app, project, workspace);
   const opening = planBriefOf({
@@ -117,6 +119,7 @@ async function requestOf(
     guidance: app.skills.plan,
     map,
     commentRule: await readCommentRuleOfTrunkGuide(app.workspaces, project),
+    runTimes: await readRunTimesOfProject(app, project, limits),
   });
   return {
     run: { stream, id: pending.id },
@@ -127,7 +130,7 @@ async function requestOf(
     route: effect.route,
     instructions: effect.intent,
     brief: { opening },
-    limits: limitsOf(app),
+    limits,
     isolation: isolationFor(app, project),
     environment: project.environment,
     access: "read",

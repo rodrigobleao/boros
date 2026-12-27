@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "price-import-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-import",
+    "sequence": 4,
+    "causedBy": "price-import-command-03",
+    "occurredAt": 1766923600000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 0,
+    "attempt": 1,
+    "feedback": {
+      "kind": "past_limit",
+      "why": "The run passed its time limit of 60 minutes and was stopped.",
+      "timeWentTo": "commands"
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

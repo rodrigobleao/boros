@@ -2,6 +2,7 @@ import { PlanSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { briefOf } from "./brief.ts";
 import { type ReplanBriefInput, replanBriefOf } from "./replan-brief.ts";
+import { NO_RUN_IN_THE_LOG } from "./testing/run-times.ts";
 
 const step = {
   intent: "Let readers search the catalogue by author.",
@@ -21,6 +22,7 @@ const left: ReplanBriefInput = {
   gates: [],
   guidance: "Use as few steps as the work has.\n",
   feedback: { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
+  runTimes: NO_RUN_IN_THE_LOG,
 };
 
 describe("a brief after a run whose only work left was outside what it may change", () => {

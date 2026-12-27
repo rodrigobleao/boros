@@ -1,0 +1,21 @@
+{
+  "type": "ReportRun",
+  "ask": 1,
+  "outcome": {
+    "kind": "failed",
+    "why": "The run passed its time limit of 60 minutes and was stopped."
+  },
+  "usage": {
+    "inputTokens": 0,
+    "cacheWriteTokens": 0,
+    "cacheReadTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "durationMs": 3600000,
+    "turns": 0,
+    "commandsMs": 2340000,
+    "notKnown": true,
+    "model": "model-a"
+  },
+  "session": "session-a1"
+}

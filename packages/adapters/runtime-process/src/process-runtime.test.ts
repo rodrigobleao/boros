@@ -100,21 +100,26 @@ describe("a run in a process of its own", () => {
 });
 
 describe("a run that passes its time limit", () => {
-  it("is told to stop, and fails saying so", async () => {
+  it("is told to stop, and fails saying so, with its time limit as the cause", async () => {
     const report = await runtime.start(asked("obey", { costUsd: 1, timeoutMs: 600 }));
     expect(report.ending).toEqual({
       kind: "failed",
       why: "The run passed its time limit of 0 minutes and was stopped.",
+      cause: "time_limit",
     });
     expect(report.usage).toEqual({ ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 });
   });
 
-  it("is ended anyway when its runtime does not listen, with everything it started, and says its counts are not known", async () => {
+  it("is ended anyway when its runtime does not listen, with everything it started, and says the same cause and that its counts are not known", async () => {
     const request = asked("child hang", { costUsd: 1, timeoutMs: 600 });
     const report = await runtime.start(request);
 
     expect(report).toEqual({
-      ending: { kind: "failed", why: "The run passed its time limit of 0 minutes and was stopped." },
+      ending: {
+        kind: "failed",
+        why: "The run passed its time limit of 0 minutes and was stopped.",
+        cause: "time_limit",
+      },
       usage: { ...NO_USAGE, notKnown: true },
     });
     expect(await ended(Number(await fileIn(request.workspace.path, "child.pid")))).toBe(true);
@@ -125,6 +130,7 @@ describe("a run whose runtime fails", () => {
   it("reports the failure, with zero turns, instead of leaving no report", async () => {
     const report = await runtime.start(asked("crash"));
     expect(report.ending).toEqual({ kind: "failed", why: "The runtime failed: the vendor is down" });
+    expect(report.ending).not.toHaveProperty("cause");
     expect(report.usage).toEqual(NO_USAGE);
   });
 });
@@ -207,7 +213,7 @@ describe("a run whose report cannot be read", () => {
 });
 
 describe("a run that is told to stop", () => {
-  it("says what it consumed before it ends, and its report says that it was stopped", async () => {
+  it("says what it consumed before it ends, and its report says that it was stopped, with no cause", async () => {
     const request = asked("count obey");
     const waited = runtime.start(request);
     await fileIn(request.workspace.path, "count.txt");
@@ -215,11 +221,13 @@ describe("a run that is told to stop", () => {
 
     await runtimeOfBorosStartedAgain().stop(request.run);
 
-    expect(await waited).toEqual({
+    const report = await waited;
+    expect(report).toEqual({
       ending: { kind: "failed", why: "The run was stopped." },
       usage: expect.objectContaining({ costMicroUsd: 1_000 }),
       session: "session-1",
     });
+    expect(report.ending).not.toHaveProperty("cause");
     expect(await runtime.underWay()).not.toContainEqual(request.run);
   });
 
@@ -232,6 +240,7 @@ describe("a run that is told to stop", () => {
 
     const report = await waited;
     expect(report.ending).toEqual({ kind: "failed", why: "The run was stopped." });
+    expect(report.ending).not.toHaveProperty("cause");
     expect(report.usage).toEqual({ ...NO_USAGE, notKnown: true });
     expect(await ended(child)).toBe(true);
   });

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { planBriefOf } from "./plan-brief.ts";
 import { GateSpecSchema } from "./project.ts";
 import { PLAN_JSON_SCHEMA } from "./run-contract.ts";
+import { NO_RUN_IN_THE_LOG } from "./testing/run-times.ts";
 
 const asked = {
   intent: "Let readers search the catalogue by author.",
   gates: [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })],
   guidance: "Plan in small steps.\n",
+  runTimes: NO_RUN_IN_THE_LOG,
 };
 
 const DONE_BY_BOROS = [

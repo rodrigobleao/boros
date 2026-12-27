@@ -66,6 +66,7 @@ function anew(progress: Progress, interrupted: boolean): Steady {
     contender: undefined,
     startsClean: false,
     replans: 0,
+    passedTimeLimit: false,
     interrupted,
     hold: undefined,
   };

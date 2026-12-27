@@ -7,6 +7,7 @@ import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { replanBriefOf } from "./replan-brief.ts";
 import { PLAN_JSON_SCHEMA, type RunRequest } from "./run-contract.ts";
+import { readRunTimesOfProject } from "./run-times.ts";
 
 type ReplanEffect = Extract<Effect, { kind: "ReplanWork" }>;
 
@@ -17,11 +18,10 @@ async function requestOf(
   effect: ReplanEffect,
 ): Promise<RunRequest> {
   const { stream } = pending;
+  const limits = limitsOf(app);
   const { intent, plan, step, feedback, diagnosis } = effect;
   const workspace = await app.workspaces.locate(project, stream);
-  const refusals = await app.store.transaction(async (tx) =>
-    refusalsOf(failedAttempts(await tx.eventsOf(stream), step)),
-  );
+  const attempts = await app.store.transaction(async (tx) => failedAttempts(await tx.eventsOf(stream), step));
   const opening = replanBriefOf({
     intent,
     plan,
@@ -31,8 +31,10 @@ async function requestOf(
     guidance: app.skills.plan,
     feedback,
     diagnosis,
-    refusals,
+    refusals: refusalsOf(attempts),
+    attempts,
     commentRule: await readCommentRuleOfTrunkGuide(app.workspaces, project),
+    runTimes: await readRunTimesOfProject(app, project, limits),
   });
   return {
     run: { stream, id: pending.id },
@@ -43,7 +45,7 @@ async function requestOf(
     route: effect.route,
     instructions: intent,
     brief: { opening },
-    limits: limitsOf(app),
+    limits,
     isolation: isolationFor(app, project),
     environment: project.environment,
     access: "read",

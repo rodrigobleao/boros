@@ -6,6 +6,7 @@ import { type ReviewBriefInput, reviewBriefOf } from "./review-brief.ts";
 import { runUntilIdle } from "./run.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { oneStep, open, plan, statusOf, stream } from "./testing/requests.ts";
+import { NO_RUN_IN_THE_LOG, toldOfOneRun } from "./testing/run-times.ts";
 
 const RULE = "- No comments but the kinds a program reads.";
 const GUIDE = `# Working here\n\n- Use tabs.\n${RULE}\n`;
@@ -19,7 +20,12 @@ const ASKED_OF_REVIEW =
   "A comment that the change deleted is not a finding when its reason is kept where this rule sends it: in a test, in a line of a kind that the rule allows, such as a `// why:` line, or in a document of the repository, such as docs/architecture.md. Do not reject for such a comment: if you list it, fill the field `reasonKeptIn` of its finding with the path where the reason is kept. A deleted comment whose reason is lost is still a finding, with that field left out. The same holds when a step of the plan asked for the comment.";
 
 const commentRule = { guideFile: "AGENTS.md", text: RULE };
-const planning = { intent: "Sell books.", gates: [], guidance: "Plan in small steps.\n" };
+const planning = {
+  intent: "Sell books.",
+  gates: [],
+  guidance: "Plan in small steps.\n",
+  runTimes: NO_RUN_IN_THE_LOG,
+};
 const replanning = {
   ...planning,
   plan: PlanSchema.parse([{ title: "Add the model", instructions: "Create the book model." }]),
@@ -46,7 +52,7 @@ describe("the rule of a project on comments, in a brief", () => {
 
   it("is told to a planner of what is left after how to plan, with what it asks of the steps", () => {
     expect(replanBriefOf({ ...replanning, commentRule })).toContain(
-      `\n\nPlan in small steps.\n\n${RULE_OF_AGENTS_FILE}\n\n${ASKED_OF_STEPS}\n\nboros makes the branch, commits`,
+      `\n\nPlan in small steps.\n\n${RULE_OF_AGENTS_FILE}\n\n${ASKED_OF_STEPS}\n\n${toldOfOneRun("30 minutes")}\n\nboros makes the branch, commits`,
     );
   });
 

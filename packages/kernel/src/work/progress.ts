@@ -79,6 +79,7 @@ export type Progress = {
   /** How many times the stream got a new plan of what was left. */
   readonly replans: number;
   readonly runsWithoutTurnInARow: number;
+  readonly passedTimeLimit: boolean;
   readonly allSealed: boolean;
   readonly outsideOfSteps: readonly (Outside | undefined)[];
   /** What the last assessment of the change found. Nothing before the change was first assessed. */
@@ -97,6 +98,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside } = state;
+  const { passedTimeLimit } = state;
   return {
     intent,
     plan,
@@ -116,6 +118,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     startsClean,
     replans,
     runsWithoutTurnInARow,
+    passedTimeLimit,
     allSealed,
     outsideOfSteps,
     assessed,

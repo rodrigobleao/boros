@@ -59,7 +59,7 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
       return outcomeOfVerdict(verdict.data);
     }
     case "failed":
-      return { kind: "failed", why: clip(ending.why) };
+      return { kind: ending.cause === "time_limit" ? "past_limit" : "failed", why: clip(ending.why) };
     case "postponed":
       return postponedBy(app, ending);
   }

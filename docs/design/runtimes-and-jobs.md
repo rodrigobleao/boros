@@ -28,10 +28,13 @@ In the order a release by readiness reaches them.
 
 ## The shape when it is done
 
-What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them, but for `model`:
+What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them, but for `model` and `commandsMs`:
 
 - `notKnown: true`: the four token counts, the cost and the turns are not known; they are written as zero and nobody reads them, and `durationMs` is still what boros measured.
 - `longestSilenceMs`: the longest time with no message while no tool call was open; `toolOpenAtEnd`: whether one was open when the run ended.
+- `commandsMs`: how much of `durationMs` passed while at least one tool call of the session was open, which is the time that went to commands and waiting; the rest is the time of the model.
+  `#2314` declares it, and `runtime-claude` fills it (`commands-timed.ts`), also for a session that left no result; calls open at once count once, and one still open when the run is told to stop counts until then.
+  It is absent when nobody measured it, as in a session that never spoke, and zero for a session that spoke and called no tool.
 - `cacheWrite5mTokens` and `cacheWrite1hTokens`: the parts of `cacheWriteTokens` by how long they are kept; they may add to less.
 - `firstTurnCacheReadTokens`, and `largestContextTokens`, the most that one turn read.
 - `model`: the model that answered, which `docs/design/log-and-formats.md` puts here; step 2 of `#1922` writes it, and `runtime-claude` and `runtime-scripted` fill it.
@@ -45,6 +48,7 @@ Why a run failed:
 - `RunFailed` (`packages/kernel/src/work/events.ts:78`) gains an optional `cause`; an event without one reads as today, and `why` stays the sentence for people.
 - The closed set is declared in the kernel's `run.ts`: `blocked`, `wrong_form`, `no_answer`, `cost_limit`, `time_limit`, `stopped`, `runtime_failed`.
 - The ending `failed` of a runtime (`packages/application/src/run-contract.ts:168`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
+- In the trunk today only that ending carries it, declared in `run-contract.ts` with `time_limit` as its one value (`#2314`): the process runtime sets it when the time limit ended the run, whether or not the vendor runtime answered in time, and not on a run that was told to stop; `#2036` adds the others.
 - The application sets `blocked` and `wrong_form` (`carry-out-run.ts:24-28`); the Claude adapter sets `wrong_form`, `no_answer`, `cost_limit` and `runtime_failed` (`observer.ts:61-72`, `:164`, `:171`); the process runtime sets `time_limit`, `stopped` and `runtime_failed` (`run-as-job.ts:9-28`).
 - What the vendor says of why a turn ended is read into `why`, and into a cause only through a table of the adapter: no word of a vendor leaves it.
 

@@ -137,6 +137,11 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "commandsMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "notKnown": {
                       "type": "boolean",
                       "const": true
@@ -247,6 +252,11 @@
                           "maximum": 9007199254740991
                         },
                         "turns": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "commandsMs": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -662,6 +672,11 @@
                             "maximum": 9007199254740991
                           },
                           "turns": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "commandsMs": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -1113,6 +1128,11 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "commandsMs": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
                           "notKnown": {
                             "type": "boolean",
                             "const": true
@@ -1556,6 +1576,11 @@
                             "maximum": 9007199254740991
                           },
                           "turns": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "commandsMs": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991

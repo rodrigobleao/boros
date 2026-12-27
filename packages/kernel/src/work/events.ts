@@ -26,6 +26,7 @@ import {
   RouteSchema,
   RunUsageSchema,
   SessionRefSchema,
+  TimeWentToSchema,
 } from "./run.ts";
 import { OutsideSchema } from "./step-paths.ts";
 
@@ -122,6 +123,12 @@ export const stepEventSchemas = [
   z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
   z.object({ type: z.literal("RunWithoutTurn"), ...ranFields, why: SummarySchema }),
   z.object({ type: z.literal("RunOutOfReach"), ...ranFields, why: SummarySchema }),
+  z.object({
+    type: z.literal("RunPastLimit"),
+    ...ranFields,
+    why: SummarySchema,
+    timeWentTo: TimeWentToSchema,
+  }),
   z.object({ type: z.literal("RunBlockedOutside"), ...ranFields, why: SummarySchema }),
   z.object({
     type: z.literal("SetupCouldNotRun"),

@@ -20,6 +20,7 @@ import {
 } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell, twoSteps, until } from "./testing/requests.ts";
+import { toldOfOneRun } from "./testing/run-times.ts";
 import { zodSays } from "./testing/zod-says.ts";
 
 const planner = { runtime: "fake", model: "the-planner" };
@@ -113,6 +114,7 @@ describe("a stream whose step nothing finished", () => {
         "The last attempt at this step stopped and said: it does not build\nThe work of the last attempt is in this folder, not committed: `git diff` shows it. It is put aside before the first of the new steps starts.",
         "When a step is done, these checks of the project run on it, and every one has to pass:\n- tests: `run-the-tests`",
         "Use as few steps as the work has.",
+        toldOfOneRun("30 minutes"),
         [
           "boros makes the branch, commits each step and merges the work into the trunk by itself.",
           "boros writes the commit message of each step from its title, and ends it with a line for each `Refs #<n>` that the request asks for, and none that closes an issue.",

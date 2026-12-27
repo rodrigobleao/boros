@@ -59,3 +59,10 @@ export function integrationReportsAt(
     { type: "ReportIntegration", ask, outcome: { kind: "conflict", ...clashing } },
   ];
 }
+
+export function runPastLimitAt(ran: Omit<RunReport, "outcome">, turn: number): RunReport {
+  const commandsMs = [undefined, 2_340_000, 1_260_000][turn % 3];
+  const usage = { ...ran.usage, durationMs: 3_600_000, ...(commandsMs === undefined ? {} : { commandsMs }) };
+  const why = `The run passed its time limit at turn ${turn}.`;
+  return { ...ran, usage, outcome: { kind: "past_limit", why }, session: `session-${turn}` };
+}

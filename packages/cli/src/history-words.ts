@@ -26,6 +26,7 @@ export function judgesShown(judges: Judges): string {
 
 export const FAILURE_IN_WORDS: Readonly<Record<Feedback["kind"], string>> = {
   run_failed: "a run that gave up",
+  past_limit: "a run that passed its time limit",
   out_of_reach: "a run whose only work left was out of its reach",
   gate_failed: "a gate that refused",
   review_rejected: "a review that found problems",

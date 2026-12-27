@@ -101,6 +101,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     contender: undefined,
     startsClean: false,
     replans: state.replans + 1,
+    passedTimeLimit: false,
     reviewRound: 0,
     allSealed: false,
     outsideOfSteps: state.outsideOfSteps.slice(0, event.step),

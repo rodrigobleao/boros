@@ -60,6 +60,7 @@ const eventsThatEndASession = [
   failed,
   { type: "RunWithoutTurn", step: 0, attempt: 1, why, usage: NO_USAGE },
   { type: "RunOutOfReach", step: 0, attempt: 1, why, usage: NO_USAGE },
+  { type: "RunPastLimit", step: 0, attempt: 1, why, timeWentTo: "model", usage: NO_USAGE },
   { type: "RunBlockedOutside", step: 0, attempt: 1, why, usage: NO_USAGE },
   { type: "RunPostponed", step: 0, attempt: 1, ...putOff },
   { type: "StepDiagnosed", step: 0, cause: "c", evidence: "e", advice: "a", usage: NO_USAGE },

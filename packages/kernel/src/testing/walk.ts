@@ -18,9 +18,10 @@ import {
   integrationReportsAt,
   outsideOfSealAt,
   passedAt,
+  runPastLimitAt,
   runsStoppedOutsideAt,
 } from "./walk-conditions.ts";
-import { CHANGES, DIAGNOSIS, FINDING } from "./walk-examples.ts";
+import { CHANGES, DIAGNOSIS, FINDING, SOME_PLAN } from "./walk-examples.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
 
 /**
@@ -83,9 +84,6 @@ export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
 }
 
-/** The plan that a planner of a walk gives when the test did not say one. */
-const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];
-
 /** What a planner could send back, for the first plan of a stream or for a new plan of what is left. */
 function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
   const told = { type: "ReportPlan", ask, usage: usageAt(turn) } as const;
@@ -135,6 +133,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
           session: `session-${turn}`,
         },
         ...runsStoppedOutsideAt(ran, turn),
+        runPastLimitAt(ran, turn),
       ];
     }
     case "diagnosing": {

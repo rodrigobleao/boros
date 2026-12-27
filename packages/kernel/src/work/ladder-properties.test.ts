@@ -2,16 +2,18 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { choices, plan, policy, route } from "../testing/arbitraries.ts";
+import { isGivenEveryRungAnew } from "../testing/rungs-anew.ts";
 import { runsSeenIn, runtimeAndModelOf, turnsUntilAllSealed } from "../testing/runs-seen.ts";
+import { addressed, pastLimit } from "../testing/telling.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { failureOf } from "./ladder.ts";
-import { FIRST_ATTEMPT, type ParkReason, type Plan } from "./plan.ts";
+import { FIRST_ATTEMPT, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { Feedback } from "./run.ts";
-import { isOver, type StreamState, stoppedFor } from "./state.ts";
+import { isOver, type StreamState } from "./state.ts";
 
 /** The same policy with money to spare, for properties that are not about the budget. */
 const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
@@ -23,13 +25,20 @@ const GOES_ON = { clean: false, newSession: false } as const;
 /** The sessions that the ladder gives a step: its runs, its diagnosis and a new plan of what is left. */
 const SESSIONS: readonly StreamEvent["type"][] = ["RunStarted", "DiagnosisStarted", "ReplanningStarted"];
 
+const RUNS_THAT_GO_ON_PAST_THE_LIMIT = 1;
+
 /**
  * The most sessions that a step which never passes can have: every rung that the policy names,
  * once, and all of them once more for each new plan.
  */
 function mostSessions(limits: Policy): number {
   const { diagnose, rescue, compete } = limits.routes;
-  const perPlan = limits.maxAttemptsPerStep + (diagnose ? 1 : 0) + (rescue ? 1 : 0) + compete.length;
+  const perPlan =
+    limits.maxAttemptsPerStep +
+    RUNS_THAT_GO_ON_PAST_THE_LIMIT +
+    (diagnose ? 1 : 0) +
+    (rescue ? 1 : 0) +
+    compete.length;
   return (limits.replan.times + 1) * perPlan + limits.replan.times;
 }
 
@@ -46,7 +55,10 @@ function failing(state: StreamState, steps: Plan, luck: number): StreamCommand |
   const ask = askOf(state);
   const [first, second] = answers(state, 0, steps);
   switch (state.status) {
-    case "running":
+    case "running": {
+      const pastTheLimit = [51, 50, undefined].map((commandsMs) => addressed(state, pastLimit(commandsMs)));
+      return [first, second, ...pastTheLimit][luck % 5];
+    }
     case "diagnosing":
     case "replanning":
       return luck % 2 === 0 ? first : second;
@@ -84,37 +96,12 @@ function sessionsUntilOver(from: StreamState, steps: Plan, limits: Policy, lucks
   return { sessions, state: turns.at(-1)?.after ?? from };
 }
 
-/**
- * The reasons a stream stops for having used up what the policy gives its work. Taken up again
- * after one of them, it has every rung anew. Stopped for any other reason, as by a word of its
- * owner in the middle of a run, it goes on with what it had left: the rungs it took stay taken, and
- * the next one is the one after them.
- */
-const USED_UP: readonly ParkReason[] = [
-  "attempts_exhausted",
-  "out_of_reach",
-  "budget_exhausted",
-  "review_not_converging",
-  "broken_after_rebase",
-];
-
-/**
- * Whether an event of a turn gives the stream every rung anew: a new plan, or being taken up after
- * it used them up. A stream that its owner cancelled once it was parked is taken up as it would
- * have been without the cancel.
- */
-function givesAnew(turn: Turn, event: StreamEvent): boolean {
-  if (event.type === "StreamReplanned") return true;
-  const { before } = turn;
-  return event.type === "StreamResumed" && before.status === "parked" && USED_UP.includes(stoppedFor(before));
-}
-
 /** The rungs that were taken, span by span: a span ends where the stream is given every rung anew. */
 function rungsBySpan(turns: readonly Turn[]): string[][] {
   const spans: string[][] = [[]];
   for (const turn of turns) {
     for (const event of turn.events) {
-      if (givesAnew(turn, event)) spans.push([]);
+      if (isGivenEveryRungAnew(turn, event)) spans.push([]);
       const rung = rungOf(event);
       if (rung !== undefined) spans.at(-1)?.push(rung);
     }
@@ -127,7 +114,7 @@ function replansByTakingUp(turns: readonly Turn[]): number[] {
   const counts = [0];
   for (const turn of turns) {
     for (const event of turn.events) {
-      if (event.type === "StreamResumed" && givesAnew(turn, event)) counts.push(0);
+      if (event.type === "StreamResumed" && isGivenEveryRungAnew(turn, event)) counts.push(0);
       if (event.type === "ReplanningStarted") counts.push((counts.pop() ?? 0) + 1);
     }
   }

@@ -4,6 +4,7 @@ import { StreamEventSchema } from "./events.ts";
 import { addUsage, RefusalReasonSchema, RunUsageSchema } from "./run.ts";
 
 type NewField =
+  | "commandsMs"
   | "notKnown"
   | "longestSilenceMs"
   | "toolOpenAtEnd"
@@ -27,6 +28,7 @@ const OLD_USAGE = {
 const SEVEN_FIELDS = Object.keys(OLD_USAGE).sort();
 
 const VALID: Readonly<Record<NewField, unknown>> = {
+  commandsMs: 41000,
   notKnown: true,
   longestSilenceMs: 18000,
   toolOpenAtEnd: false,
@@ -39,6 +41,7 @@ const VALID: Readonly<Record<NewField, unknown>> = {
 };
 
 const NEW_FIELDS: readonly NewField[] = [
+  "commandsMs",
   "notKnown",
   "longestSilenceMs",
   "toolOpenAtEnd",
@@ -57,6 +60,7 @@ const FULL_USAGE = { ...OLD_USAGE, ...VALID };
 const NOT_COUNTS: readonly unknown[] = [-1, 0.5, 1.5, "3", null, true];
 
 const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
+  commandsMs: NOT_COUNTS,
   notKnown: [false, "true", 1, null],
   longestSilenceMs: NOT_COUNTS,
   toolOpenAtEnd: ["true", 1, null],

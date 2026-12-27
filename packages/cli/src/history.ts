@@ -9,6 +9,7 @@ import {
 } from "@boros/kernel";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
+import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
 import { describePassedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import {
@@ -95,18 +96,7 @@ function stepShown(step: number, attempt: number): string {
   return `step ${step + FIRST_STEP_NUMBER_OFFSET}, attempt ${attempt}`;
 }
 
-type EndedRun = Extract<
-  StoredEvent["body"],
-  {
-    type:
-      | "RunSucceeded"
-      | "RunFailed"
-      | "RunWithoutTurn"
-      | "RunOutOfReach"
-      | "RunBlockedOutside"
-      | "RunPostponed";
-  }
->;
+type EndedRun = Pick<Extract<StoredEvent["body"], { type: "RunFailed" }>, "step" | "attempt" | "base">;
 
 function endedRunShown({ step, attempt, base }: EndedRun): string {
   return `${stepShown(step, attempt)}${base === undefined ? "" : `, base ${shortCommitShown(base)}`}`;
@@ -194,6 +184,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `run had no turn, ${endedRunShown(event)}: ${oneLine(event.why)}`;
     case "RunOutOfReach":
       return `run had only work left out of its reach, ${endedRunShown(event)}: ${oneLine(event.why)}`;
+    case "RunPastLimit":
+      return `run passed its time limit, ${endedRunShown(event)}, ${describeWhereTimeOfRunWent(event)}: ${oneLine(event.why)}`;
     case "RunBlockedOutside":
       return `run stopped by something outside its folder, ${endedRunShown(event)}: ${oneLine(event.why)}`;
     case "SetupCouldNotRun":
@@ -274,6 +266,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "RunFailed":
     case "RunWithoutTurn":
     case "RunOutOfReach":
+    case "RunPastLimit":
     case "RunBlockedOutside":
     case "RunPostponed":
     case "StepDiagnosed":

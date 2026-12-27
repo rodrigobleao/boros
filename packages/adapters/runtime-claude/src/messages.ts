@@ -81,6 +81,10 @@ export const ToolResultsSchema = z.object({
   tool_use_result: z.unknown().optional(),
 });
 
+export const OpenedCallSchema = z.object({ type: z.literal("tool_use"), id: z.string() });
+
+export const AnsweredCallSchema = z.object({ type: z.literal("tool_result"), tool_use_id: z.string() });
+
 const TextBlockSchema = z.object({ type: z.literal("text"), text: z.string() });
 
 const TextOfBlocksSchema = z.array(z.unknown()).transform((blocks) =>

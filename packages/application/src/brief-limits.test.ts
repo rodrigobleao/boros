@@ -13,6 +13,7 @@ import {
   MAX_INSTRUCTIONS_CHARS,
   MAX_STEPS,
   MAX_TITLE_CHARS,
+  MS_PER_MINUTE,
 } from "@boros/kernel";
 import { filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
@@ -23,6 +24,7 @@ import { planBriefOf } from "./plan-brief.ts";
 import { GateSpecSchema } from "./project.ts";
 import { replanBriefOf } from "./replan-brief.ts";
 import { BriefSchema } from "./run-contract.ts";
+import type { RunTimes } from "./run-times.ts";
 
 const intent = filled("Sell books. Refs #2298.", MAX_INTENT_CHARS);
 const notes = ["catalogue", "search", "prices"].map((name) => {
@@ -52,9 +54,18 @@ const diagnosis: Diagnosis = {
   advice: filled("The advice.", MAX_DIAGNOSIS_ADVICE_CHARS),
 };
 
+const runTimes: RunTimes = {
+  limitMs: 240 * MS_PER_MINUTE,
+  runs: 10_000,
+  medianMs: 120 * MS_PER_MINUTE,
+  runsHeldAgainstLimit: 10_000,
+  runsPastLimit: 9_999,
+};
+
 describe("the largest brief with what boros does by itself in it", () => {
   it("parses for a planner that is given a map", () => {
-    const opening = planBriefOf({ intent, designNotes, gates, guidance, map: filled("shop/", 6_000) });
+    const map = filled("shop/", 6_000);
+    const opening = planBriefOf({ intent, designNotes, gates, guidance, map, runTimes });
 
     expect(opening).toContain(designNotes);
     expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
@@ -72,6 +83,7 @@ describe("the largest brief with what boros does by itself in it", () => {
       feedback,
       diagnosis,
       refusals,
+      runTimes,
     });
 
     expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });

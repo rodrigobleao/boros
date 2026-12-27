@@ -49,6 +49,7 @@ const RunOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("succeeded"), summary: SummarySchema }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
+  z.object({ kind: z.literal("past_limit"), why: SummarySchema }),
   PostponedSchema,
   z.object({ kind: z.literal("setup_could_not_run"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("blocked_outside"), why: SummarySchema }),
