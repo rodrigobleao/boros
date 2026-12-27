@@ -52,7 +52,7 @@ describe("the trunk that a boros that serves is told to follow", () => {
     expect(chooseTrunkFollowedWhileServing(given, [silent, declining])).toBeUndefined();
   });
 
-  it("is the one of the project that says so, with the runtime and the pace of this boros and the flags serve was given", () => {
+  it("is the one of the project that says so, with the runtime, the pace and the flags of this boros, and a rehearsal given no other project", () => {
     expect(chooseTrunkFollowedWhileServing(given, [declining, shop])).toEqual({
       project: shop,
       doctorFlags: [
@@ -62,6 +62,16 @@ describe("the trunk that a boros that serves is told to follow", () => {
         "/policy.yaml",
         "--project",
         "/docs.json",
+        "--project",
+        "/shop.json",
+        "--listen",
+        "[::1]:80",
+      ],
+      rehearsalFlags: [
+        "--data",
+        "/data",
+        "--policy",
+        "/policy.yaml",
         "--project",
         "/shop.json",
         "--listen",

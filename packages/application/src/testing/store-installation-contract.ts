@@ -15,6 +15,13 @@ function refusedUpdateTo(tried: typeof NEW, said = "no such package"): Installat
   return { kind: "updateRefused", running: OLD, tried, stage: "install", said, at: at(7) };
 }
 
+const moveTo = (taken: typeof NEW): InstallationRecord => ({
+  kind: "runtimeMoved",
+  left: OLD,
+  taken,
+  at: at(8),
+});
+
 const record = (store: WorkStore, ...records: InstallationRecord[]) =>
   store.transaction(async (tx) => {
     for (const each of records) await tx.recordInstallation(each);
@@ -35,11 +42,18 @@ export function describeInstallationRecords(
       await store.close();
     });
 
-    it("gives the starts and the refused updates in the order they were recorded, as they were given", async () => {
+    it("gives the starts, the refused updates and the moves of the runtime in the order they were recorded, as they were given", async () => {
       const store = await open();
-      await record(store, refusedUpdateTo(NEW), startOfUnknownCommit);
+      await record(store, moveTo(NEWER), refusedUpdateTo(NEW), startOfUnknownCommit);
+      await record(store, moveTo(NEW));
       await record(store, start);
-      expect(await recordsIn(store)).toEqual([refusedUpdateTo(NEW), startOfUnknownCommit, start]);
+      expect(await recordsIn(store)).toEqual([
+        moveTo(NEWER),
+        refusedUpdateTo(NEW),
+        startOfUnknownCommit,
+        moveTo(NEW),
+        start,
+      ]);
       await store.close();
     });
 
@@ -51,6 +65,14 @@ export function describeInstallationRecords(
       await store.close();
     });
 
+    it("keeps each move of the runtime as a record of its own, also when two say the same or its commit was refused", async () => {
+      const store = await open();
+      await record(store, moveTo(NEW), refusedUpdateTo(NEW));
+      await record(store, moveTo(NEW));
+      expect(await recordsIn(store)).toEqual([moveTo(NEW), refusedUpdateTo(NEW), moveTo(NEW)]);
+      await store.close();
+    });
+
     it("keeps one refusal of a commit that is recorded twice, the first, and does not fail", async () => {
       const store = await open();
       await record(store, refusedUpdateTo(NEW));
@@ -59,6 +81,25 @@ export function describeInstallationRecords(
       expect(await recordsIn(store)).toEqual([refusedUpdateTo(NEW), refusedUpdateTo(NEWER)]);
       await store.close();
     });
+
+    it.each(["take", "install", "doctor", "rehearsal", "putBack"] as const)(
+      "gives back a commit that was refused at the stage %s, as it was given",
+      async (stage) => {
+        const store = await open();
+        const refused = {
+          kind: "updateRefused",
+          running: OLD,
+          tried: NEW,
+          stage,
+          said: "",
+          at: at(7),
+        } as const;
+        await record(store, refused);
+        expect(await recordsIn(store)).toEqual([refused]);
+        expect(await refusalIn(store, NEW)).toBe("readable");
+        await store.close();
+      },
+    );
 
     it("records nothing of a start whose transaction fails", async () => {
       const store = await open();
@@ -90,22 +131,28 @@ export function describeInstallationRecords(
       const store = await open();
       expect(await refusalIn(store, NEW)).toBe("none");
       const unreadable = refusedUpdateTo(NEWER, "x".repeat(MAX_UPDATE_OUTPUT_CHARS + 1));
-      await record(store, start, refusedUpdateTo(NEW), unreadable, refusedUpdateTo(NEWER));
+      await record(store, start, refusedUpdateTo(NEW), unreadable, refusedUpdateTo(NEWER), moveTo(OLD));
 
       expect(await refusalIn(store, NEW)).toBe("readable");
       expect(await refusalIn(store, NEWER)).toBe("unreadable");
       expect(await refusalIn(store, OLD)).toBe("none");
-      expect(await recordsIn(store)).toEqual([start, refusedUpdateTo(NEW)]);
+      expect(await recordsIn(store)).toEqual([start, refusedUpdateTo(NEW), moveTo(OLD)]);
       await store.close();
     });
 
     it("finds the same records after a process starts again, and goes on from them", async () => {
       const before = await open();
-      await record(before, start, refusedUpdateTo(NEW));
+      await record(before, start, refusedUpdateTo(NEW), moveTo(NEWER));
 
       const store = await again(before);
-      await record(store, refusedUpdateTo(NEW), startOfUnknownCommit);
-      expect(await recordsIn(store)).toEqual([start, refusedUpdateTo(NEW), startOfUnknownCommit]);
+      await record(store, refusedUpdateTo(NEW), moveTo(NEWER), startOfUnknownCommit);
+      expect(await recordsIn(store)).toEqual([
+        start,
+        refusedUpdateTo(NEW),
+        moveTo(NEWER),
+        moveTo(NEWER),
+        startOfUnknownCommit,
+      ]);
       await store.close();
     });
   });

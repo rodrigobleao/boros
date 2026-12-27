@@ -274,15 +274,27 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   this boros runs, has `boros serve` look at that trunk every minute; one project at most may say it, and
   nothing of the installation, such as its data folder, may be in the folder of boros, which an update
   replaces. Each new commit is prepared in a copy beside the folder of boros: cloned, installed with the
-  lockfile frozen and looked at by its own `boros doctor`, with the flags that `serve` was given. A
-  commit that fails is refused once and not tried again: boros goes on with the version it has, and
-  `boros summary` names the commit, the stage that failed and the last of what it said. A copy that is
+  lockfile frozen and looked at by its own `boros doctor`, with the flags that `serve` was given. Then
+  its own `boros doctor --rehearse` runs the setup and the gates of that project on its trunk, for an
+  hour at most, while boros goes on working: a commit that would stop every gate is found there. A
+  commit that fails is refused once and not tried again: boros goes on with the version it has.
+  `serve` says so once on its error output, which is the log of the service, and `boros summary` lists
+  it: the commit, the stage that failed and the last of what it said, or, of a rehearsal, the gate that
+  did not pass and the first lines that it printed. A copy that is
   ready is taken when the work has nothing left to do: the folder of boros is kept beside it under its
   name and `.previous`, in the place of the one kept before, the copy takes its name, and `serve` ends
   with 5. The service that `boros service install` made starts boros again from the same folder, on macOS
   through launchd. The taking waits for the runs and gates that boros waits for, and one that still goes
   on is found again by the boros that starts. Before it ends, `serve` says which commit it took: one that
   was started by hand has to be started again by hand.
+- **Going back from an update.** `boros put-back --project <project.json>`, with the `--data` and
+  `--policy` of the installation, puts the folder of boros back at the commit that its last update left.
+  The `boros doctor` of that version looks at the installation first: when it finds that it cannot work
+  there, as with a database that the newer boros brought up to date, nothing moves and what it found is
+  printed. The commit given up is not tried again, and `boros summary` lists it; a newer commit of the
+  trunk still is. The boros at work is ended, for the service to start the restored version, and the runs
+  and gates under way go on. One that was started by hand has to be started again by hand. Nothing goes
+  back by itself.
 - **What a front will be built on.** The API answers the projects, the streams as cards, the quota, the
   look at the installation (`GET /v1/checkup`) and a live feed of every event of a project
   (`GET /v1/projects/{project}/feed`: server-sent events, with a cursor to come back from).

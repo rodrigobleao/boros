@@ -4,7 +4,7 @@ import type { Troubles } from "@boros/application";
  * The longest trouble that is said. What a program answered can run to pages, and a trouble is one
  * line that a person reads at a glance: twice the summary of a run leaves the cause in it.
  */
-const MAX_TROUBLE_CHARS = 1_000;
+export const MAX_TROUBLE_CHARS = 1_000;
 
 /** What ends a trouble that was cut, so that whoever reads it knows there was more. */
 const CUT_MARK = " [cut]";

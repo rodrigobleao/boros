@@ -4,7 +4,7 @@ import type { Application, Awaitable } from "./ports.ts";
 
 export const MAX_UPDATE_OUTPUT_CHARS = 2_000;
 
-const UPDATE_STAGES = ["take", "install", "doctor"] as const;
+const UPDATE_STAGES = ["take", "install", "doctor", "rehearsal", "putBack"] as const;
 
 const StartOfBorosSchema = z
   .object({
@@ -28,9 +28,22 @@ const RefusedUpdateSchema = z
   .readonly();
 export type RefusedUpdate = z.infer<typeof RefusedUpdateSchema>;
 
+const MoveOfRuntimeSchema = z
+  .object({
+    kind: z.literal("runtimeMoved"),
+    left: CommitIdSchema,
+    taken: CommitIdSchema,
+    at: InstantSchema,
+  })
+  .readonly();
+export type MoveOfRuntime = z.infer<typeof MoveOfRuntimeSchema>;
+
+export type PrintedByUpdate = { readonly printed: string; readonly kept: "start" | "end" };
+
 export const InstallationRecordSchema = z.discriminatedUnion("kind", [
   StartOfBorosSchema,
   RefusedUpdateSchema,
+  MoveOfRuntimeSchema,
 ]);
 export type InstallationRecord = z.infer<typeof InstallationRecordSchema>;
 
@@ -74,6 +87,15 @@ function keepLastLinesOfOutput(printed: string): string {
   return endAndOneBefore.slice(endAndOneBefore.indexOf("\n") + 1).slice(-MAX_UPDATE_OUTPUT_CHARS);
 }
 
+function keepStartOfOutput(printed: string): string {
+  return printed.trim().slice(0, MAX_UPDATE_OUTPUT_CHARS);
+}
+
+const CUT_OF_EACH_KEPT_PART = {
+  start: keepStartOfOutput,
+  end: keepLastLinesOfOutput,
+} as const satisfies Readonly<Record<PrintedByUpdate["kept"], (printed: string) => string>>;
+
 export function recordStartOfBoros(
   app: Pick<Application, "store">,
   start: Omit<StartOfBoros, "kind">,
@@ -83,8 +105,15 @@ export function recordStartOfBoros(
 
 export function recordRefusedUpdate(
   app: Pick<Application, "store">,
-  { printed, ...update }: Omit<RefusedUpdate, "kind" | "said"> & { readonly printed: string },
+  { printed, kept, ...update }: Omit<RefusedUpdate, "kind" | "said"> & PrintedByUpdate,
 ): Promise<void> {
-  const said = keepLastLinesOfOutput(printed);
+  const said = CUT_OF_EACH_KEPT_PART[kept](printed);
   return app.store.transaction((tx) => tx.recordInstallation({ kind: "updateRefused", ...update, said }));
+}
+
+export function recordMoveOfRuntime(
+  app: Pick<Application, "store">,
+  move: Omit<MoveOfRuntime, "kind">,
+): Promise<void> {
+  return app.store.transaction((tx) => tx.recordInstallation({ kind: "runtimeMoved", ...move }));
 }

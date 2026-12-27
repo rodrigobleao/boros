@@ -3,14 +3,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { foldersOfJobsUnderWay, reapJob } from "@boros/jobs";
 import { MS_PER_SECOND } from "@boros/kernel";
 import { EVIDENCE_FOLDER, RUNS_FOLDER } from "./constants.ts";
-import { workingIn } from "./instance-lock.ts";
+import { type Holder, workingIn } from "./instance-lock.ts";
 
 /** How deep the folders of jobs are: a run is `stream/run`, a gate is `stream/round/gate`. */
 const RUN_DEPTH = 2;
 const GATE_DEPTH = 3;
 
 /** How long the boros that is working has to end after it was asked to, before it is killed. */
-const EXIT_TIMEOUT_MS = 5 * MS_PER_SECOND;
+export const EXIT_TIMEOUT_MS = 5 * MS_PER_SECOND;
 const EXIT_POLL_MS = 50;
 
 /**
@@ -21,12 +21,16 @@ async function stopWorker(dataDir: string): Promise<boolean> {
   const worker = await workingIn(dataDir);
   if (!worker) return false;
   process.kill(worker.pid, "SIGTERM");
+  await killUnlessEndedInTime(worker, async () => (await workingIn(dataDir)) !== undefined);
+  return true;
+}
+
+export async function killUnlessEndedInTime(told: Holder, isAtWork: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + EXIT_TIMEOUT_MS;
-  while (await workingIn(dataDir)) {
-    if (Date.now() > deadline) process.kill(worker.pid, "SIGKILL");
+  while (await isAtWork()) {
+    if (Date.now() > deadline) process.kill(told.pid, "SIGKILL");
     await sleep(EXIT_POLL_MS);
   }
-  return true;
 }
 
 export function waitForSignalToStop(): Promise<void> {

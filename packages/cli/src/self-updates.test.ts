@@ -16,6 +16,7 @@ import { type FakePrograms, openUpdateBench, putFileAt, type UpdateBench } from 
 const NOW = InstantSchema.parse(1_000);
 const UNRELATED = CommitIdSchema.parse("a".repeat(40));
 const SUBJECT = "the trunk that this boros follows";
+const NO_FLAGS = { doctorFlags: [], rehearsalFlags: [] };
 
 let bench: UpdateBench;
 beforeEach(async () => {
@@ -41,14 +42,14 @@ describe("the runtime of this boros", () => {
       git: "git",
       pnpm: "pnpm",
       node: process.execPath,
-      timeoutsMs: { take: 300_000, install: 900_000, doctor: 300_000 },
+      timeoutsMs: { take: 300_000, install: 900_000, doctor: 300_000, rehearsal: 3_600_000 },
     });
   });
 
   it("is the one that is followed when no other is given", async () => {
     const { store, troubles, project } = bench;
     const app = { store, troubles, clock: { now: () => NOW } };
-    const updates = new SelfUpdates(app, { project, running: undefined, doctorFlags: [] });
+    const updates = new SelfUpdates(app, { project, running: undefined, ...NO_FLAGS });
 
     await expect(updates.lookAtFollowedTrunk(new AbortController().signal)).rejects.toThrow(
       new Error(
@@ -98,7 +99,7 @@ describe("a look at the followed trunk that tries nothing", () => {
 });
 
 describe("a commit of the followed trunk that is prepared", () => {
-  it("is cloned, checked out, installed and looked at by its own doctor, in the copy beside the runtime", async () => {
+  it("is cloned, checked out, installed, looked at by its own doctor and rehearsed, in the copy beside the runtime", async () => {
     const { copy, repository, mark } = bench;
     const before = bench.filesOfRuntime();
     const tried = await bench.commitToTrunk("new\n");
@@ -110,6 +111,7 @@ describe("a commit of the followed trunk that is prepared", () => {
       `git in ${copy}: <checkout> <${tried}>`,
       `pnpm in ${copy}: <install> <--frozen-lockfile>`,
       `node in ${realpathSync(process.cwd())}: <${copy}/packages/cli/bin/boros.mjs> <doctor> <--project> </a project.json> <--listen> <[::1]:80>`,
+      `node in ${realpathSync(process.cwd())}: <${copy}/packages/cli/bin/boros.mjs> <doctor> <--rehearse> <--json>`,
     ]);
     expect(readFileSync(mark, "utf8")).toBe(tried);
     expect(readTextOfCopy()).toBe("new\n");
@@ -244,7 +246,7 @@ describe("the looks at the followed trunk at a pace", () => {
     await bench.commitToTrunk("new\n");
     const { store, troubles, project, runtime } = bench;
     const app = { store, troubles, clock: { now: () => NOW } };
-    const followed = { project, doctorFlags: [], runtime, everyMs: 1_000 };
+    const followed = { project, ...NO_FLAGS, runtime, everyMs: 1_000 };
     const wrong = [
       `The trunk of the project shop is not followed: it is not known which commit the runtime ${runtime.folder} is at.`,
     ];
@@ -263,14 +265,14 @@ describe("the looks at the followed trunk at a pace", () => {
     expect(await bench.records()).toEqual([]);
   });
 
-  it("tell no trouble when a commit is refused", async () => {
+  it("tell that all is well after a commit is refused, which is told under a subject of its own", async () => {
     await bench.commitToTrunk("new\n");
     bench.writePrograms({ pnpm: "exit 1" });
     const looks = bench.updates().every(FOLLOWED_TRUNK_LOOK_EVERY_MS, () => {});
-    await waitOnTheClockUntil(() => bench.troubles.told.length > 0);
+    await waitOnTheClockUntil(() => bench.troubles.told.length > 1);
     await looks.stop();
-
-    expect(bench.troubles.told).toEqual([{ about: SUBJECT, wrong: [] }]);
+    const refused = { about: "the commits that this boros refused to move to", wrong: [expect.any(String)] };
+    expect(bench.troubles.told).toEqual([refused, { about: SUBJECT, wrong: [] }]);
     expect(await bench.records()).toHaveLength(1);
   });
 

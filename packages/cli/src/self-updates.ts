@@ -1,30 +1,44 @@
-import { existsSync, renameSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type Application,
+  type PrintedByUpdate,
   type ProjectConfig,
   type RefusedUpdate,
+  recordMoveOfRuntime,
   recordRefusedUpdate,
-  saidBy,
 } from "@boros/application";
-import { type CommitId, CommitIdSchema, failedWith, MS_PER_MINUTE } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, failedWith, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
 import { gitOutput, isAncestor, trunkOf } from "@boros/workspace-git";
 import { shortCommitShown } from "./history-words.ts";
-import { type LimitedCommand, runProgramWithinTimeLimit } from "./limited-command.ts";
+import {
+  type EndOfLimitedCommand,
+  type LimitedCommand,
+  runProgramWithinTimeLimit,
+} from "./limited-command.ts";
 import { atAPace, type Paced } from "./readings.ts";
+import { describeTroubleOfRefusedMove } from "./refused-update.ts";
+import { commandLineOfVersionIn, renameFoldersOrPutThemBack, versionsKeptBeside } from "./runtime-folders.ts";
+import { EXIT_TIMEOUT_MS } from "./stop.ts";
+import { findRefusalOfRehearsal } from "./update-rehearsal.ts";
 
 export const FOLLOWED_TRUNK_LOOK_EVERY_MS = MS_PER_MINUTE;
 
 const TAKE_TIMEOUT_MS = 5 * MS_PER_MINUTE;
 const INSTALL_TIMEOUT_MS = 15 * MS_PER_MINUTE;
 const DOCTOR_TIMEOUT_MS = 5 * MS_PER_MINUTE;
+const REHEARSAL_TIMEOUT_MS = 60 * MS_PER_MINUTE;
+
+// why: boros stop kills a boros that has not ended in time, and nobody would then end a rehearsal that does not clear up; held by "is ended before boros stop kills boros, also when it does not clear up"
+const REHEARSAL_TIME_TO_CLEAR_MS = EXIT_TIMEOUT_MS - MS_PER_SECOND;
 
 const CODES_OF_A_COPY_WITH_NO_MARK = ["ENOENT", "ENOTDIR", "EISDIR"];
 
 const TROUBLE_SUBJECT_OF_FOLLOWED_TRUNK = "the trunk that this boros follows";
+const TROUBLE_SUBJECT_OF_REFUSED_COMMITS = "the commits that this boros refused to move to";
 
-type UpdateStage = RefusedUpdate["stage"];
+type UpdateStage = Exclude<RefusedUpdate["stage"], "putBack">;
 
 export type RuntimeOfBoros = {
   readonly folder: string;
@@ -39,13 +53,19 @@ export const RUNTIME_OF_THIS_BOROS: RuntimeOfBoros = {
   git: "git",
   pnpm: "pnpm",
   node: process.execPath,
-  timeoutsMs: { take: TAKE_TIMEOUT_MS, install: INSTALL_TIMEOUT_MS, doctor: DOCTOR_TIMEOUT_MS },
+  timeoutsMs: {
+    take: TAKE_TIMEOUT_MS,
+    install: INSTALL_TIMEOUT_MS,
+    doctor: DOCTOR_TIMEOUT_MS,
+    rehearsal: REHEARSAL_TIMEOUT_MS,
+  },
 };
 
 export type FollowedTrunk = {
   readonly project: ProjectConfig;
   readonly running: CommitId | undefined;
   readonly doctorFlags: readonly string[];
+  readonly rehearsalFlags: readonly string[];
 };
 
 export type TrunkFollowedWhileServing = Omit<FollowedTrunk, "running"> & {
@@ -55,11 +75,9 @@ export type TrunkFollowedWhileServing = Omit<FollowedTrunk, "running"> & {
 
 type TriedUpdate = Pick<RefusedUpdate, "running" | "tried">;
 
-type Move = { readonly from: string; readonly to: string };
-
 export type TakenUpdate = { readonly whyBorosEnds: string };
 
-type StageCommand = Pick<LimitedCommand, "program" | "args" | "folder"> & { readonly stage: UpdateStage };
+type StageCommand = Omit<LimitedCommand, "timeoutMs" | "stop"> & { readonly stage: UpdateStage };
 
 export class SelfUpdates {
   private readonly app: Pick<Application, "store" | "clock" | "troubles">;
@@ -81,8 +99,9 @@ export class SelfUpdates {
     this.runtime = runtime;
     this.copy = `${runtime.folder}.next`;
     this.markOfReadyCopy = join(this.copy, ".git", "boros-ready");
-    this.previous = `${runtime.folder}.previous`;
-    this.discarded = `${runtime.folder}.discarded`;
+    const { previous, discarded } = versionsKeptBeside(runtime.folder);
+    this.previous = previous;
+    this.discarded = discarded;
   }
 
   every(everyMs: number, onReadyCopy: () => void): Paced {
@@ -124,7 +143,7 @@ export class SelfUpdates {
     }
     if (!(await isAncestor(project.repository, running, tried))) {
       const why = `The trunk ${project.trunk} of the project ${project.id} does not hold the commit that runs, ${running}.`;
-      return this.refuseUpdate({ running, tried }, "take", why);
+      return this.refuseUpdate({ running, tried }, "take", { printed: why, kept: "end" });
     }
     if ((await this.readCommitOfReadyCopy()) !== tried) return this.prepareCopy({ running, tried }, stop);
     this.ready = { running, tried };
@@ -134,34 +153,28 @@ export class SelfUpdates {
     const marked = await this.readCommitOfReadyCopy();
     const update = this.ready;
     if (update === undefined || marked !== update.tried) return undefined;
+    const { running: left, tried: taken } = update;
+    await recordMoveOfRuntime(this.app, { left, taken, at: this.app.clock.now() });
+    // why: a look goes on beside the taking and may leave another copy there while the record is written; held by "is left when a look finds the trunk elsewhere while the move is recorded: %s"
+    if (this.ready?.tried !== taken) return undefined;
     const refusal = this.swapRuntimeForReadyCopy();
     if (refusal === undefined) {
       this.followed = { ...this.followed, running: update.tried };
       return { whyBorosEnds: this.describeEndAfterTaking(update) };
     }
     this.ready = undefined;
-    await this.refuseUpdate(update, "take", refusal);
+    await this.refuseUpdate(update, "take", { printed: refusal, kept: "end" });
     return undefined;
   }
 
   private swapRuntimeForReadyCopy(): string | undefined {
     const { copy, previous, discarded, runtime } = this;
-    const moves: Move[] = [
+    const setAside = existsSync(previous) ? [{ from: previous, to: discarded }] : [];
+    return renameFoldersOrPutThemBack([
+      ...setAside,
       { from: runtime.folder, to: previous },
       { from: copy, to: runtime.folder },
-    ];
-    if (existsSync(previous)) moves.unshift({ from: previous, to: discarded });
-    const made: Move[] = [];
-    try {
-      for (const move of moves) {
-        renameSync(move.from, move.to);
-        made.unshift(move);
-      }
-    } catch (failure) {
-      for (const { from, to } of made) renameSync(to, from);
-      return saidBy(failure);
-    }
-    return undefined;
+    ]);
   }
 
   private describeEndAfterTaking({ running, tried }: TriedUpdate): string {
@@ -177,8 +190,20 @@ export class SelfUpdates {
     return rm(this.discarded, { recursive: true, force: true });
   }
 
-  private refuseUpdate(update: TriedUpdate, stage: UpdateStage, printed: string): Promise<void> {
-    return recordRefusedUpdate(this.app, { ...update, stage, printed, at: this.app.clock.now() });
+  private async refuseUpdate(
+    update: TriedUpdate,
+    stage: UpdateStage,
+    printed: PrintedByUpdate,
+  ): Promise<void> {
+    const { clock, troubles } = this.app;
+    await recordRefusedUpdate(this.app, { ...update, stage, ...printed, at: clock.now() });
+    const trouble = describeTroubleOfRefusedMove({ ...update, stage }, printed);
+    troubles.tell(TROUBLE_SUBJECT_OF_REFUSED_COMMITS, [trouble]);
+  }
+
+  private findRefusalAtStage(stage: UpdateStage, ended: EndOfLimitedCommand): PrintedByUpdate | undefined {
+    if (stage === "rehearsal") return findRefusalOfRehearsal(ended, this.followed.project);
+    return ended.succeeded ? undefined : { printed: ended.output, kept: "end" };
   }
 
   private async readCommitOfReadyCopy(): Promise<string | undefined> {
@@ -194,10 +219,11 @@ export class SelfUpdates {
     await this.removeCopy();
     for (const { stage, ...command } of this.commandsThatPrepareCopy(update.tried)) {
       const timeoutMs = this.runtime.timeoutsMs[stage];
-      const { succeeded, output } = await runProgramWithinTimeLimit({ ...command, timeoutMs, stop });
+      const ended = await runProgramWithinTimeLimit({ ...command, timeoutMs, stop });
       if (stop.aborted) return;
-      if (!succeeded) {
-        await this.refuseUpdate(update, stage, output);
+      const refusal = this.findRefusalAtStage(stage, ended);
+      if (refusal !== undefined) {
+        await this.refuseUpdate(update, stage, refusal);
         return this.removeCopy();
       }
     }
@@ -211,12 +237,18 @@ export class SelfUpdates {
 
   private commandsThatPrepareCopy(tried: CommitId): readonly StageCommand[] {
     const { copy: folder, runtime, followed } = this;
-    const entry = join(folder, "packages/cli/bin/boros.mjs");
+    const entry = commandLineOfVersionIn(folder);
     return [
       { stage: "take", program: runtime.git, args: ["clone", followed.project.repository, folder] },
       { stage: "take", program: runtime.git, args: ["checkout", tried], folder },
       { stage: "install", program: runtime.pnpm, args: ["install", "--frozen-lockfile"], folder },
       { stage: "doctor", program: runtime.node, args: [entry, "doctor", ...followed.doctorFlags] },
+      {
+        stage: "rehearsal",
+        program: runtime.node,
+        args: [entry, "doctor", "--rehearse", "--json", ...followed.rehearsalFlags],
+        timeToClearMs: REHEARSAL_TIME_TO_CLEAR_MS,
+      },
     ];
   }
 }
@@ -229,9 +261,9 @@ export type TrunkFollowing = {
 export function followTrunkWhileServing(
   app: Pick<Application, "store" | "clock" | "troubles">,
   running: CommitId | undefined,
-  { project, doctorFlags, runtime, everyMs }: TrunkFollowedWhileServing,
+  { runtime, everyMs, ...followed }: TrunkFollowedWhileServing,
 ): TrunkFollowing {
-  const updates = new SelfUpdates(app, { project, running, doctorFlags }, runtime);
+  const updates = new SelfUpdates(app, { ...followed, running }, runtime);
   return { updates, startLooks: (onReadyCopy) => updates.every(everyMs, onReadyCopy) };
 }
 

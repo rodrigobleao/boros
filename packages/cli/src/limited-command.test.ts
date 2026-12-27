@@ -8,6 +8,7 @@ import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
 import { writeShellProgram } from "./testing/programs.ts";
 
 const LONGER_THAN_ANY_TEST_MS = 600_000;
+const TIME_TO_CLEAR_MS = 5_000;
 
 let folder: string;
 beforeEach(() => {
@@ -146,5 +147,141 @@ describe("a program run with a time limit", () => {
     const inFile = await runProgramWithinTimeLimit(commandOf("true", { folder: file }));
     expect(inFile.succeeded).toBe(false);
     expect(inFile.output).toMatch(/^true could not be started: .+\.$/);
+  });
+});
+
+const WAYS_TO_END = [
+  { way: "limit", ended: "was ended at its time limit of 600000 ms." },
+  { way: "stop", ended: "was stopped." },
+] as const;
+
+function startProgramEndedByHand(program: string, others: Partial<LimitedCommand>) {
+  const limit = new AbortController();
+  const stop = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+  const running = runProgramWithinTimeLimit(commandOf(program, { folder, stop: stop.signal, ...others }));
+  return { limit, stop, running };
+}
+
+function hasWritten(name: string): boolean {
+  return existsSync(join(folder, name));
+}
+
+describe("a program that may be given time to clear what it made", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(WAYS_TO_END)(
+    "has cleared when the answer comes, and did not succeed though it exits with 0: $way",
+    async ({ way, ended }) => {
+      const program = writeShellProgram(
+        folder,
+        "clearing",
+        "sleep 60 &\ntrap 'echo clearing; : > cleared; exit 0' TERM\n: > under-way\nwait",
+      );
+
+      const started = startProgramEndedByHand(program, { timeToClearMs: TIME_TO_CLEAR_MS });
+      await waitOnTheClockUntil(() => hasWritten("under-way"));
+      started[way].abort();
+
+      expect(await started.running).toEqual({ succeeded: false, output: `clearing\n${program} ${ended}` });
+      expect(hasWritten("cleared")).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("leaves a program the children it needs to clear up", async () => {
+    const program = writeShellProgram(
+      folder,
+      "with-child",
+      ": > hold\n(while [ -e hold ]; do sleep 0.01; done; : > child-finished) &\nchild=$!\n" +
+        "trap 'rm hold; wait $child; exit 3' TERM\n: > under-way\nwait",
+    );
+
+    const { stop, running } = startProgramEndedByHand(program, { timeToClearMs: TIME_TO_CLEAR_MS });
+    await waitOnTheClockUntil(() => hasWritten("under-way"));
+    stop.abort();
+
+    expect(await running).toEqual({ succeeded: false, output: `${program} was stopped.` });
+    expect(hasWritten("child-finished")).toBe(true);
+  });
+
+  it("says the time limit when it is told to stop while it clears after that limit", async () => {
+    const program = writeShellProgram(
+      folder,
+      "slow-to-clear",
+      "trap ': > clearing; while [ -e clearing ]; do sleep 0.01; done; exit 0' TERM\n: > under-way\n" +
+        "while [ -e under-way ]; do sleep 0.01; done",
+    );
+
+    const { limit, stop, running } = startProgramEndedByHand(program, { timeToClearMs: TIME_TO_CLEAR_MS });
+    await waitOnTheClockUntil(() => hasWritten("under-way"));
+    limit.abort();
+    await waitOnTheClockUntil(() => hasWritten("clearing"));
+    stop.abort();
+    rmSync(join(folder, "clearing"));
+
+    expect(await running).toEqual({
+      succeeded: false,
+      output: `${program} was ended at its time limit of 600000 ms.`,
+    });
+  });
+
+  it("is killed when it is still there after its time to clear, and not before", async () => {
+    const program = writeShellProgram(
+      folder,
+      "deaf",
+      "trap ': > heard' TERM\n: > under-way\nwhile [ -e under-way ]; do sleep 0.01; done",
+    );
+    const kill = vi.spyOn(process, "kill");
+
+    const { stop, running } = startProgramEndedByHand(program, { timeToClearMs: TIME_TO_CLEAR_MS });
+    await waitOnTheClockUntil(() => hasWritten("under-way"));
+    stop.abort();
+    await waitOnTheClockUntil(() => hasWritten("heard"));
+    vi.advanceTimersByTime(TIME_TO_CLEAR_MS - 1);
+    expect(kill).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(await running).toEqual({ succeeded: false, output: `${program} was stopped.` });
+  });
+
+  it("succeeded when it had ended by itself before the stop, though its output was still open", async () => {
+    writeFileSync(join(folder, "hold"), "");
+    const leaveOneWritingInAnotherGroup = `
+      const writing = ["-c", "while [ -e hold ]; do sleep 0.01; done; echo later"];
+      require("node:child_process").spawn("/bin/sh", writing, { detached: true, stdio: "inherit" }).unref();
+    `;
+    const kill = vi.spyOn(process, "kill");
+
+    const { stop, running } = startProgramEndedByHand(process.execPath, {
+      args: ["-e", leaveOneWritingInAnotherGroup],
+      timeToClearMs: TIME_TO_CLEAR_MS,
+    });
+    await waitOnTheClockUntil(() => kill.mock.calls.length > 0);
+    stop.abort();
+    expect(vi.getTimerCount()).toBe(0);
+    rmSync(join(folder, "hold"));
+
+    expect(await running).toEqual({ succeeded: true, output: "later" });
+  });
+
+  it.each(WAYS_TO_END)("gets no SIGTERM when it was given no such time: $way", async ({ way, ended }) => {
+    const program = writeShellProgram(
+      folder,
+      "given-none",
+      "trap ': > heard; exit 0' TERM\n: > under-way\nwhile [ -e under-way ]; do sleep 0.01; done",
+    );
+
+    const started = startProgramEndedByHand(program, {});
+    await waitOnTheClockUntil(() => hasWritten("under-way"));
+    started[way].abort();
+
+    expect(await started.running).toEqual({ succeeded: false, output: `${program} ${ended}` });
+    expect(hasWritten("heard")).toBe(false);
   });
 });

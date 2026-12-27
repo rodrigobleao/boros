@@ -126,10 +126,12 @@ capabilities:
     becomes: >-
       A restart with no wait, because agent sessions live in separate processes and a boros that starts
       finds them again. A boros whose project says selfUpdate also updates itself: it prepares and checks
-      each new commit of its own trunk beside the runtime, and takes it when it carries out nothing, so
+      each new commit of its own trunk beside the runtime, where the code of that commit rehearses the
+      gates of the project, and takes it only when they passed and while it carries out nothing, so
       that no step is cut in the middle. Nobody is asked, because the gates and, by its tier, a review
-      judged what entered that trunk. A rollback is not built: the version before is kept, and the owner
-      puts it back by hand.
+      judged what entered that trunk. The version before is kept, and boros put-back returns to it when
+      its own doctor says that it can work here; the commit given up is not taken again. Nothing goes
+      back by itself: only the owner asks for it.
 
   - id: digest
     capability: A digest and a narration of what happened.
@@ -205,8 +207,8 @@ capabilities:
     reason: Thousands of lines to supervise a process the operating system can supervise.
     insteadOf: >-
       The service manager of the operating system, on macOS, which starts boros again when it ends, and
-      a boros that serves ends itself when a pass of its work is stuck. An update with its rollback is
-      not built.
+      a boros that serves ends itself when a pass of its work is stuck. An update is undone by the owner,
+      with boros put-back; an automatic rollback is not built.
 
   - id: state-replica
     capability: A replica of the state database.

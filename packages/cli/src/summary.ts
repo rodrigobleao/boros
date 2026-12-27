@@ -4,6 +4,7 @@ import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
 import { visibleLinesPrinted, withoutTerminalSequences } from "./history.ts";
 import { earlierRunShown } from "./history-words.ts";
+import { describeRefusedMove } from "./refused-update.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -49,20 +50,16 @@ function describeTrunkAfterEntry(trunk: WorkSummary["merged"][number]["trunk"]):
   }
 }
 
-const REFUSAL_OF_EACH_STAGE = {
-  take: "could not be taken into a copy of the code",
-  install: "could not be installed",
-  doctor: "was refused by its doctor",
-} as const satisfies Readonly<Record<RefusedUpdate["stage"], string>>;
-
 function showVersionAndCommit({ version, commit }: StartOfBoros): string {
   return `${version}, commit ${commit === undefined ? "unknown" : short(commit)}`;
 }
 
-function showRefusedUpdate({ at, tried, running, stage, said }: RefusedUpdate): string[] {
-  const refusal = `${instant(at)}  commit ${short(tried)} ${REFUSAL_OF_EACH_STAGE[stage]}, and ${short(running)} went on running`;
+function showRefusedUpdate({ at, said, ...move }: RefusedUpdate): string[] {
+  const refusal = `${instant(at)}  ${describeRefusedMove(move)}`;
+  if (move.stage === "putBack") return [`${refusal}.`];
   const lines = visibleLinesPrinted(said);
-  return lines.length === 0 ? [`${refusal}. It said nothing.`] : [`${refusal}. The last it said:`, ...lines];
+  if (lines.length === 0) return [`${refusal}. It said nothing.`];
+  return [`${refusal}. ${move.stage === "rehearsal" ? "It said" : "The last it said"}:`, ...lines];
 }
 
 function showInstallation({ running, starts, refusedUpdates }: WorkSummary["installation"]): string[] {

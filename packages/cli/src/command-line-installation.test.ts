@@ -137,6 +137,33 @@ it.each(["doctor", "service"])("tells %s of the one project file that is named",
   expect(handed).toContainEqual({ ...NOTHING_NAMED, command, projectFiles: ["shop.json"] });
 });
 
+describe("boros put-back", () => {
+  it("is told of the application and every option, says what it did, and ends as that does", async () => {
+    const bench = benchOfTest();
+    const wordsAfterProjects = wordsOfEveryOption(bench).slice(4);
+    const done = await bench.carryOut(["put-back", "--project", bench.shop, ...wordsAfterProjects], {
+      putRuntimeBack: async (_app, _given, say) => {
+        say("commit 0123456789 runs from now on, in /runtime");
+        return 1;
+      },
+    });
+    expect(done).toEqual(ENDED_BADLY);
+    const given = { ...everyOptionNamed(bench), projectFiles: [bench.shop] };
+    expect(bench.calls).toStrictEqual([
+      ["loadSettings", bench.dataDir, "policy.yaml"],
+      ["compose", expect.objectContaining({ dataDir: bench.dataDir, project: SHOP })],
+      [
+        "putRuntimeBack",
+        bench.app,
+        { ...given, command: "put-back", argument: undefined },
+        expect.any(Function),
+      ],
+      ...said("commit 0123456789 runs from now on, in /runtime"),
+      ["store.close"],
+    ]);
+  });
+});
+
 describe("boros token", () => {
   it("makes a token that works for ever, and shows it, before any project file is read", async () => {
     const bench = benchOfTest();

@@ -34,7 +34,8 @@ afterEach(() => bench.remove());
 function followTrunkOfBench(): TrunkFollowing {
   const { store, troubles, project, runtime, running } = bench;
   const app = { store, troubles, clock: { now: () => NOW } };
-  const followed = { project, doctorFlags: [], runtime, everyMs: FOLLOWED_TRUNK_LOOK_EVERY_MS };
+  const flags = { doctorFlags: [], rehearsalFlags: [] };
+  const followed = { project, ...flags, runtime, everyMs: FOLLOWED_TRUNK_LOOK_EVERY_MS };
   return followTrunkWhileServing(app, running, followed);
 }
 
@@ -74,7 +75,9 @@ describe("a copy that a look of this boros left ready", () => {
     expect(commitOf(previous)).toBe(bench.running);
     expect(readFileSync(join(previous, "said.txt"), "utf8")).toBe("old\n");
     expect(existsSync(bench.copy)).toBe(false);
-    expect(await bench.records()).toEqual([]);
+    expect(await bench.records()).toEqual([
+      { kind: "runtimeMoved", left: bench.running, taken: tried, at: NOW },
+    ]);
   });
 
   it("sets the previous version of an earlier update aside, for the next look to delete", async () => {
@@ -108,12 +111,13 @@ describe("a copy that a look of this boros left ready", () => {
     const { updates } = await leaveCopyReady();
     await updates.takeReadyCopy();
     const calls = bench.callsOfPrograms();
+    const records = await bench.records();
 
     await lookWith(updates);
 
     expect(bench.callsOfPrograms()).toEqual(calls);
     expect(existsSync(bench.copy)).toBe(false);
-    expect(await bench.records()).toEqual([]);
+    expect(await bench.records()).toEqual(records);
   });
 });
 

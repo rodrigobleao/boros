@@ -26,7 +26,7 @@ import { openUpdateBench, type UpdateBench } from "./testing/update-bench.ts";
 const TIMEOUT_MS = 60_000;
 const LOOK_EVERY_MS = 100;
 const LISTEN = "127.0.0.1:0";
-const DOCTOR_FLAGS = ["--project", "/shop.json", "--listen", "[::1]:80"];
+const FLAGS = ["--project", "/shop.json", "--listen", "[::1]:80"];
 const [READING_EVERY_MS, PROPOSING_EVERY_MS, WATCHING_EVERY_MS, WATCHING, BACKUP_LOOK_EVERY_MS] = USUAL_PACES;
 
 const ana = mintToken("ana");
@@ -100,7 +100,7 @@ function composeBorosThatStarts(): Application {
 
 async function serveFollowingTrunk(application: Application = app): Promise<Serving> {
   const { project, runtime, root } = bench;
-  const followed = { project, doctorFlags: DOCTOR_FLAGS, runtime, everyMs: LOOK_EVERY_MS };
+  const followed = { project, doctorFlags: FLAGS, rehearsalFlags: FLAGS, runtime, everyMs: LOOK_EVERY_MS };
   const watching = {
     everyMs: WATCHING.everyMs,
     ending: { say: (line: string) => said.push(line), end: (code: number) => exitCodes.push(code) },
@@ -153,9 +153,12 @@ describe("a boros that serves and follows its own trunk", () => {
         expect.stringMatching(new RegExp(`^boros: took commit ${tried.slice(0, 10)} .*; ending so that `)),
       ]);
       await expect(fetch(`${first.url}/v1/service`, asAna)).rejects.toThrow();
-      expect(bench.callsOfPrograms().at(-1)).toMatch(
-        / <doctor> <--project> <\/shop\.json> <--listen> <\[::1\]:80>$/,
-      );
+      expect(bench.callsOfPrograms().slice(-2)).toEqual([
+        expect.stringMatching(/ <doctor> <--project> <\/shop\.json> <--listen> <\[::1\]:80>$/),
+        expect.stringMatching(
+          / <doctor> <--rehearse> <--json> <--project> <\/shop\.json> <--listen> <\[::1\]:80>$/,
+        ),
+      ]);
       expect(commitOf(previous)).toBe(running);
       expect(readFileSync(join(previous, "said.txt"), "utf8")).toBe("old\n");
       expect(readFileSync(join(runtime.folder, "said.txt"), "utf8")).toBe("new\n");
@@ -167,6 +170,7 @@ describe("a boros that serves and follows its own trunk", () => {
       expect(ServiceSchema.parse(await answered.json())).toMatchObject({ version: VERSION, commit: tried });
       expect(await app.store.transaction((tx) => tx.installationRecords())).toEqual([
         { kind: "started", version: VERSION, commit: running, at: expect.any(Number) },
+        { kind: "runtimeMoved", left: running, taken: tried, at: expect.any(Number) },
         { kind: "started", version: VERSION, commit: tried, at: expect.any(Number) },
       ]);
       await waitOnTheClockUntil(() => second.passes().lastIdleAt !== undefined);

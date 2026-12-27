@@ -36,6 +36,7 @@ import { historyLines } from "./history.ts";
 import type { initiate } from "./init.ts";
 import type { Opening } from "./installed.ts";
 import { type sayKeptCommit, sayResult } from "./orders.ts";
+import type { putRuntimeBack } from "./put-back.ts";
 import { quotaLines } from "./quota.ts";
 import { overReportDays } from "./report-days.ts";
 import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } from "./serve.ts";
@@ -73,6 +74,7 @@ export type PartsOfCommandLine = {
   readonly loadSettings: typeof loadSettings;
   readonly makeDataFolder: typeof makeDataFolder;
   readonly overview: typeof overview;
+  readonly putRuntimeBack: typeof putRuntimeBack;
   readonly quotasOf: typeof quotasOf;
   readonly rehearse: typeof rehearse;
   readonly reportOn: typeof reportOn;
@@ -207,6 +209,7 @@ const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
       say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
       return EXIT_OK;
     },
+    "put-back": ({ asked, opening, parts, say }) => parts.putRuntimeBack(opening.open(), asked, say),
     async quota({ opening, parts, say }) {
       return sayEachLine(say, quotaLines(await parts.quotasOf(opening.open())));
     },

@@ -4,6 +4,8 @@ import { summaryOver } from "./front.ts";
 import {
   type InstallationRecord,
   MAX_UPDATE_OUTPUT_CHARS,
+  type PrintedByUpdate,
+  recordMoveOfRuntime,
   recordRefusedUpdate,
   recordStartOfBoros,
 } from "./installation.ts";
@@ -32,13 +34,23 @@ const refusalAt = (ms: number): InstallationRecord => ({
   said: "git is missing",
   at: at(ms),
 });
+const moveAt = (ms: number): InstallationRecord => ({
+  kind: "runtimeMoved",
+  left: OLD,
+  taken: NEW,
+  at: at(ms),
+});
 
 const installationIn = (...records: InstallationRecord[]) =>
   summaryOf([], SINCE, UNTIL, [], records).installation;
 
-async function saidOfUpdateThatPrinted(printed: string): Promise<string> {
+async function saidOfUpdateThatPrinted(
+  printed: string,
+  kept: PrintedByUpdate["kept"] = "end",
+): Promise<string> {
   const { store } = testApplication({});
-  await recordRefusedUpdate({ store }, { running: OLD, tried: NEW, stage: "take", printed, at: at(1) });
+  const refused = { running: OLD, tried: NEW, stage: "rehearsal", printed, kept, at: at(1) } as const;
+  await recordRefusedUpdate({ store }, refused);
   const [record] = await store.transaction((tx) => tx.installationRecords());
   if (record?.kind !== "updateRefused") throw new Error("The refused update was not recorded.");
   return record.said;
@@ -72,6 +84,15 @@ describe("the boros that runs, in the summary of a window", () => {
     });
   });
 
+  it("says nothing of a move of the runtime, which the start after it shows", () => {
+    expect(installationIn(startAt(5_000), moveAt(6_000), refusalAt(7_000))).toStrictEqual({
+      running: startAt(5_000),
+      starts: [startAt(5_000)],
+      refusedUpdates: [refusalAt(7_000)],
+    });
+    expect(installationIn(moveAt(6_000))).toStrictEqual({ starts: [], refusedUpdates: [] });
+  });
+
   it("names no boros when none had started by the end of the window", () => {
     expect(installationIn(startAt(9_001))).toStrictEqual({ starts: [], refusedUpdates: [] });
     expect(summaryOf([], SINCE, UNTIL).installation).toStrictEqual({ starts: [], refusedUpdates: [] });
@@ -96,6 +117,7 @@ describe("the boros that runs, in the summary of a window", () => {
       tried: NEW,
       stage: "install",
       printed: "no such package\n",
+      kept: "end",
       at: clock.now(),
     });
 
@@ -119,6 +141,15 @@ describe("the boros that runs, in the summary of a window", () => {
   });
 });
 
+describe("a move of the runtime to a new commit", () => {
+  it("is recorded with the commit that was left, the one that was taken and the instant, each time", async () => {
+    const { store } = testApplication({});
+    await recordMoveOfRuntime({ store }, { left: OLD, taken: NEW, at: at(6_000) });
+    await recordMoveOfRuntime({ store }, { left: OLD, taken: NEW, at: at(6_000) });
+    expect(await store.transaction((tx) => tx.installationRecords())).toEqual([moveAt(6_000), moveAt(6_000)]);
+  });
+});
+
 describe("what the failing command of an update said", () => {
   it("is kept whole up to the limit, without the blank lines around it", async () => {
     const fits = `first\n${"x".repeat(MAX_UPDATE_OUTPUT_CHARS - 6)}`;
@@ -136,5 +167,12 @@ describe("what the failing command of an update said", () => {
   it("is kept as the end of its last line when that line alone is longer", async () => {
     const end = `${"z".repeat(MAX_UPDATE_OUTPUT_CHARS - 5)}ended`;
     expect(await saidOfUpdateThatPrinted(`first\ncut${end}`)).toBe(end);
+  });
+
+  it("is kept from its start, cut at the limit, when that is the part that is asked for", async () => {
+    const fits = `The gate failed.\n${"x".repeat(MAX_UPDATE_OUTPUT_CHARS - 17)}`;
+    expect(fits).toHaveLength(MAX_UPDATE_OUTPUT_CHARS);
+    expect(await saidOfUpdateThatPrinted(`\n${fits}\n`, "start")).toBe(fits);
+    expect(await saidOfUpdateThatPrinted(`\n${fits}cut\nlast\n`, "start")).toBe(fits);
   });
 });

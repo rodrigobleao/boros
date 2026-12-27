@@ -548,11 +548,14 @@ Some things go wrong and stop no work:
 
 - a trunk that this boros follows and could not look at, as when it is not known which commit it runs
 
+- a new commit of that trunk that boros refused to move to
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
+A refused commit is the exception: it is told once, when it is refused, and at no pass after that.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
 
@@ -676,6 +679,7 @@ A round that something ended while a gate of it was under way, or between two of
 The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
 The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the local gates, and answers what came of it.
 `rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, calls it for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
+A boros that follows its own trunk runs that command of each new commit before it takes it.
 The rehearsal of a backup, `boros rehearse`, is another thing.
 
 - The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gate-request.ts`, so both ask for the same gates in the same order, with the same repository opened to them, the same environment, a patch and the same container.
@@ -695,7 +699,7 @@ The rehearsal of a backup, `boros rehearse`, is another thing.
   An order that came before it began makes it touch nothing, not even what an earlier rehearsal left, and the answer says that it was not begun.
 
 `findingOfRehearsal` makes a finding of the answer, as the ones under "Looking at an installation": `ok` when everything passed, `wrong` when a command did not pass or something could not be made ready, `absent` when the project names no command, and `warn` when the rehearsal was cut short, stopped or not begun, or passed and left something behind.
-What a command printed, what the sandbox refused and every reason stay in the part of the finding that never leaves the machine.
+What a command printed, what the sandbox refused and every reason stay in the part of the finding that `GET /v1/checkup` never answers.
 
 `rehearseProjectsOnTheirTrunk` takes the data folder, what `readFiles` read of the installation and a promise that comes when it is told to stop, and answers a finding for each project, which it rehearses one after the other.
 Once the order to stop has come it begins no other project: nothing is read or written in the repositories of those left, and the finding of each says that the rehearsal did not come to it.
@@ -1252,7 +1256,10 @@ It keeps two more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened.
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
-The other is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, and each update that was refused, once for the commit that was tried, with the last lines of what the failing command printed, which the summary shows and no event, notice or issue holds.
+The other is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.
+Of what was said the last lines are kept, of a rehearsal that found what was wrong the start, and of a commit that the owner gave up with `boros put-back` nothing, since no program refused it.
+The summary shows the starts and the refusals, and no event, notice or issue holds any of the three.
+It leaves the moves out, since the starts already show which commit ran from when.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
@@ -1286,25 +1293,56 @@ One that says it was taken later than now, as when the clock of the machine was 
 
 While it serves, boros also follows its own trunk when the file of a project says `selfUpdate`: every minute it compares the commit of that trunk with the one it runs, which it read once as it started.
 A new commit is prepared in a copy beside the folder of boros, which has the name of that folder and `.next`: git clones and checks it out, `pnpm` installs it with the lockfile frozen, and its own `boros doctor` looks at this installation, given the data folder, the project files, the policy file and the address that `serve` was given.
-That doctor runs in the folder that `serve` was started in, so a relative path, also the one of a repository inside a project file, means the same to both.
-Each of those programs has a time limit, and the folder that boros runs from is not touched while a commit is prepared.
-A commit whose copy, install or doctor fails is recorded as refused with the last lines of what was said, its copy is removed, and it is not tried again; the boros that runs goes on, and the summary shows the refusal.
+That look runs no gate, so when it passes the copy rehearses them: its own `boros doctor --rehearse --json` runs the setup and the local gates on the trunk, given the same flags but the project file of the followed project alone.
+Both run in the folder that `serve` was started in, so a relative path, also the one of a repository inside a project file, means the same to them and to `serve`.
+Each of those programs has a time limit, which is an hour for the rehearsal, and the folder that boros runs from is not touched while a commit is prepared.
+The rehearsal passed when its program ended with 0 and its answer holds the finding of the rehearsal of that project as `ok`, or as `absent` when the project names no command; the exit status alone is not enough, since a doctor that only warns ends with 0 too.
+Anything else refuses the commit: a command that did not pass, a rehearsal that was cut short or found another one under way, an answer that cannot be read, a program that could not start and the time limit.
+Of that answer boros reads only the parts it needs, and leaves what it does not know, since the doctor that wrote it is of a newer commit.
+A commit whose copy, install, doctor or rehearsal fails is recorded as refused with a part of what was said, its copy is removed, and it is not tried again; the boros that runs goes on, and the summary shows the refusal.
+That part is the last lines, but of a rehearsal the start is kept instead: the sentence of its finding, which names the gate, and then the first lines that the gate printed; only when no finding tells what was wrong is it the last lines too.
+So what a gate printed at such a rehearsal is in that record, and in the summary and the answer of the API that show it, as what an install printed is.
+A refusal at any of these stages is also told as a trouble, so that the owner does not believe that the new commit runs: the commit, the stage, the commit that goes on running and what was said, which for a rehearsal is the gate and its first lines.
+Since a trouble is cut at its end, only as much of the last lines as it has room for is told of the other stages, up to the last of them, which says why the program failed.
+It is recorded first and told after, once: a commit whose refusal is recorded is not tried again, so neither a later look nor a boros that is started again tells it, and of one that died between the two only the summary knows.
+It has a subject of its own, apart from the one of the looks at the trunk, which says that all is well after each look that did not fail.
 A record of a refusal that this boros cannot read, as one that a newer boros wrote before the owner put the previous version back, holds as well: the commit is not tried again, and since the summary leaves that record out, it is told as a trouble for as long as the trunk is at that commit.
 A commit of a trunk that does not hold the one that runs is refused the same way, before anything is copied.
 The looks go on beside the work and never in its idle moment, since a pass that waited for an install could last longer than `longestPassMinutes` and end the process.
 Closing ends the program under way and waits for the look to end; a preparation that was cut that way is no refusal, and the next boros starts it again.
+A rehearsal that is ended, then or at its time limit, is first told to stop, and has less time than `boros stop` gives a boros to end the gate under way and clear its workspace.
 A copy that is ready is marked with its commit, and the look that left it ready wakes the work.
 It is taken in the idle moment of the work, before the workspaces are shelved: boros carries out no effect then, so nothing is in a step that cannot be resumed, and a run or a gate that still goes on is a job, which goes on in its own processes and which the next boros finds again.
 A run or a gate that boros waits for is an effect, so there is no idle moment until it ends, and the taking waits for it.
 Only the copy that the last look of this boros found ready is taken, and only while its mark still names that commit: one that an earlier boros left waits for a look, and one whose commit the trunk no longer holds, or that is being prepared again, is left.
-Taking it only renames: a previous version kept by an earlier update is set aside, under the name of the folder of boros and `.discarded`, the folder of boros takes its own name and `.previous`, and the copy takes the name of the folder.
+The move is recorded first, with the commit that is left, the one that is taken and the instant, so that the way back knows which commit to restore from a fact and not from the name of a folder.
+The renames come only once that record is in the store: a boros killed at any moment leaves no runtime that moved without it, and when it cannot be written nothing is renamed, the failure is told as a trouble of the work, and the copy stays ready for the next idle moment.
+So a record may be of a move that did not happen, since boros died before the renames or one of them failed: whoever reads it compares the commit it says was taken with the one that the folder of boros is at.
+Trying again records again, and each move is a record of its own.
+A look at the trunk may go on while the record is written: when it leaves no copy of that same commit ready, nothing is renamed.
+After the record, taking it only renames: a previous version kept by an earlier update is set aside, under the name of the folder of boros and `.discarded`, the folder of boros takes its own name and `.previous`, and the copy takes the name of the folder.
 So a boros whose data folder, access file, policy file, project file or repository is in its own folder refuses at start to follow its trunk: an update would take them away with the version it replaces.
 The taking deletes nothing, also when it fails, since deleting a whole checkout takes many seconds, for which the work would wait.
 What was set aside is deleted by the next look at the trunk, the first one of the boros that starts, and a look that finds no commit to try deletes the copy that is left.
 Then boros says on its error output, which is the log of the service, which commit it took and where the version it had is kept, serving closes and the process ends with `EXIT_TO_RUN_TAKEN_UPDATE`, 5; launchd, which keeps the service alive, starts boros again from the same path, which now holds the new commit, and that boros records its start with its version and commit.
 The end of the process is the `ending` of the watch of the passes, the one place where `serve` ends itself.
-When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the commit is recorded as refused at the stage `take` with what the system said, boros goes on serving, and the next look deletes the copy.
-Nothing goes back to the previous version by itself: its folder is there for the owner to put back by hand.
+When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the commit is recorded as refused at the stage `take` with what the system said, after the record of the move that did not happen, boros goes on serving, and the next look deletes the copy.
+Nothing goes back to the previous version by itself: its folder is there for the owner, who goes back to it with `boros put-back`.
+That command puts the folder of boros that it runs from back at the commit that the last recorded move left.
+It moves nothing, says why and fails when no move is recorded, when that folder is not at the commit that the move took, as when it is back at the one that it left already, or when the previous version is missing or not at the commit that it left.
+It fails too when the doctor of the previous version, which is the code in the folder of that version, does not say that it can work here, and it prints what that doctor found wrong.
+An older boros refuses a database that a newer one brought up to date, and the service would start it over and over.
+That doctor is given the flags of this installation and the time limit of the doctor of a new commit, and runs in the folder that the command was asked in, so a relative path means the same to both.
+The command opens the store before that doctor looks, so the doctor judges the database as this boros leaves it.
+The boros at work goes on beside that doctor and may take a newer commit meanwhile, so the two folders are looked at again after it.
+The commit given up is recorded as refused, at the stage `putBack`, before anything moves: without that, the boros that was put back would find it on the trunk a minute later and take it again.
+A newer commit of the trunk is still tried, and a restored boros that is too old to know that stage reads that record as one it cannot read, as above, and does not try the commit either.
+Going back only renames, with the same renames that put themselves back: the version given up takes the name of the folder of boros and `.discarded`, for the next look at the trunk to delete, after one already there was removed, and the previous version takes the name of the folder.
+When a rename fails, what was moved is put back, or the failure says in which folder it is when that fails too, and the command can be asked again: a refusal is kept once, and the boros that goes on running is at that commit already.
+The boros that works in the data folder is told to end only after the renames, since the service starts boros again at once from that folder; the runs and the gates under way are not ended, and the next boros finds them again.
+Which boros that is was read before the renames, by its process and the instant it started, so the one that the service starts after it is neither told nor waited for.
+It is killed when it has not ended in the time that `boros stop` gives.
+Which commit runs from now on and which was given up is said right after the renames, before that boros is told: when it cannot be told or is not seen to end, the command fails, and says that the previous version was put back, which process still runs the commit given up, and that it has to be ended by hand.
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.

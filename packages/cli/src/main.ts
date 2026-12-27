@@ -8,6 +8,7 @@ import { makeDataFolder } from "./folders.ts";
 import { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import { initiate } from "./init.ts";
 import { sayKeptCommit } from "./orders.ts";
+import { putRuntimeBack } from "./put-back.ts";
 import { addToken, loadAccess, serve } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
@@ -33,6 +34,7 @@ process.exitCode = await carryOutCommandLine(
     loadSettings,
     makeDataFolder,
     overview,
+    putRuntimeBack,
     quotasOf,
     rehearse,
     reportOn,

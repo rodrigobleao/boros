@@ -36,6 +36,12 @@ const COMMANDS_THAT_TAKE_DATA_FOLDER: [words: string[], expected: CallsThatTakeD
 
 const COMMANDS_TOLD_EVERY_OPTION: [words: string[], expected: CallsThatTakeDataFolder][] = [
   [
+    ["put-back"],
+    ({ app }, dataDir) => [
+      ["putRuntimeBack", app, expect.objectContaining({ dataDir }), expect.any(Function)],
+    ],
+  ],
+  [
     ["doctor"],
     (_bench, dataDir) => [
       [

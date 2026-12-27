@@ -108,6 +108,12 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   serve                   serve the API and work on what it is asked, until it is told to end
                             [--listen <host:port>] [--access <access.yaml>]
                             --project may be given several times, once for each project
+  put-back                go back to the version of boros that its last update from its own trunk
+                          replaced, when the doctor of that version says that it can work here;
+                          the commit given up is not tried again, and a newer one is; the boros
+                          that works in the data folder is ended, for the service to start it
+                          again, and the runs and the gates under way go on; one that was started
+                          by hand has to be started again by hand; nothing goes back by itself
   backup <folder>         copy the database and the repositories to a new folder, while boros works
   rehearse <folder>       restore a backup aside and check it as a whole, changing nothing
   restore <folder>        put a backup in place where there is no database yet, and each repository

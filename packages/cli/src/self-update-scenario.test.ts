@@ -25,7 +25,7 @@ import { afterAPaceOf } from "./testing/witness.ts";
 const TIMEOUT_MS = 60_000;
 const LOOK_EVERY_MS = 10;
 const LISTEN = "127.0.0.1:0";
-const DOCTOR_FLAGS = ["--project", "/shop.json", "--listen", "[::1]:80"];
+const FLAGS = ["--project", "/shop.json", "--listen", "[::1]:80"];
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
 
 const ana = mintToken("ana");
@@ -66,7 +66,7 @@ afterEach(async () => {
 
 async function serveFollowingTrunk(store: WorkStore = app.store): Promise<Serving> {
   const { project, runtime, root } = bench;
-  const followed = { project, doctorFlags: DOCTOR_FLAGS, runtime, everyMs: LOOK_EVERY_MS };
+  const followed = { project, doctorFlags: FLAGS, rehearsalFlags: FLAGS, runtime, everyMs: LOOK_EVERY_MS };
   const open = await serve({ ...app, store }, join(root, "data"), access, LISTEN, ...USUAL_PACES, followed);
   serving = open;
   return open;

@@ -3,7 +3,13 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { flagsThatNameInstallation } from "./installation-flags.ts";
 import { TEST_POLICY_FILE } from "./testing/installation.ts";
-import { openUpdateBench, type UpdateBench } from "./testing/update-bench.ts";
+import { PASSED } from "./testing/trunk-rehearsals.ts";
+import {
+  openUpdateBench,
+  scriptOfRehearsal,
+  scriptThatAnswersFindings,
+  type UpdateBench,
+} from "./testing/update-bench.ts";
 
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
 const TIMEOUT_MS = 60_000;
@@ -28,7 +34,10 @@ it(
     writeFileSync(join(root, "shop.json"), JSON.stringify({ ...project, repository: basename(repository) }));
     const said = join(root, "said-by-doctor");
     bench.writePrograms({
-      node: `shift\nHOME='${home}' exec '${process.execPath}' '${BOROS}' "$@" > '${said}'`,
+      node: scriptOfRehearsal(
+        scriptThatAnswersFindings(PASSED),
+        `shift\nHOME='${home}' exec '${process.execPath}' '${BOROS}' "$@" > '${said}'`,
+      ),
     });
     await bench.commitToTrunk("new\n");
     process.chdir(root);

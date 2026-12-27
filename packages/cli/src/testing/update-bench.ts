@@ -23,8 +23,19 @@ import { createRepository, pushedElsewhere } from "@boros/workspace-git/testing"
 import { commitOf } from "../commit.ts";
 import { type FollowedTrunk, type RuntimeOfBoros, SelfUpdates } from "../self-updates.ts";
 import { writeShellProgram } from "./programs.ts";
+import { PASSED } from "./trunk-rehearsals.ts";
 
 const LONGER_THAN_ANY_TEST_MS = 600_000;
+
+export function scriptThatAnswersFindings(...findings: readonly object[]): string {
+  return `cat <<'ANSWER'\n${JSON.stringify({ canWork: true, findings })}\nANSWER`;
+}
+
+export function scriptOfRehearsal(script: string, scriptOfPlainDoctor = ":"): string {
+  return `if [ "$3" = --rehearse ]; then\n${script}\nelse\n${scriptOfPlainDoctor}\nfi`;
+}
+
+const DOCTOR_THAT_FINDS_ALL_WELL = scriptOfRehearsal(scriptThatAnswersFindings(PASSED));
 
 export type FakePrograms = {
   readonly git?: string;
@@ -79,7 +90,11 @@ export async function openUpdateBench(): Promise<UpdateBench> {
       name,
       `{ printf '%s in %s:' ${name} "$(pwd -P)"; printf ' <%s>' "$@"; echo; } >> '${calls}'\n${script}`,
     );
-  const writePrograms = ({ git = 'exec git "$@"', pnpm = "exit 0", node = "exit 0" }: FakePrograms) => ({
+  const writePrograms = ({
+    git = 'exec git "$@"',
+    pnpm = "exit 0",
+    node = DOCTOR_THAT_FINDS_ALL_WELL,
+  }: FakePrograms) => ({
     git: writeCountedProgram("git", git),
     pnpm: writeCountedProgram("pnpm", pnpm),
     node: writeCountedProgram("node", node),
@@ -92,12 +107,13 @@ export async function openUpdateBench(): Promise<UpdateBench> {
       take: LONGER_THAN_ANY_TEST_MS,
       install: LONGER_THAN_ANY_TEST_MS,
       doctor: LONGER_THAN_ANY_TEST_MS,
+      rehearsal: LONGER_THAN_ANY_TEST_MS,
     },
   };
   const updates: UpdateBench["updates"] = (followed = {}, limits = {}) =>
     new SelfUpdates(
       app,
-      { project, running, doctorFlags: [], ...followed },
+      { project, running, doctorFlags: [], rehearsalFlags: [], ...followed },
       { ...runtime, timeoutsMs: { ...runtime.timeoutsMs, ...limits } },
     );
   const copy = join(root, "boros.next");

@@ -15,6 +15,7 @@ const READ_OR_STEER = [
   "resume",
   "authorize",
   "stop",
+  "put-back",
   "backup",
 ];
 const STARTING = ["submit", "run", "serve"];

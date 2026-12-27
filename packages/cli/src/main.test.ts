@@ -9,6 +9,7 @@ import { makeDataFolder } from "./folders.ts";
 import { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import { initiate } from "./init.ts";
 import { sayKeptCommit } from "./orders.ts";
+import { putRuntimeBack } from "./put-back.ts";
 import { addToken, loadAccess, serve } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
@@ -57,6 +58,7 @@ it("gives the command line the words, the outputs and every part of this machine
         loadSettings,
         makeDataFolder,
         overview,
+        putRuntimeBack,
         quotasOf,
         rehearse,
         reportOn,

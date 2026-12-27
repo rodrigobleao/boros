@@ -70,6 +70,12 @@ describe("the usage text", () => {
     }
   });
 
+  it("says what put-back goes back to, what it ends and what a boros started by hand needs", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      " put-back go back to the version of boros that its last update from its own trunk replaced, when the doctor of that version says that it can work here; the commit given up is not tried again, and a newer one is; the boros that works in the data folder is ended, for the service to start it again, and the runs and the gates under way go on; one that was started by hand has to be started again by hand; nothing goes back by itself backup <folder>",
+    );
+  });
+
   it("starts with how boros is called", () => {
     expect(LINES[0]).toMatch(/^usage: boros <command> --project <project\.json>/);
   });

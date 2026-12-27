@@ -51,8 +51,11 @@ export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
 export {
   type InstallationRecord,
   InstallationRecordSchema,
+  type MoveOfRuntime,
+  type PrintedByUpdate,
   type RefusalOfUpdateRead,
   type RefusedUpdate,
+  recordMoveOfRuntime,
   recordRefusedUpdate,
   recordStartOfBoros,
   type StartOfBoros,

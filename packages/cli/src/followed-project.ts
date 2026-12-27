@@ -44,9 +44,11 @@ export function chooseTrunkFollowedWhileServing(
   const project = chooseFollowedProject(projects);
   if (project === undefined) return undefined;
   refuseInstallationInsideRuntime(given, projects);
+  const fileOfProject = given.projectFiles.filter((_file, place) => projects[place] === project);
   return {
     project,
     doctorFlags: flagsThatNameInstallation(given),
+    rehearsalFlags: flagsThatNameInstallation({ ...given, projectFiles: fileOfProject }),
     runtime: RUNTIME_OF_THIS_BOROS,
     everyMs: FOLLOWED_TRUNK_LOOK_EVERY_MS,
   };

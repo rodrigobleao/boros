@@ -53,8 +53,16 @@ describe("a taking whose rename fails", () => {
     expect(taken).toBeUndefined();
     expect(bench.filesOfRuntime()).toEqual(before);
     expect(existsSync(previous)).toBe(false);
+    expect(commitOf(bench.runtime.folder)).toBe(running);
     expect(await bench.records()).toEqual([
+      { kind: "runtimeMoved", left: running, taken: tried, at: NOW },
       { kind: "updateRefused", running, tried, stage: "take", said: renames.why, at: NOW },
+    ]);
+    const trouble =
+      `This boros was not updated: commit ${tried.slice(0, 10)} could not be taken into a copy of the code, ` +
+      `and ${running.slice(0, 10)} went on running. The last it said: ${renames.why}`;
+    expect(bench.troubles.told).toEqual([
+      { about: "the commits that this boros refused to move to", wrong: [trouble] },
     ]);
   });
 
@@ -72,12 +80,16 @@ describe("a taking whose rename fails", () => {
     expect(bench.filesOfRuntime()).toEqual(before);
     expect(readFileSync(join(previous, "packages", "left.txt"), "utf8")).toBe("older");
     expect(existsSync(discarded)).toBe(false);
-    expect(await bench.records()).toMatchObject([{ stage: "take", said: renames.why }]);
+    expect(await bench.records()).toMatchObject([
+      { kind: "runtimeMoved" },
+      { stage: "take", said: renames.why },
+    ]);
   });
 
   it("leaves the copy whole in that idle moment, and the next look deletes it", async () => {
     const { tried, updates } = await takeWithRenameThatFails(1);
     const called = bench.callsOfPrograms();
+    const records = await bench.records();
     expect(readFileSync(bench.mark, "utf8")).toBe(tried);
     expect(readFileSync(join(bench.copy, "said.txt"), "utf8")).toBe("new\n");
 
@@ -85,16 +97,18 @@ describe("a taking whose rename fails", () => {
 
     expect(existsSync(bench.copy)).toBe(false);
     expect(bench.callsOfPrograms()).toEqual(called);
-    expect(await bench.records()).toHaveLength(1);
+    expect(await bench.records()).toEqual(records);
   });
 
   it("is not made again by an idle moment that comes before the next look", async () => {
     const { updates } = await takeWithRenameThatFails(1);
+    const records = await bench.records();
     renames.made = 0;
 
     expect(await updates.takeReadyCopy()).toBeUndefined();
 
     expect(renames.made).toBe(0);
+    expect(await bench.records()).toEqual(records);
     expect(commitOf(bench.runtime.folder)).toBe(bench.running);
   });
 });

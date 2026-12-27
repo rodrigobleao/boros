@@ -24,12 +24,13 @@ const PACES = [60_000, 3_600_000, 1_000, { everyMs: 5_000, ending: PROCESS_ENDIN
 const FOLLOWED: TrunkFollowedWhileServing = {
   project: SHOP,
   doctorFlags: ["--data", "/data"],
+  rehearsalFlags: ["--data", "/data"],
   runtime: {
     folder: "/runtime",
     git: "git",
     pnpm: "pnpm",
     node: "node",
-    timeoutsMs: { take: 1, install: 1, doctor: 1 },
+    timeoutsMs: { take: 1, install: 1, doctor: 1, rehearsal: 1 },
   },
   everyMs: 60_000,
 };

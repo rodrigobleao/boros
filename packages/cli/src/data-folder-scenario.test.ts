@@ -10,6 +10,7 @@ import { DATABASE_FILE, EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts"
 import {
   installTestProject,
   requestOf,
+  startInstallation,
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "./testing/installation.ts";
@@ -61,6 +62,7 @@ const READ_OR_STEER: readonly (readonly string[])[] = [
   ["resume", "books"],
   ["authorize", "books"],
   ["stop"],
+  ["put-back"],
   ["backup", "out"],
 ];
 
@@ -169,6 +171,20 @@ describe("a data folder that holds no installation", () => {
       expectRefused(boros("status", ...withProject), "status");
       expectRefused(boros("history", "books", ...withProject), "history");
       expect(readdirSync(installed.dataDir)).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "is told from an installation that never moved, where put-back moves nothing and says so",
+    () => {
+      startInstallation(installed);
+      const refused = boros("put-back", ...withProject);
+      expect(refused.status).toBe(EXIT_FAILED);
+      expect(refused.stdout).toBe("");
+      expect(refused.stderr).toBe(
+        `boros: nothing was put back: no move of boros to a new commit is recorded in ${dataFolder()}\n`,
+      );
     },
     TIMEOUT_MS,
   );

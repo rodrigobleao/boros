@@ -25,6 +25,7 @@ const COMMANDS_OF_ONE_PROJECT = [
   ["run"],
   ["status"],
   ["stop"],
+  ["put-back"],
   ["quota"],
   ["report"],
   ["summary"],
@@ -184,7 +185,7 @@ it("says an error of the settings, and makes no application of them", async () =
 it("refuses a command that only reads where there is no installation, on the error output it was given", async () => {
   const bench = benchOfTest();
   const nowhere = join(bench.folder, "nowhere");
-  for (const words of [["status"], ["stop"], ["backup", "out"], ["cancel", "books"]]) {
+  for (const words of [["status"], ["stop"], ["put-back"], ["backup", "out"], ["cancel", "books"]]) {
     const done = await bench.carryOut([...words, "--project", bench.shop, "--data", nowhere]);
     expect(done, words[0]).toEqual({
       code: 1,

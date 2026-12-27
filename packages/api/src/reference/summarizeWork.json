@@ -557,7 +557,7 @@
                           },
                           "stage": {
                             "type": "string",
-                            "enum": ["take", "install", "doctor"]
+                            "enum": ["take", "install", "doctor", "rehearsal", "putBack"]
                           },
                           "said": {
                             "type": "string",
