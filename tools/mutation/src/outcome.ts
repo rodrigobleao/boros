@@ -47,4 +47,8 @@ export type Passing = Test & {
   readonly reached: ReadonlySet<string>;
 };
 
+export type PreparedTest = Omit<Passing, "runner"> | (Omit<Test, "runner"> & Failing);
+
+export type Preparation = readonly PreparedTest[];
+
 export type Copy = { readonly dir: string; readonly marks: string };

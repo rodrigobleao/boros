@@ -57,6 +57,10 @@ export const OUTPUT_TAIL_CHARS = 4_000;
 /** How often the round says how far it is, counted in wrong changes tried. */
 export const PROGRESS_EVERY = 25;
 
+export const MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS = 100;
+
+export const MIN_TEST_FILES_TO_PREPARE_IN_PARTS = 100;
+
 /** The variable in which boros names the file that holds the change of a stream. */
 export const PATCH_VARIABLE = "BOROS_PATCH";
 

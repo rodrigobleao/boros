@@ -280,8 +280,9 @@ jobs:
 
   # Makes a wrong change to every line that a stream changed, and wants a test to fail for each. Only
   # for what boros offers of a stream: the trunk holds what already passed it. The wrong changes are
-  # split into shards that as many machines try at once, each one the same way, and every wrong change
-  # is tried in one shard. The list of the matrix counts to MUTATION_SHARDS.
+  # split into shards that as many machines try at once, and every wrong change is tried in one shard
+  # when all of them name the same split, which the job `mutation` looks at. The list of the matrix
+  # counts to MUTATION_SHARDS.
   mutation-shard:
     if: startsWith(github.ref, 'refs/heads/boros/checks/')
     name: mutation shard ${{ matrix.shard }}
@@ -303,6 +304,83 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - *pull-test-image
+      - name: Prepare a part of a large change
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm mutation --since origin/main --most 3000 --prepare "$SHARD/$MUTATION_SHARDS" --prepared "$RUNNER_TEMP/own-part"
+      - name: Keep the part for all shards, only in the first attempt of the run
+        if: github.run_attempt == '1'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-part-${{ matrix.shard }}
+          path: ${{ runner.temp }}/own-part/part-${{ matrix.shard }}-of-${{ env.MUTATION_SHARDS }}.json
+          if-no-files-found: ignore
+          overwrite: false
+          retention-days: 1
+      - &decide-to-look-for-parts
+        name: Decide whether to look for the parts of all shards, and wait before a new look
+        if: env.LOOK_FOR_PARTS != 'no'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if ! [ -e "$RUNNER_TEMP/own-part/part-$SHARD-of-$MUTATION_SHARDS.json" ]; then
+            echo "This shard wrote no part, so it looks for none."
+            echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          missing=""
+          for part in $(seq 1 "$MUTATION_SHARDS"); do
+            if ! jq --exit-status .index "$RUNNER_TEMP/parts/part-$part-of-$MUTATION_SHARDS.json" > /dev/null 2>&1; then
+              missing="$missing $part"
+            fi
+          done
+          if [ -z "$missing" ]; then
+            echo "All the $MUTATION_SHARDS parts are here."
+            echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          pauses=(0 20 40 60 80 100 120 140)
+          taken=${PAUSES_TAKEN:-0}
+          if [ "$taken" -ge "${#pauses[@]}" ]; then
+            echo "The time to look is over, and these of the $MUTATION_SHARDS parts are not here:$missing."
+            echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "These of the $MUTATION_SHARDS parts are not here:$missing. The next look is in ${pauses[taken]} s."
+          sleep "${pauses[taken]}"
+          echo "LOOK_FOR_PARTS=yes" >> "$GITHUB_ENV"
+          echo "PAUSES_TAKEN=$((taken + 1))" >> "$GITHUB_ENV"
+      - &look-for-parts
+        name: Look for the parts of all shards
+        if: env.LOOK_FOR_PARTS == 'yes'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-part-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
+      - *look-for-parts
+      - *decide-to-look-for-parts
       # A large change is tried at up to this many places, not at the few hundred of a quick round: a
       # change that large is where a gap hides. The limit counts over the whole change, before it is
       # split, so a change too large for it is refused in every shard. When the tool reaches no
@@ -313,7 +391,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/mutation"
           set +e
-          pnpm mutation --since origin/main --most 3000 --shard "$SHARD/$MUTATION_SHARDS" | tee "$RUNNER_TEMP/mutation/output"
+          pnpm mutation --since origin/main --most 3000 --shard "$SHARD/$MUTATION_SHARDS" --prepared "$RUNNER_TEMP/parts" | tee "$RUNNER_TEMP/mutation/output"
           status=${PIPESTATUS[0]}
           set -e
           echo "$status" > "$RUNNER_TEMP/mutation/status"
@@ -329,10 +407,11 @@ jobs:
           retention-days: 1
 
   # The check that boros reads under the name `mutation`, which a project names as certain. It passes
-  # only when every shard passed. When a shard refused the change, it prints the closing lines of each
-  # such shard and fails, so that the end of its own log says what to fix. When none refused and one
-  # reached no verdict, or did not run, or ended before it said one, it says so in the fixed line:
-  # boros then does not charge the stream, and reads the shard that the forge ended for itself.
+  # only when every shard passed and all name the same split. When a shard refused the change, it prints
+  # the closing lines of each such shard and fails, so that the end of its own log says what to fix. When
+  # none refused and one reached no verdict, or did not run, or ended before it said one, or named another
+  # split than the others, it says so in the fixed line: boros then does not charge the stream, and reads
+  # the shard that the forge ended for itself.
   mutation:
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/boros/checks/') }}
     needs: mutation-shard
@@ -369,4 +448,17 @@ jobs:
             echo "$COULD_NOT_TELL"
             exit 1
           fi
-          echo "Every one of the $MUTATION_SHARDS shards passed."
+          named=""
+          differ=""
+          for shard in $(seq 1 "$MUTATION_SHARDS"); do
+            split=$(sed -n '/^Split of the wrong changes: /{s///p;q;}' "shards/mutation-shard-$shard/output" || true)
+            named="$named"$'\n'"Shard $shard of $MUTATION_SHARDS names ${split:-no split}."
+            if [ "$shard" -eq 1 ]; then common="$split"; fi
+            if [ -z "$split" ] || [ "$split" != "$common" ]; then differ=yes; fi
+          done
+          if [ -n "$differ" ]; then
+            echo "The shards do not all name the same split, so some wrong changes may have been tried in none:$named"
+            echo "$COULD_NOT_TELL"
+            exit 1
+          fi
+          echo "Every one of the $MUTATION_SHARDS shards passed, and all name the same split: $common."

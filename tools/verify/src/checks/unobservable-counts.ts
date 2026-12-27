@@ -20,7 +20,7 @@ export const UNOBSERVABLE_LINES_ALLOWED: Readonly<Record<string, Readonly<Record
   "packages/api": { encoding: 1, types: 1 },
   "packages/application": { duration: 1, encoding: 1, fence: 1, types: 7 },
   "packages/cli": { encoding: 6, fence: 2, quiet: 1 },
-  "tools/mutation": { duration: 1, encoding: 1, fence: 4, order: 3, quiet: 1, types: 2 },
+  "tools/mutation": { duration: 1, encoding: 1, fence: 4, order: 1, quiet: 1, types: 2 },
   "tools/sweep": { fence: 1, types: 2 },
   "tools/verify": { types: 1 },
 };

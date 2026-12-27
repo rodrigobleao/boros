@@ -1,104 +1,20 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { EXIT_STOPPED, MAX_COPIES, PLAIN_RUNS, PROGRESS_EVERY, WORKERS_PER_COPY } from "./constants.ts";
-import {
-  LIMITS_ON_CODE_AS_IT_IS,
-  limitsOnWrongChange,
-  PATIENCE_WITH_WRONG_CHANGES,
-  type Patience,
-} from "./limits.ts";
+import { PROGRESS_EVERY, WORKERS_PER_COPY } from "./constants.ts";
+import { countCopiesForTasks, shareTasksAmongCopies, workInCopies } from "./copies.ts";
+import { limitsOnWrongChange, PATIENCE_WITH_WRONG_CHANGES, type Patience } from "./limits.ts";
 import { changed, MODULE } from "./mutant.ts";
-import type { Copy, Failing, Outcome, Passing, Result, Round, Target, Test } from "./outcome.ts";
-import { brokenAtTop, forget, marked, reached, reachKey } from "./reach.ts";
-import { named, type Settings } from "./settings.ts";
-import { type Ending, endAll, type Limits, type Runner, runnerOf, runTests } from "./tests.ts";
-import { copyTree, packageOf, testFilesIn } from "./tree.ts";
+import type { Copy, Outcome, Passing, Preparation, Result, Round, Target } from "./outcome.ts";
+import { findTestsOfChange, pairTestsWithPreparation, prepareInCopies } from "./preparation.ts";
+import { brokenAtTop, reachKey } from "./reach.ts";
+import type { Settings } from "./settings.ts";
+import { type Ending, type Limits, type Runner, runTests } from "./tests.ts";
+import { packageOf } from "./tree.ts";
 import { isLeftToTestsNotRun, type Wrong, wrongsOf } from "./wrong.ts";
-
-const TEMP_PREFIX = "boros-mutation-";
-
-/** How a program is told to stop: by whoever started it, or from the keyboard. */
-const STOPS = ["SIGTERM", "SIGINT"] as const;
-
-/**
- * Gives each task to the first copy that is free, and answers the results in the order of the
- * tasks. When one task fails, no copy takes another, the ones under way are waited for, and the
- * failure is passed on: nothing is still at work in the copies when this ends.
- */
-async function inTurns<Task, Done>(
-  tasks: readonly Task[],
-  copies: readonly Copy[],
-  work: (task: Task, copy: Copy) => Promise<Done>,
-): Promise<Done[]> {
-  const results: Done[] = [];
-  // One list that every copy takes from: a task that one of them took is gone for the others.
-  const waiting = tasks.entries();
-  let failed = false;
-  const serve = async (copy: Copy): Promise<void> => {
-    for (const [place, task] of waiting) {
-      try {
-        results[place] = await work(task, copy);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-      if (failed) return;
-    }
-  };
-  const served = await Promise.allSettled(copies.map(serve));
-  for (const one of served) if (one.status === "rejected") throw one.reason;
-  return results;
-}
-
-function writeAll(
-  copies: readonly Copy[],
-  targets: readonly Target[],
-  textFor: (target: Target, index: number, copy: Copy) => string,
-): void {
-  for (const copy of copies) {
-    for (const [index, target] of targets.entries()) {
-      writeFileSync(join(copy.dir, target.file), textFor(target, index, copy));
-    }
-  }
-}
-
-/**
- * Runs one test file with the code as it is, marked, and notes which scopes it ran. A test that
- * fails now and then gets another run before it is left out.
- */
-async function plainRun(copy: Copy, test: Test): Promise<Passing | Failing> {
-  let output = "";
-  for (let run = 0; run < PLAIN_RUNS; run += 1) {
-    forget(copy.marks);
-    const tests = await runTests(copy.dir, [test.file], LIMITS_ON_CODE_AS_IT_IS, test.runner);
-    if (tests.ending === "passed") {
-      return { ...test, kind: "passing", ms: tests.ms, reached: reached(copy.marks) };
-    }
-    output = tests.output;
-  }
-  return { kind: "failing", file: test.file, output };
-}
-
-async function plainRound(
-  targets: readonly Target[],
-  copies: readonly Copy[],
-  tests: readonly Test[],
-): Promise<(Passing | Failing)[]> {
-  writeAll(copies, targets, (target, index, copy) => {
-    const scopes = target.mutants.map((mutant) => mutant.scope);
-    return marked(target.text, scopes, index, copy.marks);
-  });
-  const done = await inTurns(tests, copies, (test, copy) => plainRun(copy, test));
-  writeAll(copies, targets, (target) => target.text);
-  return done;
-}
 
 /** How near a test file is to a source file: beside it and named after it, beside it, or elsewhere. */
 function nearness(test: string, source: string): number {
-  // unobservable: order: how near a test is only decides which one is asked first, and the answer is the same
   if (dirname(test) !== dirname(source)) return 0;
-  // unobservable: order: how near a test is only decides which one is asked first, and the answer is the same
   return basename(test).startsWith(basename(source, ".ts")) ? 2 : 1;
 }
 
@@ -113,6 +29,7 @@ export type Ways = {
   /** What is true of the project: which files are its tests, and what a copy leaves behind. */
   readonly settings: Settings;
   readonly insideARun: boolean;
+  readonly preparation?: Preparation | undefined;
 };
 
 /** What the round of wrong changes works with. */
@@ -182,12 +99,15 @@ async function tryOne(
  * The test files that could notice a wrong change: the ones of its package that run its scope, the
  * nearest first and then the quickest.
  */
-function testsFor({ mutant, index, inPackage }: Wrong, passing: readonly Passing[]): Passing[] {
-  const key = reachKey(index, mutant.scope);
-  const near = (test: Passing): number => nearness(test.file, mutant.file);
+export function testsFor<Reaching extends Omit<Passing, "runner">>(
+  { mutant, inPackage }: Wrong,
+  passing: readonly Reaching[],
+): Reaching[] {
+  const key = reachKey(mutant.file, mutant.scope);
+  const nearnessToWrongChange = (test: Reaching): number => nearness(test.file, mutant.file);
   return passing
     .filter((test) => test.inPackage === inPackage && test.reached.has(key))
-    .sort((one, other) => near(other) - near(one) || one.ms - other.ms);
+    .sort((one, other) => nearnessToWrongChange(other) - nearnessToWrongChange(one) || one.ms - other.ms);
 }
 
 async function unheldOf(
@@ -197,16 +117,16 @@ async function unheldOf(
   trial: Trial,
 ): Promise<Set<string>> {
   const { copies, passing, patience } = trial;
-  const controls = targets.flatMap((target, index) => {
-    if (!judged.some((wrong) => wrong.index === index)) return [];
+  const controls = targets.flatMap((target) => {
+    if (!judged.some(({ mutant }) => mutant.file === target.file)) return [];
     const inPackage = packageOf(root, target.file);
     const loading = passing.filter(
-      (test) => test.inPackage === inPackage && test.reached.has(reachKey(index, MODULE)),
+      (test) => test.inPackage === inPackage && test.reached.has(reachKey(target.file, MODULE)),
     );
     const [first] = loading;
     return first ? [{ target, loading, runner: first.runner }] : [];
   });
-  const unheld = await inTurns(controls, copies, async ({ target, loading, runner }, copy) => {
+  const unheld = await shareTasksAmongCopies(controls, copies, async ({ target, loading, runner }, copy) => {
     const path = join(copy.dir, target.file);
     writeFileSync(path, brokenAtTop(target.text));
     try {
@@ -228,7 +148,7 @@ async function wrongRound(
 ): Promise<Outcome[]> {
   const { copies, passing, patience, say } = trial;
   let tried = 0;
-  return inTurns(wrongs, copies, async (wrong, copy) => {
+  return shareTasksAmongCopies(wrongs, copies, async (wrong, copy) => {
     const { mutant } = wrong;
     const result = unheld.has(mutant.file)
       ? "unheld"
@@ -248,35 +168,13 @@ async function wrongRound(
  * end. It fails when the test runner cannot be run, or is not there, which says nothing of the code.
  */
 export async function tryAll(root: string, targets: readonly Target[], ways: Ways): Promise<Round> {
-  const { say, patience = PATIENCE_WITH_WRONG_CHANGES, mostCopies = MAX_COPIES, settings, insideARun } = ways;
+  const { say, patience = PATIENCE_WITH_WRONG_CHANGES, mostCopies, settings, insideARun } = ways;
   const wanted = targets.reduce((sum, target) => sum + target.mutants.length, 0);
-  const packages = [...new Set(targets.map((target) => packageOf(root, target.file)))];
-  const tests = packages.flatMap((inPackage) => {
-    const runner = runnerOf(root, inPackage);
-    return testFilesIn(root, inPackage, settings).map((file) => ({ file, inPackage, runner }));
-  });
-  const notRun = insideARun ? tests.filter((test) => named(test.file, settings.notInARun)) : [];
-  const toRun = tests.filter((test) => !notRun.includes(test));
-  const home = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
-  // Told to stop, the round ends the test runs it started and takes its copies with it.
-  const stop = (): void => {
-    endAll();
-    rmSync(home, { recursive: true, force: true });
-    process.exit(EXIT_STOPPED);
-  };
-  for (const signal of STOPS) process.once(signal, stop);
-  try {
-    const count = Math.max(1, Math.min(mostCopies, availableParallelism(), wanted));
-    const copies = Array.from({ length: count }, (_, index) => ({
-      dir: join(home, String(index)),
-      marks: join(home, `${index}.marks`),
-    }));
-    for (const copy of copies) copyTree(root, copy.dir, settings.notCopied);
-    const many = count === 1 ? "1 copy" : `${count} copies`;
-    say(
-      `Running the tests of the packages on the code as it is, in ${many}, to see which code each one runs.`,
-    );
-    const plain = await plainRound(targets, copies, toRun);
+  const { toRun, notRun } = findTestsOfChange(root, targets, settings, insideARun);
+  const count = countCopiesForTasks(wanted, mostCopies);
+  return workInCopies(root, { count, notCopied: settings.notCopied }, async (copies) => {
+    const preparation = ways.preparation ?? (await prepareInCopies(targets, toRun, copies, say));
+    const plain = pairTestsWithPreparation(toRun, preparation);
     const passing = plain.filter((test) => test.kind === "passing");
     const failing = plain.filter((test) => test.kind === "failing");
     const trial = { copies, passing, patience, say };
@@ -291,8 +189,5 @@ export async function tryAll(root: string, targets: readonly Target[], ways: Way
       ...unjudged.map(({ mutant }): Outcome => ({ mutant, result: "unjudged" })),
     ];
     return { outcomes, failing, unheld: [...unheld], notRun: notRun.map(({ file }) => file) };
-  } finally {
-    for (const signal of STOPS) process.removeListener(signal, stop);
-    rmSync(home, { recursive: true, force: true });
-  }
+  });
 }

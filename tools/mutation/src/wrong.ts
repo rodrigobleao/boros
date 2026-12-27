@@ -5,14 +5,13 @@ import { packageOf } from "./tree.ts";
 export type Wrong = {
   readonly mutant: Mutant;
   readonly text: string;
-  readonly index: number;
   readonly inPackage: string;
 };
 
 export function wrongsOf(root: string, targets: readonly Target[]): Wrong[] {
-  return targets.flatMap((target, index) => {
+  return targets.flatMap((target) => {
     const inPackage = packageOf(root, target.file);
-    return target.mutants.map((mutant) => ({ mutant, text: target.text, index, inPackage }));
+    return target.mutants.map((mutant) => ({ mutant, text: target.text, inPackage }));
   });
 }
 

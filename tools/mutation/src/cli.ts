@@ -1,23 +1,41 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { EXIT_COULD_NOT_TELL, EXIT_OK, EXIT_REFUSED, MAX_MUTANTS, PATCH_VARIABLE } from "./constants.ts";
+import {
+  EXIT_COULD_NOT_TELL,
+  EXIT_OK,
+  EXIT_REFUSED,
+  MAX_MUTANTS,
+  MIN_TEST_FILES_TO_PREPARE_IN_PARTS,
+  MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS,
+  PATCH_VARIABLE,
+} from "./constants.ts";
 import { refuseUnfit } from "./fit.ts";
 import { isInsideARun } from "./inside-a-run.ts";
+import type { ChangeOfProject } from "./large-change.ts";
 import { countIn, limited, offeredIn, touchedBy } from "./offer.ts";
 import type { Outcome, Round } from "./outcome.ts";
 import { writeOutcomesFile } from "./outcomes-file.ts";
 import { readPatch } from "./patch.ts";
+import { preparePartOfLargeChange } from "./prepare-part.ts";
+import {
+  type DealtByTime,
+  dealToPreparedShard,
+  NAME_OF_SPLIT_BY_HASH,
+  WORDS_BEFORE_NAME_OF_SPLIT,
+} from "./prepared-shard.ts";
 import { tryAll } from "./round.ts";
 import { SETTINGS_FILE, settingsOf } from "./settings.ts";
-import { shardFromOption, targetsAskedOfShard } from "./shard.ts";
+import { type Shard, targetsAskedOfShard } from "./shard.ts";
 import { patchSince } from "./since.ts";
 import { leftToTry } from "./swept.ts";
 import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
+import { workAskedByOptions } from "./work-asked.ts";
 
 const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
                      [--shard <i>/<n>]
                      [--outcomes <file>]
+                     [--prepare <i>/<n>] [--prepared <folder>]
 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
 the package each one is in. It fails when a test does not notice one of them.
@@ -38,6 +56,22 @@ when it left some out. --copies is how many are tried at the same time, each in 
 --shard i/n splits the wrong changes into n parts, the same way on every machine, and tries only
 part i: the change passes when every part passes. --most counts over the whole change, so a change
 too large for it is refused in every part.
+
+--prepare i/n --prepared <folder> tries nothing. It runs part i of the test files on the code as it
+is, to see which code each one runs, and writes what it saw in that folder, for the shards. Make as
+many parts as there are shards, of the same change and with the same --most.
+
+--shard i/n --prepared <folder> uses the n parts in that folder: it runs no test file on the code as
+it is, and takes its wrong changes by the time their tests are expected to take. When a part is
+missing, cut short, or made for another commit or another change, it says why in one line, uses none
+of them, prepares by itself and takes its wrong changes as without --prepared.
+
+A small change has fewer than ${MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS} wrong changes, or fewer than ${MIN_TEST_FILES_TO_PREPARE_IN_PARTS} test files to run: --prepare says
+so and writes nothing, and each shard prepares by itself.
+
+With --prepared, a shard prints one line that names its split: "${WORDS_BEFORE_NAME_OF_SPLIT}"
+and the name of the joined preparation, or "${NAME_OF_SPLIT_BY_HASH}". The shards count together only when all of
+them name the same split.
 
 Inside a run of boros, the test files that ${SETTINGS_FILE} names under notInARun are not run.
 
@@ -60,6 +94,8 @@ const OPTIONS = {
   most: { type: "string" },
   copies: { type: "string" },
   shard: { type: "string" },
+  prepare: { type: "string" },
+  prepared: { type: "string" },
   outcomes: { type: "string" },
 } as const;
 
@@ -100,7 +136,7 @@ async function main(): Promise<number> {
   const root = resolve(values.root ?? ".");
   const most = countFrom(values.most) ?? MAX_MUTANTS;
   const mostCopies = countFrom(values.copies);
-  const shard = shardFromOption(values.shard);
+  const work = workAskedByOptions(values);
   const patch = patchFrom(root, values);
   if (patch === undefined) {
     process.stderr.write(`${USAGE}\n`);
@@ -115,23 +151,50 @@ async function main(): Promise<number> {
   const { targets: offered, excused, unkinded, lines } = offeredIn(root, left, settings);
   const targets = limited(offered, most);
   const notTried = countIn(offered) - countIn(targets);
+  const change = { root, patch, targets, settings, insideARun: isInsideARun(process.env) };
+  if (work.kind === "prepare a part") {
+    await preparePartOfLargeChange(change, work, { say, mostCopies });
+    writeOutcomesWhenAsked(values.outcomes, []);
+    return EXIT_OK;
+  }
+  const dealt = work.kind === "try" ? undefined : dealToPreparedShard(change, work, say);
   if (targets.length === 0 && excused.length === 0) {
     writeOutcomesWhenAsked(values.outcomes, []);
     say(nothingTriedOf(touchedBy(read, settings)));
     return EXIT_OK;
   }
+  const { shard } = work;
+  return tryShardForExitCode(
+    change,
+    { excused, unkinded, lines, notTried },
+    { values, shard, dealt, mostCopies },
+  );
+}
+
+type ShardToTry = {
+  readonly values: { readonly outcomes?: string | undefined };
+  readonly shard: Shard | undefined;
+  readonly dealt: DealtByTime | undefined;
+  readonly mostCopies: number | undefined;
+};
+
+async function tryShardForExitCode(
+  { root, targets, settings, insideARun }: ChangeOfProject,
+  { excused, unkinded, lines, notTried }: Omit<Found, keyof Round>,
+  { values, shard, dealt, mostCopies }: ShardToTry,
+): Promise<number> {
   const untried = { ...NOTHING_TRIED, excused, unkinded, lines, notTried };
   if (targets.length === 0) return sayVerdictForExitCode(untried, values.outcomes);
   const passesAsWhole = verdictOf(untried).passes;
-  const asked = targetsAskedOfShard(targets, shard, !passesAsWhole);
+  const asked = targetsAskedOfShard(targets, shard, !passesAsWhole, dealt?.targets);
   say(asked.startLine);
   if (asked.targets.length === 0) {
     writeOutcomesWhenAsked(values.outcomes, []);
     return passesAsWhole ? EXIT_OK : EXIT_REFUSED;
   }
   const started = performance.now();
-  const insideARun = isInsideARun(process.env);
-  const round = await tryAll(root, asked.targets, { say, mostCopies, settings, insideARun });
+  const preparation = dealt?.preparation;
+  const round = await tryAll(root, asked.targets, { say, mostCopies, settings, insideARun, preparation });
   say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
   return sayVerdictForExitCode({ ...round, excused, unkinded, lines, notTried }, values.outcomes);
 }

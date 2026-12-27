@@ -21,8 +21,10 @@ a pipeline, or by boros as a gate of a project it works on.
 - **Node 24 or later**, on macOS or Linux. The tool is TypeScript that Node runs as it is, and it starts
   the test runs with the same Node.
 - **git**, to work out a change with `--since`, which writes nothing to the repository: a run of boros may
-  only read it. A change that is handed over as a patch needs none. The
-  project may be a folder inside a repository: `--since` then takes what changed under that folder.
+  only read it. A change that is handed over as a patch needs none, unless its preparation is made in
+  parts: each part names the commit that the project is at. Where git names none, `--prepare` tells
+  nothing, and a shard says so and prepares by itself. The project may be a folder inside a repository:
+  `--since` then takes what changed under that folder.
 
 The tool is not copied into the project and is not installed there. It is run from a checkout of
 boros, kept beside the project and never inside it, since the tool copies the folder of the project:
@@ -56,33 +58,37 @@ A project may keep that line as a script of its `package.json`:
 { "scripts": { "mutation": "node ../boros/tools/mutation/src/cli.ts" } }
 ```
 
-| Option              | What it does                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `--since <commit>`  | The change is what the folder holds now and that commit would not: committed or not.                       |
-| `--patch <file>`    | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project. |
-| `--root <folder>`   | The folder of the project, when the tool is started somewhere else.                                        |
-| `--most <n>`        | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.  |
-| `--copies <n>`      | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.     |
-| `--shard <i>/<n>`   | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.    |
-| `--outcomes <file>` | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                 |
+| Option                | What it does                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--since <commit>`    | The change is what the folder holds now and that commit would not: committed or not.                                                                                                  |
+| `--patch <file>`      | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project.                                                                            |
+| `--root <folder>`     | The folder of the project, when the tool is started somewhere else.                                                                                                                   |
+| `--most <n>`          | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.                                                                             |
+| `--copies <n>`        | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.                                                                                |
+| `--shard <i>/<n>`     | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.                                                                               |
+| `--prepare <i>/<n>`   | Tries nothing: runs part i of the test files on the code as it is, for the shards to use. Nothing is run or written for a small change. See "Prepare once for many shards".           |
+| `--prepared <folder>` | Where `--prepare` writes its part, and where `--shard` finds the parts. A shard that refuses them says why and prepares by itself, and each shard prints a line that names its split. |
+| `--outcomes <file>`   | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                                                                                            |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
 with 2 when it could tell nothing, with the reason in its last line: a runner that cannot run, a
-project that it cannot judge, settings that it cannot read. Inside a run it also ends with 0 over wrong
-changes that it could not judge there: see "Inside a run of boros".
+project that it cannot judge, settings that it cannot read, options that do not go together. With
+`--prepare` it judges nothing, and ends with 0 when its part is written or the change is small. Inside a
+run it also ends with 0 over wrong changes that it could not judge there: see "Inside a run of boros".
 
 A large change may be split across machines with `--shard`. Each wrong change goes to one part by a
 hash of its file, its place and its kind, so every machine splits it the same way, every wrong change
 is tried in exactly one part, and the change passes only when every part passes. `--most` counts over
 the whole change, before it is split: a change too large for it is refused in every part that tries
-something, and so is a part that holds none of them.
+something, and so is a part that holds none of them. A shard that is given `--prepared` may be split
+another way: see "Prepare once for many shards".
 
 With `--outcomes` the tool also writes a list to the file named, one entry for each wrong change that it
 tried in this run: its `file`, its `line`, what was done (`shown`) and its `result`. The result is
 `noticed`, `timed out`, `unnoticed`, `unreached` (no test of the package runs that code), `unheld` (the
 tests of the package pass even with the file broken at its top) or `unjudged` (left to the forge, only
-inside a run of boros). The first two count as noticed, and the last as neither. The list is written whether the change passes or is refused, and is empty when there was nothing to try. When the
+inside a run of boros). The first two count as noticed, and the last as neither. The list is written whether the change passes or is refused, and is empty when there was nothing to try, as with `--prepare`. When the
 tool could tell nothing, it writes no file. What it prints and how it ends are the same with the option
 and without it.
 
@@ -99,6 +105,55 @@ most not noticed first, and a last row with the totals. An `unjudged` one is in 
 with 2, says why and prints no table when no folder is named, when a folder holds no such file, or when a
 file is not one that `--outcomes` writes. It does not know how many shards there were: compare the number
 of files read with it.
+
+## Prepare once for many shards
+
+Before a shard tries anything, it runs every test file of the packages it has wrong changes in, on the
+code as it is, to see which code each one runs. For a large change that is most of the wait, and every
+shard does it again. It can be done once, in as many parts as there are shards:
+
+```sh
+node ../boros/tools/mutation/src/cli.ts --since main --prepare 1/2 --prepared ../parts
+node ../boros/tools/mutation/src/cli.ts --since main --prepare 2/2 --prepared ../parts
+node ../boros/tools/mutation/src/cli.ts --since main --shard 1/2 --prepared ../parts
+node ../boros/tools/mutation/src/cli.ts --since main --shard 2/2 --prepared ../parts
+```
+
+Each call may be on a machine of its own, when the parts are brought together in one folder before the
+shards start. `--prepare i/n` runs its share of the test files, tries no wrong change and writes one file,
+`part-<i>-of-<n>.json`. When it cannot, it ends with 2 and leaves no such file. Keep the folder outside
+the project, since with `--since` a file inside it is part of the change, and keep no other `.json` in it,
+at any depth: a shard takes each for a part.
+
+With `--shard i/n --prepared <folder>`, a shard that can use the parts runs no test file on the code as it
+is. The wrong changes are dealt to the shards by the time their tests are expected to take, the same way
+in every shard, each to exactly one.
+
+**A small change is not prepared in parts**, since to bring the parts together costs a wait: one with fewer
+than 100 wrong changes to try, over all the shards, or with fewer than 100 test files to run. `--prepare`
+then says so, runs nothing, writes nothing and ends with 0, and each shard prepares by itself and takes its
+part by the hash, as without `--prepared`. Every call counts both from the change, so all of them agree.
+
+**Parts are used all together or not at all.** A shard refuses them when one is missing, there twice, cut
+short or no part at all; when they were made in another number of parts than there are shards; when they
+were made at another commit, or git names no commit that the project is at; and when they were made for
+another change at the same commit: another patch, other wrong changes, as with another `--most`, or other
+test files. It then says why in one line, prepares by itself, takes its part by the hash and ends as without
+`--prepared`.
+
+**The shards count together only when all of them name the same split.** With `--prepared` every shard
+prints one line that names how the wrong changes were split, also when it holds none of them:
+
+```text
+Split of the wrong changes: 3f9c02ab71de
+Split of the wrong changes: hash
+```
+
+The first is the name of the joined preparation, the second the split by hash. A shard that fell back to the
+hash, beside shards that were split by time, leaves wrong changes that nobody tries, even when every shard
+passes, and no shard can know it alone. So whoever starts the shards compares their lines, and when they
+differ the change was not judged. The words before the name are `WORDS_BEFORE_NAME_OF_SPLIT` and the name
+`hash` is `NAME_OF_SPLIT_BY_HASH`, both in `src/prepared-shard.ts`.
 
 ## Run it in a pipeline
 
@@ -133,6 +188,49 @@ jobs:
       - run: node ../boros/tools/mutation/src/cli.ts --since origin/main
         working-directory: project
 ```
+
+### On several machines
+
+A large change is tried sooner by several shards, and sooner still when they prepare it together, as "Prepare
+once for many shards" says. The shards themselves are the machines that prepare. With four of them, shard 2
+does this, after the checkouts and the installs above:
+
+1. It prepares its part: `--since origin/main --prepare 2/4 --prepared <a folder of its own>`. Every call of
+   every shard gets the same `--since`, and the same `--most` when there is one: parts made for other wrong
+   changes are refused.
+2. When a part was written, it uploads the file `part-2-of-4.json`, under a name that only this shard uses.
+   For a small change none is written, so nothing is uploaded and nothing is waited for.
+3. When it wrote a part, it looks for the four parts and brings them into another folder, which holds nothing
+   else. It looks at once, then after pauses that grow, and stops when all are there or the time for it is
+   over: ten minutes in the pipeline of boros.
+4. It tries its wrong changes: `--since origin/main --shard 2/4 --prepared <the folder of all parts>`. It keeps
+   what this call prints and how it ended, for the job below.
+
+Steps 1 to 3 only save time, so none of them may fail the shard or go on without a limit, and step 4 runs
+whatever became of them.
+
+**When a part is missing**, since a machine was slow or its preparation failed, a shard stops looking, says in
+step 4 which part it lacks, prepares by itself and takes its wrong changes by the hash. When all shards lack
+it, all name the split `hash`, and the round counts as any other. When it came in time for some of them only,
+their splits differ, and the round does not count.
+
+**A last job looks at all shards.** It waits for them, and passes only when each one ended with 0 and all of
+them name the same split, in the line that "Prepare once for many shards" shows. When a shard refused the
+change, the change is refused, whatever the splits are. When the splits differ, or a shard names none, the
+change was not judged: start the round again.
+
+**A part that was uploaded is never replaced**, and a shard that is run again uploads none. The times in a new
+part would be others, and so would the split, while the other shards ended with the first one. With the parts
+as they were, it finds what they found and splits as they did.
+
+**Do not make the parts in a job that the shards wait for** when something reads the checks listed so far, as
+boros does. GitHub lists a job that waits for another only once that one ended. Between the two, every check
+in the list may have passed while no shard is there yet, and a change that nothing judged would be let
+through. With the shards listed from the start there is no such moment. Where nothing reads the list before
+the end, such a job works too, and no shard has to look for the parts.
+
+The workflow of boros does all this in the jobs `mutation-shard` and `mutation` of
+`.github/workflows/verify.yml`.
 
 ## Run it as a gate of boros
 
@@ -282,7 +380,8 @@ layout are left out. The owner of boros decided it on 2026-12-24.
 - **A wrong change that does what the right code does** is not noticed by any test. The code is made
   simpler, or the line is excused by hand.
 - **How long it takes.** Every test file of the packages that the change touches runs once, but for the
-  ones left out inside a run. Then the tests that load each file run once more on it broken at its top:
+  ones left out inside a run, and in a shard that uses prepared parts none does: they ran when the parts
+  were made. Then the tests that load each file run once more on it broken at its top:
   a file whose tests still pass is named, and none of its wrong changes is tried. Then each wrong change
   costs one run of the nearest test file, and one more of the others when that one did not notice. That
   is minutes for a change of a hundred lines: boros took four for 113 wrong changes to itself. A run on

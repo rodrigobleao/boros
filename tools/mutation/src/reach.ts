@@ -8,12 +8,23 @@ const MARK = "__borosReached";
 /** What starts a file that the system runs as a program. Nothing may come before that line. */
 const PROGRAM_LINE = "#!";
 
-/**
- * What says, in the file where the marks are kept, that a scope of a file ran. A file is named by
- * its place in the list of the files that are tried.
- */
-export function reachKey(file: number, scope: number): string {
-  return `${file}:${scope}`;
+export function reachKey(pathFromRoot: string, scope: number): string {
+  return `${pathFromRoot}:${scope}`;
+}
+
+export function groupScopesByFile(reached: ReadonlySet<string>): Record<string, number[]> {
+  const places = [...reached].sort().map((key) => {
+    const endOfPath = key.lastIndexOf(":");
+    return { file: key.slice(0, endOfPath), scope: Number(key.slice(endOfPath + 1)) };
+  });
+  const placesOfFiles = [...Map.groupBy(places, ({ file }) => file)];
+  return Object.fromEntries(placesOfFiles.map(([file, ofFile]) => [file, ofFile.map(({ scope }) => scope)]));
+}
+
+export function reachKeysOfScopes(scopesByFile: Readonly<Record<string, readonly number[]>>): Set<string> {
+  return new Set(
+    Object.entries(scopesByFile).flatMap(([file, scopes]) => scopes.map((scope) => reachKey(file, scope))),
+  );
 }
 
 /**
@@ -22,11 +33,11 @@ export function reachKey(file: number, scope: number): string {
  * finds it. It writes each scope once for each program that runs it: a test, or a program that a
  * test started, which shares nothing with the test but the files of the disk.
  */
-function opening(file: number, marks: string): string {
+function declareMarkForFile(pathFromRoot: string, marks: string): string {
   const seen = `globalThis.${MARK}Already`;
   return [
     `function ${MARK}(scope) {`,
-    `const key = ${JSON.stringify(`${file}:`)} + scope;`,
+    `const key = ${JSON.stringify(`${pathFromRoot}:`)} + scope;`,
     `const seen = (${seen} ??= new Set());`,
     "if (seen.has(key)) return;",
     "seen.add(key);",
@@ -41,13 +52,18 @@ function opening(file: number, marks: string): string {
  * itself. Run in place of the file, it does what the file does, and writes in `marks` which scopes
  * ran. No line is added, so what a failing test says of a line is still true.
  */
-export function marked(text: string, scopes: readonly number[], file: number, marks: string): string {
+export function markScopes(
+  text: string,
+  scopes: readonly number[],
+  pathFromRoot: string,
+  marks: string,
+): string {
   const inside = [...new Set(scopes)].filter((scope) => scope !== MODULE).sort((one, other) => other - one);
   const withMarks = inside.reduce(
     (soFar, scope) => `${soFar.slice(0, scope)} ${MARK}(${scope});${soFar.slice(scope)}`,
     text,
   );
-  return withTop(withMarks, opening(file, marks));
+  return withTop(withMarks, declareMarkForFile(pathFromRoot, marks));
 }
 
 function withTop(text: string, top: string): string {

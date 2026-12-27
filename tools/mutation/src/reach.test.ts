@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MODULE } from "./mutant.ts";
-import { brokenAtTop, forget, marked, reached, reachKey } from "./reach.ts";
+import { brokenAtTop, forget, markScopes, reached, reachKey } from "./reach.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-reach-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -40,37 +40,38 @@ describe("code that is marked", () => {
     forget(marks);
     const scopes = [bodyOf("once"), bodyOf("never"), bodyOf("arrow"), MODULE];
     const program = 'import { once, arrow } from "./plain.mjs"; console.log(once(), arrow("x"));';
-    const printed = run("plain", marked(CODE, scopes, 7, marks), program);
+    const printed = run("plain", markScopes(CODE, scopes, "src/plain.ts", marks), program);
 
     expect(printed).toBe("once x\n");
     expect(reached(marks)).toEqual(
-      new Set([reachKey(7, MODULE), reachKey(7, bodyOf("once")), reachKey(7, bodyOf("arrow"))]),
+      new Set(["src/plain.ts:-1", `src/plain.ts:${bodyOf("once")}`, `src/plain.ts:${bodyOf("arrow")}`]),
     );
-    expect(reachKey(7, bodyOf("once"))).toBe(`7:${bodyOf("once")}`);
+    expect(reachKey("src/plain.ts", 7)).toBe("src/plain.ts:7");
   });
 
   it("says a scope once for each program, however many times it runs", () => {
     forget(marks);
     const program = 'import { once } from "./often.mjs"; once(); once(); once();';
-    run("often", marked(CODE, [bodyOf("once")], 0, marks), program);
-    run("often", marked(CODE, [bodyOf("once")], 0, marks), program);
+    run("often", markScopes(CODE, [bodyOf("once")], "src/often.ts", marks), program);
+    run("often", markScopes(CODE, [bodyOf("once")], "src/often.ts", marks), program);
 
     const said = readFileSync(marks, "utf8").split("\n").filter(Boolean);
-    expect(said.sort()).toEqual(["0:-1", "0:-1", `0:${bodyOf("once")}`, `0:${bodyOf("once")}`]);
+    const once = `src/often.ts:${bodyOf("once")}`;
+    expect(said.sort()).toEqual(["src/often.ts:-1", "src/often.ts:-1", once, once]);
   });
 
   it("marks only the scopes that were asked for, each one once", () => {
     forget(marks);
     const program = 'import { once, never } from "./some.mjs"; once(); never();';
-    const code = marked(CODE, [bodyOf("never"), bodyOf("never")], 3, marks);
+    const code = markScopes(CODE, [bodyOf("never"), bodyOf("never")], "src/some.ts", marks);
     run("some", code, program);
 
-    expect(reached(marks)).toEqual(new Set(["3:-1", `3:${bodyOf("never")}`]));
+    expect(reached(marks)).toEqual(new Set(["src/some.ts:-1", `src/some.ts:${bodyOf("never")}`]));
     expect(code.split("__borosReached(").length - 1).toBe(3);
   });
 
   it("has the lines of the code where they were, so that what a test says of a line is still true", () => {
-    const code = marked(CODE, [bodyOf("once"), bodyOf("never"), bodyOf("arrow")], 0, marks);
+    const code = markScopes(CODE, [bodyOf("once"), bodyOf("never"), bodyOf("arrow")], "src/lines.ts", marks);
     const lines = code.split("\n");
     expect(lines).toHaveLength(CODE.split("\n").length);
     expect(lines.slice(1, 3)).toEqual(CODE.split("\n").slice(1, 3));
@@ -87,17 +88,17 @@ describe("code that is marked", () => {
     );
     const printed = run(
       "ring",
-      marked(first, [place], 1, marks),
+      markScopes(first, [place], "src/ring.ts", marks),
       'import { b } from "./ring.mjs"; console.log(b);',
     );
 
     expect(printed).toBe("hello\n");
-    expect(reached(marks)).toEqual(new Set(["1:-1", `1:${place}`]));
+    expect(reached(marks)).toEqual(new Set(["src/ring.ts:-1", `src/ring.ts:${place}`]));
   });
 
   it("keeps the first line first when the system runs the file by that line", () => {
     const program = "#!/usr/bin/env node\nexport const answer = 42;";
-    const code = marked(program, [], 0, marks);
+    const code = markScopes(program, [], "src/program.ts", marks);
     const [first, second, ...more] = code.split("\n");
     expect(first).toBe("#!/usr/bin/env node");
     expect(more).toEqual([]);
@@ -112,7 +113,7 @@ describe("code that is marked", () => {
     const nowhere = join(folder, "no-such-folder", "marks");
     const printed = run(
       "lost",
-      marked(CODE, [bodyOf("once")], 0, nowhere),
+      markScopes(CODE, [bodyOf("once")], "src/lost.ts", nowhere),
       'import { once } from "./lost.mjs"; console.log(once());',
     );
     expect(printed).toBe("once\n");

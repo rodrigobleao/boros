@@ -1,10 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { changedLines } from "./patch.ts";
-import { patchSince } from "./since.ts";
+import { commitOfProjectFolder, patchSince } from "./since.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-since-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -155,5 +163,23 @@ describe("the change of a folder since it left a commit", () => {
 
   it("fails, saying what git said, for a commit that is not there", () => {
     expect(() => patchSince(root, "no-such-commit")).toThrow("no-such-commit");
+  });
+});
+
+describe("the commit of a project", () => {
+  it("is the one that its folder is at, whatever the folder holds that is not committed", () => {
+    const newest = readFileSync(join(root, ".git", "refs", "heads", "main"), "utf8").trim();
+    expect(newest).not.toBe(start);
+    expect(commitOfProjectFolder(root)).toBe(newest);
+  });
+
+  it("is none outside a repository and in one with no commit yet, and what git complains of is not shown", () => {
+    const empty = mkdtempSync(join(outside, "empty-"));
+    execFileSync("git", ["init", "--quiet"], { cwd: empty });
+    const shown = vi.spyOn(process.stderr, "write");
+    for (const folder of [outside, empty])
+      expect(() => commitOfProjectFolder(folder)).toThrow("Command failed: git rev-parse HEAD\n");
+    expect(shown).not.toHaveBeenCalled();
+    shown.mockRestore();
   });
 });

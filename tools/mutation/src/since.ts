@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { type CommitId, CommitIdSchema } from "@boros/kernel";
 
 /** The most that git may print: a change of this size is no change to try line by line. */
 const GIT_OUTPUT_BYTES = 100_000_000;
@@ -26,6 +27,11 @@ const LINE_BY_LINE = "--text";
 
 function git(root: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): string {
   return execFileSync("git", [...args], { cwd: root, env, encoding: "utf8", maxBuffer: GIT_OUTPUT_BYTES });
+}
+
+export function commitOfProjectFolder(root: string): CommitId {
+  const printed = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, stdio: "pipe" });
+  return CommitIdSchema.parse(printed.toString().trim());
 }
 
 function letObjectFolderReadRepository(folder: string, root: string): void {

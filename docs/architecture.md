@@ -940,7 +940,7 @@ So when every check has ended, boros asks the forge to run such a job again, one
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
 With no run left, with a forge that will not run the job again, with a check that was not started in the time it has for that, or with no check listed at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
 No attempt of the step is spent.
-The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
+The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict or its shards do not name the same split, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and a check that did not end in the time of the project since its start.
 Annotations that cannot be read leave the job as one that did not judge.
 When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
@@ -987,6 +987,10 @@ So everything runs on a push made by hand and on a merge that changed the tree, 
 `key-scan` runs on every push: an equal tree says nothing of a key that one commit added and the next took out.
 Since the trunk may stand on the run of a branch alone, that run judges all that the branch brings and not only its last push: `pattern-scan` reads there every file of code that the branch changed since it left the trunk, so a line that refused an earlier push refuses the next one too, and it reads every file of code when the trunk already holds the commit.
 On a branch under `boros/checks/` the jobs `earlier-run` and `stands-on-run` are skipped, `static` runs only when the branch is one of work by hand, and every other job runs; `key-scan` and the shards of the mutation gate wait for no other job there, so the list that boros reads never holds only skipped checks.
+The shards prepare a large change together, and no job prepares it for them: GitHub lists a job that waits for another only once that one ended, and until then every listed check could have passed while no shard was listed.
+Each shard runs its part of the test files on the code as it is, uploads what it saw, looks for the parts of the others for about ten minutes, and prepares by itself when one is missing.
+Every shard prints the name of its split of the wrong changes, and the job `mutation` passes only when all of them name the same one.
+Splits that differ mean that some wrong changes may have been tried in no shard, though every shard passed: the job then says which shard names which and that it could tell nothing about the change, unless a shard refused it.
 The list of runs is read with no token and within a time limit.
 That call to GitHub was not tried from the sandbox where it was written, which does not reach GitHub: the tests run the script of the job with a stand-in for the program that calls.
 
