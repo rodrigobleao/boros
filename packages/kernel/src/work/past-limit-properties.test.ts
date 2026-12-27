@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Policy, streamBudgetMicroUsd } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { isGivenEveryRungAnew } from "../testing/rungs-anew.ts";
 import { apply, type Turn, walk } from "../testing/walk.ts";
@@ -59,20 +59,19 @@ async function eachTurnOfTheWalks(judge: (followed: Followed, limits: Policy) =>
   );
 }
 
-type WhatFollows = "goes on" | "new plan" | "rescue" | "parked for its budget" | "parked for its attempts";
+type WhatFollows = "goes on" | "new plan" | "rescue" | "parked for its attempts";
 
 function whatFollowsRunPastTheLimit(
   { turn: { before, command }, earlierPastTheLimit }: Followed,
   limits: Policy,
 ): WhatFollows | undefined {
   if (before.status !== "running" || command.type !== "ReportRun") return undefined;
-  const { commandsMs = 0, durationMs, costMicroUsd } = command.usage;
+  const { commandsMs = 0, durationMs } = command.usage;
   const goesOn = earlierPastTheLimit === 0 && commandsMs > durationMs - commandsMs;
   const canBePlannedAgain = !before.allSealed && before.replans < limits.replan.times;
   const wasHandedOver = before.rescued || before.contender !== undefined;
   const canBeRescued = before.allSealed && limits.routes.rescue !== undefined && !wasHandedOver;
   if (!goesOn && !canBePlannedAgain && !canBeRescued) return "parked for its attempts";
-  if (before.spentMicroUsd + costMicroUsd >= streamBudgetMicroUsd(limits)) return "parked for its budget";
   if (goesOn) return "goes on";
   return canBePlannedAgain ? "new plan" : "rescue";
 }
@@ -86,8 +85,6 @@ function eventOf(what: WhatFollows, { before }: Turn): object {
       return { type: "ReplanningStarted", step };
     case "rescue":
       return { type: "StepRetryGranted", step, attempt: attempt + 1, rescue: true, clean: false };
-    case "parked for its budget":
-      return { type: "StreamParked", reason: "budget_exhausted" };
     case "parked for its attempts":
       return { type: "StreamParked", reason: "attempts_exhausted", detail: WHY };
   }
@@ -105,13 +102,7 @@ describe("runs past their time limit, whatever is asked of the stream and in wha
       expect(turn.events[1]).toMatchObject(eventOf(what, turn));
       reached.add(what);
     });
-    expect([...reached].sort()).toEqual([
-      "goes on",
-      "new plan",
-      "parked for its attempts",
-      "parked for its budget",
-      "rescue",
-    ]);
+    expect([...reached].sort()).toEqual(["goes on", "new plan", "parked for its attempts", "rescue"]);
   });
 
   it("give no step a third run after two, but the rescue of a change whose steps are all sealed", async () => {
@@ -134,7 +125,8 @@ describe("runs past their time limit, whatever is asked of the stream and in wha
       const [first, granted] = events;
       if (first?.type !== "RunPastLimit" || granted?.type !== "StepRetryGranted" || granted.rescue) return;
       const { attempt, session = "session" in before ? before.session : undefined } = first;
-      const next = apply(after, { type: "StartWork" }, limits).after;
+      if (after.status !== "ready") throw new Error(after.status);
+      const next = apply({ ...after, spentMicroUsd: 0 }, { type: "StartWork" }, limits).after;
       expect(next).toMatchObject({ status: "running", attempt, startsClean: false, interrupted: false });
       expect("session" in next && next.session).toBe(session);
       runs += 1;

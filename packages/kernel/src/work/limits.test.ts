@@ -8,7 +8,7 @@ import { apply, askOf, CHANGES, commitNumber, FINDING, lastState, type Turn, wal
 import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
 import { EffectSchema, effectsAfter } from "./effects.ts";
 import { StreamEventSchema } from "./events.ts";
-import { failureOf } from "./ladder.ts";
+import { describeStepFailure } from "./ladder.ts";
 import { MAX_WEB_ADDRESS_CHARS } from "./place.ts";
 import { MAX_GATE_NAME_CHARS, MAX_STEPS, MAX_SUMMARY_CHARS, PlanSchema } from "./plan.ts";
 import { type Feedback, MAX_FINDING_CHARS, MAX_FINDINGS, MAX_GATE_DETAIL_CHARS, NO_USAGE } from "./run.ts";
@@ -208,8 +208,10 @@ describe("a stream whose reviews do not converge, when the first problem is as l
 
   it("says a short problem whole", () => {
     const short: Feedback = { kind: "review_rejected", findings: [FINDING] };
-    expect(failureOf(short)).toBe(`The review still finds problems. The first one: ${FINDING.problem}`);
-    expect(failureOf({ kind: "review_rejected", findings })).toHaveLength(MAX_SUMMARY_CHARS);
+    expect(describeStepFailure(short)).toBe(
+      `The review still finds problems. The first one: ${FINDING.problem}`,
+    );
+    expect(describeStepFailure({ kind: "review_rejected", findings })).toHaveLength(MAX_SUMMARY_CHARS);
   });
 });
 
@@ -229,12 +231,12 @@ describe.each([
       filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS),
     ],
   ])("says only the sentence that names the gate when the gate printed %s", (_what, detail) => {
-    expect(failureOf({ kind, gate: "mutation", detail })).toBe(sentence);
+    expect(describeStepFailure({ kind, gate: "mutation", detail })).toBe(sentence);
   });
 
   it("fits in what an event holds with the longest name that a gate may have", () => {
     const gate = "g".repeat(MAX_GATE_NAME_CHARS);
-    const said = failureOf({ kind, gate, detail: "1 failed" });
+    const said = describeStepFailure({ kind, gate, detail: "1 failed" });
     expect(said).toBe(sentence.replace("mutation", gate));
     expect(said.length).toBeLessThanOrEqual(MAX_SUMMARY_CHARS);
   });

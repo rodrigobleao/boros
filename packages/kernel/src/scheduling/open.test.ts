@@ -100,6 +100,7 @@ describe("the streams that are open", () => {
     expect(left).toContain("needs_authorization");
     expect(left).toContain("after_ended");
     expect(left).toContain("blocked_outside");
+    expect(left).toContain("ended_by_analyst");
     expect(left).toHaveLength(ParkReasonSchema.options.length - 5);
     const leftToItsOwner = left.filter((reason) => reason !== "after_ended");
     expect(leftToItsOwner).toHaveLength(left.length - 1);

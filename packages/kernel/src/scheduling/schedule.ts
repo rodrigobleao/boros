@@ -1,8 +1,9 @@
 import type { Policy } from "../policy/policy.ts";
-import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
+import { analystRoutingOf, planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import { type Holds, holdsFrom, startOn } from "../work/held.ts";
+import { forecastPassedBy } from "../work/progress.ts";
 import { type Hold, type StreamState, type StreamStatus, wantsPlace } from "../work/state.ts";
 import { type NamedStream, waitOf } from "./after.ts";
 
@@ -21,13 +22,16 @@ export type StreamSnapshot = {
  */
 function holdsKnownBy(state: StreamState): Hold[] {
   const waited = "hold" in state && state.hold !== undefined ? [state.hold] : [];
-  return "otherHolds" in state ? [...waited, ...state.otherHolds] : waited;
+  const ofRun = state.status === "analyzing" && state.holdOfRun !== undefined ? [state.holdOfRun] : [];
+  return "otherHolds" in state ? [...waited, ...ofRun, ...state.otherHolds] : waited;
 }
 
 /** The routes that the next work of a stream goes to. Nothing when the stream waits for no start. */
 function nextRoutingOf(state: StreamState, policy: Policy): Routing | undefined {
   if (state.status === "queued") return planRoutingOf(policy);
-  return state.status === "ready" ? runRoutingOf(policy, state) : undefined;
+  if (state.status !== "ready") return undefined;
+  const isPastForecast = forecastPassedBy(state, policy) !== undefined;
+  return isPastForecast ? analystRoutingOf(policy) : runRoutingOf(policy, state);
 }
 
 /**

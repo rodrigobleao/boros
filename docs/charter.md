@@ -48,8 +48,8 @@ carried over. See "What comes from 0.4".
 boros has one owner, runs on that owner's machine and works with one vendor of agents. Everything below
 is delivered through the command line and the API. Screens are a separate track.
 
-- **Core.** Streams of work, an event log, a scheduler, limits on what a run and a stream may spend,
-  gates by risk tier, merge by risk tier.
+- **Core.** Streams of work, an event log, a scheduler, a limit on what a run may spend, a forecast of
+  what a stream costs, gates by risk tier, merge by risk tier.
 - **Agents.** Claude under a contract that another vendor could meet, and a scripted runtime for tests
   and replays.
 - **Context.** Code intelligence behind one port: a built-in map of modules, and graphify as a second

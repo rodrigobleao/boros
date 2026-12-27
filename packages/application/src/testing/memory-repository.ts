@@ -103,6 +103,14 @@ export class MemoryRepository {
     return this.known(commit).line;
   }
 
+  pathsChangedByNewest(head: CommitId, isWanted: (commit: CommitId) => boolean): string[] {
+    const upToNewest = this.lineOf(head).slice(0, this.lineOf(head).findLastIndex(isWanted) + 1);
+    const newest = upToNewest.at(-1);
+    const before = upToNewest.findLast((commit) => !isWanted(commit));
+    if (newest === undefined || before === undefined) return [];
+    return changeBetween(this.filesOf(before), this.filesOf(newest)).paths;
+  }
+
   /** Whether one commit has another among the commits it grew from, or is that commit. */
   isAncestor(ancestor: CommitId, descendant: CommitId): boolean {
     return this.known(descendant).line.includes(ancestor);

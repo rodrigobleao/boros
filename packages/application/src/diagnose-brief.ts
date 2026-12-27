@@ -1,6 +1,7 @@
-import type { Feedback } from "@boros/kernel";
+import type { StepFailure } from "@boros/kernel";
 import { CHECK_NOT_GIVEN_WHAT_IT_NEEDS, commandsOf } from "./brief.ts";
 import { failureTold } from "./earlier-tries-told.ts";
+import { WORK_OF_LAST_ATTEMPT_IS_HERE } from "./failures-told.ts";
 import type { FailedAttempt } from "./history.ts";
 import { describeEndOfRunPastLimit } from "./past-limit-told.ts";
 import type { GateSpec } from "./project.ts";
@@ -15,7 +16,7 @@ export type DiagnoseBriefInput = {
   /** How to diagnose here: the text of the `diagnose` skill. */
   readonly guidance: string;
   /** The failure that the step could not get past. */
-  readonly feedback: Feedback;
+  readonly feedback: StepFailure;
   /** The attempts at the step that failed, in the order they were made. */
   readonly attempts: readonly FailedAttempt[];
 };
@@ -27,8 +28,7 @@ const NO_CHECKS = "No automatic check runs on this step.";
 
 const CHECKS = "When a run of the step ends, these checks run on its work, and every one has to pass:";
 
-const HERE =
-  "The work of the last attempt is in this folder, not committed: `git status` and `git diff` show it. It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.";
+const HERE = `${WORK_OF_LAST_ATTEMPT_IS_HERE} It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.`;
 
 /**
  * What a run may do. A diagnosis that does not know it advises what no run can follow: one said to
@@ -41,7 +41,7 @@ const ANSWER =
   "Answer with the cause, in a sentence or two; the evidence, which is what you read or ran that shows it; and the advice for whoever tries the step next.";
 
 /** How one attempt ended, in one line: the whole of the last failure is told apart. */
-function ended(stopped: FailedAttempt["stopped"]): string {
+export function describeHowAttemptEnded(stopped: FailedAttempt["stopped"]): string {
   switch (stopped.kind) {
     case "run_failed":
       return `it stopped and said: ${stopped.why}`;
@@ -57,7 +57,7 @@ function ended(stopped: FailedAttempt["stopped"]): string {
 function tried(attempts: readonly FailedAttempt[]): string {
   if (attempts.length === 0) return "";
   const lines = attempts.map(
-    ({ attempt, by, stopped }) => `- Attempt ${attempt}, by ${by}: ${ended(stopped)}`,
+    ({ attempt, by, stopped }) => `- Attempt ${attempt}, by ${by}: ${describeHowAttemptEnded(stopped)}`,
   );
   return ["What was tried:", ...lines].join("\n");
 }
@@ -66,7 +66,7 @@ function tried(attempts: readonly FailedAttempt[]): string {
  * The last failure, told whole, and where the failed work is. A run that stopped is already told
  * whole in the list of what was tried, with what it said, and is not told a second time.
  */
-function lastFailure(feedback: Feedback, attempts: readonly FailedAttempt[]): string {
+function lastFailure(feedback: StepFailure, attempts: readonly FailedAttempt[]): string {
   const saidAbove = attempts.at(-1)?.stopped.kind === "run_failed";
   return saidAbove ? HERE : `${failureTold(feedback)}\n${HERE}`;
 }

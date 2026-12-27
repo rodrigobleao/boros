@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { costingMicroUsd } from "../testing/past-forecast.ts";
 import {
   effectsOfTurn,
   noPlan,
@@ -238,24 +239,25 @@ describe("a run past its limit that was repairing a change whose steps are all s
   });
 });
 
-describe("the budget of a stream whose run passed its limit", () => {
-  const budgetOfOneDollar = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1 } });
-  const costing = (report: typeof IN_COMMANDS, costMicroUsd: number) => ({
-    ...report,
-    usage: { ...report.usage, costMicroUsd },
+describe("the forecast of a stream whose run passed its limit", () => {
+  const limits = PolicySchema.parse({ ...EVERY_RUNG, budget: { streamUsd: 1 } });
+  const pastForecast = (report: typeof IN_COMMANDS) => costingMicroUsd(report, 1_000_001);
+
+  it("holds back neither the new plan nor the try that goes on, and the analyst is asked before that try", () => {
+    const goesOn = told(limits, running(limits), pastForecast(IN_COMMANDS));
+    expect(goesOn.events).toMatchObject([{ type: "RunPastLimit" }, { type: "StepRetryGranted", attempt: 1 }]);
+    expect(told(limits, goesOn.after, start).events).toMatchObject([
+      { type: "AnalystAsked", spentMicroUsd: 1_000_001 },
+    ]);
+    expect(told(limits, running(limits), pastForecast(IN_THE_MODEL)).after).toMatchObject({
+      status: "replanning",
+      spentMicroUsd: 1_000_001,
+    });
   });
 
-  it("is checked before the run that goes on and before the new plan", () => {
-    const limits = budgetOfOneDollar(EVERY_RUNG);
-    const state = running(limits);
-    expect(told(limits, state, costing(IN_COMMANDS, 999_999)).after).toMatchObject({ status: "ready" });
-    expect(told(limits, state, costing(IN_THE_MODEL, 999_999)).after).toMatchObject({ status: "replanning" });
-    for (const report of [IN_COMMANDS, IN_THE_MODEL]) {
-      expect(told(limits, state, costing(report, 1_000_000)).events).toMatchObject([
-        { type: "RunPastLimit" },
-        { type: "StreamParked", reason: "budget_exhausted" },
-      ]);
-    }
+  it("starts the try that goes on when exactly the forecast was spent", () => {
+    const { after } = told(limits, running(limits), costingMicroUsd(IN_COMMANDS, 1_000_000), start);
+    expect(after).toMatchObject({ status: "running", attempt: 1, spentMicroUsd: 1_000_000 });
   });
 });
 

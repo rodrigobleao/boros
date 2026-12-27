@@ -1,13 +1,9 @@
 import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
-import {
-  type Actor,
-  type Finding,
-  type LadderEvent,
-  type RunUsage,
-  type Tier,
-  totalTokens,
-} from "@boros/kernel";
-import { costShown, durationShown, tokensShown } from "./format.ts";
+import type { Actor, Finding, LadderEvent, RunUsage } from "@boros/kernel";
+import { analystSaidShown } from "./history-analyst.ts";
+import { autonomyShown } from "./history-autonomy.ts";
+import { consumptionShown } from "./history-consumption.ts";
+import { forecastShown } from "./history-forecast.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
 import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } from "./history-rounds.ts";
@@ -90,11 +86,6 @@ function outputOf(event: StoredEvent["body"]): string[] {
   }
 }
 
-/** Up to which tier a request lets its change into the trunk by itself, when it said so, in the word of the request. */
-function autonomyShown(autonomy: Tier | undefined): string {
-  return autonomy === undefined ? "" : `, autonomy ${autonomy}`;
-}
-
 function stepShown(step: number, attempt: number): string {
   return `step ${step + FIRST_STEP_NUMBER_OFFSET}, attempt ${attempt}`;
 }
@@ -108,13 +99,6 @@ function endedRunShown({ step, attempt, base }: EndedRun): string {
 function findingShown(finding: Finding): string {
   const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
   return `${where} ${oneLine(finding.problem)}`;
-}
-
-function consumed(usage: RunUsage): string {
-  const tokens = `${tokensShown(totalTokens(usage))} tokens`;
-  const parts = [tokens, costShown(usage.costMicroUsd), durationShown(usage.durationMs)];
-  if (usage.model !== undefined) parts.push(`answered by ${oneLine(usage.model)}`);
-  return `consumed ${parts.join(", ")}`;
 }
 
 function until(instant: number): string {
@@ -152,11 +136,13 @@ function saidOfRung(event: LadderEvent): string {
     case "ReplanningStarted":
       return `planning again from ${stepNamed(event.step)}, after ${FAILURE_IN_WORDS[event.feedback.kind]}, by ${routeShown(event.route)}`;
     case "StreamReplanned":
-      return `stream planned again from ${stepNamed(event.step)} in ${countWithNoun(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
+      return `stream planned again from ${stepNamed(event.step)} in ${countWithNoun(event.steps.length, "step")}${forecastShown(event.forecast)}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
     case "ReplanningFailed":
       return `planning again failed: ${oneLine(event.why)}`;
     case "ReplanningPostponed":
       return `planning again postponed, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
+    default:
+      return analystSaidShown(event);
   }
 }
 
@@ -176,7 +162,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `planning postponed, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
       // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
-      return `stream planned in ${countWithNoun(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
+      return `stream planned in ${countWithNoun(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}${forecastShown(event.forecast)}: ${oneLine(event.intent)}`;
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, ${byShown(event)}`;
     case "RunSucceeded":
@@ -215,6 +201,12 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamReplanned":
     case "ReplanningFailed":
     case "ReplanningPostponed":
+    case "AnalystAsked":
+    case "AnalystSaidGoOn":
+    case "AnalystSaidReplan":
+    case "AnalystSaidEnd":
+    case "AnalystFailed":
+    case "AnalystPostponed":
       return saidOfRung(event);
     case "StepSealed":
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${shortCommitShown(event.commit)}`;
@@ -278,6 +270,11 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "StreamReplanned":
     case "ReplanningFailed":
     case "ReplanningPostponed":
+    case "AnalystSaidGoOn":
+    case "AnalystSaidReplan":
+    case "AnalystSaidEnd":
+    case "AnalystFailed":
+    case "AnalystPostponed":
     case "ReviewPassed":
     case "ReviewRejected":
     case "ReviewFailed":
@@ -296,7 +293,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
 export function historyLines(history: readonly StoredEvent[]): string[] {
   return history.flatMap(({ meta, body }, index) => {
     const usage = usageOf(body);
-    const tail = usage ? `  (${withoutTerminalSequences(consumed(usage))})` : "";
+    const tail = usage ? `  (${withoutTerminalSequences(consumptionShown(usage))})` : "";
     const line = said(body, meta.actor, history[index - 1]?.body);
     return [`${until(meta.occurredAt)}  ${withoutTerminalSequences(line)}${tail}`, ...outputOf(body)];
   });

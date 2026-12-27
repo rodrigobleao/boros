@@ -1,0 +1,26 @@
+{
+  "kind": "AnalyzeSpending",
+  "step": 1,
+  "attempt": 2,
+  "title": "Add the page of the export",
+  "instructions": "Show the orders that can be exported.",
+  "intent": "Export the orders of the shop.",
+  "steps": 3,
+  "route": {
+    "runtime": "claude",
+    "model": "model-c"
+  },
+  "spentMicroUsd": 12410000,
+  "forecast": {
+    "costMicroUsd": 12350000,
+    "basis": "like_streams",
+    "streams": 7
+  },
+  "moved": {
+    "steps": [],
+    "findings": [],
+    "checks": []
+  },
+  "refused": "Nothing moved since the last answer of an analyst that was taken, or since the work was planned when there was none, so the work may not go on as it is planned.",
+  "ask": 27
+}

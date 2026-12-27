@@ -25,7 +25,7 @@ places there are. Streams not yet begun that wait for a place start in the order
 
 ## Step
 
-One part of a stream. It ends in a commit that passes the gates. What is left may be planned again, once.
+One part of a stream. It ends in a commit that passes the gates. What is left may be planned again.
 
 ## Run
 

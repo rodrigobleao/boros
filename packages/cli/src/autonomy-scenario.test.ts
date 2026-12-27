@@ -81,10 +81,12 @@ describe("a request file that says up to which tier its change enters the trunk 
       // Each history says what its request named, and the summary says how the other is let in.
       const named = boros("history", "named", ...withProject).stdout.split("\n");
       expect(named[0]).toMatch(
-        / {2}stream planned in 1 step by owner, autonomy T3: Sell books in the shop\.$/,
+        / {2}stream planned in 1 step by owner, autonomy T3, forecast \$50\.00 for the whole stream from the budget of the policy: Sell books in the shop\.$/,
       );
       const plain = boros("history", "plain", ...withProject).stdout.split("\n");
-      expect(plain[0]).toMatch(/ {2}stream planned in 1 step by owner: Sell books in the shop\.$/);
+      expect(plain[0]).toMatch(
+        / {2}stream planned in 1 step by owner, forecast \$50\.00 for the whole stream from the budget of the policy: Sell books in the shop\.$/,
+      );
       const summary = boros("summary", ...withProject).stdout.split("\n");
       const at = summary.indexOf("ended above what its request lets into the trunk:");
       expect(summary.slice(at + 1, at + 3)).toEqual([

@@ -1,7 +1,29 @@
-import type { GateOutcome, StreamCommand } from "../work/commands.ts";
+import type { MergedStream, PolicyAndMergedStreams } from "../policy/forecast.ts";
+import type { Policy } from "../policy/policy.ts";
+import type { AnalysisOutcome, GateOutcome, Postponed, StreamCommand } from "../work/commands.ts";
+import { hasAnythingMoved } from "../work/movement.ts";
 import type { CommitId, Plan } from "../work/plan.ts";
-import { type Finding, NO_USAGE } from "../work/run.ts";
+import type { Progress } from "../work/progress.ts";
+import { type Finding, NO_USAGE, type RunUsage } from "../work/run.ts";
 import { CLASHING_WITH_TRUNK, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
+
+const TWO_MERGED_STREAMS: readonly MergedStream[] = [
+  { steps: 1, costMicroUsd: 100_000 },
+  { steps: 3, costMicroUsd: 90_000 },
+];
+const LONGEST_PLAN_OF_WALK_STEPS = 4;
+const SIX_MERGED_STREAMS_OF_EACH_LENGTH: readonly MergedStream[] = Array.from(
+  { length: 6 * LONGEST_PLAN_OF_WALK_STEPS },
+  (_, place) => ({
+    steps: 1 + (place % LONGEST_PLAN_OF_WALK_STEPS),
+    costMicroUsd: 10_000 * (place + 1),
+  }),
+);
+
+export function policyAfterMergesAt(policy: Policy, choice: number): PolicyAndMergedStreams {
+  const mergedStreams = [undefined, TWO_MERGED_STREAMS, SIX_MERGED_STREAMS_OF_EACH_LENGTH][choice % 3];
+  return mergedStreams === undefined ? policy : { ...policy, mergedStreams };
+}
 
 export function baseReportedAt(turn: number, commit: CommitId) {
   return turn % 3 === 0 ? {} : { base: commit };
@@ -49,6 +71,35 @@ export function gatesReportsAt(
     (outcome) => ({ type: "ReportGates", ask, outcome }) as const,
   );
   return awaits === "checks" ? ofTheRound : [...ofTheRound, { type: "ReportLocalGatesPassed", ask }];
+}
+
+const LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD = 600_000;
+
+export function analysesAt(
+  ask: number,
+  usage: RunUsage,
+  { spentMicroUsd, movement, allSealed }: Progress,
+  postponed: Postponed,
+): StreamCommand[] {
+  const spent = spentMicroUsd + usage.costMicroUsd;
+  const forecastMicroUsd = spent + LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD;
+  const goOn = { kind: "go_on", forecastMicroUsd, why: "Only the tests are left." } as const;
+  const end = { kind: "end", why: "What is left costs more than it is worth." } as const;
+  const replan = { kind: "replan", why: "Each step left builds what the first one built." } as const;
+  const hasMoved = hasAnythingMoved(movement.moved);
+  const movesOn = hasMoved ? goOn : allSealed ? end : replan;
+  const bringsNoNewPlan = hasMoved ? goOn : end;
+  const outcomes: AnalysisOutcome[] = [
+    movesOn,
+    bringsNoNewPlan,
+    goOn,
+    { ...goOn, forecastMicroUsd: spent, why: "Nothing more is needed." },
+    end,
+    replan,
+    { kind: "failed", why: "the analyst gave no answer" },
+    postponed,
+  ];
+  return outcomes.map((outcome) => ({ type: "ReportAnalysis", ask, outcome, usage }));
 }
 
 type RunReport = Extract<StreamCommand, { readonly type: "ReportRun" }>;

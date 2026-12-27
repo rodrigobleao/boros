@@ -2,7 +2,8 @@
 
 Status: accepted, after the phases. It changes the last point of record 0014. Amended on 2026-12-23:
 a change above what its request lets in no longer waits. Amended on 2026-12-24: an authorization
-holds for the commit that only settles a clash with the trunk. The last sections say how.
+holds for the commit that only settles a clash with the trunk. The last sections say how. Amended on
+2026-12-27: what a stream spent no longer keeps it from being taken up.
 
 ## Context
 
@@ -21,7 +22,8 @@ started a moment after. And whoever lets a risky change in has to know which com
 - **A parked stream keeps where it stopped.** Taken up again, work that was refused is done again with what
   was found, a run that was stopped midway goes on from what it left, and anything else is asked for again
   as it was. What the policy gives a step is given anew only when the stream had used it up. What the
-  stream spent stays spent: a stream is not taken up to start a session with no budget left.
+  stream spent stays spent, and keeps no stream from being taken up: past its forecast, its analyst
+  reads the work before the next run.
 - **Whatever a stream asked before it stopped never counts later.** When it waits again, it waits under a
   new number, and a report of the old one answers nothing.
 - **Cancelling parks the stream and gives up what it waited for in one transaction**, so nothing carries
@@ -31,8 +33,8 @@ started a moment after. And whoever lets a risky change in has to know which com
   that change up, so authorize refuses it too, and only a new request brings it again.
 - **A stream that an agent works for is told to stop first, and parked by the last word of that work.**
   The run is told, says what it consumed and ends, and is ended if it does not. Its report parks the
-  stream whatever it says of the work. So what a stopped session consumed counts against the budget of
-  the stream like any other, and the session it left is the one that the stream goes on in if it is
+  stream whatever it says of the work. So what a stopped session consumed counts in what the
+  stream spent like any other, and the session it left is the one that the stream goes on in if it is
   taken up again. Ending the process at once, which the first version did,
   left that consumption on no record: a real run showed it.
 - **Stopping work leaves a mark in the folder of its job, and the mark is never taken away.** The folder is
@@ -49,7 +51,7 @@ started a moment after. And whoever lets a risky change in has to know which com
 ## Consequences
 
 - The bounds of the policy on attempts, rounds of review and the rescue hold each time a stream is taken
-  up, not for the whole life of a stream. Its budget holds for its whole life.
+  up, not for the whole life of a stream. What it spent is counted for its whole life.
 - A parked stream is no longer final. A report counts it as parked until someone takes it up.
 - Where a stream goes on from is computed from where it stopped, by the rule that applies the events. A
   change to that rule changes how an old log is read, so it needs the care of a change to an event.
@@ -57,9 +59,10 @@ started a moment after. And whoever lets a risky change in has to know which com
   runtime does not listen is ended after a moment, and then what it consumed is on no record.
 - A stream that was told to stop holds its place until the last word of its work arrives. That takes a
   boros that works: told to stop while none does, it is parked when the next one starts.
-- A diagnosis, a new plan or a review that its runtime put off is the exception: a cancel parks it at
-  once, so that it never keeps a place while it waits. The rules of a stream read no clock, so this
-  holds also once its hold ended and its agent started, and what that agent consumed is on no record.
+- A diagnosis, a new plan, an analyst or a review that its runtime put off is the exception: a cancel
+  parks it at once, so that it never keeps a place while it waits. The rules of a stream read no clock,
+  so this holds also once its hold ended and its agent started, and what that agent consumed is on no
+  record.
 - A conflict with the trunk and a rebase that broke the gates were not repaired by boros then. Both now
   climb the ladder of record 0024, and a stream parked after either is repaired when it is taken up.
   The event that takes up a stream that broke on top of the trunk says so, and a log written before,

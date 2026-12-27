@@ -1,4 +1,4 @@
-import { type Feedback, PlanSchema } from "@boros/kernel";
+import { PlanSchema, type StepFailure } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { type BriefInput, briefOf } from "./brief.ts";
 import { type DiagnoseBriefInput, diagnoseBriefOf } from "./diagnose-brief.ts";
@@ -43,7 +43,7 @@ const diagnosis = {
   advice: "Keep cents from the first line.",
 };
 
-const STOPPED: [string, Feedback, string][] = [
+const STOPPED: [string, StepFailure, string][] = [
   [
     "a run that gave up",
     { kind: "run_failed", why: "The schema file is missing." },

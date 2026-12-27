@@ -1,17 +1,10 @@
 import type { StreamEvent } from "./events.ts";
-import {
-  afterPutOff,
-  type EventOf,
-  from,
-  holdOf,
-  inconsistent,
-  isIn,
-  keptAtStart,
-  towardsTheTrunk,
-} from "./evolution.ts";
+import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart, towardsTheTrunk } from "./evolution.ts";
+import { afterAnalyst, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterNoPlanBackInQueue, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
+import { afterReview } from "./evolve-review.ts";
 import {
   afterAuthorizationHeld,
   afterAuthorized,
@@ -27,14 +20,14 @@ import {
   afterSetupCouldNotRun,
   outsideOfStepsAfterSeal,
 } from "./evolve-step.ts";
+import { movementAfterSeal } from "./movement.ts";
 import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
-import type { Feedback } from "./run.ts";
+import type { StepFailure } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "./trunk.ts";
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPastLimit" | "RunPostponed">;
-type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
 function afterRun(progress: Progress, event: RunEnded): Progress {
@@ -55,7 +48,8 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
   return from(state, "sealing", event, (before) => {
     const outsideOfSteps = outsideOfStepsAfterSeal(before, event);
-    const sealing = { ...before, outsideOfSteps, passedTimeLimit: false };
+    const movement = movementAfterSeal(before);
+    const sealing = { ...before, outsideOfSteps, movement, passedTimeLimit: false };
     const isLastStep = sealing.step === sealing.plan.length - 1;
     if (isLastStep) {
       return {
@@ -105,31 +99,8 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
   });
 }
 
-/**
- * A review costs like a run does. An approval moves the stream on. A review that was put off is
- * asked again, not before the instant its runtime gave, and one that ended without a verdict is
- * asked again at once. One that found problems leaves them for the next run to answer, and the next
- * event says whether there is one: the change will then be changed for more than a trunk that moved,
- * so what was let in no longer holds for it.
- */
-function afterReview(state: StreamState, event: ReviewEnded): StreamState {
-  return from(state, "reviewing", event, (reviewing) => {
-    const spentMicroUsd = reviewing.spentMicroUsd + event.usage.costMicroUsd;
-    if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd });
-    if (event.type === "ReviewRejected") {
-      const feedback = { kind: "review_rejected", findings: event.findings } as const;
-      return { ...reviewing, spentMicroUsd, feedback, letIn: undefined };
-    }
-    if (event.type === "ReviewFailed") {
-      return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };
-    }
-    const { asked = reviewing.reviewer, ...after } = afterPutOff(reviewing.otherHolds, event);
-    return { ...reviewing, spentMicroUsd, reviewer: asked, ...after };
-  });
-}
-
 /** The failures that put a committed change on top of a trunk that moved: what comes of them, nobody read yet. */
-const ON_A_MOVED_TRUNK: ReadonlySet<Feedback["kind"]> = new Set(["conflict", "broken_after_rebase"]);
+const ON_A_MOVED_TRUNK: ReadonlySet<StepFailure["kind"]> = new Set(["conflict", "broken_after_rebase"]);
 
 /**
  * Another run of the step is granted: after a failed run, a failed gate, a review that found
@@ -162,6 +133,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
 /** What an event makes of the state, before the ask is numbered. */
 function applied(state: StreamState, event: StreamEvent): StreamState {
   if (isTrunkRead(event)) return afterTrunkRead(state, event);
+  if (isAnalystEvent(event)) return afterAnalyst(state, event);
   switch (event.type) {
     case "StreamOpened":
       return from(state, "absent", event, () => ({
@@ -297,6 +269,9 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "DiagnosisPostponed",
   "ReplanningStarted",
   "ReplanningPostponed",
+  "AnalystAsked",
+  "AnalystFailed",
+  "AnalystPostponed",
   "StepSealed",
   "ChangeAssessed",
   "ReviewFailed",

@@ -131,11 +131,11 @@ describe("a run that says that what stops it is outside its folder, whatever hap
   });
 });
 
-describe("the budget of a stream whose run was stopped by something outside its folder", () => {
+describe("the spending of a stream whose run was stopped by something outside its folder", () => {
   const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
   const almostAll = { ...gaveUp, usage: { ...NO_USAGE, costMicroUsd: 999_999, turns: 1 } };
 
-  it("is what it was before a run that cost more than all of it, and the stream is taken up again and run", () => {
+  it("is what it was before a run that cost more than its forecast, and the stream is taken up again and run, with no analyst asked", () => {
     const parked = told(tight, planned(tight), start, almostAll, start, blockedOutside).after;
     expect(parked).toMatchObject({ reason: "blocked_outside", at: { attempt: 2, spentMicroUsd: 999_999 } });
     const again = told(tight, parked, resume, start);

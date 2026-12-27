@@ -18,7 +18,7 @@ What a change adds is a sentence, an item or a paragraph of its own, never a cla
                             │     ┌───────────────┐     │  definition of the ports
                             │     │    Kernel     │     │
                             │     │   (no I/O)    │     │  states, rules, scheduling,
-                            │     └───────────────┘     │  budgets, plan of gates
+                            │     └───────────────┘     │  forecasts, plan of gates
                             └──┬──────┬─────┬─────┬─────┘
   ports:                    Store  Runtime  Vcs  Gate   ...
                                │      │      │     │
@@ -74,7 +74,7 @@ A stored event or effect passes through `packages/kernel/src/work/stored.ts` bef
 
 | Layer            | Holds                                                     | Format                              |
 | ---------------- | --------------------------------------------------------- | ----------------------------------- |
-| Kernel           | States, transitions, invariants, scheduling, budgets      | Pure TypeScript                     |
+| Kernel           | States, transitions, invariants, scheduling, forecasts    | Pure TypeScript                     |
 | Executable rules | Boundaries, file size, named values, forbidden constructs | Lint rules and checks, with the fix |
 | Policy           | Risk by path, gates by risk, routing, budgets, autonomy   | A validated file, read at the start |
 | Skills           | What boros tells the agents it runs                       | Short documents with typed output   |
@@ -343,6 +343,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
    - have a failing step diagnosed or planned again
 
+   - ask the analyst of a stream that passed its forecast
+
    - commit
 
    - once the last step is committed, wait for the checks at the remote of the whole change, when the project names some
@@ -366,6 +368,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    Only for a log written before a round named its gates does it say so from the project file.
 
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a route that takes work: the planning of a stream that has no plan, or the next step of one that has.
+   A stream that passed its forecast is started by the holds of the route of its analyst, and not by those of the route of its run.
    What the policy allows is a number of streams at work on this machine, and one that waits only for the checks at its remote is not counted.
    A runtime that refused for the limit of one model holds the routes to that model alone, and its other models still take work.
    A route of the policy may name in `whileHeld` the route to use while it is held: the work goes there, says which route it stands in for, and comes back once the hold ends.
@@ -423,7 +426,7 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    A run may also end by answering `outside`: what stops its work is a fault that no change in its folder can mend, in boros, the machine or the setup.
    The log says so as `RunBlockedOutside`, with all that a run that ended says and why, and the stream is parked at once as `blocked_outside`, with the words of the run.
    It spends no attempt and takes no rung: no retry, diagnosis, rescue, contender or new plan is asked, whatever is left of them.
-   What its session cost is not of the budget of the stream, which is what it was before that run, so a stream near the end of its budget is parked for the fault and not for its budget.
+   What its session cost is not counted in what the stream spent, which is what it was before that run, so such a run never takes the stream past its forecast.
    The event keeps that cost, and the report, the summary and the history count it.
    Taken up again, the stream starts the same attempt, which goes on in the folder as that run left it and in its session.
    That run is told what stopped the one before, in its own words, and that the step was taken up since, and not that it was cut short, until a run of the step finishes.
@@ -460,7 +463,7 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    When every step is sealed and the run was repairing the change there is no step to divide, so it goes to the rescue when that was not used yet, and the stream is parked otherwise.
    That a run of the step passed the limit is kept whatever happens before the next one does, and is forgotten when the step is sealed, when the stream is planned again and when a parked stream is given every rung anew.
 
-Whoever starts the step again, and whoever plans again a step that failed, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
+Whoever starts the step again, and whoever plans it again because it failed or because an analyst asked, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
 They are read from the log of the stream when the brief is made.
 Nothing of the work of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
 Whoever plans the step again is told too which runs of it before the last one passed the time limit, and where their time went, and whoever diagnoses it reads the same in the list of what was tried.
@@ -473,20 +476,73 @@ With `everyStep` it is told that they judge its own work after the gates, and th
 6. The stream is parked for its attempts.
    Its sealed steps stay on its branch, and nothing of it enters the trunk.
 
-A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened, or go at once to the route that their role names to use while its own is held.
+A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count in what the stream spent, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened, or go at once to the route that their role names to use while its own is held.
 A review does the same.
 Once one of them was put off, it holds no place until the instant its hold ends, from which its work is due.
 A cancel parks its stream at once and ends its work, with no last word to wait for, and also after that instant, when its agent may have started, since the rules of a stream read no clock.
-What that agent consumed is then on no record, and does not count against the budget of the stream.
-The budget is checked before every rung, and before a run past its time limit goes on.
-Taking a parked stream up again gives it every rung anew when its work was refused or its budget was spent, and leaves the rungs as they were when it stopped for a reason outside its work.
+What that agent consumed is then on no record, and does not count in what the stream spent.
+No amount in the policy parks a stream, closes a rung or keeps a stream from being taken up again: what it spent holds only its next run, once it is past its forecast, until its analyst has read the work.
+A run that goes on after its time limit is such a run too.
+The event of a plan, and the one of a new plan of what is left, also says what the whole stream is forecast to cost, from what the merged streams of its project cost or, while there is none, from the budget of a stream in the policy.
+That budget, `budget.streamUsd`, is only that forecast, and its default leaves room for a long plan with repairs, readings and a rescue.
+A stream planned before plans had a forecast has none in its log: when it is ready for a run it is measured against that budget as its forecast, by the scheduler and by the rule that asks its analyst alike.
+Taking a parked stream up again gives it every rung anew when its work was refused, and leaves the rungs as they were when it stopped for a reason outside its work.
+Logs hold streams that an older boros parked as `budget_exhausted`, a reason that no new event gives: taken up again, such a stream has every rung anew too, and its analyst reads it first when it passed its forecast.
+
+A stream that is ready for a run and has spent more than its forecast starts its analyst instead of the run, whatever brought it there: a first run, a retry, a rescue, the next step, a new plan, or being taken up again.
+Spending exactly the forecast starts the run.
+No person is asked, and nothing but a run is held: the gates, the assessment, the review and the way into the trunk go on.
+The analyst is a session on the route of `routes.diagnose`, or on that of whoever plans when the policy names no `diagnose`, and the stream is `analyzing` meanwhile.
+It starts while the route of the run is held, and waits while its own is, unless its role names in `whileHeld` a free one: then it starts there.
+When its own route puts it off, it goes to the one that its role names, as a diagnosis does, and with none named it waits for its own.
+The hold of the run is kept apart meanwhile: the scheduler still tells it to the other streams, the analyst waits for it too when it goes to that route, and the stream has it again when it returns to its run.
+It reads the folder as the last run left it, and may write nothing.
+It may answer one of three things: that the work goes on, with a new forecast in dollars and why, that what is left is planned again, or that the work ends, these two with the reason in one sentence.
+It is told the plan, with what each step asks and whether it is sealed, under way or not started, then every round of the work in the order it happened, with what it cost, how it ended, what the gates or the review answered and what it changed, and then what is left and what still stands against it.
+Runs, reviews, diagnoses, new plans and earlier answers of an analyst are rounds, and so is each time the trunk moved under the work.
+All of it is read from the log and the workspace when the session is asked for: the workspace answers which files each sealed step changed, from the commit of that step on the branch, whatever was sealed after it.
+When the rounds do not all fit in the brief, the oldest are left out and the brief says how many.
+It is told by name what moved in the stream since the last answer of an analyst that was taken, or since the stream was planned when there was none.
+When nothing moved, only the last two are offered to it, so that a stream that goes in circles is not paid for again and again.
+When it goes on, the stream is ready as it was, but for its forecast, for what it spent, for what moved, which starts over, and for the holds of the routes that its analyst left, and the analyst is asked again when the new forecast is passed too.
+A go on when nothing moved is refused as an answer that cannot be read is, also from an agent that answers what it was not offered.
+So are a new forecast that is not above what the stream has spent, this session included, a new plan or an end without a reason, and a new plan when every step is sealed, since nothing is left to plan.
+
+Three things count as moved, and all are read from the events of that stream alone, so a log written before boros kept them says them too:
+
+- A step that was sealed for the first time.
+  The last step sealed again by a repair is none, and a step of a new plan is a new step, also at a place that was sealed before.
+- A finding of a review that a later review closed.
+  A finding is known by its path: a review that passes closes all that are open, and one that finds problems closes those whose path it does not name.
+  One whose path a later review names again is open again, in the words of that review, and a seal alone closes none.
+- A gate that refused the work, with a refusal that counted, and whose last word is that the work passes.
+  The gates of this machine say so when they pass, also when a check at the remote refuses the work after them.
+  A check at the remote says so only when a round that waited for the remote passes, as the one of the whole change does, and not when a round asked only the gates of this machine.
+  A refusal that did not count, because the gates were asked again, is none.
+
+What moved starts over at each of the three answers once it is taken, and not when the analyst failed, was refused or was put off.
+What was open then, a finding or a refusal, stays open, and counts as moved when it is settled later.
+
+When it asks for a new plan, the log says so as `AnalystSaidReplan`, with the reason and what the session consumed, and the stream is `replanning` at once, from the step it is at.
+The planner answers as it does on the last rung of the ladder: the sealed steps stay, the new ones take the place of that step and of every step after it, and the new plan brings a new forecast.
+`ReplanningStarted` names no failure then: its feedback is `asked_by_analyst`, with the sentence of the analyst, and the planner is told that the work cost more than was forecast and that an analyst asked for the new plan, and of no step that it failed.
+It is no rung: `replan.times` does not refuse it, and a step that fails later still has the new plan of the ladder.
+When no new plan comes, the stream is parked as `planning_failed`, with why, and taken up again it asks the planner again.
+When it ends, the log says so as `AnalystSaidEnd`, with the reason and what the session consumed, and the stream is parked at once as `ended_by_analyst`, with that sentence, which is what its owner reads.
+Its branch and its folder are kept as those of any parked stream, and boros does not take it up again by itself.
+Taken up by its owner, it is ready as it was before the analyst was asked, and since its spending is still past its forecast the analyst is asked again before any run.
+Nothing moved since that end, so it may then have the rest planned again or end the stream once more, and not let it go on.
+An analyst that ends without an answer that can be used is asked again and told why, `maxAttemptsPerStep` times in all, and then the stream is parked as `effect_failed`, from which boros takes it up again by itself, with those tries anew.
+What the analyst consumed counts in what the stream spent however it ended.
+The line of a stream in `boros status` shows what it spent beside its forecast, also once it merged, and the last answer of its analyst with the reason, all read from the events of that stream.
+In the rest it is a session as a diagnosis is.
 
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
 A stream that waits only for the checks at its remote, about a step, its whole change or a rebase, holds no place, because nothing of it runs here, and the scheduler may start another in it.
 Neither does a stream that waits for its turn in the line to enter the trunk, told below, since nothing of its way there is under way.
-Neither does a diagnosis, a planning of what is left or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
-When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the gates of a rebase.
+Neither does a diagnosis, a planning of what is left, an analyst or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
+When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the analyst, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, wait for no place, and the move of the trunk waits only for the turn of its stream in the line.
 So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
@@ -514,7 +570,7 @@ The rescue of such a stream goes on from the commit, and picks up the session of
 
 A review can find that the plan is wrong, and not the work: a finding that names a step of the plan, in `againstStep`, says that the step asked for what a rule of the repository forbids.
 The reviewer names the step by its number in the list it is shown, counted from one, and gives no finding against the work that obeyed the rule; a number that the list does not have leaves the finding one against the change.
-Trying again would break the rule or fail the review every round, so such a rejection goes at once to the planner, whatever tries are left, while `replan.times` leaves a new plan and the budget is not spent.
+Trying again would break the rule or fail the review every round, so such a rejection goes at once to the planner, whatever tries are left, while `replan.times` leaves a new plan.
 The new steps take the place of the earliest step that a finding names and of every step after it, also when they were sealed.
 The planner is told that every step is committed and how to see the work, which step was wrongly asked and all that the review found, so that the new steps correct the work and do not do it again.
 Their commits stay on the branch, and the first new step runs on top of them; one that takes the place of the last step ends in one commit with it, as a step sealed again after a review does.
@@ -526,6 +582,7 @@ When the planner gives no plan, the stream is parked as `review_not_converging`,
 `boros report` says how many steps reached each rung and how many it finished, so that a rung that solves nothing can be seen and left out of the policy.
 A diagnosis finishes no step, so it has a count of its own: asked, answered, the steps that were finished after one, and those that went on to a new plan instead, which the diagnosis did not fail but sent elsewhere.
 Every contender that the policy names has a line, also one that no step reached.
+A new plan that an analyst asked for is no rung, so neither the report nor the facts of the ladder count it.
 `docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md` has the reasons.
 
 ## What goes wrong and stops no work
@@ -562,7 +619,7 @@ It is not a log: what went well, and what boros is doing, are not said there.
 A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
 The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
-While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis or proposal starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
+While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst or proposal starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
 Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out, and so is the wait for the checks at the remote.
 When the first of a line has its gates to run on top of the trunk, they wait for room, and the streams behind it wait with it.
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
@@ -1069,8 +1126,8 @@ There are three orders, on the command line and in the API.
 - **Cancel** parks a stream where it is.
   What it was waiting for is given up in the same transaction, and the gates under way are ended.
   A stream that an agent works for is told to stop first: the run says what it consumed and ends, and that last word is what parks the stream.
-  Not one whose diagnosis, planning of what is left or review was put off by its runtime: it is parked at once and its work is ended, whether the hold is still in force or has ended and its agent started.
-  The rules of a stream read no clock, so they go by the hold being set, and what such an agent consumed is then on no record and does not count against the budget of the stream.
+  Not one whose diagnosis, planning of what is left, analyst or review was put off by its runtime: it is parked at once and its work is ended, whether the hold is still in force or has ended and its agent started.
+  The rules of a stream read no clock, so they go by the hold being set, and what such an agent consumed is then on no record and does not count in what the stream spent.
   A run that ends with no word, or that waited for its next try after a failed one, is not tried after a pause: its failure is that last word at once.
   A stream that is entering the trunk is not cancelled: from the moment its integration began, also while it waits for its next try, the trunk may hold it already.
   One that is `integrating` and whose integration has not begun, as while it waits for its turn in the line, is parked at once, and so is one whose gates or checks run on top of the trunk.
@@ -1085,7 +1142,7 @@ There are three orders, on the command line and in the API.
   A stream that broke on top of the trunk is work that was refused: it is repaired with what its gates said, and not sent to the same gates with the same commit.
   The event that takes it up says so, because a log written before sent such a stream back to its gates, and is still read that way.
   A stream that was cancelled once it was parked goes on as it would have without the cancel.
-  It spends nothing while the budget of the stream is spent.
+  Whatever it spent, it is taken up under the same policy, and past its forecast its analyst reads it before its next run.
 
 - **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its request lets in.
   It may name that commit, by its id or by a beginning of it of at least seven characters, which is compared with that commit only.
@@ -1104,7 +1161,7 @@ A boros that starts ends whatever no pending effect waits for.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
-A stream that stopped for one of these reasons, none of them in its work, is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer, runs that kept ending before their agent had a turn, gates or a setup that could not run.
+A stream that stopped for one of these reasons, none of them in its work, is taken up again by boros itself: an effect that failed, a planning, a new plan that an analyst asked for or a review that gave no answer, runs that kept ending before their agent had a turn, gates or a setup that could not run.
 Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
 The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.
@@ -1112,7 +1169,7 @@ What a revisit repeats without moving the work, such as the gates or a rebase on
 A revisit of a stream whose gates could not run costs only those gates, and one of a stream whose setup could not run before a run costs only that setup while the fault lasts.
 A stream whose run answered that what stops it is outside its folder is not taken up that way, though that reason is not in its work either: each revisit would be one more paid session, and so a retry.
 Its owner takes it up, once the fault is mended.
-A stream that stopped for what its work was judged to be, by a word of its owner, or because a stream it was to come after ended short of the trunk, is never taken up that way: time changes none of them.
+A stream that stopped for what its work was judged to be, because its analyst ended it, by a word of its owner, or because a stream it was to come after ended short of the trunk, is never taken up that way: time changes none of them.
 The last of these is taken up by what becomes of that other stream, as said next, and that is not one of the two.
 
 The reason of a park says what would have to change: `cancelled` is a word of its owner, and `after_ended` is the end of another stream.
@@ -1249,6 +1306,7 @@ Reading every stream for that cost more with each one that ended, until nothing 
 So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
 Open are a stream with work ahead of it, one that stopped for a reason that boros takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
 Whoever makes the brief of a plan or of a new plan reads every stream of the project besides, once for each brief, for how long its runs took lately.
+A command that may record a plan reads every stream of its project too, once, for the forecast of what the planned stream costs.
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 

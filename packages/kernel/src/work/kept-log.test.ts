@@ -156,6 +156,19 @@ describe("the kept log", () => {
     }
   });
 
+  it("folds to what moved in a stream though no event of it was written for that", () => {
+    const kept = readKeptStream(KEPT_STREAMS["../testing/kept-log/streams/climbed-and-resumed.jsonl"]);
+    const upToTheMerge = kept.map(({ body }) => body).filter(({ type }) => type !== "StreamMerged");
+    const steps = [
+      { step: 0, title: "Store the price in cents" },
+      { step: 1, title: "Convert where the price is read" },
+    ];
+    expect(upToTheMerge.reduce(evolve, ABSENT)).toMatchObject({
+      status: "integrating",
+      movement: { moved: { steps, findings: [], checks: ["tests"] }, openFindings: [], refusals: [] },
+    });
+  });
+
   it("holds no path of a machine and no address of mail", () => {
     const everything = JSON.stringify([
       RECORDED_EVENTS,

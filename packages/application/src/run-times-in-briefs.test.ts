@@ -129,22 +129,30 @@ describe("the brief of a new plan", () => {
   });
 });
 
-function countReadingsOfTheProject(store: WorkStore): { store: WorkStore; readings: () => number } {
+function countReadingsThatRecordNothing(store: WorkStore): { store: WorkStore; readings: () => number } {
   let readings = 0;
   return {
     readings: () => readings,
     store: {
       close: () => store.close(),
       transaction: (work) =>
-        store.transaction((tx) =>
-          work({
+        store.transaction(async (tx) => {
+          let readHere = 0;
+          let records = false;
+          const value = await work({
             ...tx,
             streamsOf: (origin) => {
-              readings += 1;
+              readHere += 1;
               return tx.streamsOf(origin);
             },
-          }),
-        ),
+            append: (events) => {
+              records = true;
+              return tx.append(events);
+            },
+          });
+          if (!records) readings += readHere;
+          return value;
+        }),
     },
   };
 }
@@ -153,7 +161,7 @@ const CALL_OF_THE_PLANNER = CALLS_OF_A_PLANNING - 1;
 
 describe("the reading of how long runs took, on the path of a planning", () => {
   it("is made once for a planning", async () => {
-    const { store, readings } = countReadingsOfTheProject(new MemoryStore());
+    const { store, readings } = countReadingsThatRecordNothing(new MemoryStore());
     await plannedOver(store);
     expect(readings()).toBe(1);
   });
@@ -166,7 +174,7 @@ describe("the reading of how long runs took, on the path of a planning", () => {
     async ({ moment, again }) => {
       const parts = { world: new FakeWorld(), policy, clock: handClock(NOW) };
       const store = new MemoryStore();
-      const first = countReadingsOfTheProject(store);
+      const first = countReadingsThatRecordNothing(store);
       const dying = mortal(testApplication({ ...parts, store: first.store, ids: sequentialIds("first") }), {
         atCall: CALL_OF_THE_PLANNER,
         moment,
@@ -176,7 +184,7 @@ describe("the reading of how long runs took, on the path of a planning", () => {
       await dying.atRest();
       expect(first.readings()).toBe(1);
 
-      const next = countReadingsOfTheProject(store);
+      const next = countReadingsThatRecordNothing(store);
       const survivor = testApplication({ ...parts, store: next.store, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 

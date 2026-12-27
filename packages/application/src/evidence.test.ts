@@ -94,7 +94,7 @@ describe("what boros measured in the work of a project", () => {
       "ladder: broken-a » was handed to the rescue, and is parked, attempts_exhausted",
       "ladder: broken-z » was handed to the rescue, and is parked, attempts_exhausted",
       // The sessions of the fake runtime say they took no time, and its gates take none: all of it was a wait.
-      "long: books » took 5 sessions and 0 minutes for 1 step after a wait of 26 minutes, and is merged",
+      "long: books » took 6 sessions and 0 minutes for 1 step after a wait of 26 minutes, and is merged",
       "again: a run ended without its work: The run passed its limit of 30 minutes. » 1 time in 1 stream",
       "again: a stream met other work in the trunk and was put on top of it » 1 time in 1 stream",
       "own: improve-tests » boros asked for it by itself, and it is parked, cancelled",

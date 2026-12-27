@@ -51,6 +51,12 @@ describe("the usage text", () => {
     );
   });
 
+  it("says what the line of a stream holds in the status, its forecast and the last answer of its analyst among it", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "then list the streams, where each one is, what it consumed, what it spent beside its forecast and the last answer of the analyst that read it once it passed that report ",
+    );
+  });
+
   it("says that quota tells of every runtime the routes of the policy send work to, in the layout of the commands", () => {
     const start = LINES.findIndex((line) => line.startsWith("  quota "));
     expect(start).toBeGreaterThan(0);

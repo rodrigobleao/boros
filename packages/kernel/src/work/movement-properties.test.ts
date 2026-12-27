@@ -1,0 +1,172 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import type { Policy } from "../policy/policy.ts";
+import { choices, plan, policy } from "../testing/arbitraries.ts";
+import { effectsOfTurn } from "../testing/telling.ts";
+import { FINDING, type Turn, walk } from "../testing/walk.ts";
+import type { StreamCommand } from "./commands.ts";
+import type { StreamEvent } from "./events.ts";
+import type { Moved } from "./movement.ts";
+import type { Plan } from "./plan.ts";
+
+const SAME_WALKS_EVERY_TIME = { numRuns: 1_500, seed: 1 };
+const PATHS_FOUND_BY_TURNS = [["src/a.ts"], ["src/b.ts"], ["src/a.ts", "src/b.ts"], []];
+
+const policyWithRoomToRepair = policy.map(
+  (limits): Policy => ({
+    ...limits,
+    maxAttemptsPerStep: 4,
+    budget: { ...limits.budget, streamUsd: 500 },
+    review: { ...limits.review, fromTier: "T0", maxRounds: 4 },
+    gates: { ...limits.gates, rerunsOnFailure: 0 },
+  }),
+);
+
+function findByTurnsWhereReviewApproves(command: StreamCommand): StreamCommand {
+  if (command.type !== "ReportReview" || command.outcome.kind !== "approved") return command;
+  const paths = PATHS_FOUND_BY_TURNS[command.ask % PATHS_FOUND_BY_TURNS.length] ?? [];
+  if (paths.length === 0) return command;
+  return {
+    ...command,
+    outcome: { kind: "rejected", findings: paths.map((path) => ({ ...FINDING, path })) },
+  };
+}
+
+const ANSWERS_TAKEN: ReadonlySet<StreamEvent["type"]> = new Set([
+  "StreamPlanned",
+  "AnalystSaidGoOn",
+  "AnalystSaidReplan",
+  "AnalystSaidEnd",
+]);
+
+type Named = { readonly at: number; readonly name: string };
+
+function stepsSealedForTheFirstTime(log: readonly StreamEvent[]): Named[] {
+  let steps: Plan = [];
+  const sealedOfPlan = new Set<number>();
+  return log.flatMap((event, place) => {
+    if (event.type === "StreamPlanned") steps = event.plan;
+    if (event.type === "StreamReplanned") {
+      steps = [...steps.slice(0, event.step), ...event.steps];
+      for (const step of [...sealedOfPlan]) if (step >= event.step) sealedOfPlan.delete(step);
+    }
+    if (event.type !== "StepSealed" || sealedOfPlan.has(event.step)) return [];
+    sealedOfPlan.add(event.step);
+    return [{ at: place, name: `${event.step} ${steps[event.step]?.title}` }];
+  });
+}
+
+function pathsClosedByLastReview(log: readonly StreamEvent[]): Named[] {
+  const closedAt = new Map<string, number | undefined>();
+  log.forEach((event, place) => {
+    if (event.type !== "ReviewPassed" && event.type !== "ReviewRejected") return;
+    const named = new Set(event.type === "ReviewPassed" ? [] : event.findings.map(({ path }) => path));
+    for (const [path, closed] of closedAt) {
+      if (!named.has(path)) closedAt.set(path, closed ?? place);
+    }
+    for (const path of named) closedAt.set(path, undefined);
+  });
+  return [...closedAt].flatMap(([name, at]) => (at === undefined ? [] : [{ at, name }]));
+}
+
+function gatesThatRefusedAndLastPassed(log: readonly StreamEvent[]): Named[] {
+  const last = new Map<string, { readonly isRemote: boolean; readonly passedAt: number | undefined }>();
+  let isRemote = false;
+  log.forEach((event, place) => {
+    if (event.type === "GatesFailed") last.set(event.gate, { isRemote, passedAt: undefined });
+    const isPass = event.type === "ChecksAwaited" || event.type === "GatesPassed";
+    const isPassOfRemote = event.type === "GatesPassed" && isRemote;
+    const settled = [...last].filter(([, word]) => isPass && (isPassOfRemote || !word.isRemote));
+    for (const [gate, word] of settled) last.set(gate, { ...word, passedAt: word.passedAt ?? place });
+    if (event.type === "ChecksAwaited") isRemote = true;
+    if (event.type === "RunSucceeded" || event.type === "StreamRebased") isRemote = false;
+    if (event.type === "GatesAskedAgain") isRemote = event.purpose === "change";
+  });
+  return [...last].flatMap(([name, { passedAt }]) =>
+    passedAt === undefined ? [] : [{ at: passedAt, name }],
+  );
+}
+
+function namesMovedInLog(log: readonly StreamEvent[]) {
+  const since = log.findLastIndex(({ type }) => ANSWERS_TAKEN.has(type));
+  const after = (all: readonly Named[]) => all.filter(({ at }) => at > since).map(({ name }) => name);
+  return {
+    steps: after(stepsSealedForTheFirstTime(log)).sort(),
+    paths: after(pathsClosedByLastReview(log)).sort(),
+    checks: after(gatesThatRefusedAndLastPassed(log)).sort(),
+  };
+}
+
+function namesToldIn(moved: Moved | undefined) {
+  if (moved === undefined) throw new Error("An analyst was not told what moved.");
+  const { steps, findings, checks } = moved;
+  return {
+    steps: steps.map(({ step, title }) => `${step} ${title}`).sort(),
+    paths: [...new Set(findings.map(({ path }) => path))].sort(),
+    checks: [...checks].sort(),
+  };
+}
+
+function* turnsWithTheLogBefore(turns: readonly Turn[]) {
+  const log: StreamEvent[] = [];
+  for (const turn of turns) {
+    yield { turn, log };
+    log.push(...turn.events);
+  }
+}
+
+const startOfWalk = fc.tuple(plan, fc.oneof(policy, policyWithRoomToRepair), choices);
+
+const drawnWalks = (await fc.sample(startOfWalk, SAME_WALKS_EVERY_TIME)).map(([steps, limits, picks]) =>
+  walk(steps, limits, picks, true, findByTurnsWhereReviewApproves),
+);
+
+function* asksOfAnalyst(turns: readonly Turn[]) {
+  for (const { turn, log } of turnsWithTheLogBefore(turns)) {
+    for (const effect of effectsOfTurn(turn)) {
+      if (effect.kind === "AnalyzeSpending") yield { moved: effect.moved, log: [...log, ...turn.events] };
+    }
+  }
+}
+
+function* answersToGoOn(turns: readonly Turn[]) {
+  for (const { turn, log } of turnsWithTheLogBefore(turns)) {
+    const { before, command, events } = turn;
+    const [first] = events;
+    if (before.status !== "analyzing" || command.type !== "ReportAnalysis" || first === undefined) continue;
+    if (command.outcome.kind === "go_on") yield { became: first.type, moved: namesMovedInLog(log) };
+  }
+}
+
+const isNothing = (names: ReturnType<typeof namesMovedInLog>) => Object.values(names).flat().length === 0;
+
+function kindsNamedIn(names: ReturnType<typeof namesMovedInLog>): string[] {
+  const kinds = Object.entries(names).flatMap(([kind, named]) => (named.length > 0 ? [kind] : []));
+  return kinds.length === 0 ? ["nothing"] : kinds;
+}
+
+describe("what moved, whatever a stream is told and in whatever order", () => {
+  it("is what its log says of its steps, its findings and its checks since the last answer that was taken", () => {
+    const seen = new Set<string>();
+    for (const turns of drawnWalks) {
+      for (const { moved, log } of asksOfAnalyst(turns)) {
+        const expected = namesMovedInLog(log);
+        expect(namesToldIn(moved)).toEqual(expected);
+        for (const kind of kindsNamedIn(expected)) seen.add(kind);
+      }
+    }
+    expect([...seen].sort()).toEqual(["checks", "nothing", "paths", "steps"]);
+  });
+
+  it("is never nothing for a stream that goes on, and a go on with nothing moved is refused", () => {
+    const whenNothingMoved = new Set<string>();
+    const whenSomethingMoved = new Set<string>();
+    for (const turns of drawnWalks) {
+      for (const { became, moved } of answersToGoOn(turns)) {
+        (isNothing(moved) ? whenNothingMoved : whenSomethingMoved).add(became);
+      }
+    }
+    expect([...whenNothingMoved]).toEqual(["AnalystFailed"]);
+    expect([...whenSomethingMoved].sort()).toEqual(["AnalystFailed", "AnalystSaidGoOn"]);
+  });
+});

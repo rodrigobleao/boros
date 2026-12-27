@@ -13,6 +13,7 @@ import {
   type StreamCommand,
   type TrunkOutcome,
 } from "@boros/kernel";
+import { carryOutAnalysis } from "./carry-out-analysis.ts";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
@@ -170,6 +171,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutDiagnosis(app, project, pending, effect);
     case "ReplanWork":
       return carryOutReplanning(app, project, pending, effect);
+    case "AnalyzeSpending":
+      return carryOutAnalysis(app, project, pending, effect);
     case "RunGates":
       return carryOutGates(app, project, pending, effect);
     case "AwaitChecks":

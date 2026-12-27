@@ -27,7 +27,12 @@ describe.each(FORMS)("a step of a request file that brings $form", ({ asked, car
 
     const reading = await streamOf(app, TEST_PROJECT, StreamIdSchema.parse("books"));
     expect(reading?.history.map((event) => event.body)).toEqual([
-      { type: "StreamPlanned", intent, plan: [{ title, instructions: carried, paths }] },
+      {
+        type: "StreamPlanned",
+        intent,
+        plan: [{ title, instructions: carried, paths }],
+        forecast: { costMicroUsd: 50_000_000, basis: "policy", streams: 0 },
+      },
     ]);
   });
 

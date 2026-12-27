@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "gift-cards-event-34",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 34,
+    "causedBy": "gift-cards-command-28",
+    "occurredAt": 1766706300000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "planning_failed",
+    "detail": "A new plan of what was left was asked for, and none came. The planner stopped before it answered."
+  }
+}

@@ -120,6 +120,19 @@ const DiagnosisOutcomeSchema = z.discriminatedUnion("kind", [
 ]);
 export type DiagnosisOutcome = z.infer<typeof DiagnosisOutcomeSchema>;
 
+const AnalysisOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("go_on"),
+    forecastMicroUsd: z.number().int().nonnegative(),
+    why: SummarySchema,
+  }),
+  z.object({ kind: z.literal("replan"), why: SummarySchema.min(1) }),
+  z.object({ kind: z.literal("end"), why: SummarySchema.min(1) }),
+  z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  PostponedSchema,
+]);
+export type AnalysisOutcome = z.infer<typeof AnalysisOutcomeSchema>;
+
 /**
  * What the scheduler saw when it chose to start a stream: every hold of a runtime, or of one model
  * of it, that was in force at that instant. With it the stream starts on the route that the
@@ -203,6 +216,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     outcome: DiagnosisOutcomeSchema,
     usage: RunUsageSchema,
   }),
+  z.object({
+    type: z.literal("ReportAnalysis"),
+    ...answering,
+    outcome: AnalysisOutcomeSchema,
+    usage: RunUsageSchema,
+  }),
   z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
   z.object({ type: z.literal("ReportLocalGatesPassed"), ...answering }),
   z.object({
@@ -237,6 +256,11 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;
+
+export function canCommandRecordPlan(command: StreamCommand): boolean {
+  if (command.type === "PlanStream") return true;
+  return command.type === "ReportPlan" && command.outcome.kind === "planned";
+}
 
 /** The answer to one thing a stream asked of the outside world. */
 export type Report = Extract<StreamCommand, { readonly ask: number }>;

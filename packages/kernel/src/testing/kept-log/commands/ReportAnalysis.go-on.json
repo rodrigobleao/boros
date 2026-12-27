@@ -1,0 +1,18 @@
+{
+  "type": "ReportAnalysis",
+  "ask": 19,
+  "outcome": {
+    "kind": "go_on",
+    "forecastMicroUsd": 18000000,
+    "why": "Only the page of the export is left, and its tests are written."
+  },
+  "usage": {
+    "inputTokens": 1200,
+    "cacheWriteTokens": 300,
+    "cacheReadTokens": 4000,
+    "outputTokens": 450,
+    "costMicroUsd": 21000,
+    "durationMs": 64000,
+    "turns": 7
+  }
+}

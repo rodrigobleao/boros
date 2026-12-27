@@ -123,9 +123,10 @@ describe("a stream that stopped outside its work, while the run of another strea
     await endLastingRun();
   });
 
-  it("makes the work look once at its instant, and not without end, when the rules do not let it go on", async () => {
+  it("is taken up at its instant and gets into the trunk under a policy whose budget is below what it spent", async () => {
     const clock = handClock();
     const costly = testApplication({ clock, policy });
+    const { onRun } = costly.world;
     costly.world.usage = { ...costly.world.usage, costMicroUsd: 2_000_000 };
     costly.world.onRun = () => {
       if (costly.world.rounds.length > 0) throw new Error("The runtime did not start.");
@@ -137,13 +138,13 @@ describe("a stream that stopped outside its work, while the run of another strea
     const smallBudget = PolicySchema.parse({ ...policy, budget: { streamUsd: 1 } });
     const { store, world } = costly;
     const app = testApplication({ store, world, clock, policy: smallBudget, ids: sequentialIds("later") });
+    app.world.onRun = onRun;
     const { timers, letTimePass, endLastingRun } = await workBesideLastingRun(app, clock);
     expect(timers.startedForMs).toEqual([REVISIT_WAIT_MS]);
 
     await letTimePass(REVISIT_WAIT_MS);
-    expect(await resumesOf(app)).toEqual([]);
-    expect(timers.startedForMs).toEqual([REVISIT_WAIT_MS]);
-    expect(timers.running.size).toBe(0);
+    expect(await resumesOf(app)).toMatchObject([{ actor: { kind: "system" } }]);
+    expect((await statusOf(app, stream)).status).toBe("merged");
     await endLastingRun();
   });
 });

@@ -22,6 +22,7 @@ type Workspace = {
   /** What the folder held when the stream was shelved, until something that needs the folder brings it back. */
   shelf?: Files | undefined;
   readonly steps: Map<CommitId, number | undefined>;
+  stepSealedWithNothing?: number | undefined;
   messageOfLastSeal?: string;
 };
 
@@ -223,19 +224,19 @@ export class MemoryWorkspaces {
   /** A step that changes nothing gets no commit: the branch stays where it was. */
   seal(stream: StreamId, { ask, step, title, issueReferencesAskedByIntent = [] }: SealLabel): CommitId {
     const workspace = this.existing(stream);
-    const { repository } = this;
     if (workspace.sealed !== ask) {
       const files = this.keptFiles(stream);
-      const changed = changeBetween(repository.filesOf(workspace.head), files).paths.length > 0;
+      const changed = changeBetween(this.repository.filesOf(workspace.head), files).paths.length > 0;
       if (changed) {
-        workspace.head = repository.commit(files, workspace.head);
+        workspace.head = this.repository.commit(files, workspace.head);
         workspace.steps.set(workspace.head, step);
         workspace.messageOfLastSeal = [title, "", ...issueReferencesAskedByIntent.map(oneLine)].join("\n");
       }
+      workspace.stepSealedWithNothing = changed ? undefined : step;
       workspace.sealed = ask;
     }
     workspace.kept = undefined;
-    this.hold(stream, repository.filesOf(workspace.head));
+    this.hold(stream, this.repository.filesOf(workspace.head));
     return workspace.head;
   }
 
@@ -246,10 +247,9 @@ export class MemoryWorkspaces {
   }
 
   pathsChangedByStep(stream: StreamId, step: number): string[] {
-    const { head, steps } = this.existing(stream);
-    const { repository } = this;
-    const began = repository.lineOf(head).findLast((commit) => steps.get(commit) !== step) ?? head;
-    return changeBetween(repository.filesOf(began), repository.filesOf(head)).paths;
+    const { head, steps, stepSealedWithNothing } = this.existing(stream);
+    if (stepSealedWithNothing === step) return [];
+    return this.repository.pathsChangedByNewest(head, (commit) => steps.get(commit) === step);
   }
 
   stepsThatWroteLines(stream: StreamId, judged: CommitId, lines: readonly NamedLine[]): number[] {

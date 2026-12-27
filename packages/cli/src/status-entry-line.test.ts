@@ -16,6 +16,9 @@ import { describe, expect, it } from "vitest";
 import { overview, status } from "./commands.ts";
 import { COMMIT, stored, USAGE } from "./testing/stored-events.ts";
 
+const ONE_SESSION = "(1 session, 1.1k tokens, $0.01, 0s)  $0.01 spent, forecast $50.00";
+const NOTHING_SPENT = "$0.00 spent, forecast $50.00";
+
 const id = (name: string) => StreamIdSchema.parse(name);
 
 describe("boros status, of the streams that are ready to enter the trunk", () => {
@@ -32,19 +35,19 @@ describe("boros status, of the streams that are ready to enter the trunk", () =>
     await plan(app, id("orders"), oneStep);
     await work.lookAgain();
     expect(await overview(app)).toEqual([
-      "books  integrating, 2 of 2 in the line to the trunk  (1 session, 1.1k tokens, $0.01, 0s)",
-      "prices  reverifying, 1 of 2 in the line to the trunk  (1 session, 1.1k tokens, $0.01, 0s)",
-      "stock  parked: cancelled. Dropped.",
-      "orders  running, step 1 of 1, attempt 1",
+      `books  integrating, 2 of 2 in the line to the trunk  ${ONE_SESSION}`,
+      `prices  reverifying, 1 of 2 in the line to the trunk  ${ONE_SESSION}`,
+      `stock  parked: cancelled. Dropped.  ${NOTHING_SPENT}`,
+      `orders  running, step 1 of 1, attempt 1  ${NOTHING_SPENT}`,
     ]);
 
     checks.answerQuestion(2);
     await checks.untilAsked(4);
     expect(await overview(app)).toEqual([
-      "books  reverifying, 1 of 1 in the line to the trunk  (1 session, 1.1k tokens, $0.01, 0s)",
-      "prices  merged at 0000000000  (1 session, 1.1k tokens, $0.01, 0s)",
-      "stock  parked: cancelled. Dropped.",
-      "orders  running, step 1 of 1, attempt 1",
+      `books  reverifying, 1 of 1 in the line to the trunk  ${ONE_SESSION}`,
+      `prices  merged at 0000000000  ${ONE_SESSION}`,
+      `stock  parked: cancelled. Dropped.  ${NOTHING_SPENT}`,
+      `orders  running, step 1 of 1, attempt 1  ${NOTHING_SPENT}`,
     ]);
 
     checks.passAllFromNowOn();
@@ -60,7 +63,7 @@ describe("boros status, of the streams that are ready to enter the trunk", () =>
     await plan(app, id("books"), oneStep);
     await runUntilIdle(app);
     expect(await overview(app)).toEqual([
-      "books  integrating, 1 of 1 in the line to the trunk  (1 session, 1.1k tokens, $0.01, 0s)",
+      `books  integrating, 1 of 1 in the line to the trunk  ${ONE_SESSION}`,
     ]);
   });
 

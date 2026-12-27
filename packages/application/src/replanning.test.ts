@@ -19,6 +19,7 @@ import {
   testApplication,
 } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { FORECAST_OF_TEST_POLICY } from "./testing/projects.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell, twoSteps, until } from "./testing/requests.ts";
 import { toldOfOneRun } from "./testing/run-times.ts";
 import { zodSays } from "./testing/zod-says.ts";
@@ -89,6 +90,10 @@ describe("a stream whose step nothing finished", () => {
       steps: smaller.steps,
       assumptions: ["The route comes first."],
       usage: app.world.usage,
+      forecast: {
+        ...FORECAST_OF_TEST_POLICY,
+        costMicroUsd: 3 * app.world.usage.costMicroUsd + FORECAST_OF_TEST_POLICY.costMicroUsd,
+      },
     });
   });
 

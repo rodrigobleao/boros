@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { ForecastSchema } from "../policy/forecast.ts";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
+import { analystEventSchemas } from "./events-analyst.ts";
 import { PlaceSchema } from "./place.ts";
 import {
   AfterSchema,
@@ -27,6 +29,8 @@ import {
   RouteSchema,
   RunUsageSchema,
   SessionRefSchema,
+  StartSchema,
+  StepFailureSchema,
   TimeWentToSchema,
 } from "./run.ts";
 import { OutsideSchema } from "./step-paths.ts";
@@ -60,7 +64,7 @@ const standsInFor = RouteSchema.optional();
  * route asked next, and the own route that it stands in for, absent when the ask goes back to its
  * own. Absent, the next ask goes to the route that was refused, once its hold ends.
  */
-const movesTo = z.object({ route: RouteSchema, standsInFor }).optional();
+const movesTo = StartSchema.optional();
 
 const startConditionFields = {
   policyHash: PolicyHashSchema.optional(),
@@ -109,6 +113,7 @@ export const planningEventSchemas = [
     autonomy: TierSchema.optional(),
     corrects: StreamIdSchema.optional(),
     after: AfterSchema.optional(),
+    forecast: ForecastSchema.optional(),
   }),
 ] as const;
 export const stepEventSchemas = [
@@ -116,8 +121,7 @@ export const stepEventSchemas = [
     type: z.literal("RunStarted"),
     step: StepIndexSchema,
     attempt: AttemptSchema,
-    route: RouteSchema,
-    standsInFor,
+    ...StartSchema.shape,
     ...startConditionFields,
   }),
   z.object({ type: z.literal("RunSucceeded"), ...ranFields, summary: SummarySchema }),
@@ -156,7 +160,7 @@ export const stepEventSchemas = [
     type: z.literal("StepRetryGranted"),
     step: StepIndexSchema,
     attempt: AttemptSchema,
-    feedback: FeedbackSchema,
+    feedback: StepFailureSchema,
     /** Whether the step is handed to the rescue route from here on. */
     rescue: z.boolean().default(false),
     /** The contender that the step is handed to from here on, counted from zero in the policy. */
@@ -177,7 +181,7 @@ export const ladderEventSchemas = [
   z.object({
     type: z.literal("DiagnosisStarted"),
     step: StepIndexSchema,
-    feedback: FeedbackSchema,
+    feedback: StepFailureSchema,
     route: RouteSchema,
     ...startConditionFields,
   }),
@@ -213,6 +217,7 @@ export const ladderEventSchemas = [
     steps: PlanSchema,
     assumptions: AssumptionsSchema,
     usage: RunUsageSchema,
+    forecast: ForecastSchema.optional(),
   }),
   z.object({ type: z.literal("ReplanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
   z.object({
@@ -221,6 +226,7 @@ export const ladderEventSchemas = [
     movesTo,
     usage: RunUsageSchema,
   }),
+  ...analystEventSchemas,
 ] as const;
 const changeEventsUpToTheMerge = [
   z.object({

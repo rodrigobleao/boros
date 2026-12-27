@@ -1,10 +1,11 @@
+import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Place } from "./place.ts";
 import type { CommitId, ParkReason } from "./plan.ts";
 import type { Aside, Asked, Hold, Progress } from "./progress.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Feedback, GateFailure, Route } from "./run.ts";
+import type { Feedback, GateFailure, Route, StepFailure } from "./run.ts";
 
 /**
  * The refusals of the gates that do not count yet against the work as it is: after each of them the
@@ -35,11 +36,11 @@ export type Unplanned = {
  * What a stream keeps while the strongest rungs of the ladder are asked for: who was asked, the
  * failure that the step could not get past, and the hold when the one asked could not take the work.
  */
-type Climbing = {
+type Climbing<Failure extends Feedback> = {
   readonly route: Route;
   /** The route of the rung that `route` stands in for while it is held. Nothing when `route` is its own. */
   readonly standsInFor: Route | undefined;
-  readonly failure: Feedback;
+  readonly failure: Failure;
   readonly hold: Hold | undefined;
 } & Progress;
 
@@ -82,8 +83,18 @@ export type Steady =
       readonly holdsBeforeStart: HoldsOfWaitingStream;
     } & Progress)
   | ({ readonly status: "verifying" } & Judged & Progress)
-  | ({ readonly status: "diagnosing" } & Climbing)
-  | ({ readonly status: "replanning" } & Climbing)
+  | ({ readonly status: "diagnosing" } & Climbing<StepFailure>)
+  | ({ readonly status: "replanning" } & Climbing<Feedback>)
+  | ({
+      readonly status: "analyzing";
+      readonly route: Route;
+      readonly standsInFor: Route | undefined;
+      readonly forecast: Forecast;
+      readonly failures: number;
+      readonly refused: string | undefined;
+      readonly hold: Hold | undefined;
+      readonly holdOfRun: Hold | undefined;
+    } & Progress)
   | ({ readonly status: "sealing" } & Progress)
   | WaitingForChecksOfWholeChange
   | ({ readonly status: "assessing"; readonly head: CommitId } & Progress)
@@ -111,7 +122,7 @@ export type Steady =
  */
 export type AtWork = Extract<
   Steady,
-  { readonly status: "planning" | "running" | "diagnosing" | "replanning" | "reviewing" }
+  { readonly status: "planning" | "running" | "diagnosing" | "replanning" | "analyzing" | "reviewing" }
 >;
 
 /**
@@ -187,6 +198,7 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "verifying",
   "diagnosing",
   "replanning",
+  "analyzing",
   "sealing",
   "checking",
   "assessing",
@@ -202,6 +214,7 @@ const AT_WORK: ReadonlySet<StreamStatus> = new Set([
   "running",
   "diagnosing",
   "replanning",
+  "analyzing",
   "reviewing",
 ]);
 
@@ -228,6 +241,7 @@ export function wantsPlace(state: StreamState, now: Instant): boolean {
       return false;
     case "diagnosing":
     case "replanning":
+    case "analyzing":
     case "reviewing":
       return state.hold === undefined || state.hold.until <= now;
     default:

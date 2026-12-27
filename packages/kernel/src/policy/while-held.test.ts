@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RouteSchema } from "../work/run.ts";
 import { PolicySchema } from "./policy.ts";
 import {
+  analystRoutingOf,
   diagnoseRoutingOf,
   plannerOf,
   planRoutingOf,
@@ -65,6 +66,15 @@ describe("a route of the policy that names one to use while it is held", () => {
     expect(proposeRoutingOf(NAMED)).toStrictEqual({ own: codex, whileHeld: sonnet });
     expect(diagnoseRoutingOf(NAMED)).toStrictEqual({ own: sonnet, whileHeld: opus });
     expect(diagnoseRoutingOf(PolicySchema.parse({ routes: { implement: opus } }))).toBeUndefined();
+  });
+
+  it("gives an analyst the two routes of the diagnosis, or those of whoever plans when none is named", () => {
+    expect(analystRoutingOf(NAMED)).toStrictEqual({ own: sonnet, whileHeld: opus });
+    const { diagnose: _, ...withoutDiagnosis } = NAMED.routes;
+    const plannedOnly = PolicySchema.parse({ routes: withoutDiagnosis });
+    expect(analystRoutingOf(plannedOnly)).toStrictEqual({ own: { runtime: "codex" }, whileHeld: opus });
+    const only = PolicySchema.parse({ routes: { implement: { ...opus, whileHeld: sonnet } } });
+    expect(analystRoutingOf(only)).toStrictEqual({ own: opus, whileHeld: sonnet });
   });
 
   it("is left out of the route that goes into events and effects, which keep it as a route is written", () => {

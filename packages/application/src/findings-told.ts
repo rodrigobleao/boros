@@ -1,4 +1,4 @@
-import type { Feedback, Finding } from "@boros/kernel";
+import type { Finding, StepFailure } from "@boros/kernel";
 
 function describeStepFoundAgainst({ againstStep }: Finding): string {
   if (againstStep === undefined) return "";
@@ -23,7 +23,7 @@ const ANSWERING_A_REVIEW =
 const SOME_ANSWERED =
   "That run may have answered some of them and not others, so check each one against what is here.";
 
-export function findingsOwedTold(owed: readonly Finding[], feedback: Feedback | undefined): string {
+export function findingsOwedTold(owed: readonly Finding[], feedback: StepFailure | undefined): string {
   if (owed.length === 0 || feedback?.kind === "review_rejected") return "";
   return [ANSWERING_A_REVIEW, listFindingsWithEvidence(owed), SOME_ANSWERED, FIX_EACH].join("\n");
 }

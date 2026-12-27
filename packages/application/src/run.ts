@@ -107,12 +107,6 @@ function revisitsOf(app: Pick<Application, "policy">, open: readonly OpenStream[
   return due;
 }
 
-/**
- * Takes up again every stream that stopped for a reason that is not in its work, once the wait of
- * the policy is over: a network, a registry or a service that failed is usually back. Nobody is
- * asked. A stream that the rules do not let go on, as one with nothing left to spend, stays as it
- * is.
- */
 export function revisitStopped(app: Application): Promise<void> {
   return app.store.transaction(async (tx) => {
     const now = app.clock.now();

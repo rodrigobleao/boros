@@ -75,6 +75,60 @@ export function describePathsChangedByStep(name: string, make: MakeWorkspaces): 
       expect(await under.read(path, "endpoint.txt")).toBe("GET /books\n");
     });
 
+    it("answers for a step what that step changed also once others were sealed after it, and after the trunk moved under them", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, { "model.txt": "a book\n" }, 1);
+      await sealed(under, first, { "model.txt": "a better book\n", "endpoint.txt": "GET /books\n" }, 2);
+      const verified = await sealed(under, first, { "page.txt": "Books\n" }, 3);
+      const pathsOfEachStep = async () => [
+        await workspaces.pathsChangedByStep(project, first, 0),
+        await workspaces.pathsChangedByStep(project, first, 1),
+        await workspaces.pathsChangedByStep(project, first, 2),
+        await workspaces.pathsChangedByStep(project, first, 3),
+      ];
+      const changed = [["model.txt"], ["endpoint.txt", "model.txt"], ["page.txt"], []];
+      expect(await pathsOfEachStep()).toEqual(changed);
+
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      expect(await workspaces.integrate(project, first, verified)).toMatchObject({ kind: "rebased" });
+      expect(await pathsOfEachStep()).toEqual(changed);
+    });
+
+    it("answers no path for a new step that changed nothing, never those of the step whose place it took", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, { "README.md": "A shop of books.\n" }, 1);
+      await sealed(under, first, { "model.txt": "a book\n" }, 2);
+      const reviewed = await sealed(under, first, { "endpoint.txt": "GET /books\n" }, 3);
+      expect(await workspaces.seal(project, first, { ...labelOf(4), step: 1 })).toBe(reviewed);
+
+      expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual([]);
+      expect(await workspaces.pathsChangedByStep(project, first, 0)).toEqual(["README.md"]);
+      await under.moveTrunk("trunk.txt", "other work\n");
+      expect(await workspaces.integrate(project, first, reviewed)).toMatchObject({ kind: "rebased" });
+      expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual([]);
+
+      await sealed(under, first, { "page.txt": "Books\n" }, 5);
+      await workspaces.seal(project, first, { ...labelOf(6), step: 3 });
+      expect(await workspaces.pathsChangedByStep(project, first, 3)).toEqual([]);
+      expect(await workspaces.pathsChangedByStep(project, first, 4)).toEqual(["page.txt"]);
+    });
+
+    it("answers for work put on top of the trunk again what its one new commit holds, and no path for the steps that went into it", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, { "model.txt": "a book\n" }, 1);
+      await sealed(under, first, { "endpoint.txt": "GET /books\n" }, 2);
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      await workspaces.replant(project, first);
+      expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual([]);
+
+      await workspaces.seal(project, first, { ...labelOf(3), step: 1 });
+      expect(await workspaces.pathsChangedByStep(project, first, 0)).toEqual([]);
+      expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["endpoint.txt", "model.txt"]);
+    });
+
     it("answers a file removed, a file added and a rename as one that went and one that came, from the root of the repository", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

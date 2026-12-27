@@ -16,7 +16,7 @@ import {
   start,
   told,
 } from "../testing/telling.ts";
-import { askOf, FINDING, OUTSIDE_OF_A_STEP, usageAt } from "../testing/walk.ts";
+import { askOf, FINDING, OUTSIDE_OF_A_STEP } from "../testing/walk.ts";
 import { MAX_STEPS, type Plan, PlanSchema } from "./plan.ts";
 import { type Finding, FindingSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -193,15 +193,6 @@ describe("a stream planned again after its review", () => {
     expect(refusedAgain.events).toMatchObject([
       { type: "ReviewRejected" },
       { type: "StepRetryGranted", step: 2, rescue: false, clean: false },
-    ]);
-  });
-
-  it("is parked when it spent what it may, instead of being planned again", () => {
-    const state = reviewing();
-    const costly = { ...wronglyAsked, usage: { ...usageAt(1), costMicroUsd: 50_000_000 } };
-    expect(told(EVERY_RUNG, state, costly).events).toMatchObject([
-      { type: "ReviewRejected" },
-      { type: "StreamParked", reason: "budget_exhausted" },
     ]);
   });
 

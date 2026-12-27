@@ -10,7 +10,6 @@ import {
   isTrunkRead,
   NO_USAGE,
   type Opening,
-  type Route,
   type RunUsage,
   revisitsSinceProgress,
   type Stopped,
@@ -18,6 +17,7 @@ import {
   type Tier,
 } from "@boros/kernel";
 import type { Origin, StoredEvent } from "./ports.ts";
+import { ranBy } from "./who-ran.ts";
 
 /** The state of a stream is its events applied in order. */
 export function stateOf(history: readonly StoredEvent[]): StreamState {
@@ -102,6 +102,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
   switch (body.type) {
     case "PlanningStarted":
     case "RunStarted":
+    case "AnalystAsked":
       return body.standsInFor !== undefined;
     case "DiagnosisStarted":
     case "ReplanningStarted":
@@ -109,6 +110,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
       return false;
     case "DiagnosisPostponed":
     case "ReplanningPostponed":
+    case "AnalystPostponed":
     case "ReviewPostponed":
       return body.movesTo === undefined ? before : body.movesTo.standsInFor !== undefined;
     case "StreamOpened":
@@ -134,6 +136,10 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "DiagnosisFailed":
     case "StreamReplanned":
     case "ReplanningFailed":
+    case "AnalystSaidGoOn":
+    case "AnalystSaidReplan":
+    case "AnalystSaidEnd":
+    case "AnalystFailed":
     case "ReviewPassed":
     case "ReviewRejected":
     case "ReviewFailed":
@@ -169,30 +175,7 @@ export function sessionsInPlace(history: readonly StoredEvent[]): number {
   }
   return sessions;
 }
-
-/** Who carries out a run, as a commit says it: the runtime and its model. */
-function nameOf({ runtime, model }: Route): string {
-  return model === undefined ? runtime : `${runtime}/${model}`;
-}
-
-/**
- * Who carries out a run, as the event that started it says: the runtime and its model, and the
- * route that this one stood in for when the run went to the route used while its own was held.
- */
-function ranBy({ route, standsInFor }: Extract<StoredEvent["body"], { type: "RunStarted" }>): string {
-  const by = nameOf(route);
-  return standsInFor === undefined ? by : `${by}, in place of ${nameOf(standsInFor)}, which was held`;
-}
-
-/**
- * Who carried out the last run of a step, as the commit of the step will say: the runtime and its
- * model, and the route it stood in for when it did.
- */
-export function madeBy(history: readonly StoredEvent[], step: number): string | undefined {
-  const started = history.findLast((event) => event.body.type === "RunStarted" && event.body.step === step);
-  if (started?.body.type !== "RunStarted") return undefined;
-  return ranBy(started.body);
-}
+export { inPlaceAfter };
 
 export type FailedAttempt = {
   readonly attempt: number;

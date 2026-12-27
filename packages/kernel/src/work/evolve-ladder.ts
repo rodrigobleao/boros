@@ -1,6 +1,7 @@
 import { afterPutOff, type EventOf, inconsistent, isIn } from "./evolution.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
 import { type Diagnosed, type Progress, progressWithoutStatusFields } from "./progress.ts";
+import type { Feedback } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
@@ -49,10 +50,10 @@ function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState 
   return { ...state, spentMicroUsd, route: asked, ...after };
 }
 
-/** The stream waits for a new plan of what is left, with the failure that nothing got past. */
 function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningStarted">): StreamState {
   const failed = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "diagnosing");
-  if (!failed && !isIn(state, "reviewing")) return inconsistent(state, event);
+  const wasRead = isIn(state, "reviewing") || isIn(state, "analyzing");
+  if (!failed && !wasRead) return inconsistent(state, event);
   return {
     ...progressWithoutStatusFields(state),
     status: "replanning",
@@ -62,6 +63,10 @@ function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningSt
     failure: event.feedback,
     hold: undefined,
   };
+}
+
+function isAskedByLadder({ kind }: Feedback): boolean {
+  return kind !== "asked_by_analyst";
 }
 
 function stepLeftWithoutNewPlan({ allSealed, plan, step }: Progress): number {
@@ -93,14 +98,17 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     assumptions: [...state.assumptions, ...event.assumptions].slice(0, MAX_ASSUMPTIONS),
     attempt: FIRST_ATTEMPT,
     spentMicroUsd,
+    forecast: event.forecast,
     session: undefined,
     feedback: undefined,
     interrupted: false,
+    faultOutside: undefined,
+    runsWithoutTurnInARow: 0,
     rescued: false,
     diagnosis: undefined,
     contender: undefined,
     startsClean: false,
-    replans: state.replans + 1,
+    replans: isAskedByLadder(state.failure) ? state.replans + 1 : state.replans,
     passedTimeLimit: false,
     reviewRound: 0,
     allSealed: false,

@@ -39,13 +39,13 @@ describe("what a run said that stops it outside its folder", () => {
   const goingOn = told(TEST_POLICY, planned(), start, blockedOutside, resume, start).after;
   const cutShort = [cancel, { ...gaveUp, session: "cut-short" }, resume];
 
-  it("is known only while the stream waits for a run of the step or has one under way", async () => {
+  it("is known only while the stream waits for a run of the step, for its analyst before it, or has one under way", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { after } of walk(steps, limits, picks, true)) {
           const at = "at" in after ? after.at : after;
           if ("faultOutside" in at && at.faultOutside !== undefined)
-            expect(["ready", "running"]).toContain(at.status);
+            expect(["ready", "analyzing", "running"]).toContain(at.status);
         }
       }),
     );

@@ -1,3 +1,4 @@
+export { isGoOnOffered } from "./analyst-answer.ts";
 export { clipTo } from "./ask-runtime.ts";
 export { type Candidate, CandidateRefused } from "./candidate.ts";
 export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./change-record.ts";

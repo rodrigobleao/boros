@@ -55,7 +55,7 @@ What the API answers:
 The phase of a card, from its status:
 
 - `waiting`: queued, ready.
-- `working`: planning, running, diagnosing, replanning, sealing.
+- `working`: planning, running, diagnosing, replanning, analyzing, sealing.
 - `judging`: verifying, checking, assessing, reviewing.
 - `entering`: integrating, reverifying.
 - `yours`: parked, and `orders.authorize` is taken.

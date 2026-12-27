@@ -189,7 +189,9 @@ describe("a step that keeps failing, with real git and a real database", () => {
 
     const said = history.join("\n");
     expect(said).toContain("planning again from step 1, after a run that gave up, by scripted planner");
-    expect(said).toContain("stream planned again from step 1 in 2 steps: Add the model; Add the endpoint");
+    expect(said).toContain(
+      "stream planned again from step 1 in 2 steps, forecast $50.00 for the whole stream from the budget of the policy: Add the model; Add the endpoint",
+    );
     expect(report.slice(4, 10)).toEqual([
       "attempts  3 steps tried, 2 finished by the hands that started them",
       "diagnoses 1 asked, 1 answered, 0 steps finished after one, 1 went on to a new plan",

@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import {
+  analystRoutingOf,
   diagnoseRoutingOf,
   planRoutingOf,
   reviewRoutingOf,
@@ -11,6 +12,7 @@ import {
 import { holdsOf } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
+import { analyzing, policyWithForecastOfOneDollar } from "../testing/past-forecast.ts";
 import { apply, askOf, commitNumber, instantAt, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { effectsAfter } from "./effects.ts";
@@ -76,6 +78,15 @@ const ASKS = {
     }),
     report: "ReportPlan",
     reach: (limits: Policy) => failedOnce(limits),
+  },
+  "reading of the spending": {
+    limits: PolicySchema.parse({
+      ...LIMITS,
+      maxAttemptsPerStep: 2,
+      routes: { ...LIMITS.routes, diagnose: { ...opus, whileHeld: sonnet } },
+    }),
+    report: "ReportAnalysis",
+    reach: (limits: Policy) => analyzing(policyWithForecastOfOneDollar(limits, limits.routes)),
   },
 } as const;
 
@@ -163,13 +174,14 @@ function roleOf(event: StreamEvent, before: StreamState, limits: Policy) {
   if (event.type === "PlanningStarted" || event.type === "ReplanningPostponed") return planRoutingOf(limits);
   if (event.type === "RunStarted" && before.status === "ready") return runRoutingOf(limits, before);
   if (event.type === "DiagnosisPostponed") return diagnoseRoutingOf(limits);
+  if (event.type === "AnalystAsked" || event.type === "AnalystPostponed") return analystRoutingOf(limits);
   if (event.type === "ReviewPostponed") return reviewRoutingOf(limits);
   return undefined;
 }
 
 /** The route an event sends work to, and the one it says that route stands in for. */
 function standingOf(event: StreamEvent): { route: Route; standsInFor: Route | undefined } | undefined {
-  if (event.type === "PlanningStarted" || event.type === "RunStarted") {
+  if (event.type === "PlanningStarted" || event.type === "RunStarted" || event.type === "AnalystAsked") {
     return { route: event.route, standsInFor: event.standsInFor };
   }
   if ("movesTo" in event && event.movesTo) return { standsInFor: undefined, ...event.movesTo };
@@ -197,7 +209,7 @@ describe("the route to use while the own route of a role is held", () => {
     );
   });
 
-  it("is never taken by a policy that names none: nothing stands in, and no ask moves", async () => {
+  it("is never taken by a policy that names none: nothing stands in, no ask moves, and no hold is set aside but by an analyst that asks for a new plan", async () => {
     const plainly = policy.map((limits) => {
       const routes = Object.fromEntries(
         Object.entries(limits.routes).map(([name, held]) => [
@@ -209,12 +221,14 @@ describe("the route to use while the own route of a role is held", () => {
     });
     await fc.assert(
       fc.property(plan, plainly, choices, (steps, limits, picks) => {
+        let hasAnalystReplanned = false;
         for (const turn of walk(steps, limits, picks, true)) {
           for (const event of turn.events) {
             expect(event).not.toHaveProperty("standsInFor");
             expect(event).not.toHaveProperty("movesTo");
+            hasAnalystReplanned ||= event.type === "AnalystSaidReplan";
           }
-          if ("otherHolds" in turn.after) expect(turn.after.otherHolds).toEqual([]);
+          if ("otherHolds" in turn.after && !hasAnalystReplanned) expect(turn.after.otherHolds).toEqual([]);
         }
       }),
     );

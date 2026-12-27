@@ -1,4 +1,4 @@
-import type { Instant } from "@boros/kernel";
+import type { Feedback, Instant } from "@boros/kernel";
 import { writeFact } from "./evidence-fact.ts";
 import { MAX_FACT_CHARS, said } from "./evidence-room.ts";
 import { stateOf } from "./history.ts";
@@ -28,6 +28,15 @@ type Climb = {
 export function whereIs(history: History): string {
   const state = stateOf(history);
   return state.status === "parked" ? `parked, ${state.reason}` : state.status;
+}
+
+function leaveOutNewPlansOfAnalyst(history: History): History {
+  let lastAskedFor: Feedback["kind"] | undefined;
+  return history.filter(({ body }) => {
+    if (body.type === "ReplanningStarted") lastAskedFor = body.feedback.kind;
+    const isOfNewPlan = body.type === "ReplanningStarted" || body.type === "StreamReplanned";
+    return !isOfNewPlan || lastAskedFor !== "asked_by_analyst";
+  });
 }
 
 /** The rungs that the events of one stream tell of, in the order of time. */
@@ -76,7 +85,8 @@ function rungsOf(climb: Climb, cause: string): string[] {
 export function climbedIn(histories: readonly History[], since: Instant): ReadonlyMap<string, string> {
   return new Map(
     histories.flatMap((history): [string, string][] => {
-      const climb = climbOf(history.filter(({ meta }) => meta.occurredAt >= since));
+      const ofLadder = leaveOutNewPlansOfAnalyst(history);
+      const climb = climbOf(ofLadder.filter(({ meta }) => meta.occurredAt >= since));
       const bare = rungsOf(climb, "");
       if (bare.length === 0) return [];
       // A stream that reached a rung has events, so its first one names it.

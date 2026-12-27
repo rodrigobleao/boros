@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "gift-cards-event-37",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 37,
+    "causedBy": "gift-cards-command-29",
+    "occurredAt": 1766620800000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "budget_exhausted",
+    "detail": "The stream spent $82.57 of the $80.00 it may spend."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "kind": "AnalyzeSpending",
+  "step": 1,
+  "attempt": 2,
+  "title": "Add the page of the export",
+  "instructions": "Show the orders that can be exported.",
+  "intent": "Export the orders of the shop.",
+  "steps": 3,
+  "route": {
+    "runtime": "claude",
+    "model": "model-c"
+  },
+  "spentMicroUsd": 12452000,
+  "forecast": {
+    "costMicroUsd": 12350000,
+    "basis": "like_streams",
+    "streams": 7
+  },
+  "refused": "The new forecast of $12.00 is not above the $12.43 that the stream spent, this session included.",
+  "notBefore": 1766705000000,
+  "ask": 21
+}

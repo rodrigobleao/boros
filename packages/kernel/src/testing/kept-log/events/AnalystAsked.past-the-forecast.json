@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "order-export-event-31",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 31,
+    "causedBy": "order-export-command-29",
+    "occurredAt": 1766701860000
+  },
+  "body": {
+    "type": "AnalystAsked",
+    "spentMicroUsd": 12410000,
+    "forecast": {
+      "costMicroUsd": 12350000,
+      "basis": "like_streams",
+      "streams": 7
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-c"
+    }
+  }
+}

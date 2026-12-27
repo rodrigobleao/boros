@@ -2,7 +2,13 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { RunEnding, RunReport, RunRequest, VendorRuntime } from "@boros/application";
+import {
+  isGoOnOffered,
+  type RunEnding,
+  type RunReport,
+  type RunRequest,
+  type VendorRuntime,
+} from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { z } from "zod";
 import { researchAsScripted, type ScriptedOutcome } from "./research.ts";
@@ -140,6 +146,24 @@ function answerDiagnosisWithScriptedDiagnoser(request: RunRequest): RunEnding {
   return { kind: "answered", answer: DIAGNOSERS_BY_MODEL_OF_ROUTE.get(name) };
 }
 
+const ANALYSIS_FAR_ABOVE_ANY_SPENDING = {
+  answer: "go_on",
+  forecastUsd: 1_000_000,
+  why: "The scripted analyst lets every work go on that moved.",
+};
+
+const ANALYSIS_THAT_ENDS_THE_WORK = {
+  answer: "end",
+  why: "The scripted analyst ends a work in which nothing moved.",
+};
+
+function answerAnalysisWithScriptedAnalyst(request: RunRequest): RunEnding {
+  const answer = isGoOnOffered(request.answer)
+    ? ANALYSIS_FAR_ABOVE_ANY_SPENDING
+    : ANALYSIS_THAT_ENDS_THE_WORK;
+  return { kind: "answered", answer };
+}
+
 const IntentWithNewPlanSchema = z.object({ replan: z.record(z.string(), z.unknown()) });
 
 const NO_NEW_PLAN =
@@ -169,6 +193,8 @@ async function outcomeOfRequestByPurpose(
       return { ending: answerProposalsWrittenInProject(request) };
     case "diagnose":
       return { ending: answerDiagnosisWithScriptedDiagnoser(request) };
+    case "analyze":
+      return { ending: answerAnalysisWithScriptedAnalyst(request) };
     case "review":
       return { ending: answerReviewWithScriptedReviewer(request) };
     case "implement":

@@ -57,7 +57,7 @@ function changeOf(numstat: string, before: ReadonlySet<string>): Change {
   return { paths, lines, tookFrom };
 }
 
-export async function pathsChangedBetween(repository: string, from: string, to: CommitId): Promise<string[]> {
+export async function pathsChangedBetween(repository: string, from: string, to: string): Promise<string[]> {
   const named = ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", from, to];
   const listed = await gitOutput(repository, named);
   return listed.split(ENTRY_END).filter((path) => path !== "");

@@ -23,6 +23,7 @@ import type {
 } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
+import { goOnWhenOffered } from "./analysis.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
@@ -85,6 +86,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   onDiagnose: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => DIAGNOSED;
   /** What a planner answers when it plans again what is left of a stream: one step, unless a test says otherwise. */
   onReplan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
+  onAnalyze: (request: RunRequest) => unknown = goOnWhenOffered;
   /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
   onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
   /**
@@ -227,9 +229,11 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
 
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     if (request.purpose === "plan") return this.planning(request);
-    if (request.purpose === "propose") return this.proposing(request);
-    if (request.purpose === "interview") return this.answerInterview(request);
-    if (request.purpose === "diagnose" || request.purpose === "replan") return this.answering(request);
+    if (request.purpose === "propose") return this.answerWith(this.onPropose, request, request.run.id);
+    if (request.purpose === "interview") return this.answerWith(this.onInterview, request, request.run.id);
+    if (request.purpose === "diagnose") return this.answerWith(this.onDiagnose, request);
+    if (request.purpose === "replan") return this.answerWith(this.onReplan, request);
+    if (request.purpose === "analyze") return this.answerWith(this.onAnalyze, request);
     return request.purpose === "review" ? this.review(request) : this.work(request);
   }
 
@@ -237,19 +241,12 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.asked(`plan ${request.workspace.stream}`, this.onPlan(request));
   }
 
-  /** A proposer may take its time, as an agent does: a test then holds its answer back, and gives it later. */
-  private async proposing(request: RunRequest): Promise<RunEnding> {
-    return this.asked(`propose ${request.run.id}`, await this.onPropose(request));
-  }
-
-  private async answerInterview(request: RunRequest): Promise<RunEnding> {
-    return this.asked(`interview ${request.run.id}`, await this.onInterview(request));
-  }
-
-  /** Whoever diagnoses a step, or plans again what is left, may take its time too. */
-  private async answering(request: RunRequest): Promise<RunEnding> {
-    const answer = request.purpose === "diagnose" ? this.onDiagnose : this.onReplan;
-    return this.asked(`${request.purpose} ${request.workspace.stream}`, await answer(request));
+  private async answerWith(
+    answer: (request: RunRequest) => unknown,
+    request: RunRequest,
+    about: string = request.workspace.stream,
+  ): Promise<RunEnding> {
+    return this.asked(`${request.purpose} ${about}`, await answer(request));
   }
 
   /** What a test said of a run that only answers: the answer of the agent, or how its run ended without one. */

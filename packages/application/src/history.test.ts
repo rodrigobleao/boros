@@ -6,7 +6,6 @@ import {
   intentOfRequest,
   lastFindings,
   lastReviewRefusal,
-  madeBy,
   sessionsInPlace,
 } from "./history.ts";
 import {
@@ -20,6 +19,7 @@ import {
   rescued,
   steps,
 } from "./testing/stored.ts";
+import { madeBy } from "./who-ran.ts";
 
 const reviewFailed = {
   type: "ReviewFailed",

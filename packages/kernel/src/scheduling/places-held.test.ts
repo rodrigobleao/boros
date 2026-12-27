@@ -129,7 +129,7 @@ const fewPlaces = fc
   .tuple(policy, fc.integer({ min: 1, max: 3 }))
   .map(([limits, places]) => ({ ...limits, maxConcurrentStreams: places }));
 
-const WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE = 450;
+const WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE = { numRuns: 450, seed: 1 };
 
 describe("streams that work at once, and whose checks at the remote answer at any turn", () => {
   it("are never more at work on this machine than the policy has places, and one back from its checks starts before any that never started, and none that waits out a hold takes one", async () => {
@@ -141,7 +141,7 @@ describe("streams that work at once, and whose checks at the remote answer at an
         fc.array(fc.nat(), { minLength: 50, maxLength: 200 }),
         (plans, limits, picks) => walkTogether(plans, limits, picks, seen),
       ),
-      { numRuns: WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE },
+      WALKS_THAT_MEET_A_WAIT_FOR_A_PLACE,
     );
     expect(seen.waitedForAPlace).toBeGreaterThan(0);
     expect(seen.aheadOfAStart).toBeGreaterThan(0);
@@ -207,7 +207,7 @@ const MOST_PLACES_OF_A_POLICY = 16;
 
 const ROUTE_OF_A_RUNTIME_NO_WALK_HOLDS = { runtime: "elsewhere" };
 
-const WALKS_THAT_REACH_A_HELD_NEW_PLAN = 300;
+const WALKS_THAT_REACH_A_HELD_NEW_PLAN = { numRuns: 1_500, seed: 1 };
 
 describe("every place of a policy taken by diagnoses, new plans and reviews that wait out a hold", () => {
   it("leaves a stream on a route that no hold covers to start while every hold is in force, and not once every hold ended", async () => {
@@ -234,8 +234,8 @@ describe("every place of a policy taken by diagnoses, new plans and reviews that
         expect(selectStartable(snapshots, places, onceEveryHoldEnded)).toEqual([]);
         for (const { state } of held) seen.add(state.status);
       }),
-      { numRuns: WALKS_THAT_REACH_A_HELD_NEW_PLAN },
+      WALKS_THAT_REACH_A_HELD_NEW_PLAN,
     );
-    expect([...seen].sort()).toEqual(["diagnosing", "replanning", "reviewing"]);
+    expect([...seen].sort()).toEqual(["analyzing", "diagnosing", "replanning", "reviewing"]);
   });
 });

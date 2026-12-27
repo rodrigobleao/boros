@@ -27,6 +27,7 @@ export {
 } from "./keys/find-keys.ts";
 export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind } from "./keys/formats.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
+export type { Forecast, MergedStream } from "./policy/forecast.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
@@ -91,7 +92,9 @@ export {
   MAX_NAMED_CLASHING_PATHS,
 } from "./work/clashing-paths.ts";
 export {
+  type AnalysisOutcome,
   type Answer,
+  canCommandRecordPlan,
   type DiagnosisOutcome,
   type GateOutcome,
   type IntegrationOutcome,
@@ -104,7 +107,7 @@ export {
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
 export { saidWithoutNewPlan } from "./work/decide-ladder.ts";
-export { holdOfPostponedRoute } from "./work/decision.ts";
+export { dollarsAndCents, holdOfPostponedRoute } from "./work/decision.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
 export {
   type ChangeEvent,
@@ -118,6 +121,7 @@ export {
 export { unreadable } from "./work/evolution.ts";
 export { evolve } from "./work/evolve.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./work/held.ts";
+export { hasAnythingMoved, type Moved } from "./work/movement.ts";
 export { type Place, PlaceSchema } from "./work/place.ts";
 export {
   type After,
@@ -181,6 +185,7 @@ export {
   type RunUsage,
   RunUsageSchema,
   SessionRefSchema,
+  type StepFailure,
   totalTokens,
 } from "./work/run.ts";
 export {

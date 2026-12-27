@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { RouteSchema } from "../work/run.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
@@ -40,7 +39,6 @@ const MAX_BUDGET_USD = 1_000;
  */
 const DEFAULT_RUN_BUDGET_USD = 10;
 
-/** Room for a long plan with repairs, readings and a rescue. A stream that passes it goes in circles. */
 const DEFAULT_STREAM_BUDGET_USD = 50;
 
 const MIN_RUN_MINUTES = 1;
@@ -221,7 +219,6 @@ const BudgetSchema = z
   .strictObject({
     /** What one run may cost. The runtime stops the run when its own estimate passes this. */
     runUsd: usd(DEFAULT_RUN_BUDGET_USD),
-    /** What all the runs of a stream may cost. No run starts once this is spent. */
     streamUsd: usd(DEFAULT_STREAM_BUDGET_USD),
     /** How long one run may take before it is stopped. */
     runMinutes: wholeMinutesInRange(MIN_RUN_MINUTES, MAX_RUN_MINUTES, DEFAULT_RUN_MINUTES),
@@ -343,8 +340,3 @@ export const PolicySchema = z
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;
-
-/** What a stream may spend, in the unit that usage is counted in. */
-export function streamBudgetMicroUsd(policy: Policy): number {
-  return policy.budget.streamUsd * MICRO_USD_PER_USD;
-}

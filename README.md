@@ -172,8 +172,8 @@ git --git-dir shop.git log --oneline main
 ```
 books  accepted
 broken  accepted
-books  merged at 7b4cb69f9e  (2 sessions, 0 tokens, $0.00, 0s)
-broken  parked: attempts_exhausted. The gate check failed. It reported: exit code 1  (2 sessions, 0 tokens, $0.00, 0s)
+books  merged at 7b4cb69f9e  (2 sessions, 0 tokens, $0.00, 0s)  $0.00 spent, forecast $50.00
+broken  parked: attempts_exhausted. The gate check failed. It reported: exit code 1  (2 sessions, 0 tokens, $0.00, 0s)  $0.00 spent, forecast $50.00
 7b4cb69 Add the page of books
 8149dfa Add the book model
 bdb9417 Start the shop
@@ -233,9 +233,9 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   makes the empty repository of such a project.
 - **A policy file.** YAML, `policy.yaml` in the data folder (`.boros` where boros is started, or `--data`)
   or named with `--policy`, read when boros starts. It says who plans, writes, reviews, diagnoses, rescues
-  and contends (a runtime, a model, an effort), what a run and a stream may spend, how risk is read from
-  paths, from which tier a change is read and up to which one enters, and what a run may write, read and
-  reach.
+  and contends (a runtime, a model, an effort), what a run may spend, what a stream is forecast to
+  cost while none has merged, how risk is read from paths, from which tier a change is read and up to
+  which one enters, and what a run may write, read and reach.
   [The policy](packages/kernel/src/policy/policy.ts) and
   [the isolation](packages/application/src/run-contract.ts) declare every key.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,

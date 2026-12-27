@@ -50,6 +50,10 @@ export function diagnoseRoutingOf(policy: Policy): Routing | undefined {
   return diagnose === undefined ? undefined : routingOf(diagnose);
 }
 
+export function analystRoutingOf(policy: Policy): Routing {
+  return diagnoseRoutingOf(policy) ?? planRoutingOf(policy);
+}
+
 /** Who proposes what boros improves by itself, and who does it while that route is held. See `proposerOf`. */
 export function proposeRoutingOf(policy: Policy): Routing {
   return routingOf(policy.routes.propose ?? planningRouteOf(policy));

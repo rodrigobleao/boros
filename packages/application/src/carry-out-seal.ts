@@ -7,9 +7,10 @@ import {
   type Outside,
 } from "@boros/kernel";
 import { commitLinesAskedIn } from "./commit-lines.ts";
-import { intentOfRequest, madeBy } from "./history.ts";
+import { intentOfRequest } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { madeBy } from "./who-ran.ts";
 
 type SealEffect = Extract<Effect, { kind: "SealStep" }>;
 type SealReport = Extract<Answer, { type: "ReportSeal" }>;

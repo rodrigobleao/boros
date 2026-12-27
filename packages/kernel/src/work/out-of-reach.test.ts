@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Policy, PolicySchema, streamBudgetMicroUsd } from "../policy/policy.ts";
+import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { choices, NO_REPLAN_POLICY, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   effectsOfTurn,
@@ -46,18 +46,17 @@ const WORDS = "only the commit message is left";
 const OUT_OF_REACH = { kind: "out_of_reach", why: WORDS };
 const PARKED = { type: "StreamParked", reason: "out_of_reach", detail: WORDS };
 
+const SAME_WALKS_EVERY_TIME = { numRuns: 300, seed: 1 };
+
 const ANOTHER_TRY: readonly string[] = ["StepRetryGranted", "DiagnosisStarted", "RunStarted"];
 
 function eventExpectedAfter({ before, command, events }: Turn, limits: Policy): object | undefined {
   const isTaken = before.status === "running" && events.length > 0;
   if (!isTaken || command.type !== "ReportRun") return undefined;
-  const { outcome, usage } = command;
+  const { outcome } = command;
   if (outcome.kind !== "out_of_reach") return undefined;
   if (before.allSealed || before.replans >= limits.replan.times) {
     return { type: "StreamParked", reason: "out_of_reach", detail: outcome.why };
-  }
-  if (before.spentMicroUsd + usage.costMicroUsd >= streamBudgetMicroUsd(limits)) {
-    return { type: "StreamParked", reason: "budget_exhausted" };
   }
   return { type: "ReplanningStarted", step: before.step, feedback: outcome };
 }
@@ -84,6 +83,7 @@ describe("a run whose only work left is outside what it may change", () => {
           reached.add(turn.after.status);
         });
       }),
+      SAME_WALKS_EVERY_TIME,
     );
     expect([...reached].sort()).toEqual(["parked", "replanning"]);
   });
@@ -126,22 +126,6 @@ describe("a run whose only work left is outside what it may change", () => {
     expect(repairing.after).toMatchObject({ status: "running", allSealed: true, replans: 0 });
     const turn = told(EVERY_RUNG, repairing.after, outOfReach);
     expect(turn.events).toMatchObject([{ type: "RunOutOfReach" }, PARKED]);
-  });
-
-  it("asks for no new plan once the stream spent what it may, and says its own reason when none was open", () => {
-    const budgetOf = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1 } });
-    const costing = (costMicroUsd: number) => ({
-      ...outOfReach,
-      usage: { ...outOfReach.usage, costMicroUsd },
-    });
-    const open = budgetOf(TEST_POLICY);
-    const within = told(open, planned(open), start, costing(999_999));
-    expect(within.after).toMatchObject({ status: "replanning" });
-    const spent = told(open, planned(open), start, costing(1_000_000));
-    expect(spent.after).toMatchObject({ status: "parked", reason: "budget_exhausted" });
-    const closed = budgetOf(NO_REPLAN_POLICY);
-    const parked = told(closed, planned(closed), start, costing(1_000_000));
-    expect(parked.after).toMatchObject({ status: "parked", reason: "out_of_reach", detail: WORDS });
   });
 
   it("parks the stream for its own reason when the new plan that it led to did not come", () => {

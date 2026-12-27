@@ -131,6 +131,7 @@ export const ParkReasonSchema = z.enum([
   "broken_after_rebase",
   "effect_failed",
   "budget_exhausted",
+  "ended_by_analyst",
   "planning_failed",
   "review_not_converging",
   "review_failed",

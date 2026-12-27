@@ -30,7 +30,6 @@ export const LadderReportSchema = z.object({
    * A contender that the policy names is here also when no step reached it.
    */
   contenders: z.array(RungSchema),
-  /** The new plans of what was left that were asked for, and the ones whose steps were all committed. */
   replan: RungSchema,
 });
 export type LadderReport = z.infer<typeof LadderReportSchema>;
@@ -48,7 +47,6 @@ export type Climb = { readonly reached: Set<Rung>; on: Rung; solvedOn: Rung | un
  */
 export class Climbs {
   readonly steps: Climb[] = [];
-  /** The new plans that were asked for, and how many of them had every step committed afterwards. */
   replans = 0;
   replansCarriedOut = 0;
   /**
@@ -101,6 +99,7 @@ export class Climbs {
         this.at(body.step).solvedOn = this.at(body.step).on;
         return;
       case "ReplanningStarted": {
+        if (body.feedback.kind === "asked_by_analyst") return;
         this.replans += 1;
         const climb = this.current.get(body.step);
         if (climb && this.answered.has(climb)) this.replanned.add(climb);

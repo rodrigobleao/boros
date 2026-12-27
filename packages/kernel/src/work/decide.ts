@@ -1,7 +1,9 @@
+import { forecastStreamCost } from "../policy/forecast.ts";
 import type { Held } from "../policy/request.ts";
-import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
+import { analystRoutingOf, planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "./commands.ts";
+import { askAnalystPastForecast, onAnalysisReport } from "./decide-analyst.ts";
 import {
   onChangeReport,
   onGatesOfCommittedChange,
@@ -68,6 +70,8 @@ function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: He
     return accept([{ type: "PlanningStarted", ...start, ...policy.startConditions }]);
   }
   if (state.status !== "ready") return reject(state, "unexpected_command");
+  const asked = askAnalystPastForecast(state, startedOn(analystRoutingOf(policy), command), policy);
+  if (asked.length > 0) return accept(asked);
   const { step, attempt } = state;
   const start = startedOn(runRoutingOf(policy, state), command);
   return accept([{ type: "RunStarted", step, attempt, ...start, ...policy.startConditions }]);
@@ -121,6 +125,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
           plan: command.plan,
           ...autonomyOf(command),
           ...copyAfterWhenGiven(command),
+          forecast: forecastStreamCost(command.plan.length, policy),
         },
       ]);
     case "StartWork":
@@ -135,6 +140,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
         : onPlanReport(state, command, policy);
     case "ReportDiagnosis":
       return onDiagnosisReport(state, command, policy);
+    case "ReportAnalysis":
+      return onAnalysisReport(state, command, policy);
     case "ReportRun":
       return onRunReport(state, command, policy);
     case "ReportGates":
@@ -144,7 +151,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportLocalGatesPassed":
       return onLocalGatesPassed(state);
     case "ReportSeal":
-      return onSealReport(state, command, policy);
+      return onSealReport(state, command);
     case "ReportChange":
       return onChangeReport(state, command, policy);
     case "ReportReview":
@@ -156,7 +163,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "CancelStream":
       return onCancel(state, command);
     case "ResumeStream":
-      return onResume(state, policy);
+      return onResume(state);
     case "AuthorizeStream":
       return onAuthorize(state, command);
     case "RecordChange":

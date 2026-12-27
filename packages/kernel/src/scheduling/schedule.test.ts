@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { planRoutingOf, type Routing, routeOf, runRoutingOf } from "../policy/routing.ts";
+import { analystRoutingOf, planRoutingOf, type Routing, routeOf, runRoutingOf } from "../policy/routing.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
 import { hold, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
@@ -33,6 +33,10 @@ const waitsForAStart = (state: StreamState) => state.status === "ready" || state
 /** The routes that the next work of a waiting stream goes to: its own, and the one to use while that is held. */
 function routingFor(state: StreamState, limits: Policy): Routing {
   if (state.status === "queued") return planRoutingOf(limits);
+  const forecast = state.status === "ready" ? state.forecast : undefined;
+  if (state.status === "ready" && forecast && state.spentMicroUsd > forecast.costMicroUsd) {
+    return analystRoutingOf(limits);
+  }
   return runRoutingOf(limits, state.status === "ready" ? state : { rescued: false, contender: undefined });
 }
 
@@ -40,6 +44,7 @@ function routingFor(state: StreamState, limits: Policy): Routing {
 const holdsIn = (snapshots: readonly StreamSnapshot[]): Hold[] =>
   snapshots.flatMap(({ state }) => [
     ...("hold" in state && state.hold ? [state.hold] : []),
+    ...(state.status === "analyzing" && state.holdOfRun ? [state.holdOfRun] : []),
     ...("otherHolds" in state ? state.otherHolds : []),
   ]);
 

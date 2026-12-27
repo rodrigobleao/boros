@@ -1,4 +1,3 @@
-import { type Policy, streamBudgetMicroUsd } from "../policy/policy.ts";
 import { type Result, refuse } from "../shared/result.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import type { Postponed, StreamCommand } from "./commands.ts";
@@ -18,7 +17,6 @@ import type { Hold, StreamState, StreamStatus } from "./state.ts";
  * - `too_late`: the stream is entering the trunk, and may already be there.
  * - `needs_authorization`: the change of the stream is above what its request lets into the trunk,
  *   and taking the stream up again does not let it in.
- * - `budget_exhausted`: the stream spent what it may, and going on would spend more.
  * - `another_commit`: the commit that was named is not the one that the stream keeps.
  */
 export type Rejection = {
@@ -28,7 +26,6 @@ export type Rejection = {
     | "stale_report"
     | "too_late"
     | "needs_authorization"
-    | "budget_exhausted"
     | "another_commit";
   readonly status: StreamStatus;
 };
@@ -44,16 +41,8 @@ export function reject(state: StreamState, reason: Rejection["reason"]): Decisio
   return refuse({ reason, status: state.status });
 }
 
-function dollars(microUsd: number): string {
+export function dollarsAndCents(microUsd: number): string {
   return `$${(microUsd / MICRO_USD_PER_USD).toFixed(CENT_DIGITS)}`;
-}
-
-/** No run starts once the stream spent what it may. What it proved stays on its branch. */
-export function parkedForBudget(spentMicroUsd: number, policy: Policy): StreamEvent[] {
-  const budget = streamBudgetMicroUsd(policy);
-  if (spentMicroUsd < budget) return [];
-  const detail = `The stream spent ${dollars(spentMicroUsd)} of the ${dollars(budget)} it may spend.`;
-  return [{ type: "StreamParked", reason: "budget_exhausted", detail }];
 }
 
 /**

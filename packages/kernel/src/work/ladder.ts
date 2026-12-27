@@ -1,11 +1,10 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { diagnoseRoutingOf, plannerOf, routeOf } from "../policy/routing.ts";
-import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
-import type { Feedback, Route, TimeWentTo } from "./run.ts";
+import type { Route, StepFailure, TimeWentTo } from "./run.ts";
 
 /**
  * The resolution ladder: what a step that failed gets next. This file is the one place that knows
@@ -17,7 +16,7 @@ const CONFLICT = "The stream changes the same lines as a commit that entered the
 /** Said before the first problem of a review, in why a stream is parked for its reviews. */
 const STILL_FINDS = "The review still finds problems. The first one: ";
 
-export function failureOf(feedback: Feedback): string {
+export function describeStepFailure(feedback: StepFailure): string {
   switch (feedback.kind) {
     case "run_failed":
     case "out_of_reach":
@@ -36,7 +35,7 @@ export function failureOf(feedback: Feedback): string {
   }
 }
 
-export function parkReasonOf(feedback: Feedback): ParkReason {
+export function parkReasonOf(feedback: StepFailure): ParkReason {
   switch (feedback.kind) {
     case "review_rejected":
       return "review_not_converging";
@@ -66,7 +65,7 @@ export type Rung =
  * Whether the same hands try again: a change that a review sent back has the rounds of review of
  * the policy, and any other failure has the attempts of its step.
  */
-function triesLeft(progress: Progress, policy: Policy, feedback: Feedback): boolean {
+function triesLeft(progress: Progress, policy: Policy, feedback: StepFailure): boolean {
   if (feedback.kind === "review_rejected") return progress.reviewRound < policy.review.maxRounds;
   return progress.attempt < policy.maxAttemptsPerStep;
 }
@@ -75,7 +74,7 @@ function isOfSameModel(route: Route, other: Route): boolean {
   return route.runtime === other.runtime && route.model === other.model;
 }
 
-function earliestStepFoundAgainst(plan: Plan, feedback: Feedback): number | undefined {
+function earliestStepFoundAgainst(plan: Plan, feedback: StepFailure): number | undefined {
   if (feedback.kind !== "review_rejected") return undefined;
   const steps = feedback.findings.flatMap(({ againstStep }) =>
     againstStep !== undefined && againstStep < plan.length ? [againstStep] : [],
@@ -104,7 +103,7 @@ function rungAfterRunPastLimit(progress: Progress, policy: Policy, timeWentTo: T
   return rescueUnlessUsed(progress, policy) ?? { kind: "park" };
 }
 
-export function nextRung(progress: Progress, policy: Policy, feedback: Feedback): Rung {
+export function nextRung(progress: Progress, policy: Policy, feedback: StepFailure): Rung {
   const hasReplanLeft = progress.replans < policy.replan.times;
   if (feedback.kind === "out_of_reach") return replanUnlessSpentOrSealed(progress, hasReplanLeft);
   if (feedback.kind === "past_limit") return rungAfterRunPastLimit(progress, policy, feedback.timeWentTo);
@@ -123,18 +122,11 @@ export function nextRung(progress: Progress, policy: Policy, feedback: Feedback)
   return replanUnlessSpentOrSealed(progress, hasReplanLeft);
 }
 
-export function climb(
-  progress: Progress,
-  spentMicroUsd: number,
-  policy: Held,
-  feedback: Feedback,
-): StreamEvent[] {
+export function takeNextRung(progress: Progress, policy: Held, feedback: StepFailure): StreamEvent[] {
   const rung = nextRung(progress, policy, feedback);
   if (rung.kind === "park") {
-    return [{ type: "StreamParked", reason: parkReasonOf(feedback), detail: failureOf(feedback) }];
+    return [{ type: "StreamParked", reason: parkReasonOf(feedback), detail: describeStepFailure(feedback) }];
   }
-  const broke = parkedForBudget(spentMicroUsd, policy);
-  if (broke.length > 0) return broke;
   const { step } = progress;
   const attempt = feedback.kind === "review_rejected" ? FIRST_ATTEMPT : progress.attempt + 1;
   const granted = { type: "StepRetryGranted", step, attempt, feedback } as const;

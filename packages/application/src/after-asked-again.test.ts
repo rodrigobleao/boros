@@ -22,6 +22,7 @@ import {
 } from "./testing/after.ts";
 import { TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { FORECAST_OF_TEST_POLICY } from "./testing/projects.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf, tell } from "./testing/requests.ts";
 
 const again = StreamIdSchema.parse("named-again");
@@ -129,7 +130,9 @@ describe("a request that says which cancelled stream it replaces", () => {
     expect(commands.every(({ meta }) => meta.actor === bia.actor)).toBe(true);
     const [, change] = await historyOf(app, waiting);
     expect(change?.meta.actor).toStrictEqual({ kind: "person", id: "bia" });
-    expect(await bodiesOf(app, again)).toStrictEqual([{ type: "StreamPlanned", intent, plan: oneStep }]);
+    expect(await bodiesOf(app, again)).toStrictEqual([
+      { type: "StreamPlanned", intent, plan: oneStep, forecast: FORECAST_OF_TEST_POLICY },
+    ]);
   });
 
   it("may come after another stream, which says so in its first event as in any other request", async () => {

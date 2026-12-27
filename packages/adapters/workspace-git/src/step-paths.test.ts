@@ -6,7 +6,7 @@ import { type CommitId, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, createRepository } from "./testing/index.ts";
+import { commitAt, commitLikeARun, createRepository, messageAt } from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-git-step-paths-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -49,6 +49,17 @@ describe("the paths that a step changed", () => {
     expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["endpoint.txt", "notes.txt"]);
   });
 
+  it("are those of its own commit, and not what a run of the next step committed by itself on top of it", async () => {
+    await sealStepWithFile(first, 0, "model.txt");
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "endpoint.txt"), "written by a run\n");
+    await gitOutput(path, ["add", "--all"]);
+    await gitOutput(path, ["commit", "--quiet", "-m", "Add the endpoint"]);
+
+    expect(await workspaces.pathsChangedByStep(project, first, 0)).toEqual(["model.txt"]);
+    expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual([]);
+  });
+
   it("are counted from where the branch left the trunk, also when the trunk holds an older commit of a stream of that name", async () => {
     const entered = await sealStepWithFile(first, 0, "model.txt");
     expect(await workspaces.integrate(project, first, entered)).toEqual({ kind: "merged", commit: entered });
@@ -58,5 +69,27 @@ describe("the paths that a step changed", () => {
 
     expect(await commitAt(project.repository, `${commit}^`)).toBe(other);
     expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["endpoint.txt"]);
+  });
+
+  it("are none of a commit that a run made out of the commits of two steps, which stays under the step sealed again", async () => {
+    const before = await sealStepWithFile(first, 0, "model.txt");
+    const after = await sealStepWithFile(first, 1, "endpoint.txt");
+    const messages = [
+      await messageAt(project.repository, before),
+      await messageAt(project.repository, after),
+    ];
+    const { path } = await workspaces.prepare(project, first);
+    await gitOutput(path, ["reset", "--quiet", "--soft", `${before}^`]);
+    await commitLikeARun(path, messages.join("\n\n"));
+    const ofBothSteps = await commitAt(project.repository, "boros/stream-1");
+
+    expect(await workspaces.pathsChangedByStep(project, first, 0)).toEqual([]);
+    expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual([]);
+
+    writeFileSync(join(path, "prices.txt"), "written by a run\n");
+    const again = { ask: 3, step: 1, attempt: 1, title: "Write prices.txt" };
+    const commit = await workspaces.seal(project, first, again);
+    expect(await commitAt(project.repository, `${commit}^`)).toBe(ofBothSteps);
+    expect(await workspaces.pathsChangedByStep(project, first, 1)).toEqual(["prices.txt"]);
   });
 });

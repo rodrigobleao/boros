@@ -4,6 +4,7 @@ import { PolicySchema } from "../policy/policy.ts";
 import { holdsOf, selectStartable } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { FORECAST_OF_TEST_POLICY } from "../testing/telling.ts";
 import { apply, askOf, instantAt, usageAt, walk } from "../testing/walk.ts";
 import type { PlanningOutcome } from "./commands.ts";
 import { effectsOf } from "./effects.ts";
@@ -57,6 +58,7 @@ describe("a stream that is opened with an intent alone", () => {
         plan: twoSteps,
         assumptions: ["Prices are in cents."],
         usage: usageAt(1),
+        forecast: FORECAST_OF_TEST_POLICY,
       },
     ]);
     expect(planned.after).toMatchObject({ status: "ready", step: 0, attempt: 1, plan: twoSteps });
@@ -81,7 +83,9 @@ describe("a stream that is opened with an intent alone", () => {
 
   it("is planned again when the planner gives no plan, and is parked when the next one gives none either", () => {
     const first = told(started(opened()).after, noPlan);
-    expect(first.events.map((event) => event.type)).toEqual(["PlanningFailed"]);
+    expect(first.events).toEqual([
+      { type: "PlanningFailed", why: "the planner answered nothing", usage: usageAt(1) },
+    ]);
     expect(first.after).toMatchObject({ status: "queued", failures: 1, hold: undefined });
 
     const second = told(started(first.after).after, noPlan);
@@ -110,25 +114,20 @@ describe("a stream that is opened with an intent alone", () => {
     expect(selectStartable(snapshots, TEST_POLICY, instantAt(60))).toEqual([StreamIdSchema.parse("books")]);
   });
 
-  it("is not taken up again to be planned with nothing left to spend, and is with a cent left", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const failedFor = (costMicroUsd: number) =>
-      told(started(opened(tight), tight).after, noPlan, tight, { ...NO_USAGE, costMicroUsd }).after;
-    const broke = failedFor(1_000_000);
-    expect(broke).toMatchObject({ status: "parked", reason: "budget_exhausted", at: { status: "queued" } });
-    expect(apply(broke, { type: "ResumeStream" }, tight).events).toEqual([]);
-
-    const cancelled = apply(failedFor(999_999), { type: "CancelStream" }, tight).after;
-    expect(cancelled).toMatchObject({ status: "parked", at: { status: "queued" } });
-    expect(apply(cancelled, { type: "ResumeStream" }, tight).events).toEqual([{ type: "StreamResumed" }]);
+  it("is taken up again after a cancel as it was, with the plannings that failed", () => {
+    const failed = told(started(opened()).after, noPlan).after;
+    const cancelled = apply(failed, { type: "CancelStream" }, TEST_POLICY).after;
+    expect(cancelled).toMatchObject({ status: "parked", at: { status: "queued", failures: 1 } });
+    expect(apply(cancelled, { type: "ResumeStream" }, TEST_POLICY).after).toEqual(failed);
   });
 
-  it("is parked when its planning spent what the stream may spend", () => {
-    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
-    const costly = { ...NO_USAGE, costMicroUsd: 1_500_000 };
-    const planned = told(started(opened(tight), tight).after, aPlan, tight, costly);
-    expect(planned.events.map((event) => event.type)).toEqual(["StreamPlanned", "StreamParked"]);
-    expect(planned.after).toMatchObject({ status: "parked", reason: "budget_exhausted" });
+  it("is ready though its planning cost more than its forecast, and has its analyst asked before its first run", () => {
+    const small = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
+    const costly = { ...NO_USAGE, costMicroUsd: 1_000_001 };
+    const planned = told(started(opened(small), small).after, aPlan, small, costly);
+    expect(planned.events.map((event) => event.type)).toEqual(["StreamPlanned"]);
+    expect(planned.after).toMatchObject({ status: "ready", spentMicroUsd: 1_000_001 });
+    expect(started(planned.after, small).events.map((event) => event.type)).toEqual(["AnalystAsked"]);
   });
 
   it("refuses a second opening, and a plan written by hand once it was opened", () => {

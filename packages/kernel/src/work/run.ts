@@ -36,6 +36,8 @@ export const RouteSchema = z
   .readonly();
 export type Route = z.infer<typeof RouteSchema>;
 
+export const StartSchema = z.object({ route: RouteSchema, standsInFor: RouteSchema.optional() });
+
 /**
  * A runtime that could not take work before an instant: which runtime, until when and what it said.
  * With `model`, only that model of the runtime is held. Without it, the whole runtime is.
@@ -174,7 +176,7 @@ export type TimeWentTo = z.infer<typeof TimeWentToSchema>;
  * found problems in it, the trunk took other work first that changed the same lines, or the trunk
  * moved under it and a gate refused the work once it was put on top, with no clash of lines.
  */
-export const FeedbackSchema = z.discriminatedUnion("kind", [
+export const StepFailureSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   z.object({ kind: z.literal("past_limit"), why: SummarySchema, timeWentTo: TimeWentToSchema }),
@@ -183,6 +185,12 @@ export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
   z.object({ kind: z.literal("broken_after_rebase"), ...ChangeFailureSchema.shape }),
   z.object({ kind: z.literal("change_refused"), ...ChangeFailureSchema.shape }),
+]);
+export type StepFailure = z.infer<typeof StepFailureSchema>;
+
+export const FeedbackSchema = z.discriminatedUnion("kind", [
+  ...StepFailureSchema.options,
+  z.object({ kind: z.literal("asked_by_analyst"), why: SummarySchema.min(1) }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;
 
@@ -211,7 +219,7 @@ export type Diagnosis = z.infer<typeof DiagnosisSchema>;
  * whether that one was cut short, and its session when the runtime can pick it up again.
  */
 export const ContinuationSchema = z.object({
-  feedback: FeedbackSchema.optional(),
+  feedback: StepFailureSchema.optional(),
   interrupted: z.boolean(),
   faultOutside: SummarySchema.optional(),
   session: SessionRefSchema.optional(),

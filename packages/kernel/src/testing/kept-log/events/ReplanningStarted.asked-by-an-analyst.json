@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "gift-cards-event-32",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 32,
+    "causedBy": "gift-cards-command-27",
+    "occurredAt": 1766706300000
+  },
+  "body": {
+    "type": "ReplanningStarted",
+    "step": 1,
+    "feedback": {
+      "kind": "asked_by_analyst",
+      "why": "Both steps left change the same page, and one step can do that."
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

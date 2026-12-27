@@ -52,15 +52,20 @@ function answerWhenOnlyTheRemoteRefuses(state: StreamState, turn: number, steps:
   return forward?.type === "ReportSeal" ? { ...forward, checksNext: true as const } : forward;
 }
 
+function leaveForecastToPolicy(state: StreamState): StreamState {
+  if (state.status === "analyzing" || !("forecast" in state)) return state;
+  return { ...state, forecast: undefined };
+}
+
 function turnsWhenOnlyTheRemoteRefuses(from: StreamState, steps: Plan, limits: Policy): Turn[] {
   const turns: Turn[] = [];
-  let state = from;
+  let state = leaveForecastToPolicy(from);
   while (!isOver(state) && turns.length < MOST_TURNS_UNTIL_OVER) {
     const command = answerWhenOnlyTheRemoteRefuses(state, turns.length, steps);
     if (command === undefined) break;
     const turn = apply(state, command, limits);
     turns.push(turn);
-    state = turn.after;
+    state = leaveForecastToPolicy(turn.after);
   }
   return turns;
 }
@@ -97,7 +102,7 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
         }
         const last = new Set(sealsOfLastStep(turns));
         for (const turn of turns.filter((each) => !last.has(each))) {
-          const twin = apply(turn.before, sealSayingNothingOfChecks(turn.command), limits);
+          const twin = apply(turn.before, sealSayingNothingOfChecks(turn.command), turn.policy);
           expect(twin.events).toEqual(turn.events);
           expect(twin.after).toEqual(turn.after);
         }

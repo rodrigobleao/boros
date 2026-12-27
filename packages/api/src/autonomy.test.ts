@@ -163,7 +163,7 @@ describe("what the API says of a change that ended above what its request lets i
     const summaryOf = (path: string, method: string) =>
       document.paths[`/v1/projects/{project}${path}`]?.[method]?.summary;
     expect(summaryOf("/streams/{stream}/resume", "post")).toBe(
-      "Takes a parked stream up again from where it stopped. Not one whose change is above what its request lets into the trunk, which authorize lets in, and not one with nothing left to spend.",
+      "Takes a parked stream up again from where it stopped, whatever it spent. Not one whose change is above what its request lets into the trunk, which authorize lets in.",
     );
     expect(summaryOf("/streams/{stream}/authorize", "post")).toBe(
       "Lets into the trunk, afterwards, a change that ended above what its request lets in. When a commit is named, only if it is the one that the stream keeps. boros never waits for this.",

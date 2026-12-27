@@ -1,0 +1,43 @@
+{
+  "meta": {
+    "id": "orders-export-event-19",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-export",
+    "sequence": 19,
+    "causedBy": "orders-export-command-15",
+    "occurredAt": 1767103600000
+  },
+  "body": {
+    "type": "StreamReplanned",
+    "step": 0,
+    "steps": [
+      {
+        "title": "Choose the orders of a month",
+        "instructions": "Answer the orders of one month, oldest first."
+      },
+      {
+        "title": "Write them to a file",
+        "instructions": "Write those orders to a file, one order a line."
+      }
+    ],
+    "assumptions": ["The file is read by a spreadsheet."],
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "forecast": {
+      "costMicroUsd": 27350000,
+      "basis": "all_streams",
+      "streams": 3
+    }
+  }
+}

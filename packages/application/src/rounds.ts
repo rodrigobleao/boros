@@ -1,0 +1,211 @@
+import { dollarsAndCents, type Finding, type Plan, type RunUsage } from "@boros/kernel";
+import { clipTo } from "./ask-runtime.ts";
+import { describeHowAttemptEnded } from "./diagnose-brief.ts";
+import { describeRefusal, listPartsOfDiagnosis } from "./failures-told.ts";
+import type { StoredEvent } from "./ports.ts";
+import { countWithNoun, oneLine } from "./text.ts";
+import { ranBy } from "./who-ran.ts";
+
+export const MAX_PATHS_TOLD_OF_STEP = 30;
+export const MAX_PATH_TOLD_CHARS = 200;
+
+type Body = StoredEvent["body"];
+type BodyOf<Type extends Body["type"]> = Extract<Body, { readonly type: Type }>;
+
+export type Round = { readonly title: string; readonly lines: readonly string[] };
+
+export type ToldBesideRounds = {
+  readonly pathsOfLastSeals: ReadonlyMap<StoredEvent, readonly string[]>;
+  readonly standing: ReadonlySet<StoredEvent | undefined>;
+};
+
+function nameStep(plan: Plan, step: number): string {
+  const titles = plan.slice(step, step + 1).map(({ title }) => ` (${title})`);
+  return `step ${step + 1}${titles.join("")}`;
+}
+
+const CONFLICT =
+  "The trunk took other work that changed the same lines, so the committed change went back to be repaired on top of it";
+
+const PUT_ON_TRUNK =
+  "The committed change was put on top of the trunk, which had taken other work, so its commits have other names since";
+
+function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
+  switch (body.type) {
+    case "RunStarted":
+      return `A run of ${nameStep(plan, body.step)}, attempt ${body.attempt}, by ${ranBy(body)}`;
+    case "DiagnosisStarted":
+      return `A diagnosis of why ${nameStep(plan, body.step)} does not pass`;
+    case "ReplanningStarted":
+      return `A new plan of ${nameStep(plan, body.step)} and of every step after it`;
+    case "AnalystAsked":
+      return `An analyst, asked when the work had spent ${dollarsAndCents(body.spentMicroUsd)} and its forecast was ${dollarsAndCents(body.forecast.costMicroUsd)}`;
+    case "ChangeAssessed":
+      return body.reviewer === undefined ? undefined : "A review of the whole change";
+    case "StreamRebased":
+      return PUT_ON_TRUNK;
+    case "StepRetryGranted":
+      return body.feedback.kind === "conflict" ? CONFLICT : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function describeCostAndEnd({ costMicroUsd }: RunUsage, ending: string): string {
+  return `At a cost of ${dollarsAndCents(costMicroUsd)}, ${ending}`;
+}
+
+function describeEndOfRun(body: Body): string | undefined {
+  switch (body.type) {
+    case "RunSucceeded":
+      return describeCostAndEnd(body.usage, `it ended its work and said: ${body.summary}`);
+    case "RunFailed":
+      return describeCostAndEnd(body.usage, describeHowAttemptEnded({ kind: "run_failed", why: body.why }));
+    case "RunOutOfReach":
+      return describeCostAndEnd(body.usage, describeHowAttemptEnded({ kind: "out_of_reach", why: body.why }));
+    case "RunPastLimit":
+      return describeCostAndEnd(
+        body.usage,
+        describeHowAttemptEnded({ kind: "past_limit", timeWentTo: body.timeWentTo }),
+      );
+    case "RunWithoutTurn":
+      return describeCostAndEnd(body.usage, `it ended before its agent had a turn: ${body.why}`);
+    case "RunBlockedOutside":
+      return describeCostAndEnd(
+        body.usage,
+        `it said that what stopped it is outside this folder: ${body.why}`,
+      );
+    case "RunPostponed":
+      return describeCostAndEnd(body.usage, `it was put off by its runtime: ${body.why}`);
+    case "SetupCouldNotRun":
+      return `It did not start: the setup command ${body.gate} could not run. What was said of it:\n${body.detail}`;
+    case "WorkStopped":
+      return describeCostAndEnd(body.usage, "it was stopped before it ended.");
+    case "StreamParked":
+      return body.reason === "effect_failed" ? `The work stopped there: ${body.detail}` : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function describeWordOfChecks(event: StoredEvent, { standing }: ToldBesideRounds): string | undefined {
+  const { body } = event;
+  switch (body.type) {
+    case "GatesPassed":
+      return body.purpose === "change"
+        ? "The checks at the project's remote passed the whole change."
+        : "Every check passed.";
+    case "GatesFailed":
+      return standing.has(event)
+        ? `The check ${body.gate} refused the work. What it printed is told below, with what is left.`
+        : describeRefusal(body);
+    case "GatesAskedAgain":
+      return `The check ${body.gate} refused the work, and was asked again on the same work before that counted.`;
+    case "GatesCouldNotRun":
+      return `The check ${body.gate} could not run. What was said of it:\n${body.detail}`;
+    default:
+      return undefined;
+  }
+}
+
+function describeSeal(event: StoredEvent, commit: string, { pathsOfLastSeals }: ToldBesideRounds): string {
+  const sealed = `The step was committed as ${commit}`;
+  const paths = pathsOfLastSeals.get(event);
+  if (paths === undefined) return `${sealed}, and was repaired or planned again later.`;
+  if (paths.length === 0) return `${sealed}. The branch shows no file that this step alone changed.`;
+  const told = paths
+    .slice(0, MAX_PATHS_TOLD_OF_STEP)
+    .map((path) => `- ${clipTo(oneLine(path), MAX_PATH_TOLD_CHARS)}`);
+  const left = paths.length - told.length;
+  const more = left === 0 ? [] : [`${left} more are not shown.`];
+  return [`${sealed}. The step changed ${countWithNoun(paths.length, "file")}:`, ...told, ...more].join("\n");
+}
+
+function listProblems(findings: readonly Finding[]): string {
+  return findings.map(({ path, problem }) => `- ${path}: ${problem}`).join("\n");
+}
+
+function describeEndOfReview(event: StoredEvent, { standing }: ToldBesideRounds): string | undefined {
+  const { body } = event;
+  switch (body.type) {
+    case "ReviewPassed":
+      return describeCostAndEnd(body.usage, "it found no problem.");
+    case "ReviewRejected": {
+      const found = countWithNoun(body.findings.length, "problem");
+      return describeCostAndEnd(
+        body.usage,
+        standing.has(event)
+          ? `it found ${found}, told below, with what is left.`
+          : `it found ${found}:\n${listProblems(body.findings)}`,
+      );
+    }
+    case "ReviewFailed":
+      return describeCostAndEnd(body.usage, `it ended without a verdict: ${body.why}`);
+    default:
+      return undefined;
+  }
+}
+
+function describeNewPlan({ steps, usage, forecast }: BodyOf<"StreamReplanned">): string {
+  const titles = steps.map(({ title }) => `- ${title}`);
+  const cost =
+    forecast === undefined
+      ? []
+      : [`The whole work was then forecast to cost ${dollarsAndCents(forecast.costMicroUsd)}.`];
+  return [describeCostAndEnd(usage, "it put these steps in their place:"), ...titles, ...cost].join("\n");
+}
+
+function describeAnswerOfReader(body: Body): string | undefined {
+  switch (body.type) {
+    case "StepDiagnosed":
+      return `${describeCostAndEnd(body.usage, "it answered.")}\n${listPartsOfDiagnosis(body)}`;
+    case "DiagnosisFailed":
+      return describeCostAndEnd(body.usage, `it ended without a cause: ${body.why}`);
+    case "StreamReplanned":
+      return describeNewPlan(body);
+    case "ReplanningFailed":
+      return describeCostAndEnd(body.usage, `it ended without a plan: ${body.why}`);
+    case "AnalystSaidGoOn":
+      return describeCostAndEnd(
+        body.usage,
+        `it had the work go on, with a new forecast of ${dollarsAndCents(body.forecast.costMicroUsd)}: ${body.why}`,
+      );
+    case "AnalystSaidReplan":
+      return describeCostAndEnd(body.usage, `it had the rest planned again: ${body.why}`);
+    case "AnalystSaidEnd":
+      return describeCostAndEnd(body.usage, `it ended the work, which was taken up again since: ${body.why}`);
+    case "AnalystFailed":
+      return describeCostAndEnd(body.usage, `it gave no answer that could be used: ${body.why}`);
+    default:
+      return undefined;
+  }
+}
+
+function describeWhatRoundGained(event: StoredEvent, told: ToldBesideRounds): string | undefined {
+  const { body } = event;
+  if (body.type === "StepSealed") return describeSeal(event, body.commit, told);
+  return (
+    describeEndOfRun(body) ??
+    describeWordOfChecks(event, told) ??
+    describeEndOfReview(event, told) ??
+    describeAnswerOfReader(body)
+  );
+}
+
+function planAfter(plan: Plan, body: Body): Plan {
+  if (body.type === "StreamPlanned") return body.plan;
+  return body.type === "StreamReplanned" ? [...plan.slice(0, body.step), ...body.steps] : plan;
+}
+
+export function listRoundsOfWork(history: readonly StoredEvent[], told: ToldBesideRounds): Round[] {
+  const rounds: { title: string; lines: string[] }[] = [];
+  let plan: Plan = [];
+  for (const event of history) {
+    const title = titleRoundOpenedBy(event.body, plan);
+    if (title !== undefined) rounds.push({ title, lines: [] });
+    const gained = describeWhatRoundGained(event, told);
+    if (gained !== undefined) rounds.at(-1)?.lines.push(gained);
+    plan = planAfter(plan, event.body);
+  }
+  return rounds;
+}

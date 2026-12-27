@@ -12,7 +12,7 @@ import {
   type StateIn,
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { climb } from "./ladder.ts";
+import { takeNextRung } from "./ladder.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Assessed, LetIn } from "./progress.ts";
 import { assess, filesOf, isAtLeast, type Judges, MAX_NAMED_JUDGES, type Tier } from "./risk.ts";
@@ -168,7 +168,6 @@ export function onReviewReport(
   if (state.status !== "reviewing") return reject(state, "stale_report");
   const { usage, outcome } = command;
   const round = state.reviewRound;
-  const spent = state.spentMicroUsd + usage.costMicroUsd;
   switch (outcome.kind) {
     case "approved":
       return accept([{ type: "ReviewPassed", round, usage }, ...afterApproval(state, policy)]);
@@ -176,7 +175,7 @@ export function onReviewReport(
       const { findings } = outcome;
       return accept([
         { type: "ReviewRejected", round, findings, usage },
-        ...climb(state, spent, policy, { kind: "review_rejected", findings }),
+        ...takeNextRung(state, policy, { kind: "review_rejected", findings }),
       ]);
     }
     case "failed":
@@ -211,15 +210,10 @@ export function onGatesOfCommittedChange(
   const refused = { gate, detail, ...(writtenBySteps === undefined ? {} : { writtenBySteps }) };
   return accept([
     { type: "GatesFailed", purpose, ...refused },
-    ...climb(state, state.spentMicroUsd, policy, { kind: refusedAs, ...refused }),
+    ...takeNextRung(state, policy, { kind: refusedAs, ...refused }),
   ]);
 }
 
-/**
- * What the trunk answered. A stream that changes the same lines as work that got in first is not
- * given up: it goes back to an agent, which gets it on top of the trunk as it is now, for as long
- * as the step has attempts left and the stream something to spend. Nobody is asked.
- */
 export function onIntegrationReport(
   state: StreamState,
   command: CommandOf<"ReportIntegration">,
@@ -234,7 +228,7 @@ export function onIntegrationReport(
     case "conflict": {
       const { clashing } = command.outcome;
       const feedback = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;
-      return accept(climb(state, state.spentMicroUsd, policy, feedback));
+      return accept(takeNextRung(state, policy, feedback));
     }
   }
 }

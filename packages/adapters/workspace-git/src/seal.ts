@@ -1,9 +1,7 @@
-import type { ProjectConfig } from "@boros/application";
 import type { CommitId, StreamId } from "@boros/kernel";
 import { forget, treeKept } from "./candidate.ts";
-import { pathsChangedBetween } from "./changes.ts";
 import { commitWhereCheckoutLeftTrunk, headOf } from "./checkout.ts";
-import { type Bound, branchRef, git, gitOutput, outputInside } from "./git.ts";
+import { type Bound, git, gitOutput, outputInside } from "./git.ts";
 import { ownMark } from "./seal-message.ts";
 
 export const ENTRY_END = "\0";
@@ -54,32 +52,56 @@ export async function forgetSealed(repository: string, branch: string): Promise<
   await git(repository, ["update-ref", "-d", sealedRef(branch)]);
 }
 
+export type StepOfStream = { readonly trunk: string; readonly stream: StreamId; readonly step: number };
+
+type SealedCommit = { readonly id: string; readonly isOfStep: boolean };
+
+function markOfStep({ stream, step }: Pick<StepOfStream, "stream" | "step">): string {
+  return `${ownMark(stream)}step ${step} `;
+}
+
+async function listSealedCommitsNewestFirst(checkout: Bound, asked: StepOfStream) {
+  const fork = await commitWhereCheckoutLeftTrunk(checkout, asked.trunk);
+  const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
+  const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
+  const sealed = commits.flatMap((commit): SealedCommit[] => {
+    const [id = "", ...message] = commit.trim().split("\n");
+    const marks = message.filter((line) => line.startsWith(ownMark(asked.stream)));
+    if (marks.length === 0) return [];
+    return [{ id, isOfStep: marks.every((line) => line.startsWith(markOfStep(asked))) }];
+  });
+  return { fork, sealed };
+}
+
 export async function baseOfStepCommit(
   checkout: Bound,
   trunk: string,
   stream: StreamId,
   step: number,
 ): Promise<string> {
-  const fork = await commitWhereCheckoutLeftTrunk(checkout, trunk);
-  const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
-  const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
-  const ofThisStep = `${ownMark(stream)}step ${step} `;
-  for (const commit of commits) {
-    const [id = "", ...message] = commit.trim().split("\n");
-    const marks = message.filter((line) => line.startsWith(ownMark(stream)));
-    if (marks.some((line) => !line.startsWith(ofThisStep))) return id;
-  }
-  return fork;
+  const { fork, sealed } = await listSealedCommitsNewestFirst(checkout, { trunk, stream, step });
+  return sealed.find(({ isOfStep }) => !isOfStep)?.id ?? fork;
 }
 
-export async function listPathsChangedByStep(
+export async function findCommitOfStep(
   checkout: Bound,
-  { repository, trunk }: ProjectConfig,
-  stream: StreamId,
-  step: number,
-): Promise<string[]> {
-  const began = await baseOfStepCommit(checkout, branchRef(trunk), stream, step);
-  return pathsChangedBetween(repository, began, await headOf(checkout));
+  asked: StepOfStream,
+): Promise<{ readonly base: string; readonly commit: string } | undefined> {
+  const { fork, sealed } = await listSealedCommitsNewestFirst(checkout, asked);
+  const newest = sealed.findIndex(({ isOfStep }) => isOfStep);
+  const found = sealed[newest];
+  if (found === undefined) return undefined;
+  const before = sealed.slice(newest).find(({ isOfStep }) => !isOfStep);
+  return { base: before?.id ?? fork, commit: found.id };
+}
+
+export async function didStepSealNothing(
+  repository: string,
+  branch: string,
+  sealed: Pick<StepOfStream, "stream" | "step">,
+): Promise<boolean> {
+  const { message } = await markOf(repository, branch);
+  return message.some((line) => line.startsWith(markOfStep(sealed)));
 }
 
 /**
