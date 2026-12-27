@@ -3,6 +3,7 @@ import {
   clipTo,
   isCheckCoveredByCertainName,
   type ProjectConfig,
+  REMOTE_REFUSAL_WORDS,
   type RemoteChecks,
   type TrunkJudgement,
 } from "@boros/application";
@@ -116,16 +117,19 @@ function outcomeOfRefusedCheck(
   limitAnnotation?: string,
 ): Extract<GateOutcome, { kind: "failed" }> {
   const { tail } = log;
-  const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
-  const annotated = limitAnnotation === undefined ? "" : `\nGitHub says of it: ${limitAnnotation}`;
+  const said = tail === "" ? "" : `\n${REMOTE_REFUSAL_WORDS.lineBeforeOutput}\n${tail}`;
+  const annotated =
+    limitAnnotation === undefined ? "" : `\n${REMOTE_REFUSAL_WORDS.beforeAnnotation}${limitAnnotation}`;
   const too = others.map((other) => other.name).join(", ");
-  const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
+  const also = too === "" ? "" : `\n${REMOTE_REFUSAL_WORDS.beforeOthersThatRefused}${too}.`;
   const rest = dropped.map((other) => `${other.name} (${other.conclusion})`).join(", ");
-  const beside = rest === "" ? "" : `\nThese checks did not end well either: ${rest}.`;
+  const beside = rest === "" ? "" : `\n${REMOTE_REFUSAL_WORDS.beforeOthersThatEndedBadly}${rest}.`;
+  const { beforeCheckName, beforeConclusion } = REMOTE_REFUSAL_WORDS;
+  const heading = `${beforeCheckName}${run.name}${beforeConclusion}${run.conclusion}.${whereOf(run)}`;
   return {
     kind: "failed",
     gate: gateOf(run),
-    detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${annotated}${also}${beside}`,
+    detail: `${heading}${said}${annotated}${also}${beside}`,
     ...(isRunEndedForTime(run, log, limitAnnotation) ? { certain: false } : {}),
   };
 }

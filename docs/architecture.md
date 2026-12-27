@@ -845,7 +845,7 @@ A project that does not say so is never asked anything.
   A program reads the log of the project over the last seven days and writes what it finds as facts, one a line, kind by kind, what tells the most first:
   - the streams that were parked, why, and how often
 
-  - the gates that refused work, by name, in how many streams, and the first words of what each said the last time, with the ones that passed when asked again
+  - the gates that refused work, by name, in how many streams, and what each said the last time (the end of what a check at the remote printed, or of output that was cut, and the first words otherwise), with the ones that passed when asked again
 
   - what reviews found, by file
 

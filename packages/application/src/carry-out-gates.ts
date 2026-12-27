@@ -5,13 +5,8 @@ import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
+import { CUT_MIDDLE_MARK, CUT_START_MARK } from "./refusal-detail.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
-
-/** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
-const CUT_MARK = "[the start of the output is not shown]\n";
-
-/** What stands between the first line of the output of a gate and its end, where the middle was cut. */
-const GAP_MARK = "[what came between is not shown]\n";
 
 const CUT_END_MARK = "\n[the end of the output is not shown]";
 
@@ -70,7 +65,7 @@ export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, G
   // Nothing, for output of one line: no line ends in it.
   const heading = detail.slice(0, detail.indexOf("\n") + 1);
   const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
-  const start = isKept ? `${heading}${GAP_MARK}` : CUT_MARK;
+  const start = isKept ? `${heading}${CUT_MIDDLE_MARK}\n` : `${CUT_START_MARK}\n`;
   return { ...outcome, detail: `${start}${detail.slice(start.length - MAX_GATE_DETAIL_CHARS)}` };
 }
 

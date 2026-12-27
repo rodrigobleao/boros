@@ -10,9 +10,10 @@ import {
 import { writeFact } from "./evidence-fact.ts";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
 import { longIn } from "./evidence-long.ts";
-import { FACT_MARK, fitted, SHARE_PERCENT, said } from "./evidence-room.ts";
+import { FACT_MARK, fitted, SHARE_PERCENT, said, sayLastWords } from "./evidence-room.ts";
 import { foldChangesOfNameIntoParks, ownOpening } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
+import { readOutputInRefusalDetail } from "./refusal-detail.ts";
 import { reportOf } from "./report.ts";
 import { summaryOf } from "./summary.ts";
 import { countWithNoun } from "./text.ts";
@@ -242,7 +243,7 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     "gate",
     seen.refused,
     (each) =>
-      `refused work ${countWithNoun(each.times, "time")} in ${countWithNoun(each.streams.size, "stream")}. The last time: ${said(each.said)}`,
+      `refused work ${countWithNoun(each.times, "time")} in ${countWithNoun(each.streams.size, "stream")}. The last time: ${sayLastWords(readOutputInRefusalDetail(each.said)) || said(each.said)}`,
   );
   const flaky = summary.checksThatChangedTheirMind.map((each): [string, number] => [
     writeFact(
