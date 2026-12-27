@@ -20,6 +20,8 @@ export type ChecksUnderTest = {
 /** The why of a refusal, the way a check would print it. */
 const WHY = "3 tests failed in the cart";
 
+const WHY_OF_LATER_REFUSAL = "a flaw was found in a package";
+
 /** The name of a job of a matrix, as a forge gives them: far longer than a gate name holds. */
 const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
 
@@ -79,6 +81,29 @@ export function describeRemoteChecks(
         { kind: "refused", name: "mutation", why: WHY },
       ]);
       expect(refusalOf(await checks.judge(project, refused)).gate).toBe("mutation");
+    });
+
+    it("wait for a check that still runs, though another refused the work, and name it when it refuses too and is first by name", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "refused", name: "verify", why: WHY },
+        { kind: "refuses-later", name: "audit", why: WHY_OF_LATER_REFUSAL },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("audit");
+      expect(detail).toContain(WHY_OF_LATER_REFUSAL);
+    });
+
+    it("refuse the work by the check that refused it, and name last the one that did not end in time", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "never-ends", name: "audit" },
+        { kind: "refused", name: "verify", why: WHY },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("verify");
+      expect(detail).toContain(WHY);
+      expect(detail.split("\n").at(-1)).toContain("audit");
     });
 
     it("fail, and refuse nothing, for a commit that no check was started for: nothing judged it", async () => {

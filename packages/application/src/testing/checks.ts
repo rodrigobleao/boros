@@ -11,6 +11,7 @@ import type { RemoteChecks, TrunkJudgement } from "../remote-checks.ts";
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }
   | { readonly kind: "refused"; readonly name: string; readonly why: string }
+  | { readonly kind: "refuses-later"; readonly name: string; readonly why: string }
   | { readonly kind: "never-ends"; readonly name: string }
   | { readonly kind: "not-judged"; readonly name: string };
 
@@ -24,6 +25,11 @@ function gateOf(check: RanCheck): string {
   return clipTo(check.name, MAX_GATE_NAME_CHARS);
 }
 
+function endOfDetailNamingEndlessChecks(checks: readonly RanCheck[]): string {
+  const endless = checks.filter((check) => check.kind === "never-ends").map((check) => check.name);
+  return endless.length === 0 ? "" : `\nThese checks never ended: ${endless.join(", ")}.`;
+}
+
 /**
  * What the port promises of checks that ended as they did. A check that never ends is refused at
  * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
@@ -34,11 +40,11 @@ function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
   // The adapter reads the checks in the order of their names, so the one named is the first by name.
   const named = [...checks].sort((one, other) => one.name.localeCompare(other.name));
   for (const check of named) {
-    if (check.kind === "refused") {
+    if (check.kind === "refused" || check.kind === "refuses-later") {
       return {
         kind: "failed",
         gate: gateOf(check),
-        detail: `The check ${check.name} refused the work:\n${check.why}`,
+        detail: `The check ${check.name} refused the work:\n${check.why}${endOfDetailNamingEndlessChecks(named)}`,
       };
     }
   }

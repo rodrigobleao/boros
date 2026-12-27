@@ -81,6 +81,20 @@ describe("a check that ran and said it could tell nothing about the change", () 
     expect(waits).toEqual([15_000]);
   });
 
+  it("is passed over at the time limit too: the check that did not end is the one that is named", async () => {
+    const { checks, project } = checksOf(
+      await stage.open(),
+      [[failed("mutation", 5), run("verify", "in_progress", null, 7)]],
+      logAt(5, BLIND),
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: "The check verify at the remote did not end in 10 minutes.",
+    });
+  });
+
   it("is not run again, nor is a check beside it that GitHub ended", async () => {
     const opened = await stage.open();
     const runs = [failed("mutation", 5), run("verify", "completed", "cancelled", 7)];

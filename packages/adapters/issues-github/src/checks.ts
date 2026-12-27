@@ -21,6 +21,7 @@ import { fetchLogOfActionsJob } from "./logs.ts";
 import { attempt, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 import { type AnsweringChecks, answeringChecksOfTrunk, fetchSuitesOfBranch } from "./trunk-checks.ts";
+import { addUnendedChecksToRefusal } from "./unended-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
 const POLL_MS = 15 * MS_PER_SECOND;
@@ -171,14 +172,6 @@ async function fetchAnsweringChecks(look: Look): Promise<AnsweringChecks> {
   return ofTrunk ?? { every: isPastTimeToStart(look) ? listed : [] };
 }
 
-/**
- * The checks that GitHub runs on a commit, as one more gate of a project: the workflows of the
- * repository judge the work, on the machines of GitHub. boros waits, asks now and then, and reports
- * the first check that refused the work with the end of what it printed. A check that GitHub ended
- * without judging the work refuses nothing: GitHub is asked to run it again, and when it will not,
- * the judgement fails and blames nobody. Neither does a check that ran and said, in a line of its
- * log, that it could tell nothing about the change: the judgement fails, and nothing is run again.
- */
 export class GitHubChecks implements RemoteChecks {
   private readonly api: string;
   private readonly timeoutMs: number;
@@ -260,15 +253,13 @@ export class GitHubChecks implements RemoteChecks {
     return undefined;
   }
 
-  /**
-   * One look at the checks of a commit. Answers how they ended, or nothing while there is something
-   * to wait for. A check that refused the work ends the wait at once, whatever the others do.
-   */
   private async look(look: Look): Promise<TrunkJudgement | undefined> {
     const { reach, commit, waitedMs } = look;
     const { repository, timeoutMinutes } = look.asked;
     const answering = await fetchAnsweringChecks(look);
     const runs = answeringRunOfEachCheck(answering.every);
+    const unended = runs.filter((run) => run.status !== "completed" || look.rerun.has(run.id));
+    if (unended.length > 0 && waitedMs < timeOfProjectMs(look)) return undefined;
     const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
     const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
     const failed = certainChecksFirst(
@@ -279,20 +270,22 @@ export class GitHubChecks implements RemoteChecks {
     const blind: Run[] = [];
     for (const [index, refused] of failed.entries()) {
       const log = await fetchLogOfActionsJob(reach, repository, refused.id);
-      if (!log.couldTellNothing)
-        return outcomeOfRefusedCheck(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
+      if (!log.couldTellNothing) {
+        const refusal = outcomeOfRefusedCheck(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
+        return addUnendedChecksToRefusal(refusal, unended, timeoutMinutes);
+      }
       blind.push(refused);
     }
     // Nothing judged a commit that no check was started for, however little time the project gives.
     if (runs.length === 0 && isPastTimeToStart(look)) {
       throw notJudged(commit, "no check was started for it.");
     }
-    const slow = runs.find((run) => run.status !== "completed" || look.rerun.has(run.id));
-    if (slow && waitedMs >= timeOfProjectMs(look)) {
+    const [slow] = unended;
+    if (slow) {
       const detail = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
       return { kind: "failed", gate: gateOf(slow), detail };
     }
-    if (slow || runs.length === 0) return undefined;
+    if (runs.length === 0) return undefined;
     return this.settle(look, answering, dropped, blind);
   }
 

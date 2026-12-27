@@ -45,16 +45,28 @@ describe("the checks in memory", () => {
       { kind: "ended-well", name: "lint" },
       { kind: "never-ends", name: "audit" },
     ]);
+    checks.ran(commitOf(4), [
+      { kind: "never-ends", name: "zip" },
+      { kind: "refused", name: "verify", why: "3 tests failed" },
+      { kind: "refuses-later", name: "mutation", why: "a line is not seen" },
+      { kind: "never-ends", name: "audit" },
+    ]);
 
     expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({
       kind: "failed",
       gate: "mutation",
-      detail: "The check mutation refused the work:\na line is not seen",
+      detail: "The check mutation refused the work:\na line is not seen\nThese checks never ended: audit.",
     });
     expect(await checks.judge(TEST_PROJECT, commitOf(3))).toEqual({
       kind: "failed",
       gate: "audit",
       detail: "The check audit never ended.",
+    });
+    expect(await checks.judge(TEST_PROJECT, commitOf(4))).toEqual({
+      kind: "failed",
+      gate: "mutation",
+      detail:
+        "The check mutation refused the work:\na line is not seen\nThese checks never ended: audit, zip.",
     });
   });
 
