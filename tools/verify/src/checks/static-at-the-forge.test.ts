@@ -44,14 +44,7 @@ describe("the job static of the workflow, which asks what the gates of this mach
 });
 
 describe("the jobs of the workflow that run beside static", () => {
-  const forEveryBranchOfChecks = [
-    "key-scan",
-    "mutation",
-    "mutation-shard",
-    "pattern-scan",
-    "sandbox-on-macos",
-    "verify",
-  ];
+  const forEveryBranchOfChecks = ["key-scan", "mutation", "mutation-shard", "pattern-scan", "verify"];
 
   it("are the same for a stream as for work by hand", () => {
     expect(jobsRunForPush({ ref: BRANCH_OF_A_STREAM })).toEqual(forEveryBranchOfChecks);
@@ -65,7 +58,6 @@ describe("the jobs of the workflow that run beside static", () => {
       "earlier-run",
       "key-scan",
       "pattern-scan",
-      "sandbox-on-macos",
       "static",
       "verify",
     ]);

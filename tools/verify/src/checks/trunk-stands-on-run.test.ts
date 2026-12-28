@@ -89,7 +89,6 @@ describe("the jobs of the workflow, on a trunk whose tree may have passed alread
 
   it.each([
     ["verify", `verify part ${pasted("matrix.part")}`],
-    ["sandbox-on-macos", undefined],
     ["pattern-scan", undefined],
   ])(
     "run %s only when no earlier run was found, and also where the early job was skipped",
@@ -114,7 +113,6 @@ describe("the jobs of the workflow, on a trunk whose tree may have passed alread
       "mutation",
       "mutation-shard",
       "pattern-scan",
-      "sandbox-on-macos",
       "stands-on-run",
       "static",
       "verify",

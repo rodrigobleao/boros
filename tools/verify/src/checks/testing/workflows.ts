@@ -1,6 +1,7 @@
 import { workflowFindings } from "../workflows.ts";
 
 export const WORKFLOW_PATH = ".github/workflows/verify.yml";
+export const SANDBOX_WORKFLOW_PATH = ".github/workflows/sandbox-on-macos.yml";
 export const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 
 export const ON_THE_TRUNK_AND_THE_CHECKS = 'on:\n  push:\n    branches: [main, "boros/checks/**"]\n';

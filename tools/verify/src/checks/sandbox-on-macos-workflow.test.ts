@@ -1,54 +1,74 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
-import { z } from "zod";
-import { pasted } from "./testing/workflows.ts";
+import { readTextOfWorkflow } from "./testing/verify-workflow.ts";
+import { SANDBOX_WORKFLOW_PATH, WORKFLOW_PATH } from "./testing/workflows.ts";
+import { readWorkflow, type Workflow } from "./workflow-shape.ts";
 
-const REPOSITORY_ROOT = join(import.meta.dirname, "../../../..");
-const VERIFY_PATH = ".github/workflows/verify.yml";
-const RUNNER_OF_MACOS = /^macos-/;
+const NAME_OF_THE_WORKFLOW_AND_ITS_JOB = "sandbox-on-macos";
 const TESTS_OF_THE_SANDBOX =
   "pnpm test packages/adapters/sandbox-srt/ packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts";
 
-const KeysSchema = z.record(z.string(), z.unknown());
-const JobSchema = z.looseObject({ "runs-on": z.unknown(), steps: z.array(KeysSchema) });
-const WorkflowSchema = z.object({ on: z.unknown(), jobs: z.record(z.string(), JobSchema) });
+const text = readTextOfWorkflow(SANDBOX_WORKFLOW_PATH);
 
-const text = readFileSync(join(REPOSITORY_ROOT, VERIFY_PATH), "utf8");
-const workflow = WorkflowSchema.parse(parse(text));
-
-function jobsThatTestTheSandbox() {
-  return Object.values(workflow.jobs).filter((job) =>
-    job.steps.some((step) => step["run"] === TESTS_OF_THE_SANDBOX),
-  );
+function readSandboxWorkflow(): Workflow {
+  const read = readWorkflow(text);
+  if (!("workflow" in read)) throw new Error(read.unreadable);
+  return read.workflow;
 }
 
-describe("the tests of the sandbox at the remote", () => {
-  it("run in one job, on a macOS runner, which runs nothing else but the install", () => {
-    const jobs = jobsThatTestTheSandbox();
-    expect(jobs.map((job) => job["runs-on"])).toEqual([expect.stringMatching(RUNNER_OF_MACOS)]);
-    const commands = jobs.flatMap((job) => job.steps.flatMap((step) => step["run"] ?? []));
-    expect(commands).toEqual(["pnpm install --frozen-lockfile", TESTS_OF_THE_SANDBOX]);
+const workflow = readSandboxWorkflow();
+
+describe("the workflow that runs the tests of the sandbox on macOS", () => {
+  it("starts on Mondays at 08:17 UTC and by hand, and by nothing that a push, a stream or another workflow does", () => {
+    expect(workflow.on).toEqual({ schedule: [{ cron: "17 8 * * 1" }], workflow_dispatch: null });
   });
 
-  it("are in a workflow that every push to the trunk and to a branch of the checks starts, whatever it changed", () => {
-    expect(workflow.on).toEqual({ push: { branches: ["main", "boros/checks/**"] } });
+  it("has one job, listed under the name of the workflow", () => {
+    expect(Object.keys(workflow.jobs)).toEqual([NAME_OF_THE_WORKFLOW_AND_ITS_JOB]);
+    expect(workflow.document).toHaveProperty("name", NAME_OF_THE_WORKFLOW_AND_ITS_JOB);
+    expect(workflow.document).not.toHaveProperty(["jobs", NAME_OF_THE_WORKFLOW_AND_ITS_JOB, "name"]);
   });
 
-  it("are left out only where the trunk stands on a run that passed them, and a failure of theirs is one of the workflow", () => {
-    const jobs = jobsThatTestTheSandbox();
-    expect(jobs.map((job) => [job["needs"], job["if"]])).toEqual([
-      ["earlier-run", pasted("!cancelled() && needs.earlier-run.outputs.run == ''")],
-    ]);
-    expect(jobs.map((job) => Object.keys(job).toSorted())).toEqual([
-      ["if", "needs", "runs-on", "steps", "timeout-minutes"],
-    ]);
-    const keysOfSteps = jobs.flatMap((job) => job.steps.flatMap((step) => Object.keys(step)));
-    expect([...new Set(keysOfSteps)].toSorted()).toEqual(["run", "uses", "with"]);
+  it("may read the contents of the repository and nothing more, and its job asks for no right of its own", () => {
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(Object.values(workflow.jobs).map((job) => job.permissions)).toEqual([undefined]);
   });
 
-  it("are never told that they are held in a sandbox already, which would let them be skipped", () => {
+  it("runs the install and those tests on macOS, and nothing else, with no condition and no way to fail unseen", () => {
+    expect(workflow.document).toEqual({
+      name: NAME_OF_THE_WORKFLOW_AND_ITS_JOB,
+      on: workflow.on,
+      permissions: workflow.permissions,
+      jobs: {
+        [NAME_OF_THE_WORKFLOW_AND_ITS_JOB]: {
+          "runs-on": "macos-latest",
+          "timeout-minutes": 10,
+          steps: [
+            {
+              uses: expect.stringMatching(/^actions\/checkout@/),
+              with: { "persist-credentials": false },
+            },
+            { uses: expect.stringMatching(/^pnpm\/action-setup@/) },
+            {
+              uses: expect.stringMatching(/^actions\/setup-node@/),
+              with: { "node-version-file": ".nvmrc", cache: "pnpm" },
+            },
+            { run: "pnpm install --frozen-lockfile" },
+            { run: TESTS_OF_THE_SANDBOX },
+          ],
+        },
+      },
+    });
+  });
+
+  it("pins each action to the commit and the version that the workflow verify pins it to", () => {
+    const linesOfVerify = readTextOfWorkflow(WORKFLOW_PATH).split("\n");
+    const linesThatPin = text.split("\n").filter((line) => line.includes("uses:"));
+
+    expect(linesThatPin).toHaveLength(3);
+    expect(linesThatPin.filter((line) => !linesOfVerify.includes(line))).toEqual([]);
+  });
+
+  it("never tells the tests that they are held in a sandbox already, which would let them be skipped", () => {
     expect(text).not.toContain("SANDBOX_RUNTIME");
   });
 });

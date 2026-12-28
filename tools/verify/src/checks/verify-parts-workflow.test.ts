@@ -85,7 +85,7 @@ describe("the skip of the tests on a trunk whose tree already passed", () => {
     const jobsWithTests = Object.keys(jobs).filter((key) => commandsOfTestsInJob(key).length > 0);
     const jobsWithPart = jobsWithTests.filter((key) => commandsOfTestsInJob(key).join().includes("--shard"));
 
-    expect(jobsWithTests.sort()).toEqual(["sandbox-on-macos", "verify"]);
+    expect(jobsWithTests).toEqual(["verify"]);
     expect(jobsWithPart).toEqual(["verify"]);
   });
 });

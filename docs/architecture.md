@@ -1233,7 +1233,7 @@ Only a reading of the trunk names an earlier run: the answer about a candidate n
 The workflow `verify` of this repository stands on an earlier run in that way, so that what a stream brings into the trunk is not checked twice.
 On a push to the trunk its first job, `earlier-run`, compares the tree of the pushed commit with the tree of the head commit of the newest 100 runs of the workflow, and never one commit with the other.
 It takes a run only when a push to a branch under `boros/checks/` started it, it passed as a whole, and the two trees are the same.
-Then the jobs that judge the tree, `static`, the two parts of `verify`, `sandbox-on-macos` and `pattern-scan`, do not run, and a job named `stands on run` and the number of that run passes in their place.
+Then the jobs that judge the tree, `static`, the two parts of `verify` and `pattern-scan`, do not run, and a job named `stands on run` and the number of that run passes in their place.
 A tree that was not checked before is told apart by finding no such run, and every doubt counts as not checked.
 So everything runs on a push made by hand and on a merge that changed the tree, when the only runs with that tree failed, were cancelled, have not ended or are of the trunk itself, and when GitHub did not give the list or it could not be read; the log of `earlier-run` says which.
 `key-scan` runs on every push: an equal tree says nothing of a key that one commit added and the next took out.
@@ -1252,7 +1252,7 @@ That call to GitHub was not tried from the sandbox where it was written, which d
 
 In this repository each check of a stream runs in one place.
 Lint, typecheck and rules run as gates of this machine for the work of boros, after every session and again after every rebase.
-The tests, the sandbox on macOS, the two scans and the mutation gate run at the forge.
+The tests, the two scans and the mutation gate run at the forge.
 The test runner divides the tests by files over two machines, the two parts of the job `verify`, and the workflow passes only when both parts pass.
 Lint, typecheck and rules answer the same on the same tree, so the forge runs them, in the job `static`, only for a push that boros did not check here.
 That is a push made by hand to the trunk, when no earlier run answers for its tree, and a push to a branch under `boros/checks/hand-`, which is how work by hand is offered.
@@ -1260,6 +1260,14 @@ Leaving `static` out for a stream is safe because every tree that boros takes in
 That holds while the project file of this repository names the three commands as gates, and while work by hand is offered under that prefix: any other branch under `boros/checks/` is taken for one of a stream.
 The condition of the job names the branches that are left out and not those that are let in, so a ref of any other kind would run it.
 The name `static` does not belong in `checks.certain` of that project file: the forge lists the check as skipped for a stream, which passes it, and it refuses nothing there.
+
+The tests of the sandbox run at the forge in the job `sandbox-on-macos` of a workflow of their own, `sandbox-on-macos`, every Monday at 08:17 UTC and when a person starts it by hand.
+The other machines of the forge run Linux and lack what the sandbox needs there, so the tests that start one skip themselves on them; macOS always has it, so a sandbox that cannot be started there fails the job.
+The job also tries the rehearsal of the gates on the trunk, held in the sandbox as a gate of a stream is.
+The job holds no stream and no push to the trunk, because the forge often has no macOS machine to give: on 2026-12-28 a change that had passed every other check waited two hours for a job that then took about a minute.
+So a change that breaks the sandbox on macOS may enter the trunk and be found up to a week later.
+`pnpm check:sandbox` gives the same answer at any time, on a Mac where nothing holds it.
+A project may have the same tests judge every change before it enters, by an unheld gate of its project file: an entry of `gates` that says `"unheld": true`, asked last, of the commit that boros sealed.
 
 `pnpm check:sandbox` runs the tests of the job `sandbox-on-macos` on the machine where it is called, with the same retry and the same config, to which `vitest.sandbox.config.ts` adds only the report of the skipped tests.
 It is there so that a Mac at hand can answer when the forge gives none.

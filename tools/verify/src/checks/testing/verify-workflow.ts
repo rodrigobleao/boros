@@ -21,6 +21,7 @@ export type StepOfVerifyWorkflow = z.infer<typeof StepSchema>;
 
 const JobSchema = z.object({
   name: z.string().optional(),
+  "runs-on": z.unknown(),
   needs: z.unknown().optional(),
   if: z.string().optional(),
   outputs: z.record(z.string(), z.string()).optional(),
@@ -32,12 +33,24 @@ const JobSchema = z.object({
   steps: z.array(StepSchema),
 });
 
-export const { env: variablesOfEveryJob, jobs } = z
-  .object({ env: z.record(z.string(), z.unknown()), jobs: z.record(z.string(), JobSchema) })
-  .parse(parse(readFileSync(join(REPOSITORY_ROOT, WORKFLOW_PATH), "utf8")));
+export type JobOfWorkflow = z.infer<typeof JobSchema>;
+export type JobsOfWorkflow = Readonly<Record<string, JobOfWorkflow>>;
 
-export function jobNamed(key: string): z.infer<typeof JobSchema> {
-  const job = jobs[key];
+export function readTextOfWorkflow(path: string): string {
+  return readFileSync(join(REPOSITORY_ROOT, path), "utf8");
+}
+
+export function readJobsOfWorkflow(path: string): JobsOfWorkflow {
+  return z.object({ jobs: z.record(z.string(), JobSchema) }).parse(parse(readTextOfWorkflow(path))).jobs;
+}
+
+export const jobs = readJobsOfWorkflow(WORKFLOW_PATH);
+export const { env: variablesOfEveryJob } = z
+  .object({ env: z.record(z.string(), z.unknown()) })
+  .parse(parse(readTextOfWorkflow(WORKFLOW_PATH)));
+
+export function jobNamed(key: string, jobsOfFile = jobs): JobOfWorkflow {
+  const job = jobsOfFile[key];
   if (job === undefined) throw new Error(`The workflow has no job ${key}.`);
   return job;
 }

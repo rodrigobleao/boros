@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SandboxTestsSkippedReporter } from "../sandbox-tests-skipped.ts";
 import { TestsPassedOnRetryReporter } from "../tests-tried-again.ts";
-import { jobNamed, REPOSITORY_ROOT } from "./testing/verify-workflow.ts";
+import { jobNamed, REPOSITORY_ROOT, readJobsOfWorkflow } from "./testing/verify-workflow.ts";
+import { SANDBOX_WORKFLOW_PATH } from "./testing/workflows.ts";
 
 const START_OF_THE_COMMAND_OF_THE_JOB = "pnpm test ";
 const START_OF_THE_SCRIPT = "vitest run ";
@@ -30,7 +31,8 @@ function readCommandOfTests(command: string, start: string) {
 }
 
 function commandOfTestsInMacosJob(): string {
-  const commands = jobNamed("sandbox-on-macos").steps.flatMap(({ run }) => run ?? []);
+  const { steps } = jobNamed("sandbox-on-macos", readJobsOfWorkflow(SANDBOX_WORKFLOW_PATH));
+  const commands = steps.flatMap(({ run }) => run ?? []);
   return commands.find((command) => command.startsWith(START_OF_THE_COMMAND_OF_THE_JOB)) ?? "";
 }
 
