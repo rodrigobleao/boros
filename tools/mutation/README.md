@@ -79,6 +79,11 @@ project that it cannot judge, settings that it cannot read, options that do not 
 `--needed-of` it judges nothing either, and ends with 0 when it said how many shards are needed. Inside a
 run it also ends with 0 over wrong changes that it could not judge there: see "Inside a run of boros".
 
+A refusal of lines ends with those lines, after what to do about them: the fixed line that `@boros/kernel`
+exports as `LINE_THAT_OPENS_REFUSED_LINES`, and then each refused line on one of its own, as `path:line` and
+what is wrong there. When there is no room for all of it, what is wrong is left out first, from the last lines
+up, and a sentence before the list says how many lines are left out, if any are.
+
 A large change may be split across machines with `--shard`. Each wrong change goes to one part by a
 hash of its file, its place and its kind, so every machine splits it the same way, every wrong change
 is tried in exactly one part, and the change passes only when every part passes. `--most` counts over

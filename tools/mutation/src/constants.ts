@@ -18,17 +18,13 @@ export const MIN_REASON_WORDS = 3;
  */
 export const MAX_MUTANTS = 600;
 
-/**
- * How long the closing lines of the result may be. A gate of boros keeps the last two thousand
- * characters of what it prints, and those lines have to be whole in them.
- */
+// why: a gate of boros keeps the last two thousand characters of what it prints, and the closing lines have to be whole in them; held by "fit whole in what a gate of boros keeps, while every refused line fits there as its place"
 export const MAX_CLOSING_CHARS = 1_800;
 
-/** How many files the closing lines name with the lines where a change went unnoticed. */
-export const MAX_FILES_LISTED = 6;
+// why: boros reads the last 6,000 characters of a log of GitHub, and pnpm and GitHub add a few lines after the list; held by "fit in what is read of a log of GitHub with what comes after them there, however many lines are refused"
+export const MAX_GROWN_CLOSING_CHARS = 5_000;
 
-/** How long the list of the lines of one file may be in the closing lines. */
-export const MAX_LINE_LIST_CHARS = 90;
+export const MAX_LIST_IN_SENTENCE_CHARS = 90;
 
 /** How much code one line of the report quotes. Enough to find the place, short enough to scan. */
 export const MAX_CODE_CHARS = 70;

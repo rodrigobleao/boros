@@ -17,12 +17,15 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     );
   });
 
-  it("says that some were left untried also when another went unnoticed, right before what to do", () => {
+  it("says that some were left untried also when another went unnoticed, before what to do and the line of that one", () => {
     const outcomes = [...noticed(2), outcome("src/price.ts", 3, "`round();` left out")];
     const closing = reportOf(verdictOf(found({ outcomes, lines: 3, notTried: 40 }))).split("\n");
-    expect(closing.slice(-3, -1)).toEqual([
-      "1. src/price.ts:3 `round();` left out",
+    expect(closing.slice(-5)).toEqual([
+      "The work is refused: 1 went unnoticed.",
       "The work is refused: 40 wrong changes that the change offers were not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.",
+      expect.stringMatching(/^For each one, make that change by hand, .* which a reviewer reads\.$/),
+      "The mutation gate refused these lines of the change:",
+      "src/price.ts:3 `round();` left out",
     ]);
   });
 
@@ -56,6 +59,10 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     expect(closing[4]).toBe(SEED_GIVEN);
     expect(closing[5]).toBe(
       "No test of its package fails when this is broken at its top, so none of its wrong changes was tried: src/lazy.ts. First write a test that loads it and fails when it breaks.",
+    );
+    const two = found({ outcomes: [unheld(4)], lines: 1, unheld: ["src/lazy.ts", "src/slow.ts"] });
+    expect(reportOf(verdictOf(two))).toContain(
+      " so none of its wrong changes was tried: src/lazy.ts, src/slow.ts. First write a test ",
     );
   });
 });
@@ -103,12 +110,17 @@ describe("lines that say no test can see them go wrong and name no kind", () => 
       "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
       SEED_GIVEN,
       `The work is refused: 1 line says that no test can see the line below go wrong, and not which kind of line that is. ${KINDS}`,
+      "The mutation gate refused these lines of the change:",
+      "src/types.ts:4 says that no test can see it go wrong, and names no kind of line: only the types need it",
     ]);
     const two = reportOf(
       verdictOf(found({ outcomes: noticed(2), lines: 2, unkinded: [unkinded(4), unkinded(9)] })),
     );
-    expect(two.split("\n").at(-1)).toBe(
+    expect(two.split("\n").slice(-4)).toEqual([
       `The work is refused: 2 lines say that no test can see the line below go wrong, and not which kind of line that is. ${KINDS}`,
-    );
+      "The mutation gate refused these lines of the change:",
+      "src/types.ts:4 says that no test can see it go wrong, and names no kind of line: only the types need it",
+      "src/types.ts:9 says that no test can see it go wrong, and names no kind of line: only the types need it",
+    ]);
   });
 });

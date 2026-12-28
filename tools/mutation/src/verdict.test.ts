@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { found, noticed, outcome, SEED_GIVEN } from "./testing/found.ts";
-import { excusable, ranges, reportOf, verdictOf } from "./verdict.ts";
+import { excusable, reportOf, verdictOf } from "./verdict.ts";
 
 const WHAT_TO_DO =
   "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.";
@@ -37,11 +37,10 @@ describe("the verdict on a change", () => {
         "",
         "Mutation: 201 wrong changes were made to the lines of this change, one at a time, and a test noticed 200. Every one has to be noticed.",
         SEED_GIVEN,
-        "The work is refused: 1 went unnoticed, on these lines:",
-        "packages/cli/src/serve.ts: 143",
-        "The first of them:",
-        "1. packages/cli/src/serve.ts:143 `app.clock` not handed to `TokenAccess`",
+        "The work is refused: 1 went unnoticed.",
         WHAT_TO_DO,
+        "The mutation gate refused these lines of the change:",
+        "packages/cli/src/serve.ts:143 `app.clock` not handed to `TokenAccess`",
       ].join("\n"),
     );
   });
@@ -50,8 +49,8 @@ describe("the verdict on a change", () => {
     const outcomes = [outcome("packages/cli/src/main.ts", 210, "`say(line);` left out", "unreached")];
     const verdict = verdictOf(found({ outcomes, lines: 1 }));
     expect(verdict.passes).toBe(false);
-    expect(reportOf(verdict)).toContain(
-      "1. packages/cli/src/main.ts:210 `say(line);` left out, in code that no test of its package runs\n",
+    expect(reportOf(verdict).split("\n").at(-1)).toBe(
+      "packages/cli/src/main.ts:210 `say(line);` left out, in code that no test of its package runs",
     );
   });
 });
@@ -106,10 +105,14 @@ describe("lines that say no test can see them go wrong", () => {
   it("refuse the work when they are more than may be, though every wrong change that was tried was noticed", () => {
     const verdict = verdictOf(found({ outcomes: noticed(4), excused: excused(3), lines: 7 }));
     expect(verdict.passes).toBe(false);
-    expect(reportOf(verdict).split("\n").slice(-3)).toEqual([
+    expect(reportOf(verdict).split("\n").slice(-7)).toEqual([
       "Mutation: 4 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 3 lines say that no test can see them go wrong.",
       SEED_GIVEN,
       "The work is refused: 3 lines say that no test can see them go wrong, and at most 2 may in a change of this size. Test the ones that can be tested.",
+      "The mutation gate refused these lines of the change:",
+      "src/timer.ts:10 is one of too many lines that say no test can see them go wrong: the timer only keeps the program from ending late",
+      "src/timer.ts:11 is one of too many lines that say no test can see them go wrong: the timer only keeps the program from ending late",
+      "src/timer.ts:12 is one of too many lines that say no test can see them go wrong: the timer only keeps the program from ending late",
     ]);
   });
 
@@ -161,113 +164,5 @@ describe("test files that fail with the code as it is", () => {
     expect(last).toBe(
       "9 test files fail with the code as it is, and could notice nothing: packages/api/src/number-0.test.ts, packages/api/src/number-1.test.ts, ...",
     );
-  });
-});
-
-describe("the closing lines of a refusal", () => {
-  /** A change with many unnoticed wrong changes, in many files, each with a long name. */
-  const many = Array.from({ length: 300 }, (_, index) =>
-    outcome(
-      `packages/adapters/some-long-adapter-name/src/file-number-${index % 9}.ts`,
-      10 + index * 2,
-      `\`const value = aRatherLongFunctionName(withArguments, ${index});\` left out`,
-    ),
-  );
-  const report = reportOf(verdictOf(found({ outcomes: many, lines: 300 })));
-  const closing = report.slice(report.indexOf("Mutation: "));
-
-  it("fit in what a gate keeps of what it prints, whole, with what to do at the very end", () => {
-    expect(closing.length).toBeLessThanOrEqual(1_800);
-    expect(closing.length).toBeGreaterThan(1_500);
-    expect(closing.split("\n")[1]).toBe(SEED_GIVEN);
-    expect(report.endsWith(WHAT_TO_DO)).toBe(true);
-  });
-
-  it("show where every unnoticed change is in a few lines: the files, at most six, each with its lines, cut when too long", () => {
-    const lines = closing.split("\n");
-    expect(lines[2]).toBe("The work is refused: 300 went unnoticed, on these lines:");
-    expect(lines.slice(3, 10)).toEqual([
-      "packages/adapters/some-long-adapter-name/src/file-number-0.ts: 10, 28, 46, 64, 82, 100, 118, 136, 154, 172, 190, 208, 226, 244, 262, 280, 298, 316, 334, ...",
-      "packages/adapters/some-long-adapter-name/src/file-number-1.ts: 12, 30, 48, 66, 84, 102, 120, 138, 156, 174, 192, 210, 228, 246, 264, 282, 300, 318, 336, ...",
-      "packages/adapters/some-long-adapter-name/src/file-number-2.ts: 14, 32, 50, 68, 86, 104, 122, 140, 158, 176, 194, 212, 230, 248, 266, 284, 302, 320, 338, ...",
-      "packages/adapters/some-long-adapter-name/src/file-number-3.ts: 16, 34, 52, 70, 88, 106, 124, 142, 160, 178, 196, 214, 232, 250, 268, 286, 304, 322, 340, ...",
-      "packages/adapters/some-long-adapter-name/src/file-number-4.ts: 18, 36, 54, 72, 90, 108, 126, 144, 162, 180, 198, 216, 234, 252, 270, 288, 306, 324, 342, ...",
-      "packages/adapters/some-long-adapter-name/src/file-number-5.ts: 20, 38, 56, 74, 92, 110, 128, 146, 164, 182, 200, 218, 236, 254, 272, 290, 308, 326, 344, ...",
-      "and 3 more files.",
-    ]);
-  });
-
-  it("name the first unnoticed change word for word, and no second one when it would not fit", () => {
-    expect(closing.split("\n").slice(10)).toEqual([
-      "The first of them:",
-      "1. packages/adapters/some-long-adapter-name/src/file-number-0.ts:10 `const value = aRatherLongFunctionName(withArguments, 0);` left out",
-      WHAT_TO_DO,
-    ]);
-    const second =
-      "\n2. packages/adapters/some-long-adapter-name/src/file-number-1.ts:12 `const value = aRatherLongFunctionName(withArguments, 1);` left out";
-    expect(closing.length + second.length).toBeGreaterThan(1_800);
-  });
-
-  it("name as many of the first ones as fit, beside the same files, when what was done is shorter to say", () => {
-    const shorter = many.map(({ mutant }, index) =>
-      outcome(mutant.file, mutant.line, `\`call(${index});\` left out`),
-    );
-    const said = reportOf(verdictOf(found({ outcomes: shorter, lines: 300 })));
-    const lines = said.slice(said.indexOf("Mutation: ")).split("\n");
-    expect(lines.slice(0, 11)).toEqual(closing.split("\n").slice(0, 11));
-    expect(lines.slice(11)).toEqual([
-      "1. packages/adapters/some-long-adapter-name/src/file-number-0.ts:10 `call(0);` left out",
-      "2. packages/adapters/some-long-adapter-name/src/file-number-1.ts:12 `call(1);` left out",
-      WHAT_TO_DO,
-    ]);
-    const third = "\n3. packages/adapters/some-long-adapter-name/src/file-number-2.ts:14 `call(2);` left out";
-    const length = lines.join("\n").length;
-    expect(length).toBeLessThanOrEqual(1_800);
-    expect(length + third.length).toBeGreaterThan(1_800);
-  });
-
-  it("always name one, however long it is", () => {
-    const huge = outcome("src/a.ts", 1, `\`${"x".repeat(2_500)}\` left out`);
-    const one = reportOf(verdictOf(found({ outcomes: [huge, huge], lines: 2 })));
-    expect(one.slice(one.indexOf("The first of them:")).split("\n")).toHaveLength(3);
-  });
-
-  it("take one more of them when it fits to the last character, and not when it is one too long", () => {
-    const two = (second: string) => [
-      outcome("src/a.ts", 1, "`a();` left out"),
-      outcome("src/a.ts", 2, second),
-    ];
-    const closingOf = (second: string) => {
-      const report = reportOf(verdictOf(found({ outcomes: two(second), lines: 2 })));
-      return report.slice(report.indexOf("Mutation: "));
-    };
-    const short = closingOf("`b();` left out");
-    const filling = "x".repeat(1_800 - short.length);
-
-    const exact = closingOf(`\`b();\` left out${filling}`);
-    expect(exact).toHaveLength(1_800);
-    expect(exact).toContain("\n2. src/a.ts:2 `b();` left out");
-    const over = closingOf(`\`b();\` left out${filling}x`);
-    expect(over).not.toContain("\n2. src/a.ts:2");
-    expect(over).toContain("\n1. src/a.ts:1 `a();` left out\nFor each one,");
-  });
-
-  it("say one more file as one", () => {
-    const seven = Array.from({ length: 7 }, (_, index) =>
-      outcome(`src/file-${index}.ts`, 1, "`a();` left out"),
-    );
-    expect(reportOf(verdictOf(found({ outcomes: seven, lines: 7 })))).toContain(
-      "\nsrc/file-5.ts: 1\nand 1 more file.\n",
-    );
-  });
-});
-
-describe("numbers as a short list", () => {
-  it("joins the ones that follow each other, and keeps the others apart, in rising order and once each", () => {
-    expect(ranges([22, 23, 30, 69, 70, 71, 75])).toBe("22-23, 30, 69-71, 75");
-    expect(ranges([5, 3, 4, 4, 10, 1])).toBe("1, 3-5, 10");
-    expect(ranges([7])).toBe("7");
-    expect(ranges([7, 8])).toBe("7-8");
-    expect(ranges([])).toBe("");
   });
 });
