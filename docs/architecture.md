@@ -1003,6 +1003,17 @@ What the headings and the closing sentences leave of that room is shared alike b
 An end that is longer than its share loses its start, with a mark there.
 When a share would be too small to be of use, the first checks in order are given with their ends, and the others are only named.
 
+A refusal by the mutation gate tells every line that the gate refused, each once, however many shards and checks printed it.
+The mutation tool ends its verdict with a list of those lines, which one fixed line opens, and boros knows a check of the gate by that list and never by its name.
+A list ends at the first line that does not start with a path without spaces, a colon and a number, and then a space or nothing.
+What stands before the first opening line is not taken for a list, since a log is read from its end and may start inside one.
+The lists of all the checks are gathered into one, and an entry says every wrong change that they describe at its line, and what the same outputs say of it outside a list.
+After the heading of the first check come the names of the others that printed a list, and then the refused lines, early enough to be in the part of an old refusal that a later run is told.
+What the first check with a list printed around it, which says what to do, is told as an end like those of the checks without a list, with each repeated line told once, and what the others with a list printed is not told.
+When all of it does not fit in the same 6,000 characters, what is wrong at the lines gives way first, from the last line up, and then the ends, down to the share that is still of use.
+Then the last checks lose their ends and are only named, and the places give way last: none is cut, and a sentence says how many are not told.
+A refusal in which no check printed such a list is told without any of this.
+
 A check has two times, both under `checks` in the project file, so that the queue of the forge is not charged to the work.
 `timeoutMinutes` is the time it has to end, counted from the moment the forge says that it started, however short a time boros has waited.
 `startTimeoutMinutes` is the time it has to be started, counted from the first look of the judgement that found it listed and not started.
@@ -1044,7 +1055,7 @@ When no rung is left the stream is parked as `attempts_exhausted`, and taking it
 
 A refusal of the whole change by these checks, after its last seal or on top of a trunk that moved, may be about lines that any of its steps wrote.
 So boros reads the places that the check printed, each a path, a colon and a number, in all that the adapter answered and before it is cut for the report, and asks the workspaces which steps wrote those lines.
-When several checks refused, those are the places in the ends that the refusal gives.
+When several checks refused, those are the places in the ends that the refusal gives, and among the refused lines of the mutation gate that it tells.
 A path is only looked up among the files that the stream changed, and is never handed to git: one that is none of them names no step.
 The step of a line is the one whose commit last wrote it.
 The number counts lines of the commit that was judged, so when that commit holds another version of the file than the branch, or the line is of the trunk, the steps that changed the file are named in its place.

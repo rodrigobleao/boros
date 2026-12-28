@@ -1,4 +1,8 @@
-import { GateNameSchema, MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
+import {
+  GateNameSchema,
+  LINE_THAT_OPENS_REFUSED_LINES,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
+} from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { describeChecksStartedLate } from "./checks-started-late-contract.ts";
 import { failureOf, type MakeChecks, refusalOf, WHY } from "./checks-under-test.ts";
@@ -108,6 +112,23 @@ export function describeRemoteChecks(name: string, make: MakeChecks): void {
       expect(detail.split("\n").at(-1)).toMatch(
         /^These checks refused the work too: (check-\d\d, )+check-39\.$/,
       );
+    });
+
+    it("tell once a line that two checks list as refused by the mutation gate", async () => {
+      const { checks, project, commit } = await make();
+      const line = "price.ts:12 `round();` left out";
+      const why = ["1 went unnoticed.", LINE_THAT_OPENS_REFUSED_LINES, line].join("\n");
+      const refused = await commit([
+        { kind: "refused", name: "mutation shard 1", why },
+        { kind: "ended-well", name: "lint" },
+        { kind: "refused", name: "mutation", why },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("mutation");
+      expect(detail.split("\n")[0]).toContain("The check mutation ");
+      expect(detail.split("\n").filter((told) => told.includes("price.ts:12"))).toEqual([line]);
+      expect(detail).toContain("mutation shard 1");
+      expect(detail).toContain("\n1 went unnoticed.");
     });
 
     it("refuse the work by the check that refused it, and name last the one that did not end in time", async () => {
