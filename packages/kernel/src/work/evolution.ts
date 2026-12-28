@@ -2,7 +2,7 @@ import type { StreamEvent } from "./events.ts";
 import { holdOn, rememberLatestHold } from "./held.ts";
 import { type Hold, progressWithoutStatusFields } from "./progress.ts";
 import type { Route } from "./run.ts";
-import type { StreamState, StreamStatus } from "./state.ts";
+import type { AnalyzingAtLadderEnd, StreamState, StreamStatus, WhereLadderEnds } from "./state.ts";
 
 /** What the rules that apply an event to a stream share. */
 
@@ -45,6 +45,11 @@ export function from<Status extends StreamStatus>(
  */
 export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
   return { ...progressWithoutStatusFields(state), status: "integrating", head: state.head };
+}
+
+export function whereLadderEnded(analyzing: AnalyzingAtLadderEnd): WhereLadderEnds {
+  const { endedAt, spentMicroUsd, movement, ask, otherHolds } = analyzing;
+  return { ...endedAt, spentMicroUsd, movement, ask, otherHolds };
 }
 
 type PostponedEvent = EventOf<

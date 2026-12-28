@@ -55,6 +55,9 @@ function failAsStartSays(command: StreamCommand, { fails, blamed }: StartOfBoros
   if (fails === "runs" && command.type === "ReportRun" && command.outcome.kind === "succeeded") {
     return { ...command, outcome: { kind: "failed", why: "the rules refuse it", ...named } };
   }
+  if (fails === "runs" && command.type === "ReportAnalysis" && command.outcome.kind !== "stop") {
+    return { ...command, outcome: { kind: "stop", why: "The rules refuse every try." } };
+  }
   if (fails === "reviews" && command.type === "ReportReview" && command.outcome.kind === "approved") {
     return { ...command, outcome: { kind: "rejected", findings: [{ ...FINDING, ...named }] } };
   }

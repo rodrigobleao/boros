@@ -210,6 +210,9 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "AnalystSaidEnd":
     case "AnalystFailed":
     case "AnalystPostponed":
+    case "AnalystAskedAtLadderEnd":
+    case "AnalystSaidGoOnAtLadderEnd":
+    case "AnalystSaidStopAtLadderEnd":
       return saidOfRung(event);
     case "StepSealed":
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${shortCommitShown(event.commit)}`;
@@ -280,6 +283,8 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "AnalystSaidEnd":
     case "AnalystFailed":
     case "AnalystPostponed":
+    case "AnalystSaidGoOnAtLadderEnd":
+    case "AnalystSaidStopAtLadderEnd":
     case "ReviewPassed":
     case "ReviewRejected":
     case "ReviewFailed":

@@ -66,6 +66,7 @@ export {
   type StartOfBoros,
 } from "./installation.ts";
 export { type Label, labelOf, type Places, placesOf } from "./label.ts";
+export { isStopOffered } from "./ladder-end-answer.ts";
 export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts";
 export { type Look, LookSchema } from "./look.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";
@@ -121,7 +122,6 @@ export {
   type RuntimeQuota,
   RuntimeQuotaSchema,
 } from "./quota.ts";
-export type { NamedLine } from "./refused-lines.ts";
 export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./refusing-checks.ts";
 export {
   listenForStop,

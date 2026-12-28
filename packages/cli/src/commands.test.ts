@@ -249,10 +249,11 @@ describe("the report as a person reads it", () => {
       policy: PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1, replan: { times: 0 } }),
     });
     app.world.onRun = () => ({ kind: "failed", why: "w".repeat(400) });
+    app.world.onAnalyze = () => ({ kind: "failed", why: "the analyst crashed" });
     await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps }));
     await work(app, dataDir);
     expect(await overview(app)).toEqual([
-      expect.stringContaining(`books  parked: attempts_exhausted. ${"w".repeat(294)} [cut]  (1 session, `),
+      expect.stringContaining(`books  parked: attempts_exhausted. ${"w".repeat(294)} [cut]  (2 sessions, `),
     ]);
     expect(shortened("w".repeat(160), 160)).toBe("w".repeat(160));
     expect(shortened("w".repeat(161), 160)).toBe(`${"w".repeat(154)} [cut]`);

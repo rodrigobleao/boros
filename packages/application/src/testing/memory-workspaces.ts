@@ -1,6 +1,5 @@
-import type { AddedLine, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { AddedLine, CommitId, EffectId, IntegrationOutcome, NamedLine, StreamId } from "@boros/kernel";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
-import type { NamedLine } from "../refused-lines.ts";
 import { oneLine } from "../text.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";

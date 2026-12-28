@@ -119,7 +119,11 @@ describe("the pull request of a stream that the trunk refused", () => {
       });
 
       const parked = await working(project, (app) => submit(app, project, books), clashingAfterTheRecord);
-      expect(parked).toEqual([expect.stringMatching(/^books {2}parked: attempts_exhausted\. /)]);
+      expect(parked).toEqual([
+        expect.stringMatching(
+          /^books {2}parked: attempts_exhausted\. The scripted analyst stops a work whose step used every try\. /,
+        ),
+      ]);
       expect(await fileAt(remote, "main", "model.txt")).toBe("a magazine");
       const [first] = github.pulls.of(REPOSITORY);
       expect(first).toMatchObject({ number: 1, head: "boros/checks/books", state: "closed", merged: false });

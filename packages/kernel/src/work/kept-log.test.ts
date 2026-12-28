@@ -165,7 +165,17 @@ describe("the kept log", () => {
     ];
     expect(upToTheMerge.reduce(evolve, ABSENT)).toMatchObject({
       status: "integrating",
-      movement: { moved: { steps, findings: [], checks: ["tests"] }, openFindings: [], refusals: [] },
+      movement: {
+        moved: { steps, findings: [], checks: ["tests"] },
+        movedSinceAnyAnalyst: {
+          steps,
+          findings: [],
+          checks: ["tests"],
+          refusals: [{ kind: "gate", gate: "tests", step: 1, lines: [] }],
+        },
+        openFindings: [],
+        refusals: [],
+      },
     });
   });
 

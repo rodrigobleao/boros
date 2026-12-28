@@ -6,6 +6,7 @@ import {
   effectsOfTurn,
   FORECAST_OF_TEST_POLICY,
   gaveUp,
+  noAnalysis,
   noDiagnosis,
   noPlan,
   ONE_STEP,
@@ -15,6 +16,7 @@ import {
   ran,
   refusedForGood,
   resume,
+  saidStop,
   sealed,
   start,
   TWO_STEPS,
@@ -28,6 +30,12 @@ import type { StreamState } from "./state.ts";
 const strongest = { runtime: "claude", model: "the-strongest" };
 const planner = { runtime: "claude", model: "the-planner" };
 const GAVE_UP = { kind: "run_failed", why: "it does not build" } as const;
+const analystAskedAt = (step: number) => ({
+  type: "AnalystAskedAtLadderEnd",
+  step,
+  feedback: GAVE_UP,
+  route: planner,
+});
 
 function naming(routes: object, rest: object = {}): Policy {
   return PolicySchema.parse({
@@ -179,22 +187,17 @@ describe("a stream whose step nothing finished", () => {
       { type: "RunStarted", attempt: 1, route: TEST_POLICY.routes.implement },
     ]);
 
-    const parked = told(all, usual.after, gaveUp, start, gaveUp, start, gaveUp);
-    expect(parked.events).toEqual([
+    const asked = told(all, usual.after, gaveUp, start, gaveUp, start, gaveUp);
+    expect(asked.events).toEqual([
       { type: "RunFailed", step: 0, attempt: 3, usage: { ...NO_USAGE, turns: 1 }, why: "it does not build" },
-      {
-        type: "StreamParked",
-        reason: "attempts_exhausted",
-        detail: "it does not build",
-        causeLiesIn: { kind: "work" },
-      },
+      analystAskedAt(0),
     ]);
   });
 
-  it("is parked by default once the steps of its new plan fail too", () => {
+  it("is parked by default once the steps of its new plan fail too and its analyst says stop", () => {
     const again = told(TEST_POLICY, planned(), start, gaveUp, start, gaveUp, plannedAs(SMALLER));
     expect(again.after).toMatchObject({ status: "ready", replans: 1 });
-    const parked = told(TEST_POLICY, again.after, start, gaveUp, start, gaveUp);
+    const parked = told(TEST_POLICY, again.after, start, gaveUp, start, gaveUp, saidStop);
     expect(parked.after).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
   });
 
@@ -210,19 +213,20 @@ describe("a stream whose step nothing finished", () => {
         why: "The new plan makes the stream 21 steps long, and a stream holds 20.",
         usage: usageAt(1),
       },
-      {
-        type: "StreamParked",
-        reason: "attempts_exhausted",
-        detail: "A new plan of what was left was asked for, and none came. it does not build",
-        causeLiesIn: { kind: "work" },
-      },
+      analystAskedAt(1),
     ]);
   });
 
-  it("is parked for the failure of its step when no new plan comes, and says that one was asked for", () => {
-    const turn = told(DEFAULT, replanning(), noPlan);
-    expect(turn.events).toEqual([
+  it("has its analyst asked when no new plan comes, and is parked for the failure of its step, saying that a plan was asked for, when that one cannot be had", () => {
+    const asked = told(DEFAULT, replanning(), noPlan);
+    expect(asked.events).toEqual([
       { type: "ReplanningFailed", why: "nothing", usage: usageAt(1) },
+      analystAskedAt(1),
+    ]);
+    expect(effectsOfTurn(asked)).toMatchObject([{ kind: "AnalyzeLadderEnd", step: 1, feedback: GAVE_UP }]);
+    const turn = told(DEFAULT, asked.after, noAnalysis);
+    expect(turn.events).toEqual([
+      { type: "AnalystFailed", why: "nothing", usage: usageAt(1) },
       {
         type: "StreamParked",
         reason: "attempts_exhausted",
@@ -232,18 +236,18 @@ describe("a stream whose step nothing finished", () => {
     ]);
     expect(turn.after).toMatchObject({
       status: "parked",
-      at: { status: "replanning", spentMicroUsd: usageAt(1).costMicroUsd, hold: undefined },
+      at: { status: "replanning", spentMicroUsd: 2 * usageAt(1).costMicroUsd, hold: undefined },
     });
     expect(effectsOfTurn(turn)).toEqual([{ kind: "Announce", ending: "parked" }]);
   });
 
   it("is taken up again at the step that failed when no new plan came, also when it is not the last one", () => {
-    const parked = told(DEFAULT, planned(DEFAULT, TWO_STEPS), start, gaveUp, noPlan);
+    const parked = told(DEFAULT, planned(DEFAULT, TWO_STEPS), start, gaveUp, noPlan, saidStop);
     expect(parked.after).toMatchObject({ status: "parked", at: { status: "replanning", step: 0 } });
     expect(told(DEFAULT, parked.after, resume).after).toMatchObject({ status: "ready", step: 0 });
   });
 
-  it("is parked with none of what the gate that refused its work printed, which stays in the event of the refusal", () => {
+  it("is parked, when no analyst could be had, with none of what the gate that refused its work printed, which stays in the event of the refusal", () => {
     const printed = `/home/ana/shop/src/pay.test.ts: ${["ghp", "a1B2".repeat(9)].join("_")} was refused`;
     const refusal = {
       type: "ReportGates",
@@ -257,8 +261,13 @@ describe("a stream whose step nothing finished", () => {
       gate: "tests",
       detail: printed,
     });
-    expect(told(DEFAULT, refused.after, noPlan).events).toEqual([
+    const asked = told(DEFAULT, refused.after, noPlan);
+    expect(asked.events).toEqual([
       { type: "ReplanningFailed", why: "nothing", usage: usageAt(1) },
+      { ...analystAskedAt(0), feedback: { kind: "gate_failed", gate: "tests", detail: printed } },
+    ]);
+    expect(told(DEFAULT, asked.after, noAnalysis).events).toEqual([
+      { type: "AnalystFailed", why: "nothing", usage: usageAt(1) },
       {
         type: "StreamParked",
         reason: "attempts_exhausted",
@@ -271,7 +280,7 @@ describe("a stream whose step nothing finished", () => {
   it("says why it is parked within the size of a summary, however long the failure was", () => {
     const long = { ...gaveUp, outcome: { kind: "failed", why: "x".repeat(MAX_SUMMARY_CHARS) } };
     const failing = told(DEFAULT, planned(DEFAULT, ONE_STEP), start, long);
-    const parked = told(DEFAULT, failing.after, noPlan).after;
+    const parked = told(DEFAULT, failing.after, noPlan, noAnalysis).after;
     if (parked.status !== "parked") throw new Error(parked.status);
     expect(parked.detail).toHaveLength(MAX_SUMMARY_CHARS);
     expect(parked.detail.startsWith("A new plan of what was left was asked for, and none came. xxx")).toBe(

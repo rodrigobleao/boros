@@ -57,7 +57,7 @@ function worldWhereRunsGiveUp(diagnosis: object): FakeWorld {
 }
 
 const REVIEWED_TWICE = ["implement", "review", "implement", "review"];
-const GIVEN_UP_TWICE = ["implement", "diagnose", "implement"];
+const GIVEN_UP_TWICE_AND_ANALYZED = ["implement", "diagnose", "implement", "analyze"];
 
 describe("a stream whose review refuses once more after a repair", () => {
   it("is parked with its cause in the rule that refuses what the review asks, when the run named that rule", async () => {
@@ -90,11 +90,11 @@ describe("a stream whose review refuses once more after a repair", () => {
   });
 });
 
-describe("a stream whose tries end after a diagnosis", () => {
+describe("a stream whose tries end after a diagnosis, and whose analyst says to stop", () => {
   it("is parked with its cause in the gate that the diagnosis named", async () => {
     const world = worldWhereRunsGiveUp({ partOfBoros: { kind: "gate", name: GATE_FILE } });
     const { purposes, park } = await parkOfStreamIn(world, DIAGNOSED_THEN_RESCUED);
-    expect(purposes).toEqual(GIVEN_UP_TWICE);
+    expect(purposes).toEqual(GIVEN_UP_TWICE_AND_ANALYZED);
     expect(park).toMatchObject({ type: "StreamParked", reason: "attempts_exhausted" });
     expect(park).toHaveProperty("causeLiesIn", {
       kind: "boros",
@@ -104,7 +104,7 @@ describe("a stream whose tries end after a diagnosis", () => {
 
   it("is parked with its cause in the work, when nobody named a part of boros", async () => {
     const { purposes, park } = await parkOfStreamIn(worldWhereRunsGiveUp({}), DIAGNOSED_THEN_RESCUED);
-    expect(purposes).toEqual(GIVEN_UP_TWICE);
+    expect(purposes).toEqual(GIVEN_UP_TWICE_AND_ANALYZED);
     expect(park).toMatchObject({ type: "StreamParked", reason: "attempts_exhausted" });
     expect(park).toHaveProperty("causeLiesIn", { kind: "work" });
   });

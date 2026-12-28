@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "stock-count-event-53",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 53,
+    "causedBy": "stock-count-command-51",
+    "occurredAt": 1766790180000
+  },
+  "body": {
+    "type": "AnalystSaidGoOnAtLadderEnd",
+    "why": "Each round was refused on other lines, and only the count of the last page is left.",
+    "usage": {
+      "inputTokens": 1500,
+      "cacheWriteTokens": 400,
+      "cacheReadTokens": 5200,
+      "outputTokens": 380,
+      "costMicroUsd": 26000,
+      "durationMs": 71000,
+      "turns": 9
+    }
+  }
+}

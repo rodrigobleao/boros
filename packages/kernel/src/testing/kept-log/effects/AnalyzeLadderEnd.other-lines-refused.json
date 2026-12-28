@@ -1,0 +1,49 @@
+{
+  "kind": "AnalyzeLadderEnd",
+  "step": 1,
+  "attempt": 3,
+  "title": "Count the stock",
+  "instructions": "Count what is left after each order, and show it on the page of the product.",
+  "intent": "Count the stock of the shop.",
+  "steps": 2,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "feedback": {
+    "kind": "gate_failed",
+    "gate": "tests",
+    "detail": "src/stock.ts:41 the count of the stock is one too low"
+  },
+  "moved": {
+    "steps": [
+      {
+        "step": 0,
+        "title": "Keep the stock"
+      }
+    ],
+    "findings": [
+      {
+        "path": "src/product.ts",
+        "problem": "The page shows the stock of another product."
+      }
+    ],
+    "checks": ["types"],
+    "refusals": [
+      {
+        "kind": "clash",
+        "step": 1,
+        "lines": ["src/orders.ts", "src/stock.ts"]
+      },
+      {
+        "kind": "gate",
+        "gate": "tests",
+        "step": 1,
+        "lines": ["src/stock.ts:41"]
+      }
+    ]
+  },
+  "goOn": "may_be_answered",
+  "ask": 53
+}

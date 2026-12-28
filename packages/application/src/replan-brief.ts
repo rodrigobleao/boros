@@ -142,6 +142,26 @@ function describeStepThatFailed(input: ReplanBriefInput, failure: StepFailure): 
   };
 }
 
+function tellWhyAnalystAskedForPlan(why: string): string {
+  return `Why the analyst asked for a new plan:\n${why}`;
+}
+
+const FRAME_OF_WORK_AT_LADDER_END =
+  "You are planning again what is left of a piece of work in this repository. One of its steps used every try it had and never passed, and an analyst that read the work asked for a new plan of the rest, so that step and the steps after it get a new plan. You may read and run anything here, and change nothing.";
+
+function describeWorkAtLadderEnd(
+  input: ReplanBriefInput,
+  why: string,
+  ladderEndedOn: StepFailure,
+): ReplanBriefParts {
+  const { whatHappened, answer } = describeStepThatFailed(input, ladderEndedOn);
+  return {
+    frame: FRAME_OF_WORK_AT_LADDER_END,
+    whatHappened: [tellWhyAnalystAskedForPlan(why), ...whatHappened],
+    answer,
+  };
+}
+
 const FRAME_OF_WORK_PAST_FORECAST =
   "You are planning again what is left of a piece of work in this repository. The work has cost more than was forecast, and an analyst that read it asked for a new plan of the rest, so the step that the work is at and the steps after it get a new plan. You may read and run anything here, and change nothing.";
 
@@ -156,7 +176,7 @@ function describeWorkPastForecast(input: ReplanBriefInput, why: string): ReplanB
   return {
     frame: FRAME_OF_WORK_PAST_FORECAST,
     whatHappened: [
-      `Why the analyst asked for a new plan:\n${why}`,
+      tellWhyAnalystAskedForPlan(why),
       listStepsWithTheirState(plan, step, "the work is at this step"),
       `The step that the work is at was asked like this:\n${showStepAsAsked(plan, step)}`,
       laterTold(plan, step),
@@ -206,7 +226,9 @@ function describeWhyPlannedAgain(input: ReplanBriefInput): ReplanBriefParts {
     case "review_rejected":
       return describeReviewedChange(input, feedback.findings);
     case "asked_by_analyst":
-      return describeWorkPastForecast(input, feedback.why);
+      return feedback.ladderEndedOn === undefined
+        ? describeWorkPastForecast(input, feedback.why)
+        : describeWorkAtLadderEnd(input, feedback.why, feedback.ladderEndedOn);
     case "run_failed":
     case "out_of_reach":
     case "past_limit":

@@ -1,21 +1,41 @@
 import type { StreamEvent } from "./events.ts";
-import { afterPutOff, type EventOf, from, type StateIn } from "./evolution.ts";
-import { startMovementOver } from "./movement.ts";
+import { afterPutOff, type EventOf, from, inconsistent, isIn, whereLadderEnded } from "./evolution.ts";
+import { keptAt } from "./evolve-steering.ts";
+import { rememberClashWithTrunk } from "./evolve-step.ts";
+import { type Movement, startMovementOver, startMovementOverAtLadderEnd } from "./movement.ts";
 import { progressWithoutStatusFields } from "./progress.ts";
-import type { StreamState } from "./state.ts";
+import { readWhatRefusalIsAbout } from "./refusal.ts";
+import { resumeParkedStream } from "./resume.ts";
+import {
+  type AnalyzingAtLadderEnd,
+  type AnalyzingPastForecast,
+  isWhereLadderEnds,
+  type StreamState,
+} from "./state.ts";
 
-type AnalystAnswered = EventOf<
-  "AnalystSaidGoOn" | "AnalystSaidReplan" | "AnalystSaidEnd" | "AnalystFailed" | "AnalystPostponed"
->;
-type AnalystEvent = EventOf<"AnalystAsked"> | AnalystAnswered;
+type AnsweredPastForecast = EventOf<"AnalystSaidGoOn" | "AnalystSaidEnd">;
+type AnsweredAtLadderEnd = EventOf<"AnalystSaidGoOnAtLadderEnd" | "AnalystSaidStopAtLadderEnd">;
+type AnsweredEitherQuestion = EventOf<"AnalystSaidReplan" | "AnalystFailed" | "AnalystPostponed">;
+type AnalystEvent =
+  | EventOf<"AnalystAsked" | "AnalystAskedAtLadderEnd">
+  | AnsweredPastForecast
+  | AnsweredAtLadderEnd
+  | AnsweredEitherQuestion;
+
+export const EVENTS_THAT_ASK_AN_ANALYST = [
+  "AnalystAsked",
+  "AnalystAskedAtLadderEnd",
+  "AnalystFailed",
+  "AnalystPostponed",
+] as const satisfies readonly AnalystEvent["type"][];
 
 const ANALYST_EVENTS: ReadonlySet<StreamEvent["type"]> = new Set<AnalystEvent["type"]>([
-  "AnalystAsked",
+  ...EVENTS_THAT_ASK_AN_ANALYST,
   "AnalystSaidGoOn",
   "AnalystSaidReplan",
   "AnalystSaidEnd",
-  "AnalystFailed",
-  "AnalystPostponed",
+  "AnalystSaidGoOnAtLadderEnd",
+  "AnalystSaidStopAtLadderEnd",
 ]);
 
 export function isAnalystEvent(event: StreamEvent): event is AnalystEvent {
@@ -26,6 +46,7 @@ function afterAnalystAsked(state: StreamState, event: EventOf<"AnalystAsked">): 
   return from(state, "ready", event, (ready) => ({
     ...progressWithoutStatusFields(ready),
     status: "analyzing",
+    question: "past_forecast",
     route: event.route,
     standsInFor: event.standsInFor,
     forecast: event.forecast,
@@ -36,39 +57,66 @@ function afterAnalystAsked(state: StreamState, event: EventOf<"AnalystAsked">): 
   }));
 }
 
-function readyAsBeforeAnalystWasAsked(
-  analyzing: StateIn<"analyzing">,
-  spentMicroUsd: number,
-): StateIn<"ready"> {
+function afterAnalystAskedAtLadderEnd(
+  state: StreamState,
+  event: EventOf<"AnalystAskedAtLadderEnd">,
+): StreamState {
+  if (!isWhereLadderEnds(state)) return inconsistent(state, event);
   return {
-    ...progressWithoutStatusFields(analyzing),
-    status: "ready",
-    spentMicroUsd,
-    hold: analyzing.holdOfRun,
+    ...progressWithoutStatusFields(state),
+    status: "analyzing",
+    question: "ladder_end",
+    route: event.route,
+    standsInFor: undefined,
+    failure: event.feedback,
+    endedAt: state,
+    movement: rememberClashWithTrunk(state, event),
+    failures: 0,
+    refused: undefined,
+    hold: undefined,
   };
 }
 
-function afterAnalystAnswered(state: StreamState, event: AnalystAnswered): StreamState {
+function afterAnsweredPastForecast(state: StreamState, event: AnsweredPastForecast): StreamState {
+  if (!isIn(state, "analyzing") || state.question !== "past_forecast") return inconsistent(state, event);
+  return {
+    ...progressWithoutStatusFields(state),
+    status: "ready",
+    spentMicroUsd: state.spentMicroUsd + event.usage.costMicroUsd,
+    hold: state.holdOfRun,
+    movement: startMovementOver(state.movement),
+    ...(event.type === "AnalystSaidGoOn" ? { forecast: event.forecast } : {}),
+  };
+}
+
+function afterAnsweredAtLadderEnd(state: StreamState, event: AnsweredAtLadderEnd): StreamState {
+  if (!isIn(state, "analyzing") || state.question !== "ladder_end") return inconsistent(state, event);
+  const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
+  if (event.type === "AnalystSaidStopAtLadderEnd") {
+    return { ...state, spentMicroUsd, movement: startMovementOverAtLadderEnd(state.movement) };
+  }
+  const refusal = readWhatRefusalIsAbout(state.failure, state.step);
+  const movement = startMovementOverAtLadderEnd(state.movement, refusal);
+  const at = keptAt(whereLadderEnded({ ...state, spentMicroUsd, movement }));
+  return resumeParkedStream({ reason: "attempts_exhausted", at });
+}
+
+function movementOnceReplanSaid(analyzing: AnalyzingPastForecast | AnalyzingAtLadderEnd): Movement {
+  return analyzing.question === "past_forecast"
+    ? startMovementOver(analyzing.movement)
+    : startMovementOverAtLadderEnd(analyzing.movement);
+}
+
+function afterAnsweredEitherQuestion(state: StreamState, event: AnsweredEitherQuestion): StreamState {
   return from(state, "analyzing", event, (analyzing) => {
     const spentMicroUsd = analyzing.spentMicroUsd + event.usage.costMicroUsd;
     switch (event.type) {
-      case "AnalystSaidGoOn":
-        return {
-          ...readyAsBeforeAnalystWasAsked(analyzing, spentMicroUsd),
-          forecast: event.forecast,
-          movement: startMovementOver(analyzing.movement),
-        };
       case "AnalystSaidReplan":
         return {
           ...analyzing,
           spentMicroUsd,
           faultOutside: undefined,
-          movement: startMovementOver(analyzing.movement),
-        };
-      case "AnalystSaidEnd":
-        return {
-          ...readyAsBeforeAnalystWasAsked(analyzing, spentMicroUsd),
-          movement: startMovementOver(analyzing.movement),
+          movement: movementOnceReplanSaid(analyzing),
         };
       case "AnalystFailed":
         return {
@@ -88,5 +136,20 @@ function afterAnalystAnswered(state: StreamState, event: AnalystAnswered): Strea
 }
 
 export function afterAnalyst(state: StreamState, event: AnalystEvent): StreamState {
-  return event.type === "AnalystAsked" ? afterAnalystAsked(state, event) : afterAnalystAnswered(state, event);
+  switch (event.type) {
+    case "AnalystAsked":
+      return afterAnalystAsked(state, event);
+    case "AnalystAskedAtLadderEnd":
+      return afterAnalystAskedAtLadderEnd(state, event);
+    case "AnalystSaidGoOn":
+    case "AnalystSaidEnd":
+      return afterAnsweredPastForecast(state, event);
+    case "AnalystSaidGoOnAtLadderEnd":
+    case "AnalystSaidStopAtLadderEnd":
+      return afterAnsweredAtLadderEnd(state, event);
+    case "AnalystSaidReplan":
+    case "AnalystFailed":
+    case "AnalystPostponed":
+      return afterAnsweredEitherQuestion(state, event);
+  }
 }

@@ -1,5 +1,5 @@
-import type { NamedLine, ProjectConfig } from "@boros/application";
-import { type CommitId, CommitIdSchema, type StreamId } from "@boros/kernel";
+import type { ProjectConfig } from "@boros/application";
+import { type CommitId, CommitIdSchema, type NamedLine, type StreamId } from "@boros/kernel";
 import { pathsChangedBetween } from "./changes.ts";
 import { branchHead } from "./checkout.ts";
 import { git, gitOutput, trunkOf } from "./git.ts";

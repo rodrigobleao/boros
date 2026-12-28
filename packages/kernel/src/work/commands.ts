@@ -131,6 +131,8 @@ const AnalysisOutcomeSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("replan"), why: SummarySchema.min(1) }),
   z.object({ kind: z.literal("end"), why: SummarySchema.min(1) }),
+  z.object({ kind: z.literal("go_on_anew"), why: SummarySchema.min(1) }),
+  z.object({ kind: z.literal("stop"), why: SummarySchema.min(1) }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   PostponedSchema,
 ]);

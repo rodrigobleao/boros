@@ -268,16 +268,16 @@ describe("a change that is committed and sent back", () => {
     });
   });
 
-  it("is parked when a run that repairs it runs out of attempts after the rescue, and is never diagnosed", () => {
+  it("has its analyst asked when a run that repairs it runs out of attempts after the rescue, and is never diagnosed", () => {
     const repairing = told(twoRounds, reviewing(twoRounds), rejected, start, gaveUp, start, gaveUp);
     expect(repairing.events).toMatchObject([
       { type: "RunFailed" },
       { type: "StepRetryGranted", attempt: 3, rescue: true, clean: false, newSession: true },
     ]);
-    const parked = told(twoRounds, repairing.after, start, gaveUp);
-    expect(parked.events).toMatchObject([
+    const asked = told(twoRounds, repairing.after, start, gaveUp);
+    expect(asked.events).toMatchObject([
       { type: "RunFailed" },
-      { type: "StreamParked", reason: "attempts_exhausted" },
+      { type: "AnalystAskedAtLadderEnd", feedback: GAVE_UP },
     ]);
   });
 });

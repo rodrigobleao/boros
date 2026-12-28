@@ -1,0 +1,17 @@
+{
+  "type": "ReportAnalysis",
+  "ask": 31,
+  "outcome": {
+    "kind": "go_on_anew",
+    "why": "Each round was refused on other lines, and only the count of the last page is left."
+  },
+  "usage": {
+    "inputTokens": 1500,
+    "cacheWriteTokens": 400,
+    "cacheReadTokens": 5200,
+    "outputTokens": 380,
+    "costMicroUsd": 26000,
+    "durationMs": 71000,
+    "turns": 9
+  }
+}

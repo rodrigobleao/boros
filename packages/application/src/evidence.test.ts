@@ -85,8 +85,8 @@ describe("what boros measured in the work of a project", () => {
 
     const facts = [
       "parked: improve-tests, cancelled » 1 time. The last time: The stream was cancelled.",
-      "parked: broken-a, attempts_exhausted » 1 time. The last time: The gate tests failed.",
-      "parked: broken-z, attempts_exhausted » 1 time. The last time: The gate tests failed.",
+      "parked: broken-a, attempts_exhausted » 1 time. The last time: No try of the step passed.",
+      "parked: broken-z, attempts_exhausted » 1 time. The last time: No try of the step passed.",
       "gate: tests » refused work 6 times in 2 streams. The last time: 1 failed",
       "flaky: lint » refused work 1 time in 1 stream, and passed when asked again on the same work",
       "review: src/price.ts » 2 findings in 1 stream. The last one: A negative price is taken.",
@@ -95,6 +95,8 @@ describe("what boros measured in the work of a project", () => {
       "ladder: broken-z » was handed to the rescue, and is parked, attempts_exhausted",
       // The sessions of the fake runtime say they took no time, and its gates take none: all of it was a wait.
       "long: books » took 6 sessions and 0 minutes for 1 step after a wait of 26 minutes, and is merged",
+      "long: broken-a » took 4 sessions and 0 minutes for 1 step after a wait of 9 minutes, and is parked",
+      "long: broken-z » took 4 sessions and 0 minutes for 1 step after a wait of 9 minutes, and is parked",
       "again: a run ended without its work: The run passed its limit of 30 minutes. » 1 time in 1 stream",
       "again: a stream met other work in the trunk and was put on top of it » 1 time in 1 stream",
       "own: improve-tests » boros asked for it by itself, and it is parked, cancelled",
@@ -108,7 +110,7 @@ describe("what boros measured in the work of a project", () => {
     ];
     expect(evidence.facts).toEqual(facts);
     expect(evidence.text).toBe([HEADING, ...facts.map((fact) => `- ${fact}`)].join("\n"));
-    expect(evidence.signals).toBe(12);
+    expect(evidence.signals).toBe(14);
   });
 
   it("is the same text whenever it is read on one day, and loses what is older than seven whole days", async () => {

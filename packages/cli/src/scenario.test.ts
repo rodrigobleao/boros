@@ -61,7 +61,7 @@ describe("a scripted request, with real git, a real database and a real gate", (
     expect(await branchesOf(repository, "boros/*")).toBe("");
   });
 
-  it("is parked when its gate keeps failing and no new plan of it comes, with the trunk untouched and the evidence kept", async () => {
+  it("is parked when its gate keeps failing, no new plan of it comes and its analyst says stop, with the trunk untouched and the evidence kept", async () => {
     const trunkBefore = await commitAt(installed.project.repository, "main");
     const broken = requestOf("broken", {
       title: "Write a broken file",
@@ -73,7 +73,7 @@ describe("a scripted request, with real git, a real database and a real gate", (
     // By default what is left is planned again, and the runtime of these tests has no new plan to give.
     expect(lines).toEqual([
       expect.stringMatching(
-        /^broken {2}parked: attempts_exhausted\. A new plan of what was left was asked for, and none came\. The gate check failed\. It reported: exit code 1 {2}\(3 sessions, /,
+        /^broken {2}parked: attempts_exhausted\. The scripted analyst stops a work whose step used every try\. It reported: exit code 1 {2}\(4 sessions, /,
       ),
     ]);
     expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);
@@ -252,12 +252,16 @@ describe.skipIf(!canSandbox)(
         await work(app, installed.dataDir);
 
         expect(await overview(app)).toEqual([
-          expect.stringMatching(/^books {2}parked: attempts_exhausted\. The gate escape failed\./),
+          expect.stringMatching(
+            /^books {2}parked: attempts_exhausted\. The scripted analyst stops a work whose step used every try\./,
+          ),
         ]);
         expect(existsSync(escaped)).toBe(false);
         const first = readdirSync(join(installed.dataDir, "evidence", "books"))[0] ?? "";
-        const passed = join(installed.dataDir, "evidence", "books", first, "1-check", "result.json");
-        expect(JSON.parse(readFileSync(passed, "utf8"))).toMatchObject({ exitCode: 0 });
+        const round = join(installed.dataDir, "evidence", "books", first);
+        const exitOf = (gate: string) => JSON.parse(readFileSync(join(round, gate, "result.json"), "utf8"));
+        expect(exitOf("1-check")).toMatchObject({ exitCode: 0 });
+        expect(exitOf("2-escape")).toMatchObject({ exitCode: 1 });
       } finally {
         await app.store.close();
       }

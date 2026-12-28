@@ -88,7 +88,8 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
   [
     "analyze",
     [
-      ...inApplication("carry-out-analysis", "analyst-brief", "analyst-answer", "analyzed-work", "rounds"),
+      ...inApplication("carry-out-analysis", "analyst-brief", "analyst-answer"),
+      ...inApplication("ladder-end-brief", "ladder-end-answer", "analyzed-work", "rounds"),
       ...inApplication("replan-brief", "diagnose-brief", "text"),
       inKernel("decide-analyst"),
       inKernel("decision"),
@@ -152,6 +153,7 @@ describe("a brief that is named as the part of boros at fault", () => {
     ["the file of a limit that it tells", inKernel("plan"), "plan"],
     ["a file of the kernel", inKernel("decide-analyst"), "analyze"],
     ["its file, written from the folder itself", "./packages/application/src/replan-brief.ts", "replan"],
+    ["the file that writes its other question", "packages/application/src/ladder-end-brief.ts", "analyze"],
     ["a file that makes other briefs too", "packages/application/src/comment-rule.ts", "review"],
     ["the step text of two briefs", stepText("plan"), "plan"],
   ])("is recorded whole when it is named by %s", async (_what, file, work) => {

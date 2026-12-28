@@ -21,7 +21,7 @@ import type {
 } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
-import { goOnWhenOffered } from "./analysis.ts";
+import { answerAsFakeAnalyst } from "./analysis.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { FakeNotifier } from "./fake-notifier.ts";
@@ -83,7 +83,7 @@ export class FakeWorld
   onDiagnose: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => DIAGNOSED;
   /** What a planner answers when it plans again what is left of a stream: one step, unless a test says otherwise. */
   onReplan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
-  onAnalyze: (request: RunRequest) => unknown = goOnWhenOffered;
+  onAnalyze: (request: RunRequest) => unknown = answerAsFakeAnalyst;
   /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
   onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
   /**

@@ -16,6 +16,7 @@ import {
 import { carryOutAnalysis } from "./carry-out-analysis.ts";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "./carry-out-gates.ts";
+import { carryOutLadderEndAnalysis } from "./carry-out-ladder-end-analysis.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
@@ -165,6 +166,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutReplanning(app, project, pending, effect);
     case "AnalyzeSpending":
       return carryOutAnalysis(app, project, pending, effect);
+    case "AnalyzeLadderEnd":
+      return carryOutLadderEndAnalysis(app, project, pending, effect);
     case "RunGates":
       return carryOutGates(app, project, pending, effect);
     case "AwaitChecks":

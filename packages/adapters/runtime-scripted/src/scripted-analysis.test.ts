@@ -20,8 +20,13 @@ it.each([
     ["replan", "end"],
     { answer: "end", why: "The scripted analyst ends a work in which nothing moved." },
   ],
+  [
+    "stop for a person when that is offered, as when a step used every try",
+    ["go_on", "replan", "stop"],
+    { answer: "stop", why: "The scripted analyst stops a work whose step used every try." },
+  ],
 ])(
-  "lets a work that passed its forecast %s, in one turn, touching no folder",
+  "has a work that an analyst is asked about %s, in one turn, touching no folder",
   async (_what, offered, answer) => {
     const actions = [{ kind: "write", path: "file.txt", content: "not for an analyst" }];
     const report = await new ScriptedRuntime().start(

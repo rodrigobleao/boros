@@ -7,7 +7,7 @@ import type { Place } from "./place.ts";
 import type { CommitId, ParkReason } from "./plan.ts";
 import type { Aside, Asked, Hold, Progress } from "./progress.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Feedback, GateFailure, Route, StepFailure } from "./run.ts";
+import type { AttemptsExhaustedFailure, Feedback, GateFailure, Route, StepFailure } from "./run.ts";
 
 /**
  * The refusals of the gates that do not count yet against the work as it is: after each of them the
@@ -54,6 +54,28 @@ type WaitingForChecksOfWholeChange = {
 
 type HoldsOfWaitingStream = { readonly hold: Hold | undefined } & Aside;
 
+type AskingAnalyst = {
+  readonly status: "analyzing";
+  readonly route: Route;
+  readonly standsInFor: Route | undefined;
+  readonly failures: number;
+  readonly refused: string | undefined;
+  readonly hold: Hold | undefined;
+} & Progress;
+
+export type AnalyzingPastForecast = AskingAnalyst & {
+  readonly question: "past_forecast";
+  readonly forecast: Forecast;
+  readonly holdOfRun: Hold | undefined;
+};
+
+export type AnalyzingAtLadderEnd = AskingAnalyst & {
+  readonly question: "ladder_end";
+  readonly failure: AttemptsExhaustedFailure;
+  readonly endedAt: WhereLadderEnds;
+  readonly holdOfRun?: never;
+};
+
 /**
  * A stream that has work ahead of it and that nobody told to stop. Each status says what the stream
  * is waiting for:
@@ -87,16 +109,8 @@ export type Steady =
   | ({ readonly status: "verifying" } & Judged & Progress)
   | ({ readonly status: "diagnosing" } & Climbing<StepFailure>)
   | ({ readonly status: "replanning"; readonly holdOfRun: Hold | undefined } & Climbing<Feedback>)
-  | ({
-      readonly status: "analyzing";
-      readonly route: Route;
-      readonly standsInFor: Route | undefined;
-      readonly forecast: Forecast;
-      readonly failures: number;
-      readonly refused: string | undefined;
-      readonly hold: Hold | undefined;
-      readonly holdOfRun: Hold | undefined;
-    } & Progress)
+  | AnalyzingPastForecast
+  | AnalyzingAtLadderEnd
   | ({ readonly status: "sealing" } & Progress)
   | WaitingForChecksOfWholeChange
   | ({ readonly status: "assessing"; readonly head: CommitId } & Progress)
@@ -117,6 +131,13 @@ export type Steady =
     } & Progress)
   | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
   | ({ readonly status: "reverifying"; readonly head: CommitId } & Judged & Progress);
+
+export type WhereLadderEnds = Extract<
+  Steady,
+  {
+    readonly status: "running" | "verifying" | "checking" | "diagnosing" | "integrating" | "replanning";
+  }
+>;
 
 /**
  * A stream while an agent works for it: its planning, a run of a step, the diagnosis of a step, a
@@ -224,6 +245,15 @@ const AT_WORK: ReadonlySet<StreamStatus> = new Set([
   "reviewing",
 ]);
 
+const WHERE_LADDER_ENDS: ReadonlySet<StreamStatus> = new Set([
+  "running",
+  "verifying",
+  "checking",
+  "diagnosing",
+  "integrating",
+  "replanning",
+]);
+
 /**
  * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
  * again. A parked one moves only when someone who answers for it takes it up again or lets its
@@ -267,6 +297,10 @@ export function isAtWork(state: StreamState): state is AtWork {
   return AT_WORK.has(state.status);
 }
 
+export function isWhereLadderEnds(state: StreamState): state is WhereLadderEnds {
+  return WHERE_LADDER_ENDS.has(state.status);
+}
+
 export function holdWaitedOutBy(state: AtWork): Hold | undefined {
   const workThatMayCarryAHold: { readonly status: StreamStatus; readonly hold?: Hold | undefined } = state;
   return workThatMayCarryAHold.hold;
@@ -275,7 +309,7 @@ export function holdWaitedOutBy(state: AtWork): Hold | undefined {
 type Parked = Extract<StreamState, { status: "parked" }>;
 
 /** Why a parked stream stopped first. A cancel that came after does not change what going on means. */
-export function stoppedFor(state: Parked): ParkReason {
+export function stoppedFor(state: Pick<Parked, "reason" | "cancelledFrom">): ParkReason {
   return state.cancelledFrom ?? state.reason;
 }
 

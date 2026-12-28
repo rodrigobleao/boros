@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Policy } from "../policy/policy.ts";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, policyWithLadderSoonAtItsEnd } from "../testing/arbitraries.ts";
 import { effectsOfTurn } from "../testing/telling.ts";
 import { apply, type Turn, walk } from "../testing/walk.ts";
 import { CLASHING_WITH_TRUNK } from "../testing/walk-examples.ts";
@@ -9,6 +9,7 @@ import type { Clashing } from "./clashing-paths.ts";
 import type { StreamCommand } from "./commands.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+const SAME_WALKS_EVERY_TIME = { numRuns: 1_000, seed: 1 };
 
 type ClashTurn = { readonly turn: Turn; readonly clashing: Clashing | undefined };
 
@@ -30,8 +31,11 @@ function twinOf({ turn, clashing }: ClashTurn, limits: Policy): Turn {
   return apply(turn.before, clashReportToldOtherwise(turn.command, clashing), limits);
 }
 
+const WHERE_LINES_OF_CLASH_ARE_KEPT = ["clashing", "refusals", "refusalsOfStep", "goOn"];
+
 function withoutClashingPaths(said: unknown): unknown {
-  return JSON.parse(JSON.stringify(said, (key, held) => (key === "clashing" ? undefined : held)));
+  const keptOut = (key: string) => WHERE_LINES_OF_CLASH_ARE_KEPT.includes(key);
+  return JSON.parse(JSON.stringify(said, (key, held) => (keptOut(key) ? undefined : held)));
 }
 
 function whatTurnLeadsTo(turn: Turn): unknown {
@@ -39,7 +43,7 @@ function whatTurnLeadsTo(turn: Turn): unknown {
 }
 
 describe("what a clash says of its paths", () => {
-  it("changes nothing else of what the stream decides, holds and asks for", async () => {
+  it("changes nothing else of what the stream decides, holds and asks for, but what its refusals are about and so whether an analyst may let it go on", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, fc.boolean(), (steps, limits, picks, withNoise) => {
         for (const clash of clashesHeardIn(walk(steps, limits, picks, withNoise))) {
@@ -49,22 +53,24 @@ describe("what a clash says of its paths", () => {
     );
   });
 
-  it("is in the retry as the trunk reported it, and in no event that parks the stream", async () => {
+  it("is in the retry or in the question at the end of the ladder as the trunk reported it, and one of the two follows every clash", async () => {
+    const followedBy = new Set<string>();
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         for (const { turn, clashing } of clashesHeardIn(walk(steps, limits, picks, true))) {
           const [event, ...others] = turn.events;
           expect(others).toEqual([]);
-          if (event?.type === "StepRetryGranted") {
-            const said = clashing === undefined ? {} : { clashing };
-            expect(event.feedback).toStrictEqual({ kind: "conflict", ...said });
-          } else {
-            expect(event?.type).toBe("StreamParked");
-            expect(withoutClashingPaths(event)).toEqual(event);
+          if (event?.type !== "StepRetryGranted" && event?.type !== "AnalystAskedAtLadderEnd") {
+            throw new Error(`A clash was followed by ${event?.type}.`);
           }
+          const said = clashing === undefined ? {} : { clashing };
+          expect(event.feedback).toStrictEqual({ kind: "conflict", ...said });
+          followedBy.add(event.type);
         }
       }),
+      SAME_WALKS_EVERY_TIME,
     );
+    expect(followedBy).toEqual(new Set(["StepRetryGranted", "AnalystAskedAtLadderEnd"]));
   });
 
   it("is said by some of the clashes of the walks, and not by others, of those that a retry follows", async () => {

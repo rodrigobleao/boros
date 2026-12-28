@@ -63,6 +63,12 @@ describe("the refusal of a gate that a stream is parked for", () => {
     { type: "ReplanningStarted", step: 0, feedback, route },
     { type: "ReplanningPostponed", ...putOff },
     { type: "ReplanningFailed", why: "It said nothing.", usage: NO_USAGE },
+    { type: "AnalystAskedAtLadderEnd", step: 0, feedback, route },
+    { type: "AnalystFailed", why: "It said nothing.", usage: NO_USAGE },
+    { type: "AnalystPostponed", ...putOff },
+    { type: "AnalystSaidGoOnAtLadderEnd", why: "One line is left.", usage: NO_USAGE },
+    { type: "AnalystSaidReplan", why: "It is two steps.", usage: NO_USAGE },
+    { type: "AnalystSaidStopAtLadderEnd", why: "No try would pass.", usage: NO_USAGE },
   ])("is found past $type, which tries nothing", (between) => {
     expect(refusalBehindParkAfterPlanAnd(refusedByTests, between, parkedForTests)).toEqual(REFUSAL);
   });
@@ -75,7 +81,7 @@ describe("the refusal of a gate that a stream is parked for", () => {
     expect(refusalBehindParkAfterPlanAnd(...bodies)).toEqual(REFUSAL);
   });
 
-  it("is found in the log of a stream whose diagnosis and new plan were asked for and did not come", async () => {
+  it("is found in the log of a stream whose diagnosis and new plan were asked for and did not come, and whose analyst says stop", async () => {
     const strongest = { runtime: "other-family", model: "strongest" };
     const policy = PolicySchema.parse({
       ...TEST_POLICY,
@@ -97,6 +103,8 @@ describe("the refusal of a gate that a stream is parked for", () => {
       "DiagnosisFailed",
       "ReplanningStarted",
       "ReplanningFailed",
+      "AnalystAskedAtLadderEnd",
+      "AnalystSaidStopAtLadderEnd",
       "StreamParked",
     ]);
     expect(gateRefusalBehindPark(history)).toEqual(REFUSAL);

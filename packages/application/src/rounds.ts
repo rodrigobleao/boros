@@ -30,6 +30,8 @@ const CONFLICT =
 const PUT_ON_TRUNK =
   "The committed change was put on top of the trunk, which had taken other work, so its commits have other names since";
 
+const AFTER_CLASH = ", once the trunk had taken other work that changed the same lines";
+
 function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
   switch (body.type) {
     case "RunStarted":
@@ -40,6 +42,8 @@ function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
       return `A new plan of ${nameStep(plan, body.step)} and of every step after it`;
     case "AnalystAsked":
       return `An analyst, asked when the work had spent ${dollarsAndCents(body.spentMicroUsd)} and its forecast was ${dollarsAndCents(body.forecast.costMicroUsd)}`;
+    case "AnalystAskedAtLadderEnd":
+      return `An analyst, asked when ${nameStep(plan, body.step)} had used every try${body.feedback.kind === "conflict" ? AFTER_CLASH : ""}`;
     case "ChangeAssessed":
       return body.reviewer === undefined ? undefined : "A review of the whole change";
     case "StreamRebased":
@@ -108,17 +112,21 @@ function describeWordOfChecks(event: StoredEvent, { standing }: ToldBesideRounds
   }
 }
 
+export function listFilesTold(paths: readonly string[], count: number): string[] {
+  const told = paths
+    .slice(0, MAX_PATHS_TOLD_OF_STEP)
+    .map((path) => `- ${clipTo(oneLine(path), MAX_PATH_TOLD_CHARS)}`);
+  const left = count - told.length;
+  return left === 0 ? told : [...told, `${left} more are not shown.`];
+}
+
 function describeSeal(event: StoredEvent, commit: string, { pathsOfLastSeals }: ToldBesideRounds): string {
   const sealed = `The step was committed as ${commit}`;
   const paths = pathsOfLastSeals.get(event);
   if (paths === undefined) return `${sealed}, and was repaired or planned again later.`;
   if (paths.length === 0) return `${sealed}. The branch shows no file that this step alone changed.`;
-  const told = paths
-    .slice(0, MAX_PATHS_TOLD_OF_STEP)
-    .map((path) => `- ${clipTo(oneLine(path), MAX_PATH_TOLD_CHARS)}`);
-  const left = paths.length - told.length;
-  const more = left === 0 ? [] : [`${left} more are not shown.`];
-  return [`${sealed}, which changed ${countWithNoun(paths.length, "file")}:`, ...told, ...more].join("\n");
+  const changed = `${sealed}, which changed ${countWithNoun(paths.length, "file")}:`;
+  return [changed, ...listFilesTold(paths, paths.length)].join("\n");
 }
 
 function listProblems(findings: readonly Finding[]): string {
@@ -174,6 +182,13 @@ function describeAnswerOfReader(body: Body): string | undefined {
       return describeCostAndEnd(body.usage, `it had the rest planned again: ${body.why}`);
     case "AnalystSaidEnd":
       return describeCostAndEnd(body.usage, `it ended the work, which was taken up again since: ${body.why}`);
+    case "AnalystSaidGoOnAtLadderEnd":
+      return describeCostAndEnd(body.usage, `it gave the step its attempts anew: ${body.why}`);
+    case "AnalystSaidStopAtLadderEnd":
+      return describeCostAndEnd(
+        body.usage,
+        `it stopped the work for a person, and it was taken up again since: ${body.why}`,
+      );
     case "AnalystFailed":
       return describeCostAndEnd(body.usage, `it gave no answer that could be used: ${body.why}`);
     default:

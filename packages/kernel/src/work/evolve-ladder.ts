@@ -1,4 +1,5 @@
 import { afterPutOff, type EventOf, inconsistent, isIn, type StateIn } from "./evolution.ts";
+import { forgetRefusalsOfStep } from "./movement.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
 import { type Diagnosed, type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { Feedback } from "./run.ts";
@@ -85,19 +86,12 @@ function stepLeftWithoutNewPlan({ allSealed, plan, step }: Progress): number {
   return allSealed ? plan.length - 1 : step;
 }
 
-/**
- * A planning again costs like a run does. With a new plan the stream goes on at the same step,
- * which is now the first of the new ones, and that step starts as a first step does: nothing of the
- * ladder it climbed is carried into it, except that the stream was planned again, and nothing that
- * was let in, since its change will be another. What the new plan
- * takes for granted comes after what the earlier ones did, which are kept first. Without one the
- * stream stays where it is: it waits for the planner, or the next event parks it.
- */
 function afterReplanning(state: StreamState, event: ReplanningEnded): StreamState {
   if (!isIn(state, "replanning")) return inconsistent(state, event);
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
+  const replans = isAskedByLadder(state.failure) ? state.replans + 1 : state.replans;
   if (event.type === "ReplanningFailed") {
-    return { ...state, step: stepLeftWithoutNewPlan(state), spentMicroUsd, hold: undefined };
+    return { ...state, step: stepLeftWithoutNewPlan(state), spentMicroUsd, hold: undefined, replans };
   }
   if (event.type === "ReplanningPostponed") {
     const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event, state.holdOfRun);
@@ -111,6 +105,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     attempt: FIRST_ATTEMPT,
     spentMicroUsd,
     forecast: event.forecast,
+    movement: forgetRefusalsOfStep(state.movement),
     session: undefined,
     feedback: undefined,
     interrupted: false,
@@ -121,7 +116,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     diagnosis: undefined,
     contender: undefined,
     startsClean: false,
-    replans: isAskedByLadder(state.failure) ? state.replans + 1 : state.replans,
+    replans,
     passedTimeLimit: false,
     reviewRound: 0,
     allSealed: false,

@@ -3,6 +3,7 @@ import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import { type Steady, type StreamState, stoppedFor } from "./state.ts";
 
 type Parked = Extract<StreamState, { status: "parked" }>;
+type WhereAndWhyParked = Pick<Parked, "at" | "reason" | "cancelledFrom">;
 
 /**
  * The reasons a stream stops because its work was judged and was not enough: a run that gave up, or
@@ -37,7 +38,7 @@ export function repairedOnTop(parked: Parked): boolean {
  * Whether the work of a parked stream was judged and was not enough, and is done again. Work that
  * its gates refused on top of the trunk is, only when the event that takes it up says so.
  */
-function isRefused(parked: Parked, repair: boolean): boolean {
+function isRefused(parked: WhereAndWhyParked, repair: boolean): boolean {
   return REFUSED.has(stoppedFor(parked)) && (parked.at.status !== "reverifying" || repair);
 }
 
@@ -95,10 +96,10 @@ function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afr
  * was: the stream stopped for a reason that was not in its work. What the stream spent stays spent.
  * A stream that was cancelled once it was parked goes on as it would have without the cancel.
  */
-export function resumed(parked: Parked, repair: boolean): Steady {
+export function resumeParkedStream(parked: WhereAndWhyParked, repair?: boolean): Steady {
   const { at } = parked;
   const reason = stoppedFor(parked);
-  const refused = isRefused(parked, repair);
+  const refused = isRefused(parked, repair === true);
   const afresh = OUT_OF_TRIES.has(reason);
   switch (at.status) {
     case "queued":

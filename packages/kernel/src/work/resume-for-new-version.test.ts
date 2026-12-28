@@ -25,6 +25,7 @@ import {
   resume,
   resumeForNewVersion,
   reviewing,
+  saidStop,
   start,
   told,
 } from "../testing/telling.ts";
@@ -49,7 +50,7 @@ function stoppedUnder(limits: Policy, from: StreamState, ...reports: object[]): 
   return told(policyUnderCommit(limits, STOPPED_UNDER), from, ...reports).after;
 }
 
-const outOfAttempts = () => stoppedUnder(ONE_TRY, planned(ONE_TRY), start, NAMES_THE_RULE);
+const outOfAttempts = () => stoppedUnder(ONE_TRY, planned(ONE_TRY), start, NAMES_THE_RULE, saidStop);
 const outOfRounds = () => stoppedUnder(ONE_ROUND, reviewing(ONE_ROUND), rejectedNaming(RULE));
 const running = () => told(ONE_TRY, planned(ONE_TRY), start).after;
 
@@ -97,7 +98,13 @@ describe("a stream that a part of boros stopped, once a new version of boros run
       { diagnose: undefined },
     );
     const costly = costingMicroUsd(gaveUp, SPENT_PAST_FORECAST_OF_TWO_STEPS_MICRO_USD);
-    const parked = stoppedUnder(ofOneDollar, planned(ofOneDollar), start, withPartNamed(costly, RULE));
+    const parked = stoppedUnder(
+      ofOneDollar,
+      planned(ofOneDollar),
+      start,
+      withPartNamed(costly, RULE),
+      saidStop,
+    );
     expect(parked).toMatchObject({ reason: "attempts_exhausted", causeLiesIn: IN_THE_RULE });
     const now = policyUnderCommit(ofOneDollar, RUNS_NOW);
     const turn = apply(parked, resumeForNewVersion, now);
@@ -142,7 +149,7 @@ describe("a parked stream that a new version of boros does not take up", () => {
   });
 
   it("is one whose cause is in the work", () => {
-    const parked = stoppedUnder(ONE_TRY, planned(ONE_TRY), start, gaveUp);
+    const parked = stoppedUnder(ONE_TRY, planned(ONE_TRY), start, gaveUp, saidStop);
     expect(parked).toMatchObject({ causeLiesIn: IN_THE_WORK, borosCommit: STOPPED_UNDER });
     expect(decidedForNewVersion(parked)).toStrictEqual(NOT_WAITING_FOR_THIS);
   });
@@ -187,7 +194,7 @@ describe("a stream that stops again for the same part under the version that too
     events.map((event) => event.type === "StreamResumed" && event.newVersion?.borosCommit);
 
   it("stays stopped under that version, and is taken up once more under the next one", () => {
-    const again = told(now, outOfAttempts(), resumeForNewVersion, start, NAMES_THE_RULE).after;
+    const again = told(now, outOfAttempts(), resumeForNewVersion, start, NAMES_THE_RULE, saidStop).after;
     expect(again).toMatchObject({ causeLiesIn: IN_THE_RULE, borosCommit: RUNS_NOW });
     expect(decide(again, resumeForNewVersion, now)).toStrictEqual(NOT_WAITING_FOR_THIS);
     const later = apply(again, resumeForNewVersion, policyUnderCommit(ONE_TRY, RUNS_LATER));
@@ -195,9 +202,9 @@ describe("a stream that stops again for the same part under the version that too
   });
 
   it("stays stopped under that version also when its owner took it up or cancelled it in between", () => {
-    const again = told(now, outOfAttempts(), resumeForNewVersion, start, NAMES_THE_RULE).after;
+    const again = told(now, outOfAttempts(), resumeForNewVersion, start, NAMES_THE_RULE, saidStop).after;
     for (const orders of [[resume], [cancel, resume]]) {
-      const stopped = told(now, again, ...orders, start, NAMES_THE_RULE).after;
+      const stopped = told(now, again, ...orders, start, NAMES_THE_RULE, saidStop).after;
       expect(stopped).toMatchObject({ status: "parked", causeLiesIn: IN_THE_RULE });
       expect(decide(stopped, resumeForNewVersion, now)).toStrictEqual(NOT_WAITING_FOR_THIS);
     }

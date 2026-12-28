@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "order-export-event-62",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 62,
+    "causedBy": "order-export-command-59",
+    "occurredAt": 1766793780000
+  },
+  "body": {
+    "type": "AnalystSaidStopAtLadderEnd",
+    "why": "Every round is refused on the same line, which needs a rule for returns that the request does not give.",
+    "usage": {
+      "inputTokens": 1500,
+      "cacheWriteTokens": 400,
+      "cacheReadTokens": 5200,
+      "outputTokens": 380,
+      "costMicroUsd": 26000,
+      "durationMs": 71000,
+      "turns": 9
+    }
+  }
+}

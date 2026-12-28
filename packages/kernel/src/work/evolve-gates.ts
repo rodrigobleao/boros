@@ -5,9 +5,11 @@ import {
   movementAfterRoundPassed,
   movementAfterWholeRoundPassed,
   type PartOfRound,
+  rememberRefusalOfStep,
 } from "./movement.ts";
 import type { GatePurpose } from "./plan.ts";
 import { progressWithoutStatusFields } from "./progress.ts";
+import { readWhatRefusalIsAbout } from "./refusal.ts";
 import type { Feedback } from "./run.ts";
 import type { StreamState, StreamStatus } from "./state.ts";
 
@@ -54,11 +56,11 @@ function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): St
   const { purpose, gate, detail, writtenBySteps } = event;
   const steps = writtenBySteps === undefined ? {} : { writtenBySteps };
   const feedback = { kind: REFUSED_AS[purpose], gate, detail, ...steps };
-  return from(state, STATUS_JUDGED_FOR[purpose], event, (judged) => ({
-    ...judged,
-    feedback,
-    movement: movementAfterRefusal(judged.movement, { gate, awaits: partOfRoundAnswering(judged) }),
-  }));
+  return from(state, STATUS_JUDGED_FOR[purpose], event, (judged) => {
+    const movement = movementAfterRefusal(judged.movement, { gate, awaits: partOfRoundAnswering(judged) });
+    const refusal = readWhatRefusalIsAbout(feedback, judged.step);
+    return { ...judged, feedback, movement: rememberRefusalOfStep(movement, refusal) };
+  });
 }
 
 function afterGatesAskedAgain(state: StreamState, event: EventOf<"GatesAskedAgain">): StreamState {

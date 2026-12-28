@@ -8,6 +8,7 @@ import {
   cancel,
   changed,
   effectsOfTurn,
+  noAnalysis,
   ONE_STEP,
   passed,
   planned,
@@ -16,6 +17,7 @@ import {
   refusedForGood,
   resume,
   reviewing,
+  saidStop,
   sealed,
   start,
   told,
@@ -68,11 +70,9 @@ describe("gates that refuse the work of a step", () => {
   });
 
   it("park the stream with none of what the gate printed, which the event of the refusal holds whole", () => {
-    const spent = { reason: "attempts_exhausted", causeLiesIn: { kind: "work" } };
-    expect(told(oneAttempt, verifying(oneAttempt), refusedWithKeyAndPath).events).toEqual([
-      { type: "GatesFailed", purpose: "step", gate: "tests", detail: PRINT_WITH_KEY_AND_PATH },
-      { type: "StreamParked", detail: "The gate tests failed.", ...spent },
-    ]);
+    const { events, after } = told(oneAttempt, verifying(oneAttempt), refusedWithKeyAndPath);
+    expect(events[0]).toMatchObject({ type: "GatesFailed", detail: PRINT_WITH_KEY_AND_PATH });
+    expect(told(oneAttempt, after, noAnalysis).after).toMatchObject({ detail: "The gate tests failed." });
   });
 
   it("no longer hear the report of the round that refused, once they were asked again", () => {
@@ -141,10 +141,10 @@ describe("gates that refuse the work of a step", () => {
     expect(turn.events.map((event) => event.type)).toEqual(["GatesFailed", "StepRetryGranted"]);
   });
 
-  it("park the stream when they refuse again the work of its last attempt", () => {
+  it("park the stream when they refuse again the work of its last attempt and its analyst says stop", () => {
     const first = told(oneAttempt, verifying(oneAttempt), refusedByGate);
     expect(first.after).toMatchObject({ status: "verifying" });
-    const second = told(oneAttempt, first.after, refusedByGate);
+    const second = told(oneAttempt, first.after, refusedByGate, saidStop);
     expect(second.after).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
   });
 });

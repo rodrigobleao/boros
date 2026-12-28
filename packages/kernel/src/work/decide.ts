@@ -3,7 +3,7 @@ import type { Held } from "../policy/request.ts";
 import { analystRoutingOf, planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "./commands.ts";
-import { askAnalystPastForecast, onAnalysisReport } from "./decide-analyst.ts";
+import { askAnalystPastForecast, onAnalysisReport, parkWithoutAnswer } from "./decide-analyst.ts";
 import {
   onChangeReport,
   onGatesOfCommittedChange,
@@ -176,7 +176,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportIntegration":
       return onIntegrationReport(state, command, policy);
     case "ReportEffectFailure":
-      return accept([{ type: "StreamParked", reason: "effect_failed", detail: command.why }]);
+      return accept([parkWithoutAnswer(state, command.why, policy)]);
     case "CancelStream":
       return onCancel(state, command);
     case "ResumeStream":

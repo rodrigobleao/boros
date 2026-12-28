@@ -32,11 +32,16 @@ function findByTurnsWhereReviewApproves(command: StreamCommand): StreamCommand {
   };
 }
 
-const ANSWERS_TAKEN: ReadonlySet<StreamEvent["type"]> = new Set([
+const ANSWERS_PAST_FORECAST: ReadonlySet<StreamEvent["type"]> = new Set([
   "StreamPlanned",
   "AnalystSaidGoOn",
   "AnalystSaidReplan",
   "AnalystSaidEnd",
+]);
+const ANSWERS_OF_ANY_ANALYST: ReadonlySet<StreamEvent["type"]> = new Set([
+  ...ANSWERS_PAST_FORECAST,
+  "AnalystSaidGoOnAtLadderEnd",
+  "AnalystSaidStopAtLadderEnd",
 ]);
 
 type Named = { readonly at: number; readonly name: string };
@@ -87,8 +92,8 @@ function gatesThatRefusedAndLastPassed(log: readonly StreamEvent[]): Named[] {
   );
 }
 
-function namesMovedInLog(log: readonly StreamEvent[]) {
-  const since = log.findLastIndex(({ type }) => ANSWERS_TAKEN.has(type));
+function namesMovedInLog(log: readonly StreamEvent[], answersTaken = ANSWERS_PAST_FORECAST) {
+  const since = log.findLastIndex(({ type }) => answersTaken.has(type));
   const after = (all: readonly Named[]) => all.filter(({ at }) => at > since).map(({ name }) => name);
   return {
     steps: after(stepsSealedForTheFirstTime(log)).sort(),
@@ -138,6 +143,14 @@ function* answersToGoOn(turns: readonly Turn[]) {
   }
 }
 
+const WALKS_READ_AT_EVERY_TURN = 300;
+
+function* accountsAtEveryTurn(turns: readonly Turn[]) {
+  for (const { turn, log } of turnsWithTheLogBefore(turns)) {
+    if ("movement" in turn.after) yield { ...turn.after.movement, log: [...log, ...turn.events] };
+  }
+}
+
 const isNothing = (names: ReturnType<typeof namesMovedInLog>) => Object.values(names).flat().length === 0;
 
 function kindsNamedIn(names: ReturnType<typeof namesMovedInLog>): string[] {
@@ -156,6 +169,24 @@ describe("what moved, whatever a stream is told and in whatever order", () => {
       }
     }
     expect([...seen].sort()).toEqual(["checks", "nothing", "paths", "steps"]);
+  });
+
+  it("is at every turn what its log says, in the account of the forecast and in the one since any analyst", () => {
+    const seen = new Set<string>();
+    let accountsApart = 0;
+    for (const turns of drawnWalks.slice(0, WALKS_READ_AT_EVERY_TURN)) {
+      for (const { moved, movedSinceAnyAnalyst, log } of accountsAtEveryTurn(turns)) {
+        const expected = namesMovedInLog(log);
+        expect(Object.keys(moved).sort()).toEqual(["checks", "findings", "steps"]);
+        expect(namesToldIn(moved)).toEqual(expected);
+        const sinceAnyAnalyst = namesMovedInLog(log, ANSWERS_OF_ANY_ANALYST);
+        expect(namesToldIn(movedSinceAnyAnalyst)).toEqual(sinceAnyAnalyst);
+        for (const kind of kindsNamedIn(expected)) seen.add(kind);
+        if (JSON.stringify(sinceAnyAnalyst) !== JSON.stringify(expected)) accountsApart += 1;
+      }
+    }
+    expect([...seen].sort()).toEqual(["checks", "nothing", "paths", "steps"]);
+    expect(accountsApart).toBeGreaterThan(0);
   });
 
   it("is never nothing for a stream that goes on, and a go on with nothing moved is refused", () => {

@@ -112,6 +112,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
       return body.standsInFor !== undefined;
     case "DiagnosisStarted":
     case "ReplanningStarted":
+    case "AnalystAskedAtLadderEnd":
     case "ChangeAssessed":
       return false;
     case "DiagnosisPostponed":
@@ -147,6 +148,8 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "AnalystSaidGoOn":
     case "AnalystSaidReplan":
     case "AnalystSaidEnd":
+    case "AnalystSaidGoOnAtLadderEnd":
+    case "AnalystSaidStopAtLadderEnd":
     case "AnalystFailed":
     case "ReviewPassed":
     case "ReviewRejected":

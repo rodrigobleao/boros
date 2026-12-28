@@ -44,6 +44,7 @@ import {
   resume,
   reviewing,
   saidGoOn,
+  saidStop,
   sealed,
   start,
   TWO_STEPS,
@@ -157,7 +158,7 @@ describe("the word that named a part of boros", () => {
   });
 
   it("is dropped when the stream is taken up again, whatever it had stopped for", () => {
-    const parked = [start, withPartNamed(gaveUp, RULE), resume, start, gaveUp];
+    const parked = [start, withPartNamed(gaveUp, RULE), saidStop, resume, start, gaveUp];
     expect(causeOfParkAfter(ONE_TRY, planned(ONE_TRY), ...parked)).toEqual(IN_THE_WORK);
     const stopped = [start, withPartNamed(gaveUp, RULE), cancel, resume, start, gaveUp];
     expect(causeOfParkAfter(TWO_TRIES, planned(TWO_TRIES), ...stopped)).toEqual(IN_THE_WORK);

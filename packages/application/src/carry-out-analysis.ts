@@ -1,4 +1,5 @@
 import { type AnalysisOutcome, type Answer, type Effect, MICRO_USD_PER_USD } from "@boros/kernel";
+import type { z } from "zod";
 import {
   ANALYST_JSON_SCHEMA,
   ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED,
@@ -7,13 +8,20 @@ import {
   canAnalystGoOn,
 } from "./analyst-answer.ts";
 import { analystBriefOf } from "./analyst-brief.ts";
-import { readWorkForAnalyst } from "./analyzed-work.ts";
+import { type AnalyzedWork, readWorkForAnalyst } from "./analyzed-work.ts";
 import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { RunEnding, RunRequest } from "./run-contract.ts";
 
-type AnalyzeEffect = Extract<Effect, { kind: "AnalyzeSpending" }>;
+type AskOfAnalyst = Extract<Effect, { kind: "AnalyzeSpending" | "AnalyzeLadderEnd" }>;
+
+export type QuestionToAnalyst<Read> = {
+  readonly writeBrief: (work: AnalyzedWork) => string;
+  readonly jsonSchema: Readonly<Record<string, unknown>>;
+  readonly answerSchema: z.ZodType<Read>;
+  readonly describeOutcome: (answer: Read) => AnalysisOutcome;
+};
 
 const NO_ANALYSIS = "The analyst ended without the answer that was asked.";
 
@@ -23,23 +31,35 @@ function outcomeOfGoOn({ forecastUsd, why }: Extract<AnalystAnswer, { answer: "g
   return { kind: "go_on", forecastMicroUsd, why: clip(why) };
 }
 
-function readAnalysis(answer: unknown): AnalysisOutcome {
-  const read = AnalystAnswerSchema.safeParse(answer);
-  if (!read.success) return { kind: "failed", why: refusalOf(NO_ANALYSIS, read.error) };
-  switch (read.data.answer) {
+function outcomeOfAnalysis(answer: AnalystAnswer): AnalysisOutcome {
+  switch (answer.answer) {
     case "go_on":
-      return outcomeOfGoOn(read.data);
+      return outcomeOfGoOn(answer);
     case "replan":
-      return { kind: "replan", why: clip(read.data.why) };
+      return { kind: "replan", why: clip(answer.why) };
     case "end":
-      return { kind: "end", why: clip(read.data.why) };
+      return { kind: "end", why: clip(answer.why) };
   }
 }
 
-function analysisOutcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding): AnalysisOutcome {
+function readAnswerToQuestion<Read>(
+  { answerSchema, describeOutcome }: QuestionToAnalyst<Read>,
+  answer: unknown,
+): AnalysisOutcome {
+  const read = answerSchema.safeParse(answer);
+  return read.success
+    ? describeOutcome(read.data)
+    : { kind: "failed", why: refusalOf(NO_ANALYSIS, read.error) };
+}
+
+function analysisOutcomeOf<Read>(
+  app: Pick<Application, "clock" | "policy">,
+  question: QuestionToAnalyst<Read>,
+  ending: RunEnding,
+): AnalysisOutcome {
   switch (ending.kind) {
     case "answered":
-      return readAnalysis(ending.answer);
+      return readAnswerToQuestion(question, ending.answer);
     case "failed":
       return { kind: "failed", why: clip(ending.why) };
     case "postponed":
@@ -47,11 +67,12 @@ function analysisOutcomeOf(app: Pick<Application, "clock" | "policy">, ending: R
   }
 }
 
-async function requestAnalysis(
+async function requestAnalysis<Read>(
   app: Application,
   project: ProjectConfig,
   { stream, id }: PendingEffect,
-  effect: AnalyzeEffect,
+  effect: AskOfAnalyst,
+  question: QuestionToAnalyst<Read>,
 ): Promise<RunRequest> {
   return {
     run: { stream, id },
@@ -61,23 +82,37 @@ async function requestAnalysis(
     attempt: effect.attempt,
     route: effect.route,
     instructions: effect.instructions,
-    brief: {
-      opening: analystBriefOf({ ...effect, work: await readWorkForAnalyst(app, project, stream) }),
-    },
+    brief: { opening: question.writeBrief(await readWorkForAnalyst(app, project, stream)) },
     limits: limitsOf(app),
     isolation: isolationFor(app, project),
     environment: project.environment,
     access: "read",
-    answer: canAnalystGoOn(effect) ? ANALYST_JSON_SCHEMA : ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED,
+    answer: question.jsonSchema,
   };
 }
 
-export async function carryOutAnalysis(
+export async function askAnalyst<Read>(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
-  effect: AnalyzeEffect,
+  effect: AskOfAnalyst,
+  question: QuestionToAnalyst<Read>,
 ): Promise<Answer> {
-  const report = await reportOf(app, pending, () => requestAnalysis(app, project, pending, effect));
-  return { type: "ReportAnalysis", outcome: analysisOutcomeOf(app, report.ending), usage: report.usage };
+  const report = await reportOf(app, pending, () => requestAnalysis(app, project, pending, effect, question));
+  const outcome = analysisOutcomeOf(app, question, report.ending);
+  return { type: "ReportAnalysis", outcome, usage: report.usage };
+}
+
+export function carryOutAnalysis(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  effect: Extract<Effect, { kind: "AnalyzeSpending" }>,
+): Promise<Answer> {
+  return askAnalyst(app, project, pending, effect, {
+    writeBrief: (work) => analystBriefOf({ ...effect, work }),
+    jsonSchema: canAnalystGoOn(effect) ? ANALYST_JSON_SCHEMA : ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED,
+    answerSchema: AnalystAnswerSchema,
+    describeOutcome: outcomeOfAnalysis,
+  });
 }

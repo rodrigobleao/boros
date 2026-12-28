@@ -4,7 +4,7 @@ import type { PartOfBoros } from "../work/part-of-boros.ts";
 import type { CommitId } from "../work/plan.ts";
 import type { StreamState } from "../work/state.ts";
 import { TEST_POLICY } from "./arbitraries.ts";
-import { changed, passed, rejected, sealed, told } from "./telling.ts";
+import { changed, passed, rejected, saidStop, sealed, told } from "./telling.ts";
 import { FINDING } from "./walk-examples.ts";
 
 export const RULE: PartOfBoros = {
@@ -66,7 +66,9 @@ export function rejectedNaming(...parts: readonly (PartOfBoros | undefined)[]): 
 }
 
 export function causeOfParkAfter(limits: Policy, from: StreamState, ...reports: object[]) {
-  const { events, after } = told(limits, from, ...reports);
+  const reached = told(limits, from, ...reports).after;
+  const reportsUntilPark = reached.status === "analyzing" ? [...reports, saidStop] : reports;
+  const { events, after } = told(limits, from, ...reportsUntilPark);
   const park = events.at(-1);
   if (park?.type !== "StreamParked" || after.status !== "parked") throw new Error(after.status);
   return park.causeLiesIn;

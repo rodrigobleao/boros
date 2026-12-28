@@ -29,6 +29,7 @@ import {
   cancel,
   diagnosed,
   gaveUp,
+  noAnalysis,
   noPlan,
   outOfReach,
   pastLimit,
@@ -40,6 +41,7 @@ import {
   reviewing,
   saidEnd,
   saidReplan,
+  saidStop,
   start,
   told,
 } from "../testing/telling.ts";
@@ -103,7 +105,7 @@ describe("the cause of a park for spent tries", () => {
 describe("the state of a stream that was parked for spent tries", () => {
   it("holds the cause that its park says, and the log reads that park as it was written", () => {
     for (const report of [gaveUp, withPartNamed(gaveUp, RULE), withPartNamed(gaveUp, GATE)]) {
-      const { events, after } = told(ONE_TRY, planned(ONE_TRY), start, report);
+      const { events, after } = told(ONE_TRY, planned(ONE_TRY), start, report, saidStop);
       const [, park] = events;
       expect(StreamEventSchema.parse(park)).toStrictEqual(park);
       expect(after).toMatchObject({
@@ -173,7 +175,7 @@ const heldUnder = (limits: Policy): Held => ({ ...limits, startConditions: { bor
 describe("the commit of boros that a park says", () => {
   it("is the one that ran when the stream stopped, also when no new plan came", () => {
     const limits = heldUnder(ONE_TRY);
-    const stopped = told(limits, planned(limits), start, gaveUp);
+    const stopped = told(limits, planned(limits), start, gaveUp, noAnalysis);
     expect(stopped.events[1]).toStrictEqual({
       type: "StreamParked",
       reason: "attempts_exhausted",
@@ -183,16 +185,16 @@ describe("the commit of boros that a park says", () => {
     });
     expect(stopped.after).toMatchObject({ status: "parked", borosCommit: COMMIT });
     const again = heldUnder(REPLANNED);
-    const unplanned = told(again, planned(again), start, withPartNamed(gaveUp, RULE), noPlan);
+    const unplanned = told(again, planned(again), start, withPartNamed(gaveUp, RULE), noPlan, noAnalysis);
     expect(unplanned.events[1]).toMatchObject({ causeLiesIn: inBoros(RULE), borosCommit: COMMIT });
-    const past = told(limits, planned(limits), start, pastLimit());
+    const past = told(limits, planned(limits), start, pastLimit(), noAnalysis);
     expect(past.events[1]).toMatchObject({ causeLiesIn: IN_THE_WORK, borosCommit: COMMIT });
   });
 
   it("is left out when the start conditions hold none", () => {
     const nothingKnown: Held = { ...ONE_TRY, startConditions: {} };
     for (const limits of [ONE_TRY, nothingKnown]) {
-      const stopped = told(limits, planned(limits), start, gaveUp);
+      const stopped = told(limits, planned(limits), start, gaveUp, noAnalysis);
       expect(stopped.events[1]).not.toHaveProperty("borosCommit");
       expect(stopped.after).not.toHaveProperty("borosCommit");
     }
@@ -225,7 +227,7 @@ describe("a park for any other reason", () => {
 describe("a stream that was parked for spent tries", () => {
   it("keeps no cause and no commit once it is cancelled", () => {
     const limits = heldUnder(ONE_TRY);
-    const parked = told(limits, planned(limits), start, withPartNamed(gaveUp, RULE));
+    const parked = told(limits, planned(limits), start, withPartNamed(gaveUp, RULE), saidStop);
     expect(parked.after).toMatchObject({ causeLiesIn: inBoros(RULE), borosCommit: COMMIT });
     const { after } = told(limits, parked.after, cancel);
     expect(after).toMatchObject({

@@ -26,6 +26,7 @@ import {
   told,
 } from "../testing/telling.ts";
 import { apply, askOf, instantAt, usageAt } from "../testing/walk.ts";
+import { evolve } from "./evolve.ts";
 import { type StreamState, wantsPlace } from "./state.ts";
 
 const LIMITS = policyWithForecastOfOneDollar({ maxAttemptsPerStep: 2 });
@@ -143,7 +144,13 @@ describe("the holds of the route of the run, while the analyst of a stream is as
       ...ready,
       spentMicroUsd: ready.spentMicroUsd + 2 * COST_OF_ANALYST,
       forecast: { costMicroUsd: 9_000_000, basis: "analyst", streams: 0 },
-      movement: { moved: NOTHING_MOVED, openFindings: [], refusals: [] },
+      movement: {
+        moved: NOTHING_MOVED,
+        movedSinceAnyAnalyst: { ...NOTHING_MOVED, refusals: [] },
+        openFindings: [],
+        refusals: [],
+        refusalsOfStep: [],
+      },
       ask: askOf(waiting),
     });
   });
@@ -174,4 +181,15 @@ describe("a stream that is cancelled while its analyst is asked", () => {
     expect(turn.events).toMatchObject([{ type: "StreamParked", reason: "cancelled" }]);
     expect(turn.after).toMatchObject({ status: "parked", at: { status: "analyzing", hold: HELD } });
   });
+});
+
+describe("a stream that is parked while its analyst is asked about its forecast", () => {
+  it.each(["effect_failed", "attempts_exhausted"] as const)(
+    "is kept where it stood, with the question still open, whatever a log parks it for: %s",
+    (reason) => {
+      const asked = analyzing(LIMITS);
+      const parked = evolve(asked, { type: "StreamParked", reason, detail: "It stopped." });
+      expect(parked).toEqual({ status: "parked", reason, detail: "It stopped.", at: asked });
+    },
+  );
 });

@@ -60,6 +60,9 @@ export class Climbs {
   readonly repeated = new Set<Climb>();
   readonly sealed = new Set<Climb>();
   private current = new Map<number, Climb>();
+  private stepAtLadderEnd = 0;
+  private isWithoutNewPlan = false;
+  private replansThatNeverCame = 0;
 
   private at(step: number): Climb {
     const known = this.current.get(step);
@@ -79,10 +82,30 @@ export class Climbs {
     climb.solvedOn = undefined;
   }
 
+  private countForOwnAttemptsAgain(climb: Climb): void {
+    climb.on = "attempts";
+    this.repeated.add(climb);
+  }
+
+  private countNewPlanThatNeverCame(): void {
+    if (this.isWithoutNewPlan) this.replansThatNeverCame += 1;
+    this.isWithoutNewPlan = false;
+  }
+
   take(body: StoredEvent["body"]): void {
     switch (body.type) {
       case "RunStarted":
         this.at(body.step);
+        return;
+      case "AnalystAskedAtLadderEnd":
+        this.stepAtLadderEnd = body.step;
+        return;
+      case "AnalystSaidGoOnAtLadderEnd":
+        this.countForOwnAttemptsAgain(this.at(this.stepAtLadderEnd));
+        this.countNewPlanThatNeverCame();
+        return;
+      case "AnalystSaidReplan":
+        this.countNewPlanThatNeverCame();
         return;
       case "DiagnosisStarted":
         this.asked.add(this.at(body.step));
@@ -108,9 +131,14 @@ export class Climbs {
       case "StreamReplanned":
         this.current = new Map();
         return;
+      case "ReplanningFailed":
+        this.isWithoutNewPlan = true;
+        return;
+      case "StreamParked":
+        if (body.reason !== "cancelled") this.isWithoutNewPlan = false;
+        return;
       case "ChangeAssessed":
-        // Every step is committed: each new plan that was asked for so far was carried out.
-        this.replansCarriedOut = this.replans;
+        this.replansCarriedOut = this.replans - this.replansThatNeverCame;
         return;
       default:
         return;

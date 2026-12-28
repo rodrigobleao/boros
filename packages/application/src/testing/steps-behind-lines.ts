@@ -1,5 +1,4 @@
-import type { CommitId } from "@boros/kernel";
-import type { NamedLine } from "../refused-lines.ts";
+import type { CommitId, NamedLine } from "@boros/kernel";
 import { countLinesOfText, lineBeforeChange } from "./line-diff.ts";
 import { type MemoryRepository, said } from "./memory-repository.ts";
 

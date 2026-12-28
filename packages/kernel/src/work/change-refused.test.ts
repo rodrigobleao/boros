@@ -16,6 +16,7 @@ import {
   rejected,
   resume,
   SEALED,
+  saidStop,
   sealed,
   sealedWithChecksNext,
   start,
@@ -26,12 +27,12 @@ import { askOf, type Turn } from "../testing/walk.ts";
 
 const REFUSAL = { gate: "tests", detail: "1 failed" };
 const CHANGE_REFUSED = { kind: "change_refused", ...REFUSAL };
-const PARKED_FOR_IT = {
-  type: "StreamParked",
-  reason: "attempts_exhausted",
-  detail: "The gate tests refused the whole change once every step was committed.",
-  causeLiesIn: { kind: "work" },
-};
+const askedOf = (route: object) => ({
+  type: "AnalystAskedAtLadderEnd",
+  step: 0,
+  feedback: CHANGE_REFUSED,
+  route,
+});
 const refusedForCertain = {
   type: "ReportGates",
   ask: 0,
@@ -118,7 +119,7 @@ describe("a whole change that its checks refuse", () => {
   it("keeps the steps with what was refused when the stream is parked for it", () => {
     const written = { ...REFUSAL, writtenBySteps: [0] };
     const refused = { ...refusedForCertain, outcome: { kind: "failed", ...written, certain: true } };
-    const parked = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refused, resume);
+    const parked = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refused, saidStop, resume);
     expect(parked.after).toMatchObject({
       status: "ready",
       feedback: { kind: "change_refused", ...written },
@@ -129,7 +130,8 @@ describe("a whole change that its checks refuse", () => {
     const turn = told(TEST_POLICY, checkingWholeChange(), refusedForCertain);
     expect(turn.events[0]).toStrictEqual({ type: "GatesFailed", purpose: "change", ...REFUSAL });
     expect(grantedBy(turn)?.feedback).toStrictEqual(CHANGE_REFUSED);
-    const takenUp = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refusedForCertain, resume);
+    const stopped = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refusedForCertain, saidStop);
+    const takenUp = told(onlyOneAttempt, stopped.after, resume);
     expect(takenUp.after).toMatchObject({ status: "ready", feedback: CHANGE_REFUSED });
     expect(takenUp.after).not.toHaveProperty("feedback.writtenBySteps");
   });
@@ -145,7 +147,7 @@ describe("a whole change that its checks refuse", () => {
     expect(turn.events[0]).toEqual({ type: "GatesFailed", purpose: "change", ...REFUSAL });
   });
 
-  it("climbs from the same hands to the rescue, which goes on from the commit, and then is parked", () => {
+  it("climbs from the same hands to the rescue, which goes on from the commit, and then its analyst is asked", () => {
     const second = told(everyRung, checkingWholeChange(everyRung), refusedForCertain);
     expect(grantedBy(second)).toMatchObject({ attempt: 2, rescue: false, clean: false });
     const rescue = told(everyRung, second.after, ...repairedAndRefused);
@@ -157,22 +159,28 @@ describe("a whole change that its checks refuse", () => {
       feedback: CHANGE_REFUSED,
     });
     const last = told(everyRung, rescue.after, ...repairedAndRefused);
-    expect(last.events).toEqual([{ type: "GatesFailed", purpose: "change", ...REFUSAL }, PARKED_FOR_IT]);
+    expect(last.events).toEqual([
+      { type: "GatesFailed", purpose: "change", ...REFUSAL },
+      askedOf({ runtime: "claude", model: "reader" }),
+    ]);
   });
 
-  it("starts no attempts over when it was sealed again: it ends though every run passes the gates here", () => {
+  it("starts no attempts over when it was sealed again: its ladder ends though every run passes the gates here", () => {
     const limits = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 3 });
     const second = told(limits, checkingWholeChange(limits), refusedForCertain);
     const third = told(limits, second.after, ...repairedAndRefused);
     expect([grantedBy(second)?.attempt, grantedBy(third)?.attempt]).toEqual([2, 3]);
-    expect(told(limits, third.after, ...repairedAndRefused).events).toContainEqual(PARKED_FOR_IT);
+    expect(told(limits, third.after, ...repairedAndRefused).events).toContainEqual(
+      askedOf({ runtime: "scripted" }),
+    );
   });
 
   it("is done again with what was found when it is taken up after it was parked for that", () => {
-    const parked = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refusedForCertain);
+    const parked = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refusedForCertain, saidStop);
     expect(parked.after).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
+      detail: saidStop.outcome.why,
       at: { status: "checking", head: SEALED, feedback: CHANGE_REFUSED },
     });
     for (const stopped of [parked.after, told(onlyOneAttempt, parked.after, cancel).after]) {
@@ -198,9 +206,12 @@ describe("a whole change that its checks refuse", () => {
     expect(effectsOfTurn(turn)).toMatchObject([{ kind: "AwaitChecks", purpose: "change" }]);
   });
 
-  it("is still parked for a run that gives up on it, as any committed change", () => {
-    const back = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refusedForCertain, resume);
-    expect(told(onlyOneAttempt, back.after, start, gaveUp).after).toMatchObject({
+  it("is parked for a run that gives up on it once its analyst says stop, as any committed change", () => {
+    const stopped = told(onlyOneAttempt, checkingWholeChange(onlyOneAttempt), refusedForCertain, saidStop);
+    const back = told(onlyOneAttempt, stopped.after, resume);
+    const asked = told(onlyOneAttempt, back.after, start, gaveUp).after;
+    expect(asked).toMatchObject({ status: "analyzing", failure: { kind: "run_failed" }, allSealed: true });
+    expect(told(onlyOneAttempt, asked, saidStop).after).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
     });

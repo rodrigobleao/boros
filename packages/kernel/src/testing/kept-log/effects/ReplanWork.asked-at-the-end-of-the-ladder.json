@@ -1,0 +1,30 @@
+{
+  "kind": "ReplanWork",
+  "step": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "intent": "Count the stock of the shop.",
+  "plan": [
+    {
+      "title": "Keep the stock",
+      "instructions": "Keep how many of each product the shop has."
+    },
+    {
+      "title": "Count the stock",
+      "instructions": "Count what is left after each order, and show it on the page of the product."
+    }
+  ],
+  "feedback": {
+    "kind": "asked_by_analyst",
+    "why": "The step changes the count and the page that shows it, and each round breaks one of the two.",
+    "ladderEndedOn": {
+      "kind": "gate_failed",
+      "gate": "tests",
+      "detail": "src/stock.ts:41 the count of the stock is one too low"
+    }
+  },
+  "ask": 42
+}

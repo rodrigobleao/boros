@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { EventOf } from "./evolution.ts";
 import { GateNameSchema, type Plan, StepIndexSchema, TitleSchema } from "./plan.ts";
+import { isRefusalOfOtherLines, isSameRefusal, type Refusal, RefusalOfOtherLinesSchema } from "./refusal.ts";
 import { FindingSchema } from "./run.ts";
 
 export const MovedSchema = z.object({
@@ -10,6 +11,11 @@ export const MovedSchema = z.object({
 });
 export type Moved = z.infer<typeof MovedSchema>;
 
+export const MovedSinceAnyAnalystSchema = MovedSchema.extend({
+  refusals: z.array(RefusalOfOtherLinesSchema).readonly(),
+});
+type MovedSinceAnyAnalyst = z.infer<typeof MovedSinceAnyAnalystSchema>;
+
 type FindingToldByPath = Moved["findings"][number];
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
@@ -18,20 +24,52 @@ type RefusalThatCounted = { readonly gate: string; readonly awaits: PartOfRound 
 
 export type Movement = {
   readonly moved: Moved;
+  readonly movedSinceAnyAnalyst: MovedSinceAnyAnalyst;
   readonly openFindings: readonly FindingToldByPath[];
   readonly refusals: readonly RefusalThatCounted[];
+  readonly refusalsOfStep: readonly Refusal[];
+  readonly letGoOnAfter?: Refusal | undefined;
 };
 
 const NOTHING: Moved = { steps: [], findings: [], checks: [] };
 
-export const MOVEMENT_OF_NEW_PLAN: Movement = { moved: NOTHING, openFindings: [], refusals: [] };
+const NOTHING_SINCE_ANY_ANALYST: MovedSinceAnyAnalyst = { ...NOTHING, refusals: [] };
+
+export const MOVEMENT_OF_NEW_PLAN: Movement = {
+  moved: NOTHING,
+  movedSinceAnyAnalyst: NOTHING_SINCE_ANY_ANALYST,
+  openFindings: [],
+  refusals: [],
+  refusalsOfStep: [],
+};
 
 export function hasAnythingMoved({ steps, findings, checks }: Moved): boolean {
   return steps.length + findings.length + checks.length > 0;
 }
 
 export function startMovementOver(movement: Movement): Movement {
-  return { ...movement, moved: NOTHING };
+  return { ...movement, moved: NOTHING, movedSinceAnyAnalyst: NOTHING_SINCE_ANY_ANALYST };
+}
+
+export function hasAnythingMovedSinceAnyAnalyst({ movedSinceAnyAnalyst }: Movement): boolean {
+  return hasAnythingMoved(movedSinceAnyAnalyst) || movedSinceAnyAnalyst.refusals.length > 0;
+}
+
+export function wasLetGoOnAfter({ letGoOnAfter }: Movement, refusal: Refusal): boolean {
+  return letGoOnAfter !== undefined && isSameRefusal(letGoOnAfter, refusal);
+}
+
+export function startMovementOverAtLadderEnd(movement: Movement, letGoOnAfter?: Refusal): Movement {
+  return { ...movement, movedSinceAnyAnalyst: NOTHING_SINCE_ANY_ANALYST, letGoOnAfter };
+}
+
+function changeBothAccounts(movement: Movement, change: (account: Moved) => Partial<Moved>): Movement {
+  const { moved, movedSinceAnyAnalyst } = movement;
+  return {
+    ...movement,
+    moved: { ...moved, ...change(moved) },
+    movedSinceAnyAnalyst: { ...movedSinceAnyAnalyst, ...change(movedSinceAnyAnalyst) },
+  };
 }
 
 type StepBeingSealed = {
@@ -44,17 +82,15 @@ type StepBeingSealed = {
 export function movementAfterSeal({ movement, plan, step, allSealed }: StepBeingSealed): Movement {
   if (allSealed) return movement;
   const sealed = plan.slice(step, step + 1).map(({ title }) => ({ step, title }));
-  return { ...movement, moved: { ...movement.moved, steps: [...movement.moved.steps, ...sealed] } };
+  return changeBothAccounts(movement, ({ steps }) => ({ steps: [...steps, ...sealed] }));
 }
 
 function movementOnceReviewFound(movement: Movement, found: readonly FindingToldByPath[]): Movement {
   const namedPaths = new Set(found.map(({ path }) => path));
-  const known = [...movement.moved.findings, ...movement.openFindings];
-  return {
-    ...movement,
-    moved: { ...movement.moved, findings: known.filter(({ path }) => !namedPaths.has(path)) },
-    openFindings: found.map(({ path, problem }) => ({ path, problem })),
-  };
+  const withClosed = changeBothAccounts(movement, ({ findings }) => ({
+    findings: [...findings, ...movement.openFindings].filter(({ path }) => !namedPaths.has(path)),
+  }));
+  return { ...withClosed, openFindings: found.map(({ path, problem }) => ({ path, problem })) };
 }
 
 export function movementAfterReview(movement: Movement, event: ReviewEnded): Movement {
@@ -70,25 +106,21 @@ export function movementAfterReview(movement: Movement, event: ReviewEnded): Mov
 }
 
 export function movementAfterRefusal(movement: Movement, refusal: RefusalThatCounted): Movement {
-  const { moved, refusals } = movement;
-  return {
-    ...movement,
-    moved: { ...moved, checks: moved.checks.filter((gate) => gate !== refusal.gate) },
-    refusals: [...refusals.filter(({ gate }) => gate !== refusal.gate), refusal],
-  };
+  const withoutGate = changeBothAccounts(movement, ({ checks }) => ({
+    checks: checks.filter((gate) => gate !== refusal.gate),
+  }));
+  const ofOtherGates = movement.refusals.filter(({ gate }) => gate !== refusal.gate);
+  return { ...withoutGate, refusals: [...ofOtherGates, refusal] };
 }
 
 function movementOncePassed(
   movement: Movement,
   hasPassed: (refusal: RefusalThatCounted) => boolean,
 ): Movement {
-  const { moved, refusals } = movement;
+  const { refusals } = movement;
   const passed = refusals.filter(hasPassed).map(({ gate }) => gate);
-  return {
-    ...movement,
-    moved: { ...moved, checks: [...moved.checks, ...passed] },
-    refusals: refusals.filter((refusal) => !hasPassed(refusal)),
-  };
+  const withPassed = changeBothAccounts(movement, ({ checks }) => ({ checks: [...checks, ...passed] }));
+  return { ...withPassed, refusals: refusals.filter((refusal) => !hasPassed(refusal)) };
 }
 
 export function movementAfterGatesOfMachine(movement: Movement): Movement {
@@ -103,4 +135,20 @@ export function movementAfterRoundPassed(movement: Movement, lastPart: PartOfRou
   return lastPart === "gates"
     ? movementAfterGatesOfMachine(movement)
     : movementAfterWholeRoundPassed(movement);
+}
+
+export function rememberRefusalOfStep(movement: Movement, refusal: Refusal): Movement {
+  const { movedSinceAnyAnalyst, refusalsOfStep } = movement;
+  const hasMoved = isRefusalOfOtherLines(refusal, refusalsOfStep);
+  return {
+    ...movement,
+    movedSinceAnyAnalyst: hasMoved
+      ? { ...movedSinceAnyAnalyst, refusals: [...movedSinceAnyAnalyst.refusals, refusal] }
+      : movedSinceAnyAnalyst,
+    refusalsOfStep: [...refusalsOfStep, refusal],
+  };
+}
+
+export function forgetRefusalsOfStep(movement: Movement): Movement {
+  return { ...movement, refusalsOfStep: [] };
 }

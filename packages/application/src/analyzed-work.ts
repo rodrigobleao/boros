@@ -2,6 +2,7 @@ import {
   ABSENT,
   evolve,
   type GateFailure,
+  isWhereLadderEnds,
   type Plan,
   type StepFailure,
   type StreamId,
@@ -76,7 +77,11 @@ function isStepStartedAfter({ type }: Body, wasStarted: boolean): boolean {
   return wasStarted || type === "RunStarted";
 }
 
-function readWhereWorkStands(history: readonly StoredEvent[]) {
+function isQuestionToAnalyst({ type }: Body): boolean {
+  return type === "AnalystAsked" || type === "AnalystAskedAtLadderEnd";
+}
+
+function readWhereWorkStands(history: readonly StoredEvent[], ladderEndedOn: StepFailure | undefined) {
   let state: StreamState = ABSENT;
   let isStepStarted = false;
   let isWorkInFolder = false;
@@ -88,8 +93,11 @@ function readWhereWorkStands(history: readonly StoredEvent[]) {
     const { feedback }: WhatStateMayCarry = state;
     if (isWhyRepaired(feedback)) lastWhyRepaired = feedback;
   }
-  if (state.status !== "ready") throw new Error("The log of the stream holds no ask of an analyst.");
-  const repairedFor = state.allSealed ? lastWhyRepaired : undefined;
+  if (state.status !== "ready" && !isWhereLadderEnds(state)) {
+    throw new Error("The log of the stream holds no ask of an analyst.");
+  }
+  const whyRepaired = isWhyRepaired(ladderEndedOn) ? ladderEndedOn : lastWhyRepaired;
+  const repairedFor = state.allSealed ? whyRepaired : undefined;
   return { plan: state.plan, isStepStarted, isWorkInFolder, repairedFor };
 }
 
@@ -117,8 +125,9 @@ function findEventThatAskedForRepair(
 export function gatherWorkFromLog(
   history: readonly StoredEvent[],
   pathsOfLastSeals: ReadonlyMap<StoredEvent, readonly string[]>,
+  ladderEndedOn?: StepFailure,
 ): AnalyzedWork {
-  const work = readWhereWorkStands(history);
+  const work = readWhereWorkStands(history, ladderEndedOn);
   const standing = findStandingRefusal(history);
   const toldApart = new Set([standing?.event, findEventThatAskedForRepair(history, work.repairedFor)]);
   return {
@@ -126,6 +135,10 @@ export function gatherWorkFromLog(
     refusal: standing?.refusal,
     rounds: listRoundsOfWork(history, { pathsOfLastSeals, standing: toldApart }),
   };
+}
+
+function readFailureLadderEndedOn(question: StoredEvent | undefined): StepFailure | undefined {
+  return question?.body.type === "AnalystAskedAtLadderEnd" ? question.body.feedback : undefined;
 }
 
 type SealOfStep = { readonly event: StoredEvent; readonly ask: number };
@@ -151,13 +164,11 @@ export async function readWorkForAnalyst(
   stream: StreamId,
 ): Promise<AnalyzedWork> {
   const log = await app.store.transaction((tx) => tx.eventsOf(stream));
-  const history = log.slice(
-    0,
-    log.findLastIndex(({ body }) => body.type === "AnalystAsked"),
-  );
+  const question = log.findLastIndex(({ body }) => isQuestionToAnalyst(body));
+  const history = log.slice(0, question);
   const paths = new Map<StoredEvent, readonly string[]>();
   for (const { event, ask } of findLastSealOfEachStep(history)) {
     paths.set(event, await app.workspaces.pathsChangedBySeal(project, stream, ask));
   }
-  return gatherWorkFromLog(history, paths);
+  return gatherWorkFromLog(history, paths, readFailureLadderEndedOn(log[question]));
 }

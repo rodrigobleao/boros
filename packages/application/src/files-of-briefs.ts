@@ -91,6 +91,8 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string
     "packages/application/src/carry-out-analysis.ts",
     "packages/application/src/analyst-brief.ts",
     "packages/application/src/analyst-answer.ts",
+    "packages/application/src/ladder-end-brief.ts",
+    "packages/application/src/ladder-end-answer.ts",
     "packages/application/src/analyzed-work.ts",
     "packages/application/src/rounds.ts",
     "packages/application/src/replan-brief.ts",

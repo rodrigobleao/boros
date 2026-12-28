@@ -28,10 +28,10 @@ const FRAME =
 
 const MAX_TOLD_OF_EACH_KIND = 20;
 
-const SINCE =
+export const SINCE_LAST_ANSWER =
   "since the last answer of an analyst that was taken, or since the work was planned when there was none";
 
-const NOTHING_MOVED = `Nothing moved ${SINCE}: no step was done, no finding of a review was closed, and no check that refused the work passes now. So the work may not go on as it is planned.`;
+const NOTHING_MOVED = `Nothing moved ${SINCE_LAST_ANSWER}: no step was done, no finding of a review was closed, and no check that refused the work passes now. So the work may not go on as it is planned.`;
 
 const HOW_TO_GO_ON = [
   "Answer `go_on`, `replan` or `end`.",
@@ -43,7 +43,7 @@ const HOW_TO_REPLAN_OR_END = [
   "`end`: the work stops here, when what is left is not worth what it would still cost or cannot be done. Give the reason in one sentence: it is what the owner of the work will read. No run starts after it, the branch and the folder of the work are kept, and only its owner takes it up again.",
 ];
 
-function describePlan({ step, work }: AnalystBriefInput): string {
+export function describePlanWithState({ step, work }: Pick<AnalystBriefInput, "step" | "work">): string {
   const { plan, isStepStarted, repairedFor } = work;
   const stepAtWork = repairedFor === undefined ? step : plan.length;
   const told = plan.map(({ title, instructions }, index) => {
@@ -63,7 +63,7 @@ function describeRound({ title, lines }: Round, index: number): string {
   return clipTo([`${index + 1}. ${title}`, ...lines].join("\n"), MAX_ROUND_CHARS);
 }
 
-function describeRounds(rounds: readonly Round[]): string {
+export function describeRounds(rounds: readonly Round[]): string {
   if (rounds.length === 0) return NO_ROUND;
   const told = rounds.map(describeRound);
   const charsFrom = (first: number) => told.slice(first).reduce((chars, round) => chars + round.length, 0);
@@ -72,7 +72,7 @@ function describeRounds(rounds: readonly Round[]): string {
   return [ROUNDS, ...older, ...told.slice(left)].join("\n\n");
 }
 
-function describeWhyRepaired(why: WhyRepaired): string {
+export function describeWhyRepaired(why: WhyRepaired): string {
   switch (why.kind) {
     case "review_rejected":
       return `It is repaired because a review of the whole change found these problems, which are still open:\n${listFindingsWithEvidence(why.findings)}`;
@@ -85,12 +85,12 @@ function describeWhyRepaired(why: WhyRepaired): string {
   }
 }
 
-function describeStepsLeft(step: number, steps: number): string {
+export function describeStepsLeft(step: number, steps: number): string {
   const left = step + 1 === steps ? `step ${steps}` : `steps ${step + 1} to ${steps}`;
   return `The work is at step ${step + 1} of ${steps}. What is left: ${left} of the plan.`;
 }
 
-const ONLY_REPAIR_IS_LEFT =
+export const ONLY_REPAIR_IS_LEFT =
   "Every step is done and committed. What is left is the repair of the committed change.";
 
 const NOTHING_STANDS = "No refusal of a check and no finding of a review stands against the work.";
@@ -113,7 +113,7 @@ function describeSpending({ spentMicroUsd, forecast }: AnalystBriefInput): strin
   return `The work has spent ${dollarsAndCents(spentMicroUsd)}. Its forecast was ${dollarsAndCents(forecast.costMicroUsd)}.`;
 }
 
-function listLatestOfKind(kind: string, names: readonly string[]): string {
+export function listLatestOfKind(kind: string, names: readonly string[]): string {
   if (names.length === 0) return `${kind}: none.`;
   const latest = names.slice(-MAX_TOLD_OF_EACH_KIND);
   const left = names.length - latest.length;
@@ -121,12 +121,9 @@ function listLatestOfKind(kind: string, names: readonly string[]): string {
   return [`${kind}:`, ...latest.map((name) => `- ${name}`), ...older].join("\n");
 }
 
-function describeWhatMoved(moved: Moved | undefined): string[] {
-  if (moved === undefined) return [];
-  if (!hasAnythingMoved(moved)) return [NOTHING_MOVED];
-  const { steps, findings, checks } = moved;
-  const parts = [
-    `What moved ${SINCE}:`,
+export function listWhatMoved({ steps, findings, checks }: Moved): string[] {
+  return [
+    `What moved ${SINCE_LAST_ANSWER}:`,
     listLatestOfKind(
       "Steps that were done and committed",
       steps.map(({ step, title }) => `Step ${step + 1}: ${title}`),
@@ -137,22 +134,29 @@ function describeWhatMoved(moved: Moved | undefined): string[] {
     ),
     listLatestOfKind("Checks that refused the work and pass now", checks),
   ];
-  return [parts.join("\n")];
+}
+
+function describeWhatMoved(moved: Moved | undefined): string[] {
+  if (moved === undefined) return [];
+  return [hasAnythingMoved(moved) ? listWhatMoved(moved).join("\n") : NOTHING_MOVED];
+}
+
+export function describeAnswerNotTaken(refused: string | undefined): string[] {
+  if (refused === undefined) return [];
+  return [`You were asked before, and gave no answer that could be used: ${refused}`];
 }
 
 export function analystBriefOf(input: AnalystBriefInput): string {
   const { intent, work, refused } = input;
-  const lastAnswer =
-    refused === undefined ? [] : [`You were asked before, and gave no answer that could be used: ${refused}`];
   return [
     FRAME,
     `The goal of the whole work:\n${intent}`,
-    describePlan(input),
+    describePlanWithState(input),
     describeRounds(work.rounds),
     describeWhatIsLeft(input),
     describeSpending(input),
     ...describeWhatMoved(input.moved),
-    ...lastAnswer,
+    ...describeAnswerNotTaken(refused),
     ...(canAnalystGoOn(input) ? HOW_TO_GO_ON : ["Answer `replan` or `end`."]),
     ...HOW_TO_REPLAN_OR_END,
   ].join("\n\n");

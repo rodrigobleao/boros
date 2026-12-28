@@ -1,13 +1,14 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { choices, plan, policy, route } from "../testing/arbitraries.ts";
+import { plannerOf } from "../policy/routing.ts";
+import { choices, plan, policy, policyWithLadderSoonAtItsEnd, route } from "../testing/arbitraries.ts";
 import { isGivenEveryRungAnew } from "../testing/rungs-anew.ts";
 import { runsSeenIn, runtimeAndModelOf, turnsUntilAllSealed } from "../testing/runs-seen.ts";
-import { addressed, pastLimit, refusedAtOnceBy } from "../testing/telling.ts";
+import { addressed, pastLimit, refusedAtOnceBy, saidStop } from "../testing/telling.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
-import type { StreamEvent } from "./events.ts";
+import { type StreamEvent, StreamEventSchema } from "./events.ts";
 import { describeStepFailure } from "./ladder.ts";
 import { FIRST_ATTEMPT, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
@@ -21,24 +22,21 @@ const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { s
 const CONTENDER = "contender";
 const GOES_ON = { clean: false, newSession: false } as const;
 
-/** The sessions that the ladder gives a step: its runs, its diagnosis and a new plan of what is left. */
-const SESSIONS: readonly StreamEvent["type"][] = ["RunStarted", "DiagnosisStarted", "ReplanningStarted"];
+const SESSIONS_OF_LADDER = ["RunStarted", "DiagnosisStarted", "ReplanningStarted", "AnalystAskedAtLadderEnd"];
+const SAME_WALKS_EVERY_TIME = { numRuns: 1_500, seed: 1 };
 
 const RUNS_THAT_GO_ON_PAST_THE_LIMIT = 1;
+const QUESTIONS_AT_THE_END_THAT_SAY_STOP = 1;
 
-/**
- * The most sessions that a step which never passes can have: every rung that the policy names,
- * once, and all of them once more for each new plan.
- */
-function mostSessions(limits: Policy): number {
+function mostSessionsWhenAnalystSaysStop(limits: Policy): number {
   const { diagnose, rescue, compete } = limits.routes;
-  const perPlan =
+  const eachRungOnce =
     limits.maxAttemptsPerStep +
     RUNS_THAT_GO_ON_PAST_THE_LIMIT +
     (diagnose ? 1 : 0) +
     (rescue ? 1 : 0) +
     compete.length;
-  return (limits.replan.times + 1) * perPlan + limits.replan.times;
+  return (limits.replan.times + 1) * eachRungOnce + limits.replan.times + QUESTIONS_AT_THE_END_THAT_SAY_STOP;
 }
 
 /**
@@ -60,6 +58,7 @@ function failing(state: StreamState, steps: Plan, luck: number): StreamCommand |
     case "replanning":
       return luck % 2 === 0 ? first : second;
     case "analyzing":
+      return state.question === "ladder_end" ? addressed(state, saidStop) : second;
     case "reviewing":
       return second;
     case "integrating":
@@ -87,7 +86,8 @@ function failingTurns(from: StreamState, steps: Plan, limits: Policy, lucks: rea
 
 function sessionsUntilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readonly number[]) {
   const turns = failingTurns(from, steps, limits, lucks);
-  const sessions = turns.flatMap(({ events }) => events).filter(({ type }) => SESSIONS.includes(type)).length;
+  const types = turns.flatMap(({ events }) => events.map(({ type }) => type));
+  const sessions = types.filter((type) => SESSIONS_OF_LADDER.includes(type)).length;
   return { sessions, state: turns.at(-1)?.after ?? from };
 }
 
@@ -109,7 +109,7 @@ function replansByTakingUp(turns: readonly Turn[]): number[] {
   const counts = [0];
   for (const turn of turns) {
     for (const event of turn.events) {
-      if (event.type === "StreamResumed" && isGivenEveryRungAnew(turn, event)) counts.push(0);
+      if (event.type !== "StreamReplanned" && isGivenEveryRungAnew(turn, event)) counts.push(0);
       const isOfLadder = event.type === "ReplanningStarted" && event.feedback.kind !== "asked_by_analyst";
       if (isOfLadder) counts.push((counts.pop() ?? 0) + 1);
     }
@@ -118,36 +118,38 @@ function replansByTakingUp(turns: readonly Turn[]): number[] {
 }
 
 describe("the ladder, whatever state a stream is in", () => {
-  it("ends within the sessions that the policy allows when nothing works from there on", async () => {
+  it("ends within the sessions that the policy allows when nothing works from there on and its analyst says stop", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, choices, (steps, limits, picks, lucks) => {
         const reached = lastState(walk(steps, limits, picks, true));
         const { sessions, state } = sessionsUntilOver(reached, steps, limits, lucks);
         expect(isOver(state)).toBe(true);
-        expect(sessions).toBeLessThanOrEqual(mostSessions(limits));
+        expect(sessions).toBeLessThanOrEqual(mostSessionsWhenAnalystSaysStop(limits));
       }),
     );
   });
 
   it("takes no rung twice for a step, and the contenders in their order, until the stream is given every rung anew", async () => {
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         for (const span of rungsBySpan(walk(steps, limits, picks, true))) {
           expect(new Set(span).size).toBe(span.length);
           const contenders = span.filter((rung) => rung.startsWith(CONTENDER));
           expect(contenders).toEqual(contenders.map((_, at) => `${CONTENDER} ${at}`));
         }
       }),
+      SAME_WALKS_EVERY_TIME,
     );
   });
 
   it("plans again what is left at most as many times as the policy says, until the stream is taken up with every rung anew", async () => {
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         for (const count of replansByTakingUp(walk(steps, limits, picks, true))) {
           expect(count).toBeLessThanOrEqual(limits.replan.times);
         }
       }),
+      SAME_WALKS_EVERY_TIME,
     );
   });
 
@@ -193,6 +195,17 @@ function asBefore(limits: Policy): Policy {
   });
 }
 
+function askedWhereParkedBefore(
+  step: number,
+  limits: Policy,
+  feedback: StepFailure,
+  reason: Attempts["reason"],
+): StreamEvent {
+  return reason === "attempts_exhausted"
+    ? StreamEventSchema.parse({ type: "AnalystAskedAtLadderEnd", step, feedback, route: plannerOf(limits) })
+    : { type: "StreamParked", reason, detail: describeStepFailure(feedback) };
+}
+
 /**
  * The rule that boros had before the ladder, kept here as it was written: another try while there
  * is one, then the rescue once, then the stream is parked. `tries` says whether the same hands try
@@ -209,10 +222,8 @@ function before(
   },
 ): StreamEvent[] {
   const canBeRescued = limits.routes.rescue !== undefined && !progress.rescued;
-  if (!tries.left && !canBeRescued) {
-    return [{ type: "StreamParked", reason: tries.reason, detail: describeStepFailure(feedback) }];
-  }
   const { step } = progress;
+  if (!tries.left && !canBeRescued) return [askedWhereParkedBefore(step, limits, feedback, tries.reason)];
   return [
     { type: "StepRetryGranted", step, attempt: tries.attempt, feedback, rescue: !tries.left, ...GOES_ON },
   ];
@@ -272,7 +283,7 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
 }
 
 describe("the ladder, under a policy that names nothing new and plans nothing again", () => {
-  it("decides after every failure what boros decided before it had one, but for where the rescue starts and where the cause of a park lies", async () => {
+  it("decides after every failure what boros decided before it had one, but for where the rescue starts, where the cause of a park lies and the question before a stream is parked for its attempts", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         const old = asBefore(limits);

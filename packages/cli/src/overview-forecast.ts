@@ -29,20 +29,21 @@ const LAST_ANSWER_IN_WORDS = {
   AnalystSaidGoOn: "its analyst went on",
   AnalystSaidReplan: "its analyst had the rest planned again",
   AnalystSaidEnd: "its analyst ended the stream",
+  AnalystSaidGoOnAtLadderEnd: "its analyst gave the step its attempts anew",
+  AnalystSaidStopAtLadderEnd: "its analyst stopped the stream for a person",
 } as const;
 
+type AnswerOfAnalyst = Extract<StoredEvent["body"], { readonly type: keyof typeof LAST_ANSWER_IN_WORDS }>;
+
+function isAnswerOfAnalyst(body: StoredEvent["body"]): body is AnswerOfAnalyst {
+  return Object.hasOwn(LAST_ANSWER_IN_WORDS, body.type);
+}
+
 function describeLastAnswerOfAnalyst(state: StreamState, history: readonly StoredEvent[]): string[] {
-  const answer = history
-    .map(({ body }) => body)
-    .findLast(
-      (body) =>
-        body.type === "AnalystSaidGoOn" ||
-        body.type === "AnalystSaidReplan" ||
-        body.type === "AnalystSaidEnd",
-    );
+  const answer = history.map(({ body }) => body).findLast(isAnswerOfAnalyst);
   if (answer === undefined) return [];
   const answered = LAST_ANSWER_IN_WORDS[answer.type];
-  const isReasonOfPark = state.status === "parked" && state.reason === "ended_by_analyst";
+  const isReasonOfPark = state.status === "parked" && state.detail === answer.why;
   if (isReasonOfPark) return [answered];
   const why = withoutTerminalSequences(oneLine(answer.why));
   return [`${answered}: ${shortened(why, MAX_STATUS_DETAIL_CHARS)}`];

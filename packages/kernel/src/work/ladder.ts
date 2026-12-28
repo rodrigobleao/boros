@@ -1,10 +1,10 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
-import { diagnoseRoutingOf, plannerOf, routeOf } from "../policy/routing.ts";
+import { analystRoutingOf, diagnoseRoutingOf, plannerOf, routeOf } from "../policy/routing.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason, type Plan } from "./plan.ts";
 import type { Progress } from "./progress.ts";
-import type { Route, StepFailure, TimeWentTo } from "./run.ts";
+import type { AttemptsExhaustedFailure, Route, StepFailure, TimeWentTo } from "./run.ts";
 
 /**
  * The resolution ladder: what a step that failed gets next. This file is the one place that knows
@@ -145,10 +145,28 @@ export function nextRung(progress: Progress, policy: Policy, feedback: StepFailu
   return replanUnlessSpentOrSealed(progress, hasReplanLeft);
 }
 
+function isAskedAboutAtLadderEnd(feedback: StepFailure): feedback is AttemptsExhaustedFailure {
+  return parkReasonOf(feedback) === "attempts_exhausted";
+}
+
+export function askAnalystOrParkStream(
+  progress: Pick<Progress, "step" | "partOfBoros">,
+  policy: Held,
+  feedback: StepFailure,
+  detail: string,
+): StreamEvent {
+  if (isAskedAboutAtLadderEnd(feedback)) {
+    const { step } = progress;
+    return { type: "AnalystAskedAtLadderEnd", step, feedback, route: analystRoutingOf(policy).own };
+  }
+  return parkWithNoRungLeft(progress, policy, feedback, detail);
+}
+
 export function takeNextRung(progress: Progress, policy: Held, feedback: StepFailure): StreamEvent[] {
   const rung = nextRung(progress, policy, feedback);
-  if (rung.kind === "park")
-    return [parkWithNoRungLeft(progress, policy, feedback, describeStepFailure(feedback))];
+  if (rung.kind === "park") {
+    return [askAnalystOrParkStream(progress, policy, feedback, describeStepFailure(feedback))];
+  }
   const { step } = progress;
   const attempt = feedback.kind === "review_rejected" ? FIRST_ATTEMPT : progress.attempt + 1;
   const granted = { type: "StepRetryGranted", step, attempt, feedback } as const;

@@ -1,0 +1,17 @@
+{
+  "type": "ReportAnalysis",
+  "ask": 36,
+  "outcome": {
+    "kind": "stop",
+    "why": "Every round is refused on the same line, which needs a rule for returns that the request does not give."
+  },
+  "usage": {
+    "inputTokens": 1500,
+    "cacheWriteTokens": 400,
+    "cacheReadTokens": 5200,
+    "outputTokens": 380,
+    "costMicroUsd": 26000,
+    "durationMs": 71000,
+    "turns": 9
+  }
+}

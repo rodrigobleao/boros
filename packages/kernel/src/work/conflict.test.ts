@@ -2,7 +2,17 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { approved, effectsOfTurn, ran, resume, reviewing, SEALED, start, told } from "../testing/telling.ts";
+import {
+  approved,
+  effectsOfTurn,
+  ran,
+  resume,
+  reviewing,
+  SEALED,
+  saidStop,
+  start,
+  told,
+} from "../testing/telling.ts";
 import { type Turn, walk } from "../testing/walk.ts";
 import { StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
@@ -10,7 +20,6 @@ import { FeedbackSchema } from "./run.ts";
 
 const conflict = { type: "ReportIntegration", ask: 0, outcome: { kind: "conflict" } };
 const FEEDBACK = { kind: "conflict" } as const;
-const WHY = "The stream changes the same lines as a commit that entered the trunk first.";
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 /** Whether a turn is the trunk answering that the stream clashes with it. */
@@ -69,13 +78,20 @@ describe("a stream that changes the same lines as work that entered the trunk fi
     expect(taken.after.spentMicroUsd).toBe(read.spentMicroUsd + cost);
   });
 
-  it("stops, saying why, when its step has no attempt left and there is no rescue", () => {
+  it("asks its analyst when its step has no attempt left and there is no rescue, and stops with why when told to", () => {
     const once = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
     const turn = told(once, integrating(once), conflict);
     expect(turn.events).toEqual([
-      { type: "StreamParked", reason: "attempts_exhausted", detail: WHY, causeLiesIn: { kind: "work" } },
+      { type: "AnalystAskedAtLadderEnd", step: 0, feedback: FEEDBACK, route: { runtime: "scripted" } },
     ]);
-    const resumed = told(once, turn.after, resume);
+    const stopped = told(once, turn.after, saidStop);
+    expect(stopped.after).toMatchObject({
+      status: "parked",
+      reason: "attempts_exhausted",
+      detail: saidStop.outcome.why,
+      at: { status: "integrating" },
+    });
+    const resumed = told(once, stopped.after, resume);
     expect(resumed.after).toMatchObject({
       status: "ready",
       attempt: 1,
@@ -132,9 +148,8 @@ describe("a stream that changes the same lines as work that entered the trunk fi
         for (const turn of walk(steps, limits, picks, true).filter(clashed)) {
           const { before, after } = turn;
           if (before.status !== "integrating") throw new Error(before.status);
-          const kept = after.status === "parked" ? after.at : after;
-          expect(["ready", "parked"]).toContain(after.status);
-          expect(kept).toMatchObject({
+          expect(["ready", "analyzing"]).toContain(after.status);
+          expect(after).toMatchObject({
             intent: before.intent,
             plan: before.plan,
             step: before.step,

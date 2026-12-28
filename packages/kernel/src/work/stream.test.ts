@@ -6,6 +6,7 @@ import {
   NO_REPLAN_POLICY,
   plan,
   policy,
+  policyWithLadderSoonAtItsEnd,
   TEST_POLICY,
   withDefaultRules,
 } from "../testing/arbitraries.ts";
@@ -19,6 +20,7 @@ import { NO_USAGE } from "./run.ts";
 import { ABSENT, isInFlight, isOver } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+const ENOUGH_WALKS_TO_END_A_LADDER = { numRuns: 300 };
 
 const REASON_OF_A_PARK_ON_TOP_OF_ANOTHER: Partial<Record<StreamCommand["type"], ParkReason>> = {
   CancelStream: "cancelled",
@@ -51,23 +53,25 @@ function lettingTextIn(limits: Policy): Policy {
 describe("a stream, whatever is asked of it and in whatever order", () => {
   it("never reaches an inconsistent state", async () => {
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
           expect(turn.after.status).not.toBe("inconsistent");
         }
       }),
+      ENOUGH_WALKS_TO_END_A_LADDER,
     );
   });
 
   it("never makes more attempts at a step than the policy allows, plus one by the rescue and one by each contender when there are any", async () => {
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         const { rescue, compete } = limits.routes;
         const most = limits.maxAttemptsPerStep + (rescue ? 1 : 0) + compete.length;
         for (const { after } of walk(steps, limits, picks, true)) {
           if ("attempt" in after) expect(after.attempt).toBeLessThanOrEqual(most);
         }
       }),
+      ENOUGH_WALKS_TO_END_A_LADDER,
     );
   });
 
@@ -86,13 +90,14 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
 
   it("takes a report once: one that it accepted is refused at every later moment", async () => {
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         const accepted: StreamCommand[] = [];
         for (const turn of walk(steps, limits, picks, true)) {
           if (turn.events.length > 0 && "ask" in turn.command) accepted.push(turn.command);
           for (const earlier of accepted) expect(apply(turn.after, earlier, limits).events).toEqual([]);
         }
       }),
+      ENOUGH_WALKS_TO_END_A_LADDER,
     );
   });
 
@@ -262,7 +267,7 @@ describe("a failing step", () => {
       NO_REPLAN_POLICY,
     );
 
-  it("gets a second attempt, and parks the stream when that one fails too", () => {
+  it("gets a second attempt, and has an analyst asked when that one fails too, which parks the stream when it says stop", () => {
     const planned = apply(
       ABSENT,
       { type: "PlanStream", intent: "a request", plan: onePlan },
@@ -273,11 +278,14 @@ describe("a failing step", () => {
     expect(first.after).toMatchObject({ status: "ready", step: 0, attempt: 2 });
 
     const second = failRun(apply(first.after, { type: "StartWork" }, NO_REPLAN_POLICY).after);
-    expect(second.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
-    expect(second.after).toMatchObject({
+    expect(second.events.map((event) => event.type)).toEqual(["RunFailed", "AnalystAskedAtLadderEnd"]);
+    const why = "The file is made by another program.";
+    const outcome = { kind: "stop", why } as const;
+    const said = { type: "ReportAnalysis", ask: askOf(second.after), outcome, usage: usageAt(1) } as const;
+    expect(apply(second.after, said, NO_REPLAN_POLICY).after).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
-      detail: "no",
+      detail: why,
       at: { status: "running", attempt: 2, feedback: { kind: "run_failed", why: "no" } },
     });
   });

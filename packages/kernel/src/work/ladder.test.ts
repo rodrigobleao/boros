@@ -5,7 +5,7 @@ import { planned, TWO_STEPS } from "../testing/telling.ts";
 import { DIAGNOSIS, FINDING } from "../testing/walk.ts";
 import { nextRung, takeNextRung } from "./ladder.ts";
 import type { Progress } from "./progress.ts";
-import type { Feedback } from "./run.ts";
+import type { StepFailure } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 const strongest = { runtime: "claude", model: "the-strongest" };
@@ -31,10 +31,14 @@ const EVERY_RUNG = naming({
 });
 const NO_RUNG = naming({}, { replan: { times: 0 } });
 
-const GAVE_UP: Feedback = { kind: "run_failed", why: "it does not build" };
-const REFUSED: Feedback = { kind: "gate_failed", gate: "tests", detail: "1 failed" };
-const SENT_BACK: Feedback = { kind: "review_rejected", findings: [FINDING] };
-const CLASHED: Feedback = { kind: "conflict" };
+const GAVE_UP: StepFailure = { kind: "run_failed", why: "it does not build" };
+const REFUSED: StepFailure = { kind: "gate_failed", gate: "tests", detail: "1 failed" };
+const SENT_BACK: StepFailure = { kind: "review_rejected", findings: [FINDING] };
+const CLASHED: StepFailure = { kind: "conflict" };
+const CHANGE_REFUSED: StepFailure = { kind: "change_refused", gate: "tests", detail: "1 failed" };
+const PAST_LIMIT: StepFailure = { kind: "past_limit", why: "too long", timeWentTo: "model" };
+const OUT_OF_REACH: StepFailure = { kind: "out_of_reach", why: "only the commit message is left" };
+const BROKEN: StepFailure = { kind: "broken_after_rebase", gate: "tests", detail: "1 failed" };
 
 /** The progress of a stream that waits for a start, with what a test says of it. */
 function progress(part: Partial<Progress> = {}, state: StreamState = planned()): Progress {
@@ -43,7 +47,7 @@ function progress(part: Partial<Progress> = {}, state: StreamState = planned()):
 }
 
 /** A step whose attempts are over, under the default policy. */
-const spent = (part: Partial<Progress> = {}) => progress({ attempt: 2, ...part });
+const spent = (part: Partial<Progress> = {}, state?: StreamState) => progress({ attempt: 2, ...part }, state);
 
 describe("the ladder, rung by rung", () => {
   it("gives the same hands another try while the step has attempts left, and not one more", () => {
@@ -194,31 +198,7 @@ describe("the event that takes a rung", () => {
     ]);
   });
 
-  it("parks the stream for its attempts, or for reviews that do not converge, saying what was wrong", () => {
-    expect(takeNextRung(spent(), NO_RUNG, GAVE_UP)).toEqual([
-      {
-        type: "StreamParked",
-        reason: "attempts_exhausted",
-        detail: "it does not build",
-        causeLiesIn: { kind: "work" },
-      },
-    ]);
-    expect(takeNextRung(spent(), NO_RUNG, REFUSED)).toEqual([
-      {
-        type: "StreamParked",
-        reason: "attempts_exhausted",
-        detail: "The gate tests failed.",
-        causeLiesIn: { kind: "work" },
-      },
-    ]);
-    expect(takeNextRung(spent({ allSealed: true }), NO_RUNG, CLASHED)).toEqual([
-      {
-        type: "StreamParked",
-        reason: "attempts_exhausted",
-        detail: "The stream changes the same lines as a commit that entered the trunk first.",
-        causeLiesIn: { kind: "work" },
-      },
-    ]);
+  it("parks the stream for reviews that do not converge, saying what was wrong", () => {
     expect(takeNextRung(spent({ reviewRound: 2, allSealed: true }), NO_RUNG, SENT_BACK)).toEqual([
       {
         type: "StreamParked",
@@ -227,5 +207,55 @@ describe("the event that takes a rung", () => {
         causeLiesIn: { kind: "work" },
       },
     ]);
+  });
+
+  it.each([
+    ["was refused whole by its checks", CHANGE_REFUSED],
+    ["clashes with the trunk", CLASHED],
+    ["a run gave up on", GAVE_UP],
+    ["a run took too long to repair", PAST_LIMIT],
+    ["its gates refuse once repaired", REFUSED],
+  ])(
+    "asks an analyst before it parks a committed change that %s, and only with no rung left",
+    (_what, failure) => {
+      const committed = spent({ step: 1, allSealed: true, rescued: true }, planned(EVERY_RUNG, TWO_STEPS));
+      expect(takeNextRung(committed, EVERY_RUNG, failure)).toEqual([
+        { type: "AnalystAskedAtLadderEnd", step: 1, feedback: failure, route: strongest },
+      ]);
+      expect(takeNextRung(committed, naming({ plan: planner }), failure)).toEqual([
+        { type: "AnalystAskedAtLadderEnd", step: 1, feedback: failure, route: planner },
+      ]);
+      expect(takeNextRung({ ...committed, rescued: false }, EVERY_RUNG, failure)).toMatchObject([
+        { type: "StepRetryGranted", rescue: true },
+      ]);
+    },
+  );
+
+  it.each([
+    ["whose run gave up", GAVE_UP],
+    ["whose run passed its limit", PAST_LIMIT],
+    ["that its gates refused", REFUSED],
+  ])("asks an analyst before it parks a step %s, and only with no rung left", (_what, failure) => {
+    const second = spent({ step: 1 }, planned(EVERY_RUNG, TWO_STEPS));
+    const question = { type: "AnalystAskedAtLadderEnd", step: 1, feedback: failure };
+    expect(takeNextRung(second, NO_RUNG, failure)).toEqual([
+      { ...question, route: TEST_POLICY.routes.implement },
+    ]);
+    const tried = { ...second, diagnosis: { kind: "missing" }, rescued: true, contender: 1 } as const;
+    expect(takeNextRung({ ...tried, replans: 1 }, EVERY_RUNG, failure)).toEqual([
+      { ...question, route: strongest },
+    ]);
+    expect(takeNextRung(tried, EVERY_RUNG, failure)).toEqual([
+      { type: "ReplanningStarted", step: 1, feedback: failure, route: planner },
+    ]);
+  });
+
+  it.each([
+    ["a review that still finds problems", SENT_BACK, "review_not_converging"],
+    ["work that is out of reach", OUT_OF_REACH, "out_of_reach"],
+    ["a change broken by a rebase", BROKEN, "broken_after_rebase"],
+  ])("parks a committed change for %s, and asks no analyst", (_what, failure, reason) => {
+    const committed = spent({ reviewRound: 2, allSealed: true, rescued: true });
+    expect(takeNextRung(committed, EVERY_RUNG, failure)).toMatchObject([{ type: "StreamParked", reason }]);
   });
 });

@@ -373,7 +373,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
    - have a failing step diagnosed or planned again
 
-   - ask the analyst of a stream that passed its forecast
+   - ask the analyst of a stream that passed its forecast, or of a step that used every rung of the ladder
 
    - commit
 
@@ -507,15 +507,15 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    The stream is `replanning` meanwhile.
    It reads the folder as the last attempt left it, with the failed work in it, and may write nothing.
    The steps before it stay, and the first new step has every rung once more.
-   `replan.times` says how many times, one or none.
-   The new plan of a stream that is one part of a request has at most `maxStepsPerStream` steps, the sealed ones not counted, while the policy holds that limit; its planner is told the number, and a longer answer is no new plan: the stream is parked as when none came, the log says how many steps came and how many the policy allows, and nothing is divided or cut.
+   `replan.times` says how many times, one or none, and a plan that was asked for and did not come counts as one that did.
+   The new plan of a stream that is one part of a request has at most `maxStepsPerStream` steps, the sealed ones not counted, while the policy holds that limit; its planner is told the number, and a longer answer is no new plan: what follows is what follows when none came, the log says how many steps came and how many the policy allows, and nothing is divided or cut.
    Any other stream is planned again whatever that limit, up to the 20 steps that a stream holds.
    A run that says that the only work left in its step is outside what it may change goes straight to this rung, since no other try could finish the step, and the stream is parked as `out_of_reach` with the words of the run when this rung is not open.
    A run past its time limit that does not go on, because its time went to the model or is not known or because an earlier run of the step passed the limit too, goes straight to this rung as well: the step is too large for one run, and is not asked a third time the same way.
    The planner is then told the true reason, and not that the step was tried in every way: that the step was too large for one run when the time went to the model, that a second run passed the limit when it went to commands, or that where it went is not known.
    It is asked for smaller steps in the place of that step, each small enough to end well inside one run, and not for the same step again.
-   The stream is parked for its attempts, with the words of the run, when this rung is not open.
-   When every step is sealed and the run was repairing the change there is no step to divide, so it goes to the rescue when that was not used yet, and the stream is parked otherwise.
+   When this rung is not open the ladder ends there, and the analyst is asked before the stream is parked for its attempts with the words of the run, as told below.
+   When every step is sealed and the run was repairing the change there is no step to divide, so it goes to the rescue when that was not used yet, and the ladder ends in the same way otherwise.
    That a run of the step passed the limit is kept whatever happens before the next one does, and is forgotten when the step is sealed, when the stream is planned again and when a parked stream is given every rung anew.
 
 Whoever starts the step again, and whoever plans it again because it failed or because an analyst asked, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
@@ -529,7 +529,8 @@ When the project names checks at its remote, a run is told too that they judge t
 With `everyStep` it is told that they judge its own work after the gates, and that what they refuse comes back to it.
 
 6. The stream is parked for its attempts.
-   Its sealed steps stay on its branch, and nothing of it enters the trunk.
+   An analyst always reads the work first, and may give the step its attempts anew or have what is left planned again instead, as told below.
+   The sealed steps of a parked stream stay on its branch, and nothing of it enters the trunk.
    That park, and one for reviews that do not converge, says in `causeLiesIn` whether its cause lies in the work or in boros, and then which part of boros: a rule, a brief, a gate or a setup, with its name and at most 20 paths of the repository.
    Beside it, `borosCommit` says the commit of boros that ran, when it is known; a park for any other reason says neither.
    The kernel judges no text for it: the part is the last one that the report of a run, of a review or of a diagnosis named in `partOfBoros`, and of several findings the first that names one.
@@ -578,7 +579,8 @@ When it goes on, the stream is ready as it was, but for its forecast, for what i
 A go on when nothing moved is refused as an answer that cannot be read is, also from an agent that answers what it was not offered.
 So are any of the three without a reason, a new forecast that is not above what the stream has spent, this session included, and a new plan when every step is sealed, since nothing is left to plan.
 
-Three things count as moved, and all are read from the events of that stream alone, so a log written before boros kept them says them too:
+Three things count as moved for that analyst, and a fourth, the last below, only in a second account that is kept beside.
+All are read from the events of that stream alone, so a log written before boros kept them says them too:
 
 - A step that was sealed for the first time.
   The last step sealed again by a repair is none, and a step of a new plan is a new step, also at a place that was sealed before.
@@ -589,9 +591,19 @@ Three things count as moved, and all are read from the events of that stream alo
   The gates of this machine say so when they pass, also when a check at the remote refuses the work after them.
   A check at the remote says so only when a round that waited for the remote passes, as the one of the whole change does, and not when a round asked only the gates of this machine.
   A refusal that did not count, because the gates were asked again, is none.
+- Only in the second account: a refusal of a gate, or a clash with the trunk, that is the same as no earlier refusal of the step the work is at.
+  `readWhatRefusalIsAbout`, in `packages/kernel/src/work/refusal.ts`, says what a refusal is about: who refused, which is a gate by its name, a clash with the trunk, or a run that gave up or passed its limit, and the lines it names.
+  Those of a gate are the places it prints as `path:line`, without the times and the addresses that look like one, those of a clash are its named files, and a run names none.
+  Two refusals are the same when who refused and the lines are, in whatever order they are printed, and two that name no line only at the same step of the plan.
+  So the first refusal of a step is no movement, nor is a return to lines refused before, nor a run that gave up or passed its limit, nor a refusal that did not count.
+  The next step and a new plan forget the earlier refusals, and a repair of the last step does not.
+  A clash has no event of its own: it is read from the feedback of the retry that follows it, or of the question that an analyst is asked at the end of the ladder, so one that parked its stream at once, as in a log written before that question, is not counted.
 
 What moved starts over at each of the three answers once it is taken, and not when the analyst failed, was refused or was put off.
 What was open then, a finding or a refusal, stays open, and counts as moved when it is settled later.
+The second account holds the same steps, findings and checks, and those refusals, since the last answer that was taken of an analyst of any kind, or since the stream was planned when there was none.
+The analyst past the forecast is not told it and nothing it answers is decided by it: only a go on at the end of the ladder is, as told below.
+The last refusal of the step the work is at is the one that stands against the work, and an answer of an analyst forgets none of them.
 
 When it asks for a new plan, the log says so as `AnalystSaidReplan`, with the reason and what the session consumed, and the stream is `replanning` at once, from the step it is at.
 The planner answers as it does on the last rung of the ladder: the sealed steps stay, the new ones take the place of that step and of every step after it, and the new plan brings a new forecast.
@@ -607,6 +619,47 @@ An analyst that ends without an answer that can be used is asked again and told 
 What the analyst consumed counts in what the stream spent however it ended.
 The line of a stream in `boros status` shows what it spent beside its forecast, also once it merged, and the last answer of its analyst with the reason, all read from the events of that stream.
 In the rest it is a session as a diagnosis is.
+
+That analyst has a second question, about a step that used every rung of the ladder.
+The rule is one: where `parkReasonOf`, in `packages/kernel/src/work/ladder.ts`, says that a failure parks its stream as `attempts_exhausted`, that question is asked instead.
+So it is asked after a run that gave up, `run_failed`, a run that passed its time limit, `past_limit`, gates that refused the step, `gate_failed`, checks that refused the whole change once it was committed, `change_refused`, and a clash of such a change with the trunk, `conflict`.
+A stream is parked as `attempts_exhausted` only once that analyst said stop, or when no answer of it could be had.
+The question is the same from wherever the ladder ends: after the run or the refusal itself, after a diagnosis that leaves no rung, and after a new plan that the ladder asked for and that did not come, where the log says `ReplanningFailed` first.
+A new plan that an analyst asked for and that did not come asks nobody: the stream is parked as `planning_failed`, as told above.
+A stream that is parked for any other reason is parked at once, and nobody is asked this: `broken_after_rebase`, `review_not_converging`, `out_of_reach` or `needs_authorization`, among others.
+The log says it as `AnalystAskedAtLadderEnd`, with the step, the failure that the ladder ended on and the own route of the analyst, which moves as told above when that route puts it off.
+The stream is `analyzing` with this question too: its state says which of the two it waits on, and keeps where the ladder ended.
+It has three answers, each with the reason in one sentence:
+
+- Go on, which the log says as `AnalystSaidGoOnAtLadderEnd`, with no forecast.
+  The stream is then what a resume by a person makes of it when it is parked for its attempts: ready, with every attempt, round of review and rung anew, to get past the failure that it ended on.
+  It keeps the part of boros that was named, if any, which such a resume forgets.
+  A step whose gates refused other lines in each round may so go on, though nothing else moved.
+  It is refused when the second account above holds nothing that moved, as in a step whose gates refused the same lines in each round, or where runs only gave up or passed their limit, since it was planned or since the last answer, and when the last answer at the end of a ladder was to go on after the same refusal of the same lines.
+  A failure of the analyst, a resume by a person and an answer past the forecast are no such answer, so they leave that last one as it was, and a new plan or a stop takes its place.
+- Plan the rest again, as `AnalystSaidReplan` and `ReplanningStarted`, as past the forecast and whatever `replan.times` leaves.
+  A step of it that fails later still has the new plan of the ladder, unless `replan.times` leaves none: this one does not count in it, and one that the ladder asked for before does, whether it came or not.
+  The feedback `asked_by_analyst` then holds the failure too, in `ladderEndedOn`.
+  The planner is told then that the step used every try and that an analyst that read the work asked for the new plan, with the reason, and that failure as a planner that the ladder asks is told it, and nothing of a forecast.
+  It is refused when every step is sealed, as it always is after a refusal of the whole change or a clash, and the analyst is asked again.
+- Stop, which the log says as `AnalystSaidStopAtLadderEnd`.
+  The stream is parked at once as `attempts_exhausted`, where the ladder ended and with that sentence, and a resume by a person does what it does for any stream parked so.
+  The park says in `causeLiesIn` where its cause lies as any park for its attempts does, from the part that was named before the question, and the answer of the analyst names none.
+  The question and all that comes of it try nothing, so what a gate printed in the refusal that the ladder ended on is still shown after that sentence.
+
+The effect `AnalyzeLadderEnd` asks for its session, beside `AnalyzeSpending`, which asks for the one past the forecast, and under a new ask again after an answer that failed or was put off and after a resume.
+It holds the step, the failure that the ladder ended on, what moved by the second account, why the last answer was refused, and whether to go on may be answered: the one rule that takes or refuses that answer says it, `judgeGoOnAtLadderEnd` in `packages/kernel/src/work/ladder-end-go-on.ts`.
+The session is of the same kind as the one past the forecast: it reads the folder and writes nothing, under the same limits, and waits for the disk and for its runtime as that one does.
+It is told that the step used every try and that the work stops for a person unless it says otherwise, and nothing of a forecast: the plan with the state of each step, the rounds, the failure that stands now, what moved by name with the refusals of other lines, or that nothing did, and what each answer does.
+Its work is read from the log up to the question, from every state that a ladder ends in, and a clash with the trunk, which has no event of its own, from the question itself.
+It is offered to go on only when that would be taken, and is told otherwise which holds: that nothing moved, or that the last go on was after the same refusal of the same lines.
+Each question at the end of a ladder and its answers are a round too, for the analysts that read the work later.
+
+What an answer costs counts in what the stream spent, and each answer starts the second account over, and not the first, which is of the analyst past the forecast.
+An answer of one question that is reported to the other is refused as one that cannot be used.
+When no answer that can be used came in `maxAttemptsPerStep` tries, or the session could not be carried out at all, the stream is parked as `attempts_exhausted` with the words that the ladder parks it with, which say first that a new plan was asked for and did not come when that is so, and not as `effect_failed`, which boros takes up by itself.
+A cancel stops this analyst as any other, and a stream taken up again after one waits on the same question.
+`boros status` says that this analyst is asked as the step used every try, and shows an answer of it as it does one past the forecast: the last of either question, with its reason unless the stream is parked with that same sentence.
 
 The places of the policy, `maxConcurrentStreams`, are the number of streams at work on this machine.
 A stream holds one while a session of an agent, a gate of this machine or the way of its work into the trunk is under way.
@@ -637,6 +690,7 @@ Lines of different projects do not wait for each other, and a boros that died an
 
 A change that is committed is not started again.
 Once every step of a stream was sealed, checks at the remote that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
+After the first and the third of these, a refusal of the whole change and a clash, and after a repair of any of them that gave up, passed its limit or was refused by the gates, an analyst is asked before it is parked, as told above of the end of the ladder.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
 The rescue of such a stream goes on from the commit, and picks up the session of the hands before it only when its route names the same runtime and the same model: another model would pay its own price to read a conversation it did not write, so it starts a session of its own and is told what was refused.
 
@@ -655,6 +709,11 @@ When the planner gives no plan, the stream is parked as `review_not_converging`,
 A diagnosis finishes no step, so it has a count of its own: asked, answered, the steps that were finished after one, and those that went on to a new plan instead, which the diagnosis did not fail but sent elsewhere.
 Every contender that the policy names has a line, also one that no step reached.
 A new plan that an analyst asked for is no rung, so neither the report nor the facts of the ladder count it.
+Each new plan of the ladder that was asked for is carried out once the change is assessed, which is when every step is committed.
+Two answers of an analyst at the end of the ladder count otherwise.
+A new plan that had not come when an analyst said to go on, or asked for a plan of its own, is not one that was carried out.
+A step that an analyst lets go on is a repeated one and is of its own attempts again, whichever rung it was on, so what it commits counts for them and not for the rescue or a contender, unless it is handed over again.
+A stream that is parked there and taken up by a person counts as it did before an analyst was asked, so a log written before that question and one written since say the same of the same work.
 `docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md` has the reasons.
 
 ## What goes wrong and stops no work
@@ -1051,7 +1110,8 @@ The seal of any other step goes on as if nothing was said, and a last seal that 
 A refusal that is not certain asks those checks again and runs no gate of this machine again: the sealed commit already passed them.
 A forge repeats its first answer about a commit that it judged, so the sealed commit is sent only the first time: asked again after a refusal, or once the stream is taken up again, the same files go as a new commit, made from the workspace after it is cleared back to the seal, and the same effect asked again after a crash sends the same one.
 One that counts leaves a committed change to repair, as "A step that keeps failing" says, and its attempts go on from those of the last step.
-When no rung is left the stream is parked as `attempts_exhausted`, and taking it up again repairs the change with what the check printed; parked because the question could not be asked, it asks the same checks again.
+When no rung is left an analyst is asked, and the stream is parked as `attempts_exhausted` when that one says stop or gives no answer; going on, or taken up again after that park, it repairs the change with what the check printed.
+Parked because those checks could not be asked, it asks the same checks again.
 
 A refusal of the whole change by these checks, after its last seal or on top of a trunk that moved, may be about lines that any of its steps wrote.
 So boros reads the places that the check printed, each a path, a colon and a number, in all that the adapter answered and before it is cut for the report, and asks the workspaces which steps wrote those lines.
@@ -1280,7 +1340,7 @@ A project that does not say so is never asked anything, but for the project of b
 
   - the streams that took more sessions than their steps ask for, with the minutes of their sessions and gates, and their wait in the queue apart when it was most of their time and a minute or more
 
-  - the runs that ended without their work, by what they said, but for those of a stream that was parked after them with their words, which its park tells
+  - the runs that ended without their work, by what they said, but for those of a stream that was parked after them with their words, or by an analyst that stopped it when the ladder had ended on their words, which its park tells
 
   - what boros asked for itself before
 
@@ -1376,7 +1436,7 @@ There are three orders, on the command line and in the API.
   It may name that commit, by its id or by a beginning of it of at least seven characters, which is compared with that commit only.
   boros never waits for it.
   The event also says the tier of that commit and which of its judges it touched, and the stream keeps them while the only thing that happens to it is its repair for a trunk that took other work first.
-  A review that finds problems, or any park, drops them.
+  A review that finds problems, any park, or an analyst that lets it go on at the end of its ladder, drops them.
   Such a repair is a new commit, read again whatever its tier.
   When a review passes it, it is not above the tier that was let in, and it touches no file of its judges that the commit let in did not, the word holds for it: it goes on to the trunk without asking the owner again, and boros writes `AuthorizationHeld`, which names both commits.
   A list of judges that is full may leave names out, and so counts as touching something new.
@@ -1448,13 +1508,13 @@ A stream that the trunk refuses because other work changed the same lines first 
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
 An agent settles them in the next attempt of the last step, told what happened.
 The report of the clash names the files that git could not put together, those that a program makes included, measured on the whole work of the stream against the trunk that refused it, or on the commit that clashed when the whole work clashes in no file.
-The event that grants that attempt keeps the first of them and how many there were, and says no file when git names none.
-`boros history` says how many files clashed and names the first, and says neither for a clash recorded without them.
+The event that grants that attempt, or that asks an analyst when none is left, keeps the first of them and how many there were, and says no file when git names none.
+`boros history` says in the line of that attempt how many files clashed and names the first, and says neither for a clash recorded without them; the line of the question to an analyst says only that it was a clash.
 A file that a program makes and that the setup of the project makes again, such as a lock file, is not one for an agent to settle line by line: the project names those in `generated`, by their paths from the root of the repository, and when one of them clashes it takes the version of the trunk, or is removed when the trunk removed it.
 It is not left marked: the agent is told which were taken and the commands of the setup that make them, and makes it again if its work changed what the file is made from.
 A generated file that did not clash keeps what git made of the two.
 Then the stream goes its whole way again: its gates, its commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk.
-It stops only when that step has no attempt left.
+It stops only when that step has no attempt left and its analyst says stop or gives no answer, as "A step that keeps failing" says.
 
 Work that a review sends back for something that only a newer trunk holds is put on top of that trunk in the same way, before the setup and the run that answers the review: a run may not move its branch, so on the old commit nobody could repair it.
 It is done when a finding of that refusal has `needsCurrentTrunk` and the trunk, read from the remote first, is past the commit of the trunk under the stream, for the same hands and for the rescue, and also for a change that changes no file.

@@ -17,6 +17,7 @@ import {
   ran,
   refusedByGate,
   resume,
+  saidStop,
   sealed,
   start,
   stoppedRun,
@@ -108,7 +109,7 @@ describe("a stream in the hands of a contender", () => {
     const last = told(TWO_CONTENDERS, next.after, start, gaveUp);
     expect(last.events).toMatchObject([
       { type: "RunFailed" },
-      { type: "StreamParked", reason: "attempts_exhausted" },
+      { type: "AnalystAskedAtLadderEnd", feedback: GAVE_UP },
     ]);
   });
 
@@ -120,7 +121,7 @@ describe("a stream in the hands of a contender", () => {
       rescued: true,
       startsClean: true,
     });
-    const parked = told(EVERY_RUNG, tried.after, noPlan);
+    const parked = told(EVERY_RUNG, tried.after, noPlan, saidStop);
     expect(parked.after).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
 
     const again = told(EVERY_RUNG, parked.after, resume);
@@ -165,7 +166,13 @@ describe("what the ladder writes down", () => {
       attempt: 1,
       spentMicroUsd: 0,
       forecast: FORECAST_OF_TEST_POLICY,
-      movement: { moved: { steps: [], findings: [], checks: [] }, openFindings: [], refusals: [] },
+      movement: {
+        moved: { steps: [], findings: [], checks: [] },
+        movedSinceAnyAnalyst: { steps: [], findings: [], checks: [], refusals: [] },
+        openFindings: [],
+        refusals: [],
+        refusalsOfStep: [],
+      },
       session: undefined,
       feedback: undefined,
       interrupted: false,

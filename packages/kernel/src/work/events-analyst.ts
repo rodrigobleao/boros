@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { ForecastSchema } from "../policy/forecast.ts";
-import { SummarySchema } from "./plan.ts";
-import { HoldSchema, RunUsageSchema, StartSchema } from "./run.ts";
+import { StepIndexSchema, SummarySchema } from "./plan.ts";
+import {
+  AttemptsExhaustedFailureSchema,
+  HoldSchema,
+  RouteSchema,
+  RunUsageSchema,
+  StartSchema,
+} from "./run.ts";
 
 export const analystEventSchemas = [
   z.object({
@@ -18,6 +24,22 @@ export const analystEventSchemas = [
   }),
   z.object({ type: z.literal("AnalystSaidReplan"), why: SummarySchema.min(1), usage: RunUsageSchema }),
   z.object({ type: z.literal("AnalystSaidEnd"), why: SummarySchema.min(1), usage: RunUsageSchema }),
+  z.object({
+    type: z.literal("AnalystAskedAtLadderEnd"),
+    step: StepIndexSchema,
+    feedback: AttemptsExhaustedFailureSchema,
+    route: RouteSchema,
+  }),
+  z.object({
+    type: z.literal("AnalystSaidGoOnAtLadderEnd"),
+    why: SummarySchema.min(1),
+    usage: RunUsageSchema,
+  }),
+  z.object({
+    type: z.literal("AnalystSaidStopAtLadderEnd"),
+    why: SummarySchema.min(1),
+    usage: RunUsageSchema,
+  }),
   z.object({ type: z.literal("AnalystFailed"), why: SummarySchema, usage: RunUsageSchema }),
   z.object({
     type: z.literal("AnalystPostponed"),

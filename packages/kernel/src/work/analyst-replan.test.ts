@@ -57,7 +57,7 @@ describe("an analyst that asks for a new plan of the rest", () => {
   it("has the planner asked for it from the step that the stream is at, with its sentence for the reason", () => {
     const before = analyzingAtSecondStep(LIMITS);
     const turn = told(LIMITS, before, saidReplan);
-    expect(turn.events).toEqual([SAID_REPLAN, REPLANNING_STARTED]);
+    expect(turn.events).toStrictEqual([SAID_REPLAN, REPLANNING_STARTED]);
     expect(turn.after).toMatchObject({
       status: "replanning",
       step: 1,
@@ -122,7 +122,7 @@ describe("an analyst that asks for a new plan of the rest", () => {
     const again = told(once, failing.after, plannedAs(NEW_STEPS), start, gaveUp, diagnosed);
     expect(again.events).toMatchObject([
       { type: "StepDiagnosed" },
-      { type: "StreamParked", reason: "attempts_exhausted" },
+      { type: "AnalystAskedAtLadderEnd", step: 1, feedback: { kind: "run_failed" } },
     ]);
   });
 

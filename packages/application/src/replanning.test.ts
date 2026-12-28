@@ -170,11 +170,12 @@ describe("a stream whose step nothing finished", () => {
       "The plan has 21 steps, and a stream holds 20. The work is more than one stream.",
     ],
   ])(
-    "is parked for the failure of its step after %s, saying that a new plan was asked for",
+    "is parked for the failure of its step after %s, saying that a new plan was asked for, when no analyst is to be had",
     async (_what, answer, why) => {
       const app = testApplication({ policy: ONE_ATTEMPT });
       hardSecondStep(app.world);
       app.world.onReplan = () => answer;
+      app.world.onAnalyze = () => ({ kind: "failed", why: "the analyst crashed" });
       await plan(app, stream, twoSteps);
       await runUntilIdle(app);
 
@@ -184,6 +185,12 @@ describe("a stream whose step nothing finished", () => {
         why,
         usage: app.world.usage,
       });
+      expect(events.slice(-4).map((event) => event.type)).toEqual([
+        "ReplanningFailed",
+        "AnalystAskedAtLadderEnd",
+        "AnalystFailed",
+        "StreamParked",
+      ]);
       expect(await statusOf(app, stream)).toMatchObject({
         status: "parked",
         reason: "attempts_exhausted",

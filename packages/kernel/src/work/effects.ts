@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
-import { AnalyzeSpendingSchema, analysisOf } from "./effects-analyst.ts";
+import { AnalyzeLadderEndSchema, AnalyzeSpendingSchema, analysisOf } from "./effects-analyst.ts";
 import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
 import { ReviewChangeSchema, review } from "./effects-review.ts";
 import type { StreamEvent } from "./events.ts";
@@ -95,6 +95,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     diagnosis: DiagnosisSchema.optional(),
   }),
   AnalyzeSpendingSchema,
+  AnalyzeLadderEndSchema,
   z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
   /** Asks for the rest of a round whose gates of this machine passed: what the checks at the remote say. */
   z.object({ kind: z.literal("AwaitChecks"), ...asked, purpose: GatePurposeSchema }),
@@ -249,6 +250,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "ReplanningStarted":
     case "ReplanningPostponed":
     case "AnalystAsked":
+    case "AnalystAskedAtLadderEnd":
     case "AnalystFailed":
     case "AnalystPostponed":
       return asBefore(after);

@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
-import { approved, clashed, effectsOfTurn, resume, reviewing, start, told } from "../testing/telling.ts";
+import {
+  approved,
+  clashed,
+  effectsOfTurn,
+  resume,
+  reviewing,
+  saidStop,
+  start,
+  told,
+} from "../testing/telling.ts";
 import type { Clashing } from "./clashing-paths.ts";
 import { StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
@@ -77,17 +86,22 @@ describe("the retry that a clash grants", () => {
   });
 });
 
-describe("a clash that parks its stream", () => {
-  it("says what it said before clashes had paths, and records none", () => {
-    const parked = told(ONE_TRY, integrating(ONE_TRY), clashedIn(TWO_OF_THREE));
-    expect(parked.events).toStrictEqual([
+describe("a clash that no rung of the ladder is left for", () => {
+  it("keeps what the trunk reported in the question that is asked of an analyst", () => {
+    const { events } = told(ONE_TRY, integrating(ONE_TRY), clashedIn(TWO_OF_THREE));
+    expect(events).toStrictEqual([
       {
-        type: "StreamParked",
-        reason: "attempts_exhausted",
-        detail: "The stream changes the same lines as a commit that entered the trunk first.",
-        causeLiesIn: { kind: "work" },
+        type: "AnalystAskedAtLadderEnd",
+        step: 0,
+        feedback: { kind: "conflict", clashing: { count: 3, paths: ["src/orders.ts", "docs/orders.md"] } },
+        route: { runtime: "scripted" },
       },
     ]);
+  });
+
+  it("leaves no path to the stream that is parked for it and taken up again, as before clashes had paths", () => {
+    const parked = told(ONE_TRY, integrating(ONE_TRY), clashedIn(TWO_OF_THREE), saidStop);
+    expect(parked.after).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
     const resumed = told(ONE_TRY, parked.after, resume).after;
     expect("feedback" in resumed && resumed.feedback).toStrictEqual({ kind: "conflict" });
   });

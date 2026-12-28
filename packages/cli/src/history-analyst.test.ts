@@ -75,3 +75,49 @@ describe("the analyst of a stream that passed its forecast, in the history of th
     expect(historyLines(listed([body]))).toEqual([`2023-11-14T22:14:20.000Z  ${line}`]);
   });
 });
+
+describe("the analyst of a step that used every rung of the ladder, in the history of the stream", () => {
+  it.each([
+    [
+      "that it was asked, of which step, after which failure and by whom",
+      {
+        type: "AnalystAskedAtLadderEnd",
+        step: 1,
+        feedback: { kind: "gate_failed", gate: "tests", detail: "1 failed" },
+        route: ROUTE,
+      },
+      "analyst asked, step 2 used every rung of the ladder, after a gate that refused, by claude opus",
+    ],
+    [
+      "that it was asked after a clash with the trunk",
+      { type: "AnalystAskedAtLadderEnd", step: 0, feedback: { kind: "conflict" }, route: OTHER },
+      "analyst asked, step 1 used every rung of the ladder, after a trunk that took the same lines, by codex large high",
+    ],
+    [
+      "that the step goes on and why, on one line",
+      { type: "AnalystSaidGoOnAtLadderEnd", why: "Each round was refused\non other lines.", usage: USAGE },
+      `analyst said to go on, with every attempt at the step anew: Each round was refused on other lines.${CONSUMED}`,
+    ],
+    [
+      "that a person has to look and why, on one line",
+      { type: "AnalystSaidStopAtLadderEnd", why: "The same line is refused\nin every round.", usage: USAGE },
+      `analyst said to stop for a person: The same line is refused in every round.${CONSUMED}`,
+    ],
+    [
+      "that the new plan it asked for is planned from which step and by whom",
+      {
+        type: "ReplanningStarted",
+        step: 1,
+        feedback: {
+          kind: "asked_by_analyst",
+          why: "The step asks for two things.",
+          ladderEndedOn: { kind: "run_failed", why: "It gave up." },
+        },
+        route: ROUTE,
+      },
+      "planning again from step 2, after its analyst asked for it, by claude opus",
+    ],
+  ])("says %s", (_what, body, line) => {
+    expect(historyLines(listed([body]))).toEqual([`2023-11-14T22:14:20.000Z  ${line}`]);
+  });
+});

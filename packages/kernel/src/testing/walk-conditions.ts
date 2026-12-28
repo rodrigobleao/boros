@@ -9,11 +9,11 @@ import type {
   Postponed,
   StreamCommand,
 } from "../work/commands.ts";
-import { hasAnythingMoved } from "../work/movement.ts";
+import { hasAnythingMoved, hasAnythingMovedSinceAnyAnalyst } from "../work/movement.ts";
 import type { PartOfBoros } from "../work/part-of-boros.ts";
 import type { CommitId, Plan } from "../work/plan.ts";
-import type { Progress } from "../work/progress.ts";
 import { type Finding, NO_USAGE, type RunUsage } from "../work/run.ts";
+import type { AnalyzingAtLadderEnd, AnalyzingPastForecast } from "../work/state.ts";
 import {
   CLASHING_WITH_TRUNK,
   DIAGNOSIS,
@@ -125,12 +125,44 @@ export function gatesReportsAt(
 
 const LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD = 600_000;
 
+function outcomesAtLadderEnd(
+  { movement, allSealed }: AnalyzingAtLadderEnd,
+  postponed: Postponed,
+): AnalysisOutcome[] {
+  const goOn = { kind: "go_on_anew", why: "Each round was refused on other lines." } as const;
+  const stop = { kind: "stop", why: "The same line is refused in every round." } as const;
+  const replan = { kind: "replan", why: "The step asks for two things at once." } as const;
+  const bringsNoNewPlan = hasAnythingMovedSinceAnyAnalyst(movement) ? goOn : stop;
+  return [
+    bringsNoNewPlan === goOn || allSealed ? bringsNoNewPlan : replan,
+    bringsNoNewPlan,
+    goOn,
+    stop,
+    replan,
+    { kind: "end", why: "What is left costs more than it is worth." },
+    { kind: "failed", why: "the analyst gave no answer" },
+    postponed,
+  ];
+}
+
 export function analysesAt(
   ask: number,
   usage: RunUsage,
-  { spentMicroUsd, movement, allSealed }: Progress,
+  state: AnalyzingPastForecast | AnalyzingAtLadderEnd,
   postponed: Postponed,
 ): StreamCommand[] {
+  const outcomes =
+    state.question === "ladder_end"
+      ? outcomesAtLadderEnd(state, postponed)
+      : outcomesPastForecast(state, usage, postponed);
+  return outcomes.map((outcome) => ({ type: "ReportAnalysis", ask, outcome, usage }));
+}
+
+function outcomesPastForecast(
+  { spentMicroUsd, movement, allSealed }: AnalyzingPastForecast,
+  usage: RunUsage,
+  postponed: Postponed,
+): AnalysisOutcome[] {
   const spent = spentMicroUsd + usage.costMicroUsd;
   const forecastMicroUsd = spent + LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD;
   const goOn = { kind: "go_on", forecastMicroUsd, why: "Only the tests are left." } as const;
@@ -139,7 +171,7 @@ export function analysesAt(
   const hasMoved = hasAnythingMoved(movement.moved);
   const movesOn = hasMoved ? goOn : allSealed ? end : replan;
   const bringsNoNewPlan = hasMoved ? goOn : end;
-  const outcomes: AnalysisOutcome[] = [
+  return [
     movesOn,
     bringsNoNewPlan,
     goOn,
@@ -149,7 +181,6 @@ export function analysesAt(
     { kind: "failed", why: "the analyst gave no answer" },
     postponed,
   ];
-  return outcomes.map((outcome) => ({ type: "ReportAnalysis", ask, outcome, usage }));
 }
 
 type RunReport = Extract<StreamCommand, { readonly type: "ReportRun" }>;

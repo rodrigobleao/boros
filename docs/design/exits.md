@@ -55,10 +55,11 @@ The key check.
 - The notice of a stream needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
 - The notice that a queue stopped is the one that holds what a command printed, by the request of the owner (`#2303`): the first lines of the command that could not run, and what the last run of each of the two streams answered.
   Each is cut to a limit, and each line in which `kindsOfKeysInText` finds a key is replaced whole by the mark above, by `replaceLinesThatHoldKeys` (`cause-of-queue-stop.ts`), before it is cut.
-- The detail of a stream parked for a refusal names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
+- The detail of a stream parked for a refusal, unless its analyst stopped it, names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
   That of a stream whose gate or setup command could not run holds the beginning of what it printed, and that of one whose setup failed before a run holds what it printed, with a key replaced as said above.
   That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; the notice of that stream does not carry them.
   That of a stream parked as `ended_by_analyst` holds the reason that its analyst gave, in the analyst's own words, and the notice of that stream does not carry it either.
+  That of a stream parked as `attempts_exhausted` holds the reason of its analyst in the same way when that analyst was asked at the end of the ladder and said to stop, and the notice of that stream does not carry it either.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
 - No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 

@@ -13,6 +13,7 @@ import {
   ONE_STEP,
   planned,
   resume,
+  saidStop,
   start,
   stoppedDiagnosis,
   stoppedPlan,
@@ -157,16 +158,18 @@ describe("the diagnosis of a step", () => {
     ).toBe(instantAt(40));
 
     // The answer that comes after the wait leaves no hold behind.
-    const answered = told(ONLY_DIAGNOSIS, turn.after, diagnosed);
+    const answered = told(ONLY_DIAGNOSIS, turn.after, diagnosed, saidStop);
     expect(answered.after).toMatchObject({ status: "parked", at: { status: "diagnosing", hold: undefined } });
   });
 
-  it("parks the stream for its attempts when no other rung is named, and is asked anew once the stream is taken up", () => {
-    const parked = told(ONLY_DIAGNOSIS, diagnosing(ONLY_DIAGNOSIS), diagnosed);
-    expect(parked.events).toMatchObject([
+  it("leads to the analyst of the end of the ladder when no other rung is named, and is asked anew once the stream it parked is taken up", () => {
+    const asked = told(ONLY_DIAGNOSIS, diagnosing(ONLY_DIAGNOSIS), diagnosed);
+    expect(asked.events).toMatchObject([
       { type: "StepDiagnosed" },
-      { type: "StreamParked", reason: "attempts_exhausted", detail: "it does not build" },
+      { type: "AnalystAskedAtLadderEnd", step: 0, feedback: GAVE_UP, route: strongest },
     ]);
+    const parked = told(ONLY_DIAGNOSIS, asked.after, saidStop);
+    expect(parked.after).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
     const again = told(ONLY_DIAGNOSIS, parked.after, resume);
     expect(again.after).toMatchObject({
       status: "ready",

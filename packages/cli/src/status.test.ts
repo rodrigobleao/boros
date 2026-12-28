@@ -114,7 +114,7 @@ describe("boros status", () => {
     await runUntilIdle(app);
     expect(await overview(app)).toEqual([
       expect.stringContaining(
-        "books  parked: attempts_exhausted. The gate tests failed. It reported: FAIL a.test.ts expected 2  (",
+        "books  parked: attempts_exhausted. No try of the step passed. It reported: FAIL a.test.ts expected 2  (",
       ),
     ]);
   });
@@ -128,13 +128,14 @@ describe("boros status", () => {
     const app = testApplication({ policy, clock: handClock(START_MS) });
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: printed });
     app.world.onReplan = () => ({});
+    app.world.onAnalyze = () => ({ kind: "failed", why: "the analyst crashed" });
     await plan(app, id("books"), oneStep);
     await runUntilIdle(app);
     const [line = ""] = await overview(app);
     return { app, line };
   }
 
-  it("shows what the gate printed also when a new plan was asked for and none came", async () => {
+  it("shows what the gate printed also when a new plan was asked for and none came, and no analyst could be had", async () => {
     const { line } = await overviewOfStreamRefusedByGate("1 failed", 1);
     expect(line).toContain(
       "books  parked: attempts_exhausted. A new plan of what was left was asked for, and none came. The gate tests failed. It reported: 1 failed  (",

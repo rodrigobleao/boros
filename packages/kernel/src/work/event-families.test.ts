@@ -57,6 +57,9 @@ const MEMBERS_OF_EACH_FAMILY = {
     "AnalystSaidEnd",
     "AnalystFailed",
     "AnalystPostponed",
+    "AnalystAskedAtLadderEnd",
+    "AnalystSaidGoOnAtLadderEnd",
+    "AnalystSaidStopAtLadderEnd",
   ],
   change: [
     "ChangeAssessed",

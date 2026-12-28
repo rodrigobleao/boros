@@ -17,6 +17,7 @@ import {
   rejected,
   resume,
   reviewing,
+  saidStop,
   sealed,
   start,
   stoppedRun,
@@ -50,7 +51,7 @@ describe("a stream that is taken up again", () => {
   });
 
   it("does again a step whose runs all gave up, with every attempt anew and what the last one said", () => {
-    const parked = told(NO_REPLAN_POLICY, planned(), start, gaveUp, start, gaveUp).after;
+    const parked = told(NO_REPLAN_POLICY, planned(), start, gaveUp, start, gaveUp, saidStop).after;
     expect(parked).toMatchObject({ status: "parked", reason: "attempts_exhausted", at: { attempt: 2 } });
     const turn = apply(parked, resume, NO_REPLAN_POLICY);
     expect(turn.after).toMatchObject({
@@ -64,7 +65,8 @@ describe("a stream that is taken up again", () => {
   });
 
   it("tells the next run what the only run of the step said when it gave up", () => {
-    const parked = told(once, planned(once), start, gaveUp).after;
+    const parked = told(once, planned(once), start, gaveUp, saidStop).after;
+    expect(parked).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
     expect(apply(parked, resume, once).after).toMatchObject({
       status: "ready",
       attempt: 1,
@@ -79,7 +81,7 @@ describe("a stream that is taken up again", () => {
   });
 
   it("does again a step that the gates refused, with what the gate printed", () => {
-    const parked = told(once, planned(once), start, ran, ...refusedForGood).after;
+    const parked = told(once, planned(once), start, ran, ...refusedForGood, saidStop).after;
     expect(parked).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",

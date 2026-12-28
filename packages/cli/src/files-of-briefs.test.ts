@@ -21,11 +21,15 @@ const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
 const WORDS_LOOKED_FOR_IN_A_PARK = [
   nameWords("NO_NEW_PLAN", "packages/kernel/src/work/decide-ladder.ts"),
   nameWords("saidWithoutNewPlan", "packages/kernel/src/work/decide-ladder.ts"),
+  nameWords("describeStepFailure", "packages/kernel/src/work/ladder.ts"),
+  nameWords("CONFLICT", "packages/kernel/src/work/ladder.ts"),
+  nameWords("STILL_FINDS", "packages/kernel/src/work/ladder.ts"),
 ];
 const RECORDING_OF_THE_REQUEST_PROPOSED = { path: inApplication("handle-command"), name: "handleCommand" };
 
 type FollowedWork = {
   readonly askedBy: string;
+  readonly otherQuestionWrittenBy?: string;
   readonly reachedAndToldToNoAgent: readonly string[];
   readonly toldToNoAgentWithAllBehind?: readonly DeclarationWithWords[];
 };
@@ -42,7 +46,11 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     reachedAndToldToNoAgent: [...REFUSAL_OF_THE_PLAN_THAT_CAME_BACK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
   },
   diagnose: { askedBy: inApplication("carry-out-diagnosis"), reachedAndToldToNoAgent: [] },
-  analyze: { askedBy: inApplication("carry-out-analysis"), reachedAndToldToNoAgent: [] },
+  analyze: {
+    askedBy: inApplication("carry-out-analysis"),
+    otherQuestionWrittenBy: inApplication("carry-out-ladder-end-analysis"),
+    reachedAndToldToNoAgent: [],
+  },
   propose: {
     askedBy: inApplication("propose"),
     reachedAndToldToNoAgent: [...WORDS_LOOKED_FOR_IN_A_PARK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
@@ -68,9 +76,10 @@ describe("the files that write each brief", () => {
 
   it.each(Object.entries(FOLLOWED))(
     "have among them the file that asks for it and every file whose words it may say: %s",
-    (work, { askedBy, reachedAndToldToNoAgent, toldToNoAgentWithAllBehind }) => {
+    (work, { askedBy, otherQuestionWrittenBy, reachedAndToldToNoAgent, toldToNoAgentWithAllBehind }) => {
       const files = listFilesOf(work);
-      const words = findWordsBehind(REPOSITORY, askedBy, toldToNoAgentWithAllBehind);
+      const followed = [askedBy, ...(otherQuestionWrittenBy === undefined ? [] : [otherQuestionWrittenBy])];
+      const words = followed.flatMap((path) => findWordsBehind(REPOSITORY, path, toldToNoAgentWithAllBehind));
       const leftOut = words.filter(({ path }) => !files.includes(path));
       expect(files).toContain(askedBy);
       expect(leftOut.map(({ name, path }) => nameWords(name, path)).sort()).toEqual(

@@ -154,6 +154,18 @@ export const saidReplan = {
   outcome: { kind: "replan", why: "Each step left builds what the first one built." },
   usage: usageAt(1),
 };
+export const saidGoOnAnew = {
+  type: "ReportAnalysis",
+  ask: 0,
+  outcome: { kind: "go_on_anew", why: "Each round was refused on other lines." },
+  usage: usageAt(1),
+};
+export const saidStop = {
+  type: "ReportAnalysis",
+  ask: 0,
+  outcome: { kind: "stop", why: "The page needs a price that the shop does not keep." },
+  usage: usageAt(1),
+};
 export const noAnalysis = {
   type: "ReportAnalysis",
   ask: 0,

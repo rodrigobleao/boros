@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "stock-count-event-52",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 52,
+    "causedBy": "stock-count-command-50",
+    "occurredAt": 1766790000000
+  },
+  "body": {
+    "type": "AnalystAskedAtLadderEnd",
+    "step": 1,
+    "feedback": {
+      "kind": "gate_failed",
+      "gate": "tests",
+      "detail": "src/stock.ts:41 the count of the stock is one too low"
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

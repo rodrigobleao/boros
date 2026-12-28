@@ -15,6 +15,7 @@ import {
   ran,
   resume,
   SEALED,
+  saidStop,
   sealed,
   start,
   stoppedDiagnosis,
@@ -69,7 +70,7 @@ const postponed = {
 
 describe("a stream that waits for a new plan of what is left", () => {
   it("has everything the policy allows once more when it is taken up again, a new plan included", () => {
-    const parked = told(DEFAULT, replanning(), postponed, noPlan).after;
+    const parked = told(DEFAULT, replanning(), postponed, noPlan, saidStop).after;
     const again = told(DEFAULT, parked, resume);
     expect(again.after).toMatchObject({
       status: "ready",
@@ -87,7 +88,7 @@ describe("a stream that waits for a new plan of what is left", () => {
 
   it("may be planned again once more after it was taken up, though it was planned again before", () => {
     const planned = told(DEFAULT, replanning(), plannedAs(SMALLER));
-    const parked = told(DEFAULT, planned.after, start, gaveUp);
+    const parked = told(DEFAULT, planned.after, start, gaveUp, saidStop);
     expect(parked.after).toMatchObject({ status: "parked", at: { replans: 1 } });
     const again = told(DEFAULT, parked.after, resume);
     expect(again.after).toMatchObject({ status: "ready", replans: 0 });

@@ -261,7 +261,7 @@ describe("a step that keeps failing, when the policy names a rescue", () => {
   const started = (state: StreamState) => apply(state, { type: "StartWork" }, limits);
   const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, limits).after;
 
-  it("is handed once to the rescue route, and parked when that fails too", () => {
+  it("is handed once to the rescue route, and has its analyst asked when that fails too", () => {
     const first = failed(started(planned).after);
     expect(first.events).toMatchObject([
       { type: "RunFailed" },
@@ -271,10 +271,10 @@ describe("a step that keeps failing, when the policy names a rescue", () => {
     const second = started(first.after);
     expect(second.events).toMatchObject([{ type: "RunStarted", attempt: 2, route: rescue }]);
     expect(failed(second.after).after).toMatchObject({
-      status: "parked",
-      reason: "attempts_exhausted",
-      detail: "no",
-      at: { status: "running", rescued: true },
+      status: "analyzing",
+      question: "ladder_end",
+      failure: { kind: "run_failed", why: "no" },
+      endedAt: { status: "running", rescued: true },
     });
   });
 });

@@ -1,4 +1,5 @@
 import {
+  describeStepFailure,
   type Instant,
   InstantSchema,
   MS_PER_DAY,
@@ -109,16 +110,24 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   const repeated: Seen[] = [];
   // The runs of each stream that ended without their work so far, with their words, and those that a park after them told.
   const failedRuns = new Map<string, FailedRun[]>();
-  const toldByPark = new Set<Seen>();
+  const toldByPark: Seen[] = [];
+  const runsLadderEndedOn = new Map<string, readonly Seen[]>();
   for (const { body, meta } of events) {
     const { stream, occurredAt: at } = meta;
     const seen = (what: string, words = ""): Seen => ({ what, stream, said: words, at });
+    const runs = failedRuns.get(stream) ?? [];
     switch (body.type) {
       case "StreamParked":
         // A change that ended above what its request lets into the trunk went as it was asked: nothing went wrong.
         if (body.reason === "needs_authorization") break;
         parked.push(seen(`${stream}, ${body.reason}`, body.detail));
-        for (const run of runsToldByPark(body, failedRuns.get(stream) ?? [])) toldByPark.add(run);
+        toldByPark.push(...runsToldByPark(body, runs));
+        break;
+      case "AnalystAskedAtLadderEnd":
+        runsLadderEndedOn.set(stream, toldBy(describeStepFailure(body.feedback), runs));
+        break;
+      case "AnalystSaidStopAtLadderEnd":
+        toldByPark.push(...(runsLadderEndedOn.get(stream) ?? []));
         break;
       case "GatesFailed":
         refused.push(seen(body.gate, body.detail));
@@ -129,7 +138,7 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
       case "RunPastLimit": {
         const run = seen(`a run ended without its work: ${said(body.why)}`);
         repeated.push(run);
-        failedRuns.set(stream, [...(failedRuns.get(stream) ?? []), { run, why: body.why }]);
+        failedRuns.set(stream, [...runs, { run, why: body.why }]);
         break;
       }
       case "ReviewRejected":
@@ -143,7 +152,7 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   }
   // The streams in which something went wrong after their plan: what their planners took for granted is a lead.
   const troubled = new Set([...[...parked, ...found].map((each) => each.stream), ...climbed.keys()]);
-  const again = repeated.filter((each) => !toldByPark.has(each));
+  const again = repeated.filter((each) => !toldByPark.includes(each));
   return { parked, refused, found, repeated: again, troubled };
 }
 

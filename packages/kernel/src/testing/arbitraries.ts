@@ -281,6 +281,21 @@ export function carryingEveryPlanWhole(limits: Policy): Policy {
   return PolicySchema.parse({ ...limits, maxStepsPerStream: undefined });
 }
 
+const policyOfFewTries = policy.map(
+  (limits): Policy => ({
+    ...limits,
+    maxAttemptsPerStep: 1 + (limits.maxAttemptsPerStep % 2),
+    gates: { ...limits.gates, rerunsOnFailure: 0 },
+  }),
+);
+
+const policyOfFewTriesAndNoRescue = policyOfFewTries.map((limits): Policy => {
+  const { rescue: _rescue, ...routes } = limits.routes;
+  return { ...limits, routes };
+});
+
+export const policyWithLadderSoonAtItsEnd = fc.oneof(policy, policyOfFewTries, policyOfFewTriesAndNoRescue);
+
 /**
  * The same policy with its rules of risk fixed at the default ones, for what rests on the tier that
  * they give a file: `.env.production` is T3, and `README.md` is T0.

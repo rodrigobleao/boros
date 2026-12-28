@@ -80,6 +80,8 @@ const eventsThatEndASession = [
   { type: "AnalystSaidEnd", why, usage: NO_USAGE },
   { type: "AnalystFailed", why, usage: NO_USAGE },
   { type: "AnalystPostponed", ...putOff },
+  { type: "AnalystSaidGoOnAtLadderEnd", why, usage: NO_USAGE },
+  { type: "AnalystSaidStopAtLadderEnd", why, usage: NO_USAGE },
 ];
 
 const asked = {
@@ -146,15 +148,25 @@ describe("a session that ends after an event that leaves the work on the route u
   it.each(eventsThatEndASession)("is counted with the session that ended at $type", (event) => {
     expect(countSessionsInPlaceAround(event)).toBe(2);
   });
-  it("is counted without the session of the analyst that was asked after it, on the own route of its role", () => {
-    const ended = { type: "AnalystFailed", why, usage: NO_USAGE };
-    const history = historyOfBodies("stream-1", [
-      [1, startedInPlace],
-      [2, failed],
-      [3, asked],
-      [4, ended],
-    ]);
-    expect(sessionsInPlace(history)).toBe(1);
-    expect(history.map(({ body }) => inPlaceAfter(body, true))).toEqual([true, true, false, true]);
-  });
+  const askedAtLadderEnd = {
+    type: "AnalystAskedAtLadderEnd",
+    step: 0,
+    feedback: { kind: "run_failed", why },
+    route: { runtime: "fake", model: "the-own" },
+  };
+
+  it.each([asked, askedAtLadderEnd])(
+    "is counted without the session of the analyst that was asked after it, on the own route of its role: $type",
+    (question) => {
+      const ended = { type: "AnalystFailed", why, usage: NO_USAGE };
+      const history = historyOfBodies("stream-1", [
+        [1, startedInPlace],
+        [2, failed],
+        [3, question],
+        [4, ended],
+      ]);
+      expect(sessionsInPlace(history)).toBe(1);
+      expect(history.map(({ body }) => inPlaceAfter(body, true))).toEqual([true, true, false, true]);
+    },
+  );
 });

@@ -87,20 +87,22 @@ describe("a part whose step nothing finished", () => {
     for (const part of PARTS) expect((await statusOf(app, part)).status).toBe("merged");
   });
 
-  it("is parked when its new plan is longer, with how many steps came and how many may, and is not divided", async () => {
+  it("is left to its analyst, which stops it, when its new plan is longer, with how many steps came and how many may, and is not divided", async () => {
     const app = await carryOutWithHardSecondPart(2, 3);
 
     const history = await bodiesOf(app, secondPart);
-    expect(history.slice(-2)).toEqual([
+    expect(history.slice(-4)).toEqual([
       {
         type: "ReplanningFailed",
         why: "The new plan has 3 steps, and the policy lets one stream carry 2.",
         usage: app.world.usage,
       },
+      expect.objectContaining({ type: "AnalystAskedAtLadderEnd", step: 0 }),
+      expect.objectContaining({ type: "AnalystSaidStopAtLadderEnd" }),
       {
         type: "StreamParked",
         reason: "attempts_exhausted",
-        detail: "A new plan of what was left was asked for, and none came. it does not build",
+        detail: "No try of the step passed.",
         causeLiesIn: { kind: "work" },
       },
     ]);

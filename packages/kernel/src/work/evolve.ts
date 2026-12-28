@@ -1,6 +1,6 @@
 import type { StreamEvent } from "./events.ts";
 import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart, towardsTheTrunk } from "./evolution.ts";
-import { afterAnalyst, isAnalystEvent } from "./evolve-analyst.ts";
+import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import {
@@ -25,7 +25,10 @@ import {
   afterRunWithoutTurn,
   afterSetupCouldNotRun,
   progressOnceStepSealed,
+  rememberClashWithTrunk,
+  rememberRefusalOfRun,
 } from "./evolve-step.ts";
+import { forgetRefusalsOfStep } from "./movement.ts";
 import { copyPartWhenGiven } from "./part.ts";
 import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { FIRST_ATTEMPT } from "./plan.ts";
@@ -71,6 +74,7 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
       status: "ready",
       step: sealing.step + 1,
       attempt: FIRST_ATTEMPT,
+      movement: forgetRefusalsOfStep(sealing.movement),
       session: undefined,
       feedback: undefined,
       interrupted: false,
@@ -128,6 +132,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
     attempt: event.attempt,
     session: event.clean || event.newSession ? undefined : state.session,
     feedback: event.contender === undefined ? event.feedback : undefined,
+    movement: rememberClashWithTrunk(state, event),
     interrupted: false,
     rescued: state.rescued || event.rescue,
     contender: event.contender ?? state.contender,
@@ -172,7 +177,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return from(state, "running", event, (running) => ({
         ...running,
         ...afterRun(running, event),
-        feedback: { kind: "run_failed", why: event.why },
+        ...rememberRefusalOfRun(running, { kind: "run_failed", why: event.why }),
       }));
     case "RunOutOfReach":
       return from(state, "running", event, (running) => ({
@@ -184,7 +189,11 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return from(state, "running", event, (running) => ({
         ...running,
         ...afterRun(running, event),
-        feedback: { kind: "past_limit", why: event.why, timeWentTo: event.timeWentTo },
+        ...rememberRefusalOfRun(running, {
+          kind: "past_limit",
+          why: event.why,
+          timeWentTo: event.timeWentTo,
+        }),
         passedTimeLimit: true,
       }));
     case "RunWithoutTurn":
@@ -272,9 +281,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "DiagnosisPostponed",
   "ReplanningStarted",
   "ReplanningPostponed",
-  "AnalystAsked",
-  "AnalystFailed",
-  "AnalystPostponed",
+  ...EVENTS_THAT_ASK_AN_ANALYST,
   "StepSealed",
   "ChangeAssessed",
   "ReviewFailed",

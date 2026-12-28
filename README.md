@@ -10,7 +10,8 @@ every decision can be replayed from a log, decides what becomes of what they pro
 
 - **It decides and does not ask.** Where a request leaves something open, the plan says what it took for
   granted and the work goes on. A step that keeps failing climbs a fixed ladder that no model chooses, up
-  to a new plan of what is left, and is then parked with its reason. Nothing waits for an answer.
+  to a new plan of what is left. An analyst then reads it, and lets it go on or parks it with its reason.
+  Nothing waits for an answer.
 - **The shell is thin, and the models only propose.** The rules are pure functions over a log of events:
   the kernel reads no clock, no file and no random number. What a model answers is held to a schema, and
   code decides.
@@ -55,7 +56,10 @@ flowchart TD
     gates -- "refuse" --> again["The ladder: the same hands again, a diagnosis, the rescue, each contender, a new plan"]
     review -- "a finding with evidence" --> again
     again --> run
-    again -- "no rung left" --> parked["Parked, with the reason"]
+    again -- "the tries of its step are used up" --> analyst["An analyst reads the work"]
+    again -- "no rung left for another failure" --> parked
+    analyst -- "go on, or plan the rest again" --> run
+    analyst -- "stop" --> parked["Parked, with the reason"]
 ```
 
 - A request that brings its own steps is not planned. Gates that refuse are asked once more before it counts.
@@ -89,6 +93,8 @@ flowchart TD
   one fixed order: the same hands again, a diagnosis that may write nothing, the rescue by the strongest
   model from the last commit that passed, each contender in turn, one new plan of what is left, parking.
   A rung that the policy does not name is skipped: as it comes, there is no diagnosis and no contender.
+  Before a stream whose tries are used up is parked, an analyst reads the work and either gives it its
+  tries anew, has what is left planned again, or says why it stops for a person.
   Delivering the part that is proven, and contenders side by side, are not built.
 - When one cause keeps two streams in a row from running a setup or a gate, the fault is not in their
   work, and boros stops the queue of their project. No new run and no new round of gates starts there: a
@@ -186,17 +192,18 @@ git --git-dir shop.git log --oneline main
 books  accepted
 broken  accepted
 books  merged at 7b4cb69f9e  (2 sessions, 0 tokens, $0.00, 0s)  $0.00 spent, forecast $50.00
-broken  parked: attempts_exhausted. The gate check failed. It reported: exit code 1  (2 sessions, 0 tokens, $0.00, 0s)  $0.00 spent, forecast $50.00
+broken  parked: attempts_exhausted. The scripted analyst stops a work whose step used every try. It reported: exit code 1  (3 sessions, 0 tokens, $0.00, 0s)  $0.00 spent, forecast $50.00, its analyst stopped the stream for a person
 7b4cb69 Add the page of books
 8149dfa Add the book model
 bdb9417 Start the shop
 ```
 
 `boros history books --project project.json` tells the stream event by event: each run, each round of
-gates, each commit, the tier, the merge. For `broken` it shows the gate asked again, the second try and
-the parking. To see boros die, give a step `{ "kind": "wait", "ms": 20000 }` before its `write`, start
-`boros run`, and from another terminal end its `node` process with `kill -9` while the step waits. The run
-goes on alone, the next `boros run` finds it, and the stream reaches the trunk in one session.
+gates, each commit, the tier, the merge. For `broken` it shows the gate asked again, the second try, the
+answer of its analyst and the parking. To see boros die, give a step `{ "kind": "wait", "ms": 20000 }`
+before its `write`, start `boros run`, and from another terminal end its `node` process with `kill -9`
+while the step waits. The run goes on alone, the next `boros run` finds it, and the stream reaches the
+trunk in one session.
 
 ## Use it for real
 

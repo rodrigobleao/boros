@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { apply, type Turn, walk } from "../testing/walk.ts";
-import type { StreamState } from "./state.ts";
+import { isWhereLadderEnds, type StreamState, type WhereLadderEnds } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const SAME_WALKS_EVERY_TIME = { numRuns: 2_500, seed: 1 };
@@ -20,7 +20,10 @@ function isPastForecast({ spentMicroUsd, forecast }: Ready): boolean {
 }
 
 function withoutWhatAnAnalystMayChange(state: StreamState): object {
-  const movement = "movement" in state ? { ...state.movement, moved: undefined } : undefined;
+  const movement =
+    "movement" in state
+      ? { ...state.movement, moved: undefined, movedSinceAnyAnalyst: undefined }
+      : undefined;
   const maySay = { spentMicroUsd: undefined, forecast: undefined, ask: undefined, otherHolds: undefined };
   return { ...state, ...maySay, movement };
 }
@@ -54,16 +57,23 @@ function* endsByAnalyst(turns: readonly Turn[]) {
 }
 
 function* plansAskedByAnalyst(turns: readonly Turn[]) {
-  let left: Ready | undefined;
+  let left: Ready | WhereLadderEnds | undefined;
   let wasAsked = false;
   for (const turn of turns) {
     const [first, second] = turn.events;
+    const endsLadder = turn.events.at(-1)?.type === "AnalystAskedAtLadderEnd";
     if (turn.before.status === "ready" && first?.type === "AnalystAsked") left = turn.before;
+    if (isWhereLadderEnds(turn.before) && endsLadder) left = turn.before;
     if (second?.type === "ReplanningStarted") wasAsked = first?.type === "AnalystSaidReplan";
     if (left === undefined || !wasAsked || first?.type !== "StreamReplanned") continue;
     yield { left, planned: first, turn };
     wasAsked = false;
   }
+}
+
+function describeWhereAnalystWasAsked({ status }: Ready | WhereLadderEnds): string {
+  if (status === "ready") return "past its forecast";
+  return status === "replanning" ? "without its new plan" : "out of tries";
 }
 
 describe("a stream that is told to start, whatever was asked of it before", () => {
@@ -132,16 +142,18 @@ describe("a stream that is told to start, whatever was asked of it before", () =
     expect(started).toBeGreaterThan(0);
   });
 
-  it("gets from a plan that its analyst asked for new steps from the one it was at, and keeps the ladder's own new plan", () => {
-    let replanned = 0;
+  it("gets from a plan that its analyst asked for new steps from the one it was at, and keeps the ladder's own new plan unless that one was asked for and did not come", () => {
+    const askedOf = new Set<string>();
     for (const turns of drawnWalks) {
       for (const { left, planned, turn } of plansAskedByAnalyst(turns)) {
         const after = turn.after.status === "parked" ? turn.after.at : turn.after;
-        expect(after).toMatchObject({ status: "ready", step: left.step, replans: left.replans });
+        const didNotCome = left.status === "replanning" ? 1 : 0;
+        const replans = left.replans + didNotCome;
+        expect(after).toMatchObject({ status: "ready", step: left.step, replans });
         expect(after).toMatchObject({ plan: [...left.plan.slice(0, left.step), ...planned.steps] });
-        replanned += 1;
+        askedOf.add(describeWhereAnalystWasAsked(left));
       }
     }
-    expect(replanned).toBeGreaterThan(0);
+    expect([...askedOf].sort()).toEqual(["out of tries", "past its forecast", "without its new plan"]);
   });
 });

@@ -52,10 +52,12 @@ Open [`ladder.ts`](../packages/kernel/src/work/ladder.ts), then
   each contender, a new plan, the park. A review that finds a step of the plan wrongly asked goes
   straight to the new plan while one is left. A run past its time limit goes on once when commands
   took most of its time, and otherwise goes straight to the new plan too. No model chooses the next
-  rung, and every failure of a stream comes through this file.
+  rung, and every failure of a stream comes through this file. Where the park would be for the attempts of
+  the step, `askAnalystOrParkStream` has an analyst read the work first.
 - The properties run it over generated streams in any state. They hold that a stream that never
-  succeeds ends within the sessions that the policy allows, that no rung is taken twice for a step, and
-  that what is left is planned again after a failure at most as often as the policy says.
+  succeeds ends within the sessions that the policy allows when its analyst says stop, that no rung is
+  taken twice for a step until every rung is given anew, and that what is left is planned again after a
+  failure at most as often as the policy says.
 
 ## 5. The gate that tries a change wrong holds its own code
 

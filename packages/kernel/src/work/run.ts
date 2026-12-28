@@ -177,26 +177,35 @@ export const GatePassSchema = z.object({
 export const TimeWentToSchema = z.enum(["commands", "model", "not_known"]);
 export type TimeWentTo = z.infer<typeof TimeWentToSchema>;
 
+export const AttemptsExhaustedFailureSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("past_limit"), why: SummarySchema, timeWentTo: TimeWentToSchema }),
+  z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
+  z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
+  z.object({ kind: z.literal("change_refused"), ...ChangeFailureSchema.shape }),
+]);
+export type AttemptsExhaustedFailure = z.infer<typeof AttemptsExhaustedFailureSchema>;
+
 /**
  * Why a run that finished was not enough: it said so itself, a gate refused its work, a review
  * found problems in it, the trunk took other work first that changed the same lines, or the trunk
  * moved under it and a gate refused the work once it was put on top, with no clash of lines.
  */
 export const StepFailureSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
+  ...AttemptsExhaustedFailureSchema.options,
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
-  z.object({ kind: z.literal("past_limit"), why: SummarySchema, timeWentTo: TimeWentToSchema }),
-  z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
-  z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
   z.object({ kind: z.literal("broken_after_rebase"), ...ChangeFailureSchema.shape }),
-  z.object({ kind: z.literal("change_refused"), ...ChangeFailureSchema.shape }),
 ]);
 export type StepFailure = z.infer<typeof StepFailureSchema>;
 
 export const FeedbackSchema = z.discriminatedUnion("kind", [
   ...StepFailureSchema.options,
-  z.object({ kind: z.literal("asked_by_analyst"), why: SummarySchema.min(1) }),
+  z.object({
+    kind: z.literal("asked_by_analyst"),
+    why: SummarySchema.min(1),
+    ladderEndedOn: AttemptsExhaustedFailureSchema.optional(),
+  }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;
 

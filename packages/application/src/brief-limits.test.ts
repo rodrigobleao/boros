@@ -12,6 +12,7 @@ import {
   MAX_INSTRUCTIONS_CHARS,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
+  MAX_SUMMARY_CHARS,
   MAX_TITLE_CHARS,
   MS_PER_MINUTE,
   PartOfRequestSchema,
@@ -49,6 +50,15 @@ const findings = Array.from({ length: MAX_FINDINGS }, (_, index) => ({
   evidence: filled(`Evidence ${index}.`, MAX_FINDING_CHARS),
 }));
 const feedback: Feedback = { kind: "review_rejected", findings };
+const askedAtLadderEnd: Feedback = {
+  kind: "asked_by_analyst",
+  why: filled("The step asks for two things at once.", MAX_SUMMARY_CHARS),
+  ladderEndedOn: {
+    kind: "gate_failed",
+    gate: filled("gate-", MAX_GATE_NAME_CHARS),
+    detail: filled("FAIL store.test.ts", MAX_REMOTE_REFUSAL_DETAIL_CHARS),
+  },
+};
 const diagnosis: Diagnosis = {
   cause: filled("The cause.", MAX_DIAGNOSIS_CAUSE_CHARS),
   evidence: filled("The evidence.", MAX_DIAGNOSIS_EVIDENCE_CHARS),
@@ -81,7 +91,10 @@ describe("the largest brief with what boros does by itself in it", () => {
     expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
   });
 
-  it("parses for a planner that plans again every step of a full plan", () => {
+  it.each([
+    ["for a review", feedback],
+    ["for its analyst at the end of the ladder", askedAtLadderEnd],
+  ])("parses for a planner that plans again every step of a full plan %s", (_for, failure) => {
     const plan = fullPlanOf(MAX_STEPS);
     const opening = replanBriefOf({
       intent,
@@ -92,7 +105,7 @@ describe("the largest brief with what boros does by itself in it", () => {
       trunk: "main",
       gates,
       guidance,
-      feedback,
+      feedback: failure,
       diagnosis,
       refusals,
       runTimes,

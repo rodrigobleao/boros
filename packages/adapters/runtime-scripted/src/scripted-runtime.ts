@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   isGoOnOffered,
+  isStopOffered,
   type RunEnding,
   type RunReport,
   type RunRequest,
@@ -157,7 +158,13 @@ const ANALYSIS_THAT_ENDS_THE_WORK = {
   why: "The scripted analyst ends a work in which nothing moved.",
 };
 
+const ANALYSIS_THAT_STOPS_FOR_A_PERSON = {
+  answer: "stop",
+  why: "The scripted analyst stops a work whose step used every try.",
+};
+
 function answerAnalysisWithScriptedAnalyst(request: RunRequest): RunEnding {
+  if (isStopOffered(request.answer)) return { kind: "answered", answer: ANALYSIS_THAT_STOPS_FOR_A_PERSON };
   const answer = isGoOnOffered(request.answer)
     ? ANALYSIS_FAR_ABOVE_ANY_SPENDING
     : ANALYSIS_THAT_ENDS_THE_WORK;

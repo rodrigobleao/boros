@@ -1,5 +1,10 @@
 import type { Answer, CommitId, Effect, GateOutcome, StreamId } from "@boros/kernel";
-import { GateNameSchema, MAX_GATE_DETAIL_CHARS, MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
+import {
+  GateNameSchema,
+  MAX_GATE_DETAIL_CHARS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
+  readLinesNamedInRefusal,
+} from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
 import { requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
@@ -8,7 +13,6 @@ import { listLinesThatHoldMarks } from "./marks-told.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
-import { readLinesNamedInRefusal } from "./refused-lines.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
 import { isFirstWaitForSealedCommit, lastSealedCommit } from "./sealed-commit.ts";
 import { saidBy } from "./troubles.ts";

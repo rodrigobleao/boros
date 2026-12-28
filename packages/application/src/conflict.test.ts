@@ -70,14 +70,15 @@ describe("a stream that the trunk refused because other work changed the same li
     expect(told).toContain("one of these:\n- install: `pnpm install`");
   });
 
-  it("stops and says why when its step has no attempt left", async () => {
+  it("stops with the sentence of its analyst when its step has no attempt left and that says stop", async () => {
     const once = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
     const app = await clashingOnce(once);
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
-      detail: "The stream changes the same lines as a commit that entered the trunk first.",
+      detail: "No try of the step passed.",
     });
+    expect(app.world.requests.map(({ purpose }) => purpose)).toEqual(["implement", "analyze"]);
     expect(app.world.opened).toEqual(["prepare stream-1"]);
   });
 });

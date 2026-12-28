@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "order-export-event-61",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 61,
+    "causedBy": "order-export-command-58",
+    "occurredAt": 1766793600000
+  },
+  "body": {
+    "type": "AnalystAskedAtLadderEnd",
+    "step": 2,
+    "feedback": {
+      "kind": "conflict",
+      "clashing": {
+        "count": 2,
+        "paths": ["src/export.ts", "src/orders.ts"]
+      }
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

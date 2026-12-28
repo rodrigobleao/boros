@@ -10,6 +10,7 @@ import {
   refusedForGood,
   resume,
   reviewing,
+  saidStop,
   start,
   told,
 } from "../testing/telling.ts";
@@ -64,7 +65,7 @@ describe("a stream that its gates refused on top of the trunk, taken up again", 
   });
 
   it("is told to repair on top of the trunk only when its gates refused it there", () => {
-    const exhausted = told(once, planned(once), start, gaveUp).after;
+    const exhausted = told(once, planned(once), start, gaveUp, saidStop).after;
     expect(exhausted).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
     const turn = told(once, exhausted, resume);
     expect(turn.events).toEqual([{ type: "StreamResumed" }]);

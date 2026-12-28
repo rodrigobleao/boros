@@ -11,7 +11,7 @@ import {
   type StateIn,
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { describeStepFailure, parkWithNoRungLeft, takeNextRung } from "./ladder.ts";
+import { askAnalystOrParkStream, describeStepFailure, takeNextRung } from "./ladder.ts";
 import { copyPartOfBorosWhenNamed } from "./part-of-boros.ts";
 import { MAX_STEPS, MAX_SUMMARY_CHARS, type Plan } from "./plan.ts";
 import type { RunUsage } from "./run.ts";
@@ -67,7 +67,7 @@ function parkedWithoutNewPlan(state: StateIn<"replanning">, why: string, policy:
   if (failure.kind === "asked_by_analyst") {
     return { type: "StreamParked", reason: "planning_failed", detail: saidWithoutNewPlan(why) };
   }
-  return parkWithNoRungLeft(state, policy, failure, saidWithoutNewPlan(describeStepFailure(failure)));
+  return askAnalystOrParkStream(state, policy, failure, saidWithoutNewPlan(describeStepFailure(failure)));
 }
 
 function withoutNewPlan(

@@ -1,5 +1,5 @@
+import type { NamedLine } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { NamedLine } from "../refused-lines.ts";
 import {
   first,
   labelOf,

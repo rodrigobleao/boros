@@ -17,8 +17,8 @@ for a change that a review sent back.
   the same lines first, a trunk that moved under the work and broke it. The order is fixed and no
   model chooses it: the same hands again, a diagnosis, the rescue, each contender, a new plan of what
   is left, the park. A rung that the policy does not name is skipped. Each rung leaves a mark in the
-  state of the stream, so none is taken twice for a step until the stream is planned again or taken
-  up again.
+  state of the stream, so none is taken twice for a step until the stream is planned again, taken up
+  again or let go on by its analyst.
 - **A diagnosis reads and writes nothing.** The route named for it reads the workspace as the last
   attempt left it, with no tool that writes. It is told the step, how each attempt ended and the last
   failure, and answers with a cause, what shows it and an advice, each held to a size. It is an event
@@ -35,15 +35,17 @@ for a change that a review sent back.
 - **What is left is planned again, once.** The planner is told the plan as it was, the step that
   failed and why, and answers with steps that take the place of that step and of every step after it.
   The sealed steps stay, and the whole still fits in one stream. The first new step starts as a first
-  step does, with every rung once more. A planner that gives no plan parks the stream for the failure
-  of its step.
+  step does, with every rung once more. When the planner gives no plan, the ladder ends there with the
+  failure of its step.
+- **An analyst reads the work before a stream is parked for its attempts.** It says go on, and the step
+  has every rung anew; plan the rest again; or stop, and its reason is why the stream is parked. It may
+  not say go on when nothing moved, nor twice in a row for the same refusal of the same lines.
 - **A change that is committed is repaired where it is.** Once every step of a stream was sealed, a
   failure leaves a commit to repair, and starting its step again would throw away work that passed.
   Such a stream has its tries and the rescue, which goes on from the commit with what the reviews
   found, or with what the gates said once the work was put on top of a trunk that moved under it.
-  A rescue of another model starts a session of its own there: to resume one, it would pay its own
-  price for a conversation that another model wrote.
-  The bound of record 0014 on a change that a reviewer keeps refusing does not change.
+  A rescue of another model starts a session of its own there, not to pay for a conversation that
+  another wrote. The bound of record 0014 on a change that a reviewer keeps refusing does not change.
 - **A step that was wrongly asked is planned again at once.** A finding of a review may name a step of
   the plan that a rule of the repository forbids. No try can satisfy both, so while a new plan is left
   that rejection skips the other rungs, and what is planned again starts at the earliest step named.
@@ -51,15 +53,13 @@ for a change that a review sent back.
 
 ## Consequences
 
-- What the ladder of a step can cost is known from the policy: its attempts, a diagnosis, a rescue and
-  the contenders, twice, and one planning between them. No amount that the stream spent closes a rung.
-- By default a stream that was parked after its attempts now has what is left planned again first.
-  `replan.times: 0` in the policy parks it there, as before.
+- What the ladder of a step can cost until its analyst is asked is known from the policy: its attempts,
+  a diagnosis, a rescue and the contenders, twice, and one planning between them. No amount that the
+  stream spent closes a rung. `replan.times: 0` in the policy takes the new plan out.
 - The rescue no longer sees the failed work. It is told what stopped it, and why when a diagnosis is
   named. A policy that names a rescue and no diagnosis gives the rescue less to go on than it had.
-- The refusals of a step are read from the log when a brief is made, and the kernel keeps none. With
-  real models, seven contenders of seven that were not told them repeated the refusal that the
-  rescue had just got.
+- The refusals that a brief tells are read from the log when it is made. With real models, seven
+  contenders of seven that were not told them repeated the refusal that the rescue had just got.
 - Nothing puts the workspace back after a diagnosis or a planning of what is left. Whoever comes next
   starts from a clean one, and a stream that stops there is taken up again from the failed work.
 - "Deliver what is proven and park the rest", the sixth rung of record 0006, is not built. A parked

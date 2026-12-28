@@ -1,12 +1,15 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, policyWithLadderSoonAtItsEnd } from "../testing/arbitraries.ts";
 import { askOf, type Turn, walk } from "../testing/walk.ts";
 import type { AskedEffect, Effect } from "./effects.ts";
 import { effectsAfter } from "./effects.ts";
 import { isInFlight, isOver, type StreamState, type StreamStatus } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+const SAME_WALKS_EVERY_TIME = { numRuns: 1_000, seed: 1 };
+
+const ASKED_OF_ANALYST = { past_forecast: "AnalyzeSpending", ladder_end: "AnalyzeLadderEnd" } as const;
 
 /** The one effect a stream in flight is waiting for. */
 const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
@@ -15,7 +18,6 @@ const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
   verifying: "RunGates",
   diagnosing: "DiagnoseStep",
   replanning: "ReplanWork",
-  analyzing: "AnalyzeSpending",
   sealing: "SealStep",
   checking: "AwaitChecks",
   assessing: "AssessChange",
@@ -37,7 +39,8 @@ function askedAfter(turn: Turn): AskedEffect[] {
  */
 function awaitedBy(state: StreamState): Effect["kind"] | undefined {
   if ("awaits" in state && state.awaits === "checks") return "AwaitChecks";
-  return AWAITED[state.status === "stopping" ? state.at.status : state.status];
+  const waiting = state.status === "stopping" ? state.at : state;
+  return waiting.status === "analyzing" ? ASKED_OF_ANALYST[waiting.question] : AWAITED[waiting.status];
 }
 
 /**
@@ -54,32 +57,40 @@ function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[
 
 describe("the effects of a stream", () => {
   it("are exactly one while it is in flight, of the kind it waits for, and none otherwise", async () => {
+    const seen = new Set<string>();
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         let pending: AskedEffect[] = [];
         for (const turn of walk(steps, limits, picks, true)) {
           pending = stillPending(pending, turn);
           const awaited = awaitedBy(turn.after);
           expect(pending.map((effect) => effect.kind)).toEqual(awaited ? [awaited] : []);
           expect(isInFlight(turn.after)).toBe(awaited !== undefined);
+          if (awaited !== undefined) seen.add(awaited);
         }
       }),
+      SAME_WALKS_EVERY_TIME,
     );
+    expect(seen).toContain("AnalyzeLadderEnd");
   });
 
   it("each carry a number that no earlier one had, and it is the one the stream waits on", async () => {
+    const seen = new Set<string>();
     await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
+      fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         let last = 0;
         for (const turn of walk(steps, limits, picks, true)) {
           for (const effect of askedAfter(turn)) {
             expect(effect.ask).toBeGreaterThan(last);
             expect(effect.ask).toBe(askOf(turn.after));
             last = effect.ask;
+            seen.add(effect.kind);
           }
         }
       }),
+      SAME_WALKS_EVERY_TIME,
     );
+    expect(seen).toContain("AnalyzeLadderEnd");
   });
 });
 

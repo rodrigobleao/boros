@@ -1,4 +1,5 @@
 import { type AnalystAnswer, isGoOnOffered } from "../analyst-answer.ts";
+import { isStopOffered, type LadderEndAnswer } from "../ladder-end-answer.ts";
 import type { RunRequest } from "../run-contract.ts";
 
 export const GO_ON: AnalystAnswer = {
@@ -9,6 +10,9 @@ export const GO_ON: AnalystAnswer = {
 
 const END: AnalystAnswer = { answer: "end", why: "Nothing of the work moved." };
 
-export function goOnWhenOffered({ answer }: RunRequest): AnalystAnswer {
+const STOP: LadderEndAnswer = { answer: "stop", why: "No try of the step passed." };
+
+export function answerAsFakeAnalyst({ answer }: RunRequest): AnalystAnswer | LadderEndAnswer {
+  if (isStopOffered(answer)) return STOP;
   return isGoOnOffered(answer) ? GO_ON : END;
 }

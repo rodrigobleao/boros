@@ -59,7 +59,7 @@ async function eachTurnOfTheWalks(judge: (followed: Followed, limits: Policy) =>
   );
 }
 
-type WhatFollows = "goes on" | "new plan" | "rescue" | "parked for its attempts";
+type WhatFollows = "goes on" | "new plan" | "rescue" | "asks its analyst";
 
 function whatFollowsRunPastTheLimit(
   { turn: { before, command }, earlierPastTheLimit }: Followed,
@@ -71,7 +71,7 @@ function whatFollowsRunPastTheLimit(
   const canBePlannedAgain = !before.allSealed && before.replans < limits.replan.times;
   const wasHandedOver = before.rescued || before.contender !== undefined;
   const canBeRescued = before.allSealed && limits.routes.rescue !== undefined && !wasHandedOver;
-  if (!goesOn && !canBePlannedAgain && !canBeRescued) return "parked for its attempts";
+  if (!goesOn && !canBePlannedAgain && !canBeRescued) return "asks its analyst";
   if (goesOn) return "goes on";
   return canBePlannedAgain ? "new plan" : "rescue";
 }
@@ -85,8 +85,8 @@ function eventOf(what: WhatFollows, { before }: Turn): object {
       return { type: "ReplanningStarted", step };
     case "rescue":
       return { type: "StepRetryGranted", step, attempt: attempt + 1, rescue: true, clean: false };
-    case "parked for its attempts":
-      return { type: "StreamParked", reason: "attempts_exhausted", detail: WHY };
+    case "asks its analyst":
+      return { type: "AnalystAskedAtLadderEnd", step, feedback: { kind: "past_limit", why: WHY } };
   }
 }
 
@@ -102,7 +102,7 @@ describe("runs past their time limit, whatever is asked of the stream and in wha
       expect(turn.events[1]).toMatchObject(eventOf(what, turn));
       reached.add(what);
     });
-    expect([...reached].sort()).toEqual(["goes on", "new plan", "parked for its attempts", "rescue"]);
+    expect([...reached].sort()).toEqual(["asks its analyst", "goes on", "new plan", "rescue"]);
   });
 
   it("give no step a third run after two, but the rescue of a change whose steps are all sealed", async () => {

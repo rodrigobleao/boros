@@ -233,7 +233,9 @@ describe("the sentence that closes the record of a parked stream", () => {
 const OFFER = CALLS_OF_A_STEP + 1;
 const OPEN = OFFER + 1;
 const TRUNK = OPEN + 1;
-const CLOSE = TRUNK + 1;
+const PATHS_OF_SEALED_STEP_ASKED = TRUNK + 1;
+const ANALYST = PATHS_OF_SEALED_STEP_ASKED + 1;
+const CLOSE = ANALYST + 1;
 const NOTICE = CLOSE + 1;
 const CALLS = NOTICE;
 

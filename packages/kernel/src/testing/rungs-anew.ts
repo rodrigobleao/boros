@@ -12,7 +12,7 @@ const USED_UP: readonly ParkReason[] = [
 ];
 
 export function isGivenEveryRungAnew(turn: Turn, event: StreamEvent): boolean {
-  if (event.type === "StreamReplanned") return true;
+  if (event.type === "StreamReplanned" || event.type === "AnalystSaidGoOnAtLadderEnd") return true;
   const { before } = turn;
   return event.type === "StreamResumed" && before.status === "parked" && USED_UP.includes(stoppedFor(before));
 }

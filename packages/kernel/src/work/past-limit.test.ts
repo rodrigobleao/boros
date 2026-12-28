@@ -4,6 +4,7 @@ import { TEST_POLICY } from "../testing/arbitraries.ts";
 import { costingMicroUsd } from "../testing/past-forecast.ts";
 import {
   effectsOfTurn,
+  noAnalysis,
   noPlan,
   ONE_STEP,
   outOfReach,
@@ -16,6 +17,7 @@ import {
   rejected,
   resume,
   reviewing,
+  saidStop,
   sealed,
   start,
   TWO_STEPS,
@@ -48,12 +50,14 @@ const IN_THE_MODEL = pastLimit(50);
 const NOT_KNOWN = pastLimit();
 
 const goingTo = (timeWentTo: string) => ({ kind: "past_limit", why: WHY, timeWentTo });
-const PARKED = {
-  type: "StreamParked",
-  reason: "attempts_exhausted",
-  detail: WHY,
-  causeLiesIn: { kind: "work" },
-};
+const questionAfter = (timeWentTo: string, route: object, step = 0) => ({
+  type: "AnalystAskedAtLadderEnd",
+  step,
+  feedback: goingTo(timeWentTo),
+  route,
+});
+const FOR_SPENT_TRIES = { reason: "attempts_exhausted", causeLiesIn: { kind: "work" } };
+const PARKED_WITH_ITS_WORDS = { type: "StreamParked", detail: WHY, ...FOR_SPENT_TRIES };
 const SAME_HANDS = { rescue: false, clean: false, newSession: false };
 
 const running = (limits: Policy = EVERY_RUNG): StreamState => told(limits, planned(limits), start).after;
@@ -183,22 +187,30 @@ describe("a run past its limit that does not go on", () => {
     }
   });
 
-  it("parks the stream with its words when the policy plans nothing again, and when its new plans are spent", () => {
+  it("has its analyst asked when the policy plans nothing again, and when its new plans are spent", () => {
     const closed = running(EVERY_RUNG_BUT_REPLAN);
-    expect(told(EVERY_RUNG_BUT_REPLAN, closed, IN_THE_MODEL).events.slice(1)).toEqual([PARKED]);
-    expect(told(EVERY_RUNG_BUT_REPLAN, closed, NOT_KNOWN).events.slice(1)).toEqual([PARKED]);
-    const second = told(EVERY_RUNG_BUT_REPLAN, closed, IN_COMMANDS, start, IN_COMMANDS);
-    expect(second.events.slice(1)).toEqual([PARKED]);
+    const askedAfter = (...reports: object[]) => told(EVERY_RUNG_BUT_REPLAN, closed, ...reports).events;
+    expect(askedAfter(IN_THE_MODEL).slice(1)).toEqual([questionAfter("model", strongest)]);
+    expect(askedAfter(NOT_KNOWN).slice(1)).toEqual([questionAfter("not_known", strongest)]);
+    const second = askedAfter(IN_COMMANDS, start, IN_COMMANDS);
+    expect(second.slice(1)).toEqual([questionAfter("commands", strongest)]);
 
     const again = told(EVERY_RUNG, running(), IN_THE_MODEL, plannedAs(ONE_STEP), start).after;
     expect(again).toMatchObject({ status: "running", replans: 1 });
-    expect(told(EVERY_RUNG, again, IN_THE_MODEL).events.slice(1)).toEqual([PARKED]);
+    const spent = told(EVERY_RUNG, again, IN_THE_MODEL);
+    expect(spent.events.slice(1)).toEqual([questionAfter("model", strongest)]);
+    const unanswered = told(EVERY_RUNG, spent.after, noAnalysis, noAnalysis, noAnalysis);
+    expect(unanswered.events.slice(1)).toEqual([PARKED_WITH_ITS_WORDS]);
   });
 
-  it("parks the stream for its attempts, with its words, when the new plan that it led to did not come", () => {
-    expect(told(EVERY_RUNG, running(), IN_THE_MODEL, noPlan).events).toMatchObject([
-      { type: "ReplanningFailed" },
-      { ...PARKED, detail: `A new plan of what was left was asked for, and none came. ${WHY}` },
+  it("has its analyst asked when the new plan that it led to did not come, and parks the stream with both words when none can be had", () => {
+    const asked = told(EVERY_RUNG, running(), IN_THE_MODEL, noPlan);
+    expect(asked.events).toMatchObject([{ type: "ReplanningFailed" }, questionAfter("model", strongest)]);
+    expect(told(EVERY_RUNG, asked.after, noAnalysis, noAnalysis, noAnalysis).events.slice(1)).toEqual([
+      {
+        ...PARKED_WITH_ITS_WORDS,
+        detail: `A new plan of what was left was asked for, and none came. ${WHY}`,
+      },
     ]);
   });
 
@@ -206,7 +218,7 @@ describe("a run past its limit that does not go on", () => {
     const limits = EVERY_RUNG_BUT_REPLAN;
     const refused = told(limits, running(limits), ran, ...refusedForGood, start).after;
     expect(refused).toMatchObject({ status: "running", feedback: { kind: "gate_failed" } });
-    const parked = told(limits, refused, { ...IN_THE_MODEL, session: "worker" }).after;
+    const parked = told(limits, refused, { ...IN_THE_MODEL, session: "worker" }, saidStop).after;
     expect(parked).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
     const continues = { interrupted: false, feedback: goingTo("model"), session: "worker" };
     expect(effectsOfTurn(told(limits, parked, resume, start))).toMatchObject([
@@ -236,11 +248,15 @@ describe("a run past its limit that was repairing a change whose steps are all s
     }
   });
 
-  it("parks the stream with its words when the rescue was used, and when the policy names none", () => {
+  it("has its analyst asked when the rescue was used, and when the policy names none", () => {
     const rescue = told(EVERY_RUNG, repairing(EVERY_RUNG), IN_THE_MODEL, start).after;
     expect(rescue).toMatchObject({ status: "running", rescued: true });
-    expect(told(EVERY_RUNG, rescue, IN_COMMANDS).events.slice(1)).toEqual([PARKED]);
-    expect(told(TEST_POLICY, repairing(TEST_POLICY), IN_THE_MODEL).events.slice(1)).toEqual([PARKED]);
+    expect(told(EVERY_RUNG, rescue, IN_COMMANDS).events.slice(1)).toEqual([
+      questionAfter("commands", strongest),
+    ]);
+    expect(told(TEST_POLICY, repairing(TEST_POLICY), IN_THE_MODEL).events.slice(1)).toEqual([
+      questionAfter("model", TEST_POLICY.routes.implement),
+    ]);
   });
 });
 

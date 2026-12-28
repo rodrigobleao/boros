@@ -1,7 +1,9 @@
 import { type EventOf, from } from "./evolution.ts";
-import { movementAfterSeal } from "./movement.ts";
+import { type Movement, movementAfterSeal, rememberRefusalOfStep } from "./movement.ts";
 import { partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
+import { readWhatRefusalIsAbout } from "./refusal.ts";
+import type { StepFailure } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 function outsideOfStepsAfterSeal(
@@ -11,6 +13,23 @@ function outsideOfStepsAfterSeal(
   return sealing.plan.map((_, step) =>
     step === sealing.step ? event.outside : sealing.outsideOfSteps[step],
   );
+}
+
+type RunNotEnough = Extract<StepFailure, { readonly kind: "run_failed" | "past_limit" }>;
+
+export function rememberRefusalOfRun(
+  { movement, step }: Progress,
+  feedback: RunNotEnough,
+): Pick<Progress, "feedback" | "movement"> {
+  return { feedback, movement: rememberRefusalOfStep(movement, readWhatRefusalIsAbout(feedback, step)) };
+}
+
+export function rememberClashWithTrunk(
+  { movement, step }: Progress,
+  { feedback }: EventOf<"StepRetryGranted" | "AnalystAskedAtLadderEnd">,
+): Movement {
+  if (feedback.kind !== "conflict") return movement;
+  return rememberRefusalOfStep(movement, readWhatRefusalIsAbout(feedback, step));
 }
 
 export function afterRunWithoutTurn(state: StreamState, event: EventOf<"RunWithoutTurn">): StreamState {

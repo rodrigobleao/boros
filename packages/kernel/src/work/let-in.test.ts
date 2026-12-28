@@ -56,6 +56,7 @@ const LOSES: ReadonlySet<StreamEvent["type"]> = new Set([
   "StreamParked",
   "StreamMerged",
   "StreamReplanned",
+  "AnalystSaidGoOnAtLadderEnd",
 ]);
 
 /** Whether a seal applied to this state sends the stream on to a next step, whose change is another. */
@@ -218,7 +219,7 @@ describe("what a stream holds of what was let in", () => {
     expect(taken).toMatchObject({ status: "ready", letIn: undefined });
   });
 
-  it("is held from an authorization that says it until a rejection, a park or the trunk, in any walk", async () => {
+  it("is held from an authorization that says it until a rejection, a park, a go on at the end of its ladder or the trunk, in any walk", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         expectHeldAsTold(undefined, walk(steps, limits, picks, true));
@@ -226,7 +227,7 @@ describe("what a stream holds of what was let in", () => {
     );
   });
 
-  it("is held through whatever comes of the repair of a change that was let in, until a rejection, a park or the trunk", async () => {
+  it("is held through whatever comes of the repair of a change that was let in, until a rejection, a park, a go on at the end of its ladder or the trunk", async () => {
     await fc.assert(
       fc.property(letInPolicy, fc.boolean(), choices, (limits, clash, picks) => {
         const moved = told(limits, letIn(limits, SECRET), ...movedUnder(limits, clash)).after;

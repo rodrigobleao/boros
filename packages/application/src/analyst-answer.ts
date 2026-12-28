@@ -1,7 +1,7 @@
 import { type Effect, hasAnythingMoved, MAX_SUMMARY_CHARS } from "@boros/kernel";
 import { z } from "zod";
 
-const ReasonSchema = z.string().trim().min(1);
+export const ReasonSchema = z.string().trim().min(1);
 
 export const AnalystAnswerSchema = z.discriminatedUnion("answer", [
   z.object({ answer: z.literal("go_on"), forecastUsd: z.number().positive(), why: ReasonSchema }),
@@ -59,7 +59,11 @@ const OfferedAnswersSchema = z.object({
   properties: z.object({ answer: z.object({ enum: z.array(z.string()) }) }),
 });
 
-export function isGoOnOffered(jsonSchemaOfAnswer: unknown): boolean {
+export function isAnswerOffered(jsonSchemaOfAnswer: unknown, answer: string): boolean {
   const offered = OfferedAnswersSchema.safeParse(jsonSchemaOfAnswer);
-  return offered.success && offered.data.properties.answer.enum.includes(GO_ON);
+  return offered.success && offered.data.properties.answer.enum.includes(answer);
+}
+
+export function isGoOnOffered(jsonSchemaOfAnswer: unknown): boolean {
+  return isAnswerOffered(jsonSchemaOfAnswer, GO_ON);
 }

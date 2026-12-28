@@ -40,7 +40,7 @@ describe("the end of a stream", () => {
         ending: "parked",
         reason: "attempts_exhausted",
         detail: "the work on one of its steps failed as many times as it may.",
-        sessions: 2,
+        sessions: 3,
       },
     ]);
     expect(app.world.notices[0]).not.toHaveProperty("commit");

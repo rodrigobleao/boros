@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
-import { effectsOfTurn } from "../testing/telling.ts";
+import { addressed, effectsOfTurn, saidStop } from "../testing/telling.ts";
 import { answers, apply, askOf, instantAt, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
@@ -48,6 +48,7 @@ function answerWhenOnlyTheRemoteRefuses(state: StreamState, turn: number, steps:
   if (state.status === "checking") {
     return { type: "ReportGates", ask: askOf(state), outcome: REFUSED_FOR_CERTAIN } as const;
   }
+  if (state.status === "analyzing" && state.question === "ladder_end") return addressed(state, saidStop);
   const [forward] = answers(state, turn, steps);
   return forward?.type === "ReportSeal" ? { ...forward, checksNext: true as const } : forward;
 }
@@ -134,7 +135,7 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
     expect(waited).toBeGreaterThan(0);
   });
 
-  it("end a stream whose change they always refuse, though all else goes well, and throw no commit away", async () => {
+  it("end a stream whose change they always refuse, though all else goes well, once its analyst says stop, and throw no commit away", async () => {
     let refused = 0;
     await fc.assert(
       fc.property(plan, policy, choices, (steps, any, picks) => {
@@ -148,15 +149,17 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
         refused += refusals.length;
         for (const { events } of refusals) {
           expect(events[0]).toMatchObject({ type: "GatesFailed", purpose: "change" });
-          expect(["StepRetryGranted", "StreamParked"]).toContain(events[1]?.type);
+          expect(["StepRetryGranted", "AnalystAskedAtLadderEnd"]).toContain(events[1]?.type);
           if (events[1]?.type !== "StepRetryGranted") continue;
           expect(events[1]).toMatchObject({ clean: false, feedback: { kind: "change_refused" } });
           expect(events[1].contender).toBeUndefined();
         }
         const last = refusals.at(-1);
         if (last !== undefined) {
-          expect(last.after).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
-          expect(last.after).toMatchObject({ at: { feedback: { kind: "change_refused" } } });
+          expect(last.after).toMatchObject({ question: "ladder_end", failure: { kind: "change_refused" } });
+          const over = lastState(turns);
+          expect(over).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
+          expect(over).toMatchObject({ at: { status: "checking", feedback: { kind: "change_refused" } } });
         }
       }),
       ENOUGH_WALKS_TO_REFUSE_A_CHANGE,

@@ -123,6 +123,11 @@ function waiting(hold: Hold | undefined): string {
 /** What a merged stream whose change changes no file did: nothing, because the request already held. */
 const HELD_ALREADY = "the request already held, nothing was changed";
 
+const WHY_ANALYST_IS_ASKED = {
+  past_forecast: "as it passed its forecast",
+  ladder_end: "as its step used every try",
+} as const;
+
 function describeState(state: StreamState, history: readonly StoredEvent[]): string {
   switch (state.status) {
     case "merged":
@@ -144,7 +149,7 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
     case "replanning":
       return `planning again from step ${state.step + 1} of ${state.plan.length}${waiting(state.hold)}`;
     case "analyzing":
-      return `asking the analyst, as it passed its forecast, step ${state.step + 1} of ${state.plan.length}${waiting(state.hold)}`;
+      return `asking the analyst, ${WHY_ANALYST_IS_ASKED[state.question]}, step ${state.step + 1} of ${state.plan.length}${waiting(state.hold)}`;
     case "queued":
       return `waiting to be planned${waiting(state.hold)}`;
     case "planning":

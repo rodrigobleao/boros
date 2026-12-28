@@ -82,7 +82,7 @@ describe("what boros measured in a week of work like the one of a real installat
     const { facts } = await anInstallation();
 
     expect(facts.slice(0, 5)).toEqual([
-      "parked: s09, attempts_exhausted » 1 time. The last time: The gate mutation failed.",
+      "parked: s09, attempts_exhausted » 1 time. The last time: No try of the step passed.",
       "gate: mutation » refused work 6 times in 4 streams. The last time: s09: 1 wrong change went unnoticed",
       "gate: verify » refused work 3 times in 2 streams. The last time: s10: 1 wrong change went unnoticed",
       "review: packages/a.ts » 2 findings in 2 streams. The last one: s08 forgets the empty list.",
@@ -116,8 +116,8 @@ describe("what boros measured in a week of work like the one of a real installat
     expect(facts.filter((fact) => fact.startsWith("long: "))).toEqual([
       "long: s07 » took 5 sessions and 3 minutes for 1 step after a wait of 42 minutes, and is merged",
       "long: s08 » took 5 sessions and 0 minutes for 1 step after a wait of 48 minutes, and is merged",
-      "long: s09 » took 4 sessions and 6 minutes for 1 step after a wait of 54 minutes, and is parked",
-      "long: s10 » took 4 sessions and 9 minutes for 1 step after a wait of 60 minutes, and is merged",
+      "long: s09 » took 5 sessions and 6 minutes for 1 step after a wait of 54 minutes, and is parked",
+      "long: s10 » took 4 sessions and 3 minutes for 1 step after a wait of 63 minutes, and is merged",
     ]);
     // The first thing that the planner of each troubled stream took for granted, and then the second of the first two.
     expect(facts.slice(-6)).toEqual([

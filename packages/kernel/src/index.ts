@@ -139,6 +139,7 @@ export {
 export { unreadable } from "./work/evolution.ts";
 export { evolve } from "./work/evolve.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./work/held.ts";
+export { describeStepFailure } from "./work/ladder.ts";
 export { hasAnythingMoved, type Moved } from "./work/movement.ts";
 export { chooseFreeNamesOfParts, type StreamNames } from "./work/names-of-parts.ts";
 export {
@@ -189,6 +190,7 @@ export {
   StepPathsSchema,
   SummarySchema,
 } from "./work/plan.ts";
+export { type NamedLine, readLinesNamedInRefusal } from "./work/refused-lines.ts";
 export {
   type Change,
   type Judges,
@@ -232,6 +234,7 @@ export {
   isOver,
   isParkedAsAfterEnded,
   isUnfinished,
+  isWhereLadderEnds,
   type StreamState,
   wantsPlace,
 } from "./work/state.ts";

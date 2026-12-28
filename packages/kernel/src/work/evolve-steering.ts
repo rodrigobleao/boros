@@ -1,5 +1,6 @@
-import { type EventOf, from, inconsistent } from "./evolution.ts";
-import { resumed } from "./resume.ts";
+import { type EventOf, from, inconsistent, whereLadderEnded } from "./evolution.ts";
+import type { ParkReason } from "./plan.ts";
+import { resumeParkedStream } from "./resume.ts";
 import {
   canWaitOnNamedStreams,
   isAtWork,
@@ -8,6 +9,7 @@ import {
   type Steady,
   type StreamState,
   stoppedFor,
+  type Unfinished,
 } from "./state.ts";
 
 /** What becomes of a stream that stops, is told to stop, is taken up again or is let in. */
@@ -16,12 +18,18 @@ import {
  * What a stream keeps of where it stopped: all of it but what was let in. Whatever made it stop is
  * new since that word, so a stream taken up again carries none forward.
  */
-function keptAt(whereStopped: Steady): Steady {
+export function keptAt(whereStopped: Steady): Steady {
   return "letIn" in whereStopped ? { ...whereStopped, letIn: undefined } : whereStopped;
 }
 
 function withoutNamedPartOfBoros(takenUp: Steady): Steady {
   return "partOfBoros" in takenUp ? { ...takenUp, partOfBoros: undefined } : takenUp;
+}
+
+function whereStreamStopped(state: Unfinished, reason: ParkReason): Steady {
+  if (state.status === "stopping") return state.at;
+  const isAtLadderEnd = state.status === "analyzing" && state.question === "ladder_end";
+  return isAtLadderEnd && reason === "attempts_exhausted" ? whereLadderEnded(state) : state;
 }
 
 /**
@@ -45,8 +53,8 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
     return { ...state, detail: event.detail };
   }
   if (!isUnfinished(state)) return inconsistent(state, event);
-  const at = keptAt(state.status === "stopping" ? state.at : state);
   const { reason, detail, causeLiesIn, borosCommit } = event;
+  const at = keptAt(whereStreamStopped(state, reason));
   return {
     status: "parked",
     reason,
@@ -84,7 +92,7 @@ export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">
   return from(state, "parked", event, (parked) =>
     needsAuthorization(parked)
       ? inconsistent(parked, event)
-      : withoutNamedPartOfBoros(resumed(parked, event.repair === true)),
+      : withoutNamedPartOfBoros(resumeParkedStream(parked, event.repair === true)),
   );
 }
 

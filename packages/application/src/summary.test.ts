@@ -96,7 +96,7 @@ describe("the summary of what boros did over a window", () => {
     expect(summaryOf(histories, BEGINNING, at(4_999)).merged).toHaveLength(0);
   });
 
-  it("says why a stream stopped, in its words", async () => {
+  it("says why a stream stopped, in its words: the sentence that it was parked with, passed on as it was written", async () => {
     const app = testApplication({ clock: handClock(5_000) });
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: "no" });
     await plan(app, id("broken"), oneStep);
@@ -106,17 +106,16 @@ describe("the summary of what boros did over a window", () => {
     expect(summary.stopped).toMatchObject([
       { stream: id("broken"), intent: "Sell books", reason: "attempts_exhausted", at: at(5_000) },
     ]);
-    // The sentence that the stream was parked with, passed on as boros wrote it.
-    expect(summary.stopped[0]).toMatchObject({ detail: "The gate tests failed.", gatePrinted: "no" });
+    expect(summary.stopped[0]).toMatchObject({ detail: "No try of the step passed.", gatePrinted: "no" });
     expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary))).stopped).toEqual(summary.stopped);
     expect(summary.aboveAutonomy).toEqual([]);
     expect(summaryOf(await historiesOf(app, "broken"), at(5_001), FAR_AWAY).stopped).toEqual([]);
   });
 
   it.each([
-    ["its gate printed nothing", { kind: "failed", gate: "tests", detail: "" }, "The gate tests failed."],
-    ["its runs gave up", undefined, "It does not build."],
-  ] as const)("says nothing of what a gate printed when %s", async (_why, refusal, detail) => {
+    ["its gate printed nothing", { kind: "failed", gate: "tests", detail: "" }],
+    ["its runs gave up", undefined],
+  ] as const)("says nothing of what a gate printed when %s", async (_why, refusal) => {
     const app = testApplication({ policy: NO_REPLAN_POLICY, clock: handClock(5_000) });
     if (refusal) app.world.onGates = () => refusal;
     else app.world.onRun = () => ({ kind: "failed", why: "It does not build." });
@@ -124,6 +123,7 @@ describe("the summary of what boros did over a window", () => {
     await runUntilIdle(app);
 
     const { stopped } = summaryOf(await historiesOf(app, "broken"), BEGINNING, FAR_AWAY);
+    const detail = "No try of the step passed.";
     expect(stopped).toStrictEqual([
       { stream: id("broken"), intent: "Sell books", reason: "attempts_exhausted", detail, at: at(5_000) },
     ]);

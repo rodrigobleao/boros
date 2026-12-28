@@ -12,18 +12,20 @@ import {
 import {
   effectsOfTurn,
   gaveUp,
+  noAnalysis,
   ONE_STEP,
   passed,
   plannedAs,
   ran,
   resume,
   saidReplan,
+  saidStop,
   sealed,
   start,
   TWO_STEPS,
   told,
 } from "../testing/telling.ts";
-import { apply, usageAt } from "../testing/walk.ts";
+import { apply, type Turn, usageAt } from "../testing/walk.ts";
 import { EffectSchema } from "./effects.ts";
 import { PartOfRequestSchema } from "./part.ts";
 import { MAX_STEPS, type Plan, PlanSchema } from "./plan.ts";
@@ -63,7 +65,15 @@ const STEP_FAILED = {
   causeLiesIn: { kind: "work" },
 };
 
-const refusedBecause = (why: string) => [{ type: "ReplanningFailed", why, usage: usageAt(1) }, STEP_FAILED];
+function expectRefusedAndLeftToAnalyst(limits: Held, refused: Turn, step: number, why: string): void {
+  const feedback = { kind: "run_failed", why: "it does not build" };
+  const route = TEST_POLICY.routes.implement;
+  expect(refused.events).toStrictEqual([
+    { type: "ReplanningFailed", why, usage: usageAt(1) },
+    { type: "AnalystAskedAtLadderEnd", step, feedback, route },
+  ]);
+  expect(told(limits, refused.after, noAnalysis).events.at(-1)).toStrictEqual(STEP_FAILED);
+}
 
 describe("a new plan of a part of a request", () => {
   it.each([
@@ -84,13 +94,15 @@ describe("a new plan of a part of a request", () => {
     { limit: 3, steps: 4, why: "The new plan has 4 steps, and the policy lets one stream carry 3." },
     { limit: 19, steps: 20, why: "The new plan has 20 steps, and the policy lets one stream carry 19." },
   ])(
-    "is refused with $steps steps when the policy lets a stream carry $limit: the part is parked with the reason, neither divided nor cut",
+    "is refused with $steps steps when the policy lets a stream carry $limit: its analyst is asked and the part is parked when that one says stop, neither divided nor cut",
     ({ limit, steps, why }) => {
       const limits = limitedTo(limit);
       const turn = told(limits, partWhoseStepFailed(limits), plannedAs(stepsNumbering(steps)));
-      expect(turn.events).toStrictEqual(refusedBecause(why));
-      expect(turn.after).toMatchObject({ status: "parked", at: { plan: ONE_STEP, step: 0 }, part: second });
-      expect(effectsOfTurn(turn)).toEqual([{ kind: "Announce", ending: "parked" }]);
+      expectRefusedAndLeftToAnalyst(limits, turn, 0, why);
+      expect(turn.after).toMatchObject({ status: "analyzing", plan: ONE_STEP, step: 0, part: second });
+      const parked = told(limits, turn.after, saidStop);
+      expect(parked.after).toMatchObject({ status: "parked", at: { plan: ONE_STEP, step: 0 }, part: second });
+      expect(effectsOfTurn(parked)).toEqual([{ kind: "Announce", ending: "parked" }]);
     },
   );
 
@@ -99,9 +111,9 @@ describe("a new plan of a part of a request", () => {
     const failed = partWhoseSecondStepFailed(limits);
     const taken = told(limits, failed, plannedAs(stepsNumbering(2)));
     expect(taken.after).toMatchObject({ status: "ready", step: 1, plan: { length: 3 } });
-    expect(told(limits, failed, plannedAs(stepsNumbering(3))).events).toStrictEqual(
-      refusedBecause("The new plan has 3 steps, and the policy lets one stream carry 2."),
-    );
+    const refused = told(limits, failed, plannedAs(stepsNumbering(3)));
+    const why = "The new plan has 3 steps, and the policy lets one stream carry 2.";
+    expectRefusedAndLeftToAnalyst(limits, refused, 1, why);
   });
 
   it("is held to the limit too when an analyst asked for it, and the reason is what the part is parked with", () => {
@@ -133,17 +145,17 @@ describe("what the limit of the policy leaves as it was", () => {
     const failed = partWhoseSecondStepFailed(limitedTo(2));
     const longest = told(NO_LIMIT, failed, plannedAs(stepsNumbering(MAX_STEPS - 1)));
     expect(longest.after).toMatchObject({ status: "ready", plan: { length: MAX_STEPS } });
-    expect(told(NO_LIMIT, failed, plannedAs(stepsNumbering(MAX_STEPS))).events).toStrictEqual(
-      refusedBecause("The new plan makes the stream 21 steps long, and a stream holds 20."),
-    );
+    const refused = told(NO_LIMIT, failed, plannedAs(stepsNumbering(MAX_STEPS)));
+    const why = "The new plan makes the stream 21 steps long, and a stream holds 20.";
+    expectRefusedAndLeftToAnalyst(NO_LIMIT, refused, 1, why);
   });
 
   it("is that a stream holds no more than its most steps, also when the new plan alone is at the limit", () => {
     const limits = limitedTo(MAX_STEPS);
     const failed = partWhoseSecondStepFailed(limits);
-    expect(told(limits, failed, plannedAs(stepsNumbering(MAX_STEPS))).events).toStrictEqual(
-      refusedBecause("The new plan makes the stream 21 steps long, and a stream holds 20."),
-    );
+    const refused = told(limits, failed, plannedAs(stepsNumbering(MAX_STEPS)));
+    const why = "The new plan makes the stream 21 steps long, and a stream holds 20.";
+    expectRefusedAndLeftToAnalyst(limits, refused, 1, why);
   });
 });
 
@@ -152,7 +164,7 @@ describe("what asks for a new plan", () => {
     const limits = limitedTo(1);
     const opening = opened(limits, ONE_STEP, { part: second });
     const asked = told(limits, opening, start, gaveUp);
-    const again = told(limits, told(limits, asked.after, plannedAs(TWO_STEPS)).after, resume);
+    const again = told(limits, asked.after, plannedAs(TWO_STEPS), saidStop, resume);
     const failed = told(limits, again.after, start, gaveUp);
     const effects = [asked, failed].flatMap(effectsOfTurn);
     expect(effects).toMatchObject([

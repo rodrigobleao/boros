@@ -11,6 +11,7 @@ import {
   ran,
   refusedForGood,
   resume,
+  saidStop,
   sealed,
   start,
   told,
@@ -46,7 +47,7 @@ describe("the mark of a run past its limit", () => {
   it.each([
     ["the step is sealed", [ran, passed, sealed]],
     ["the stream is planned again", [IN_COMMANDS, plannedAs(ONE_STEP)]],
-    ["a parked stream is given every rung anew", [IN_COMMANDS, noPlan, resume]],
+    ["a parked stream is given every rung anew", [IN_COMMANDS, noPlan, saidStop, resume]],
   ])("is forgotten when %s, so the next run past the limit goes on", (_, commands) => {
     const ready = told(TEST_POLICY, RUNNING, IN_COMMANDS, start, ...commands).after;
     const first = told(TEST_POLICY, ready, start, IN_COMMANDS);

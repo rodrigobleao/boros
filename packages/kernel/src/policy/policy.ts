@@ -210,7 +210,6 @@ const ReplanSchema = z
   .strictObject({
     /**
      * How many times a stream gets a new plan of what is left, once nothing else finished a step.
-     * Zero parks the stream there.
      */
     times: z.number().int().min(MIN_REPLANS).max(MAX_REPLANS).default(DEFAULT_REPLANS),
   })

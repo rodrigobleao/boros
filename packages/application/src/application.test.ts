@@ -63,7 +63,7 @@ describe("a planned stream", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
-  it("is parked, with the trunk untouched, when a step keeps failing its gates, once what is left was planned again", async () => {
+  it("is parked, with the trunk untouched, when a step keeps failing its gates, once what is left was planned again and its analyst says stop", async () => {
     const app = testApplication({});
     const trunkBefore = app.world.trunk;
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: "1 test failed" });
@@ -78,12 +78,13 @@ describe("a planned stream", () => {
       "replan stream-1",
       "run stream-1 step 0 attempt 1",
       "run stream-1 step 0 attempt 2",
+      "analyze stream-1",
     ]);
 
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
-      detail: "The gate tests failed.",
+      detail: "No try of the step passed.",
       at: { status: "verifying", step: 0 },
     });
     expect(app.world.trunk).toBe(trunkBefore);

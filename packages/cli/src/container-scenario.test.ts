@@ -125,7 +125,9 @@ describe.skipIf(!available)(
         );
 
         expect(lines).toEqual([
-          expect.stringMatching(/^broken {2}parked: attempts_exhausted\. The gate check failed\./),
+          expect.stringMatching(
+            /^broken {2}parked: attempts_exhausted\. The scripted analyst stops a work whose step used every try\. It reported: model\.txt says BROKEN exit code 1 /,
+          ),
         ]);
         expect(events.find((event) => event.type === "GatesFailed")).toMatchObject({
           gate: "check",
