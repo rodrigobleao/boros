@@ -389,12 +389,13 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    It names the ask it answers, and the report and the completion of the effect are recorded together.
    When a report says the commit of the trunk under its run, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads it.
    A run of a step says the commit of the trunk under the workspace of its stream, asked once the run ended, so that a run found again after a crash says it too.
-   A round of gates that passed says the candidate it judged and the gates that the project file names at that moment, and never the setup.
+   A round of gates that passed says the commit it judged and the gates it ran, as the project file names them at that moment, and never the setup.
    When the checks at the remote passed too, as they do for a rebase, and for a step of a project that asks for them after every step, it says that as well, and the commit is still the candidate, the one that sealing commits, even when the trunk had moved and the checks ran on a commit made of both.
-   The round of the whole change, which comes after the last seal, says the commit that was sealed, the gates of the project and that the checks at the remote passed: both are true of its files, whichever commit took them to the remote.
+   The round of the whole change, which comes after the last seal, says the commit that was sealed, the held gates of the project and that the checks at the remote passed: both are true of its files, whichever commit took them to the remote.
    A round whose project file stopped naming checks while the stream waited for them says the gates alone.
    `boros history` says the base of a run, what passed and on which commit, and the model that answered from these events alone, and never from the project file as it is now.
-   The record of a change says which gates passed, on which commit, and whether the checks did, from the last round of gates that passed.
+   The record of a change says which gates passed, on which commit, and whether the checks did, from the last round of held gates that passed.
+   When the last round of all is the one of the unheld gates, it says after that which of them passed, and on which commit.
    Only for a log written before a round named its gates does it say so from the project file.
 
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a route that takes work: the planning of a stream that has no plan, or the next step of one that has.
@@ -691,7 +692,22 @@ Lines of different projects do not wait for each other, and a boros that died an
 
 The integration of a stream may answer that one last round of gates is due before it enters the trunk.
 The kernel does not know the gates of a project, so it takes that from the answer: `ReportIntegration` says `gates_next`, the log says `EntryGatesAwaited`, and the stream waits in the status `proving`, with the head it had, for a `RunGates` whose purpose is `entry`.
-Nothing gives that answer yet, so no stream waits for that round.
+The application gives that answer when the project has an unheld gate, one whose entry in `gates` says `"unheld": true`, and the log holds no `GatesPassed` of that purpose for the commit to enter that names every such gate.
+It looks before it opens the record of the change and before anything touches the trunk, so the order is the checks at the remote, the review, the word of the owner where one is needed, this round, and the trunk.
+A rebase makes a new commit, which has its checks and then this round again.
+An unheld gate runs in no other round of a stream, and none of those names it as passed; the briefs of a plan, a run, a diagnosis, a new plan and a review do not list it.
+The outline of the project names it, and a file that its command runs is one of those that judge a change.
+
+The round is carried out by `packages/application/src/carry-out-entry-gates.ts`, and it runs only what boros committed, since nothing holds those gates:
+
+- It starts only while the stream waits for it, with its branch at the head that waits to enter, and only when the log says that boros sealed that commit: it is the commit of a `StepSealed`, or the head of a `StreamRebased` that says the trunk it was put `onto` and that came from a sealed head.
+  The log is folded in order, so what a rebase made of a commit that boros did not seal is not sealed either.
+  Otherwise no copy is written and no command starts: the effect fails with a sentence that names the commit found and says that boros did not seal it, and the stream is parked as `effect_failed` with those words.
+- It runs in a copy of the files of that commit, written by `Workspaces.export`, and never in the workspace.
+  The commands of the setup run first in that copy, held as in any round, since a copy has no installed packages, and then the unheld gates.
+- The round is forgotten before the copy is written, so a boros that died and started again never takes a setup as done in a copy that was written anew.
+- Its request names no patch.
+
 When its gates pass, the stream is `integrating` again with the same head, and its `Integrate` is asked again.
 A refusal that is not certain is asked again as in any other round, and one that counts goes to the agent as `change_refused`, as a refusal of the whole change by the checks at the remote does.
 After one that counts the rounds of review start over and an earlier word of the owner holds no longer, since the review had approved and what comes next is a change that nobody read.
@@ -908,9 +924,9 @@ The port of the gates can be asked for more once a round ended at a gate that di
 - An output or a result that is there and cannot be read fails the question.
 
 The request for a round may say of one of its gates that nothing holds it, by `unheld`.
-No project file can say so, and nothing in the life of a stream asks for such a gate.
+Only the last round of a stream before the trunk has such a gate, for one that the project file says is `unheld`, and it asks for it with the commands of the setup before it.
 
-- It starts as it is given, in the workspace of the round, with no sandbox around it, and its time limit, its evidence and its endings are those of any gate.
+- It starts as it is given, in the folder that the request names, which for a stream is the copy of the sealed commit, with no sandbox around it, and its time limit, its evidence and its endings are those of any gate.
   The other commands of the round, those of the setup among them, stay held.
 - It gets a home and a temporary folder of its own, `home` and `tmp` in the folder of its job, and `HOME` and `TMPDIR` name them whatever the project sets.
   They are open only to the owner, and are made empty right before the gate starts, once all that an earlier start left running has ended.
@@ -924,16 +940,17 @@ No project file can say so, and nothing in the life of a stream asks for such a 
   For a gate that does not say it, what is written is what it always was, so a round under way when boros is updated is not run anew.
 - Its probe is held by nothing either, with the same variables and a home and a temporary folder of the probe's own, and its evidence says nothing of a sandbox.
 - A request that has such a gate and a container is refused before anything starts, with an error that says so.
+  A project file that names both is refused when it is read, and so is a command of the setup that says `unheld`.
 
 A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence, the homes and the temporary folders of its gates, the count of processes that were ended after it and the mark that stopped it included.
 The same round asked for again then runs its gates anew.
-boros forgets no round of a stream by itself.
+Of the rounds of a stream, boros forgets by itself only the last one before the trunk, each time that it is carried out.
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
 
 ## Rehearsing the gates on the trunk
 
 The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
-The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the local gates, and answers what came of it.
+The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the held gates, and answers what came of it.
 Two parts of boros call it.
 `rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, does for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
 A boros that follows its own trunk runs that command of each new commit before it takes it.
@@ -942,6 +959,7 @@ The rehearsal of a backup, `boros rehearse`, is another thing.
 
 - The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gate-request.ts`, so both ask for the same gates in the same order, with the same repository opened to them, the same environment, a patch and the same container.
   The patch of a rehearsal is empty.
+  An unheld gate of the project is in no rehearsal, since nothing would hold it and what it judges is a commit that boros sealed for a stream; a project with no other command has nothing to rehearse.
   When the gates run in a container the setup runs first in the workspace, as it does before a run.
 - It is given the workspaces, the gates and the ids, and nothing else: it can start no agent and records nothing.
 - Its round ends at the first command that does not pass, and the answer names that command, whether it is of the setup or a gate, and its evidence.

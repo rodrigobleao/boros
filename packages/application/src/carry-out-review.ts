@@ -11,6 +11,7 @@ import {
 import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
 import { joinDesignNotesFromTrunk } from "./design-notes.ts";
+import { listHeldGates } from "./gate-request.ts";
 import { changedNothing, lastFindings, lastReviewRefusal } from "./history.ts";
 import { reportPartOfBorosNamedIn } from "./part-of-boros-answer.ts";
 import type { Application, PendingEffect } from "./ports.ts";
@@ -102,7 +103,7 @@ async function requestOf(
     assumptions: effect.assumptions,
     tier: effect.tier,
     trunk: project.trunk,
-    gates: project.gates,
+    gates: listHeldGates(project),
     guidance: app.skills.review,
     reviewNotes: project.reviewNotes,
     earlier: lastFindings(history),

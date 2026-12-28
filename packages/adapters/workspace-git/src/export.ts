@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { StreamId } from "@boros/kernel";
 import { type Bound, gitOutput } from "./git.ts";
 import { pathsOfIndexEntries } from "./marks.ts";
+import { removeFolder } from "./remove.ts";
 
 /** The variable that tells git to use an index other than the one of the checkout. */
 export const INDEX_VARIABLE = "GIT_INDEX_FILE";
@@ -37,7 +38,7 @@ export async function exportTree(
 ): Promise<void> {
   const index = indexBesideExport(into);
   const own = { [INDEX_VARIABLE]: index };
-  await rm(into, { recursive: true, force: true });
+  await removeFolder(into);
   await rm(index, { force: true });
   await mkdir(into, { recursive: true });
   try {

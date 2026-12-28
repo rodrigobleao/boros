@@ -2,6 +2,7 @@ import { type Answer, type Effect, FIRST_ATTEMPT } from "@boros/kernel";
 import { isolationFor, limitsOf, reportOf } from "./ask-runtime.ts";
 import { planningOutcomeOf } from "./carry-out-planning.ts";
 import { readCommentRuleOfTrunkGuide } from "./comment-rule.ts";
+import { listHeldGates } from "./gate-request.ts";
 import { failedAttempts, refusalsOf } from "./history.ts";
 import { PLAN_JSON_SCHEMA } from "./plan-answer.ts";
 import type { Application, PendingEffect } from "./ports.ts";
@@ -30,7 +31,7 @@ async function requestOf(
     part,
     maxStepsPerStream: app.policy.maxStepsPerStream,
     trunk: project.trunk,
-    gates: project.gates,
+    gates: listHeldGates(project),
     guidance: app.skills.plan,
     feedback,
     diagnosis,

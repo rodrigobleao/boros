@@ -9,6 +9,7 @@ import {
 import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { diagnoseBriefOf } from "./diagnose-brief.ts";
 import { DIAGNOSIS_JSON_SCHEMA, DiagnosisAnswerSchema } from "./diagnosis-answer.ts";
+import { listHeldGates } from "./gate-request.ts";
 import { failedAttempts } from "./history.ts";
 import { reportPartOfBorosNamedIn } from "./part-of-boros-answer.ts";
 import type { Application, PendingEffect } from "./ports.ts";
@@ -63,7 +64,7 @@ async function requestOf(
     steps,
     title,
     instructions,
-    gates: project.gates,
+    gates: listHeldGates(project),
     guidance: app.skills.diagnose,
     feedback,
     attempts,

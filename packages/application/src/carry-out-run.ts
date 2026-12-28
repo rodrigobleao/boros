@@ -19,7 +19,7 @@ import {
 import { briefOf } from "./brief.ts";
 import { keepBeginningOfDetail } from "./carry-out-gates.ts";
 import { joinDesignNotesFromTrunk } from "./design-notes.ts";
-import { requestSetupOfWorkspace } from "./gate-request.ts";
+import { listHeldGates, requestSetupOfWorkspace } from "./gate-request.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
 import {
   hasFindingThatNeedsCurrentTrunk,
@@ -29,7 +29,7 @@ import {
 import { reportPartOfBorosNamedIn } from "./part-of-boros-answer.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
-import { readWholeChangeRefusedOnceSealed } from "./refused-whole.ts";
+import { readJudgeOfRefusedChange, readWholeChangeRefusedOnceSealed } from "./refused-whole.ts";
 import { RUN_VERDICT_JSON_SCHEMA, type RunVerdict, RunVerdictSchema } from "./run-answer.ts";
 import type { RunEnding, RunReport, RunRequest } from "./run-contract.ts";
 import { setupOf } from "./work.ts";
@@ -139,7 +139,7 @@ async function requestOf(
     title,
     instructions,
     designNotes: await joinDesignNotesFromTrunk(app, project, intent),
-    gates: project.gates,
+    gates: listHeldGates(project),
     remoteChecks: project.checks,
     setup: project.setup,
     generated: project.generated,
@@ -149,6 +149,7 @@ async function requestOf(
     refusals: refusalsFor(history, effect),
     owed: findingsOwed(history),
     refusedWhole: readWholeChangeRefusedOnceSealed(project, history),
+    judgeOfChange: readJudgeOfRefusedChange(history),
     onNewerTrunk: needsCurrentTrunk
       ? await readWorkPutOnNewerTrunk(app, project, stream, history)
       : undefined,

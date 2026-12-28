@@ -1,9 +1,17 @@
 import type { Candidate } from "./candidate.ts";
 import type { Application, GateRequest, WorkspaceRef } from "./ports.ts";
-import type { ProjectConfig } from "./project.ts";
+import type { GateSpec, ProjectConfig } from "./project.ts";
 import type { EffectRef } from "./run-contract.ts";
 
 type RoundInWorkspace = { readonly ref: EffectRef; readonly workspace: WorkspaceRef };
+
+export function listHeldGates({ gates }: Pick<ProjectConfig, "gates">): GateSpec[] {
+  return gates.flatMap(({ unheld, ...gate }) => (unheld ? [] : [gate]));
+}
+
+export function listUnheldGates({ gates }: Pick<ProjectConfig, "gates">): GateSpec[] {
+  return gates.filter((gate) => gate.unheld);
+}
 
 export function requestSetupOfWorkspace(
   { repository, setup, environment }: ProjectConfig,
@@ -19,11 +27,20 @@ export async function requestGatesOnCandidate(
   { commit, patch }: Candidate,
 ): Promise<GateRequest> {
   const { repository, environment, container } = project;
-  const gates = container ? project.gates : [...project.setup, ...project.gates];
+  const held = listHeldGates(project);
+  const gates = container ? held : [...project.setup, ...held];
   const inContainer = container
     ? { inContainer: { container, tree: await app.workspaces.export(project, ref.stream, commit) } }
     : {};
   return { ref, workspace, repository, gates, environment, patch, ...inContainer };
+}
+
+export function requestUnheldGatesInCopy(
+  project: ProjectConfig,
+  { ref, workspace }: RoundInWorkspace,
+): GateRequest {
+  const { repository, environment, setup } = project;
+  return { ref, workspace, repository, gates: [...setup, ...listUnheldGates(project)], environment };
 }
 
 export function refuseUnheldGateInContainer({ gates, inContainer }: GateRequest): void {

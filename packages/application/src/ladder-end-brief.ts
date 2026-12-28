@@ -47,10 +47,11 @@ const HOW_TO_REPLAN_OR_STOP = [
   "`stop`: the work stops here for a person, when neither more attempts nor a new plan would get it to pass. Give the reason in one sentence: it is what that person will read. No run starts after it, the branch and the folder of the work are kept, and only a person takes it up again.",
 ];
 
-function describeWorkLeft({ step, feedback, work: { plan, repairedFor } }: LadderEndBriefInput): string {
+function describeWorkLeft({ step, feedback, work }: LadderEndBriefInput): string {
+  const { plan, repairedFor, judgeOfChange } = work;
   if (repairedFor === undefined) return describeStepsLeft(step, plan.length);
   if (repairedFor.kind === feedback.kind) return ONLY_REPAIR_IS_LEFT;
-  return `${ONLY_REPAIR_IS_LEFT} ${describeWhyRepaired(repairedFor)}`;
+  return `${ONLY_REPAIR_IS_LEFT} ${describeWhyRepaired(repairedFor, judgeOfChange)}`;
 }
 
 function describeFilesOfClash(feedback: AskAtLadderEnd["feedback"]): string[] {
@@ -61,9 +62,9 @@ function describeFilesOfClash(feedback: AskAtLadderEnd["feedback"]): string[] {
 
 function describeWhatStandsNow({
   feedback,
-  work: { refusal, isWorkInFolder },
+  work: { refusal, isWorkInFolder, judgeOfChange },
 }: LadderEndBriefInput): string[] {
-  const failure = `What stands against the work now is the failure of its last try. ${failureTold(feedback)}`;
+  const failure = `What stands against the work now is the failure of its last try. ${failureTold(feedback, judgeOfChange)}`;
   const isToldAlready = refusal === undefined || feedback.kind === "gate_failed";
   return [
     [failure, ...describeFilesOfClash(feedback)].join("\n"),

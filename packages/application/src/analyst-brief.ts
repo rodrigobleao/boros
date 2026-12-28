@@ -5,6 +5,7 @@ import { clipTo } from "./ask-runtime.ts";
 import { failureTold } from "./earlier-tries-told.ts";
 import { describeRefusal, WORK_OF_LAST_ATTEMPT_IS_HERE } from "./failures-told.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
+import type { JudgeOfWholeChange } from "./refused-once-committed.ts";
 import { describeStateOfStep } from "./replan-brief.ts";
 import type { Round } from "./rounds.ts";
 import { countWithNoun } from "./text.ts";
@@ -72,7 +73,7 @@ export function describeRounds(rounds: readonly Round[]): string {
   return [ROUNDS, ...older, ...told.slice(left)].join("\n\n");
 }
 
-export function describeWhyRepaired(why: WhyRepaired): string {
+export function describeWhyRepaired(why: WhyRepaired, judge?: JudgeOfWholeChange): string {
   switch (why.kind) {
     case "review_rejected":
       return `It is repaired because a review of the whole change found these problems, which are still open:\n${listFindingsWithEvidence(why.findings)}`;
@@ -81,7 +82,7 @@ export function describeWhyRepaired(why: WhyRepaired): string {
     case "broken_after_rebase":
       return `It is repaired because the trunk moved under it. ${failureTold(why)}`;
     case "change_refused":
-      return `It is repaired because a check refused it as a whole. ${failureTold(why)}`;
+      return `It is repaired because a check refused it as a whole. ${failureTold(why, judge)}`;
   }
 }
 
@@ -96,11 +97,11 @@ export const ONLY_REPAIR_IS_LEFT =
 const NOTHING_STANDS = "No refusal of a check and no finding of a review stands against the work.";
 
 function describeWhatIsLeft({ step, work }: AnalystBriefInput): string {
-  const { plan, repairedFor, refusal, isWorkInFolder } = work;
+  const { plan, repairedFor, judgeOfChange, refusal, isWorkInFolder } = work;
   const left =
     repairedFor === undefined
       ? describeStepsLeft(step, plan.length)
-      : `${ONLY_REPAIR_IS_LEFT} ${describeWhyRepaired(repairedFor)}`;
+      : `${ONLY_REPAIR_IS_LEFT} ${describeWhyRepaired(repairedFor, judgeOfChange)}`;
   const refused =
     refusal === undefined
       ? []

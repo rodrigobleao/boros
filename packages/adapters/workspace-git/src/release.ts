@@ -40,7 +40,7 @@ function filesHalfWrittenBeside({ exported, patch }: Leftovers): string[] {
 export async function release(repository: string, left: Leftovers): Promise<void> {
   const registrations = await registrationsOfWorkspace(repository, left.workspace);
   await removeFolder(left.workspace);
-  await rm(left.exported, { recursive: true, force: true });
+  await removeFolder(left.exported);
   for (const file of [left.patch, ...filesHalfWrittenBeside(left)]) await rm(file, { force: true });
   // why: a prune would also forget the workspace of another stream whose run removed its link; held by "leaves the workspace of another stream whose run removed the file that ties it to the repository"
   for (const registration of registrations) await removeFolder(registration);

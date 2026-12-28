@@ -15,6 +15,7 @@ import {
 } from "@boros/kernel";
 import { carryOutAnalysis } from "./carry-out-analysis.ts";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
+import { areEntryGatesDue, carryOutEntryGates } from "./carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "./carry-out-gates.ts";
 import { carryOutLadderEndAnalysis } from "./carry-out-ladder-end-analysis.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
@@ -169,7 +170,9 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     case "AnalyzeLadderEnd":
       return carryOutLadderEndAnalysis(app, project, pending, effect);
     case "RunGates":
-      return carryOutGates(app, project, pending, effect);
+      return effect.purpose === "entry"
+        ? carryOutEntryGates(app, project, pending)
+        : carryOutGates(app, project, pending, effect);
     case "AwaitChecks":
       return carryOutChecks(app, project, pending, effect);
     case "SealStep":
@@ -181,6 +184,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
     case "Integrate": {
+      if (await areEntryGatesDue(app, project, stream, effect.head))
+        return { type: "ReportIntegration", outcome: { kind: "gates_next" } };
       const record = await recordChange(app, project, stream, effect.head);
       if (record) await noteRecord(app, pending, record);
       return {

@@ -152,6 +152,18 @@ describe("the files of the candidate of a stream, as sealing would commit them",
     expect(readdirSync(join(tree, "..")).filter((name) => name.includes("index"))).toEqual([]);
   });
 
+  it("are written again over a folder that a gate left with no leave to write in it", async () => {
+    await workspaces.prepare(project, stream);
+    const tree = await exported();
+    const store = join(tree, "node_modules", "store");
+    mkdirSync(store, { recursive: true });
+    writeFileSync(join(store, "package.txt"), "installed\n");
+    chmodSync(store, 0o500);
+
+    expect(await exported()).toBe(tree);
+    expect(filesIn(tree)).toEqual([".gitignore", "README.md", "old.txt", "prices.txt", "src/model.txt"]);
+  });
+
   it("are in a folder that is no workspace of a stream", async () => {
     await workspaces.prepare(project, stream);
     const tree = await exported();

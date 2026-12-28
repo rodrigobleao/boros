@@ -10,6 +10,8 @@ import {
 } from "@boros/kernel";
 import type { Application, StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import type { JudgeOfWholeChange } from "./refused-once-committed.ts";
+import { readJudgeOfRefusedChange } from "./refused-whole.ts";
 import { listRoundsOfWork, type Round } from "./rounds.ts";
 
 type Body = StoredEvent["body"];
@@ -24,6 +26,7 @@ export type AnalyzedWork = {
   readonly isStepStarted: boolean;
   readonly isWorkInFolder: boolean;
   readonly repairedFor: WhyRepaired | undefined;
+  readonly judgeOfChange?: JudgeOfWholeChange;
   readonly refusal: GateFailure | undefined;
   readonly rounds: readonly Round[];
 };
@@ -132,6 +135,7 @@ export function gatherWorkFromLog(
   const toldApart = new Set([standing?.event, findEventThatAskedForRepair(history, work.repairedFor)]);
   return {
     ...work,
+    judgeOfChange: readJudgeOfRefusedChange(history),
     refusal: standing?.refusal,
     rounds: listRoundsOfWork(history, { pathsOfLastSeals, standing: toldApart }),
   };

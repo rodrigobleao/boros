@@ -36,6 +36,7 @@ One attempt to carry out a step.
 
 A check that decides, with evidence, whether work may move on: a command of the project, held in a
 sandbox or a container, or a check of its forge. The review by a clean session comes after the gates.
+A command that the project says is unheld runs with nothing around it, last, after the review.
 
 ## Risk tier
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -94,6 +94,18 @@ describe("a stream that reaches the trunk", () => {
     expect(await leftOf(first)).toEqual(NOTHING);
     expect(await commitAt(project.repository, "main")).toBe(sealed);
     expect(await fileAt(project.repository, "main", "model.txt")).toBe("a book");
+  });
+
+  it("gives back the copy that its gates read when one left a folder in it with no leave to write there", async () => {
+    const sealed = await work(first, "model.txt");
+    await judged(first);
+    const store = join(folder, "workspaces", ".exports", first, "store");
+    mkdirSync(store);
+    writeFileSync(join(store, "package.txt"), "installed\n");
+    chmodSync(store, 0o500);
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await leftOf(first)).toEqual(NOTHING);
   });
 
   it("is said to be there when the order is given again, with nothing left to work in", async () => {

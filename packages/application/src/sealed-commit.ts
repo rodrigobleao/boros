@@ -7,6 +7,20 @@ export function lastSealedCommit(history: readonly StoredEvent[]): CommitId | un
   return sealed?.type === "StepSealed" ? sealed.commit : undefined;
 }
 
+export function isSealedByBoros(history: readonly StoredEvent[], commit: CommitId): boolean {
+  const sealed = new Set<CommitId>();
+  let head: CommitId | undefined;
+  for (const { body } of history) {
+    if (body.type !== "StepSealed" && body.type !== "StreamRebased") continue;
+    const next = body.type === "StepSealed" ? body.commit : body.head;
+    const isMadeFromSealed =
+      body.type === "StreamRebased" && body.onto !== undefined && head !== undefined && sealed.has(head);
+    if (body.type === "StepSealed" || isMadeFromSealed) sealed.add(next);
+    head = next;
+  }
+  return sealed.has(commit);
+}
+
 export function isFirstWaitForSealedCommit(history: readonly StoredEvent[], sealed: CommitId): boolean {
   const firstWait = history.find(
     ({ body }, index) =>

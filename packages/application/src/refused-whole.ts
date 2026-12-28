@@ -1,7 +1,7 @@
 import { stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
-import type { WholeChange } from "./refused-once-committed.ts";
+import type { JudgeOfWholeChange, WholeChange } from "./refused-once-committed.ts";
 
 export function readWholeChangeRefusedOnceSealed(
   { trunk }: Pick<ProjectConfig, "trunk">,
@@ -15,4 +15,11 @@ export function readWholeChangeRefusedOnceSealed(
     refused.status === "proving" ||
     (refused.status === "reverifying" && refused.awaits === "checks");
   return isJudgedWhole ? { trunk, plan: refused.plan } : undefined;
+}
+
+export function readJudgeOfRefusedChange(history: readonly StoredEvent[]): JudgeOfWholeChange {
+  const refusal = history.findLast(
+    ({ body }) => body.type === "GatesFailed" && (body.purpose === "change" || body.purpose === "entry"),
+  )?.body;
+  return refusal?.type === "GatesFailed" && refusal.purpose === "entry" ? "entry_gates" : "checks_at_remote";
 }

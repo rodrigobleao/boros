@@ -102,6 +102,7 @@
     "packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts",
     "packages/cli/src/trunk-rehearsals-scenario.test.ts",
     "packages/cli/src/under-way.test.ts",
+    "packages/cli/src/unheld-gate-scenario.test.ts",
     "packages/jobs/src/every-process-ended.test.ts",
     "packages/jobs/src/jobs.test.ts",
     "packages/jobs/src/left-by-ended-jobs-on-machine.test.ts",

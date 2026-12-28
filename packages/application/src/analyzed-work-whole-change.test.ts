@@ -58,6 +58,7 @@ describe("a change that its checks refused as a whole", () => {
     const integrated = [started, succeeded, passed, sealed, assessed, { type: "EntryGatesAwaited" }];
     const work = workAfter(...integrated, refusedAtEntry, grantedForWhole);
     expect(work.repairedFor).toEqual({ kind: "change_refused", ...refusal });
+    expect(work.judgeOfChange).toBe("entry_gates");
     expect(work.refusal).toBeUndefined();
     expect(work.rounds.at(-1)).toEqual({
       title: "The last gates before the trunk, asked of the whole change",

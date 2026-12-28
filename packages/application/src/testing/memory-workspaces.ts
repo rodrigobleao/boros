@@ -79,7 +79,7 @@ export class MemoryWorkspaces {
   /** The commit that the branch of a stream is at. */
   headOf = (stream: StreamId): CommitId => this.branchOf(stream).head;
 
-  private branchOf(stream: StreamId): Workspace {
+  branchOf(stream: StreamId): Workspace {
     const branch = this.streams.get(stream);
     if (!branch) throw new Error(`The stream ${stream} has no branch.`);
     return branch;

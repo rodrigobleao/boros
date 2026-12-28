@@ -82,6 +82,10 @@
           "certain": {
             "default": false,
             "type": "boolean"
+          },
+          "unheld": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": ["name", "command"],

@@ -16,10 +16,10 @@ every decision can be replayed from a log, decides what becomes of what they pro
   the kernel reads no clock, no file and no random number. What a model answers is held to a schema, and
   code decides.
 - **A change is proven before it enters the trunk.** By the gates of the project: its own commands, held
-  in a sandbox, and the checks of its forge. By a clean session, from the risk tier that the policy
-  sets: it reads the change, may change nothing and sends work back only with evidence. And, for the code
-  of boros itself, by a gate that makes a wrong change to each line the work touched and refuses the work
-  unless a test fails for each.
+  in a sandbox unless the project says otherwise of one, and the checks of its forge. By a clean session,
+  from the risk tier that the policy sets: it reads the change, may change nothing and sends work back
+  only with evidence. And, for the code of boros itself, by a gate that makes a wrong change to each line
+  the work touched and refuses the work unless a test fails for each.
 - **It may be killed at any call.** A run is a process of its own that goes on without boros, a boros
   that starts ends what a dead one left at work, and the tests kill boros before and after every call to
   the outside world.
@@ -229,7 +229,7 @@ trunk in one session.
   closed by the default policy, those are four more `ok`, and since the trial never served it has no backup
   yet, so the same installation would end with `21 looked at: 16 ok, 0 warn, 0 wrong, 5 absent.`
 - **A rehearsal of the gates.** `boros doctor --project <project.json> --rehearse` makes the same look, and
-  then runs the setup and the gates of each project on its trunk, held as those of a stream are. The trunk
+  then runs the setup and the held gates of each project on its trunk, as those of a stream are. The trunk
   passed its gates to become the trunk, so a command that does not pass there speaks of the installation,
   and the look alone does not see it: it only asks whether the machine has what the sandbox needs. The
   rehearsal takes minutes and spends no model. It stops at the first command of a project that does not
@@ -279,6 +279,11 @@ trunk in one session.
   work. To have a job run again, a token whose rights are set repository by repository needs the right
   to write Actions, and a token of the older kind the scope `repo`. Without it nothing is run again,
   and the stream stops with what GitHub answered.
+- **A gate that nothing holds.** `"unheld": true` in one of the `gates`, false when left out, is for a check
+  that cannot run in a sandbox. It is asked last, after the forge and the reviewer let the change
+  through, right before the trunk, of a clean copy of the commit that boros made. With no sandbox around
+  it, it may read what its user can and reach the network. A run hears of it only when it refused the
+  change, no rehearsal runs it, and a project that names a `container` can have none.
 - **Issues.** `"issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }`: an issue
   with that label, opened by one of those people, becomes the stream `issue-<number>`. boros says there
   that it took it and how it ended, and closes it when the work is in the trunk.
@@ -333,11 +338,11 @@ trunk in one session.
 - **One owner, one machine.** No roles, no sign-in, no second node. A token opens everything the API does.
 - **One vendor of models:** Claude. The forge, for issues, checks and pull requests, is GitHub alone.
 - **The service on macOS alone.** Elsewhere `boros serve` is started by whatever starts programs there.
-- **A sandbox only where the system offers one.** The gates and the shell of an agent are held by the
-  Anthropic Sandbox Runtime. It is proven here on macOS, which needs nothing installed. On Linux it needs
-  `bubblewrap`, `socat` and `ripgrep`, and its tests have not run there: they are skipped where it is
-  missing. Without it a run fails, and no gate passes unless the policy says `isolation: { gates: open }`.
-  It is a fence around an agent that errs, not a boundary between people:
+- **A sandbox only where the system offers one.** The gates, but for one that says `unheld`, and the shell
+  of an agent are held by the Anthropic Sandbox Runtime. It is proven here on macOS, which needs nothing
+  installed. On Linux it needs `bubblewrap`, `socat` and `ripgrep`, and its tests have not run there: they
+  are skipped where it is missing. Without it a run fails, and no gate passes unless the policy says
+  `isolation: { gates: open }`. It is a fence around an agent that errs, not a boundary between people:
   [the threat model](docs/threat-model.md) says what is left open.
 - **The gates of the project decide what "works" means.** boros proves what they and the reviewer can see.
   The gate that tries a change wrong runs on TypeScript whose tests vitest runs, and on nothing else.

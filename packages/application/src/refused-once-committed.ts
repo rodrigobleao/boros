@@ -4,6 +4,8 @@ type BrokenOnTop = Extract<Feedback, { kind: "broken_after_rebase" }>;
 type RefusedChange = Extract<Feedback, { kind: "change_refused" }>;
 type WhoseWork = "The work" | "Your work";
 
+export type JudgeOfWholeChange = "checks_at_remote" | "entry_gates";
+
 export type WholeChange = Readonly<{ trunk: string; plan: Plan }>;
 
 export function listStepsByNumber(plan: Plan): string[] {
@@ -61,8 +63,17 @@ export function askToMendWorkOnTop(
   return joinWithWholeChange(refusal, feedback, refusedWhole, PASS_ON_TOP);
 }
 
-export function describeRefusedChange({ gate, detail }: RefusedChange): string {
-  return `Every step of this request was done and committed. Then the checks at the project's remote judged the whole change, and the check ${gate} refused it. The end of what the check printed:\n${detail}`;
+const HOW_WHOLE_CHANGE_WAS_JUDGED: Readonly<Record<JudgeOfWholeChange, string>> = {
+  checks_at_remote: "the checks at the project's remote judged the whole change",
+  entry_gates:
+    "the last gates before the trunk, which run on the machine of boros with no sandbox and are not among the checks of this step, judged the whole change",
+};
+
+export function describeRefusedChange(
+  { gate, detail }: RefusedChange,
+  judge: JudgeOfWholeChange = "checks_at_remote",
+): string {
+  return `Every step of this request was done and committed. Then ${HOW_WHOLE_CHANGE_WAS_JUDGED[judge]}, and the check ${gate} refused it. The end of what the check printed:\n${detail}`;
 }
 
 const PASS_AS_A_WHOLE =
@@ -71,6 +82,8 @@ const PASS_AS_A_WHOLE =
 export function askToMendRefusedChange(
   feedback: RefusedChange,
   refusedWhole: WholeChange | undefined,
+  judge?: JudgeOfWholeChange,
 ): string {
-  return joinWithWholeChange(describeRefusedChange(feedback), feedback, refusedWhole, PASS_AS_A_WHOLE);
+  const refusal = describeRefusedChange(feedback, judge);
+  return joinWithWholeChange(refusal, feedback, refusedWhole, PASS_AS_A_WHOLE);
 }

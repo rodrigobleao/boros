@@ -162,7 +162,7 @@ describe("a project file that holds every key boros knows", () => {
     ...shop,
     trunk: "develop",
     remote: { url: "https://github.com/acme/shop.git", branch: "main", credentials },
-    gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 60_000, certain: true }],
+    gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 60_000, certain: true, unheld: false }],
     setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 120_000, certain: false }],
     generated: ["pnpm-lock.yaml"],
     container: { image: "shop-gates:3", user: "ana", prepare: [["pnpm", "install"]], memoryMb: 512, cpus: 2 },
@@ -192,7 +192,9 @@ describe("a project file that holds every key boros knows", () => {
     expect(ProjectConfigSchema.parse(fewest)).toEqual({
       ...fewest,
       trunk: "main",
-      gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 300_000, certain: false }],
+      gates: [
+        { name: "tests", command: ["run-the-tests"], timeoutMs: 300_000, certain: false, unheld: false },
+      ],
       setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 300_000, certain: false }],
       generated: [],
       container: { image: "shop-checks:3", prepare: [] },

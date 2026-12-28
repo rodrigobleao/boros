@@ -6,7 +6,7 @@ import {
   readLinesNamedInRefusal,
 } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
-import { requestGatesOnCandidate } from "./gate-request.ts";
+import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
 import { isStreamJustResumed } from "./history.ts";
 import { listLinesThatHoldMarks } from "./marks-told.ts";
@@ -86,7 +86,7 @@ export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, G
 }
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
-function withCertainty(
+export function withCertainty(
   { indexInRound, ...notPassed }: Exclude<EndingOfRound, { kind: "passed" }>,
   gates: readonly GateSpec[],
 ): GateOutcome {
@@ -94,8 +94,8 @@ function withCertainty(
   return gates[indexInRound]?.certain ? { ...notPassed, certain: true } : notPassed;
 }
 
-function namesOfProjectGates({ gates }: ProjectConfig) {
-  return gates.map((gate) => gate.name);
+function namesOfHeldGates(project: ProjectConfig) {
+  return listHeldGates(project).map((gate) => gate.name);
 }
 
 function namingWhatPassed(
@@ -104,7 +104,7 @@ function namingWhatPassed(
   judged: { readonly commit: CommitId; readonly remote?: true },
 ): GateOutcome {
   if (outcome.kind !== "passed") return outcome;
-  return { kind: "passed", ...judged, gates: namesOfProjectGates(project) };
+  return { kind: "passed", ...judged, gates: namesOfHeldGates(project) };
 }
 
 type RoundEffect = Extract<Effect, { kind: "RunGates" | "AwaitChecks" }>;
@@ -180,7 +180,7 @@ async function chooseSealedChangeForRemoteChecks(
   return { judged: sealed, sent: await app.workspaces.renewCandidate(project, stream, id) };
 }
 
-async function nameStepsThatWroteRefusedLines(
+export async function nameStepsThatWroteRefusedLines(
   app: Pick<Application, "workspaces" | "troubles">,
   project: ProjectConfig,
   stream: StreamId,
@@ -209,7 +209,7 @@ export async function carryOutChecks(
   { purpose }: Pick<RoundEffect, "purpose">,
 ): Promise<Answer> {
   if (!project.checks) {
-    return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfProjectGates(project) } };
+    return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfHeldGates(project) } };
   }
   const { stream } = pending;
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));

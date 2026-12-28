@@ -109,6 +109,10 @@ export const GateSpecSchema = z
   .readonly();
 export type GateSpec = z.infer<typeof GateSpecSchema>;
 
+export const ProjectGateSchema = GateSpecSchema.unwrap()
+  .extend({ unheld: z.boolean().default(false) })
+  .readonly();
+
 /** The longest name of an image, with its registry, its tag and its digest. */
 const MAX_IMAGE_CHARS = 300;
 
@@ -183,7 +187,7 @@ export const ProjectConfigSchema = z
         credentials: CommandSchema.optional(),
       })
       .optional(),
-    gates: z.array(GateSpecSchema).max(MAX_GATES).default([]),
+    gates: z.array(ProjectGateSchema).max(MAX_GATES).default([]),
     /**
      * Commands that make a workspace ready to work in, such as installing what the project depends
      * on. They run before a run starts and again before every round of gates, so each one must be
@@ -295,6 +299,11 @@ export const ProjectConfigSchema = z
     message:
       "A project that records its changes in pull requests names the program that hands over its secret, in remote.credentials.",
     path: ["pullRequests"],
+  })
+  .refine(({ container, gates }) => container === undefined || !gates.some((gate) => gate.unheld), {
+    message:
+      "An unheld gate runs on this machine with nothing holding it, so a project whose gates run in a container has none: leave out the container, or `unheld`.",
+    path: ["gates"],
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

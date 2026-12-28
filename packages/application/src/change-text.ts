@@ -75,14 +75,29 @@ function passedByProjectFile(project: ProjectConfig): string[] {
   ];
 }
 
+type PassedRound = Extract<StoredEvent["body"], { readonly type: "GatesPassed" }>;
+
+function sayCommitJudged({ commit }: PassedRound): string {
+  return commit === undefined ? "" : ` at the commit ${commit}`;
+}
+
+function entryGatesPassed(history: readonly StoredEvent[]): string[] {
+  const last = history.findLast(({ body }) => body.type === "GatesPassed")?.body;
+  if (last?.type !== "GatesPassed" || last.purpose !== "entry") return [];
+  const { gates = [] } = last;
+  if (gates.length === 0) return [];
+  return [
+    `- The last gates before the trunk, which no sandbox held, that passed${sayCommitJudged(last)}: ${gatesShownUpToLimit(gates)}.`,
+  ];
+}
+
 function gatesAndChecksPassed(project: ProjectConfig, history: readonly StoredEvent[]): string[] {
-  const round = history.findLast(({ body }) => body.type === "GatesPassed")?.body;
+  const round = history.findLast(({ body }) => body.type === "GatesPassed" && body.purpose !== "entry")?.body;
   if (round?.type !== "GatesPassed" || round.gates === undefined) return passedByProjectFile(project);
-  const judged = round.commit === undefined ? "" : ` at the commit ${round.commit}`;
   const names =
     round.gates.length === 0 ? "none, since the project had none" : gatesShownUpToLimit(round.gates);
   return [
-    `- The gates of the project that passed${judged}: ${names}.`,
+    `- The gates of the project that passed${sayCommitJudged(round)}: ${names}.`,
     ...(round.remote === true ? [REMOTE_CHECKS_PASSED] : []),
   ];
 }
@@ -183,6 +198,7 @@ export function recordTextOf(
     "What judged it:",
     "",
     ...gatesAndChecksPassed(project, history),
+    ...entryGatesPassed(history),
     ...askedAgain(history),
     ...tierAndReview(history),
     "",

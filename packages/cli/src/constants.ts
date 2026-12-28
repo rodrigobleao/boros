@@ -143,7 +143,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   trunk                   the main branch of that repository, main when left out
   remote                  where the project is kept besides that repository, and the
                           program that hands git its secret
-  gates                   the commands that a change must pass before it enters the trunk
+  gates                   the commands that a change must pass before it enters the trunk;
+                          one that says unheld runs last, with no sandbox around it
   setup                   commands that make a workspace ready, before a run and before
                           each round of gates
   generated               the files that a program makes and setup makes again, such as

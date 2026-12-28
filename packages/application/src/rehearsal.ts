@@ -1,5 +1,5 @@
 import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
-import { requestGatesOnCandidate, requestSetupOfWorkspace } from "./gate-request.ts";
+import { listHeldGates, requestGatesOnCandidate, requestSetupOfWorkspace } from "./gate-request.ts";
 import {
   type EndingOfRound,
   type GateEvidence,
@@ -206,7 +206,8 @@ export async function rehearseTrunk(
   project: ProjectConfig,
   toldToStop: Promise<unknown> = new Promise(() => {}),
 ): Promise<Rehearsal> {
-  if (project.setup.length === 0 && project.gates.length === 0) return { kind: "nothing_to_rehearse" };
+  if (project.setup.length === 0 && listHeldGates(project).length === 0)
+    return { kind: "nothing_to_rehearse" };
   const stop = await listenForStop(toldToStop);
   if (stop.isTold()) return { kind: "not_begun" };
   const underWay = { app: { workspaces, gates }, project, names: nameRehearsal(ids, project), stop };

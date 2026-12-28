@@ -15,7 +15,12 @@ import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
 import { isLastPart } from "./part-told.ts";
 import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import type { GateSpec } from "./project.ts";
-import { askToMendRefusedChange, askToMendWorkOnTop, type WholeChange } from "./refused-once-committed.ts";
+import {
+  askToMendRefusedChange,
+  askToMendWorkOnTop,
+  type JudgeOfWholeChange,
+  type WholeChange,
+} from "./refused-once-committed.ts";
 import { type ChecksAtTheRemote, tellChecksAtTheRemote } from "./remote-checks-told.ts";
 import type { Brief } from "./run-contract.ts";
 
@@ -42,6 +47,7 @@ export type BriefInput = {
   readonly refusals?: readonly GateFailure[] | undefined;
   readonly owed?: readonly Finding[] | undefined;
   readonly refusedWhole?: WholeChange | undefined;
+  readonly judgeOfChange?: JudgeOfWholeChange | undefined;
   readonly onNewerTrunk?: WorkOnNewerTrunk | undefined;
 };
 
@@ -165,7 +171,7 @@ function feedbackToldToNewAgent(feedback: StepFailure, input: BriefInput): strin
     case "broken_after_rebase":
       return askToMendWorkOnTop(feedback, "The work", input.refusedWhole);
     case "change_refused":
-      return askToMendRefusedChange(feedback, input.refusedWhole);
+      return askToMendRefusedChange(feedback, input.refusedWhole, input.judgeOfChange);
   }
 }
 
@@ -195,7 +201,7 @@ function feedbackToldToSameAgent(feedback: StepFailure, input: BriefInput): stri
     case "broken_after_rebase":
       return askToMendWorkOnTop(feedback, "Your work", input.refusedWhole);
     case "change_refused":
-      return askToMendRefusedChange(feedback, input.refusedWhole);
+      return askToMendRefusedChange(feedback, input.refusedWhole, input.judgeOfChange);
   }
 }
 
@@ -205,7 +211,7 @@ function feedbackToldToSameAgent(feedback: StepFailure, input: BriefInput): stri
  */
 function lastRun({ feedback, clean }: Continuation, input: BriefInput): string {
   if (!clean) return feedback ? feedbackToldToNewAgent(feedback, input) : "";
-  return `${feedback ? failureTold(feedback) : TRIED}\n${PUT_ASIDE}`;
+  return `${feedback ? failureTold(feedback, input.judgeOfChange) : TRIED}\n${PUT_ASIDE}`;
 }
 
 function describeStopToNewAgent({ interrupted, faultOutside }: Continuation): string {
