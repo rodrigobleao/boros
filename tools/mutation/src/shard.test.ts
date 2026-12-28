@@ -130,21 +130,22 @@ describe("the wrong changes of each shard", () => {
 });
 
 describe("the line that starts the round", () => {
-  it("says how many wrong changes there are, and in how many files, when no shard is named", () => {
+  it("says how many wrong changes there are, in how many files, and that the verdict comes last, when no shard is named", () => {
     expect(targetsAskedOfShard(TARGETS, undefined, false)).toEqual({
       targets: TARGETS,
-      startLine: "Mutation: 105 wrong changes to try, in 2 files.",
+      startLine:
+        "Mutation: 105 wrong changes to try, in 2 files. The verdict comes last, at the end of what is printed: until then nothing is judged.",
     });
   });
 
-  it("says the shard, how many of the wrong changes of the whole change it tries, and in how many files", () => {
+  it("says the shard, how many of the wrong changes of the whole change it tries, in how many files, and that the verdict comes last", () => {
     const asked = targetsAskedOfShard(TARGETS, { index: 3, count: 4 }, true);
     expect(asked.startLine).toBe(
-      `Mutation: shard 3 of 4: ${placesOf(asked.targets).length} of the 105 wrong changes to try, in 2 files.`,
+      `Mutation: shard 3 of 4: ${placesOf(asked.targets).length} of the 105 wrong changes to try, in 2 files. The verdict comes last, at the end of what is printed: until then nothing is judged.`,
     );
   });
 
-  it("says that a shard holds none of them, and whether the whole change is refused all the same", () => {
+  it("says that a shard holds none of them, with no word of a later verdict, and whether the whole change is refused all the same", () => {
     const lone = [targetOf("packages/a/src/one.ts", 1)];
     const empty =
       [1, 2].find((index) => targetsAskedOfShard(lone, { index, count: 2 }, false).targets.length === 0) ?? 0;

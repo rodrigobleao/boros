@@ -1,12 +1,32 @@
 import { spawnSync } from "node:child_process";
+import { closeSync, openSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const PROGRAM_OF_MUTATION_TOOL = fileURLToPath(new URL("../cli.ts", import.meta.url));
 
-export function runMutationTool(args: readonly string[]) {
+function environmentOutsideARun(): NodeJS.ProcessEnv {
   const { BOROS_PATCH: _patch, CLAUDECODE: _agent, SANDBOX_RUNTIME: _sandbox, ...env } = process.env;
+  return env;
+}
+
+export function runMutationTool(args: readonly string[]) {
+  const env = environmentOutsideARun();
   const ended = spawnSync(process.execPath, [PROGRAM_OF_MUTATION_TOOL, ...args], { env, encoding: "utf8" });
   return { status: ended.status, printed: ended.stdout, usage: ended.stderr };
+}
+
+export function runMutationToolPrintingToFile(args: readonly string[], file: string) {
+  const env = environmentOutsideARun();
+  const output = openSync(file, "w");
+  try {
+    const ended = spawnSync(process.execPath, [PROGRAM_OF_MUTATION_TOOL, ...args], {
+      env,
+      stdio: ["ignore", output, "inherit"],
+    });
+    return { status: ended.status, printed: readFileSync(file, "utf8") };
+  } finally {
+    closeSync(output);
+  }
 }
 
 export const LINE_WITH_TIME_OF_BREAKING =

@@ -119,7 +119,7 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
       );
       const lines = shard.printed.split("\n");
       expect(lines.slice(1, 4)).toEqual([
-        `Mutation: shard ${index} of 100: 1 of the 100 wrong changes to try, in 1 files.`,
+        `Mutation: shard ${index} of 100: 1 of the 100 wrong changes to try, in 1 files. The verdict comes last, at the end of what is printed: until then nothing is judged.`,
         expect.stringMatching(LINE_WITH_TIME_OF_BREAKING),
         expect.stringMatching(/^The round took \d+ s\.$/),
       ]);
@@ -151,7 +151,7 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
     const without = project.runToolOnProject(...shard);
     expect(without.status).toBe(0);
     expect(without.printed.split("\n")[0]).toBe(
-      `Mutation: shard ${index} of 100: 1 of the 100 wrong changes to try, in 1 files.`,
+      `Mutation: shard ${index} of 100: 1 of the 100 wrong changes to try, in 1 files. The verdict comes last, at the end of what is printed: until then nothing is judged.`,
     );
     expect(without.printed).toContain("Running the tests of the packages on the code as it is, in ");
 

@@ -73,7 +73,7 @@ describe("the mutation tool, run as a program on a small repository", () => {
 
     expect(status).toBe(1);
     expect(printed.split("\n").slice(0, 2)).toEqual([
-      "Mutation: 11 wrong changes to try, in 1 files.",
+      "Mutation: 11 wrong changes to try, in 1 files. The verdict comes last, at the end of what is printed: until then nothing is judged.",
       "Running the tests of the packages on the code as it is, in 2 copies, to see which code each one runs.",
     ]);
     // What it found is said as it is found, and then how long the round took, in seconds.
@@ -233,7 +233,7 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
     const { status, printed } = mutation(asked);
 
     expect(printed.split("\n").slice(0, 2)).toEqual([
-      "Mutation: 3 wrong changes to try, in 1 files.",
+      "Mutation: 3 wrong changes to try, in 1 files. The verdict comes last, at the end of what is printed: until then nothing is judged.",
       "Running the tests of the packages on the code as it is, in 1 copy, to see which code each one runs.",
     ]);
     expect(printed.trimEnd().split("\n").slice(-3)).toEqual([

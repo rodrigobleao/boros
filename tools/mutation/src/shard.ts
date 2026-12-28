@@ -12,6 +12,9 @@ const SHARD_FORM = /^(\d+)\/(\d+)$/;
 
 const HASH = "sha256";
 
+const VERDICT_COMES_LAST =
+  "The verdict comes last, at the end of what is printed: until then nothing is judged.";
+
 function placeFromOption(given: string | undefined, option: string, noun: string): Shard | undefined {
   if (given === undefined) return undefined;
   const found = SHARD_FORM.exec(given);
@@ -54,7 +57,10 @@ export function targetsAskedOfShard(
 ): ShardAsked {
   const whole = countIn(targets);
   if (shard === undefined)
-    return { targets, startLine: `Mutation: ${whole} wrong changes to try, in ${targets.length} files.` };
+    return {
+      targets,
+      startLine: `Mutation: ${whole} wrong changes to try, in ${targets.length} files. ${VERDICT_COMES_LAST}`,
+    };
   const own = dealtByTime ?? targetsOfShard(targets, shard);
   const named = `Mutation: shard ${shard.index} of ${shard.count}`;
   const none = `${named} holds none of the ${whole} wrong changes to try: the other shards try them.`;
@@ -62,6 +68,6 @@ export function targetsAskedOfShard(
   if (own.length === 0) return { targets: own, startLine: refusedAsWhole ? `${none}${refused}` : none };
   return {
     targets: own,
-    startLine: `${named}: ${countIn(own)} of the ${whole} wrong changes to try, in ${own.length} files.`,
+    startLine: `${named}: ${countIn(own)} of the ${whole} wrong changes to try, in ${own.length} files. ${VERDICT_COMES_LAST}`,
   };
 }

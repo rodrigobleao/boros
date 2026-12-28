@@ -58,11 +58,15 @@ describe("the guide of the repository, under In a sandbox", () => {
   it.each([
     [
       "that the mutation check is the forge's to run",
-      "Do not run the mutation check before you hand the work over: the forge runs it once on the whole change, after the last step, and a refusal comes back to a run.",
+      "Do not run the mutation check before it refused your work: the forge runs it once on the whole change, after the last step, and a refusal comes back to a run.",
     ],
     [
-      "when it may run that check, for which files and how",
-      "Only when it sent you back with a refusal may you run it, and only for the files the refusal named: write `git diff --merge-base main -- <files>` to a file under `$TMPDIR`, then run `pnpm mutation --patch <that file>`.",
+      "when to run that check, for which files and how",
+      "When that check sent you back, run it on the files its refusal named, and on no others: write `git diff --merge-base main -- <files>` to a file under `$TMPDIR`, then run `pnpm mutation --patch <that file>`.",
+    ],
+    [
+      "to wait for the verdict of that check before it hands the work over",
+      "Wait for its last line, which is to read the command to its end, since its verdict comes last: mend what it names and hand the work over only then, or say in your answer that the time of the run did not allow it.",
     ],
     [
       "which tests to run",

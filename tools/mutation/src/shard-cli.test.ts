@@ -41,7 +41,9 @@ describe("the mutation tool asked for one shard of a change", () => {
     const shards = shardsOf(namesProject(6));
     const counts = shards.map(({ printed }) => {
       const first = printed.split("\n")[0] ?? "";
-      expect(first).toMatch(/^Mutation: shard [12] of 2: \d of the 6 wrong changes to try, in 1 files\.$/);
+      expect(first).toMatch(
+        /^Mutation: shard [12] of 2: \d of the 6 wrong changes to try, in 1 files\. The verdict comes last, at the end of what is printed: until then nothing is judged\.$/,
+      );
       return Number(/: (\d) of the 6/.exec(first)?.[1]);
     });
     expect(shards[0]?.printed.startsWith("Mutation: shard 1 of 2: ")).toBe(true);
@@ -77,7 +79,7 @@ describe("the mutation tool asked for one shard of a change", () => {
       /^Mutation: shard [12] of 2 holds none of the 1 wrong changes to try: the other shards try them\. The work is refused all the same, for what is wrong with the whole change: those shards say what\.\n$/,
     );
     expect(trying?.printed).toMatch(
-      /^Mutation: shard [12] of 2: 1 of the 1 wrong changes to try, in 1 files\.\n/,
+      /^Mutation: shard [12] of 2: 1 of the 1 wrong changes to try, in 1 files\. The verdict comes last, at the end of what is printed: until then nothing is judged\.\n/,
     );
     expect(trying?.printed).toContain(
       "The work is refused: 2 wrong changes that the change offers were not tried, and none may be.",
