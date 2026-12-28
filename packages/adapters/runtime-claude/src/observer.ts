@@ -11,6 +11,7 @@ import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { FetchesSeen } from "./fetches-seen.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
 import { cannotTakeWork, isQuotaRefusal, isServedOnExtraUsage, modelRefused } from "./refusal.ts";
+import { chargeRunOfSession } from "./session-charge.ts";
 import { type SessionRef, writeSessionRef } from "./session-ref.ts";
 
 /** Money is shown in dollars and cents. */
@@ -39,28 +40,6 @@ function totalsOf(result: Result): RunUsage {
     cacheReadTokens: sum((model) => model.cacheReadInputTokens),
     outputTokens: sum((model) => model.outputTokens),
     costMicroUsd: Math.round(result.total_cost_usd * MICRO_USD_PER_USD),
-  };
-}
-
-/**
- * What this run consumed: the totals of the session, less what the session had consumed before.
- * Totals smaller than the ones before mean that Claude Code started counting again, and then all of
- * them belong to this run.
- */
-function since(before: RunUsage, totals: RunUsage): RunUsage {
-  const restarted =
-    totals.inputTokens < before.inputTokens ||
-    totals.cacheReadTokens < before.cacheReadTokens ||
-    totals.outputTokens < before.outputTokens ||
-    totals.costMicroUsd < before.costMicroUsd;
-  if (restarted) return totals;
-  return {
-    ...NO_USAGE,
-    inputTokens: totals.inputTokens - before.inputTokens,
-    cacheWriteTokens: Math.max(0, totals.cacheWriteTokens - before.cacheWriteTokens),
-    cacheReadTokens: totals.cacheReadTokens - before.cacheReadTokens,
-    outputTokens: totals.outputTokens - before.outputTokens,
-    costMicroUsd: totals.costMicroUsd - before.costMicroUsd,
   };
 }
 
@@ -227,9 +206,9 @@ export class RunObserver {
 
   /** The report of the run, once the session is over. */
   report(endedAtMs: number): RunReport {
-    const before = this.before?.totals ?? NO_USAGE;
-    const totals = this.result ? totalsOf(this.result) : before;
-    const consumed = this.result ? since(before, totals) : NO_USAGE;
+    const { consumed, counts } = this.result
+      ? chargeRunOfSession(this.before, totalsOf(this.result))
+      : { consumed: NO_USAGE, counts: this.before ?? { totals: NO_USAGE } };
     const durationMs = Math.max(0, endedAtMs - this.startedAtMs);
     const usage = {
       ...consumed,
@@ -240,7 +219,7 @@ export class RunObserver {
       ...(this.modelThatAnswered === undefined ? {} : { model: this.modelThatAnswered }),
     };
     const session =
-      this.session === undefined ? {} : { session: writeSessionRef({ id: this.session, totals }) };
+      this.session === undefined ? {} : { session: writeSessionRef({ ...counts, id: this.session }) };
     return this.addFetchesOfWebRun({ ending: this.ending(), usage, ...session });
   }
 

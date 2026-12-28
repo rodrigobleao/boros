@@ -1557,6 +1557,9 @@ No event says which notes a run was given: the brief kept in the folder of the r
   The runtime that follows a script names the model of its route, or `scripted` when the route names none.
   The Claude runtime says with it how much of the time of the run passed while at least one call of a tool was open, which is the time that went to commands and waiting: calls open at once count once, and the rest is the time of the model.
   It says so also for a session that left no result, and a run whose time nobody measured in this way leaves it out.
+  Claude Code reports the totals of a whole session, earlier runs included, so the Claude runtime charges a run only what is above the totals that the session had before it.
+  Claude Code sometimes goes on from the count of the run before the last, so the name that boros keeps for a session carries those older totals too, and a run whose totals are smaller than the last ones is charged only what is above the older ones.
+  When such smaller totals are below the older ones in any field, or the older ones are not known, the count is taken to have started again and the run is charged all of it.
   A run that its time limit ended says so as the cause of its failure, beside the sentence for people, whether or not its runtime answered; one that was told to stop names no cause.
   A runtime that cannot take work says so, and the stream waits for it without spending an attempt.
 

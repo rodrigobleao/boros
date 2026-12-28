@@ -1,19 +1,17 @@
 import { NO_USAGE, type RunUsage } from "@boros/kernel";
 
-/**
- * The name boros keeps for a session of Claude Code: its id, and what the session had consumed when
- * the run ended. Claude Code reports the totals of a session, earlier runs included. A run that
- * picks the session up takes those totals from here, and counts only what came after.
- */
-export type SessionRef = {
-  readonly id: string;
+export type SessionCounts = {
   readonly totals: RunUsage;
+  readonly olderTotals?: RunUsage;
 };
+
+export type SessionRef = SessionCounts & { readonly id: string };
 
 const SEPARATOR = "~";
 
-/** The parts of a reference after the id, in this order. */
-const FIELDS = [
+const WHOLE_NUMBER = /^\d+$/;
+
+export const FIELDS_IN_REFERENCE_ORDER = [
   "inputTokens",
   "cacheWriteTokens",
   "cacheReadTokens",
@@ -21,17 +19,29 @@ const FIELDS = [
   "costMicroUsd",
 ] as const;
 
-export function writeSessionRef(ref: SessionRef): string {
-  return [ref.id, ...FIELDS.map((field) => ref.totals[field])].join(SEPARATOR);
+export function writeSessionRef({ id, totals, olderTotals }: SessionRef): string {
+  const groups = olderTotals === undefined ? [totals] : [totals, olderTotals];
+  const numbers = groups.flatMap((group) => FIELDS_IN_REFERENCE_ORDER.map((field) => group[field]));
+  return [id, ...numbers].join(SEPARATOR);
+}
+
+function readTotalsOfGroup(group: readonly string[]): RunUsage | undefined {
+  const isWellFormed =
+    group.length === FIELDS_IN_REFERENCE_ORDER.length && group.every((part) => WHOLE_NUMBER.test(part));
+  if (!isWellFormed) return undefined;
+  const totals = Object.fromEntries(
+    FIELDS_IN_REFERENCE_ORDER.map((field, index) => [field, Number(group[index])]),
+  );
+  return { ...NO_USAGE, ...totals };
 }
 
 /** Reads a reference. One that boros did not write is taken as a session id with nothing consumed. */
 export function readSessionRef(written: string): SessionRef {
-  const [id = written, ...numbers] = written.split(SEPARATOR);
-  const values = numbers.map(Number);
-  const wellFormed =
-    values.length === FIELDS.length && values.every((value) => Number.isInteger(value) && value >= 0);
-  if (!wellFormed) return { id, totals: NO_USAGE };
-  const totals = Object.fromEntries(FIELDS.map((field, index) => [field, values[index] ?? 0]));
-  return { id, totals: { ...NO_USAGE, ...totals } };
+  const [id = written, ...parts] = written.split(SEPARATOR);
+  const totals = readTotalsOfGroup(parts.slice(0, FIELDS_IN_REFERENCE_ORDER.length));
+  const olderParts = parts.slice(FIELDS_IN_REFERENCE_ORDER.length);
+  if (totals !== undefined && olderParts.length === 0) return { id, totals };
+  const olderTotals = readTotalsOfGroup(olderParts);
+  if (totals === undefined || olderTotals === undefined) return { id, totals: NO_USAGE };
+  return { id, totals, olderTotals };
 }
