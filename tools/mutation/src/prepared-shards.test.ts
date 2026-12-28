@@ -105,11 +105,13 @@ describe("the parts of a preparation made by two calls, and the shards that use 
 
     const started = startedTestFiles();
     expect(started).not.toContain(FAILING_ONE_OF_MANY_TESTS);
-    const onTheFileBrokenAtItsTop = 2 * PASSING_ONES_OF_MANY_TESTS.length;
+    const theQuickestAloneOnTheBrokenFileInEachShard = 2;
     const onTheWrongChangeNoticedByTheFirstTest = 1;
     const onTheWrongChangeThatTwoTestsLetPass = 2;
     expect(started).toHaveLength(
-      onTheFileBrokenAtItsTop + onTheWrongChangeNoticedByTheFirstTest + onTheWrongChangeThatTwoTestsLetPass,
+      theQuickestAloneOnTheBrokenFileInEachShard +
+        onTheWrongChangeNoticedByTheFirstTest +
+        onTheWrongChangeThatTwoTestsLetPass,
     );
   });
 

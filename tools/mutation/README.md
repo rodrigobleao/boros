@@ -441,8 +441,12 @@ layout are left out. The owner of boros decided it on 2026-12-24.
   simpler, or the line is excused by hand.
 - **How long it takes.** Every test file of the packages that the change touches runs once, but for the
   ones left out inside a run, and in a shard that uses prepared parts none does: they ran when the parts
-  were made. Then the tests that load each file run once more on it broken at its top:
-  a file whose tests still pass is named, and none of its wrong changes is tried. Then each wrong change
+  were made. Then each file with wrong changes to try is broken at its top, to see that a test fails. Of
+  the test files that load it, the one that was the quickest on the right code runs first and alone. When
+  it fails, or goes on for longer than its limit, the file is held, and no other test file is started for
+  it. Only when it passes do the others that load the file run, together. A file is unheld only when all
+  of them pass: it is named, and none of its wrong changes is tried. The round says how long this took, on
+  a line of its own that starts with `Breaking each changed file at its top`. Then each wrong change
   costs one run of the nearest test file, and one more of the others when that one did not notice. That
   is minutes for a change of a hundred lines: boros took four for 113 wrong changes to itself. A run on
   a wrong change is ended as soon as one test file has gone on for longer than its own limit: a minute,

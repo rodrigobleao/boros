@@ -9,6 +9,9 @@ export function runMutationTool(args: readonly string[]) {
   return { status: ended.status, printed: ended.stdout, usage: ended.stderr };
 }
 
+export const LINE_WITH_TIME_OF_BREAKING =
+  /^Breaking each changed file at its top, to see that a test fails, took \d+ s\.$/m;
+
 export function leaveOutTimeOfRound(printed: string): string {
-  return printed.replace(/The round took \d+ s\./, "");
+  return printed.replace(LINE_WITH_TIME_OF_BREAKING, "").replace(/The round took \d+ s\./, "");
 }

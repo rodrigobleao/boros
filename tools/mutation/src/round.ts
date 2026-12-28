@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { MS_PER_SECOND } from "@boros/kernel";
 import { PROGRESS_EVERY, WORKERS_PER_COPY } from "./constants.ts";
 import { countCopiesForTasks, shareTasksAmongCopies, workInCopies } from "./copies.ts";
 import { limitsOnWrongChange, PATIENCE_WITH_WRONG_CHANGES, type Patience } from "./limits.ts";
@@ -67,6 +68,30 @@ function noticedBy(ending: "failed" | "timed out"): Result {
   return ending === "timed out" ? "timed out" : "noticed";
 }
 
+type WrongText = { readonly file: string; readonly right: string; readonly wrong: string };
+
+type OrderedTests = { readonly firstAlone: Passing; readonly others: readonly Passing[] };
+
+async function runOrderedTestsOnWrongText(
+  copy: Copy,
+  { file, right, wrong }: WrongText,
+  { firstAlone, others }: OrderedTests,
+  patience: Patience,
+): Promise<Exclude<Ending, "broke">> {
+  const path = join(copy.dir, file);
+  const runnerOfTheirPackage = firstAlone.runner;
+  writeFileSync(path, wrong);
+  try {
+    const limitsOfFirst = limitsOnWrongChange([firstAlone], 1, patience);
+    const endingOfFirst = await notice(copy, [firstAlone], limitsOfFirst, runnerOfTheirPackage);
+    if (endingOfFirst !== "passed" || others.length === 0) return endingOfFirst;
+    const limitsOfOthers = limitsOnWrongChange(others, WORKERS_PER_COPY, patience);
+    return await notice(copy, others, limitsOfOthers, runnerOfTheirPackage);
+  } finally {
+    writeFileSync(path, right);
+  }
+}
+
 /**
  * Makes one wrong change in a copy and runs the tests that could notice it: first the nearest one,
  * which notices most of them and is quick, and then the others together. The file is put back as
@@ -80,19 +105,9 @@ async function tryOne(
 ): Promise<Result> {
   const [first, ...others] = tests;
   if (!first) return "unreached";
-  const path = join(copy.dir, mutant.file);
-  writeFileSync(path, changed(text, mutant));
-  try {
-    // The test files of one wrong change are of one package, and so are all run as the first one is.
-    const nearest = await notice(copy, [first], limitsOnWrongChange([first], 1, patience), first.runner);
-    if (nearest !== "passed") return noticedBy(nearest);
-    if (others.length === 0) return "unnoticed";
-    const limits = limitsOnWrongChange(others, WORKERS_PER_COPY, patience);
-    const rest = await notice(copy, others, limits, first.runner);
-    return rest === "passed" ? "unnoticed" : noticedBy(rest);
-  } finally {
-    writeFileSync(path, text);
-  }
+  const wrongText = { file: mutant.file, right: text, wrong: changed(text, mutant) };
+  const ending = await runOrderedTestsOnWrongText(copy, wrongText, { firstAlone: first, others }, patience);
+  return ending === "passed" ? "unnoticed" : noticedBy(ending);
 }
 
 /**
@@ -116,27 +131,25 @@ async function unheldOf(
   judged: readonly Wrong[],
   trial: Trial,
 ): Promise<Set<string>> {
-  const { copies, passing, patience } = trial;
+  const { copies, passing, patience, say } = trial;
+  const started = performance.now();
   const controls = targets.flatMap((target) => {
     if (!judged.some(({ mutant }) => mutant.file === target.file)) return [];
     const inPackage = packageOf(root, target.file);
     const loading = passing.filter(
       (test) => test.inPackage === inPackage && test.reached.has(reachKey(target.file, MODULE)),
     );
-    const [first] = loading;
-    return first ? [{ target, loading, runner: first.runner }] : [];
+    const [quickest, ...others] = loading.toSorted((one, other) => one.ms - other.ms);
+    return quickest ? [{ target, tests: { firstAlone: quickest, others } }] : [];
   });
-  const unheld = await shareTasksAmongCopies(controls, copies, async ({ target, loading, runner }, copy) => {
-    const path = join(copy.dir, target.file);
-    writeFileSync(path, brokenAtTop(target.text));
-    try {
-      const limits = limitsOnWrongChange(loading, WORKERS_PER_COPY, patience);
-      const ending = await notice(copy, loading, limits, runner);
-      return ending === "passed" ? [target.file] : [];
-    } finally {
-      writeFileSync(path, target.text);
-    }
+  const unheld = await shareTasksAmongCopies(controls, copies, async ({ target, tests }, copy) => {
+    const { file, text } = target;
+    const wrongText = { file, right: text, wrong: brokenAtTop(text) };
+    const ending = await runOrderedTestsOnWrongText(copy, wrongText, tests, patience);
+    return ending === "passed" ? [file] : [];
   });
+  const seconds = Math.round((performance.now() - started) / MS_PER_SECOND);
+  say(`Breaking each changed file at its top, to see that a test fails, took ${seconds} s.`);
   return new Set(unheld.flat());
 }
 

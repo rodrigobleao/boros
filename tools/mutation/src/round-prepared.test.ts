@@ -8,6 +8,7 @@ import { changedLines } from "./patch.ts";
 import { findTestsOfChange, prepareRound } from "./preparation.ts";
 import { tryAll } from "./round.ts";
 import { settingsOf } from "./settings.ts";
+import { LINE_WITH_TIME_OF_BREAKING } from "./testing/mutation-tool.ts";
 import { makeProject, patchOf, type Sample } from "./testing/projects.ts";
 import { namesCode } from "./testing/shop.ts";
 import { changeOfTwoPackages, STOCK_CODE_FILE } from "./testing/two-packages.ts";
@@ -94,9 +95,11 @@ describe("a round over the second file of a change, given a preparation of the w
       ...onceBrokenAtTheTopAndOnceForEachWrongChange,
     ]);
     const notNoticed = `Not noticed: ${STOCK_CODE_FILE}:5 the text "loose" emptied`;
-    expect(given.said).toEqual([notNoticed]);
+    const timeOfBreaking = expect.stringMatching(LINE_WITH_TIME_OF_BREAKING);
+    expect(given.said).toEqual([timeOfBreaking, notNoticed]);
     expect(byItself.said).toEqual([
       "Running the tests of the packages on the code as it is, in 2 copies, to see which code each one runs.",
+      timeOfBreaking,
       notNoticed,
     ]);
   });

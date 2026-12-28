@@ -7,6 +7,7 @@ import type { Round } from "./outcome.ts";
 import { changedLines } from "./patch.ts";
 import { tryAll, type Ways } from "./round.ts";
 import { settingsOf } from "./settings.ts";
+import { LINE_WITH_TIME_OF_BREAKING } from "./testing/mutation-tool.ts";
 import { addingAll, makeBare, makeShop, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 import { verdictOf } from "./verdict.ts";
 
@@ -270,9 +271,10 @@ it("breaks the runner for every run after this one", () => {
     expect(said[0]).toBe(
       "Running the tests of the packages on the code as it is, in 2 copies, to see which code each one runs.",
     );
+    expect(said[1]).toMatch(LINE_WITH_TIME_OF_BREAKING);
     expect(said.filter((line) => line.startsWith("Tried"))).toEqual(["Tried 25 of 30 wrong changes."]);
     expect(said.filter((line) => line.startsWith("Not noticed: "))).toHaveLength(30);
     expect(said).toContain('Not noticed: packages/shop/src/price.ts:1 the text "name0" emptied');
-    expect(said).toHaveLength(32);
+    expect(said).toHaveLength(33);
   });
 });

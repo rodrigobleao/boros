@@ -26,7 +26,7 @@ import {
   changeJustLargeEnoughForParts,
   TEST_OF_ALMOST_ALL_WRONG_CHANGES,
 } from "./testing/large-project.ts";
-import { leaveOutTimeOfRound, runMutationTool } from "./testing/mutation-tool.ts";
+import { LINE_WITH_TIME_OF_BREAKING, leaveOutTimeOfRound, runMutationTool } from "./testing/mutation-tool.ts";
 import { writePartThatReachesNothing } from "./testing/prepared-parts.ts";
 import { makeProject, patchOf } from "./testing/projects.ts";
 
@@ -118,11 +118,12 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
         ...["--shard", `${index}/100`, "--prepared", project.folder, "--outcomes", outcomes],
       );
       const lines = shard.printed.split("\n");
-      expect(lines.slice(1, 3)).toEqual([
+      expect(lines.slice(1, 4)).toEqual([
         `Mutation: shard ${index} of 100: 1 of the 100 wrong changes to try, in 1 files.`,
+        expect.stringMatching(LINE_WITH_TIME_OF_BREAKING),
         expect.stringMatching(/^The round took \d+ s\.$/),
       ]);
-      expect(lines.slice(4)).toEqual([
+      expect(lines.slice(5)).toEqual([
         "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one.",
         SEED_GIVEN,
         "",

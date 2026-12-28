@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { leaveOutTimeOfRound } from "./testing/mutation-tool.ts";
 import { addingAll, makeBare, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -55,8 +56,7 @@ describe("the mutation tool asked for a file of its outcomes", () => {
     const before = namesBesideAndInProject();
     const plain = startMutationTool([...args, "--copies", "1"]);
     expect(namesBesideAndInProject()).toEqual(before);
-    const withoutTime = (text: string): string => text.replace(/The round took \d+ s\./, "");
-    expect(withoutTime(plain.printed)).toBe(withoutTime(printed));
+    expect(leaveOutTimeOfRound(plain.printed)).toBe(leaveOutTimeOfRound(printed));
     expect(plain.status).toBe(1);
   });
 
