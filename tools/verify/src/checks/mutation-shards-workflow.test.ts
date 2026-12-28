@@ -58,7 +58,7 @@ describe("the checks that are listed for the branch of a stream", () => {
       "earlier-run": "earlier-run",
       "stands-on-run": `stands on run ${pasted("needs.earlier-run.outputs.run")}`,
       static: "static",
-      verify: "verify",
+      verify: `verify part ${pasted("matrix.part")}`,
       "sandbox-on-macos": "sandbox-on-macos",
       "key-scan": "key-scan",
       "pattern-scan": "pattern-scan",

@@ -119,11 +119,20 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm rules
 
+  # The test runner divides the test files among the parts, by the number that ends the command of the
+  # tests. The matrix has to list every part up to that number: the files of a part that is not listed would
+  # run nowhere, with every check green. A part that fails does not stop the other, whose refusals nobody
+  # would see then: boros takes a cancelled job for one that judged nothing.
   verify:
     needs: earlier-run
     if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' }}
+    name: verify part ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,7 +160,7 @@ jobs:
       # A test that fails is tried once more, and the check passes when it passes then. The report of
       # the tests says so in a fixed line for each such test, so that a test that answers by chance is
       # named, and the whole check is not asked again.
-      - run: pnpm test --retry=1 --config vitest.forge.config.ts
+      - run: pnpm test --retry=1 --config vitest.forge.config.ts --shard=${{ matrix.part }}/2
 
   # The tests that start a sandbox are skipped on the other runners, which lack what it needs on Linux.
   # macOS always has it, so a sandbox that cannot be started there fails its tests, and this job too.

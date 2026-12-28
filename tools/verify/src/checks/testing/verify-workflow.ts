@@ -24,7 +24,10 @@ const JobSchema = z.object({
   needs: z.unknown().optional(),
   if: z.string().optional(),
   outputs: z.record(z.string(), z.string()).optional(),
-  strategy: z.object({ matrix: z.record(z.string(), z.array(z.unknown())) }).optional(),
+  strategy: z
+    .looseObject({ "fail-fast": z.boolean().optional(), matrix: z.record(z.string(), z.array(z.unknown())) })
+    .optional(),
+  "continue-on-error": z.boolean().optional(),
   "timeout-minutes": z.number().optional(),
   steps: z.array(StepSchema),
 });
