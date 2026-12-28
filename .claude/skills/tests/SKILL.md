@@ -9,7 +9,7 @@ description: How to write a test here that the mutation gate accepts and that fa
 - `pnpm mutation` makes one wrong change at a time to each line you changed, and wants a test of the same
   package to fail for each. It never changes a number or swaps two arguments: those are yours.
 - Give each limit a case just below it, on it and just above it, written from the named constant and not
-  from its number (`packages/kernel/src/work/limits.test.ts`). Give each constraint of a schema an input
+  from its number (`packages/kernel/src/work/tests/limits.test.ts`). Give each constraint of a schema an input
   past it: `.int()` and `.min(1)` in `effects.ts` once went untested.
 - Type the expected value by hand. `ladder-properties.test.ts` imports `failureOf` from the code it judges,
   so a wrong helper passes on both sides.
@@ -58,7 +58,7 @@ test can call it.
 
 ### Take the expected value from outside the code
 
-A table of literal rows, as in `packages/kernel/src/shared/glob.test.ts`, is the preferred shape. An oracle
+A table of literal rows, as in `packages/kernel/src/shared/tests/glob.test.ts`, is the preferred shape. An oracle
 shares no code with what it checks. A fixture is made by the schema of the thing, and a case the schema
 refuses is not reached by spreading past the schema: if the code has a branch for it, the type is too loose.
 To assert a message that holds words of a dependency, assert whole each sentence that boros wrote in it,
@@ -98,7 +98,7 @@ with your lines is said in your report, not mended. A fix carries a test seen fa
 ### Claim only what you ran
 
 Inside a sandbox, run the tests of the files you changed and the tests you wrote, one file at a time, as
-`pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. Say which files ran and what they printed.
+`pnpm exec vitest run packages/kernel/src/work/tests/risk.test.ts`. Say which files ran and what they printed.
 The mutation check is the forge's to run: a run uses it only after it refused, for the files it named, and
 otherwise says that it did not run it.
 

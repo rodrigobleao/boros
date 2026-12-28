@@ -31,7 +31,7 @@ describe("the code that is tried", () => {
   });
 
   it("is not the tests, what only they use, the declarations of types, or the checks run by hand", () => {
-    expect(isTried("packages/kernel/src/work/risk.test.ts")).toBe(false);
+    expect(isTried("packages/kernel/src/work/tests/risk.test.ts")).toBe(false);
     expect(isTried("packages/kernel/src/testing/walk.ts")).toBe(false);
     expect(isTried("tools/mutation/src/testing/shop.ts")).toBe(false);
     expect(isTried("packages/cli/src/fixtures/sample.ts")).toBe(false);

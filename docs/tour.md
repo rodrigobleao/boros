@@ -46,7 +46,7 @@ Open [`workspaces-contract.ts`](../packages/application/src/testing/workspaces-c
 ## 4. What comes after a failure is one function
 
 Open [`ladder.ts`](../packages/kernel/src/work/ladder.ts), then
-[`ladder-properties.test.ts`](../packages/kernel/src/work/ladder-properties.test.ts).
+[`ladder-properties.test.ts`](../packages/kernel/src/work/tests/ladder-properties.test.ts).
 
 - `nextRung` is the whole order, in one short function: the same hands again, a diagnosis, the rescue,
   each contender, a new plan, the park. A review that finds a step of the plan wrongly asked goes

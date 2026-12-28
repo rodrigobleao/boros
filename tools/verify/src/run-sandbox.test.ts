@@ -8,7 +8,7 @@ import { WHAT_TO_RUN_INSIDE_A_RUN } from "./run-sandbox.ts";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 const SENTENCE_INSIDE_A_RUN =
-  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts; the forge runs the mutation check and the whole verification once, on the whole change, and what they find comes back to a run.\n";
+  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/tests/risk.test.ts; the forge runs the mutation check and the whole verification once, on the whole change, and what they find comes back to a run.\n";
 
 const GUIDE = readFileSync(join(REPOSITORY_ROOT, "AGENTS.md"), "utf8");
 const [, GUIDE_FROM_THE_SANDBOX_ON = ""] = GUIDE.split("\n## In a sandbox\n");
@@ -70,7 +70,7 @@ describe("the guide of the repository, under In a sandbox", () => {
     ],
     [
       "which tests to run",
-      "Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests of the files you changed and the tests you wrote, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`, and not a whole package or the whole suite: several runs share one machine.",
+      "Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests of the files you changed and the tests you wrote, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/tests/risk.test.ts`, and not a whole package or the whole suite: several runs share one machine.",
     ],
     [
       "how to wait for a command",

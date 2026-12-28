@@ -93,7 +93,7 @@ examples: record 0002, `docs/design/log-and-formats.md`, `docs/design/store.md`,
 
 - A recorded line of the kept log edited, moved or removed: `boros/kept-log`.
 - A kind of event, command or effect with no recorded line: `boros/kept-log`, and "holds a recorded line of
-  every kind of event, command and effect" in `packages/kernel/src/work/kept-log.test.ts`.
+  every kind of event, command and effect" in `packages/kernel/src/work/tests/kept-log.test.ts`.
 - A schema that no longer reads a recorded line, or loses one of its fields: "reads every recorded event,
   envelope and body, as the kind its name says, with none of its fields lost", in the same file.
 - A kept stream that no longer ends in its status: "replays every whole stream, one stream in order, to the

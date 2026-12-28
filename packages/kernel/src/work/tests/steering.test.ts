@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import { PolicySchema } from "../../policy/policy.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY } from "../../testing/arbitraries.ts";
+import {
+  addressed,
+  cancel,
+  cancelled,
+  changed,
+  effectsOfTurn,
+  gaveUp,
+  noVerdict,
+  ONE_STEP,
+  passed,
+  planned,
+  ran,
+  refusedForGood,
+  rejected,
+  resume,
+  reviewing,
+  saidStop,
+  sealed,
+  start,
+  stoppedRun,
+  told,
+} from "../../testing/telling.ts";
+import { apply, askOf, FINDING } from "../../testing/walk.ts";
+import { decide } from "../decide.ts";
+import { NO_USAGE } from "../run.ts";
+import { ABSENT } from "../state.ts";
+
+describe("a stream that is taken up again", () => {
+  const once = PolicySchema.parse({ ...NO_REPLAN_POLICY, maxAttemptsPerStep: 1 });
+
+  it("goes on from the work of a run that was stopped midway, with the attempts it had left", () => {
+    const second = told(TEST_POLICY, planned(), start, gaveUp, start).after;
+    expect(second).toMatchObject({ status: "running", attempt: 2 });
+    const turn = told(TEST_POLICY, second, cancel, stoppedRun, resume);
+    expect(turn.events).toEqual([{ type: "StreamResumed" }]);
+    expect(turn.after).toMatchObject({ status: "ready", step: 0, attempt: 2, interrupted: true });
+
+    // The next run picks up the session that the stopped one left.
+    const again = apply(turn.after, start, TEST_POLICY);
+    expect(effectsOfTurn(again)).toMatchObject([
+      {
+        kind: "ExecuteRun",
+        attempt: 2,
+        continues: { interrupted: true, session: "stopped-session", feedback: { kind: "run_failed" } },
+      },
+    ]);
+    expect(askOf(again.after)).toBeGreaterThan(askOf(second));
+  });
+
+  it("does again a step whose runs all gave up, with every attempt anew and what the last one said", () => {
+    const parked = told(NO_REPLAN_POLICY, planned(), start, gaveUp, start, gaveUp, saidStop).after;
+    expect(parked).toMatchObject({ status: "parked", reason: "attempts_exhausted", at: { attempt: 2 } });
+    const turn = apply(parked, resume, NO_REPLAN_POLICY);
+    expect(turn.after).toMatchObject({
+      status: "ready",
+      step: 0,
+      attempt: 1,
+      interrupted: false,
+      feedback: { kind: "run_failed", why: "it does not build" },
+    });
+    expect(effectsOfTurn(turn)).toEqual([]);
+  });
+
+  it("tells the next run what the only run of the step said when it gave up", () => {
+    const parked = told(once, planned(once), start, gaveUp, saidStop).after;
+    expect(parked).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
+    expect(apply(parked, resume, once).after).toMatchObject({
+      status: "ready",
+      attempt: 1,
+      feedback: { kind: "run_failed", why: "it does not build" },
+    });
+  });
+
+  it("goes on with the attempts it had left when it was only stopped while it waited for a start", () => {
+    const retrying = told(TEST_POLICY, planned(), start, gaveUp).after;
+    expect(retrying).toMatchObject({ status: "ready", attempt: 2 });
+    expect(told(TEST_POLICY, retrying, cancel, resume).after).toEqual(retrying);
+  });
+
+  it("does again a step that the gates refused, with what the gate printed", () => {
+    const parked = told(once, planned(once), start, ran, ...refusedForGood, saidStop).after;
+    expect(parked).toMatchObject({
+      status: "parked",
+      reason: "attempts_exhausted",
+      at: { status: "verifying" },
+    });
+    expect(apply(parked, resume, once).after).toMatchObject({
+      status: "ready",
+      attempt: 1,
+      feedback: { kind: "gate_failed", gate: "tests", detail: "1 failed" },
+    });
+  });
+
+  it("asks again for the gates that were stopped, under a number that the old report does not have", () => {
+    const verifying = told(TEST_POLICY, planned(), start, ran).after;
+    const turn = told(TEST_POLICY, verifying, cancel, resume);
+    expect(turn.after).toMatchObject({ status: "verifying", ask: askOf(verifying) + 1 });
+    expect(effectsOfTurn(turn)).toEqual([{ kind: "RunGates", purpose: "step", ask: askOf(verifying) + 1 }]);
+    const late = addressed(verifying, passed);
+    expect(apply(turn.after, late, TEST_POLICY).events).toEqual([]);
+  });
+
+  it("asks again for the commit, the look at the change and the review that were stopped", () => {
+    const sealing = told(TEST_POLICY, planned(), start, ran, passed).after;
+    const assessing = told(TEST_POLICY, planned(TEST_POLICY, ONE_STEP), start, ran, passed, sealed).after;
+    const kinds = [sealing, assessing, reviewing()].map((state) =>
+      effectsOfTurn(apply(cancelled(TEST_POLICY, state), resume, TEST_POLICY)).map((effect) => effect.kind),
+    );
+    expect(kinds).toEqual([["SealStep"], ["AssessChange"], ["ReviewChange"]]);
+  });
+
+  it("goes back to the step with what the reviews found, and with its rounds and its rescue anew", () => {
+    const rescue = { runtime: "claude", model: "the-strongest" };
+    const limits = PolicySchema.parse({
+      ...TEST_POLICY,
+      routes: { ...TEST_POLICY.routes, rescue },
+      review: { maxRounds: 1 },
+    });
+    // Refused, handed to the rescue, done again, read again and refused again.
+    const parked = told(
+      limits,
+      reviewing(limits),
+      rejected,
+      start,
+      ran,
+      passed,
+      sealed,
+      changed(),
+      rejected,
+    ).after;
+    expect(parked).toMatchObject({
+      status: "parked",
+      reason: "review_not_converging",
+      at: { reviewRound: 2, rescued: true },
+    });
+    expect(apply(parked, resume, limits).after).toMatchObject({
+      status: "ready",
+      step: 0,
+      attempt: 1,
+      reviewRound: 0,
+      rescued: false,
+      feedback: { kind: "review_rejected", findings: [FINDING] },
+    });
+  });
+
+  it("is read again when its reviews gave no verdict, as many times as before", () => {
+    const parked = told(TEST_POLICY, reviewing(), noVerdict, noVerdict).after;
+    expect(parked).toMatchObject({ status: "parked", reason: "review_failed" });
+    const turn = apply(parked, resume, TEST_POLICY);
+    expect(turn.after).toMatchObject({ status: "reviewing", failures: 0, reviewRound: 1 });
+    expect(effectsOfTurn(turn)).toMatchObject([{ kind: "ReviewChange", round: 1 }]);
+  });
+
+  it("is planned again when its plannings gave no plan", () => {
+    const noPlan = {
+      type: "ReportPlan",
+      ask: 0,
+      outcome: { kind: "failed", why: "nothing" },
+      usage: NO_USAGE,
+    };
+    const opened = apply(ABSENT, { type: "OpenStream", intent: "a request" }, TEST_POLICY).after;
+    const parked = told(TEST_POLICY, opened, start, noPlan, start, noPlan).after;
+    expect(parked).toMatchObject({ status: "parked", reason: "planning_failed" });
+    expect(apply(parked, resume, TEST_POLICY).after).toMatchObject({ status: "queued", failures: 0 });
+  });
+
+  it("is planned again with the tries it had left when its planning was only stopped", () => {
+    const noPlan = {
+      type: "ReportPlan",
+      ask: 0,
+      outcome: { kind: "failed", why: "nothing" },
+      usage: NO_USAGE,
+    };
+    const opened = apply(ABSENT, { type: "OpenStream", intent: "a request" }, TEST_POLICY).after;
+    const planning = told(TEST_POLICY, opened, start, noPlan, start).after;
+    expect(planning).toMatchObject({ status: "planning", failures: 1 });
+    expect(apply(cancelled(TEST_POLICY, planning), resume, TEST_POLICY).after).toMatchObject({
+      status: "queued",
+      failures: 1,
+    });
+  });
+
+  it("is not taken up when it is not parked, and not twice", () => {
+    const running = told(TEST_POLICY, planned(), start).after;
+    expect(decide(running, resume, TEST_POLICY).ok).toBe(false);
+    expect(decide(apply(running, cancel, TEST_POLICY).after, resume, TEST_POLICY).ok).toBe(false);
+    const takenUp = apply(cancelled(TEST_POLICY, running), resume, TEST_POLICY).after;
+    expect(decide(takenUp, resume, TEST_POLICY)).toMatchObject({
+      ok: false,
+      refusal: { reason: "unexpected_command" },
+    });
+  });
+});
