@@ -1,14 +1,14 @@
 import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import type { EffectRef } from "../agent/run-contract.ts";
 import {
   cutToFirstLinesOfGate,
   type EndingOfRound,
   type GateEvidence,
   type OutcomeOfGateNotPassed,
   RoundCutShort,
-} from "../gate-runner.ts";
+} from "../gates/gate-runner.ts";
 import { type GateOfRound, type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
-import type { GateSpec } from "../project.ts";
-import type { EffectRef } from "../run-contract.ts";
+import type { GateSpec } from "../project/project.ts";
 import type { FakeProcessesLeft } from "./work-outside.ts";
 
 export type FakeGate =

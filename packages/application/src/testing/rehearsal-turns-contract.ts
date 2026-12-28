@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Awaitable } from "../ports.ts";
-import type { RehearsalTurns } from "../rehearsal.ts";
+import type { RehearsalTurns } from "../queue/rehearsal.ts";
 
 export type RehearsalTurnsUnderTest = {
   readonly turns: RehearsalTurns;

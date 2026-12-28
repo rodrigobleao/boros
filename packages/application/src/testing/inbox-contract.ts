@@ -1,7 +1,7 @@
 import { ActorIdSchema, CommandIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { Inbox } from "../inbox.ts";
-import type { ProjectConfig } from "../project.ts";
+import type { ProjectConfig } from "../project/project.ts";
+import type { Inbox } from "../service/inbox.ts";
 
 export type InboxUnderTest = {
   readonly inbox: Inbox;

@@ -1,7 +1,7 @@
 import { type CommitId, type Policy, PolicySchema, type StreamId } from "@boros/kernel";
-import { FILES_OF_EACH_BRIEF } from "../files-of-briefs.ts";
-import { workUntilTold } from "../front.ts";
+import { FILES_OF_EACH_BRIEF } from "../agent/files-of-briefs.ts";
 import type { StoredEvent } from "../ports.ts";
+import { workUntilTold } from "../service/front.ts";
 import { sequentialIds } from "./clocks.ts";
 import { FakeCodeOfBoros } from "./code-of-boros.ts";
 import type { FakeEnding } from "./endings.ts";

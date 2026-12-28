@@ -14,7 +14,7 @@ description: How to add or change a rule of the kernel - a state, a command, an 
   place a new member must be decided. It cannot name two: `ASKS` in `packages/kernel/src/work/evolve.ts`,
   when the stream now waits for something new, and the walk in `packages/kernel/src/testing/walk.ts`,
   where a command that is never chosen is reached by no property.
-- Code outside the kernel never probes a state (`"hold" in state` in `packages/application/src/run.ts`):
+- Code outside the kernel never probes a state (`"hold" in state` in `packages/application/src/service/run.ts`):
   add the function that answers beside the state, as `isOpen` in `scheduling/open.ts`.
 - A value the owner may tune is a field of `PolicySchema` with a range and a default, and the rule must hold
   for every value in the range.
@@ -49,7 +49,7 @@ changed how every old log reads. `docs/design/log-and-formats.md` gives the even
 7. **The property**, with `fast-check` over the walk: never inconsistent; a report counts once; a limit of
    the policy is never passed; a stream that waits can always be ended. `await fc.assert`. State it in the
    title in words the owner would use.
-8. **Outside the kernel**: the `switch` of `packages/application/src/dispatch.ts` gets its case, and the
+8. **Outside the kernel**: the `switch` of `packages/application/src/service/dispatch.ts` gets its case, and the
    test that dies at every call says one call more.
 9. **One sentence** in `docs/architecture.md`, where the part is described.
 

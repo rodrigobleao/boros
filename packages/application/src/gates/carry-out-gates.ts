@@ -1,0 +1,230 @@
+import type { Answer, CommitId, Effect, GateOutcome, StreamId } from "@boros/kernel";
+import {
+  GateNameSchema,
+  MAX_GATE_DETAIL_CHARS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
+  readLinesNamedInRefusal,
+} from "@boros/kernel";
+import { listLinesThatHoldMarks } from "../briefs/marks-told.ts";
+import { isStreamJustResumed } from "../log/history.ts";
+import { saidBy } from "../log/troubles.ts";
+import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports.ts";
+import type { GateSpec, ProjectConfig } from "../project/project.ts";
+import { CandidateRefused } from "./candidate.ts";
+import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
+import type { EndingOfRound } from "./gate-runner.ts";
+import { refusalByOwnChecks } from "./own-checks.ts";
+import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
+import { isFirstWaitForSealedCommit, lastSealedCommit } from "./sealed-commit.ts";
+
+/** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
+export const MARK_OF_CUT_START = "[the start of the output is not shown]\n";
+
+/** What stands between the first line of the output of a gate and its end, where the middle was cut. */
+const GAP_MARK = "[what came between is not shown]\n";
+
+const CUT_END_MARK = "\n[the end of the output is not shown]";
+
+/**
+ * The longest first line that is kept when the output is cut: room for the name of a check at a
+ * forge, how it ended and its address. A longer one is output like the rest, and no heading.
+ */
+const MAX_HEADING_CHARS = 300;
+
+/** The name under which boros itself refuses a step whose replanted files still hold conflict marks. */
+const MARKS_GATE = GateNameSchema.parse("conflict-marks");
+
+/**
+ * The refusal of a step whose replanted files still hold marks. It is certain: the same files give
+ * the same answer, so it counts at once, and the agent is told which lines to settle.
+ */
+function marksRefusal(marks: readonly MarkLeft[]): GateOutcome {
+  const detail = [
+    "These lines of the files that clashed with the trunk still start with a conflict mark of git:",
+    ...listLinesThatHoldMarks(marks),
+    "A file may hold more of them than are listed. Settle the whole of each file, keeping what both versions meant, and leave no mark behind.",
+  ].join("\n");
+  return { kind: "failed", gate: MARKS_GATE, detail, certain: true };
+}
+
+/** The name under which boros itself refuses a step of which the workspace gives no candidate. */
+const CANDIDATE_GATE = GateNameSchema.parse("candidate");
+
+/**
+ * The refusal of a step of which no candidate was taken, in the words of the workspace. It is
+ * certain: the same files give the same answer. Anything else that was thrown is no refusal of the
+ * work, and goes on as the failure it is.
+ */
+function untaken(thrown: unknown): GateOutcome {
+  if (!(thrown instanceof CandidateRefused)) throw thrown;
+  return { kind: "failed", gate: CANDIDATE_GATE, detail: thrown.message, certain: true };
+}
+
+export function keepBeginningOfDetail(detail: string): string {
+  if (detail.length <= MAX_GATE_DETAIL_CHARS) return detail;
+  return `${detail.slice(0, MAX_GATE_DETAIL_CHARS - CUT_END_MARK.length)}${CUT_END_MARK}`;
+}
+
+/**
+ * A failing check says what failed in its last lines, so the end of its output is what is kept. Its
+ * first line is kept too when it is short: a check at a forge says there which check it is, how it
+ * ended and where it is seen, and whoever mends the work needs that as much as the end.
+ */
+export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, GateRefusal>>(
+  outcome: Unrefused | GateRefusal,
+  maxRefusalChars = MAX_GATE_DETAIL_CHARS,
+): Unrefused | GateRefusal {
+  if (outcome.kind === "passed") return outcome;
+  const { detail } = outcome;
+  if (outcome.kind === "could_not_run") return { ...outcome, detail: keepBeginningOfDetail(detail) };
+  if (detail.length <= maxRefusalChars) return outcome;
+  // Nothing, for output of one line: no line ends in it.
+  const heading = detail.slice(0, detail.indexOf("\n") + 1);
+  const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
+  const start = isKept ? `${heading}${GAP_MARK}` : MARK_OF_CUT_START;
+  return { ...outcome, detail: `${start}${detail.slice(start.length - maxRefusalChars)}` };
+}
+
+/** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
+export function withCertainty(
+  { indexInRound, ...notPassed }: Exclude<EndingOfRound, { kind: "passed" }>,
+  gates: readonly GateSpec[],
+): GateOutcome {
+  if (notPassed.kind !== "failed") return notPassed;
+  return gates[indexInRound]?.certain ? { ...notPassed, certain: true } : notPassed;
+}
+
+function namesOfHeldGates(project: ProjectConfig) {
+  return listHeldGates(project).map((gate) => gate.name);
+}
+
+function namingWhatPassed(
+  outcome: GateOutcome,
+  project: ProjectConfig,
+  judged: { readonly commit: CommitId; readonly remote?: true },
+): GateOutcome {
+  if (outcome.kind !== "passed") return outcome;
+  return { kind: "passed", ...judged, gates: namesOfHeldGates(project) };
+}
+
+type RoundEffect = Extract<Effect, { kind: "RunGates" | "AwaitChecks" }>;
+
+function isRemoteNextAfterLocalGates({ checks }: ProjectConfig, purpose: RoundEffect["purpose"]): boolean {
+  return checks !== undefined && (checks.everyStep || purpose !== "step");
+}
+
+/**
+ * In the workspace, the setup comes first: what the run changed may need installing before it can
+ * be checked. In a container the gates get the copy, and the container makes it ready by itself:
+ * the setup of the workspace is for the agent, and is no part of it.
+ *
+ * Before all of that, the files that a replanting left marked are read: one that still holds a mark
+ * refuses the step at once, and no gate runs. Nor does one run when the workspace refuses to give a
+ * candidate, as when a run made a repository inside it: the step is refused in its words. Once
+ * the candidate is taken, boros checks it by itself, for every project: one whose added lines hold
+ * a key, or a line too long to check for one, is refused, and nothing of the project runs on it,
+ * nothing is copied for a container and nothing of it reaches the remote.
+ */
+export async function carryOutGates(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  { purpose }: Pick<RoundEffect, "purpose">,
+): Promise<Answer> {
+  const { stream } = pending;
+  const marks = await app.workspaces.marksLeft(project, stream);
+  if (marks.length > 0) return { type: "ReportGates", outcome: cutDetailToReportLength(marksRefusal(marks)) };
+  const workspace = await app.workspaces.locate(project, stream);
+  const ref = { stream, id: pending.id };
+  const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
+  if ("kind" in taken) return { type: "ReportGates", outcome: cutDetailToReportLength(taken) };
+  const { commit } = taken;
+  const refused = await refusalByOwnChecks(app, project, stream, commit);
+  if (refused) return { type: "ReportGates", outcome: cutDetailToReportLength(refused) };
+  const request = await requestGatesOnCandidate(app, project, { ref, workspace }, taken);
+  const here = await app.gates.runRound(request);
+  if (here.kind !== "passed") {
+    const outcome = withCertainty(here, request.gates);
+    return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
+  }
+  if (isRemoteNextAfterLocalGates(project, purpose)) return { type: "ReportLocalGatesPassed" };
+  return { type: "ReportGates", outcome: namingWhatPassed(here, project, { commit }) };
+}
+
+type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: CommitId };
+
+async function chooseCandidateForRemoteChecks(
+  app: Pick<Application, "workspaces">,
+  project: ProjectConfig,
+  { stream, id }: PendingEffect,
+  history: readonly StoredEvent[],
+): Promise<CommitsForRemoteChecks> {
+  const judgedHere = isStreamJustResumed(history)
+    ? undefined
+    : await app.workspaces.keptCandidate(project, stream);
+  const candidate = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
+  return { judged: candidate, sent: candidate };
+}
+
+async function chooseSealedChangeForRemoteChecks(
+  app: Pick<Application, "workspaces">,
+  project: ProjectConfig,
+  { stream, id }: PendingEffect,
+  history: readonly StoredEvent[],
+): Promise<CommitsForRemoteChecks> {
+  const sealed = lastSealedCommit(history);
+  if (sealed === undefined) throw new Error(`No step of the stream ${stream} is sealed.`);
+  if (isFirstWaitForSealedCommit(history, sealed)) return { judged: sealed, sent: sealed };
+  // why: files that were written in the workspace after the seal are in no commit that enters the trunk; held by "holds the sealed files alone, and is another one each time, whatever was written in the workspace since"
+  await app.workspaces.prepare(project, stream);
+  return { judged: sealed, sent: await app.workspaces.renewCandidate(project, stream, id) };
+}
+
+export async function nameStepsThatWroteRefusedLines(
+  app: Pick<Application, "workspaces" | "troubles">,
+  project: ProjectConfig,
+  stream: StreamId,
+  judged: CommitId,
+  refusal: GateRefusal,
+): Promise<GateRefusal> {
+  const lines = readLinesNamedInRefusal(refusal.detail);
+  if (lines.length === 0) return refusal;
+  const about = `the steps behind a refusal of the stream ${stream}`;
+  try {
+    const writtenBySteps = await app.workspaces.stepsThatWroteLines(project, stream, judged, lines);
+    app.troubles.tell(about, []);
+    return writtenBySteps.length === 0 ? refusal : { ...refusal, writtenBySteps };
+  } catch (failure) {
+    app.troubles.tell(about, [
+      `${about} could not be looked up, and the refusal is told without them: ${saidBy(failure)}`,
+    ]);
+    return refusal;
+  }
+}
+
+export async function carryOutChecks(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  { purpose }: Pick<RoundEffect, "purpose">,
+): Promise<Answer> {
+  if (!project.checks) {
+    return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfHeldGates(project) } };
+  }
+  const { stream } = pending;
+  const history = await app.store.transaction((tx) => tx.eventsOf(stream));
+  const chooseCommits =
+    purpose === "change" ? chooseSealedChangeForRemoteChecks : chooseCandidateForRemoteChecks;
+  const { judged, sent } = await chooseCommits(app, project, pending, history);
+  const sentOnTrunk = await app.workspaces.onTrunk(project, stream, sent);
+  const there = await remotelyChecked(app, project, stream, sentOnTrunk);
+  const isWholeChangeRefused = there.kind === "failed" && purpose !== "step";
+  const answered = isWholeChangeRefused
+    ? await nameStepsThatWroteRefusedLines(app, project, stream, sentOnTrunk, there)
+    : there;
+  const outcome = namingWhatPassed(answered, project, { commit: judged, remote: true });
+  return {
+    type: "ReportGates",
+    outcome: cutDetailToReportLength(outcome, MAX_REMOTE_REFUSAL_DETAIL_CHARS),
+  };
+}

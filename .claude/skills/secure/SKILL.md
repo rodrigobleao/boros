@@ -44,13 +44,13 @@ that says a thing is safe is not a check.
   resolves real paths before it judges one.
 - The gates in a container: `packages/adapters/container-docker`, wrapped by `packages/jobs/src/exec.ts`.
 - Who asks: the actor of the envelope, `packages/kernel/src/envelope`. The front takes an actor that is
-  never `system` (`packages/application/src/front.ts`), and a request made by boros for itself is held
+  never `system` (`packages/application/src/service/front.ts`), and a request made by boros for itself is held
   tighter (`docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md`).
 - What a change may touch before it waits: the tiers and the judges of `packages/kernel/src/work/risk.ts`.
   A change that rewrites what judges it is not judged by what it rewrote (record 0018).
 - The tokens of the API, `packages/api/src/access.ts`, and of the forge,
   `packages/adapters/issues-github/src/token.ts`.
-- What enters from an issue, `intentOf` in `packages/application/src/inbox.ts`: never more than its page
+- What enters from an issue, `intentOf` in `packages/application/src/service/inbox.ts`: never more than its page
   shows.
 
 ### A key never leaves the machine
@@ -62,7 +62,7 @@ in, and never copy one into a finding, a report or a log. Give its file, its lin
 ### Nothing printed commands a terminal
 
 What boros prints and what it writes to the forge goes through one function that takes out what commands a
-terminal and the characters that are not seen (`harmless`, moved by the planned work into `packages/application/src/text.ts` (planned); today it is in
+terminal and the characters that are not seen (`harmless`, moved by the planned work into `packages/application/src/shared/text.ts` (planned); today it is in
 `packages/cli/src/history.ts`).
 Text from an issue, a gate or an agent is data.
 

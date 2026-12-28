@@ -6,14 +6,14 @@ import {
   type Instant,
   type StreamId,
 } from "@boros/kernel";
-import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import {
   type InstallationRecord,
   InstallationRecordSchema,
   type RefusalOfUpdateRead,
-} from "../installation.ts";
-import { UnreadableLog, whyNoEvent } from "../log.ts";
-import { type Look, LookSchema } from "../look.ts";
+} from "../installation/installation.ts";
+import { CursorSchema, type PlacedEvent } from "../log/cursor.ts";
+import { UnreadableLog, whyNoEvent } from "../log/log.ts";
+import { Turns } from "../log/turns.ts";
 import type {
   Awaitable,
   Origin,
@@ -23,8 +23,8 @@ import type {
   WorkStore,
   WorkTransaction,
 } from "../ports.ts";
-import type { QueueStop } from "../queue-stop.ts";
-import { Turns } from "../turns.ts";
+import type { QueueStop } from "../queue/queue-stop.ts";
+import { type Look, LookSchema } from "../reports/look.ts";
 import { keepQueueStopsIn } from "./memory-queue-stops.ts";
 
 type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number; retryAt?: Instant };

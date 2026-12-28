@@ -7,8 +7,8 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { Look } from "../look.ts";
 import type { Awaitable, Origin, WorkStore } from "../ports.ts";
+import type { Look } from "../reports/look.ts";
 
 const acme = OrganizationIdSchema.parse("acme");
 const rival = OrganizationIdSchema.parse("rival");

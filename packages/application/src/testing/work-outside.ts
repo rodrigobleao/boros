@@ -1,6 +1,6 @@
-import { RoundCutShort } from "../gate-runner.ts";
+import type { LeftByWork } from "../agent/work.ts";
+import { RoundCutShort } from "../gates/gate-runner.ts";
 import type { Work } from "../ports.ts";
-import type { LeftByWork } from "../work.ts";
 
 export type LeftRunning = {
   readonly work: Work | undefined;

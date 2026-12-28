@@ -24,7 +24,7 @@ In the order a release by readiness reaches them.
 
 ## The shape when it is done
 
-A file named without a folder is in `packages/application/src/`; `commands.ts`, `decide-step.ts`, `decide-change.ts` and `evolve.ts` are of the kernel, and `review.md` is in `packages/cli/skills/`.
+A file named without a folder is in `packages/application/src/` or one of its folders; `commands.ts`, `decide-step.ts`, `decide-change.ts` and `evolve.ts` are of the kernel, and `review.md` is in `packages/cli/skills/`.
 
 The six lists; each holds at most five entries, and each text in an entry at most 300 characters.
 

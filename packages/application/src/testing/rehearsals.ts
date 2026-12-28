@@ -1,5 +1,5 @@
 import type { GateRequest, Workspaces } from "../ports.ts";
-import { ProjectConfigSchema } from "../project.ts";
+import { ProjectConfigSchema } from "../project/project.ts";
 import { TEST_PROJECT, type TestApplication } from "./fakes.ts";
 
 export const REHEARSED = ProjectConfigSchema.parse({

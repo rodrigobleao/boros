@@ -1,6 +1,6 @@
 import { type CommitId, EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import type { Awaitable, Workspaces } from "../ports.ts";
-import type { ProjectConfig } from "../project.ts";
+import type { ProjectConfig } from "../project/project.ts";
 
 /** What the contract of the workspaces is given to work on, and what its cases share. */
 

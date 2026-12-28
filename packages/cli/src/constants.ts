@@ -166,5 +166,5 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           project's trunk; at most one of the projects of serve may say it
 
   The whole description is the schema of the project file, ProjectConfigSchema in
-  packages/application/src/project.ts.
+  packages/application/src/project/project.ts.
 `;

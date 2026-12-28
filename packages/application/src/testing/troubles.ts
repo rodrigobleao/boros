@@ -1,6 +1,6 @@
-import { TROUBLE_SUBJECT_OF_THE_DISK } from "../disk.ts";
-import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../processes-left.ts";
-import type { Troubles } from "../troubles.ts";
+import { TROUBLE_SUBJECT_OF_THE_DISK } from "../installation/disk.ts";
+import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../installation/processes-left.ts";
+import type { Troubles } from "../log/troubles.ts";
 
 /** How the troubles of a runtime are named, whichever runtime it is. */
 const RUNTIME_TROUBLES = "the runtime ";

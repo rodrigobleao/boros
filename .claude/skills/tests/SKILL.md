@@ -79,8 +79,8 @@ removed is held to the first over generated lives, as
 A use case that calls ports is tested with `mortal`, `everyDeath` and `callsIn`
 (`packages/application/src/testing/deaths.ts`): one test states how many calls the work makes, and one test
 for each death has a new process go on over the same store and end as one that lived.
-`packages/application/src/effect-pause-deaths.test.ts` is the model. When you add a call, the count fails
-first: raise it, and read what the new deaths say.
+`packages/application/src/scenarios/effect-pause-deaths.test.ts` is the model. When you add a call, the count
+fails first: raise it, and read what the new deaths say.
 
 ### Wait for what you need
 

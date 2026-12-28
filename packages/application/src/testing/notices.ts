@@ -1,5 +1,5 @@
-import { type Notice, NoticeSchema } from "../notice.ts";
-import { type QueueStopNotice, QueueStopNoticeSchema } from "../queue-stop-notice.ts";
+import { type QueueStopNotice, QueueStopNoticeSchema } from "../queue/queue-stop-notice.ts";
+import { type Notice, NoticeSchema } from "../reports/notice.ts";
 
 /** The notice of a merged stream of the project `shop`, for a target that takes any stream. */
 export const MERGED_NOTICE: Notice = NoticeSchema.parse({

@@ -1,6 +1,6 @@
 import { NO_USAGE, PolicySchema, type StreamId, StreamIdSchema } from "@boros/kernel";
-import { runUntilIdle } from "../run.ts";
-import type { RunRequest } from "../run-contract.ts";
+import type { RunRequest } from "../agent/run-contract.ts";
+import { runUntilIdle } from "../service/run.ts";
 import { TEST_POLICY, type TestApplication } from "./fakes.ts";
 import { oneStep, plan } from "./requests.ts";
 import type { FakeWorld } from "./world.ts";

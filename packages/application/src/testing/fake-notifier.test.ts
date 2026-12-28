@@ -1,4 +1,4 @@
-import { ProjectConfigSchema } from "../project.ts";
+import { ProjectConfigSchema } from "../project/project.ts";
 import { FakeWorld, TEST_PROJECT } from "./fakes.ts";
 import { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 import { describeNotifier } from "./notifier-contract.ts";

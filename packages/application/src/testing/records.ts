@@ -1,6 +1,6 @@
 import type { Place, StreamId } from "@boros/kernel";
-import type { ChangeRecord, ChangeRecords } from "../change-record.ts";
-import type { ProjectConfig } from "../project.ts";
+import type { ChangeRecord, ChangeRecords } from "../merge/change-record.ts";
+import type { ProjectConfig } from "../project/project.ts";
 
 /** A closing of a record, as it was asked for: the branch of the stream, and the sentence. */
 export type Closing = { readonly head: string; readonly reason: string };

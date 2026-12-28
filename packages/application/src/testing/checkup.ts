@@ -1,4 +1,4 @@
-import type { Examinable, Finding, Installed } from "../checkup.ts";
+import type { Examinable, Finding, Installed } from "../installation/checkup.ts";
 
 /** A part that finds what a test says, whatever the installation, and notes what it was asked to look at. */
 export function partThatFinds(

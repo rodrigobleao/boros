@@ -1,5 +1,5 @@
 import type { GateRequest, Work } from "../ports.ts";
-import { GateSpecSchema } from "../project.ts";
+import { GateSpecSchema } from "../project/project.ts";
 import { FakeWorld } from "./fakes.ts";
 import type { ProcessLeftRunning } from "./left-by-work-contract.ts";
 import { until } from "./requests.ts";

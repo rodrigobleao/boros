@@ -1,5 +1,5 @@
 import { MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
-import type { RefusingCheck } from "../refusing-checks.ts";
+import type { RefusingCheck } from "../gates/refusing-checks.ts";
 
 export const OPENING_OF_LIST = "The mutation gate refused these lines of the change:";
 

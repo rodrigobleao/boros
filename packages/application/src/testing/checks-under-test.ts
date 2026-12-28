@@ -1,6 +1,6 @@
 import type { CommitId, GateOutcome, Place } from "@boros/kernel";
-import type { ProjectConfig } from "../project.ts";
-import type { RemoteChecks } from "../remote-checks.ts";
+import type { RemoteChecks } from "../gates/remote-checks.ts";
+import type { ProjectConfig } from "../project/project.ts";
 import type { RanCheck } from "./checks.ts";
 
 export type ChecksUnderTest = {

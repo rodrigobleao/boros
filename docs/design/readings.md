@@ -9,7 +9,7 @@ Nothing that boros does or says changes.
 In the order a release by readiness reaches them.
 
 - `#1941` a text helper that several packages need is written once. T2. After nothing: the stream `facts-said-right` (`#1855`) is in the trunk at `61dbf987`. It does not wait for the net of its package, on purpose.
-- `#1957` a history cannot be empty. T2. After `#1956`, and after `#1997`, first in `run.ts` (`docs/design/work-loop-and-trunk.md`). **Pivot of `packages/application/src/history.ts` and of every reader of a first event.**
+- `#1957` a history cannot be empty. T2. After `#1956`, and after `#1997`, first in `run.ts` (`docs/design/work-loop-and-trunk.md`). **Pivot of `packages/application/src/log/history.ts` and of every reader of a first event.**
 - `#1959` how a stream was opened is read in one place. T2. After `#1957`.
 - `#1958` which events are a session is said in one place. T2. After `#1957` and `#1943`.
 - `#1995` the evidence is gathered by the families of events, and no switch has a `default`. T2. After `#1922`, `#1940` and `#1957`.
@@ -24,12 +24,12 @@ Two files are met by many units, in this order:
 
 ## The shape when it is done
 
-A file named without a folder is in `packages/application/src/`.
+A file named without a folder is in `packages/application/src/` or one of its folders.
 
 `text.ts`, exported by `index.ts` beside the ports:
 
 - `quoted(word)`: a word as a shell reads it back unchanged, held by a property test that hands each word to a real shell.
-- `verbatim(text)`: a stranger's text shown letter by letter, from `change-text.ts:30`.
+- `verbatim(text)`: a stranger's text shown letter by letter, from `change-text.ts:37`.
 - `oneLine(text)`: every run of white space made one space, from `carry-out-planning.ts:34`, `propose.ts:154`, `ask-runtime.ts:89` and the places that write it inline.
 - `counted(count, thing)`: a count with its noun, one or several; `some` (`evidence-room.ts:33`) goes, and the private `counted` of `evidence.ts:65`, which groups what was seen, takes another name.
 - `clipTo(text, length)`: a text cut to a length with its mark, moved from `ask-runtime.ts:23` under the name it has.

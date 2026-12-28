@@ -14,7 +14,7 @@ When all of it is in, a stream that is due is taken up when it is due, a pass th
 
 ## The shape when it is done
 
-A file named without a folder is in `packages/application/src/`; `schedule.ts`, `glob.ts`, `ladder.ts` and `effects.ts` are of the kernel, `checks.ts` of the forge adapter.
+A file named without a folder is in `packages/application/src/` or one of its folders; `schedule.ts`, `glob.ts`, `ladder.ts` and `effects.ts` are of the kernel, `checks.ts` of the forge adapter.
 
 A pass of the loop (`#1997`).
 

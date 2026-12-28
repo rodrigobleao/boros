@@ -1,5 +1,5 @@
 import type { CommitId, Place } from "@boros/kernel";
-import type { TrunkJudgement } from "../remote-checks.ts";
+import type { TrunkJudgement } from "../gates/remote-checks.ts";
 import { FakeChecks } from "./checks.ts";
 import type { FakeWorld } from "./world.ts";
 

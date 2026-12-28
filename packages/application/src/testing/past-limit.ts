@@ -1,5 +1,5 @@
 import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
-import type { RunEnding, RunRequest } from "../run-contract.ts";
+import type { RunEnding, RunRequest } from "../agent/run-contract.ts";
 import { DONE, type FakeEnding } from "./endings.ts";
 import { TEST_POLICY } from "./projects.ts";
 import { FakeWorld } from "./world.ts";

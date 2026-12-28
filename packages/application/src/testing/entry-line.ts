@@ -1,6 +1,6 @@
 import { type CommitId, type GateOutcome, type StreamId, StreamIdSchema } from "@boros/kernel";
-import type { ProjectConfig } from "../project.ts";
-import { runUntilIdle } from "../run.ts";
+import type { ProjectConfig } from "../project/project.ts";
+import { runUntilIdle } from "../service/run.ts";
 import { handNews } from "./beside-lasting-run.ts";
 import { ChecksWithTrunkReadApart } from "./checked-projects.ts";
 import { DONE, type FakeEnding } from "./endings.ts";

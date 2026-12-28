@@ -43,23 +43,23 @@ Who reads it.
 
 - `scheduling/after.ts` holds `waitOf(named)`, from the named streams, each with its state and whether boros takes it up again by itself, to `free`, `waits` with the names, or `ended` with the first that ended and how.
 - `StreamSnapshot` (`scheduling/schedule.ts:7`) gains the optional `after`, those named streams; `selectStartable` takes only a stream whose wait is `free` or that has none.
-- The starts of a pass (`run.ts:58`) read the edge from the first event of each stream that waits for a start, with each `AfterReplaced` of its log applied in order (`streamsNamedUntilFirstStart` of `packages/application/src/after.ts`), whose history the pass already holds (`run.ts:48-55`), and the log of each named stream that is not among the open ones, with `logOf`.
+- The starts of a pass (`run.ts:58`) read the edge from the first event of each stream that waits for a start, with each `AfterReplaced` of its log applied in order (`streamsNamedUntilFirstStart` of `packages/application/src/requests/after.ts`), whose history the pass already holds (`run.ts:48-55`), and the log of each named stream that is not among the open ones, with `logOf`.
 - A wait that is `ended` becomes `AfterEnded` in the same transaction as the starts.
 - A wait that is not, of a stream parked as `after_ended`, becomes a `ResumeStream` of the system there: such a stream stays open for that (`scheduling/open.ts`), and that resume does not count as a revisit (`scheduling/revisit.ts`).
-- A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended or no longer one of its names, or when the first of the chain is another than that park says (`packages/application/src/after.ts`): a pass runs again and again, and the rules do not compare the names with those of the park before.
+- A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended or no longer one of its names, or when the first of the chain is another than that park says (`packages/application/src/requests/after.ts`): a pass runs again and again, and the rules do not compare the names with those of the park before.
 - The first of the chain is found from the logs: while a stream is parked as `after_ended`, the next to look at is the `cameAfter` of its last park, so parks with no `chainRoot` lead there too; a pass looks at each stream after the ones it names, so a whole chain settles in one.
 - That order is the one of the edges and not the one in which the streams were created, since a name that was replaced may be of a younger stream; the starts still go by age.
-- The name of a stream that was divided is read as its last part, `findLastPartOfDivided`, wherever a name is read: `readStreamBehindName` of `packages/application/src/named-streams.ts` reads the log of the stream named and, when it was divided, that of its last part.
+- The name of a stream that was divided is read as its last part, `findLastPartOfDivided`, wherever a name is read: `readStreamBehindName` of `packages/application/src/log/named-streams.ts` reads the log of the stream named and, when it was divided, that of its last part.
 - So the pass that starts, parks and takes up streams, the order of its edges, the wake and the search for the first of a chain see the last part, whether the stream was named before or after the division, and a park names the last part in `cameAfter`; a stream that names both waits on one.
 - No event is written on the stream that waits when the one it names is divided.
 - The parts of a divided stream come after each other by the same `after`, so the end of one short of the trunk parks the ones after it, and whoever waits on the last, by the rules above.
 - An old log has no `after`: every stream that exists comes after nothing and starts as today.
 - The new command `ReplaceAfter { replaced, replacement }` gives a stream that waits another name in the place of one in its `after`, and decides one `AfterReplaced` with the same two fields; it is accepted in `queued`, in `ready` and in a park as `after_ended`, as `AfterEnded` is, and changes nothing of the state.
 - It is an event of its own and not a field of an old one, because it changes what the stream does next.
-- A request that says `replaces` gives it, in the name of whoever asked and in the transaction that records the request, to every stream of the project that has not started, names the stream replaced and is `queued`, `ready` or parked as `after_ended` (`packages/application/src/open-request.ts`).
+- A request that says `replaces` gives it, in the name of whoever asked and in the transaction that records the request, to every stream of the project that has not started, names the stream replaced and is `queued`, `ready` or parked as `after_ended` (`packages/application/src/requests/open-request.ts`).
 - When the stream replaced is the last part of a divided one, a stream that names the divided one is told too, with that name as `replaced`, since that is the name its log holds.
 
-What is refused, at the request, in the transaction that records it (`recordRequest` of `front.ts`, which hands the names to `packages/application/src/open-request.ts`).
+What is refused, at the request, in the transaction that records it (`recordRequest` of `front.ts`, which hands the names to `packages/application/src/requests/open-request.ts`).
 
 - A name that is not a stream of the same project is refused, with the name: one of another project and one of no stream get the same answer, so a request learns nothing of another project.
 - So is the name of the stream that the request opens: it does not exist yet.
@@ -78,8 +78,8 @@ How a stream that waits is shown.
 
 - The card gains `after`, as the request said it; its phase is `waiting`, as for any stream that is `queued` or `ready` (`docs/design/api.md`).
 - `boros status` says `waiting for <names> to enter the trunk` in place of what it says of a `queued` or `ready` stream today (`packages/cli/src/commands.ts:119-132`), for the names that are not merged.
-- A stream parked for `after_ended` is told like every end: in the `stopped` list of `boros summary` with its reason and detail (`packages/application/src/summary.ts:52`), in its notice, and in `boros status`.
-- The tables of every park reason gain the new one, which the compiler asks for: `WHY_PARKED` (`packages/application/src/change-record.ts:132`) and the words of each `ParkReason` that `#2046` moves into the application (`docs/design/api.md`).
+- A stream parked for `after_ended` is told like every end: in the `stopped` list of `boros summary` with its reason and detail (`packages/application/src/reports/summary.ts:52`), in its notice, and in `boros status`.
+- The tables of every park reason gain the new one, which the compiler asks for: `WHY_PARKED` (`packages/application/src/merge/change-record.ts:132`) and the words of each `ParkReason` that `#2046` moves into the application (`docs/design/api.md`).
 
 ## Decided
 

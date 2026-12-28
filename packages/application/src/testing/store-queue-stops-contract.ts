@@ -1,8 +1,8 @@
 import { InstantSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { CursorSchema } from "../cursor.ts";
+import { CursorSchema } from "../log/cursor.ts";
 import type { Awaitable, WorkStore } from "../ports.ts";
-import { type QueueStop, QueueStopSchema } from "../queue-stop.ts";
+import { type QueueStop, QueueStopSchema } from "../queue/queue-stop.ts";
 
 const SHOP_OF_ACME = { organization: "acme", project: "shop" };
 const BLOG_OF_ACME = { organization: "acme", project: "blog" };

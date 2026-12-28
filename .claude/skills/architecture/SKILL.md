@@ -23,13 +23,13 @@ A rule about what a stream does next belongs in the kernel, whatever file you we
 The sign that one leaked: code outside `packages/kernel` that reads the fields of a state or an event to
 decide something. Such leaks were found here: which workspace a run gets was three flags decoded in four
 places of the application, "is this stream under way" was said again, wrongly, in
-`packages/application/src/service.ts`, and code probes a state with `"hold" in state` and its like in more
+`packages/application/src/service/service.ts`, and code probes a state with `"hold" in state` and its like in more
 than twenty places. `docs/design/stream-state.md` takes them back into the kernel.
 
 ### Make a module deep: a small surface over much behaviour
 
 Delete the module in your head. If its work would come back in each caller, it earns its place:
-`packages/application/src/turns.ts` is 15 lines, and without it both stores would need a queue with the same
+`packages/application/src/log/turns.ts` is 15 lines, and without it both stores would need a queue with the same
 subtle line, that a failed turn does not stop the next. `packages/adapters/runtime-process/src/run-folder.ts`
 keeps both halves of one file format, written and read by two processes, in one place. If the callers would
 get no longer, the module only passes things through: `packages/adapters/workspace-git/src/tracked.ts` is one
@@ -38,8 +38,9 @@ a function that lost its home.
 
 ### Cut where a skeleton repeats, not where a file is long
 
-Five use cases, `packages/application/src/carry-out-run.ts` and the four `carry-out-*.ts` beside it, repeat
-one skeleton: build a request, ask the runtime, switch on answered, failed or postponed.
+Five use cases, `packages/application/src/runs/carry-out-run.ts` and four `carry-out-*.ts` in the folders
+`planning`, `review` and `recovery`, repeat one skeleton: build a request, ask the runtime, switch on
+answered, failed or postponed.
 `docs/design/use-cases.md` makes it one function that takes what differs. That is the cut that pays. Three
 functions that pass six values among them are worse than the one they came from.
 

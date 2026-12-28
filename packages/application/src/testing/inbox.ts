@@ -1,6 +1,6 @@
 import { ActorIdSchema, CommandIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
-import type { Inbox, WaitingRequest } from "../inbox.ts";
-import type { ProjectConfig } from "../project.ts";
+import type { ProjectConfig } from "../project/project.ts";
+import type { Inbox, WaitingRequest } from "../service/inbox.ts";
 
 /** A request as an inbox gives one: the nth of its place, asked by ana. */
 export function waitingRequest(n: number, title = `Request ${n}`, body = ""): WaitingRequest {

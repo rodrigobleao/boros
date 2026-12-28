@@ -1,4 +1,4 @@
-import type { RehearsalTurns, TurnToRehearse } from "../rehearsal.ts";
+import type { RehearsalTurns, TurnToRehearse } from "../queue/rehearsal.ts";
 
 export class FakeRehearsalTurns implements RehearsalTurns {
   private isTaken = false;

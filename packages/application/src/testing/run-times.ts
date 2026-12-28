@@ -1,6 +1,6 @@
 import { MS_PER_MINUTE, NO_USAGE, type RunUsage } from "@boros/kernel";
+import type { RunTimes } from "../agent/run-times.ts";
 import type { StoredEvent } from "../ports.ts";
-import type { RunTimes } from "../run-times.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { historyOfBodies, parked, planned } from "./stored.ts";
 

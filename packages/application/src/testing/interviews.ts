@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import type { InterviewAnswerSchema } from "../interview-answer.ts";
-import { type FittedInterviewAnswer, fitInterviewAnswer } from "../interview-fitting.ts";
+import type { InterviewAnswerSchema } from "../requests/interview-answer.ts";
+import { type FittedInterviewAnswer, fitInterviewAnswer } from "../requests/interview-fitting.ts";
 
 export type GivenInterviewAnswer = z.input<typeof InterviewAnswerSchema>;
 export type GivenInterviewPoint = GivenInterviewAnswer["decided"][number];

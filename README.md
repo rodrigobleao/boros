@@ -245,7 +245,7 @@ trunk in one session.
   for its owner only (mode 0700); one that is already there keeps its mode, and `boros doctor` says it is
   `WRONG` when other users of the machine may open it.
 - **A project file.** JSON, as above. `repository` is a bare repository that boros owns, never a working
-  copy. `boros` with no command describes every key, [the schema](packages/application/src/project.ts)
+  copy. `boros` with no command describes every key, [the schema](packages/application/src/project/project.ts)
   is the whole description, and a key that boros does not know is refused.
 - **A remote.** `"remote": { "url": ..., "credentials": ["gh", "auth", "git-credential"] }` makes the
   branch of the remote the trunk. boros reads it before a stream starts and enters by a push that forces
@@ -257,7 +257,7 @@ trunk in one session.
   cost while none has merged, how risk is read from paths, from which tier a change is read and up to
   which one enters, and what a run may write, read and reach.
   [The policy](packages/kernel/src/policy/policy.ts) and
-  [the isolation](packages/application/src/run-contract.ts) declare every key.
+  [the isolation](packages/application/src/agent/run-contract.ts) declare every key.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,
   so it spends from the plan or the key of whoever runs boros. Claude Code has to be signed in on the
   machine, or its key be in the environment. `boros quota` says how much of the plan is used, and

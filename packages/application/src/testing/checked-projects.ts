@@ -1,6 +1,6 @@
 import type { CommitId } from "@boros/kernel";
-import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
-import type { TrunkJudgement } from "../remote-checks.ts";
+import type { TrunkJudgement } from "../gates/remote-checks.ts";
+import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import { FakeChecks } from "./checks.ts";
 import { TEST_PROJECT } from "./projects.ts";
 

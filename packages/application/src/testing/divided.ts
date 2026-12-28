@@ -7,9 +7,9 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { type Asker, askForWork, WorkRequestSchema } from "../front.ts";
 import type { Application, WorkStore, WorkTransaction } from "../ports.ts";
-import { runUntilIdle } from "../run.ts";
+import { type Asker, askForWork, WorkRequestSchema } from "../service/front.ts";
+import { runUntilIdle } from "../service/run.ts";
 import type { TestApplication } from "./fakes.ts";
 import type { MemoryStore } from "./memory-store.ts";
 import { TEST_POLICY, TEST_PROJECT } from "./projects.ts";

@@ -1,6 +1,6 @@
 import { PolicySchema } from "@boros/kernel";
-import { type Evidence, evidenceOf } from "../evidence.ts";
-import { streamsOf } from "../front.ts";
+import { type Evidence, evidenceOf } from "../improve/evidence.ts";
+import { streamsOf } from "../service/front.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication } from "./fakes.ts";
 
 /** What the tests of what boros measured share: a policy with every route, a finding, and the reading itself. */

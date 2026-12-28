@@ -55,8 +55,8 @@ edits a file of `packages/cli/skills`: the step texts change by hand. Read the n
 ### The facts of a proposer are kept word for word
 
 A stream that boros opens for itself quotes the facts it rests on, each copied whole
-(`packages/application/src/proposal.ts`), and a proposal whose facts were all used before is dropped
-(`packages/application/src/propose.ts`). So the wording of a fact in `evidence.ts` is part of what boros
+(`packages/application/src/improve/proposal.ts`), and a proposal whose facts were all used before is dropped
+(`packages/application/src/improve/propose.ts`). So the wording of a fact in `evidence.ts` is part of what boros
 remembers: a reworded fact is a new fact.
 
 ### A text of this library
@@ -81,9 +81,10 @@ model's choice was not opened in 56 percent of cases: Vercel's measurement, the 
 
 ## What the checks hold
 
-- What each brief contains: `packages/application/src/brief.test.ts`, `review-brief.test.ts`,
-  `ladder-briefs.test.ts`, `plan-brief.test.ts`.
-- A brief over its budget does not parse: `MAX_BRIEF_CHARS` in `packages/application/src/run-contract.ts`.
+- What each brief contains: `packages/application/src/briefs/tests/brief.test.ts`, and `review-brief.test.ts`,
+  `ladder-briefs.test.ts` and `plan-brief.test.ts` in the `tests` of `review`, `recovery` and `planning`.
+- A brief over its budget does not parse: `MAX_BRIEF_CHARS` in
+  `packages/application/src/agent/run-contract.ts`.
 - The length of `AGENTS.md`: `boros/agent-guide-size`.
 - A path or a script named in a document that is not there: `boros/doc-path`, `boros/doc-script`.
 - A change to a step text, a skill or the guide is raised to the reviewed tier: `packages/kernel/src/work/risk.ts`.

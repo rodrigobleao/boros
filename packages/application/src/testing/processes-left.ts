@@ -1,7 +1,7 @@
 import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
-import { leaveOutProcessesEnded } from "../events-left-out.ts";
+import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../installation/processes-left.ts";
+import { leaveOutProcessesEnded } from "../log/events-left-out.ts";
 import type { StoredEvent, Work } from "../ports.ts";
-import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../processes-left.ts";
 import type { FakeWorld } from "./world.ts";
 
 export type ProcessesEnded = Extract<StoredEvent["body"], { type: "ProcessesEnded" }>;

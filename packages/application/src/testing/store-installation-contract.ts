@@ -1,6 +1,6 @@
 import { CommitIdSchema, InstantSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type InstallationRecord, MAX_UPDATE_OUTPUT_CHARS } from "../installation.ts";
+import { type InstallationRecord, MAX_UPDATE_OUTPUT_CHARS } from "../installation/installation.ts";
 import type { Awaitable, WorkStore } from "../ports.ts";
 
 const OLD = CommitIdSchema.parse("a".repeat(40));

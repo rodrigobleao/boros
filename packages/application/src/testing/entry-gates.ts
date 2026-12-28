@@ -1,5 +1,5 @@
 import { type CommitId, type Policy, PolicySchema } from "@boros/kernel";
-import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
+import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 import { TEST_POLICY, type TestApplication, testApplication } from "./fakes.ts";
 import type { FakeGate } from "./gate-rounds.ts";

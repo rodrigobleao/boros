@@ -2,10 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path/posix";
 
 const SOURCES_OF_APPLICATION = "packages/application/src";
-const HANDS_ON_WHAT_OTHERS_ASK = `${SOURCES_OF_APPLICATION}/ask-runtime.ts`;
+const HANDS_ON_WHAT_OTHERS_ASK = `${SOURCES_OF_APPLICATION}/agent/ask-runtime.ts`;
 const WORK_NAMED = /\bpurpose: "(\w+)"/g;
 const ASKS_AN_AGENT =
-  /\bruntime\.start\(|^import \{[^}]*\b(?:reportOf|startRunAndTellOpening)\b[^}]*\} from "\.\/ask-runtime\.ts";$/m;
+  /\bruntime\.start\(|^import \{[^}]*\b(?:reportOf|startRunAndTellOpening)\b[^}]*\} from "(?:\.|\.\.\/agent)\/ask-runtime\.ts";$/m;
 
 export const WORK_NOT_NAMED = "work that the file does not name";
 

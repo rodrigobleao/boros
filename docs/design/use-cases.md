@@ -6,7 +6,7 @@ Nothing that boros does changes, but for three defects that their own issues nam
 
 ## The work
 
-In the order they are asked; a path with no folder is in `packages/application/src`.
+In the order they are asked; a path with no folder is in `packages/application/src` or one of its folders.
 
 - `#1898` this note; T0, by hand.
 - `#1983` a notice is told once after a lost commit; T2; waits for nothing, and not for this note.

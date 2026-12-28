@@ -19,7 +19,7 @@ This note cuts it in three parts, each a change that can enter the trunk alone, 
 
 ## The shape when it is done
 
-A source file named here without its folder is in `packages/adapters/runtime-claude/src/`, but for `run-contract.ts`, which is in `packages/application/src/`.
+A source file named here without its folder is in `packages/adapters/runtime-claude/src/`, but for `run-contract.ts`, which is in `packages/application/src/agent/`.
 
 **What is kept apart.**
 
@@ -36,7 +36,7 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 
 **The contract** (part 1).
 
-- `access` of a run request gains a third value, `web`, beside `write` and `read` (`packages/application/src/run-contract.ts:147`), and `research` joins the purposes (`:115`).
+- `access` of a run request gains a third value, `web`, beside `write` and `read` (`packages/application/src/agent/run-contract.ts:147`), and `research` joins the purposes (`:115`).
 - The contract refuses `research` without `web`, and `web` without `research`.
 - Each place that reads `access` answers for every value in a `switch` with no default, so that a new value does not compile until each place decides (`options.ts:56-123`, `approver.ts:73-105`, `claude-runtime.ts:96-104`).
 - The report of a research run says what the run fetched, as the runtime saw it: each address, whether it answered, and the text the fetch gave the run, cut to a size.

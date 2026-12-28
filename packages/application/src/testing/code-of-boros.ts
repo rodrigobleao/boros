@@ -1,5 +1,5 @@
 import type { CommitId } from "@boros/kernel";
-import type { CodeOfBoros, PathsChangedInBoros } from "../code-of-boros.ts";
+import type { CodeOfBoros, PathsChangedInBoros } from "../installation/code-of-boros.ts";
 import { changeBetween, MemoryRepository } from "./memory-repository.ts";
 
 type AskedOfCode = { readonly stoppedUnder: CommitId; readonly running: CommitId };

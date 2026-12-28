@@ -9,10 +9,10 @@ import {
   StreamIdSchema,
   type StreamState,
 } from "@boros/kernel";
-import { type CommandResult, handleCommand } from "../handle-command.ts";
-import { stateOf } from "../history.ts";
+import { type CommandResult, handleCommand } from "../log/handle-command.ts";
+import { stateOf } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
-import { type Steering, steer } from "../steer.ts";
+import { type Steering, steer } from "../service/steer.ts";
 import { TEST_PROJECT, type TestApplication } from "./fakes.ts";
 
 /** A stream, a plan and a person to ask for them, shared by the tests of the application. */

@@ -10,8 +10,8 @@ import {
   StreamEventSchema,
   StreamIdSchema,
 } from "@boros/kernel";
-import type { Look } from "../look.ts";
 import type { StoredEvent } from "../ports.ts";
+import type { Look } from "../reports/look.ts";
 import { TEST_PROJECT } from "./projects.ts";
 
 /**

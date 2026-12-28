@@ -1,7 +1,7 @@
-import type { Notice } from "../notice.ts";
 import type { Notifier } from "../ports.ts";
-import type { ProjectConfig } from "../project.ts";
-import type { QueueStopNotice } from "../queue-stop-notice.ts";
+import type { ProjectConfig } from "../project/project.ts";
+import type { QueueStopNotice } from "../queue/queue-stop-notice.ts";
+import type { Notice } from "../reports/notice.ts";
 
 export class FakeNotifier implements Notifier {
   readonly notices: Notice[] = [];

@@ -1,6 +1,6 @@
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { CodeOfBoros } from "../code-of-boros.ts";
+import type { CodeOfBoros } from "../installation/code-of-boros.ts";
 import type { Awaitable } from "../ports.ts";
 
 export type CodeOfBorosUnderTest = {
@@ -12,7 +12,7 @@ export type CodeOfBorosUnderTest = {
 
 const RULE = "lint-rules/no-comment.grit";
 const RULE_MOVED = "lint-rules/names/no-comment.grit";
-const BRIEF = "packages/application/src/review-brief.ts";
+const BRIEF = "packages/application/src/review/review-brief.ts";
 const GUIDE = "AGENTS.md";
 
 const AT_THE_STOP = {

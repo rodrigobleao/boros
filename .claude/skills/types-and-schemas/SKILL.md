@@ -12,7 +12,7 @@ description: How to shape a type or a zod schema here so that a wrong state cann
   step leaks into the next unless all five are edited.
 - A closed list has one owner: `const KINDS = [...] as const`, then the type, `z.enum(KINDS)` and every set
   as a `Record<Kind, ...>`, derived from it.
-- No `default` in a switch over a union: `workOf` in `packages/application/src/work.ts` ends with
+- No `default` in a switch over a union: `workOf` in `packages/application/src/agent/work.ts` ends with
   `default: return []`, so a new effect that starts a session would be left running by `stopStrays`.
 - Brand where a swap compiles and is wrong: the git adapter passes a repository, a branch and a reference
   as three strings in a row, and the mutation gate never swaps arguments.
@@ -61,7 +61,7 @@ checks every field it claims, or it is worse than a cast.
 
 ### What a schema refines, the type forgets
 
-`ProjectConfigSchema` in `packages/application/src/project.ts` refines "a project with checks has
+`ProjectConfigSchema` in `packages/application/src/project/project.ts` refines "a project with checks has
 credentials", and the type it gives still allows a project with checks and none, so every reader asks again.
 Put the fact in the shape: the thing that needs the other lives inside it, or the parse answers a narrower
 type.
@@ -76,8 +76,8 @@ is read there as zero today, and the budget of a stream would never run out.
 
 ### Cut a big answer field by field
 
-One entry over a limit once threw a whole report away. `packages/application/src/carry-out-review.ts` cuts
-the findings to their sizes before it validates them. Decide which faults lose an answer and which only cut it.
+One entry over a limit once threw a whole report away. `packages/application/src/review/carry-out-review.ts`
+cuts the findings to their sizes before it validates them. Decide which faults lose an answer and which only cut it.
 
 ### A line kept for the types says the type is looser than the truth
 

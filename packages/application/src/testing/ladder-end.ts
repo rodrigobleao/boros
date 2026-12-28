@@ -1,5 +1,5 @@
 import { PolicySchema } from "@boros/kernel";
-import type { RunRequest } from "../run-contract.ts";
+import type { RunRequest } from "../agent/run-contract.ts";
 import { TEST_POLICY } from "./projects.ts";
 import type { FakeWorld } from "./world.ts";
 

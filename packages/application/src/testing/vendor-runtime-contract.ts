@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type RunReport, RunReportSchema, type RunRequest } from "../run-contract.ts";
-import type { VendorRuntime } from "../vendor-runtime.ts";
+import { type RunReport, RunReportSchema, type RunRequest } from "../agent/run-contract.ts";
+import type { VendorRuntime } from "../agent/vendor-runtime.ts";
 
 /** A runtime of a vendor, with one request to carry out. */
 export type VendorRun = {

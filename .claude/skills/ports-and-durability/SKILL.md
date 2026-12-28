@@ -88,7 +88,7 @@ of the suite far more often than a line to excuse.
 ### Hand a use case only the ports it uses
 
 A function that takes the whole `Application` does not say what it may touch. `stopStrays` in
-`packages/application/src/work.ts` takes `Pick<Application, "store" | "underWay">`.
+`packages/application/src/agent/work.ts` takes `Pick<Application, "store" | "underWay">`.
 
 ### Say that nothing is lost only with a test that dies or a measurement that kills
 
@@ -115,7 +115,7 @@ transactions.
 - A use case that loses work or does it twice when the process dies at a call: its test of `mortal`, whose
   count of calls fails when a call is added.
 - A report taken twice, late, or for another ask: the properties of `packages/kernel/src/work/stream.test.ts`.
-- Stray work left by a dead boros: `packages/application/src/strays.test.ts`.
+- Stray work left by a dead boros: `packages/application/src/agent/tests/strays.test.ts`.
 - The application reaching the world but through a port: `boros/application-boundary`,
   `boros/application-purity`.
 - An adapter importing another adapter, or a package outside its layer: `boros/package-edge`.

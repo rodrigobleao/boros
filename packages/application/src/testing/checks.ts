@@ -1,8 +1,8 @@
 import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from "@boros/kernel";
-import { clipTo } from "../ask-runtime.ts";
-import type { ProjectConfig } from "../project.ts";
-import { shareDetailAmongRefusingChecks } from "../refusing-checks.ts";
-import type { RemoteChecks, TrunkJudgement } from "../remote-checks.ts";
+import { clipTo } from "../agent/ask-runtime.ts";
+import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
+import type { RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
+import type { ProjectConfig } from "../project/project.ts";
 
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }

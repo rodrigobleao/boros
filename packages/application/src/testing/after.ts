@@ -1,5 +1,5 @@
 import { type StreamCommand, type StreamId, StreamIdSchema } from "@boros/kernel";
-import { type CommandResult, handleCommand } from "../handle-command.ts";
+import { type CommandResult, handleCommand } from "../log/handle-command.ts";
 import type { RecordedCommand, StoredEvent } from "../ports.ts";
 import { type TestApplication, testApplication } from "./fakes.ts";
 import { MemoryStore } from "./memory-store.ts";

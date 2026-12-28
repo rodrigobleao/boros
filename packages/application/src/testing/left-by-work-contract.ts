@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { LeftByWork } from "../agent/work.ts";
 import type { UnderWay, Work } from "../ports.ts";
-import type { LeftByWork } from "../work.ts";
 
 export type ProcessLeftRunning = {
   isRunning(): boolean | Promise<boolean>;

@@ -142,7 +142,7 @@ The API takes a token, and whoever holds one that works may do everything the AP
 ## What an entry point does
 
 The command line, the API and the inbox do not write commands, read the store or order the work by themselves.
-They say who asks and of which project, and call the front of the application, `packages/application/src/front.ts`.
+They say who asks and of which project, and call the front of the application, `packages/application/src/service/front.ts`.
 It does four things, and each rule below is written there once.
 
 - **Ask for work.**
@@ -170,14 +170,14 @@ It does four things, and each rule below is written there once.
 - **Read.**
   One stream of a project or all of them, each with its events, its state, its sessions and what they consumed, and the report and the summary of a project.
   A number of days is counted back from now in one place.
-  Beside it, in files of their own:
+  In files of their own, beside `front.ts` where no folder is named:
   - the streams of a project with the cursor to follow them from and the events after a cursor (`follow.ts`)
 
   - the title of a stream and who asked (`label.ts`)
 
-  - what is shown of a project (`outline.ts`)
+  - what is shown of a project (`improve/outline.ts`)
 
-  - the quota of the runtimes, behind a port (`quota.ts`)
+  - the quota of the runtimes, behind a port (`reports/quota.ts`)
 
   - what this boros is and how its work stands (`service.ts`)
 
@@ -542,7 +542,7 @@ With `everyStep` it is told that they judge its own work after the gates, and th
    It is asked to fill it only when something it read or ran shows that fault, as when a review asks for what a rule refuses, and to leave it out for a fault of the work and when in doubt.
    A run may name a part with `done` as with `blocked`, since a run that did what it could about a finding that a rule refuses is the only one that can say so; with any other status it is not kept, and a run past its time limit has no answer to name one in.
    No session is started to find a cause.
-   The application records a brief with all the files of its row in `packages/application/src/files-of-briefs.ts`, also when one of those files was named in its place: a file of several briefs stands for the first of them in that table.
+   The application records a brief with all the files of its row in `packages/application/src/agent/files-of-briefs.ts`, also when one of those files was named in its place: a file of several briefs stands for the first of them in that table.
    Any other name is recorded with that one path, as git writes it, and with none when it is absolute, goes up, is empty or is too long.
    A field that cannot be read is left out and the rest of the answer is taken, so a wrong name never costs an attempt.
    What the park says is read when boros starts: a stream whose cause lies in a part of boros that the new version changed is taken up again once, as "Stopping a stream, and taking it up again" says, and one whose cause lies in the work never is for that.
@@ -698,7 +698,7 @@ A rebase makes a new commit, which has its checks and then this round again.
 An unheld gate runs in no other round of a stream, and none of those names it as passed; the briefs of a plan, a run, a diagnosis, a new plan and a review do not list it.
 The outline of the project names it, and a file that its command runs is one of those that judge a change.
 
-The round is carried out by `packages/application/src/carry-out-entry-gates.ts`, and it runs only what boros committed, since nothing holds those gates:
+The round is carried out by `packages/application/src/gates/carry-out-entry-gates.ts`, and it runs only what boros committed, since nothing holds those gates:
 
 - It starts only while the stream waits for it, with its branch at the head that waits to enter, and only when the log says that boros sealed that commit: it is the commit of a `StepSealed`, or the head of a `StreamRebased` that says the trunk it was put `onto` and that came from a sealed head.
   The log is folded in order, so what a rebase made of a commit that boros did not seal is not sealed either.
@@ -789,7 +789,7 @@ A reading that fails stops no work and is told as a trouble of the disk too.
 
 A setup or a gate that no stream of a project can run is not charged to the work either.
 The queue of a project stops when one cause keeps two streams in a row from running a command, as "A step that keeps failing" says of the streams parked as `could_not_run`.
-The transaction that records the second failure asks for that cause and records the stop, in `packages/application/src/stop-queue-of-project.ts`, so a boros that dies there leaves both or neither.
+The transaction that records the second failure asks for that cause and records the stop, in `packages/application/src/queue/stop-queue-of-project.ts`, so a boros that dies there leaves both or neither.
 A run or a round of gates that a pass had read by then and not begun is held too: whether the queue is stopped is asked once more as each of them is taken up, so no session starts after that failure is in the log.
 The log of the project is read for it only when such a failure is recorded, and never at each pass.
 That transaction also asks one piece of work of boros itself for what stopped the queue, as "Work that boros asks of itself" says.
@@ -811,12 +811,12 @@ When the first of a line has its gates to run on top of the trunk, it waits, and
 What a stop holds back wakes nobody: neither the next try of a held effect, nor the revisit of a stream parked as `could_not_run`, nor a stream that may start again since its runtime takes work.
 The instant at which that hold ends still wakes the work once, since a stream of another project may wait for the same runtime.
 The next rehearsal of the stopped queue wakes it too, at the instant it is due, and so does the next try of a notice of the stop that was not taken.
-What is held is worked out from the store at each pass, in `packages/application/src/stopped-queue.ts`, so a boros that starts again holds the same, and the first pass after the stop is over goes on with every stream from where it was.
+What is held is worked out from the store at each pass, in `packages/application/src/queue/stopped-queue.ts`, so a boros that starts again holds the same, and the first pass after the stop is over goes on with every stream from where it was.
 A stop ends by itself: boros rehearses the trunk of the project from time to time, and goes on when it passes, as "A stopped queue is rehearsed until it passes" says.
 Its owner is told of it, as "A stopped queue is told to its owner once" says.
 
 `boros status` says it too, on one line for each project whose queue is stopped, right after the counts and before the streams: since when, the command that could not run and the first lines it left, cut to the length of a detail and with what commands a terminal taken out.
-It asks `listStandingQueueStops`, in `packages/application/src/front.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
+It asks `listStandingQueueStops`, in `packages/application/src/service/front.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
 
 ## Before the trunk
 
@@ -950,14 +950,14 @@ A round that something ended while a gate of it was under way, or between two of
 ## Rehearsing the gates on the trunk
 
 The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
-The use case `rehearseTrunk`, in `packages/application/src/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the held gates, and answers what came of it.
+The use case `rehearseTrunk`, in `packages/application/src/queue/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the held gates, and answers what came of it.
 Two parts of boros call it.
 `rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, does for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
 A boros that follows its own trunk runs that command of each new commit before it takes it.
 The work loop does for a project whose queue is stopped, as "A stopped queue is rehearsed until it passes" says.
 The rehearsal of a backup, `boros rehearse`, is another thing.
 
-- The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gate-request.ts`, so both ask for the same gates in the same order, with the same repository opened to them, the same environment, a patch and the same container.
+- The request that it hands to the gates is made by the function that makes the one of a stream, in `packages/application/src/gates/gate-request.ts`, so both ask for the same gates in the same order, with the same repository opened to them, the same environment, a patch and the same container.
   The patch of a rehearsal is empty.
   An unheld gate of the project is in no rehearsal, since nothing would hold it and what it judges is a commit that boros sealed for a stream; a project with no other command has nothing to rehearse.
   When the gates run in a container the setup runs first in the workspace, as it does before a run.
@@ -998,7 +998,7 @@ It knows nothing of the command line, so any part of boros may call it.
 ## A stopped queue is rehearsed until it passes
 
 While a stop of the queue of a project stands, the fault is outside the work, so only trying the trunk tells that it is gone, and nobody has to say so.
-The work loop does that with `rehearseTrunk`, in `packages/application/src/rehearse-stopped-queue.ts`.
+The work loop does that with `rehearseTrunk`, in `packages/application/src/queue/rehearse-stopped-queue.ts`.
 
 - The first rehearsal is due `revisit.afterMinutes` of the policy after the stop began, and each next one that long after the last ended.
   When one ends without passing, the instant is kept in the record of the stop, so a boros that starts again keeps the pace.
@@ -1024,7 +1024,7 @@ The work loop does that with `rehearseTrunk`, in `packages/application/src/rehea
 
 ## A stopped queue is told to its owner once
 
-For each stop of the queue of a project one notice goes to the address in `notices` of that project, through the port `Notifier`, written in `packages/application/src/queue-stop-notice.ts` and sent by `packages/application/src/tell-stopped-queues.ts`.
+For each stop of the queue of a project one notice goes to the address in `notices` of that project, through the port `Notifier`, written in `packages/application/src/queue/queue-stop-notice.ts` and sent by `packages/application/src/queue/tell-stopped-queues.ts`.
 
 - It is a kind of its own, told apart in its JSON from the notice of a stream by the field `kind`, which is `queue_stopped`.
   It says the id of the stop, the organization, the project, since when, the command that could not run, its first lines and the two streams.
@@ -1450,7 +1450,7 @@ A project that does not say so is never asked anything, but for the project of b
   Both hold whatever the policy says of other work, and a request of boros's own never names an `autonomy`: a proposal that tries has none.
 
 - **What stopped a queue.**
-  When one cause stops the queue of a project, boros asks one piece of work of itself for it, in the transaction that records the stop, by `packages/application/src/own-work-for-stop.ts`.
+  When one cause stops the queue of a project, boros asks one piece of work of itself for it, in the transaction that records the stop, by `packages/application/src/queue/own-work-for-stop.ts`.
   It is a stream in the project whose file says `selfUpdate`, whatever `improve` says there, and with no such project nothing is asked and the stop is recorded all the same.
   Code writes the request, and no model: the command and the project, since when it cannot run, that streams of different work met the same, what must be true afterwards, and that no check is removed or loosened for it.
   It quotes the first lines that the record of the stop keeps, each cut to a length that lets the whole fit an intent, and they are the facts it rests on.
@@ -1554,7 +1554,7 @@ It is no revisit: it uses up none of the two, and does not start their count ove
 The rules compare commits and read no path.
 Whether the new version changed the part is asked by whoever sends the command, before it is sent, with `isPartOfBorosChanged`: it looks for a path of the part, or a file below one, among the paths that changed.
 A part that was recorded with no path is never found changed.
-As boros starts to work, by `boros serve` or by `boros run`, `packages/application/src/new-version.ts` looks once at the parked streams of all its projects, before the entry point gets its moment and before the first pass, and sends that command, as the system, to each stream whose part was changed between the commit it stopped under and the one that runs.
+As boros starts to work, by `boros serve` or by `boros run`, `packages/application/src/service/new-version.ts` looks once at the parked streams of all its projects, before the entry point gets its moment and before the first pass, and sends that command, as the system, to each stream whose part was changed between the commit it stopped under and the one that runs.
 It looks as boros starts and not at every pass, since a version changes only when a process starts, and it reads the log of every stream of a project, which a pass does not do on purpose.
 For each commit other than the running one under which a part of boros stopped a stream it asks once which paths changed, through the port `CodeOfBoros`, which the git adapter answers from the checkout that this boros runs from; with no such stream, or when the running commit is not known, git is asked nothing.
 The two commits are compared as they are: a part that was changed and put back between them did not change, and a file that was moved or removed changed under its old path.
@@ -1602,7 +1602,7 @@ An adapter only delivers it.
 The JSON Schema that the answer of a run is asked with holds no limit of length, because the runtimes do not enforce one: the schema that reads the answer does.
 How long a design note named in an intent may be when it is joined to a brief is `maxDesignNoteChars` of the policy, 30,000 characters unless it says otherwise: a longer note is cut, and the cut says that the rest is in the file.
 The notes of one brief share a room of 60,000 characters, which they take in the order in which the intent names them, and a note with no room left is named, to be read in the file, and not shown.
-`packages/application/src/design-notes.ts` finds the notes that an intent names, each a file `docs/design/<name>.md` that stands alone in the text, and makes one text of them.
+`packages/application/src/briefs/design-notes.ts` finds the notes that an intent names, each a file `docs/design/<name>.md` that stands alone in the text, and makes one text of them.
 The briefs of planning, implementing and review each join that text right after the step text, the one of `packages/cli/skills` for that run, and before any text of the project that comes after it.
 The use case that asks for the run reads each note with `trunkFile` of the port of the workspaces, one by one, at the commit the copy of the trunk holds at that moment: no remote is read, and what the workspace of the stream holds does not matter.
 A path that the trunk does not hold as a regular file, such as a link, is said in the brief as missing, and the run goes on.
@@ -1636,7 +1636,7 @@ Inside the process of that job the run is carried out at the second, `VendorRunt
 It can be told to stop there, and it remembers nothing.
 The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/runtimes.ts`.
 
-Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/quota.ts`, which the command line answers from `packages/cli/src/runtimes.ts`.
+Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/reports/quota.ts`, which the command line answers from `packages/cli/src/runtimes.ts`.
 Only Claude has such a reading, and `boros quota` takes it from the adapter of Claude, through that same file.
 That port has no contract suite.
 
@@ -1825,7 +1825,7 @@ A workspace where something is at work or half done is not shelved, and boros sa
 ## Looking at an installation
 
 `boros doctor` and `GET /v1/checkup` say whether this machine and this installation have what boros needs, and what to do about each thing that is wrong.
-Both call one use case, `packages/application/src/checkup.ts`.
+Both call one use case, `packages/application/src/installation/checkup.ts`.
 It asks each part of the installation to look at itself, at the same time, and gathers what they found in the order of the parts.
 A part stands behind a port of one method, `Examinable`, which each adapter implements for what it knows of its own technology.
 The command line implements it for what only it knows, and wires the parts in `packages/cli/src/doctor-parts.ts`.

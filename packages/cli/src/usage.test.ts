@@ -96,7 +96,7 @@ describe("the usage text", () => {
   it("says where the whole description of a project file is", () => {
     const tail = keysSection().join(" ").replace(/\s+/g, " ");
     expect(tail).toContain(
-      "The whole description is the schema of the project file, ProjectConfigSchema in packages/application/src/project.ts.",
+      "The whole description is the schema of the project file, ProjectConfigSchema in packages/application/src/project/project.ts.",
     );
   });
 

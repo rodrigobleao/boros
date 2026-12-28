@@ -47,7 +47,7 @@ Why a run failed:
 
 - `RunFailed` (`packages/kernel/src/work/events.ts:78`) gains an optional `cause`; an event without one reads as today, and `why` stays the sentence for people.
 - The closed set is declared in the kernel's `run.ts`: `blocked`, `wrong_form`, `no_answer`, `cost_limit`, `time_limit`, `stopped`, `runtime_failed`.
-- The ending `failed` of a runtime (`packages/application/src/run-contract.ts:168`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
+- The ending `failed` of a runtime (`packages/application/src/agent/run-contract.ts:168`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
 - In the trunk today only that ending carries it, declared in `run-contract.ts` with `time_limit` as its one value (`#2314`): the process runtime sets it when the time limit ended the run, whether or not the vendor runtime answered in time, and not on a run that was told to stop; `#2036` adds the others.
 - The application sets `blocked` and `wrong_form` (`carry-out-run.ts:24-28`); the Claude adapter sets `wrong_form`, `no_answer`, `cost_limit` and `runtime_failed` (`observer.ts:61-72`, `:164`, `:171`); the process runtime sets `time_limit`, `stopped` and `runtime_failed` (`run-as-job.ts:9-28`).
 - What the vendor says of why a turn ended is read into `why`, and into a cause only through a table of the adapter: no word of a vendor leaves it.

@@ -5,7 +5,7 @@ import {
   type QueueStop,
   type QueueStopKeeper,
   QueueStopSchema,
-} from "../queue-stop.ts";
+} from "../queue/queue-stop.ts";
 
 function isStopOfProject(stop: QueueStop, { organization, project }: Origin): boolean {
   return stop.organization === organization && stop.project === project;

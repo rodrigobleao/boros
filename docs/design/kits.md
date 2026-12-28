@@ -20,7 +20,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 
 **The key and the choice** (`#2105`).
 
-- `ProjectConfigSchema` (`packages/application/src/project.ts:158`) gains one key, `texts`: at most eight entries.
+- `ProjectConfigSchema` (`packages/application/src/project/project.ts:158`) gains one key, `texts`: at most eight entries.
 - An entry has a `name` (lower case, digits and dashes), a `path` in the repository of the project, and at most one of `gate` (a name) and `paths` (patterns, written as the policy writes them).
 - An entry with `gate` is on while the project has a gate of that name, in `gates` or in `checks.certain`.
 - An entry with neither is on for every step and for every review: the key alone turned it on.
@@ -28,8 +28,8 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - At the review those files are the whole change.
 - Of the entries that are on, a run of a step or a review is given two at most, in this order of trust: those with `gate`, then those with neither, then those with `paths`; inside one kind, the order of the file.
 - The choice is one pure function of the project file and of the paths changed; no planner, no step and no answer of a model names a text.
-- `briefOf` (`packages/application/src/brief.ts:211`) takes the chosen texts as values, a name and its words, and joins them after the step text (`:223`), each under a line that says its name, each cut at 1,500 characters.
-- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review-brief.ts:243`), not by `briefOf`, and it joins the chosen texts the same way.
+- `briefOf` (`packages/application/src/briefs/brief.ts:211`) takes the chosen texts as values, a name and its words, and joins them after the step text (`:223`), each under a line that says its name, each cut at 1,500 characters.
+- The brief of a review is made by `reviewBriefOf` (`packages/application/src/review/review-brief.ts:243`), not by `briefOf`, and it joins the chosen texts the same way.
 - Texts go to the runs that carry out a step and to the reviewer of a change; a planner, a diagnosis and a look get none.
 - The reviewer gets the texts that the paths of the change and the gates of the project turn on, by the same rule and with the same limits as the brief of a step: two texts at most, 1,500 characters each, in the same order of trust.
 - The reason is that review is where a mistake of judgment is caught.
@@ -42,13 +42,13 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - It goes in `ranFields` (`packages/kernel/src/work/events.ts:29-34`), and `ReportRun` carries it there (`commands.ts:135-141`, beside it).
 - `RunStarted` does not say it: the kernel starts a run before the application knows what the stream changed.
 - One of those events with no `texts` is a run that was given none, and every event already written reads so.
-- The report gains one group of numbers, `texts`, in `packages/application/src/report-texts.ts` (planned), a file beside `report-ladder.ts` as `docs/design/operation.md` lays the report out: for each name, with it and without it, the steps sealed and how many at the first run, and the streams reviewed and how many approved at the first reading.
+- The report gains one group of numbers, `texts`, in `packages/application/src/reports/report-texts.ts` (planned), a file beside `report-ladder.ts` as `docs/design/operation.md` lays the report out: for each name, with it and without it, the steps sealed and how many at the first run, and the streams reviewed and how many approved at the first reading.
 - Those are the two numbers the report already has for all the work, `stepsAtFirstRun` and `approvedAtFirstReading` (`report.ts:65`, `:60`).
 
 **The words** (`#2107`).
 
 - The application reads the guide and the words of each chosen text with `trunkFile` of the port of the workspaces (`docs/design/interview.md`), at the commit the copy of the trunk holds when the run is asked for; it reads no remote for this.
-- The run request (`packages/application/src/run-contract.ts:124`) gains an optional `guide`, and the Claude adapter hands that text over and no longer reads a guide from the folder of the run (`packages/adapters/runtime-claude/src/claude-runtime.ts:112`, `guide.ts:36` beside it).
+- The run request (`packages/application/src/agent/run-contract.ts:124`) gains an optional `guide`, and the Claude adapter hands that text over and no longer reads a guide from the folder of the run (`packages/adapters/runtime-claude/src/claude-runtime.ts:112`, `guide.ts:36` beside it).
 - So a stream that rewrites the guide or a text is told the version of the trunk until its own change has entered.
 - A reviewer still gets no more of the guide than its rule on comments, and none is handed to a run of an interview, whose brief already holds the guide of the commit it reads.
 - A text that the trunk does not hold is not given, and its name is not recorded.

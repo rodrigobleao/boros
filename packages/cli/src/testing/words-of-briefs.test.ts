@@ -223,15 +223,23 @@ describe("the files that ask an agent for work", () => {
   });
 
   it.each([
-    ["the runtime", "const report = await app.runtime.start(request);"],
-    ["the way that the others ask", 'import { clip, reportOf } from "./ask-runtime.ts";'],
-    ["the way that a run is asked", 'import { startRunAndTellOpening } from "./ask-runtime.ts";'],
-  ])("are also those that go to %s and do not name the kind", (_what, line) => {
+    ["the runtime", "runs/new-work.ts", "const report = await app.runtime.start(request);"],
+    [
+      "the way that the others ask",
+      "runs/new-work.ts",
+      'import { clip, reportOf } from "../agent/ask-runtime.ts";',
+    ],
+    [
+      "the way that a run is asked",
+      "agent/new-work.ts",
+      'import { startRunAndTellOpening } from "./ask-runtime.ts";',
+    ],
+  ])("are also those that go to %s and do not name the kind", (_what, name, line) => {
     writeSources({
-      "ask-runtime.ts": ["const report = await app.runtime.start(asked);"],
-      "new-work.ts": [line],
-      "words.ts": ['import { clip } from "./ask-runtime.ts";'],
+      "agent/ask-runtime.ts": ["const report = await app.runtime.start(asked);"],
+      [name]: [line],
+      "runs/words.ts": ['import { clip } from "../agent/ask-runtime.ts";'],
     });
-    expect(listAsks()).toEqual([[WORK_NOT_NAMED, `${SOURCES}/new-work.ts`]]);
+    expect(listAsks()).toEqual([[WORK_NOT_NAMED, `${SOURCES}/${name}`]]);
   });
 });

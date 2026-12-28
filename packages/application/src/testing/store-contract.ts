@@ -10,7 +10,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { START_OF_LOG } from "../cursor.ts";
+import { START_OF_LOG } from "../log/cursor.ts";
 import type { Awaitable, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
 import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
 import { describeInstallationRecords } from "./store-installation-contract.ts";

@@ -1,8 +1,8 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { IsolationSchema, RunReportSchema, type RunRequest } from "../agent/run-contract.ts";
 import type { AgentRuntime } from "../ports.ts";
-import { RUN_VERDICT_JSON_SCHEMA } from "../run-answer.ts";
-import { IsolationSchema, RunReportSchema, type RunRequest } from "../run-contract.ts";
+import { RUN_VERDICT_JSON_SCHEMA } from "../runs/run-answer.ts";
 
 /** A request with the parts that every runtime needs, for tests that only care about a few of them. */
 export function runRequest(parts: Partial<RunRequest> & { path: string; id?: string }): RunRequest {

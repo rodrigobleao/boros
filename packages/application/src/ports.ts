@@ -17,26 +17,26 @@ import type {
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
-import type { Candidate } from "./candidate.ts";
-import type { ChangeRecords } from "./change-record.ts";
-import type { Examinable } from "./checkup.ts";
-import type { CodeOfBoros } from "./code-of-boros.ts";
-import type { Cursor, PlacedEvent } from "./cursor.ts";
-import type { GateRunner } from "./gate-runner.ts";
-import type { Inbox } from "./inbox.ts";
-import type { InstallationRecordKeeper } from "./installation.ts";
-import type { Look } from "./look.ts";
-import type { Notice } from "./notice.ts";
-import type { Container, GateSpec, ProjectConfig, ProjectDirectory } from "./project.ts";
-import type { QueueStopKeeper } from "./queue-stop.ts";
-import type { QueueStopNotice } from "./queue-stop-notice.ts";
-import type { Quotas } from "./quota.ts";
-import type { AskStepsThatWroteLines } from "./refused-lines.ts";
-import type { RehearsalTurns } from "./rehearsal.ts";
-import type { RemoteChecks } from "./remote-checks.ts";
-import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
-import type { Troubles } from "./troubles.ts";
-import type { EnderOfProcessesLeft } from "./work.ts";
+import type { EffectRef, Isolation, RunReport, RunRequest } from "./agent/run-contract.ts";
+import type { EnderOfProcessesLeft } from "./agent/work.ts";
+import type { Candidate } from "./gates/candidate.ts";
+import type { GateRunner } from "./gates/gate-runner.ts";
+import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
+import type { RemoteChecks } from "./gates/remote-checks.ts";
+import type { Examinable } from "./installation/checkup.ts";
+import type { CodeOfBoros } from "./installation/code-of-boros.ts";
+import type { InstallationRecordKeeper } from "./installation/installation.ts";
+import type { Cursor, PlacedEvent } from "./log/cursor.ts";
+import type { Troubles } from "./log/troubles.ts";
+import type { ChangeRecords } from "./merge/change-record.ts";
+import type { Container, GateSpec, ProjectConfig, ProjectDirectory } from "./project/project.ts";
+import type { QueueStopKeeper } from "./queue/queue-stop.ts";
+import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
+import type { RehearsalTurns } from "./queue/rehearsal.ts";
+import type { Look } from "./reports/look.ts";
+import type { Notice } from "./reports/notice.ts";
+import type { Quotas } from "./reports/quota.ts";
+import type { Inbox } from "./service/inbox.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {

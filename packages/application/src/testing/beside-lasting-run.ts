@@ -1,6 +1,6 @@
 import { StreamIdSchema } from "@boros/kernel";
 import { expect } from "vitest";
-import { workUntilTold } from "../front.ts";
+import { workUntilTold } from "../service/front.ts";
 import type { HandClock } from "./clocks.ts";
 import type { FakeEnding, TestApplication } from "./fakes.ts";
 import { runPastPauses } from "./pauses.ts";

@@ -17,7 +17,7 @@ When all of it is in, boros refuses a candidate that adds a key or a shape that 
 
 ## The shape when it is done
 
-A file named without a folder is in `packages/application/src/`; `patch.ts`, `nested.ts` and `seal-message.ts` are of the git adapter, `log-tail.ts` of the forge adapter, `events.ts` and `commands.ts` of the kernel.
+A file named without a folder is in `packages/application/src/` or one of its folders; `patch.ts`, `nested.ts` and `seal-message.ts` are of the git adapter, `log-tail.ts` of the forge adapter, `events.ts` and `commands.ts` of the kernel.
 
 What a candidate adds.
 

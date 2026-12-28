@@ -1,6 +1,6 @@
-import { type AnalystAnswer, isGoOnOffered } from "../analyst-answer.ts";
-import { isStopOffered, type LadderEndAnswer } from "../ladder-end-answer.ts";
-import type { RunRequest } from "../run-contract.ts";
+import type { RunRequest } from "../agent/run-contract.ts";
+import { type AnalystAnswer, isGoOnOffered } from "../recovery/analyst-answer.ts";
+import { isStopOffered, type LadderEndAnswer } from "../recovery/ladder-end-answer.ts";
 
 export const GO_ON: AnalystAnswer = {
   answer: "go_on",

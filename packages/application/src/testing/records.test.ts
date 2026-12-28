@@ -1,4 +1,4 @@
-import { ProjectConfigSchema } from "../project.ts";
+import { ProjectConfigSchema } from "../project/project.ts";
 import { TEST_PROJECT } from "./projects.ts";
 import { FakeRecords } from "./records.ts";
 import { describeChangeRecords } from "./records-contract.ts";

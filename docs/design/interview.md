@@ -24,15 +24,15 @@ What changed from the accepted draft, which listed fourteen units:
 - Its units 8 and 11 are one, `#2110`, which comes after the edge between streams: at no time does an accepted answer open units without their order.
 - Its unit 10, the edge, is `#2109`, and its unit 14, research on the internet, is `#2111`; each has a note of its own.
 - Its unit 12, the documents, is gone: each unit corrects what its own change makes untrue.
-- Its unit 3 put the purpose of a run in the kernel; the purposes are in the application (`packages/application/src/run-contract.ts:115`).
+- Its unit 3 put the purpose of a run in the kernel; the purposes are in the application (`packages/application/src/agent/run-contract.ts:115`).
 - Its unit 4 came after unit 3, and `#1916` needs nothing of `#1915`; its unit 9 was T1, and an entry that changes what is printed edits a test that exists, so it is T2.
 
 ## The shape when it is done
 
-A source file named here without its folder is in `packages/application/src/`, but for `main.ts`, the entry file of the command line.
+A source file named here without its folder is in `packages/application/src/` or one of its folders, but for `main.ts`, the entry file of the command line.
 
 **The answer.**
-`packages/application/src/interview-answer.ts` (planned) holds `InterviewAnswerSchema`, read leniently, and `INTERVIEW_JSON_SCHEMA`, with the size of each field said in its description, as `diagnosis-answer.ts` does.
+`packages/application/src/requests/interview-answer.ts` (planned) holds `InterviewAnswerSchema`, read leniently, and `INTERVIEW_JSON_SCHEMA`, with the size of each field said in its description, as `diagnosis-answer.ts` does.
 In documents it is "the answer of an interview", and never a proposal: that word is for what boros asks of itself.
 
 | Field         | What it holds                                                                                                                                   | Limit                               |

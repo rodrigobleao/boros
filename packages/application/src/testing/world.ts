@@ -7,8 +7,9 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
-import { refuseUnheldGateInContainer } from "../gate-request.ts";
-import type { EndingOfRound, GateRunner } from "../gate-runner.ts";
+import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
+import { refuseUnheldGateInContainer } from "../gates/gate-request.ts";
+import type { EndingOfRound, GateRunner } from "../gates/gate-runner.ts";
 import type {
   AgentRuntime,
   CodeMap,
@@ -20,8 +21,7 @@ import type {
   Work,
   Workspaces,
 } from "../ports.ts";
-import type { ProjectConfig } from "../project.ts";
-import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../run-contract.ts";
+import type { ProjectConfig } from "../project/project.ts";
 import { answerAsFakeAnalyst } from "./analysis.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";

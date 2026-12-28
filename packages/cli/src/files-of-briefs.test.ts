@@ -11,12 +11,12 @@ const inApplication = (name: string) => `packages/application/src/${name}.ts`;
 const nameWords = (name: string, path: string) => `${name} of ${path}`;
 
 const TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ = [
-  nameWords("UnreadableLog", inApplication("log")),
-  nameWords("aboutTheLogOf", inApplication("log")),
+  nameWords("UnreadableLog", inApplication("log/log")),
+  nameWords("aboutTheLogOf", inApplication("log/log")),
 ];
 const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
-  nameWords("NO_PLAN", inApplication("carry-out-planning")),
-  nameWords("planOf", inApplication("carry-out-planning")),
+  nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),
+  nameWords("planOf", inApplication("planning/carry-out-planning")),
 ];
 const WORDS_LOOKED_FOR_IN_A_PARK = [
   nameWords("NO_NEW_PLAN", "packages/kernel/src/work/decide-ladder.ts"),
@@ -25,7 +25,10 @@ const WORDS_LOOKED_FOR_IN_A_PARK = [
   nameWords("CONFLICT", "packages/kernel/src/work/ladder.ts"),
   nameWords("STILL_FINDS", "packages/kernel/src/work/ladder.ts"),
 ];
-const RECORDING_OF_THE_REQUEST_PROPOSED = { path: inApplication("handle-command"), name: "handleCommand" };
+const RECORDING_OF_THE_REQUEST_PROPOSED = {
+  path: inApplication("log/handle-command"),
+  name: "handleCommand",
+};
 
 type FollowedWork = {
   readonly askedBy: string;
@@ -35,24 +38,24 @@ type FollowedWork = {
 };
 
 const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>> = {
-  review: { askedBy: inApplication("carry-out-review"), reachedAndToldToNoAgent: [] },
-  implement: { askedBy: inApplication("carry-out-run"), reachedAndToldToNoAgent: [] },
+  review: { askedBy: inApplication("review/carry-out-review"), reachedAndToldToNoAgent: [] },
+  implement: { askedBy: inApplication("runs/carry-out-run"), reachedAndToldToNoAgent: [] },
   plan: {
-    askedBy: inApplication("carry-out-planning"),
+    askedBy: inApplication("planning/carry-out-planning"),
     reachedAndToldToNoAgent: TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
   },
   replan: {
-    askedBy: inApplication("carry-out-replanning"),
+    askedBy: inApplication("recovery/carry-out-replanning"),
     reachedAndToldToNoAgent: [...REFUSAL_OF_THE_PLAN_THAT_CAME_BACK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
   },
-  diagnose: { askedBy: inApplication("carry-out-diagnosis"), reachedAndToldToNoAgent: [] },
+  diagnose: { askedBy: inApplication("recovery/carry-out-diagnosis"), reachedAndToldToNoAgent: [] },
   analyze: {
-    askedBy: inApplication("carry-out-analysis"),
-    otherQuestionWrittenBy: inApplication("carry-out-ladder-end-analysis"),
+    askedBy: inApplication("recovery/carry-out-analysis"),
+    otherQuestionWrittenBy: inApplication("recovery/carry-out-ladder-end-analysis"),
     reachedAndToldToNoAgent: [],
   },
   propose: {
-    askedBy: inApplication("propose"),
+    askedBy: inApplication("improve/propose"),
     reachedAndToldToNoAgent: [...WORDS_LOOKED_FOR_IN_A_PARK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
     toldToNoAgentWithAllBehind: [RECORDING_OF_THE_REQUEST_PROPOSED],
   },

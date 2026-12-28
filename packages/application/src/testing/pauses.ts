@@ -1,6 +1,6 @@
 import { type Instant, InstantSchema } from "@boros/kernel";
 import type { Application } from "../ports.ts";
-import { runUntilIdle } from "../run.ts";
+import { runUntilIdle } from "../service/run.ts";
 import type { HandClock } from "./clocks.ts";
 
 /** The instant at which the next effect that failed is tried again, when one waits for it. */

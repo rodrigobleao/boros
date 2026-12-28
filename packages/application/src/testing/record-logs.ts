@@ -1,7 +1,7 @@
 import { PlanSchema, PolicySchema, type StreamEvent } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
-import { ProjectConfigSchema } from "../project.ts";
-import { runUntilIdle } from "../run.ts";
+import { ProjectConfigSchema } from "../project/project.ts";
+import { runUntilIdle } from "../service/run.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./fakes.ts";
 import { historyOf, oneStep, plan, stream, tell, twoSteps } from "./requests.ts";
 

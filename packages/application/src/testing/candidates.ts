@@ -1,5 +1,5 @@
 import type { CommitId, EffectId, StreamId } from "@boros/kernel";
-import type { Candidate } from "../candidate.ts";
+import type { Candidate } from "../gates/candidate.ts";
 
 /**
  * The candidates of a world in memory: the ones that its rounds of gates took, and where each one

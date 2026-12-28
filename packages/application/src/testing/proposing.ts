@@ -1,6 +1,6 @@
 import { MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
-import { ProjectConfigSchema } from "../project.ts";
-import { runUntilIdle } from "../run.ts";
+import { ProjectConfigSchema } from "../project/project.ts";
+import { runUntilIdle } from "../service/run.ts";
 import { handClock } from "./clocks.ts";
 import { NO_REPLAN_POLICY, TEST_PROJECT, testApplication } from "./fakes.ts";
 import { oneStep, plan } from "./requests.ts";

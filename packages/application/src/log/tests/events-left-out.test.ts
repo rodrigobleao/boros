@@ -1,0 +1,147 @@
+import { CommitIdSchema, InstantSchema, MS_PER_MINUTE, NO_USAGE, StreamIdSchema } from "@boros/kernel";
+import { plan as anyPlan, policy as anyPolicy, walk } from "@boros/kernel/testing";
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { measureRunTimes } from "../../agent/run-times.ts";
+import { gateRefusalBehindPark } from "../../gates/gate-refusal-behind-park.ts";
+import { readWholeChangeRefusedOnceSealed } from "../../gates/refused-whole.ts";
+import { isFirstWaitForSealedCommit, lastSealedCommit } from "../../gates/sealed-commit.ts";
+import { evidenceOf } from "../../improve/evidence.ts";
+import { recordTextOf } from "../../merge/change-text.ts";
+import type { StoredEvent } from "../../ports.ts";
+import { listRoundsOfWork } from "../../recovery/rounds.ts";
+import { reportOf } from "../../reports/report.ts";
+import { summaryOf } from "../../reports/summary.ts";
+import { streamOf } from "../../service/front.ts";
+import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
+import { MemoryStore } from "../../testing/memory-store.ts";
+import { historyOfBodies, parked, planned, stored } from "../../testing/stored.ts";
+import * as readings from "../history.ts";
+import { streamsNamedUntilFirstStart } from "../named-streams.ts";
+import { madeBy } from "../who-ran.ts";
+
+const BOOKS = StreamIdSchema.parse("books");
+const SEALED = CommitIdSchema.parse("a".repeat(40));
+const START = InstantSchema.parse(0);
+const LATER = InstantSchema.parse(MS_PER_MINUTE * 100_000);
+
+const processesEnded = { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 };
+const resumed = { type: "StreamResumed" };
+const started = { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "fake" } };
+const sealed = { type: "StepSealed", step: 0, commit: SEALED };
+const awaited = { type: "ChecksAwaited", purpose: "change" };
+const upToTheTrunk = [
+  started,
+  { type: "RunSucceeded", step: 0, attempt: 1, usage: NO_USAGE, summary: "Done." },
+  { type: "GatesPassed", purpose: "step" },
+  sealed,
+  { type: "ChangeAssessed", head: SEALED, tier: "T0", because: "Text.", files: 1, lines: 1 },
+  { type: "StreamMerged", commit: SEALED },
+];
+
+const minuteByMinute = (...bodies: unknown[]) =>
+  historyOfBodies(
+    BOOKS,
+    bodies.map((body, index): [number, unknown] => [(index + 1) * MS_PER_MINUTE, body]),
+  );
+
+type Reading = (history: readonly StoredEvent[]) => unknown;
+
+const READINGS: Readonly<Record<string, Reading>> = {
+  state: readings.stateOf,
+  opening: (history) => [readings.openedAs(history), readings.openingOf(history), readings.originOf(history)],
+  usage: (history) => [readings.usageOf(history), readings.sessionsOf(history)],
+  sessionsInPlace: readings.sessionsInPlace,
+  attempts: (history) => [
+    readings.failedAttempts(history, 0),
+    madeBy(history, 0),
+    readings.isStreamJustResumed(history),
+  ],
+  review: (history) => [
+    readings.lastFindings(history),
+    readings.findingsOwed(history),
+    readings.lastReviewRefusal(history),
+    readings.changedNothing(history),
+  ],
+  refusals: (history) => [
+    readings.refusalsNotRepeated(history),
+    gateRefusalBehindPark(history),
+    readWholeChangeRefusedOnceSealed(TEST_PROJECT, history),
+  ],
+  ending: (history) => [readings.lastEndOf(history), readings.stoppedOf(history)],
+  sealedCommit: (history) => [
+    lastSealedCommit(history),
+    isFirstWaitForSealedCommit(history, lastSealedCommit(history) ?? SEALED),
+  ],
+  namesToComeAfter: streamsNamedUntilFirstStart,
+  rounds: (history) => listRoundsOfWork(history, { pathsOfLastSeals: new Map(), standing: new Set() }),
+  runTimes: (history) => measureRunTimes([history], MS_PER_MINUTE, START),
+  report: (history) => reportOf([history]),
+  summary: (history) => summaryOf([history], START, LATER),
+  evidence: (history) => evidenceOf(TEST_PROJECT.id, [history], LATER),
+  recordOfChange: (history) => recordTextOf(TEST_PROJECT, BOOKS, history),
+};
+
+describe("what is read of a stream in which processes left by its work were ended", () => {
+  const lives = fc.tuple(anyPlan, anyPolicy, fc.array(fc.nat(), { maxLength: 60 }));
+  const places = fc.array(fc.nat(), { maxLength: 6 });
+
+  it.each(Object.entries(READINGS))("is the same without those events: %s", async (_name, read) => {
+    await fc.assert(
+      fc.property(lives, places, ([steps, limits, picks], putAt) => {
+        const bodies: unknown[] = walk(steps, limits, picks, true).flatMap(({ events }) => events);
+        for (const place of putAt) bodies.splice(1 + (place % bodies.length), 0, processesEnded);
+        const history = minuteByMinute(...bodies, processesEnded);
+        const without = history.filter(({ body }) => body.type !== "ProcessesEnded");
+        expect(read(history)).toEqual(read(without));
+      }),
+    );
+  });
+
+  it("is that it was just taken up again, for as long as nothing else followed", () => {
+    const stopped = [planned(), parked("It gave up.")];
+    const isJustResumed = (...bodies: unknown[]) => readings.isStreamJustResumed(minuteByMinute(...bodies));
+    expect(isJustResumed(...stopped, resumed, processesEnded)).toBe(true);
+    expect(isJustResumed(...stopped, resumed, processesEnded, processesEnded)).toBe(true);
+    expect(isJustResumed(...stopped, processesEnded, resumed)).toBe(true);
+    expect(isJustResumed(...stopped, resumed, processesEnded, started)).toBe(false);
+    expect(isJustResumed(...stopped, processesEnded)).toBe(false);
+  });
+
+  it("is that it waits for the checks of its sealed commit for the first time, and for the second", () => {
+    const isFirstWait = (...bodies: unknown[]) =>
+      isFirstWaitForSealedCommit(minuteByMinute(planned(), ...bodies), SEALED);
+    expect(isFirstWait(sealed, awaited, processesEnded)).toBe(true);
+    expect(isFirstWait(sealed, processesEnded, awaited)).toBe(true);
+    expect(isFirstWait(sealed, processesEnded, awaited, processesEnded)).toBe(true);
+    expect(isFirstWait(sealed, awaited, processesEnded, awaited)).toBe(false);
+    expect(isFirstWait(sealed, awaited, processesEnded, awaited, processesEnded)).toBe(false);
+  });
+
+  it("is how long it took to its merge, also when they were ended after it", () => {
+    const entered = [planned(), processesEnded, ...upToTheTrunk];
+    const endedLater = [...entered, processesEnded, processesEnded];
+    expect(reportOf([minuteByMinute(...entered)]).msToMerge).toBe(7 * MS_PER_MINUTE);
+    expect(reportOf([minuteByMinute(...endedLater)]).msToMerge).toBe(7 * MS_PER_MINUTE);
+  });
+
+  it("is no step of its owner, whoever is behind the event", () => {
+    const history = [
+      stored(BOOKS, 1, 1, planned()),
+      stored(BOOKS, 2, 2, processesEnded, false),
+      stored(BOOKS, 3, 3, processesEnded, true),
+    ];
+    expect(reportOf([history]).owner).toEqual({ resumed: 0, authorized: 0, cancelled: 0, streams: 0 });
+  });
+
+  it("is when it last moved, which their ending is not", async () => {
+    const updatedAtOf = async (...bodies: unknown[]) => {
+      const store = new MemoryStore();
+      await store.transaction((tx) => tx.append(minuteByMinute(...bodies)));
+      return (await streamOf(testApplication({ store }), TEST_PROJECT, BOOKS))?.updatedAt;
+    };
+    expect(await updatedAtOf(planned(), processesEnded)).toBe(MS_PER_MINUTE);
+    expect(await updatedAtOf(planned(), started, processesEnded, processesEnded)).toBe(2 * MS_PER_MINUTE);
+    expect(await updatedAtOf(planned(), processesEnded, started)).toBe(3 * MS_PER_MINUTE);
+  });
+});

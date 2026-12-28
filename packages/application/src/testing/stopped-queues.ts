@@ -1,10 +1,10 @@
 import { type GateOutcome, InstantSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { expect } from "vitest";
-import { handleCommand } from "../handle-command.ts";
+import { handleCommand } from "../log/handle-command.ts";
 import type { Application } from "../ports.ts";
-import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
-import { type QueueStop, QueueStopSchema } from "../queue-stop.ts";
-import { runUntilIdle, startReadyStreams } from "../run.ts";
+import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
+import { type QueueStop, QueueStopSchema } from "../queue/queue-stop.ts";
+import { runUntilIdle, startReadyStreams } from "../service/run.ts";
 import type { TestApplication } from "./fakes.ts";
 import { directoryOf, TEST_PROJECT } from "./projects.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf, stream } from "./requests.ts";

@@ -1,8 +1,8 @@
 import { EffectIdSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { GateRunner } from "../gate-runner.ts";
+import type { GateRunner } from "../gates/gate-runner.ts";
 import { type GateRequest, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
-import type { GateSpec } from "../project.ts";
+import type { GateSpec } from "../project/project.ts";
 import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
 import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
 import { LIMIT_WITH_TIME_TO_PRINT_MS } from "./gates-under-test.ts";

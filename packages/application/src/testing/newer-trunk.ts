@@ -1,5 +1,5 @@
 import { type Finding, type Policy, PolicySchema } from "@boros/kernel";
-import { runUntilIdle } from "../run.ts";
+import { runUntilIdle } from "../service/run.ts";
 import { APPROVED } from "./endings.ts";
 import { type FakeWorld, TEST_POLICY, type TestApplication } from "./fakes.ts";
 import { historyOf, plan, stream, twoSteps } from "./requests.ts";

@@ -1,6 +1,10 @@
 import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { MAX_FIRST_LINES_OF_GATE, MAX_FIRST_LINES_OF_GATE_CHARS, RoundCutShort } from "../gate-runner.ts";
+import {
+  MAX_FIRST_LINES_OF_GATE,
+  MAX_FIRST_LINES_OF_GATE_CHARS,
+  RoundCutShort,
+} from "../gates/gate-runner.ts";
 import { LIMIT_MS, LIMIT_WITH_TIME_TO_PRINT_MS, type MakeGates, roundNamed } from "./gates-under-test.ts";
 
 const GATE_STARTS_WITHIN_MS = 20_000;

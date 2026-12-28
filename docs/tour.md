@@ -20,7 +20,7 @@ Open [`decide.ts`](../packages/kernel/src/work/decide.ts),
 
 ## 2. One use case, with the process dying at every call
 
-Open [`application.test.ts`](../packages/application/src/application.test.ts) and find "the process
+Open [`application.test.ts`](../packages/application/src/scenarios/application.test.ts) and find "the process
 dying at any call to the outside world".
 
 - The work of a stream of two steps makes twelve calls to the outside world. The test kills the process

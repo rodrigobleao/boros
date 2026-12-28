@@ -12,8 +12,8 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { START_OF_LOG } from "../cursor.ts";
-import { UnreadableLog } from "../log.ts";
+import { START_OF_LOG } from "../log/cursor.ts";
+import { UnreadableLog } from "../log/log.ts";
 import type { Awaitable, PendingEffect, StoredEvent, WorkStore } from "../ports.ts";
 import { TOO_LONG, WHY_TOO_LONG } from "./unreadable.ts";
 

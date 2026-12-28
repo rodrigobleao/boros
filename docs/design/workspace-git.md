@@ -35,7 +35,7 @@ The files of `src/`:
 - Both fit 300 lines by the linter's count and by a plain count.
 - Where a step began is `baseOfStepCommit` of `seal.ts`, which `seal` uses. `pathsChangedBySeal` reads the same list of commits, finds the one whose mark names the ask of that seal, and answers what it changed over the commit under it: a step that is sealed again folds its commit into the new one, and a step that changed nothing leaves none.
 - `tracked.ts` folds into `changes.ts`.
-- The turns are one `Turns` of the application for each repository (`packages/application/src/turns.ts:7`): they are so already, in `repository-turns.ts`, which `stream-checkouts.ts` then uses.
+- The turns are one `Turns` of the application for each repository (`packages/application/src/log/turns.ts:7`): they are so already, in `repository-turns.ts`, which `stream-checkouts.ts` then uses.
 - "Hold a commit and nothing else" is one function of `checkout.ts`, which takes the checkout and the commit: a hard reset, then a clean forced twice.
 - It answers what git answered and throws nothing: `backOnBranch` (`rebase.ts:67-73`) trusts none of its steps, and the three other callers fail when it failed, as they do today (`git-workspaces.ts:186-188`, `replant.ts:80-82`, `seal.ts:83-85`).
 
@@ -59,7 +59,7 @@ Constants, in `constants.ts`, new:
 Git and its settings:
 
 - Every call gets, besides what `git.ts:33-50` and `:118-125` give today: no external diff program (`diff.external` empty), a submodule shown in a diff by its commits alone (`diff.submodule=short`), and no protocol (`protocol.allow=never`).
-- A call that reaches a remote (`runGitReachingRemote`, `remote.ts:113`, and the listing of the look, `checkup.ts:182`) is allowed `https`, `ssh` and `file` again: the forms an address may have (`packages/application/src/project.ts:49`).
+- A call that reaches a remote (`runGitReachingRemote`, `remote.ts:113`, and the listing of the look, `checkup.ts:182`) is allowed `https`, `ssh` and `file` again: the forms an address may have (`packages/application/src/project/project.ts:49`).
 - A `catch` answers a value that a test can see, and answers "it is not there" only for absence: `git.ts:176`, `at-work.ts:65`, `marks.ts:67`, `checkout.ts:17`.
 
 A repository with submodules:

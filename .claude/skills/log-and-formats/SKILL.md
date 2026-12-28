@@ -65,8 +65,8 @@ lock, so write new code that way. A row that cannot be read stops its own stream
 
 ### A file a person writes changes only with its reference file
 
-`packages/application/src/project.golden.json` is the project file as a person writes it. A key renamed or
-removed breaks files people already wrote; a new key is optional or has a default. The version before this
+`packages/application/src/project/tests/project.golden.json` is the project file as a person writes it. A key
+renamed or removed breaks files people already wrote; a new key is optional or has a default. The version before this
 one broke older files with a new setting that had no default. A change that is meant writes the new
 document into the reference file in the same change, where the reviewer reads it.
 
@@ -100,10 +100,12 @@ examples: record 0002, `docs/design/log-and-formats.md`, `docs/design/store.md`,
   status it ended in".
 - A recorded line that holds a path of a machine or an address of mail: "holds no path of a machine and no
   address of mail".
-- An event or effect written that would not read again: `packages/application/src/not-recorded.test.ts`.
+- An event or effect written that would not read again:
+  `packages/application/src/scenarios/not-recorded.test.ts`.
 - A database of an older version that loses something when brought up to date, or keeps no copy:
   `packages/adapters/store-sqlite/src/sqlite-migrations.test.ts`.
-- A project file whose written shape changed: `packages/application/src/project.golden.test.ts`.
+- A project file whose written shape changed:
+  `packages/application/src/project/tests/project.golden.test.ts`.
 - A change that takes a line from a `kept-log` folder is raised to the reviewed tier:
   `packages/kernel/src/work/risk.ts`.
 

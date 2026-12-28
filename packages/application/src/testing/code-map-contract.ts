@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Awaitable, CodeMap, WorkspaceRef } from "../ports.ts";
-import type { ProjectConfig } from "../project.ts";
+import type { ProjectConfig } from "../project/project.ts";
 
 /** What the contract of the map of a project is given to work on. */
 export type CodeMapUnderTest = {

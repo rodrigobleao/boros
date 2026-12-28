@@ -1,7 +1,7 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { RoundCutShort } from "../gate-runner.ts";
-import { type GateSpec, GateSpecSchema } from "../project.ts";
+import { RoundCutShort } from "../gates/gate-runner.ts";
+import { type GateSpec, GateSpecSchema } from "../project/project.ts";
 import type { FakeGate } from "./gate-rounds.ts";
 import { describeGateRunner } from "./gates-contract.ts";
 import { FakeWorld } from "./world.ts";

@@ -1,7 +1,7 @@
 import { type CommitId, CommitIdSchema, type Place, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type ChangeRecord, type ChangeRecords, offeredBranchOf } from "../change-record.ts";
-import type { ProjectConfig } from "../project.ts";
+import { type ChangeRecord, type ChangeRecords, offeredBranchOf } from "../merge/change-record.ts";
+import type { ProjectConfig } from "../project/project.ts";
 
 /** A record as the forge holds it, read back the way anyone who reads the project sees it. */
 export type HeldRecord = {

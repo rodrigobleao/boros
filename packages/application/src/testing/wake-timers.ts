@@ -1,4 +1,4 @@
-import type { WakeTimer } from "../run.ts";
+import type { WakeTimer } from "../service/run.ts";
 import type { HandClock } from "./clocks.ts";
 
 type RunningTimer = { readonly endsAt: number; readonly end: () => void };
