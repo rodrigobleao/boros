@@ -121,6 +121,39 @@ Code carries no other comment but the kinds a program reads, which `.claude/skil
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
 | `tools/mutation`                     | Later   | Wrong changes made on purpose to the lines of a change               |
 
+## The folders of the application
+
+Each file of `packages/application/src` is in the folder of its subject, and only `index.ts`, `ports.ts` and `platform.d.ts` are loose.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder         | What lives there                                                                                  |
+| ---- | -------------- | ------------------------------------------------------------------------------------------------- |
+| 1    | `improve`      | What boros asks of itself: the evidence, the proposals, and the shelving of parked workspaces     |
+| 2    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
+| 3    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
+| 4    | `planning`     | The run that plans a request: its brief, its answer and its use case                              |
+| 4    | `queue`        | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
+| 4    | `reports`      | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
+| 4    | `review`       | The run that reviews a change: its brief and its use case                                         |
+| 4    | `runs`         | The run that carries out a step: its answer and its use case                                      |
+| 5    | `gates`        | The rounds of gates, the checks at the remote, and what each of them refused                      |
+| 6    | `briefs`       | The brief of a step, and the passages that several briefs share                                   |
+| 6    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
+| 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
+| 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
+| 7    | `agent`        | How any agent is asked: the contract of a run, its isolation, its fetches and its times           |
+| 8    | `log`          | The log of a stream: commands into events, its history, the names of streams, the troubles        |
+| 8    | `project`      | The project file: its schema and its defaults                                                     |
+| 8    | `shared`       | Small helpers of no subject: text, the median, the last days                                      |
+| none | `scenarios`    | Tests that drive several subjects together                                                        |
+| none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                           |
+
+A source file imports only from its own folder, from `ports.ts` and from folders of a row further down, so two folders of one row never import from each other.
+A test, `testing`, `index.ts` and `ports.ts` may import from any folder.
+A folder of a row keeps its tests, and the data they read, in `tests` inside it, and has no other folder inside.
+`pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
+The list and the order it reads are at the top of `tools/verify/src/checks/application-folders.ts`.
+
 ## Who may ask
 
 boros has one owner.

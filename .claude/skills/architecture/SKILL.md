@@ -26,6 +26,9 @@ places of the application, "is this stream under way" was said again, wrongly, i
 `packages/application/src/service/service.ts`, and code probes a state with `"hold" in state` and its like in more
 than twenty places. `docs/design/stream-state.md` takes them back into the kernel.
 
+A new file of the application goes into the folder of its subject, by the map in the section "The folders of
+the application" of `docs/architecture.md`.
+
 ### Make a module deep: a small surface over much behaviour
 
 Delete the module in your head. If its work would come back in each caller, it earns its place:
@@ -84,6 +87,7 @@ second look at this code, which found the leaks and the exports above.
 - The kernel reads no clock, environment or randomness, and does not log: `boros/kernel-purity`.
 - The application imports the kernel, zod and its own files: `boros/application-boundary`,
   `boros/application-purity`.
+- The folders of the application, their order and their size: `boros/application-folder`.
 - What each package declares and imports, a package in no layer, and code that is not a test importing a
   `testing` entry: `boros/package-edge`.
 - A relative import that climbs out of its package: `boros/package-boundary`.

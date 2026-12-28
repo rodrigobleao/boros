@@ -402,6 +402,7 @@ the sandbox only the first. There, and at the forge, `notInARun` changes nothing
 | Where the code is           | Under `src` of each package that `pnpm-workspace.yaml` or `workspaces` names, or of the root |
 | The package of a file       | The nearest folder above it that has a `package.json`                                        |
 | The tests that may notice   | The files named `*.test.ts` anywhere in that package                                         |
+| The test that runs first    | The one named after the file, beside it or in a folder `tests` beside it, then another there |
 | The runner                  | The `node_modules/vitest` nearest to the package, going up to the root                       |
 | Where the runner is started | The nearest folder, going up, with a `vitest.config.*` or a `vite.config.*`, or the root     |
 

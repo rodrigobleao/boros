@@ -1,3 +1,4 @@
+import { applicationFolderFindings } from "./checks/application-folders.ts";
 import { importsOfSourceFile } from "./checks/imports.ts";
 import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
 import { isManifestOfAPackage, packageEdgeFindings } from "./checks/package-edges.ts";
@@ -32,9 +33,11 @@ function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {
       const sourceFiles = sourcePaths.map((path) =>
         parseSourceFile(path, readTextOfRepositoryFile(repository, path)),
       );
+      const imports = sourceFiles.flatMap(importsOfSourceFile);
       return [
         ...sourceFiles.flatMap(suppressionFindings),
-        ...packageEdgeFindings(manifests, sourceFiles.flatMap(importsOfSourceFile)),
+        ...packageEdgeFindings(manifests, imports),
+        ...applicationFolderFindings(repository.paths, sourceFiles, imports),
       ];
     }),
   ];

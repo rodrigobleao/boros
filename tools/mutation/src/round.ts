@@ -13,9 +13,11 @@ import { type Ending, type Limits, type Runner, runTests } from "./tests.ts";
 import { packageOf } from "./tree.ts";
 import { isLeftToTestsNotRun, type Wrong, wrongsOf } from "./wrong.ts";
 
-/** How near a test file is to a source file: beside it and named after it, beside it, or elsewhere. */
-function nearness(test: string, source: string): number {
-  if (dirname(test) !== dirname(source)) return 0;
+const FOLDER_OF_TESTS_BESIDE_THEIR_SOURCE = "tests";
+
+function rankNearnessOfTest(test: string, source: string): number {
+  const folder = dirname(source);
+  if (![folder, join(folder, FOLDER_OF_TESTS_BESIDE_THEIR_SOURCE)].includes(dirname(test))) return 0;
   return basename(test).startsWith(basename(source, ".ts")) ? 2 : 1;
 }
 
@@ -119,7 +121,7 @@ export function testsFor<Reaching extends Omit<Passing, "runner">>(
   passing: readonly Reaching[],
 ): Reaching[] {
   const key = reachKey(mutant.file, mutant.scope);
-  const nearnessToWrongChange = (test: Reaching): number => nearness(test.file, mutant.file);
+  const nearnessToWrongChange = (test: Reaching): number => rankNearnessOfTest(test.file, mutant.file);
   return passing
     .filter((test) => test.inPackage === inPackage && test.reached.has(key))
     .sort((one, other) => nearnessToWrongChange(other) - nearnessToWrongChange(one) || one.ms - other.ms);

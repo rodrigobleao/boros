@@ -30,6 +30,31 @@ describe("the imports of a file of code", () => {
     ]);
   });
 
+  it("are read where a type is taken from a module by its name, with no declaration of an import", () => {
+    const text = [
+      'export type Wake = import("./run.ts").Wake;',
+      'export type Run = typeof import("./run-module.ts");',
+      'export type Wakes = Map<string, import("./list.ts").List<import("./inner.ts").Inner>>;',
+      'import type Stop = require("./stop.ts");',
+    ].join("\n");
+
+    expect(importsOfText(text)).toEqual([
+      { path: "packages/kernel/src/a.ts", line: 1, specifier: "./run.ts" },
+      { path: "packages/kernel/src/a.ts", line: 2, specifier: "./run-module.ts" },
+      { path: "packages/kernel/src/a.ts", line: 3, specifier: "./list.ts" },
+      { path: "packages/kernel/src/a.ts", line: 3, specifier: "./inner.ts" },
+      { path: "packages/kernel/src/a.ts", line: 4, specifier: "./stop.ts" },
+    ]);
+  });
+
+  it("are read from a name written between backticks, when nothing is put into it", () => {
+    const text = `export const one = import(\`./one.ts\`);\nexport const other = import(\`./\${name}.ts\`);\n`;
+
+    expect(importsOfText(text)).toEqual([
+      { path: "packages/kernel/src/a.ts", line: 1, specifier: "./one.ts" },
+    ]);
+  });
+
   it("are none for an export of local names, a call that is not import, or a name that is not written out", () => {
     const text = [
       "const one = 1;",

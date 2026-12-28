@@ -42,6 +42,24 @@ describe("the expected time of a wrong change", () => {
     expect(expectedMsOfAll([wrong], preparation)).toBe(510);
   });
 
+  it("counts in full the test file named after its file in the folder of tests beside it, before any quicker one", () => {
+    const preparation = [
+      passingTest("packages/cart/src/tests/basket.test.ts", 300, reached),
+      passingTest("packages/cart/spec/shop.test.ts", 900, reached),
+      passingTest("packages/cart/src/tests/price.test.ts", 400, reached),
+    ];
+    expect(expectedMsOfAll([wrong], preparation)).toBe(520);
+  });
+
+  it("counts in full a test file of the folder of tests beside its file before a quicker one of another folder", () => {
+    const preparation = [
+      passingTest("packages/cart/tests/price.test.ts", 100, reached),
+      passingTest("packages/cart/src/stock/tests/price.test.ts", 100, reached),
+      passingTest("packages/cart/src/tests/basket.test.ts", 500, reached),
+    ];
+    expect(expectedMsOfAll([wrong], preparation)).toBe(520);
+  });
+
   it("counts in full the quickest of the test files that are as near", () => {
     const preparation = [
       passingTest("packages/cart/spec/shop.test.ts", 600, reached),
