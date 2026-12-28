@@ -20,8 +20,8 @@ import {
 import { handClock, RecordedTroubles, TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { createRepository, pushedElsewhere } from "@boros/workspace-git/testing";
-import { commitOf } from "../commit.ts";
-import { type FollowedTrunk, type RuntimeOfBoros, SelfUpdates } from "../self-updates.ts";
+import { commitOf } from "../updates/commit.ts";
+import { type FollowedTrunk, type RuntimeOfBoros, SelfUpdates } from "../updates/self-updates.ts";
 import { writeShellProgram } from "./programs.ts";
 import { PASSED } from "./trunk-rehearsals.ts";
 

@@ -12,7 +12,7 @@ In the order a release by readiness reaches them.
 - `#2053` boros listens only on this machine. T2. After nothing; no fixed order with the pivot of `server.ts`.
 - `#2012` one reference file for each route, and every kind of problem is listed. T1. After this note. **Pivot of the reference files.**
 - `#2016` a handler is handed the front, a parsed query and a route from a table. T2. After `#2015` and `#2012`. **Pivot of `packages/api/src/server.ts` and `handlers.ts`.**
-- `#1943` the application says each event in one line. T2. After `#1942` and `#1922`. **Pivot of `packages/cli/src/history.ts`.**
+- `#1943` the application says each event in one line. T2. After `#1942` and `#1922`. **Pivot of `packages/cli/src/history/history.ts`.**
 - `#2046` the words for a refusal and for a parked stream live in the application. T2. After `#1943`.
 - `#1960` the application owns the view of a stream. T2. After `#1943` and `#1959`. **Pivot of `packages/api/src/views.ts`.**
 - `#2050` a refused order and a wrong field are data. T2. After `#2016` and `#2046`.
@@ -30,7 +30,7 @@ In the order a release by readiness reaches them.
 
 In the folders of `packages/application/src/`, exported by its `index.ts`:
 
-- `said.ts` holds the line of each event: `said` and `outputOf` as `packages/cli/src/history.ts` has them, cut by the five families of events of `#1922`, with no `default` arm.
+- `said.ts` holds the line of each event: `said` and `outputOf` as `packages/cli/src/history/history.ts` has them, cut by the five families of events of `#1922`, with no `default` arm.
 - A line is plain text when it leaves the application: it goes through the one function of `#1942`.
 - `words.ts` holds `REFUSALS`, moved from `packages/api/src/steering.ts`, and the words for each `ParkReason`; each is a record over the kernel's union, so a new reason does not compile without its words.
 - `view.ts` holds `StreamViewSchema`, `StreamView` and `viewOf`, moved from `packages/api/src/views.ts`: the one view of a stream.

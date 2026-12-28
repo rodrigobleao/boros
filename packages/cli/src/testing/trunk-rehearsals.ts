@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Finding, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { readFiles } from "../doctor-files.ts";
-import { rehearseProjectsOnTheirTrunk } from "../trunk-rehearsals.ts";
+import { rehearseProjectsOnTheirTrunk } from "../commands/trunk-rehearsals.ts";
+import { readFiles } from "../installation/doctor-files.ts";
 import type { TestInstallation } from "./installation.ts";
 
 export const NEVER_TOLD = new Promise<never>(() => {});

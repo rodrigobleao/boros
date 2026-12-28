@@ -11,7 +11,7 @@ In the order a release by readiness reaches them.
 - Six streams already asked of boros, each as its request says, since a seventh, `facts-said-right` (`#1855`), is in the trunk at `61dbf987`: `look-cost` (`#1856`, T3), `backup-by-itself` (`#1852`, T3), `troubles-shown` (`#1851`, T3), `disk-floor` (`#1853`, T3), `old-evidence-pruned` (`#1854`, T3), `improve-park-says-gate-output` (T2).
 - `#1818` the report of the soak test is written down. T0, by hand.
 - `#2067` the report gives what the log holds about streams. T2. After `#1941`, `#1958`, `#1996`, `#1923` and `look-cost`. **Pivot of `packages/application/src/reports/report.ts`: it opens the layout of one file for each group of numbers.**
-- `#2007` a finding of the look can warn. T2. After `backup-by-itself` and `disk-floor`. **Pivot of `packages/cli/src/doctor-parts.ts`: the parts of other notes come after it.**
+- `#2007` a finding of the look can warn. T2. After `backup-by-itself` and `disk-floor`. **Pivot of `packages/cli/src/doctor/doctor-parts.ts`: the parts of other notes come after it.**
 - `#2068` the report gives what the log holds about cost and reading. T2. After nothing.
 - `#2069` refusals are counted by the rule that refused. T2. After nothing.
 - `#2070` the report counts the rounds of the mutation gate and a run that was lost. T2. After `look-cost` and `#2038`.
@@ -29,7 +29,7 @@ The report, in `packages/application/src/reports/`:
 - A unit that adds a group edits `report.ts` in two places: the key in the schema and the call in `reportOf`.
 - `#2067` also lets a request say `corrects` (`WorkRequestSchema`), which it counts, as `docs/design/log-and-formats.md` gives it.
 - The lines of a group in `boros report` are one function of the command line, as `ladderLines` is.
-- `#2067` moves `reportLines` and `ladderLines` out of `packages/cli/src/commands.ts` into `packages/cli/src/report-lines.ts`, which holds the lines of `rework`, and the later groups add there.
+- `#2067` moves `reportLines` and `ladderLines` out of `packages/cli/src/commands/commands.ts` into `packages/cli/src/reports/report-lines.ts`, which holds the lines of `rework`, and the later groups add there.
 - A number that may fail to be read is `{ status: "known", value }` or `{ status: "unavailable", why }`.
 - A list that was cut carries `cut`, how many entries were left out.
 - A function of a group reads no clock: it is handed the instant, and sorts what it lists, so the same log and the same instant give the same bytes.
@@ -83,7 +83,7 @@ The command line and the card:
 | The rule of a refusal              | By gate always, by rule where a form finds a name, the rest counted as unnamed                                                                             | The guards of the trunk do not print their name in one form                                                                                          | `tools/verify/src/finding.ts:9`; judgment                                  | Cheap                                                     |
 | Where a group of numbers lives     | A file of its own, and its printer out of `commands.ts`                                                                                                    | Thirteen units edit `report.ts` and eight edit `commands.ts`                                                                                         | `packages/application/src/reports/report-ladder.ts`                        | Cheap                                                     |
 | A number that cannot be read       | A variant that says why                                                                                                                                    | Zero is a count that was read                                                                                                                        | Judgment                                                                   | Costly once the screen reads the report                   |
-| What `warn` does to `boros doctor` | Nothing: it ends with 1 only for `wrong`                                                                                                                   | The service and scripts read that status today                                                                                                       | `packages/cli/src/doctor.ts:65`                                            | Cheap                                                     |
+| What `warn` does to `boros doctor` | Nothing: it ends with 1 only for `wrong`                                                                                                                   | The service and scripts read that status today                                                                                                       | `packages/cli/src/commands/doctor.ts:65`                                   | Cheap                                                     |
 
 ## What each unit leaves alone
 

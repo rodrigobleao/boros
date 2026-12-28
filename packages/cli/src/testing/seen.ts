@@ -1,7 +1,7 @@
 import { type Places, type ProjectConfig, placesOf, streamOf } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
-import { compose } from "../compose.ts";
-import { historyLines } from "../history.ts";
+import { compose } from "../commands/compose.ts";
+import { historyLines } from "../history/history.ts";
 import type { TestInstallation } from "./installation.ts";
 
 /** What starts every line of a history: when the event happened. */

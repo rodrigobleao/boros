@@ -1,5 +1,5 @@
 import { RecordedTroubles } from "@boros/application/testing";
-import { atAPace } from "../readings.ts";
+import { atAPace } from "../shared/readings.ts";
 
 /** How many rounds the witness waits for: the first comes at once, so the later ones are those that count. */
 const WITNESS_ROUNDS = 3;

@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { handClock } from "@boros/application/testing";
 import type { CommitId } from "@boros/kernel";
 import { LOCK_FILE } from "../constants.ts";
-import type { InstallationNamed } from "../installation-flags.ts";
-import type { Holder } from "../instance-lock.ts";
-import { putRuntimeBack } from "../put-back.ts";
-import type { RuntimeOfBoros } from "../self-updates.ts";
+import type { InstallationNamed } from "../installation/installation-flags.ts";
+import type { Holder } from "../installation/instance-lock.ts";
+import { putRuntimeBack } from "../updates/put-back.ts";
+import type { RuntimeOfBoros } from "../updates/self-updates.ts";
 import { readEverythingIn } from "./everything-in.ts";
 import type { UpdateBench } from "./update-bench.ts";
 

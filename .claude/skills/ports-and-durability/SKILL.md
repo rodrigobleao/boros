@@ -16,7 +16,7 @@ description: How to write a use case, a port, an adapter or a job so that work s
   the work does. Decide which before you write it. A failed read is "not there" only for `ENOENT`.
 - A promise of a port is a case of its suite in `packages/application/src/testing/`, which the fake and
   the adapter both run. A case that asks twice expects the same answer.
-- Only `packages/cli/src/compose.ts` wires an adapter. A use case takes `Pick<Application, ...>`.
+- Only `packages/cli/src/commands/compose.ts` wires an adapter. A use case takes `Pick<Application, ...>`.
 
 ## How to think about it
 
@@ -53,7 +53,7 @@ to a process that holds a half-done state in a folder.
 A job is a process id with its start time (`packages/jobs/src/process-table.ts`), and every git that boros
 starts leaves a file named by its process and by its boros. A starting boros ends the work that no pending
 effect waits for (`stopStrays`). Check right before the act, after the last `await`: the lock of the data
-folder (`packages/cli/src/instance-lock.ts`) reads its holder, waits for `ps`, then removes the file, and a
+folder (`packages/cli/src/installation/instance-lock.ts`) reads its holder, waits for `ps`, then removes the file, and a
 second boros that starts in that gap is the case to think through.
 
 ### Tell a failure of the work from a failure of the world

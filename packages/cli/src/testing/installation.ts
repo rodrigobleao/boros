@@ -5,10 +5,10 @@ import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { PolicySchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { createRepository } from "@boros/workspace-git/testing";
-import { type Request, RequestSchema } from "../commands.ts";
+import { type Request, RequestSchema } from "../commands/commands.ts";
 import { DATABASE_FILE } from "../constants.ts";
-import { makeDataFolder } from "../folders.ts";
-import { type Settings, settingsFrom } from "../settings.ts";
+import { makeDataFolder } from "../installation/folders.ts";
+import { type Settings, settingsFrom } from "../installation/settings.ts";
 
 /**
  * The policy of the tests, as it is written in a file. The work is done by the runtime that follows

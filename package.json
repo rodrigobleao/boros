@@ -17,7 +17,7 @@
     "test": "node tools/verify/src/outside-a-run.ts && vitest run",
     "mutation": "node tools/mutation/src/cli.ts",
     "sweep": "node tools/sweep/src/cli.ts",
-    "check:sandbox": "vitest run packages/adapters/sandbox-srt/ packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.sandbox.config.ts",
+    "check:sandbox": "vitest run packages/adapters/sandbox-srt/ packages/cli/src/commands/tests/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.sandbox.config.ts",
     "check:dependencies": "pnpm audit --audit-level high",
     "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json"
   },

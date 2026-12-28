@@ -5,9 +5,9 @@ import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boro
 import { type TestApplication, testApplication } from "@boros/application/testing";
 import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, vi } from "vitest";
-import { carryOutCommandLine } from "../command-line.ts";
-import type { PartsOfCommandLine } from "../command-table.ts";
-import { type Settings, settingsFrom } from "../settings.ts";
+import { carryOutCommandLine } from "../commands/command-line.ts";
+import type { PartsOfCommandLine } from "../commands/command-table.ts";
+import { type Settings, settingsFrom } from "../installation/settings.ts";
 
 export const FIRST_LINE_OF_USAGE =
   "usage: boros <command> --project <project.json> [--data <folder>] [--policy <policy.yaml>]";

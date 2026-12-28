@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingsFrom } from "../settings.ts";
+import { settingsFrom } from "../installation/settings.ts";
 import { installTestProject, scenarioSettings, TEST_POLICY_FILE } from "./installation.ts";
 
 describe("the settings of a scenario", () => {

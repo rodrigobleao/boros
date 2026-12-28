@@ -12,13 +12,13 @@ description: How to change what boros shows a client or a person - the HTTP API 
   are held by clients and scripts: a refactor never renames one.
 - A refusal is data: a problem of its own kind, with the reason and the field that was wrong, never a
   sentence a client must parse.
-- A handler calls the front of the application, never a port. Only `packages/cli/src/compose.ts` wires
-  adapters.
-- A state is a word, never a mark: `doctor` still prints `--` for absent (`packages/cli/src/doctor.ts`),
+- A handler calls the front of the application, never a port. Only
+  `packages/cli/src/commands/compose.ts` wires adapters.
+- A state is a word, never a mark: `doctor` still prints `--` for absent (`packages/cli/src/commands/doctor.ts`),
   which a screen reader says as nothing.
 - A usage error is one line, `boros: <the word>: <what is wrong>`, not the whole usage.
 - A command that reads gets `--json`, printing the value the front answers, the same the API answers.
-- Print text from an issue, a gate or an agent through `harmless` (`packages/cli/src/history.ts`), so
+- Print text from an issue, a gate or an agent through `harmless` (`packages/cli/src/history/history.ts`), so
   that it cannot command a terminal.
 
 ## How to think about it
@@ -73,9 +73,10 @@ to do next": the guidelines for interfaces that analysis drew from published acc
 - What the document of the API says of each route and its problems: `packages/api/src/openapi.test.ts`.
 - A problem of the wrong shape: `packages/api/src/problems.test.ts`.
 - The API importing an adapter, or a package outside its layer: `boros/package-edge`.
-- The lines of a status and of the history: `packages/cli/src/status.test.ts`, `packages/cli/src/history.test.ts`.
-- Terminal sequences taken out of what the history prints: `packages/cli/src/history.test.ts`; nothing holds
-  the other commands yet.
+- The lines of a status and of the history: `packages/cli/src/commands/tests/status.test.ts`,
+  `packages/cli/src/history/tests/history.test.ts`.
+- Terminal sequences taken out of what the history prints: `packages/cli/src/history/tests/history.test.ts`;
+  nothing holds the other commands yet.
 
 Not held by any program yet: `--json` on every command that reads (a test over the table of commands is
 planned), the one-line usage error, and that output stays plain. The reviewer reads those.

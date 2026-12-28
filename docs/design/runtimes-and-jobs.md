@@ -40,7 +40,7 @@ What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), wh
 - `model`: the model that answered, which `docs/design/log-and-formats.md` puts here; step 2 of `#1922` writes it, and `runtime-claude` and `runtime-scripted` fill it.
 - `refusals`: a count for each reason of a closed set: `outside_workspace`, `reads_only`, `not_for_a_run` (three of the four answers of `approver.ts:33-53`), `denied_by_runtime`.
 - A sum of usages (`addUsage`, `run.ts:66`) carries none of these: who needs them counts over the events.
-- `NO_USAGE` (`run.ts:56`) stays the zero of a sum, and a runtime answers its zero turns only for a run whose agent had none: `run-as-job.ts:16` when the runtime threw, and `packages/cli/src/runtimes.ts:45` when there is no such runtime.
+- `NO_USAGE` (`run.ts:56`) stays the zero of a sum, and a runtime answers its zero turns only for a run whose agent had none: `run-as-job.ts:16` when the runtime threw, and `packages/cli/src/installation/runtimes.ts:45` when there is no such runtime.
   A session that spoke and left no result, and a run cut short with no report of its own, say `notKnown`.
 
 Why a run failed:
@@ -68,7 +68,7 @@ The Claude adapter:
 
 The jobs:
 
-- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/stop.ts:8-10`).
+- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/installation/stop.ts:8-10`).
 - Each caller keeps what is its own: the process runtime reads a stream and a run from the names, the gates adapter groups gates by round, `stop.ts` ends what it finds.
 - What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/at-work.ts:13`).
 - Two things mark a process as started by a job, also when it left the group of the job: the mark that it carries, and the list that the leader of the job keeps.
@@ -112,7 +112,7 @@ The jobs:
   So is a job that is over and started one under the same root that is still under way: what the inner one started belongs to both, and nothing of a job under way is ended.
   So is a machine that cannot be listed, with the root in the place of the folder: what was ended before is still answered.
 - `processesEndedAfterJobs`, in the same file, answers the same from the folders under a root alone: it ends nothing and lists nothing of the machine.
-- The two adapters put both behind the port `UnderWay`, and `underWayOf` (`packages/cli/src/compose.ts`) joins them in one list.
+- The two adapters put both behind the port `UnderWay`, and `underWayOf` (`packages/cli/src/commands/compose.ts`) joins them in one list.
   The process runtime answers a run for its own job, and the gates adapter answers a round for each of its gates and probes.
   The text that names a start is the folder under the root and the id of the start, since every start of an older boros has the same empty id.
   A folder whose names are no stream and effect has its processes ended too, and is answered for nobody; what could not be ended is answered with the folder, whatever its names.
@@ -137,7 +137,7 @@ The jobs:
 
 - `#2035` changes no file of the kernel and no field: it changes what is charged and what is put off, and deletes the branch for a limit of turns (`observer.ts:65-66`).
 - `#2036` changes no adapter, and gives no cause a rule of its own: only a refusal changes what comes next.
-- `#1816`, the adapters' part, ends no session and builds no limit; its first step also changes `packages/cli/src/runtimes.ts:45`.
+- `#1816`, the adapters' part, ends no session and builds no limit; its first step also changes `packages/cli/src/installation/runtimes.ts:45`.
 - `#1816`, the report's part, reads the fields and writes none.
 - `#2040` changes nothing that a session is offered; the tests of the adapter pass unchanged.
 - `#2042` adds the function and leaves its callers; `#2043` changes the callers and nothing else.

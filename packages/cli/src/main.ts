@@ -1,18 +1,18 @@
 import { quotasOf, reportOn, streamOf, summaryOver } from "@boros/application";
-import { backup, rehearse, restore } from "./backup.ts";
-import { carryOutCommandLine } from "./command-line.ts";
-import { overview, status, submit, tell, work } from "./commands.ts";
-import { CLOCK, compose, withPartsOfServing } from "./compose.ts";
-import { doctor } from "./doctor.ts";
-import { makeDataFolder } from "./folders.ts";
-import { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
-import { initiate } from "./init.ts";
-import { sayKeptCommit } from "./orders.ts";
-import { putRuntimeBack } from "./put-back.ts";
-import { addToken, loadAccess, serve } from "./serve.ts";
-import { service, thisMachine } from "./service.ts";
-import { loadSettings } from "./settings.ts";
-import { stopAll, waitForSignalToStop } from "./stop.ts";
+import { backup, rehearse, restore } from "./backups/backup.ts";
+import { carryOutCommandLine } from "./commands/command-line.ts";
+import { overview, status, submit, tell, work } from "./commands/commands.ts";
+import { CLOCK, compose, withPartsOfServing } from "./commands/compose.ts";
+import { doctor } from "./commands/doctor.ts";
+import { chooseTrunkFollowedWhileServing } from "./commands/followed-project.ts";
+import { initiate } from "./commands/init.ts";
+import { sayKeptCommit } from "./commands/orders.ts";
+import { makeDataFolder } from "./installation/folders.ts";
+import { loadSettings } from "./installation/settings.ts";
+import { stopAll, waitForSignalToStop } from "./installation/stop.ts";
+import { addToken, loadAccess, serve } from "./service/serve.ts";
+import { service, thisMachine } from "./service/service.ts";
+import { putRuntimeBack } from "./updates/put-back.ts";
 
 const WORDS_BEFORE_COMMAND_LINE = 2;
 

@@ -2,8 +2,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "vitest";
-import { DEFAULT_LISTEN } from "../serve.ts";
-import { type Machine, SERVICE_LABEL, type ServiceSettings, service } from "../service.ts";
+import { DEFAULT_LISTEN } from "../service/serve.ts";
+import { type Machine, SERVICE_LABEL, type ServiceSettings, service } from "../service/service.ts";
 
 export const UID = 501;
 

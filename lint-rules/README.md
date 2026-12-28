@@ -88,11 +88,11 @@ lists differ. Still held off:
 - `packages/adapters/workspace-git/src/git.ts`
 - `packages/adapters/workspace-git/src/marks.ts`
 - `packages/api/src/feed-ends.test.ts`
-- `packages/cli/src/doctor-machine.ts`
-- `packages/cli/src/instance-lock.ts`
-- `packages/cli/src/kill.test.ts`
-- `packages/cli/src/pull-requests-parked-scenario.test.ts`
-- `packages/cli/src/pull-requests-scenario.test.ts`
+- `packages/cli/src/doctor/doctor-machine.ts`
+- `packages/cli/src/installation/instance-lock.ts`
+- `packages/cli/src/scenarios/kill.test.ts`
+- `packages/cli/src/scenarios/pull-requests-parked-scenario.test.ts`
+- `packages/cli/src/scenarios/pull-requests-scenario.test.ts`
 - `packages/jobs/src/process-table.ts`
 
 `boros/no-fixed-wait` refuses an `await` of `sleep`, `setTimeout` or `delay` called by that name, or of a

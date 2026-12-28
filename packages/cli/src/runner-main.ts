@@ -1,5 +1,5 @@
 import { runAsJob } from "@boros/runtime-process";
-import { runtimeFor } from "./runtimes.ts";
+import { runtimeFor } from "./installation/runtimes.ts";
 
 /**
  * The entry point of the process that carries out one run: `node runner-main.ts <folder of the run>`.

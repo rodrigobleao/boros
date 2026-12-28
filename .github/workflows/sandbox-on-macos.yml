@@ -22,4 +22,4 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test packages/adapters/sandbox-srt/ packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts
+      - run: pnpm test packages/adapters/sandbox-srt/ packages/cli/src/commands/tests/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts

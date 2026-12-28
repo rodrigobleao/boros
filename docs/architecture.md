@@ -998,7 +998,7 @@ A round that something ended while a gate of it was under way, or between two of
 The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
 The use case `rehearseTrunk`, in `packages/application/src/queue/rehearsal.ts`, does that for one project: it makes a workspace of the trunk as the one of a stream is made, takes a candidate, runs the setup and the held gates, and answers what came of it.
 Two parts of boros call it.
-`rehearseProjectsOnTheirTrunk`, in `packages/cli/src/trunk-rehearsals.ts`, does for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
+`rehearseProjectsOnTheirTrunk`, in `packages/cli/src/commands/trunk-rehearsals.ts`, does for the projects of an installation, and `boros doctor --rehearse` asks for that: "Looking at an installation" says what the command does.
 A boros that follows its own trunk runs that command of each new commit before it takes it.
 The work loop does for a project whose queue is stopped, as "A stopped queue is rehearsed until it passes" says.
 The rehearsal of a backup, `boros rehearse`, is another thing.
@@ -1015,7 +1015,7 @@ The rehearsal of a backup, `boros rehearse`, is another thing.
 - Its stream and its rounds have names made from the project, the same at every rehearsal, that start with `rehearsal-` and end in a digest.
   A rehearsal starts by clearing what one that was killed left under them, and never touches the workspace of a stream.
   So two rehearsals of one project at the same time would clear each other's work: whoever calls it asks for one at a time.
-  `takeRehearsalLock`, in `packages/cli/src/instance-lock.ts`, is how: it takes the file `rehearsal.lock` of the data folder, or answers which living process holds it.
+  `takeRehearsalLock`, in `packages/cli/src/installation/instance-lock.ts`, is how: it takes the file `rehearsal.lock` of the data folder, or answers which living process holds it.
   The application asks for the same lock through a port, `RehearsalTurns`, so the rehearsal of a doctor and the one of a `boros serve` never run at once.
   That lock and `run.lock`, the one of the boros that works in the data folder, do not know each other, so a rehearsal can work beside a `boros serve`.
 - It can be told to stop: the command under way is ended, everything is cleared and the answer says that it was stopped.
@@ -1680,9 +1680,9 @@ The application asks for it at the first, `AgentRuntime`: what starts a run, or 
 One adapter stands behind it, and makes each run a job.
 Inside the process of that job the run is carried out at the second, `VendorRuntime`: by Claude, or by the runtime that follows a script.
 It can be told to stop there, and it remembers nothing.
-The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/runtimes.ts`.
+The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/installation/runtimes.ts`.
 
-Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/reports/quota.ts`, which the command line answers from `packages/cli/src/runtimes.ts`.
+Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/reports/quota.ts`, which the command line answers from `packages/cli/src/installation/runtimes.ts`.
 Only Claude has such a reading, and `boros quota` takes it from the adapter of Claude, through that same file.
 That port has no contract suite.
 
@@ -1711,7 +1711,7 @@ With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
 Whether this machine can hold a gate in the sandbox is found out by holding two commands there as a gate is held, node and a git that lists the tracked files: the answer is no when either does not end with 0, or when what they need cannot be made, as on a machine with no git.
 They run in a closed home made for the question, with a workspace, a folder for each job and a repository apart from each other in it: the workspace is always opened, so one folder in the place of all of them would hide what is still closed.
-One function, `makeWorkspacesAndGates` in `packages/cli/src/compose.ts`, makes the workspaces and the gates of a data folder with the isolation that holds them.
+One function, `makeWorkspacesAndGates` in `packages/cli/src/commands/compose.ts`, makes the workspaces and the gates of a data folder with the isolation that holds them.
 It opens no database, makes no folder and starts nothing, so a part of boros that may not open the database can still hold a gate exactly as one of a stream is held.
 
 A project may name a container, and then its gates run there and not in the workspace.
@@ -1874,7 +1874,7 @@ A workspace where something is at work or half done is not shelved, and boros sa
 Both call one use case, `packages/application/src/installation/checkup.ts`.
 It asks each part of the installation to look at itself, at the same time, and gathers what they found in the order of the parts.
 A part stands behind a port of one method, `Examinable`, which each adapter implements for what it knows of its own technology.
-The command line implements it for what only it knows, and wires the parts in `packages/cli/src/doctor-parts.ts`.
+The command line implements it for what only it knows, and wires the parts in `packages/cli/src/doctor/doctor-parts.ts`.
 A part that fails is itself a finding, and keeps no other from looking.
 
 A look changes nothing, spends nothing and asks nobody.

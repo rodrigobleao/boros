@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { MS_PER_MINUTE } from "@boros/kernel";
-import { acquireInstanceLock, workingIn } from "../instance-lock.ts";
-import { waitForSignalToStop } from "../stop.ts";
+import { acquireInstanceLock, workingIn } from "../installation/instance-lock.ts";
+import { waitForSignalToStop } from "../installation/stop.ts";
 
 const LOOK_AGAIN_MS = 10;
 const LONGEST_AT_WORK_MS = 10 * MS_PER_MINUTE;

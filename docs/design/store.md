@@ -23,12 +23,12 @@ In the order a release by readiness reaches them.
 Opening a database:
 
 - Building `SqliteStore` no longer changes the tables of a database that holds work: the call at `sqlite-store.ts:182` goes.
-- `bringUpToDate` (`sqlite-store.ts:190`) is public, and it is called by whoever holds the lock of the data folder, after taking it: `packages/cli/src/commands.ts:89` and `packages/cli/src/serve.ts:103`.
-- A rehearsal brings its own scratch copy up to date (`packages/cli/src/backup.ts:71` and `:158`): no boros works on a copy.
+- `bringUpToDate` (`sqlite-store.ts:190`) is public, and it is called by whoever holds the lock of the data folder, after taking it: `packages/cli/src/commands/commands.ts:89` and `packages/cli/src/service/serve.ts:103`.
+- A rehearsal brings its own scratch copy up to date (`packages/cli/src/backups/backup.ts:71` and `:158`): no boros works on a copy.
 - A store that is behind refuses every use with one sentence, and reads nothing: `This database is at version N and this boros knows version M: restart the service, and the boros that works brings it up to date after copying it. Nothing was read and nothing was changed.`
 - A file with no table yet is made at once by the command that starts an installation, as today: no boros runs on a file that was not there.
 - The port `WorkStore` does not change for this: the command line builds the adapter and takes the lock, so it asks the adapter.
-- The store is built in four places, `packages/cli/src/compose.ts:98` and `backup.ts:71`, `:105`, `:158`: the rule holds at each.
+- The store is built in four places, `packages/cli/src/commands/compose.ts:98` and `packages/cli/src/backups/backup.ts:71`, `:105`, `:158`: the rule holds at each.
 
 The tables:
 

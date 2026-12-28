@@ -28,7 +28,7 @@ dying at any call to the outside world".
   stream in the trunk once, each step committed once and the end told under one id.
 - Nothing lists those calls by hand. The first test of the group counts them, so a call that someone
   adds and does not die at fails it, and [`deaths.ts`](../packages/application/src/testing/deaths.ts)
-  dies at every method that a port gets. [`death.test.ts`](../packages/cli/src/death.test.ts) does the
+  dies at every method that a port gets. [`death.test.ts`](../packages/cli/src/scenarios/death.test.ts) does the
   same with a real git and a real database.
 
 ## 3. One contract, passed by git and by the fake

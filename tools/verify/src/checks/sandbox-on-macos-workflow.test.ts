@@ -5,7 +5,7 @@ import { readWorkflow, type Workflow } from "./workflow-shape.ts";
 
 const NAME_OF_THE_WORKFLOW_AND_ITS_JOB = "sandbox-on-macos";
 const TESTS_OF_THE_SANDBOX =
-  "pnpm test packages/adapters/sandbox-srt/ packages/cli/src/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts";
+  "pnpm test packages/adapters/sandbox-srt/ packages/cli/src/commands/tests/trunk-rehearsals-sandbox-scenario.test.ts --retry=1 --config vitest.forge.config.ts";
 
 const text = readTextOfWorkflow(SANDBOX_WORKFLOW_PATH);
 

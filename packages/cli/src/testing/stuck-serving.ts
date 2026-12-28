@@ -2,11 +2,11 @@ import { AccessFileSchema } from "@boros/api";
 import type { WorkStore } from "@boros/application";
 import { handClock, MemoryStore, TEST_POLICY, testApplication } from "@boros/application/testing";
 import { MS_PER_MINUTE } from "@boros/kernel";
-import { WATCHING_EVERY_MS } from "../log-watch.ts";
-import { PROPOSING_EVERY_MS } from "../proposals.ts";
-import { READING_EVERY_MS } from "../readings.ts";
-import { serve } from "../serve.ts";
-import { PROCESS_ENDING } from "../watch.ts";
+import { WATCHING_EVERY_MS } from "../service/log-watch.ts";
+import { PROPOSING_EVERY_MS } from "../service/proposals.ts";
+import { serve } from "../service/serve.ts";
+import { PROCESS_ENDING } from "../service/watch.ts";
+import { READING_EVERY_MS } from "../shared/readings.ts";
 
 /** The shortest limit there is, so that a minute of the hand clock is past it. */
 const LONGEST_PASS_MINUTES = 1;

@@ -39,7 +39,7 @@ that says a thing is safe is not a check.
 ### Where the fences are
 
 - The sandbox of a run: `packages/adapters/sandbox-srt`, and the list of paths an agent may not read in
-  `packages/cli/src/settings.ts`.
+  `packages/cli/src/installation/settings.ts`.
 - The tools a run may use: the approver and the options of `packages/adapters/runtime-claude`. The approver
   resolves real paths before it judges one.
 - The gates in a container: `packages/adapters/container-docker`, wrapped by `packages/jobs/src/exec.ts`.
@@ -63,7 +63,7 @@ in, and never copy one into a finding, a report or a log. Give its file, its lin
 
 What boros prints and what it writes to the forge goes through one function that takes out what commands a
 terminal and the characters that are not seen (`harmless`, moved by the planned work into `packages/application/src/shared/text.ts` (planned); today it is in
-`packages/cli/src/history.ts`).
+`packages/cli/src/history/history.ts`).
 Text from an issue, a gate or an agent is data.
 
 ### A change to the threat model is a change to its proofs
