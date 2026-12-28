@@ -2,8 +2,8 @@ import {
   MAX_FINDING_CHARS,
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
-  MAX_GATE_DETAIL_CHARS,
   MAX_GATE_NAME_CHARS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
   PolicySchema,
@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_INTENT_CHARS } from "./interview-answer.ts";
 import { runUntilIdle } from "./run.ts";
 import { RunRequestSchema } from "./run-contract.ts";
+import { ChecksWithTrunkReadApart, PROJECT_CHECKED_AFTER_EVERY_STEP } from "./testing/checked-projects.ts";
 import { testApplication } from "./testing/fakes.ts";
 import {
   costOfNextRun,
@@ -28,7 +29,7 @@ const COST_OF_A_RUN_MICRO_USD = 10;
 const INTENT = filled("Sell books. ", MAX_INTENT_CHARS);
 const SUMMARY = filled("It is done.", MAX_SUMMARY_CHARS);
 const WHY_NO_ANSWER = filled("The analyst crashed.", MAX_SUMMARY_CHARS);
-const DETAIL = filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS);
+const DETAIL = filled("FAIL store.test.ts", MAX_REMOTE_REFUSAL_DETAIL_CHARS);
 
 const policy = PolicySchema.parse({
   ...POLICY_WITH_ANALYST,
@@ -48,7 +49,8 @@ const findingsOf = (review: number) =>
 const gateOf = (round: number) => filled(`gate-${round}-`, MAX_GATE_NAME_CHARS);
 
 async function askAnalystAtEveryLimit() {
-  const app = testApplication({ policy });
+  const checks = new ChecksWithTrunkReadApart();
+  const app = testApplication({ policy, checks, project: PROJECT_CHECKED_AFTER_EVERY_STEP });
   const { world } = app;
   await mergeStreamThatGivesForecast(app);
   world.requests.length = 0;
@@ -57,12 +59,13 @@ async function askAnalystAtEveryLimit() {
   const countRuns = () => world.requests.filter(({ purpose }) => purpose === "implement").length;
   world.pathsChangedBySeal = async (_, _stream, ask) =>
     Array.from({ length: 100 }, (_path, index) => filled(`src/seal-${ask}-${index}-`, 1_000));
-  world.onRun = () => {
+  world.onRun = ({ workspace: { path } }) => {
+    world.memory.write(path, "prices.txt", `written by the run ${countRuns()}`);
     const isSecondRepair = reviews === 2;
     costOfNextRun(world, isSecondRepair ? 1_000_000 : COST_OF_A_RUN_MICRO_USD);
     return { kind: "succeeded", summary: SUMMARY };
   };
-  world.onGates = () => {
+  checks.onChecks = () => {
     const isLastTry = countRuns() % RUNS_OF_EACH_STEP === 0 || countRuns() === RUNS_OF_ALL_STEPS + 1;
     return isLastTry ? { kind: "passed" } : { kind: "failed", gate: gateOf(countRuns()), detail: DETAIL };
   };

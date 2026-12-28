@@ -1,6 +1,6 @@
 import {
   EffectIdSchema,
-  MAX_GATE_DETAIL_CHARS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MS_PER_MINUTE,
   type Plan,
   PolicySchema,
@@ -101,7 +101,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     checks.onChecks = () => ({
       kind: "failed",
       gate: "verify",
-      detail: `${heading}${"x".repeat(MAX_GATE_DETAIL_CHARS)}the last words`,
+      detail: `${heading}${"x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS)}the last words`,
     });
     const app = testApplication({ project: checked, checks });
     await passedHere(app);
@@ -110,7 +110,7 @@ describe("a stream whose gates passed on this machine, waiting for the checks at
     const last = (await historyOf(app, stream)).at(-1)?.body;
     if (last?.type !== "GatesAskedAgain") throw new Error("The gates were not asked again.");
     expect(last).toMatchObject({ purpose: "step", gate: "verify" });
-    expect(last.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
+    expect(last.detail).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     expect(last.detail.startsWith(`${heading}[what came between is not shown]\nx`)).toBe(true);
     expect(last.detail.endsWith("the last words")).toBe(true);
     expect(await onlyPending(app)).toMatchObject({ effect: { kind: "RunGates", purpose: "step" } });

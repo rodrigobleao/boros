@@ -1,4 +1,4 @@
-import { type GateOutcome, MAX_GATE_DETAIL_CHARS, PlanSchema, PolicySchema } from "@boros/kernel";
+import { type GateOutcome, MAX_REMOTE_REFUSAL_DETAIL_CHARS, PlanSchema, PolicySchema } from "@boros/kernel";
 import { describe, expect, it, vi } from "vitest";
 import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
 import { runUntilIdle } from "./run.ts";
@@ -195,7 +195,7 @@ describe("a whole change of three steps that the checks at the remote refuse", (
 
     const [refusal] = await refusalsIn(app);
     expect(refusal).toMatchObject({ writtenBySteps: [0] });
-    expect(refusal?.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
+    expect(refusal?.detail).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     expect(refusal?.detail).not.toContain("src/step-1.ts");
   });
 

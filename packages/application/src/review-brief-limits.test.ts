@@ -4,9 +4,9 @@ import {
   MAX_FINDING_CHARS,
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
-  MAX_GATE_DETAIL_CHARS,
   MAX_GATE_NAME_CHARS,
   MAX_NAMED_OUTSIDE_PATHS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
   NO_USAGE,
@@ -19,13 +19,9 @@ import { MAX_INTENT_CHARS } from "./interview-answer.ts";
 import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { BriefSchema, RunRequestSchema } from "./run-contract.ts";
-import {
-  NO_REPLAN_POLICY,
-  TEST_POLICY,
-  TEST_PROJECT,
-  type TestApplication,
-  testApplication,
-} from "./testing/fakes.ts";
+import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "./testing/checked-projects.ts";
+import { DONE } from "./testing/endings.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { fromOwner, open, statusOf, stream } from "./testing/requests.ts";
 
 const NOTE_LIMIT_CHARS = 1_000;
@@ -61,7 +57,10 @@ const INTENT = filled(`${notesNamed.join(" ")} `, MAX_INTENT_CHARS);
 const GUIDANCE = filled("Leave style to the linter.", 5_000);
 const COMMENT_RULE = filled("No comments but the kinds a program reads.", 1_500);
 const NO_VERDICT = filled("The reviewer said nothing.", MAX_SUMMARY_CHARS);
-const REFUSAL = { kind: "failed", detail: filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS) } as const;
+const REFUSAL = {
+  kind: "failed",
+  detail: filled("FAIL store.test.ts", MAX_REMOTE_REFUSAL_DETAIL_CHARS),
+} as const;
 
 const assumptions = Array.from({ length: MAX_ASSUMPTIONS }, (_, index) =>
   filled(`Assumption ${index}.`, MAX_SUMMARY_CHARS),
@@ -82,7 +81,7 @@ const reviewNotes = Array.from({ length: MAX_REVIEW_NOTES }, (_, index) =>
   filled(`Review note ${index}.`, MAX_REVIEW_NOTE_CHARS),
 );
 const project = ProjectConfigSchema.parse({
-  ...TEST_PROJECT,
+  ...PROJECT_CHECKED_ONCE_WHOLE,
   gates,
   reviewNotes,
   trunk: filled("main", 200),
@@ -114,14 +113,19 @@ function changeOfManyJudges() {
 }
 
 async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
-  const tested = testApplication({ policy: withReviewer, project });
+  const checks = new ChecksWithTrunkReadApart();
+  const tested = testApplication({ policy: withReviewer, project, checks });
   const app = { ...tested, skills: { ...tested.skills, review: GUIDANCE } };
   app.world.pathsChangedBySeal = async () => changedOutside;
   app.world.onChange = changeOfManyJudges;
   app.world.memory.repository.land("AGENTS.md", `${COMMENT_RULE}${"x".repeat(100_000)}`);
   for (const path of notesNamed) app.world.memory.repository.land(path, wordsOfNote(path));
-  app.world.onGates = () =>
-    app.world.rounds.length % 2 === 1 ? { ...REFUSAL, gate: flakyGate } : { kind: "passed" };
+  app.world.onRun = ({ workspace: { path } }) => {
+    app.world.memory.write(path, "prices.txt", `written by the run ${app.world.requests.length}`);
+    return DONE;
+  };
+  checks.onChecks = () =>
+    checks.judged.length % 2 === 1 ? { ...REFUSAL, gate: flakyGate } : { kind: "passed" };
   let reviews = 0;
   app.world.onReview = () => {
     reviews += 1;

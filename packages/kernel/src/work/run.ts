@@ -13,6 +13,9 @@ export const MAX_SESSION_CHARS = 200;
 /** The end of what a gate printed: enough to see which check failed without opening the file. */
 export const MAX_GATE_DETAIL_CHARS = 2_000;
 
+// why: a log may hold a refusal as long as this, and with a smaller limit it could not be read again; held by "is still read when it is 6,000 characters long, as a log may hold it"
+export const MAX_REMOTE_REFUSAL_DETAIL_CHARS = 6_000;
+
 /** The name of a runtime, as the entry point registers it. The kernel never learns which vendors exist. */
 export const RuntimeNameSchema = z
   .string()
@@ -144,7 +147,7 @@ export const FindingsSchema = z.array(FindingSchema).min(1).max(MAX_FINDINGS);
 /** What a gate said when it refused the work: which gate, and the end of what it printed. */
 export const GateFailureSchema = z.object({
   gate: GateNameSchema,
-  detail: z.string().max(MAX_GATE_DETAIL_CHARS),
+  detail: z.string().max(MAX_REMOTE_REFUSAL_DETAIL_CHARS),
 });
 export type GateFailure = z.infer<typeof GateFailureSchema>;
 

@@ -1,4 +1,4 @@
-import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
+import { MAX_REMOTE_REFUSAL_DETAIL_CHARS, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
@@ -170,7 +170,7 @@ describe("the checks of a project that run where its remote is", () => {
 
   it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
     const checks = new FakeChecks();
-    const long = `The check verify ended as failure.\n${"x".repeat(5_000)}the last words`;
+    const long = `The check verify ended as failure.\n${"x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS)}the last words`;
     checks.onChecks = () => ({ kind: "failed", gate: "verify", detail: long });
     const app = testApplication({
       project: checked,

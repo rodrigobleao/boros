@@ -6,7 +6,7 @@ import { apply } from "../testing/walk.ts";
 import { StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
 import { MAX_GATE_NAME_CHARS, MAX_SUMMARY_CHARS } from "./plan.ts";
-import { MAX_GATE_DETAIL_CHARS, NO_USAGE } from "./run.ts";
+import { MAX_REMOTE_REFUSAL_DETAIL_CHARS, NO_USAGE } from "./run.ts";
 
 const SAID = { gate: "install", detail: "The program ended before it said anything." };
 const setupCouldNotRun = {
@@ -52,7 +52,7 @@ describe("what the park of a setup that could not run says", () => {
   it("names the command and begins as the report did when both are as long as they may be, and is read again so", () => {
     const longest = atItsLimits(addressed(running, setupCouldNotRun));
     const gate = filled(SAID.gate, MAX_GATE_NAME_CHARS);
-    const detail = filled(SAID.detail, MAX_GATE_DETAIL_CHARS);
+    const detail = filled(SAID.detail, MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     expect(longest).toMatchObject({ outcome: { kind: "setup_could_not_run", gate, detail } });
     const { events } = apply(running, longest, TEST_POLICY);
     expect(events).toEqual([
@@ -69,12 +69,12 @@ describe("what the park of a setup that could not run says", () => {
   it.each([
     { of: "the report", isRead: (part: object) => isReportRead(part) },
     { of: "the event", isRead: (part: object) => isEventRead(part) },
-  ])("holds the command and the detail of $of to the limits of a gate", ({ isRead }) => {
+  ])("holds the command and the detail of $of to the limits of a refusal", ({ isRead }) => {
     expect(isRead({ gate: "g".repeat(MAX_GATE_NAME_CHARS) })).toBe(true);
     expect(isRead({ gate: "g".repeat(MAX_GATE_NAME_CHARS + 1) })).toBe(false);
     expect(isRead({ gate: undefined })).toBe(false);
-    expect(isRead({ detail: "x".repeat(MAX_GATE_DETAIL_CHARS) })).toBe(true);
-    expect(isRead({ detail: "x".repeat(MAX_GATE_DETAIL_CHARS + 1) })).toBe(false);
+    expect(isRead({ detail: "x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS) })).toBe(true);
+    expect(isRead({ detail: "x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS + 1) })).toBe(false);
     expect(isRead({ detail: undefined })).toBe(false);
   });
 

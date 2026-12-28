@@ -38,8 +38,8 @@ import {
   MAX_FINDING_CHARS,
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
-  MAX_GATE_DETAIL_CHARS,
   MAX_PASSED_GATES,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_SESSION_CHARS,
 } from "../work/run.ts";
 import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../work/step-paths.ts";
@@ -162,7 +162,7 @@ function fullPlanning(outcome: PlanningOutcome): PlanningOutcome {
 }
 
 function fullGateFailure({ gate, detail }: GateFailure): GateFailure {
-  return { gate: filled(gate, MAX_GATE_NAME_CHARS), detail: filled(detail, MAX_GATE_DETAIL_CHARS) };
+  return { gate: filled(gate, MAX_GATE_NAME_CHARS), detail: filled(detail, MAX_REMOTE_REFUSAL_DETAIL_CHARS) };
 }
 
 function fullRun(outcome: RunOutcome): RunOutcome {
@@ -210,7 +210,7 @@ function fullTrunk(outcome: TrunkOutcome): TrunkOutcome {
   return {
     ...outcome,
     gate: filled(outcome.gate, MAX_GATE_NAME_CHARS),
-    detail: filled(outcome.detail, MAX_GATE_DETAIL_CHARS),
+    detail: filled(outcome.detail, MAX_REMOTE_REFUSAL_DETAIL_CHARS),
   };
 }
 

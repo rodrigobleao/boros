@@ -1,4 +1,4 @@
-import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { type RefusingCheck, shareDetailAmongRefusingChecks } from "./refusing-checks.ts";
 
@@ -28,7 +28,7 @@ function expectEveryCheckToldOrNamed(checks: readonly RefusingCheck[], closing: 
   const namesOfRest = sentenceOfRest.slice(OPENING_OF_REST.length, -".".length).split(", ");
   expect([...told.map(({ name }) => name), ...namesOfRest]).toEqual(checks.map(({ name }) => name));
   expect(after).toEqual(closing);
-  expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+  expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
 }
 
 describe("the detail of a refusal by the shards of a mutation gate and the check that sums them up", () => {
@@ -43,10 +43,12 @@ describe("the detail of a refusal by the shards of a mutation gate and the check
     expect(detail).not.toContain("refused the work too");
   });
 
-  it("names all seventeen checks when sixteen shards refused, the first ones with the end of what they printed", () => {
+  it("names all seventeen checks when sixteen shards refused, the first fifteen with the end of what they printed", () => {
     const checks = refusingGateOfShards(16);
     expect(checks).toHaveLength(17);
     expectEveryCheckToldOrNamed(checks, []);
+    const endsTold = shareDetailAmongRefusingChecks(checks, []).split(CUT_START).slice(1);
+    expect(endsTold).toHaveLength(15);
   });
 
   it("names all seventeen checks also before sentences that name the other checks of the workflow", () => {

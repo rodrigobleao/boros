@@ -1,4 +1,4 @@
-import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
 import { MARK_OF_CUT_START } from "./carry-out-gates.ts";
 
@@ -8,12 +8,12 @@ export type RefusingCheck = {
   readonly printed: string;
 };
 
-// why: with a larger one, some of the checks that refuse a small change, four shards and the one that sums them up, would only be named; held by "gives the end of each of the five checks when four shards refused"
+// why: with a larger one, more of the checks that refuse a large change, sixteen shards and the one that sums them up, would only be named; held by "names all seventeen checks when sixteen shards refused, the first fifteen with the end of what they printed"
 export const LEAST_USEFUL_SHARE_CHARS = 200;
 
 const MAX_HEADING_AMONG_SEVERAL_CHARS = 1_000;
 
-// why: the longest sentence is cut first, so with too small a room the one that names the rest of seventeen refusing checks would lose names; held by "names all seventeen checks also before sentences that name the other checks of the workflow"
+// why: the longest sentence is cut first, so with too small a room the one that names the checks that did not end well would lose names beside seventeen that refused; held by "names all seventeen checks also before sentences that name the other checks of the workflow"
 const MAX_SENTENCES_NAMING_CHECKS_CHARS = 600;
 
 function findEqualShare(lengths: readonly number[], roomChars: number): number {
@@ -72,7 +72,7 @@ function tellFirstChecksWithEnds(
   const sentences = cutSentencesToTheirRoom([...sentenceOfRest, ...closing]);
   const shareChars = findEqualShare(
     told.map(({ printed }) => printed.length),
-    MAX_GATE_DETAIL_CHARS - measureWithoutEnds(told, sentences),
+    MAX_REMOTE_REFUSAL_DETAIL_CHARS - measureWithoutEnds(told, sentences),
   );
   return { shareChars, detail: composeDetail(told, sentences, shareChars) };
 }
@@ -82,7 +82,7 @@ export function shareDetailAmongRefusingChecks(
   closing: readonly string[],
 ): string {
   const whole = composeDetail(refusing, closing);
-  if (refusing.length === 1 || whole.length <= MAX_GATE_DETAIL_CHARS) return whole;
+  if (refusing.length === 1 || whole.length <= MAX_REMOTE_REFUSAL_DETAIL_CHARS) return whole;
   let count = refusing.length;
   let telling = tellFirstChecksWithEnds(refusing, count, closing);
   while (telling.shareChars < LEAST_USEFUL_SHARE_CHARS) {

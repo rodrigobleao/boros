@@ -997,7 +997,8 @@ Then it waits for the checks of that commit and takes them for gates: a check th
 A refusal is answered only when every check listed for that commit has ended, or as soon as one of them is past its time, and then its last words name the checks that did not end in the time of the project, and apart from those any other that had not ended.
 Answered sooner, it would bring a push of the retry that cancels the checks still at work, and each round would show what one check found and hide the rest.
 When several checks refused, the refusal gives each of them in turn: which check it is, how it ended, where it is seen and the end of what it printed, or that without the end when its log cannot be had.
-All of it fits in the 2,000 characters that a report keeps, so the report does not cut it again.
+All of it fits in the 6,000 characters that the report of a refusal by these checks keeps, so the report does not cut it again.
+The report of a gate of this machine keeps 2,000, and so does that of anything that could not run.
 What the headings and the closing sentences leave of that room is shared alike by the ends, and what one does not use goes to the others, so a long end never pushes out a short one.
 An end that is longer than its share loses its start, with a mark there.
 When a share would be too small to be of use, the first checks in order are given with their ends, and the others are only named.

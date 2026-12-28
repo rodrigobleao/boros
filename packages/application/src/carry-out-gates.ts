@@ -1,5 +1,5 @@
 import type { Answer, CommitId, Effect, GateOutcome, StreamId } from "@boros/kernel";
-import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { GateNameSchema, MAX_GATE_DETAIL_CHARS, MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
 import { requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
@@ -68,15 +68,17 @@ export function keepBeginningOfDetail(detail: string): string {
  */
 export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, GateRefusal>>(
   outcome: Unrefused | GateRefusal,
+  maxRefusalChars = MAX_GATE_DETAIL_CHARS,
 ): Unrefused | GateRefusal {
-  if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
+  if (outcome.kind === "passed") return outcome;
   const { detail } = outcome;
   if (outcome.kind === "could_not_run") return { ...outcome, detail: keepBeginningOfDetail(detail) };
+  if (detail.length <= maxRefusalChars) return outcome;
   // Nothing, for output of one line: no line ends in it.
   const heading = detail.slice(0, detail.indexOf("\n") + 1);
   const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
   const start = isKept ? `${heading}${GAP_MARK}` : MARK_OF_CUT_START;
-  return { ...outcome, detail: `${start}${detail.slice(start.length - MAX_GATE_DETAIL_CHARS)}` };
+  return { ...outcome, detail: `${start}${detail.slice(start.length - maxRefusalChars)}` };
 }
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
@@ -217,5 +219,8 @@ export async function carryOutChecks(
     ? await nameStepsThatWroteRefusedLines(app, project, stream, sentOnTrunk, there)
     : there;
   const outcome = namingWhatPassed(answered, project, { commit: judged, remote: true });
-  return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
+  return {
+    type: "ReportGates",
+    outcome: cutDetailToReportLength(outcome, MAX_REMOTE_REFUSAL_DETAIL_CHARS),
+  };
 }

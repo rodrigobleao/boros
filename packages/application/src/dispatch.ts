@@ -6,6 +6,7 @@ import {
   isCouldNotRun,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_SUMMARY_CHARS,
   nextEffectTryAt,
   type Place,
@@ -118,8 +119,9 @@ async function judgeTrunkAtCommit(
   commit: CommitId,
 ): Promise<TrunkOutcome> {
   try {
+    const judged = await app.checks.judgeTrunk(project, commit);
     // why: a refusal longer than the log holds would never be recorded; held by "is red when a check printed more than the log holds, with its first line and the end of what it printed"
-    const outcome = cutDetailToReportLength(await app.checks.judgeTrunk(project, commit));
+    const outcome = cutDetailToReportLength(judged, MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {

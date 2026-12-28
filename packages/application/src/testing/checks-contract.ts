@@ -1,4 +1,4 @@
-import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { GateNameSchema, MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { describeChecksStartedLate } from "./checks-started-late-contract.ts";
 import { failureOf, type MakeChecks, refusalOf, WHY } from "./checks-under-test.ts";
@@ -83,21 +83,25 @@ export function describeRemoteChecks(name: string, make: MakeChecks): void {
         const { checks, project, commit } = await make();
         const whole = Array.from({ length: 20 }, (_, line) => `price.ts:${line + 1}: ${WHY}`).join("\n");
         const refused = await commit([
-          { kind: "refused", name: long, why: `${"x".repeat(2 * MAX_GATE_DETAIL_CHARS)}the last words` },
+          {
+            kind: "refused",
+            name: long,
+            why: `${"x".repeat(2 * MAX_REMOTE_REFUSAL_DETAIL_CHARS)}the last words`,
+          },
           { kind: "refused", name: short, why: whole },
         ]);
         const { gate, detail } = refusalOf(await checks.judge(project, refused));
         expect(gate).toBe("audit");
         expect(detail).toContain(`\n${whole}`);
         expect(detail).toContain("xthe last words");
-        expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+        expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
       },
     );
 
     it("name each check that refused the work when they are too many to give the end of what each printed", async () => {
       const { checks, project, commit } = await make();
       const names = Array.from({ length: 30 }, (_, index) => `check-${index + 10}`);
-      const why = "x".repeat(MAX_GATE_DETAIL_CHARS);
+      const why = "x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
       const refused = await commit(names.map((name) => ({ kind: "refused", name, why })));
       const { detail } = refusalOf(await checks.judge(project, refused));
       for (const name of names) expect(detail).toContain(name);

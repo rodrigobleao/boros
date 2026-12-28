@@ -8,9 +8,9 @@ import {
   MAX_FINDING_CHARS,
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
-  MAX_GATE_DETAIL_CHARS,
   MAX_GATE_NAME_CHARS,
   MAX_INSTRUCTIONS_CHARS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
   MAX_TITLE_CHARS,
   MS_PER_MINUTE,
@@ -40,7 +40,7 @@ const gates = Array.from({ length: 12 }, (_, index) =>
 const refusals: GateFailure[] = gates.map(({ name }) => ({
   kind: "gate_failed",
   gate: name,
-  detail: filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS),
+  detail: filled("FAIL store.test.ts", MAX_REMOTE_REFUSAL_DETAIL_CHARS),
 }));
 const findings = Array.from({ length: MAX_FINDINGS }, (_, index) => ({
   path: filled(`src/model-${index}.ts`, MAX_FINDING_PATH_CHARS),
@@ -128,7 +128,7 @@ describe("the largest brief with what boros does by itself in it", () => {
   it("parses for a run that answers the remote refusing lines of every step of a full plan", () => {
     const plan = fullPlanOf(MAX_STEPS);
     const writtenBySteps = plan.map((_, step) => step);
-    const detail = filled("FAIL store.test.ts", MAX_GATE_DETAIL_CHARS);
+    const detail = filled("FAIL store.test.ts", MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     const refused: Feedback = { kind: "change_refused", gate: "mutation", detail, writtenBySteps };
     const brief = briefOf({
       intent,

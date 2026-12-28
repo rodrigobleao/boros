@@ -1,4 +1,4 @@
-import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { type GateOutcome, MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { cutDetailToReportLength } from "./carry-out-gates.ts";
@@ -39,7 +39,7 @@ describe("the detail of a refusal by several checks", () => {
     ];
     const told =
       "The check static refused.\ntoo long a file\nThe check audit refused.\nThe check verify refused.\n1 failed\n\n";
-    const closing = "z".repeat(MAX_GATE_DETAIL_CHARS - told.length);
+    const closing = "z".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS - told.length);
 
     expect(shareDetailAmongRefusingChecks(checks, [closing])).toBe(`${told}${closing}`);
     expect(shareDetailAmongRefusingChecks(checks, [`${closing}z`])).toBe(`${told}${"z".repeat(594)} [cut]`);
@@ -54,18 +54,18 @@ describe("the detail of a refusal by several checks", () => {
       const detail = shareDetailAmongRefusingChecks(isLongFirst ? [long, short] : [short, long], []);
 
       const toldOfShort = "The check audit refused.\na key was found\n";
-      const charsOfLong = MAX_GATE_DETAIL_CHARS - `${toldOfShort}\n`.length;
+      const charsOfLong = MAX_REMOTE_REFUSAL_DETAIL_CHARS - `${toldOfShort}\n`.length;
       const opening = `The check build refused.\n${CUT_START}`;
       const filler = "x".repeat(charsOfLong - `${opening}the last words`.length);
       const toldOfLong = `${opening}${filler}the last words`;
       expect(detail).toBe(isLongFirst ? `${toldOfLong}\n${toldOfShort}` : `${toldOfShort}\n${toldOfLong}`);
-      expect(detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
+      expect(detail).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     },
   );
 
   it("cuts two long ends to the same length, and leaves whole one that is exactly as long as its share", () => {
     const headings = "The check a refused.\n\nThe check b refused.\n".length;
-    const room = MAX_GATE_DETAIL_CHARS - headings;
+    const room = MAX_REMOTE_REFUSAL_DETAIL_CHARS - headings;
     const half = Math.floor(room / 2);
     expect(room - 2 * half).toBe(1);
 
@@ -83,7 +83,7 @@ describe("the detail of a refusal by several checks", () => {
 
   it("leaves whole an end that is exactly as long as the share at which the end of another is cut", () => {
     const headings = "The check a refused.\n\nThe check bb refused.\n".length;
-    const half = (MAX_GATE_DETAIL_CHARS - headings) / 2;
+    const half = (MAX_REMOTE_REFUSAL_DETAIL_CHARS - headings) / 2;
     expect(Number.isInteger(half)).toBe(true);
 
     const exact = "x".repeat(half);
@@ -91,11 +91,11 @@ describe("the detail of a refusal by several checks", () => {
     const cut = `${CUT_START}${"y".repeat(half - CUT_START.length)}`;
     const detail = shareDetailAmongRefusingChecks([refusing("a", exact), refusing("bb", long)], []);
     expect(detail).toBe(`The check a refused.\n${exact}\nThe check bb refused.\n${cut}`);
-    expect(detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
+    expect(detail).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
   });
 
   it("gives the ends of the first ones and names the rest, when there are too many for each to have a useful share", () => {
-    const names = Array.from({ length: 12 }, (_, index) => `check-${index + 10}`);
+    const names = Array.from({ length: 30 }, (_, index) => `check-${index + 10}`);
     const long = "x".repeat(3_000);
     const detail = shareDetailAmongRefusingChecks(
       names.map((name) => refusing(name, `${long}the end of ${name}`)),
@@ -104,31 +104,33 @@ describe("the detail of a refusal by several checks", () => {
 
     const lines = detail.split("\n");
     const told = lines.filter((line) => line.startsWith("The check "));
-    expect(told).toEqual(names.slice(0, 8).map((name) => `The check ${name} refused.`));
-    for (const name of names.slice(0, 8)) expect(detail).toContain(`xthe end of ${name}\n`);
+    expect(told).toEqual(names.slice(0, 25).map((name) => `The check ${name} refused.`));
+    for (const name of names.slice(0, 25)) expect(detail).toContain(`xthe end of ${name}\n`);
     expect(lines.slice(-2)).toEqual([
-      "These checks refused the work too: check-18, check-19, check-20, check-21.",
+      "These checks refused the work too: check-35, check-36, check-37, check-38, check-39.",
       "These checks never ended: zip.",
     ]);
-    expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+    expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
   });
 
   it("tells a check with its end as long as its share is the least useful one, and only names it with one character less", () => {
     const long = "x".repeat(3_000);
-    const fixed = "The check a refused.\n\nThe check b refused.\n\n".length;
-    const heading = (chars: number) => `The check a refused.${"h".repeat(chars)}`;
-    const spare = MAX_GATE_DETAIL_CHARS - fixed - 2 * LEAST_USEFUL_SHARE_CHARS;
-    const closing = (chars: number) => ["c".repeat(chars)];
-    const detailWith = (chars: number) =>
+    const others = ["b", "c", "d", "e"].map((name) => ({
+      ...refusing(name, long),
+      heading: name.repeat(900),
+    }));
+    const detailWith = (charsOfFirstHeading: number) =>
       shareDetailAmongRefusingChecks(
-        [{ ...refusing("a", long), heading: heading(chars) }, refusing("b", long)],
-        closing(600),
+        [{ ...refusing("a", long), heading: "a".repeat(charsOfFirstHeading) }, ...others],
+        ["z".repeat(600)],
       );
 
-    const least = detailWith(spare - 600);
-    expect(least).toContain(`\nThe check b refused.\n${CUT_START}x`);
-    expect(least).toHaveLength(MAX_GATE_DETAIL_CHARS);
-    expect(detailWith(spare - 599)).toContain("\nThese checks refused the work too: b.\n");
+    const charsOfEnds = 5 * `\n${"x".repeat(LEAST_USEFUL_SHARE_CHARS)}\n`.length;
+    const left = MAX_REMOTE_REFUSAL_DETAIL_CHARS - charsOfEnds - 4 * 900 - 600;
+    const least = detailWith(left);
+    expect(least).toContain(`\n${"e".repeat(900)}\n${CUT_START}x`);
+    expect(least).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
+    expect(detailWith(left + 1)).toContain("\nThese checks refused the work too: e.\n");
   });
 
   it("cuts, with a mark, the sentence that names the rest when it does not fit, and leaves the one after it whole", () => {
@@ -142,12 +144,12 @@ describe("the detail of a refusal by several checks", () => {
     expect(named).toMatch(/^These checks refused the work too: a-check-without-a-log-\d+, .* \[cut\]$/);
     expect(named).toHaveLength(600 - "These checks never ended: zip.".length);
     expect(last).toBe("These checks never ended: zip.");
-    expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+    expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
   });
 
-  it("cuts a heading only when it would take more than half of the room, and tells the end below it still", () => {
+  it("cuts a heading only when it is longer than a thousand characters, and tells the end below it still", () => {
     const long = (name: string) => ({
-      ...refusing(name, `${"x".repeat(3_000)}the end of it`),
+      ...refusing(name, `${"x".repeat(6_000)}the end of it`),
       heading: name.repeat(1_000),
     });
     const other = refusing("verify", "1 failed");
@@ -157,7 +159,7 @@ describe("the detail of a refusal by several checks", () => {
     const cut = shareDetailAmongRefusingChecks([long("ab"), other], []);
     expect(cut.startsWith(`${"ab".repeat(497)} [cut]\n${CUT_START}x`)).toBe(true);
     expect(cut).toContain("xthe end of it\n");
-    expect(cut).toHaveLength(MAX_GATE_DETAIL_CHARS);
+    expect(cut).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
   });
 });
 
@@ -205,10 +207,10 @@ describe("the detail of a refusal by any checks, whatever their names, their end
     await fc.assert(
       fc.property(checksThatRefused(40), closingSentences, (checks, closing) => {
         const detail = shareDetailAmongRefusingChecks(checks, closing);
-        expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+        expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
         expect(detail.split("\n")[0]).toBe(checks[0]?.heading);
         const refusal: GateOutcome = { kind: "failed", gate: "verify", detail };
-        expect(cutDetailToReportLength(refusal)).toBe(refusal);
+        expect(cutDetailToReportLength(refusal, MAX_REMOTE_REFUSAL_DETAIL_CHARS)).toBe(refusal);
       }),
     );
   });
@@ -219,7 +221,7 @@ describe("the detail of a refusal by any checks, whatever their names, their end
       fc.property(longNames, printedByCheck, closingSentences, (lengths, printed, closing) => {
         const checks = lengths.map((length) => refusing("n".repeat(length), printed));
         const detail = shareDetailAmongRefusingChecks(checks, closing);
-        expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+        expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
         expect(detail.startsWith("The check n")).toBe(true);
       }),
     );
@@ -246,7 +248,7 @@ describe("the detail of a refusal by any checks, whatever their names, their end
     await fc.assert(
       fc.property(checksThatRefused(6), (checks) => {
         const withoutEnds = checks.reduce((sum, { heading }) => sum + `${heading}\n\n`.length, 0);
-        const equalShare = Math.floor((MAX_GATE_DETAIL_CHARS - withoutEnds) / checks.length);
+        const equalShare = Math.floor((MAX_REMOTE_REFUSAL_DETAIL_CHARS - withoutEnds) / checks.length);
         fc.pre(equalShare >= LEAST_USEFUL_SHARE_CHARS);
         const told = endsToldIn(shareDetailAmongRefusingChecks(checks, []), checks);
         expect(told).toHaveLength(checks.length);

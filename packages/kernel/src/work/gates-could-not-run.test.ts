@@ -25,7 +25,7 @@ import { apply, commitNumber, type Turn, walk } from "../testing/walk.ts";
 import { StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
 import { MAX_GATE_NAME_CHARS, MAX_SUMMARY_CHARS } from "./plan.ts";
-import { MAX_GATE_DETAIL_CHARS } from "./run.ts";
+import { MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
@@ -248,7 +248,7 @@ describe("what the park of gates that could not run says", () => {
       const ask = "ask" in state ? state.ask : 0;
       const longest = atItsLimits(StreamCommandSchema.parse({ ...couldNotRun, ask }));
       const gate = filled("rules", MAX_GATE_NAME_CHARS);
-      const detail = filled(SAID.detail, MAX_GATE_DETAIL_CHARS);
+      const detail = filled(SAID.detail, MAX_REMOTE_REFUSAL_DETAIL_CHARS);
       expect(longest).toMatchObject({ outcome: { kind: "could_not_run", gate, detail } });
 
       const { events } = apply(state, longest, TEST_POLICY);
@@ -271,7 +271,7 @@ describe("what the park of gates that could not run says", () => {
     expect(isRead({ gate: "g".repeat(MAX_GATE_NAME_CHARS) })).toBe(true);
     expect(isRead({ gate: "g".repeat(MAX_GATE_NAME_CHARS + 1) })).toBe(false);
     expect(isRead({ gate: "" })).toBe(false);
-    expect(isRead({ detail: "x".repeat(MAX_GATE_DETAIL_CHARS) })).toBe(true);
-    expect(isRead({ detail: "x".repeat(MAX_GATE_DETAIL_CHARS + 1) })).toBe(false);
+    expect(isRead({ detail: "x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS) })).toBe(true);
+    expect(isRead({ detail: "x".repeat(MAX_REMOTE_REFUSAL_DETAIL_CHARS + 1) })).toBe(false);
   });
 });

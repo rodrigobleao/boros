@@ -11,7 +11,13 @@ import { StreamEventSchema } from "./events.ts";
 import { describeStepFailure } from "./ladder.ts";
 import { MAX_WEB_ADDRESS_CHARS } from "./place.ts";
 import { MAX_GATE_NAME_CHARS, MAX_STEPS, MAX_SUMMARY_CHARS, PlanSchema } from "./plan.ts";
-import { type Feedback, MAX_FINDING_CHARS, MAX_FINDINGS, MAX_GATE_DETAIL_CHARS, NO_USAGE } from "./run.ts";
+import {
+  type Feedback,
+  MAX_FINDING_CHARS,
+  MAX_FINDINGS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
+  NO_USAGE,
+} from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
 
 /** Every event of a turn is read again as it was written, and so is every effect that the turn asks for. */
@@ -230,8 +236,8 @@ describe.each([
     ["a line", "2 mutants survived in src/price.ts."],
     ["several lines", "\nFAIL src/price.test.ts\n  expected 12\nexit code 1\n"],
     [
-      "as much as a gate may",
-      filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS),
+      "as much as a refusal may hold",
+      filled("Survived: src/price.ts:12 condition turned around.", MAX_REMOTE_REFUSAL_DETAIL_CHARS),
     ],
   ])("says only the sentence that names the gate when the gate printed %s", (_what, detail) => {
     expect(describeStepFailure({ kind, gate: "mutation", detail })).toBe(sentence);

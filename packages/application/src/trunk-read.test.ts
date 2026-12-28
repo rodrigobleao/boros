@@ -2,8 +2,8 @@ import {
   EffectIdSchema,
   type GateOutcome,
   InstantSchema,
-  MAX_GATE_DETAIL_CHARS,
   MAX_GATE_NAME_CHARS,
+  MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_SUMMARY_CHARS,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
@@ -101,7 +101,7 @@ describe("the trunk after a change entered it", () => {
     expect(read.map((body) => body.type)).toEqual(["TrunkAskedAgain", "TrunkFailed"]);
     const [entry] = summaryOf([history], BEGINNING, FAR_AWAY).merged;
     if (entry?.trunk.kind !== "red") throw new Error("The trunk is not red.");
-    expect(entry.trunk.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
+    expect(entry.trunk.detail).toHaveLength(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
     expect(entry.trunk.detail.startsWith(`${heading}[what came between is not shown]\nx`)).toBe(true);
     expect(entry.trunk.detail.endsWith("x\nexpected 2, got 3")).toBe(true);
     expect(await statusOf(app, stream)).toMatchObject({ status: "merged", trunk: { verdict: "red" } });
