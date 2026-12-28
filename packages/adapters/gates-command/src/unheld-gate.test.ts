@@ -1,11 +1,16 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { ContainerSchema, type GateOfRound, type GateRequest } from "@boros/application";
+import { ContainerSchema, type GateOfRound, type GateRequest, RoundCutShort } from "@boros/application";
 import { type ExecSpec, ExecSpecSchema, type ExecWrapper, MARKS_VARIABLE } from "@boros/jobs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandGates, type GateOptions } from "./command-gates.ts";
 import { letOwnerRemoveFolder } from "./gate-folder.ts";
 import { gateOfNode, heldByShell, makeTemporaryFolder, roundOfGates } from "./testing/rounds-of-gates.ts";
+import {
+  leaveTemporaryFolderOf,
+  makeShortTemporaryFolder,
+  temporaryFolderExpectedOf,
+} from "./testing/temporary-folders.ts";
 
 const PROBE_FOLDER = "probe-of-1-tests";
 const LEAVES_A_FOLDER_THAT_NOBODY_MAY_WRITE_IN = `
@@ -16,10 +21,13 @@ const LEAVES_A_FOLDER_THAT_NOBODY_MAY_WRITE_IN = `
 `;
 
 let folder = "";
+let temporary = "";
 let held: string[] = [];
 beforeEach(() => {
   folder = makeTemporaryFolder();
+  temporary = makeShortTemporaryFolder();
   held = [];
+  vi.stubEnv("TMPDIR", temporary);
   vi.stubEnv("HOME", "/the/home/of/boros");
   vi.stubEnv("LANG", "pt_BR.UTF-8");
   vi.stubEnv("GIT_CONFIG_GLOBAL", "/the/settings/of/boros");
@@ -27,8 +35,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  letOwnerRemoveFolder(folder);
-  rmSync(folder, { recursive: true, force: true });
+  for (const each of [folder, temporary]) {
+    letOwnerRemoveFolder(each);
+    rmSync(each, { recursive: true, force: true });
+  }
 });
 
 const noteWhatIsHeld: ExecWrapper = (spec: ExecSpec, dir: string) => {
@@ -81,7 +91,7 @@ describe("a gate that nothing holds", () => {
         PATH: process.env["PATH"],
         STORE_DIR: "/caches/store",
         HOME: pathInRound(gates, request, "1-tests", "home"),
-        TMPDIR: pathInRound(gates, request, "1-tests", "tmp"),
+        TMPDIR: temporaryFolderExpectedOf(pathInRound(gates, request, "1-tests")),
         [MARKS_VARIABLE]: expect.any(String),
       },
       workingFolder: folder,
@@ -110,6 +120,20 @@ describe("a gate that nothing holds", () => {
       detail: "still at it\nstopped after 3000 ms",
       indexInRound: 0,
     });
+  });
+
+  it("does not start in a round that was stopped before it, as any gate", async () => {
+    const gates = gatesWith();
+    const request = roundOfGates(folder, [unheldGateOfNode('fs.writeFileSync("ran", "")')]);
+    await gates.stop(request.ref);
+
+    await expect(gates.runRound(request)).rejects.toThrow(
+      new RoundCutShort(
+        `The round was stopped before the gate tests started. Its folder is ${pathInRound(gates, request, "1-tests")}.`,
+      ),
+    );
+    expect(existsSync(join(folder, "ran"))).toBe(false);
+    expect(readdirSync(temporary)).toEqual([]);
   });
 
   it("is waited for with its home as it is, when it still runs and is asked for again", async () => {
@@ -149,6 +173,7 @@ describe("a gate that nothing holds", () => {
     await gates.runRound(request);
     expect(readdirSync(pathInRound(gates, request, "1-tests", "home"))).toEqual(["store"]);
     rmSync(pathInRound(gates, request, "1-tests", "result.json"));
+    leaveTemporaryFolderOf(pathInRound(gates, request, "1-tests"));
 
     expect(await gates.runRound(request)).toEqual({ kind: "passed" });
     expect(outputOfGate(gates, request)).toBe("[[],[]]\n[[],[]]\n");
@@ -164,9 +189,8 @@ describe("a gate that nothing holds", () => {
 
     await gates.runRound({ ...request, gates: [gateOfNode("0")] });
     expect(held).toEqual(["1-tests"]);
-    const names = readdirSync(pathInRound(gates, request, "1-tests"));
-    expect(names).not.toContain("home");
-    expect(names).not.toContain("tmp");
+    expect(readdirSync(pathInRound(gates, request, "1-tests"))).not.toContain("home");
+    expect(readdirSync(temporary)).toEqual([]);
   });
 
   it("is forgotten with its home and its temporary folder, and those of its probe", async () => {
@@ -175,11 +199,14 @@ describe("a gate that nothing holds", () => {
     const request = roundOfGates(folder, [unheldGateOfNode(script)]);
     await gates.runRound(request);
     await gates.evidenceOfFailedGate(request);
-    for (const each of ["1-tests", PROBE_FOLDER])
-      expect(readdirSync(pathInRound(gates, request, each))).toEqual(expect.arrayContaining(["home", "tmp"]));
+    for (const each of ["1-tests", PROBE_FOLDER]) {
+      expect(readdirSync(pathInRound(gates, request, each))).toContain("home");
+      leaveTemporaryFolderOf(pathInRound(gates, request, each));
+    }
 
     await gates.forgetRound(request.ref);
     expect(readdirSync(join(folder, "evidence"))).toEqual([]);
+    expect(readdirSync(temporary)).toEqual([]);
   });
 
   it("is refused in a round in a container before the container is looked at and before anything of the round is touched", async () => {
@@ -238,7 +265,7 @@ describe("the evidence of a gate that nothing held", () => {
     expect(variablesHandedTo(gates, request, PROBE_FOLDER)).toEqual({
       ...ofTheGate,
       HOME: pathInRound(gates, request, PROBE_FOLDER, "home"),
-      TMPDIR: pathInRound(gates, request, PROBE_FOLDER, "tmp"),
+      TMPDIR: temporaryFolderExpectedOf(pathInRound(gates, request, PROBE_FOLDER)),
     });
     expect(Object.keys(ofTheGate).sort()).toEqual(["HOME", "PATH", "STORE_DIR", "TMPDIR"]);
   });

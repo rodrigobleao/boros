@@ -11,6 +11,7 @@ import {
   PATCH_VARIABLE,
   RoundCutShort,
   refuseUnheldGateInContainer,
+  type Troubles,
 } from "@boros/application";
 import {
   type ExecResult,
@@ -22,7 +23,6 @@ import {
   foldersOfJobsUnderWay,
   isUnderWay,
   type LeftByEndedJob,
-  markStopped,
   OUTPUT_FILE,
   processesEndedAfterJobs,
   runCommand,
@@ -30,15 +30,22 @@ import {
   stopMarkOf,
 } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { endEveryGateOfRound } from "./end-gates-of-round.ts";
+import {
+  explainTemporaryFoldersNotRemoved,
+  nameTemporaryFoldersOfRound,
+  removeTemporaryFolderOfGate,
+  removeTemporaryFoldersLeftInRound,
+  runInFoldersOfUnheldGate,
+  TemporaryFolderRefused,
+} from "./folders-of-unheld-gate.ts";
 import { outcomeOfGateNotPassed } from "./gate-ending.ts";
 import { gatherEvidence } from "./gate-evidence.ts";
 import {
   ASKED_FILE,
   didGatePass,
   findFailedGate,
-  foldersOfUnheldGate,
   letOwnerRemoveFolder,
-  makeFoldersOfUnheldGate,
   nameFolderOfGate,
   nameFolderOfProbe,
   readTextIfThere,
@@ -110,6 +117,7 @@ export type GateOptions = {
   readonly inContainer?: ContainerRunner;
   /** The longest that a round goes without looking at a command it waits for. */
   readonly slowestPollMs?: number;
+  readonly troubles?: Troubles | undefined;
 };
 
 type JobForGate = {
@@ -191,14 +199,9 @@ export class CommandGates implements GateRunner {
   }
 
   private runWithNothingHolding({ request, dir, command }: JobForGate): Promise<ExecResult | undefined> {
-    const env = {
-      ...variablesOfBorosNamed(PASSED_ON_TO_UNHELD_GATE),
-      ...request.environment,
-      ...foldersOfUnheldGate(dir),
-    };
+    const env = { ...variablesOfBorosNamed(PASSED_ON_TO_UNHELD_GATE), ...request.environment };
     const spec = { ...command, cwd: request.workspace.path, env };
-    const sharedStop = stopMarkOf(dirname(dir));
-    return runCommand(dir, spec, this.options.slowestPollMs, sharedStop, () => makeFoldersOfUnheldGate(dir));
+    return runInFoldersOfUnheldGate(dir, spec, this.options.slowestPollMs, stopMarkOf(dirname(dir)));
   }
 
   private async runGateOfRound(job: JobForGate): Promise<ExecResult> {
@@ -207,7 +210,7 @@ export class CommandGates implements GateRunner {
     try {
       result = await this.runForGate(job);
     } catch (failure) {
-      if (!existsSync(stopMarkOf(dirname(dir)))) throw failure;
+      if (failure instanceof TemporaryFolderRefused || !existsSync(stopMarkOf(dirname(dir)))) throw failure;
       throw new RoundCutShort(
         `The round was stopped before the gate ${gate.name} started. Its folder is ${dir}.`,
       );
@@ -230,6 +233,7 @@ export class CommandGates implements GateRunner {
       ];
     });
     await this.forgetWhatIsNotAsked(folder, new Map(asked));
+    await removeTemporaryFoldersLeftInRound(folder);
     for (const [indexInRound, { gate, name }] of named.entries()) {
       const dir = join(folder, name);
       const [program, ...args] = gate.command;
@@ -266,7 +270,7 @@ export class CommandGates implements GateRunner {
 
   async forgetRound(ref: EffectRef): Promise<void> {
     const folder = this.folderOf(ref);
-    await this.stop(ref);
+    for (const dir of await endEveryGateOfRound(folder)) removeTemporaryFolderOfGate(dir);
     letOwnerRemoveFolder(folder);
     rmSync(folder, { recursive: true });
     const folderOfStream = dirname(folder);
@@ -278,9 +282,8 @@ export class CommandGates implements GateRunner {
    * gate of the round starts, now or later.
    */
   async stop(ref: EffectRef): Promise<void> {
-    const folder = this.folderOf(ref);
-    markStopped(folder);
-    for (const gate of foldersIn(folder)) await stopJob(join(folder, gate));
+    const wrong = explainTemporaryFoldersNotRemoved(await endEveryGateOfRound(this.folderOf(ref)));
+    this.options.troubles?.tell(nameTemporaryFoldersOfRound(ref), wrong);
   }
 
   /** The rounds that have a gate under way, whoever started them. */

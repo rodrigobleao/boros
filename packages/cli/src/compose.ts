@@ -117,7 +117,7 @@ export function makeWorkspacesAndGates(
   const workspacesDir = join(dataDir, WORKSPACES_FOLDER);
   return {
     workspaces: new GitWorkspaces(workspacesDir, undefined, undefined, undefined, troubles, otherBoros),
-    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer }),
+    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer, troubles }),
     isolation,
   };
 }

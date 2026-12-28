@@ -801,12 +801,14 @@ Some things go wrong and stop no work:
 
 - a git that failed when a boros that starts asked what changed in its own code since a part of it stopped a stream
 
+- a temporary folder of an unheld gate that could not be taken away when its round was stopped
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
-Two are told once and at no pass after that: a refused commit when it is refused, and the git that failed as boros starts, since only the next start asks it again.
+Three are told once and at no pass after that: a refused commit when it is refused, the git that failed as boros starts, since only the next start asks it again, and the temporary folder when its round is stopped.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
 
@@ -961,9 +963,19 @@ Only the last round of a stream before the trunk has such a gate, for one that t
 
 - It starts as it is given, in the folder that the request names, which for a stream is the copy of the sealed commit, with no sandbox around it, and its time limit, its evidence and its endings are those of any gate.
   The other commands of the round, those of the setup among them, stay held.
-- It gets a home and a temporary folder of its own, `home` and `tmp` in the folder of its job, and `HOME` and `TMPDIR` name them whatever the project sets.
-  They are open only to the owner, and are made empty right before the gate starts, once all that an earlier start left running has ended.
+- It gets a home and a temporary folder of its own, and `HOME` and `TMPDIR` name them whatever the project sets.
+  The home is `home` in the folder of its job.
+  The temporary folder is directly inside the one of the machine, as `os.tmpdir()` gives it to boros, and not in the folder of the job: macOS takes at most 104 bytes for the path of a socket, and that folder is often longer by itself.
+  Its name is short, `boros-` and 16 characters of a digest of the whole path of the folder of the job, so the same round asked again finds the same folder, and no other gate, probe, round, stream or data folder has it.
+  Both are open only to the owner, and are made empty right before the gate starts, once all that an earlier start left running has ended.
   So a gate that still runs when its round is asked for again keeps them as they are.
+- Other users of the machine may write where the temporary folder is, so boros looks at what has its name, without following it, each time before it makes, empties or removes it.
+  A link, a folder of another user or anything else that is no folder of this user fails the round with an error that names the path, and is left as it is until a person takes it away.
+  One that appears between the look and the making fails it too, since the folder is only ever made anew.
+- The temporary folder is taken away once the gate ended, however it ended, after its processes and before the round answers; the home stays with the evidence.
+  What a boros that died left of it goes when the same round is asked for again, is stopped or is forgotten, also when the round no longer has the gate, asks something else of it or has it held now.
+  A round that is stopped has all its gates ended first, so a folder that boros refuses to touch leaves none of them running.
+  Its work has ended then, so a temporary folder that cannot be taken away is told as a trouble and fails nothing: a boros that starts still stops every other stray and goes on to its work, and an order to stop a stream still stops the rest of it.
 - Its other variables are `PATH`, as boros has it unless the project sets one, and those of the project.
   Of the rest of the environment of boros it gets nothing: it is given no `LANG`, no `BOROS_PATCH` and no `GIT_CONFIG_GLOBAL`.
   The marks that every job gets stay, since boros finds by them what a gate left running.
@@ -971,11 +983,12 @@ Only the last round of a stream before the trunk has such a gate, for one that t
   With a home of its own, what it is given does not lead it to the settings, the caches and the credentials of the owner, and what it writes at home does not stay for the next gate.
 - That nothing holds it is part of what was asked of it, so the answer of a held gate is never taken for that of one that nothing held, nor the other way.
   For a gate that does not say it, what is written is what it always was, so a round under way when boros is updated is not run anew.
-- Its probe is held by nothing either, with the same variables and a home and a temporary folder of the probe's own, and its evidence says nothing of a sandbox.
+- Its probe is held by nothing either, with the same variables and a home and a temporary folder of the probe's own, which are made and go as those of the gate, and its evidence says nothing of a sandbox.
 - A request that has such a gate and a container is refused before anything starts, with an error that says so.
   A project file that names both is refused when it is read, and so is a command of the setup that says `unheld`.
 
-A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence, the homes and the temporary folders of its gates, the count of processes that were ended after it and the mark that stopped it included.
+A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence, the homes of its gates, the count of processes that were ended after it and the mark that stopped it included.
+The temporary folders that its unheld gates left in the one of the machine go before that, since the folder of the round is the only record of their names, and one that cannot be taken away fails the forgetting and leaves that record.
 The same round asked for again then runs its gates anew.
 Of the rounds of a stream, boros forgets by itself only the last one before the trunk, each time that it is carried out.
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.

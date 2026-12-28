@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +18,7 @@ import {
   ProjectConfigSchema,
   type Troubles,
 } from "@boros/application";
+import { RecordedTroubles } from "@boros/application/testing";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "@boros/workspace-git/testing";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,6 +167,26 @@ describe("the gates of a data folder", () => {
   it("are made with no data folder and no database, and make neither", () => {
     makeOnChosenMachine(isolationWritten());
     expect(existsSync(dataDir)).toBe(false);
+  });
+
+  it("tell where they are told to of a temporary folder that they could not remove", async () => {
+    vi.stubEnv("TMPDIR", folder);
+    const folderOfGate = join(dataDir, "evidence", "stream-1", "round-1", "1-lint");
+    mkdirSync(folderOfGate, { recursive: true });
+    const digest = createHash("sha256").update(folderOfGate).digest("hex").slice(0, 16);
+    const inItsPlace = join(folder, `boros-${digest}`);
+    symlinkSync(dataDir, inItsPlace);
+    const troubles = new RecordedTroubles();
+    const isolationOfPolicy = isolationWritten();
+    const { gates } = makeWorkspacesAndGates({ dataDir, projects, isolationOfPolicy, troubles }, MACHINE);
+
+    await gates.stop(ref);
+    expect(troubles.told).toEqual([
+      {
+        about: "the temporary folders of the round round-1 of the stream stream-1",
+        wrong: [expect.stringContaining(inItsPlace)],
+      },
+    ]);
   });
 
   it("are held in a sandbox that closes the home of the machine and opens its Node", async () => {
