@@ -1,13 +1,19 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Plan } from "../work/plan.ts";
 import type { Route } from "../work/run.ts";
+import { carryingEveryPlanWhole } from "./arbitraries.ts";
 import { effectsOfTurn } from "./telling.ts";
 import { type Turn, walk } from "./walk.ts";
 
 const TURNS_ENOUGH_TO_SEAL_ANY_PLAN = 500;
 
 export function turnsUntilAllSealed(steps: Plan, limits: Policy): Turn[] {
-  const turns = walk(steps, limits, Array(TURNS_ENOUGH_TO_SEAL_ANY_PLAN).fill(0), false);
+  const turns = walk(
+    steps,
+    carryingEveryPlanWhole(limits),
+    Array(TURNS_ENOUGH_TO_SEAL_ANY_PLAN).fill(0),
+    false,
+  );
   return turns.slice(0, turns.findIndex(({ after }) => after.status === "assessing") + 1);
 }
 

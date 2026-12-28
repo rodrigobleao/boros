@@ -2,6 +2,7 @@ import { z } from "zod";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { ClashingSchema } from "./clashing-paths.ts";
+import { PartOfRequestSchema } from "./part.ts";
 import { partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
 import {
@@ -186,9 +187,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("PlanStream"),
     intent: IntentSchema,
     plan: PlanSchema,
+    assumptions: AssumptionsSchema.optional(),
+    evidence: EvidenceSchema.optional(),
     autonomy: TierSchema.optional(),
     corrects: StreamIdSchema.optional(),
     after: AfterSchema.optional(),
+    part: PartOfRequestSchema.optional(),
   }),
   z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
   z.object({

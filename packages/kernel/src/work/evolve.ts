@@ -4,6 +4,7 @@ import { afterAnalyst, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import {
+  afterDivided,
   afterNoPlanBackInQueue,
   afterOpened,
   afterPlanned,
@@ -25,6 +26,7 @@ import {
   afterSetupCouldNotRun,
   progressOnceStepSealed,
 } from "./evolve-step.ts";
+import { copyPartWhenGiven } from "./part.ts";
 import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { FIRST_ATTEMPT } from "./plan.ts";
 import { afterProcessesEnded } from "./processes-ended.ts";
@@ -149,6 +151,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterNoPlanBackInQueue(state, event);
     case "StreamPlanned":
       return afterPlanned(state, event);
+    case "StreamDivided":
+      return afterDivided(state, event);
     case "RunStarted":
       return from(state, "ready", event, (ready) => ({
         ...progressWithoutStatusFields(ready),
@@ -299,7 +303,7 @@ function moved(state: StreamState, event: StreamEvent): StreamState {
  * reads it or carries it on: it is put aside here, and put back unless the event names another.
  */
 export function evolve(state: StreamState, event: StreamEvent): StreamState {
-  const { record, ...doing } = state;
-  const next = moved(doing, event);
+  const { record, part, ...doing } = state;
+  const next = { ...copyPartWhenGiven({ part }), ...moved(doing, event) };
   return record === undefined ? next : { record, ...next };
 }

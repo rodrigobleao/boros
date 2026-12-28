@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import type { Wanted } from "./effects.ts";
+import { copyPartWhenGiven, PartOfRequestSchema } from "./part.ts";
 import {
   AskSchema,
   AssumptionsSchema,
@@ -46,6 +47,7 @@ export const ReviewChangeSchema = z.object({
   steps: z.array(ReviewedStepSchema),
   /** What the planners took for granted where the intent did not say. A review asked for before kept none. */
   assumptions: AssumptionsSchema.default([]),
+  part: PartOfRequestSchema.optional(),
   /** What of its own judges the change touches, which the reviewer is told to look at. */
   judges: JudgesSchema.optional(),
   /** A refusal of the gates that did not repeat when they were asked again, which the reviewer is told of. */
@@ -109,6 +111,7 @@ export function review(after: StreamState): Wanted[] {
     intent,
     steps: fitPlanForReview(plan, outsideOfSteps),
     assumptions: [...assumptions],
+    ...copyPartWhenGiven(after),
     ...(judges ? { judges } : {}),
     ...(flaked ? { flaked } : {}),
     ...(hold ? { notBefore: hold.until } : {}),

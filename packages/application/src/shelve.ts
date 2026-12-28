@@ -1,7 +1,7 @@
-import { MS_PER_DAY, type StreamId } from "@boros/kernel";
+import { type Instant, MS_PER_DAY, type StreamId } from "@boros/kernel";
 import { streamsOf } from "./front.ts";
 import { stoppedOf } from "./history.ts";
-import type { Application } from "./ports.ts";
+import type { Application, StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { saidBy } from "./troubles.ts";
 
@@ -25,10 +25,12 @@ const NOTHING: Shelved = { shelved: [], problems: [] };
 
 type Shelver = Pick<Application, "store" | "clock" | "policy" | "workspaces" | "underWay">;
 
+function instantOfParkOrDivision(history: readonly StoredEvent[]): Instant | undefined {
+  const divided = history.find(({ body }) => body.type === "StreamDivided");
+  return divided?.meta.occurredAt ?? stoppedOf(history)?.at;
+}
+
 /**
- * Shelves the workspace of every stream of a project that has been parked for more than the days
- * of the policy, whatever it parked for, a cancelled one too. With zero days, none ever is.
- *
  * It is to be called while boros carries out no effect, so that no order to shelve a workspace
  * meets another order on the same stream. A stream that still has a run or a round of gates under
  * way, as one that a boros left when it died, keeps its folder until that is ended.
@@ -42,8 +44,8 @@ export async function shelveParked(app: Shelver, project: ProjectConfig): Promis
   if (days === 0) return NOTHING;
   const longAgo = app.clock.now() - days * MS_PER_DAY;
   const due = (await streamsOf(app, project)).filter(({ history }) => {
-    const stopped = stoppedOf(history);
-    return stopped !== undefined && stopped.at < longAgo;
+    const at = instantOfParkOrDivision(history);
+    return at !== undefined && at < longAgo;
   });
   const atWork = new Set((await app.underWay.list()).map((work) => work.ref.stream));
   const shelved: StreamId[] = [];

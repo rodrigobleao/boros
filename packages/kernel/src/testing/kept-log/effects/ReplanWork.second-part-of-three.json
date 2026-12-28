@@ -1,0 +1,26 @@
+{
+  "kind": "ReplanWork",
+  "step": 0,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "intent": "Keep the orders of past years out of the way of the ones of this year.",
+  "plan": [
+    {
+      "title": "Move the orders of past years",
+      "instructions": "Move every order of a past year to the archive when the year ends, with its test."
+    }
+  ],
+  "part": {
+    "original": "orders-archive",
+    "number": 2,
+    "count": 3
+  },
+  "feedback": {
+    "kind": "run_failed",
+    "why": "The tests of the archive do not pass."
+  },
+  "ask": 3
+}

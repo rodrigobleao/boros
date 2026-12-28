@@ -258,6 +258,7 @@ const EVERY_STATUS_OF_WORK: Readonly<Record<StatusOfWork, true>> = {
   reverifying: true,
   stopping: true,
   merged: true,
+  divided: true,
   parked: true,
 };
 
@@ -265,6 +266,14 @@ describe("the document of the API", () => {
   it("names every status that the work of a stream can be in", () => {
     const statuses = Object.keys(EVERY_STATUS_OF_WORK).join(", ");
     expect(StreamViewSchema.shape.status.description).toContain(`Where the stream is: ${statuses}.`);
+  });
+
+  it("tells a client that a divided stream is known by its parts, since it has neither commit nor reason", () => {
+    const { description } = StreamViewSchema.shape.status;
+    expect(description).toContain(
+      "Once it is divided it is over, which is no failure: each step of its plan goes on in a stream of its own, and it has neither `commit` nor `reason`, but `parts`, the names of those streams.",
+    );
+    expect(description).toContain("tells the end of a stream by `commit`, `reason` or `parts`.");
   });
 
   it("describes the report with the ladder that a failing step climbs, rung by rung", () => {

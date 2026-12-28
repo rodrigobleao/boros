@@ -32,6 +32,7 @@ const succeeded = { type: "RunSucceeded", step: 0, attempt: 1, usage: NO_USAGE, 
 const eventsThatEndNoSession = [
   opened,
   planned(),
+  { type: "StreamDivided", parts: ["books-1", "books-2"] },
   { type: "ChecksAwaited", purpose: "step" },
   { type: "GatesPassed", purpose: "step" },
   refused("tests"),

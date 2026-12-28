@@ -62,7 +62,7 @@
     },
     "status": {
       "type": "string",
-      "description": "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, stopping, merged, parked. While it is checking, it waits for the checks at the remote of its whole change. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit` and `reason`."
+      "description": "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, stopping, merged, divided, parked. While it is checking, it waits for the checks at the remote of its whole change. Once it is divided it is over, which is no failure: each step of its plan goes on in a stream of its own, and it has neither `commit` nor `reason`, but `parts`, the names of those streams. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit`, `reason` or `parts`."
     },
     "intent": {
       "type": "string",
@@ -196,6 +196,42 @@
     "commit": {
       "type": "string",
       "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "parts": {
+      "readOnly": true,
+      "description": "The streams that carry out the steps of its plan, one for each step and in order. Only a divided stream has it.",
+      "minItems": 2,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      }
+    },
+    "part": {
+      "readOnly": true,
+      "description": "Which part of a request the stream carries out: the stream that was divided, the number of this part, counted from one, and how many there are. Only a part has it.",
+      "type": "object",
+      "properties": {
+        "original": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        }
+      },
+      "required": ["original", "number", "count"],
+      "additionalProperties": false
     },
     "assumptions": {
       "maxItems": 10,

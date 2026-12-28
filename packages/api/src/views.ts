@@ -12,7 +12,9 @@ import {
   CommitIdSchema,
   InstantSchema,
   IntentSchema,
+  NamesOfPartsSchema,
   ParkReasonSchema,
+  PartOfRequestSchema,
   PlaceSchema,
   RuntimeNameSchema,
   RunUsageSchema,
@@ -35,7 +37,7 @@ export const StreamViewSchema = z.object({
   status: z
     .string()
     .describe(
-      "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, stopping, merged, parked. While it is checking, it waits for the checks at the remote of its whole change. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit` and `reason`.",
+      "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, stopping, merged, divided, parked. While it is checking, it waits for the checks at the remote of its whole change. Once it is divided it is over, which is no failure: each step of its plan goes on in a stream of its own, and it has neither `commit` nor `reason`, but `parts`, the names of those streams. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit`, `reason` or `parts`.",
     ),
   intent: IntentSchema.optional(),
   /** Up to which tier the request lets its change into the trunk by itself, when a person named one: the policy says it when it is missing. */
@@ -63,6 +65,12 @@ export const StreamViewSchema = z.object({
   head: CommitIdSchema.optional(),
   /** The commit of the trunk that holds the work, once it is there. */
   commit: CommitIdSchema.optional(),
+  parts: NamesOfPartsSchema.describe(
+    "The streams that carry out the steps of its plan, one for each step and in order. Only a divided stream has it.",
+  ).optional(),
+  part: PartOfRequestSchema.describe(
+    "Which part of a request the stream carries out: the stream that was divided, the number of this part, counted from one, and how many there are. Only a part has it.",
+  ).optional(),
   /** What boros took for granted when it planned the stream. */
   assumptions: AssumptionsSchema.optional(),
   /**
@@ -105,6 +113,13 @@ function endOf(state: StreamState): Part {
     return { reason: state.reason, detail: state.detail, stoppedAt: state.at.status };
   }
   return state.status === "reviewing" ? { tier: state.tier } : {};
+}
+
+function placeInDividedRequest(state: StreamState): Part {
+  return {
+    ...(state.status === "divided" ? { parts: state.parts } : {}),
+    ...(state.part === undefined ? {} : { part: state.part }),
+  };
 }
 
 /**
@@ -160,6 +175,7 @@ export function viewOf(reading: StreamReading): StreamView {
     ...progressOf(state),
     ...runtimeWaitedForBy(state),
     ...endOf(state),
+    ...placeInDividedRequest(state),
     ...cancelOf(state, history),
     ...headOf(state),
     ...placesOf(reading),

@@ -1,5 +1,5 @@
 import { WorkSummarySchema } from "@boros/application";
-import { MAX_SUMMARY_CHARS } from "@boros/kernel";
+import { MAX_SUMMARY_CHARS, NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { summaryLines } from "./summary.ts";
 
@@ -79,6 +79,7 @@ describe("a summary, as a person reads it", () => {
       "ended above what its request lets into the trunk:",
       "  pay (Take payments)  head bbbbbbbbbb, tier T3: touches money",
       `    to let it in: boros authorize pay --commit ${HEAD}`,
+      "divided into streams of their own, which is no failure: nothing",
       "taken for granted by the planners:",
       "  books (Add books)",
       "    - one author per book",
@@ -269,23 +270,14 @@ describe("a summary, as a person reads it", () => {
       aboveAutonomy: [],
       assumptions: [],
       checksThatChangedTheirMind: [],
-      consumed: {
-        usage: {
-          ...usage,
-          inputTokens: 0,
-          cacheWriteTokens: 0,
-          cacheReadTokens: 0,
-          outputTokens: 0,
-          costMicroUsd: 0,
-        },
-        sessions: 0,
-      },
+      consumed: { usage: NO_USAGE, sessions: 0 },
     });
     expect(summaryLines(found)).toEqual([
       "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
       "reached the trunk: nothing",
       "stopped: nothing",
       "ended above what its request lets into the trunk: nothing",
+      "divided into streams of their own, which is no failure: nothing",
       "taken for granted by the planners: nothing",
       "asked by boros itself, and what each request rests on: nothing",
       "checks that refused and then passed when asked again: none",

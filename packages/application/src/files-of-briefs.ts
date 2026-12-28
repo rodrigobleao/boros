@@ -23,6 +23,7 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string
     "packages/cli/skills/review.md",
     "packages/application/src/carry-out-review.ts",
     "packages/application/src/review-brief.ts",
+    "packages/application/src/part-told.ts",
     "packages/application/src/comment-rule.ts",
     "packages/application/src/design-notes.ts",
     "packages/application/src/findings-told.ts",

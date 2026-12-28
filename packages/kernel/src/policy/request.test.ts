@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy, startConditions, TEST_POLICY } from "../testing/arbitraries.ts";
 import { approved, letsIn, reviewing, told } from "../testing/telling.ts";
 import { CHANGES, walk } from "../testing/walk.ts";
@@ -101,6 +102,19 @@ describe("the policy that one stream is held to", () => {
           ...policyOfStream(owner, opening),
           mergedStreams: [],
         });
+      }),
+    );
+  });
+
+  it("passes on the name of the stream and the ones in use as given, whoever opened it, and changes nothing else for them", async () => {
+    const ownStream = StreamIdSchema.parse("sell-books");
+    const streamNames = { ownStream, existingStreams: new Set([ownStream]) };
+    await fc.assert(
+      fc.property(policy, fc.boolean(), named, startConditions, (owner, own, autonomy, conditions) => {
+        const opening = { own, autonomy };
+        const without = policyOfStream(owner, opening, conditions, []);
+        const held = policyOfStream(owner, opening, conditions, [], streamNames);
+        expect(held).toStrictEqual({ ...without, streamNames });
       }),
     );
   });

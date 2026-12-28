@@ -1,6 +1,7 @@
 import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
+import type { NamesOfParts, PartOfRequest } from "./part.ts";
 import type { CauseLiesIn } from "./part-of-boros.ts";
 import type { Place } from "./place.ts";
 import type { CommitId, ParkReason } from "./plan.ts";
@@ -157,6 +158,7 @@ type Doing =
   | { readonly status: "absent" }
   | Unfinished
   | { readonly status: "merged"; readonly commit: CommitId; readonly trunk: TrunkReading }
+  | { readonly status: "divided"; readonly parts: NamesOfParts }
   | {
       readonly status: "parked";
       readonly reason: ParkReason;
@@ -186,8 +188,9 @@ type Doing =
  */
 type Recorded = { readonly record?: Place };
 
-/** The state of a stream: what it is doing, and where the record of its change is seen. */
-export type StreamState = Doing & Recorded;
+type OpenedForPart = { readonly part?: PartOfRequest };
+
+export type StreamState = Doing & Recorded & OpenedForPart;
 
 export type StreamStatus = StreamState["status"];
 
@@ -226,7 +229,7 @@ const AT_WORK: ReadonlySet<StreamStatus> = new Set([
  * again. A parked one moves only when someone who answers for it takes it up again or lets its
  * change in.
  */
-const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "parked", "inconsistent"]);
+const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "divided", "parked", "inconsistent"]);
 
 /** Statuses that are not of a stream with work ahead of it. */
 const NOT_UNFINISHED: ReadonlySet<StreamStatus> = new Set(["absent", ...OVER]);

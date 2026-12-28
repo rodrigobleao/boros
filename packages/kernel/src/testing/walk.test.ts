@@ -41,6 +41,7 @@ const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
   reverifying: "reached",
   stopping: "reached",
   merged: "reached",
+  divided: "reached",
   parked: "reached",
   inconsistent: {
     neverReachedBecause:

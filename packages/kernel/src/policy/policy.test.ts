@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_STEPS } from "../work/plan.ts";
 import { PolicySchema } from "./policy.ts";
 import { proposerOf, reviewerOf, routeOf } from "./routing.ts";
 
@@ -124,6 +125,20 @@ describe("the policy", () => {
     accepts({ workspaces: { shelveAfterDays: 365 } });
     accepts({ routes: { ...routes, compete: [routes.implement, routes.implement, routes.implement] } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
+  });
+
+  it("keeps the most steps of one stream as the policy says it, at both ends of its range too, and has none when left out", () => {
+    const mostStepsOf = (part: object) => PolicySchema.parse({ routes, ...part }).maxStepsPerStream;
+    expect(mostStepsOf({ maxStepsPerStream: 1 })).toBe(1);
+    expect(mostStepsOf({ maxStepsPerStream: 2 })).toBe(2);
+    expect(mostStepsOf({ maxStepsPerStream: MAX_STEPS })).toBe(20);
+    expect(PolicySchema.parse({ routes })).not.toHaveProperty("maxStepsPerStream");
+  });
+
+  it("refuses a most steps of one stream outside its range, or not whole", () => {
+    for (const maxStepsPerStream of [0, MAX_STEPS + 1, 1.5, "2", null]) {
+      expect(PolicySchema.safeParse({ routes, maxStepsPerStream }).success).toBe(false);
+    }
   });
 
   it("keeps the longest design note as the policy says it, at both ends of its range too", () => {

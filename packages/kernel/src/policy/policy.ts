@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_STEPS } from "../work/plan.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { RouteSchema } from "../work/run.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
@@ -17,6 +18,8 @@ const MAX_ATTEMPTS_PER_STEP = 5;
 const MIN_RUNS_WITHOUT_TURN = 1;
 const DEFAULT_RUNS_WITHOUT_TURN = 3;
 const MAX_RUNS_WITHOUT_TURN = 10;
+
+const MIN_STEPS_PER_STREAM = 1;
 
 const MIN_DESIGN_NOTE_CHARS = 1_000;
 const DEFAULT_DESIGN_NOTE_CHARS = 30_000;
@@ -302,6 +305,7 @@ export const PolicySchema = z
       .min(MIN_RUNS_WITHOUT_TURN)
       .max(MAX_RUNS_WITHOUT_TURN)
       .default(DEFAULT_RUNS_WITHOUT_TURN),
+    maxStepsPerStream: z.number().int().min(MIN_STEPS_PER_STREAM).max(MAX_STEPS).optional(),
     maxDesignNoteChars: z
       .number()
       .int()

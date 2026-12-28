@@ -16,7 +16,8 @@ plan. A request that brings its steps has none written for it.
 
 ## Stream
 
-The work of one request from its plan to the trunk, side by side with others: one workspace and one branch.
+The work of one request, or of one part of it, from its plan to the trunk, side by side with others: one
+workspace and one branch.
 
 ### Place
 

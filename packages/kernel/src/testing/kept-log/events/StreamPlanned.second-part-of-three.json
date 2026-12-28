@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "orders-archive-2-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-archive-2",
+    "sequence": 1,
+    "causedBy": "orders-archive-2-command-01",
+    "occurredAt": 1767200000000
+  },
+  "body": {
+    "type": "StreamPlanned",
+    "intent": "Keep the orders of past years out of the way of the ones of this year.",
+    "plan": [
+      {
+        "title": "Move the orders of past years",
+        "instructions": "Move every order of a past year to the archive when the year ends, with its test."
+      }
+    ],
+    "assumptions": ["A year ends on the last day of December."],
+    "evidence": ["The page of orders took 9 seconds to open on each of the last 4 days."],
+    "part": {
+      "original": "orders-archive",
+      "number": 2,
+      "count": 3
+    },
+    "forecast": {
+      "costMicroUsd": 50000000,
+      "basis": "policy",
+      "streams": 0
+    }
+  }
+}

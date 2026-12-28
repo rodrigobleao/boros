@@ -37,8 +37,8 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
     "review",
     [
       stepText("review"),
-      ...inApplication("carry-out-review", "review-brief", "comment-rule", "design-notes", "findings-told"),
-      ...inApplication("run-contract"),
+      ...inApplication("carry-out-review", "review-brief", "part-told", "comment-rule", "design-notes"),
+      ...inApplication("findings-told", "run-contract"),
       inKernel("run"),
       ...ASK_FOR_PART_OF_BOROS,
       ...inApplication("ask-runtime"),

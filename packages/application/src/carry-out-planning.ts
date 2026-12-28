@@ -121,6 +121,7 @@ async function requestOf(
     map,
     commentRule: await readCommentRuleOfTrunkGuide(app.workspaces, project),
     runTimes: await readRunTimesOfProject(app, project, limits),
+    maxStepsPerStream: app.policy.maxStepsPerStream,
   });
   return {
     run: { stream, id: pending.id },

@@ -4,15 +4,16 @@ import {
   type CommandMeta,
   canWaitOnNamedStreams,
   findFirstRefusedNameInAfter,
+  findLastPartOfDivided,
   findNameInAfterReachingReplaced,
   isCancelledOrToldToStop,
   type StreamCommand,
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
-import { streamsNamedUntilFirstStart } from "./after.ts";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { logOf } from "./log.ts";
+import { streamsNamedUntilFirstStart } from "./named-streams.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 
 type RequestToOpen = {
@@ -33,6 +34,7 @@ export type RequestResult = CommandResult | RefusedRequest;
 type StreamWithNames = {
   readonly id: StreamId;
   readonly state: StreamState;
+  readonly lastPart: StreamId | undefined;
   readonly names: readonly StreamId[];
 };
 
@@ -43,7 +45,9 @@ async function readStreamsWithNames(
   const read: StreamWithNames[] = [];
   for (const id of streams) {
     const { history, state } = await logOf(tx, id);
-    read.push({ id, state, names: streamsNamedUntilFirstStart(history) });
+    const lastPart = findLastPartOfDivided(state);
+    const names = lastPart === undefined ? streamsNamedUntilFirstStart(history) : [lastPart];
+    read.push({ id, state, lastPart, names });
   }
   return read;
 }
@@ -59,6 +63,28 @@ function findRefusalOfReplacement(
   const namesOfNotStarted = new Map(streams.map(({ id, names }) => [id, names]));
   const name = findNameInAfterReachingReplaced(after, replaced, namesOfNotStarted);
   return name === undefined ? undefined : { kind: "cycle_refused", name, replaced };
+}
+
+async function moveWaitingStreamsToReplacement(
+  app: Pick<Application, "clock" | "ids" | "policy">,
+  tx: WorkTransaction,
+  envelope: CommandMeta,
+  streams: readonly StreamWithNames[],
+  { replaces, replacement }: { readonly replaces: StreamId; readonly replacement: StreamId },
+): Promise<void> {
+  const readAsReplaced = new Set(
+    streams.filter(({ id, lastPart }) => id === replaces || lastPart === replaces).map(({ id }) => id),
+  );
+  for (const { id, names } of streams.filter(({ state }) => canWaitOnNamedStreams(state))) {
+    for (const replaced of names.filter((name) => readAsReplaced.has(name))) {
+      const envelopeOfReplacement = { ...envelope, id: CommandIdSchema.parse(app.ids.next()) };
+      await handleCommand(app, tx, envelopeOfReplacement, id, {
+        type: "ReplaceAfter",
+        replaced,
+        replacement,
+      });
+    }
+  }
 }
 
 export async function openStreamOfRequest(
@@ -80,11 +106,6 @@ export async function openStreamOfRequest(
   if (refusal !== undefined) return refusal;
   const result = await handleCommand(app, tx, envelope, stream, command);
   if (result.kind !== "accepted") return result;
-  const replaceName = { type: "ReplaceAfter", replaced: replaces, replacement: stream } as const;
-  for (const { id, state, names } of streams) {
-    if (!canWaitOnNamedStreams(state) || !names.includes(replaces)) continue;
-    const envelopeOfReplacement = { ...envelope, id: CommandIdSchema.parse(app.ids.next()) };
-    await handleCommand(app, tx, envelopeOfReplacement, id, replaceName);
-  }
+  await moveWaitingStreamsToReplacement(app, tx, envelope, streams, { replaces, replacement: stream });
   return result;
 }

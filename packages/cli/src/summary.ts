@@ -1,4 +1,10 @@
-import { oneLine, type RefusedUpdate, type StartOfBoros, type WorkSummary } from "@boros/application";
+import {
+  countWithNoun,
+  oneLine,
+  type RefusedUpdate,
+  type StartOfBoros,
+  type WorkSummary,
+} from "@boros/application";
 import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, shortened, tokensShown } from "./format.ts";
@@ -86,6 +92,11 @@ export function summaryLines(found: WorkSummary): string[] {
     `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${each.detail}`,
     `  to let it in: ${letIn(each.stream, each.head)}`,
   ]);
+  const divided = found.divided.map(({ stream, intent, parts, at }) =>
+    withoutTerminalSequences(
+      `${named(stream, intent)}  at ${instant(at)} in ${countWithNoun(parts.length, "part")}: ${parts.join("; ")}`,
+    ),
+  );
   const assumed = found.assumptions.flatMap((each) => [
     named(each.stream, each.intent),
     ...each.assumptions.map((assumption) => `  - ${assumption}`),
@@ -103,6 +114,7 @@ export function summaryLines(found: WorkSummary): string[] {
     ...section("reached the trunk", "nothing", merged),
     ...section("stopped", "nothing", stopped),
     ...section("ended above what its request lets into the trunk", "nothing", above),
+    ...section("divided into streams of their own, which is no failure", "nothing", divided),
     ...section("taken for granted by the planners", "nothing", assumed),
     ...section("asked by boros itself, and what each request rests on", "nothing", proposed),
     ...section("checks that refused and then passed when asked again", "none", changed),

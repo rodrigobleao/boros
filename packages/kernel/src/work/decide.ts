@@ -12,11 +12,12 @@ import {
   onReviewReport,
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
-import { onPlanReport } from "./decide-planning.ts";
+import { dividePlanOverLimit, onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onReplaceAfter, onResume } from "./decide-steering.ts";
 import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import { type Start, startAmong } from "./held.ts";
+import { copyPartWhenGiven } from "./part.ts";
 import type { Place } from "./place.ts";
 import type { After } from "./plan.ts";
 import { onProcessesEnded } from "./processes-ended.ts";
@@ -35,7 +36,9 @@ function isAwaited(state: StreamState, ask: number): boolean {
 }
 
 /** What a request rests on, when it says so: only a request that boros made for itself does. */
-function evidenceOf({ evidence }: CommandOf<"OpenStream">): { evidence?: string[] } {
+function copyEvidenceWhenGiven({ evidence }: CommandOf<"OpenStream" | "PlanStream">): {
+  evidence?: string[];
+} {
   return evidence === undefined ? {} : { evidence };
 }
 
@@ -51,6 +54,29 @@ function askedInOf({ askedIn }: CommandOf<"OpenStream">): { askedIn?: Place } {
 
 function copyAfterWhenGiven({ after }: CommandOf<"OpenStream" | "PlanStream">): { after?: After } {
   return after === undefined ? {} : { after };
+}
+
+function copyAssumptionsWhenGiven({ assumptions }: CommandOf<"PlanStream">): { assumptions?: string[] } {
+  return assumptions === undefined ? {} : { assumptions };
+}
+
+function onPlanBrought(state: StreamState, command: CommandOf<"PlanStream">, policy: Held): Decision {
+  if (state.status !== "absent") return reject(state, "already_planned");
+  const { intent, plan } = command;
+  return accept([
+    {
+      type: "StreamPlanned",
+      intent,
+      plan,
+      ...copyAssumptionsWhenGiven(command),
+      ...copyEvidenceWhenGiven(command),
+      ...autonomyOf(command),
+      ...copyAfterWhenGiven(command),
+      ...copyPartWhenGiven(command),
+      forecast: forecastStreamCost(plan.length, policy),
+    },
+    ...dividePlanOverLimit(state, command, policy),
+  ]);
 }
 
 /**
@@ -111,24 +137,14 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
         {
           type: "StreamOpened",
           intent: command.intent,
-          ...evidenceOf(command),
+          ...copyEvidenceWhenGiven(command),
           ...autonomyOf(command),
           ...askedInOf(command),
           ...copyAfterWhenGiven(command),
         },
       ]);
     case "PlanStream":
-      if (state.status !== "absent") return reject(state, "already_planned");
-      return accept([
-        {
-          type: "StreamPlanned",
-          intent: command.intent,
-          plan: command.plan,
-          ...autonomyOf(command),
-          ...copyAfterWhenGiven(command),
-          forecast: forecastStreamCost(command.plan.length, policy),
-        },
-      ]);
+      return onPlanBrought(state, command, policy);
     case "StartWork":
       return onStart(state, command, policy);
     case "AfterEnded":

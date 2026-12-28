@@ -11,7 +11,7 @@ import { writeFact } from "./evidence-fact.ts";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
 import { longIn } from "./evidence-long.ts";
 import { FACT_MARK, fitted, SHARE_PERCENT, said } from "./evidence-room.ts";
-import { foldChangesOfNameIntoParks, ownOpening } from "./history.ts";
+import { foldChangesOfNameIntoParks, ownOpening, partOpenedBy } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { reportOf } from "./report.ts";
 import { summaryOf } from "./summary.ts";
@@ -147,6 +147,17 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   return { parked, refused, found, repeated: again, troubled };
 }
 
+function addOriginalsOfTroubledParts(
+  troubled: ReadonlySet<string>,
+  histories: readonly History[],
+): ReadonlySet<string> {
+  const originals = histories.flat().flatMap((event) => {
+    const part = partOpenedBy(event);
+    return part !== undefined && troubled.has(event.meta.stream) ? [part.original] : [];
+  });
+  return new Set([...troubled, ...originals]);
+}
+
 /** The facts of the things that were counted, ranked by how many times each happened. */
 function byTimes(kind: string, seen: readonly Seen[], told: (each: Counted) => string): [string, number][] {
   return counted(seen).map((each) => [writeFact(`${kind}: ${each.what}`, told(each)), each.times]);
@@ -263,9 +274,10 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     seen.repeated,
     (each) => `${countWithNoun(each.times, "time")} in ${countWithNoun(each.streams.size, "stream")}`,
   );
+  const troubled = addOriginalsOfTroubledParts(seen.troubled, histories);
   // The first thing that each planner took for granted comes before the second of any: a few lines tell of several streams.
   const assumed = summary.assumptions
-    .filter((each) => seen.troubled.has(each.stream))
+    .filter((each) => troubled.has(each.stream))
     .flatMap((each) =>
       each.assumptions.map((taken, index): [string, number] => [
         writeFact(`assumed: ${each.stream}: ${taken}`, TAKEN_FOR_GRANTED),

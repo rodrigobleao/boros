@@ -39,7 +39,7 @@ export {
   type Routing,
   routesNamedByPolicy,
 } from "./policy/routing.ts";
-export { type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
+export { findLastPartOfDivided, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export {
   type EntryLine,
@@ -123,6 +123,7 @@ export {
 export { decide, type Rejection } from "./work/decide.ts";
 export { isListOfJudgesFull } from "./work/decide-change.ts";
 export { saidWithoutNewPlan } from "./work/decide-ladder.ts";
+export { findPlanToDivide } from "./work/decide-planning.ts";
 export { dollarsAndCents, holdOfPostponedRoute } from "./work/decision.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
 export {
@@ -138,6 +139,14 @@ export { unreadable } from "./work/evolution.ts";
 export { evolve } from "./work/evolve.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./work/held.ts";
 export { hasAnythingMoved, type Moved } from "./work/movement.ts";
+export { chooseFreeNamesOfParts, type StreamNames } from "./work/names-of-parts.ts";
+export {
+  FIRST_PART,
+  type NamesOfParts,
+  NamesOfPartsSchema,
+  type PartOfRequest,
+  PartOfRequestSchema,
+} from "./work/part.ts";
 export {
   isPartOfBorosChanged,
   MAX_PART_OF_BOROS_NAME_CHARS,

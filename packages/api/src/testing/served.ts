@@ -8,7 +8,7 @@ import {
   testApplication,
   tickingClock,
 } from "@boros/application/testing";
-import type { Instant } from "@boros/kernel";
+import type { Instant, Policy } from "@boros/kernel";
 import { type AccessFile, mintToken, TokenAccess } from "../access.ts";
 import type { Pause } from "../feed.ts";
 import { createApi } from "../server.ts";
@@ -70,6 +70,7 @@ export type Served = {
 export type Setting = {
   /** Where the clock of the application starts, for what depends on how old the work is. */
   readonly startMs?: number;
+  readonly policy?: Policy;
   /** The wait of the feeds, when a test holds it. */
   readonly pause?: Pause;
   readonly quotas?: Quotas;
@@ -82,6 +83,7 @@ export type Setting = {
 /** An API over an application in memory, listening on a port of this machine that the system chose. */
 export async function serve({
   startMs,
+  policy,
   pause,
   quotas,
   commit,
@@ -89,6 +91,7 @@ export async function serve({
 }: Setting = {}): Promise<Served> {
   const base = testApplication({
     ...(startMs === undefined ? {} : { clock: tickingClock(startMs) }),
+    ...(policy ? { policy } : {}),
     ...(quotas ? { quotas } : {}),
   });
   const app = { ...base, projects: directoryOf(TEST_PROJECT, SIBLING_PROJECT) };

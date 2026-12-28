@@ -54,6 +54,11 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
+                "divided": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "parked": {
                   "type": "object",
                   "propertyNames": {
@@ -594,6 +599,11 @@
                         "minimum": 0,
                         "maximum": 9007199254740991
                       },
+                      "divided": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
                       "parked": {
                         "type": "object",
                         "propertyNames": {
@@ -1003,6 +1013,7 @@
                       "merged",
                       "mergedChangedNothing",
                       "open",
+                      "divided",
                       "parked",
                       "usage",
                       "reviewed",
@@ -1043,6 +1054,11 @@
                         "maximum": 9007199254740991
                       },
                       "open": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "divided": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
@@ -1454,6 +1470,7 @@
                       "merged",
                       "mergedChangedNothing",
                       "open",
+                      "divided",
                       "parked",
                       "usage",
                       "reviewed",
@@ -1496,6 +1513,11 @@
                         "maximum": 9007199254740991
                       },
                       "open": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "divided": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
@@ -1907,6 +1929,7 @@
                       "merged",
                       "mergedChangedNothing",
                       "open",
+                      "divided",
                       "parked",
                       "usage",
                       "reviewed",
@@ -1933,6 +1956,7 @@
                 "merged",
                 "mergedChangedNothing",
                 "open",
+                "divided",
                 "parked",
                 "usage",
                 "looks",

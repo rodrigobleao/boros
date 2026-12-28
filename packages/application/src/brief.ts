@@ -1,10 +1,18 @@
-import type { Continuation, Diagnosis, Finding, GateFailure, StepFailure } from "@boros/kernel";
+import type {
+  Continuation,
+  Diagnosis,
+  Finding,
+  GateFailure,
+  PartOfRequest,
+  StepFailure,
+} from "@boros/kernel";
 import { diagnosisTold } from "./diagnosis-told.ts";
 import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
 import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
 import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
 import { listLinesThatHoldMarks } from "./marks-told.ts";
 import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
+import { isLastPart } from "./part-told.ts";
 import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import type { GateSpec } from "./project.ts";
 import { askToMendRefusedChange, askToMendWorkOnTop, type WholeChange } from "./refused-once-committed.ts";
@@ -13,6 +21,7 @@ import type { Brief } from "./run-contract.ts";
 
 export type BriefInput = {
   readonly intent: string;
+  readonly part?: PartOfRequest | undefined;
   readonly step: number;
   readonly steps: number;
   readonly title: string;
@@ -226,6 +235,14 @@ function followUpOf(continues: Continuation, input: BriefInput, owed: string): s
   return [told, owed, REPORT].filter((part) => part.length > 0).join("\n\n");
 }
 
+function tellRunOfPart(part: PartOfRequest | undefined): string {
+  if (part === undefined) return "";
+  const place = `The step below belongs to part ${part.number} of ${part.count} of that goal`;
+  if (!isLastPart(part))
+    return `${place}, and the other parts are carried out by other streams. Do what the step asks, and leave the rest of the goal to them.`;
+  return `${place}, the last one. The other parts are carried out by other streams, and what they did is already in this folder. Do what the step asks, and nothing more of the goal unless a review of this work found that it is still missing.`;
+}
+
 /**
  * What an agent is told to carry out a step. It says what is wanted and how the work is judged,
  * and leaves the how to the agent. Everything else the agent needs, it reads in the repository.
@@ -237,6 +254,7 @@ export function briefOf(input: BriefInput): Brief {
   const opening = [
     FRAME,
     `The goal of the whole work:\n${intent}`,
+    tellRunOfPart(input.part),
     `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
     describeChecksOfThisMachine(input),
     tellChecksAtTheRemote(input.remoteChecks),

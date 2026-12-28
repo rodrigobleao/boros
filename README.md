@@ -76,6 +76,13 @@ flowchart TD
   request: every stream that waited on the old one waits on the new one. The request is refused when
   `books` was neither cancelled nor told to stop, or when it comes after `books` or a stream that waits
   on it.
+- The policy may say how many steps one stream carries at most, with `maxStepsPerStream`, from 1 to 20;
+  left out, there is no limit. A longer plan, whether boros or the request wrote it, is divided: its stream
+  ends as `divided`, which is no failure, and each step becomes a stream of its own, `books-1`, `books-2`
+  and so on, that starts once the one before it is in the trunk. `boros status`, `boros history`,
+  `boros summary` and the API name the parts of the original. From then on it is a part whose end is told,
+  and a part that is cancelled, let in or taken up again: the original takes no order. An issue whose
+  request was divided is not told how the parts ended, and stays open.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

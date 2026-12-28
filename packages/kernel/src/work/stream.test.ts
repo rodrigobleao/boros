@@ -1,7 +1,14 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY, withDefaultRules } from "../testing/arbitraries.ts";
+import {
+  carryingEveryPlanWhole,
+  NO_REPLAN_POLICY,
+  plan,
+  policy,
+  TEST_POLICY,
+  withDefaultRules,
+} from "../testing/arbitraries.ts";
 import { answers, apply, askOf, lastState, type Turn, usageAt, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { decide } from "./decide.ts";
@@ -103,8 +110,8 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
-          const merged = turn.before.status === "merged";
-          if (!isOver(turn.before) || merged || turn.events.length === 0) continue;
+          const endedForGood = turn.before.status === "merged" || turn.before.status === "divided";
+          if (!isOver(turn.before) || endedForGood || turn.events.length === 0) continue;
           expectMoveOfParkedStream(turn);
         }
       }),
@@ -145,7 +152,8 @@ describe("a stream whose effects always succeed", () => {
       fc.property(plan, policy, (steps, limits) => {
         // Four turns for each step, then the look at the change, a review if the policy wants one, and the trunk.
         const alwaysTheFirstAnswer = Array.from({ length: steps.length * 4 + 4 }, () => 0);
-        const turns = walk(steps, lettingTextIn(limits), alwaysTheFirstAnswer, false);
+        const whole = carryingEveryPlanWhole(lettingTextIn(limits));
+        const turns = walk(steps, whole, alwaysTheFirstAnswer, false);
         const sealed = turns.flatMap((turn) => turn.events).filter((event) => event.type === "StepSealed");
         expect(lastState(turns).status).toBe("merged");
         expect(sealed.map((event) => event.step)).toEqual(steps.map((_, index) => index));
@@ -155,7 +163,7 @@ describe("a stream whose effects always succeed", () => {
 });
 
 describe("a stream whose effects answer anything", () => {
-  it("always ends, merged or parked, once the surprises run out", async () => {
+  it("always ends, merged, divided or parked, once the surprises run out", async () => {
     await fc.assert(
       fc.property(plan, policy, fc.array(fc.nat(), { maxLength: 40 }), (steps, limits, surprises) => {
         const enoughToFinish = Array.from(
@@ -163,7 +171,7 @@ describe("a stream whose effects answer anything", () => {
           () => 0,
         );
         const turns = walk(steps, limits, [...surprises, ...enoughToFinish], false);
-        expect(["merged", "parked"]).toContain(lastState(turns).status);
+        expect(["merged", "divided", "parked"]).toContain(lastState(turns).status);
       }),
     );
   });

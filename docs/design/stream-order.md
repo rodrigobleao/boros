@@ -49,10 +49,15 @@ Who reads it.
 - A wait that is `ended`, of a stream parked as `after_ended` already, becomes `AfterEnded` only when the stream that the last `StreamParked` of its log names is no longer ended or no longer one of its names, or when the first of the chain is another than that park says (`packages/application/src/after.ts`): a pass runs again and again, and the rules do not compare the names with those of the park before.
 - The first of the chain is found from the logs: while a stream is parked as `after_ended`, the next to look at is the `cameAfter` of its last park, so parks with no `chainRoot` lead there too; a pass looks at each stream after the ones it names, so a whole chain settles in one.
 - That order is the one of the edges and not the one in which the streams were created, since a name that was replaced may be of a younger stream; the starts still go by age.
+- The name of a stream that was divided is read as its last part, `findLastPartOfDivided`, wherever a name is read: `readStreamBehindName` of `packages/application/src/named-streams.ts` reads the log of the stream named and, when it was divided, that of its last part.
+- So the pass that starts, parks and takes up streams, the order of its edges, the wake and the search for the first of a chain see the last part, whether the stream was named before or after the division, and a park names the last part in `cameAfter`; a stream that names both waits on one.
+- No event is written on the stream that waits when the one it names is divided.
+- The parts of a divided stream come after each other by the same `after`, so the end of one short of the trunk parks the ones after it, and whoever waits on the last, by the rules above.
 - An old log has no `after`: every stream that exists comes after nothing and starts as today.
 - The new command `ReplaceAfter { replaced, replacement }` gives a stream that waits another name in the place of one in its `after`, and decides one `AfterReplaced` with the same two fields; it is accepted in `queued`, in `ready` and in a park as `after_ended`, as `AfterEnded` is, and changes nothing of the state.
 - It is an event of its own and not a field of an old one, because it changes what the stream does next.
 - A request that says `replaces` gives it, in the name of whoever asked and in the transaction that records the request, to every stream of the project that has not started, names the stream replaced and is `queued`, `ready` or parked as `after_ended` (`packages/application/src/open-request.ts`).
+- When the stream replaced is the last part of a divided one, a stream that names the divided one is told too, with that name as `replaced`, since that is the name its log holds.
 
 What is refused, at the request, in the transaction that records it (`recordRequest` of `front.ts`, which hands the names to `packages/application/src/open-request.ts`).
 
@@ -61,6 +66,7 @@ What is refused, at the request, in the transaction that records it (`recordRequ
 - So is a stream in `replaces` that is no stream of the project, and one of the project that is neither cancelled nor told to stop, each with its own answer: moving away those that wait on a stream still at work would let two streams do the same work unseen.
 - Requests without `replaces` build no cycle, so no check looks for one there: a request names only streams that exist when it opens its stream.
 - One with `replaces` could, since its stream may come after the very streams that will wait on it, and the rules of a stream see no other: it is refused when a stream of its `after` is the one replaced or reaches it through the names that the streams not yet started wait on now (`findNameInAfterReachingReplaced`, `work/after.ts`), and the answer names that stream of `after`.
+- A stream that was divided counts there as one that waits on its last part, so the check goes through its parts to what the first of them comes after.
 - The names of a stream that was cancelled before it started count there too, though it is not moved itself: its owner may take it up again, and it would then wait in the circle.
 - The same request sent again under its key is a duplicate before any of this is looked at, so what became of the replaced stream meanwhile changes nothing.
 - A pass over a cycle ends all the same, and its streams wait, or stay parked, until one of them is given another name.

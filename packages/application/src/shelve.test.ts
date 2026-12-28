@@ -4,6 +4,7 @@ import { runUntilIdle } from "./run.ts";
 import { shelveParked } from "./shelve.ts";
 import { handClock } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
+import { answerPlanning, ask, carryingAtMost, shop } from "./testing/divided.ts";
 import { type FakeEnding, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { oneStep, plan, statusOf, tell, until } from "./testing/requests.ts";
 
@@ -143,6 +144,25 @@ describe("the streams of a project that stopped for long", () => {
       expect(shelvedIn(world)).toEqual([held]);
     },
   );
+});
+
+describe("the folder that the planning of a divided stream made", () => {
+  it("is kept for the days of the policy after the division, and then given back as that of a parked stream", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock, policy: carryingAtMost(1) });
+    answerPlanning(app);
+    await ask(app, shop);
+    clock.advance(MS_PER_DAY);
+    await runUntilIdle(app);
+    expect((await statusOf(app, shop)).status).toBe("divided");
+    expect(app.world.memory.filesIn(folderOf(shop))).toBeDefined();
+
+    clock.advance(never);
+    expect(await shelveParked(app, TEST_PROJECT)).toEqual({ shelved: [], problems: [] });
+    clock.advance(1);
+    expect(await shelveParked(app, TEST_PROJECT)).toEqual({ shelved: [shop], problems: [] });
+    expect(app.world.memory.filesIn(folderOf(shop))).toBeUndefined();
+  });
 });
 
 describe("a boros that dies while it shelves the workspaces of a project", () => {

@@ -1,3 +1,4 @@
+import type { StreamNames } from "../work/names-of-parts.ts";
 import type { CommitId } from "../work/plan.ts";
 import type { Tier } from "../work/risk.ts";
 import type { MergedStream, PolicyAndMergedStreams } from "./forecast.ts";
@@ -22,6 +23,7 @@ export type StartConditions = { readonly policyHash?: PolicyHash; readonly boros
 export type Held = PolicyAndMergedStreams & {
   readonly own?: true;
   readonly startConditions?: StartConditions;
+  readonly streamNames?: StreamNames;
 };
 
 /**
@@ -38,10 +40,12 @@ export function policyOfStream(
   opening: Opening,
   startConditions?: StartConditions,
   mergedStreams?: readonly MergedStream[],
+  streamNames?: StreamNames,
 ): Held {
   const passedOn = {
     ...(startConditions === undefined ? {} : { startConditions }),
     ...(mergedStreams === undefined ? {} : { mergedStreams }),
+    ...(streamNames === undefined ? {} : { streamNames }),
   };
   if (opening.own) return { ...policyOfOwnWork(policy), own: true, ...passedOn };
   const risk = { ...policy.risk, autonomy: opening.autonomy ?? policy.risk.autonomy };

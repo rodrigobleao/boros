@@ -231,6 +231,41 @@
                     "additionalProperties": false
                   }
                 },
+                "divided": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "stream": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                      },
+                      "intent": {
+                        "type": "string"
+                      },
+                      "parts": {
+                        "readOnly": true,
+                        "minItems": 2,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                        }
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["stream", "parts", "at"],
+                    "additionalProperties": false
+                  }
+                },
                 "assumptions": {
                   "type": "array",
                   "items": {
@@ -703,6 +738,7 @@
                 "merged",
                 "stopped",
                 "aboveAutonomy",
+                "divided",
                 "assumptions",
                 "checksThatChangedTheirMind",
                 "proposed",

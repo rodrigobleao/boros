@@ -10,8 +10,10 @@ import {
   effectsAfter,
   eventMetaFor,
   FIRST_SEQUENCE,
+  findPlanToDivide,
   isOpen,
   isOver,
+  type MergedStream,
   policyOfStream,
   type Rejection,
   SequenceSchema,
@@ -24,7 +26,9 @@ import {
 import { foldChangesOfNameIntoParks, openedAs, originOf } from "./history.ts";
 import { logOf, refusedIn } from "./log.ts";
 import { readMergedStreams } from "./merged-streams.ts";
+import { listPartsToOpen } from "./parts-to-open.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
+import { readTakenNamesOfParts } from "./taken-names-of-parts.ts";
 
 /**
  * What became of a command.
@@ -173,12 +177,40 @@ async function giveUpNotices(tx: WorkTransaction, stream: StreamId, after: Strea
  * so a crash never leaves one without the others. An event or an effect that could not be read
  * again is not written: the command fails with `NotRecorded`, and nothing of it is recorded.
  */
-export async function handleCommand(
+export function handleCommand(
   app: Recorder,
   tx: WorkTransaction,
   meta: CommandMeta,
   stream: StreamId,
   command: StreamCommand,
+): Promise<CommandResult> {
+  return takeCommand(app, tx, meta, stream, command);
+}
+
+async function openPartsOfDivided(
+  app: Recorder,
+  tx: WorkTransaction,
+  meta: CommandMeta,
+  original: StreamId,
+  { history, events }: { readonly history: readonly StoredEvent[]; readonly events: readonly StoredEvent[] },
+  mergedStreams: readonly MergedStream[] | undefined,
+): Promise<void> {
+  const { actor } = history[0]?.meta ?? meta;
+  for (const { stream, command } of listPartsToOpen(original, history, events)) {
+    const envelope = { ...meta, id: CommandIdSchema.parse(app.ids.next()), actor };
+    const { kind } = await takeCommand(app, tx, envelope, stream, command, mergedStreams);
+    if (kind !== "accepted")
+      throw new NotRecorded(`The stream ${original} cannot be divided: its part ${stream} was ${kind}.`);
+  }
+}
+
+async function takeCommand(
+  app: Recorder,
+  tx: WorkTransaction,
+  meta: CommandMeta,
+  stream: StreamId,
+  command: StreamCommand,
+  readForOriginal?: readonly MergedStream[],
 ): Promise<CommandResult> {
   if (await tx.hasCommand(meta.id)) return { kind: "duplicate" };
   // A stream whose log cannot be read is in a state that takes no command: this one is rejected.
@@ -190,8 +222,12 @@ export async function handleCommand(
   }
   // A stream is held to what was said when it was opened: what its request lets into the trunk, and
   // more than the owner asks of the rest, never less, when boros opened it for itself.
-  const mergedStreams = canCommandRecordPlan(command) ? await readMergedStreams(tx, meta) : undefined;
-  const held = policyOfStream(app.policy, openedAs(history), app.startConditions, mergedStreams);
+  const mergedStreams = canCommandRecordPlan(command)
+    ? (readForOriginal ?? (await readMergedStreams(tx, meta)))
+    : undefined;
+  const toDivide = findPlanToDivide(before, command, app.policy);
+  const names = toDivide && (await readTakenNamesOfParts(tx, stream, toDivide.length));
+  const held = policyOfStream(app.policy, openedAs(history), app.startConditions, mergedStreams, names);
   const decision = decide(before, command, held);
   if (!decision.ok) {
     await tx.recordCommand({ meta, stream, type, disposition: "rejected" });
@@ -208,5 +244,6 @@ export async function handleCommand(
   // unobservable: duration: a stream that is not over has no notice waiting; this spares reading the effects at every other command
   if (isOver(before)) await giveUpNotices(tx, stream, after);
   await tx.enqueue(effects);
+  await openPartsOfDivided(app, tx, meta, stream, { history, events }, mergedStreams);
   return { kind: "accepted", events };
 }

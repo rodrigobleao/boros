@@ -1,11 +1,12 @@
-import { type StreamId, StreamIdSchema } from "@boros/kernel";
+import { PolicySchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { parkOrResumeStreamsNamingOthers } from "./after.ts";
 import { logOf } from "./log.ts";
 import { runUntilIdle, startReadyStreams } from "./run.ts";
 import { askStreamAfter, parksOf } from "./testing/after.ts";
-import { handClock } from "./testing/clocks.ts";
+import { type HandClock, handClock } from "./testing/clocks.ts";
 import { NO_REPLAN_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, tell } from "./testing/requests.ts";
 import { spoil } from "./testing/unreadable.ts";
 
@@ -72,6 +73,14 @@ async function askChainBehind(app: TestApplication, names: StreamId[]): Promise<
   await askStreamAfter(app, third, [second]);
 }
 
+async function parkRootAsEffectFailed(app: TestApplication, clock: HandClock): Promise<void> {
+  app.world.onRun = () => {
+    throw new Error("The registry did not answer.");
+  };
+  await runPastPauses(app, clock);
+  expect(await statusOf(app, root)).toMatchObject({ status: "parked", reason: "effect_failed" });
+}
+
 async function historiesOfChain(app: TestApplication) {
   return Promise.all(CHAIN.map((id) => historyOf(app, id)));
 }
@@ -114,6 +123,19 @@ describe("a line of streams, each after the one before, behind one that ended fo
       ]);
     },
   );
+
+  it("names that one in each park when something it needed failed and the policy has boros take it up no more", async () => {
+    const clock = handClock();
+    const policy = PolicySchema.parse({ ...NO_REPLAN_POLICY, revisit: { times: 0 } });
+    const app = testApplication({ policy, clock });
+    await askChainBehind(app, [root]);
+
+    await parkRootAsEffectFailed(app, clock);
+
+    expect(await parksOf(app, first)).toMatchObject([{ cameAfter: root }]);
+    expect(await parksOf(app, second)).toMatchObject([{ cameAfter: first, chainRoot: root }]);
+    expect(await parksOf(app, third)).toMatchObject([{ cameAfter: second, chainRoot: root }]);
+  });
 
   it("names one that its owner cancelled on top of such a park, and not the one behind it", async () => {
     const app = testApplication({ clock: handClock() });
@@ -242,6 +264,18 @@ describe("a stream after one whose park leads to no stream that ended", () => {
   it("names the next alone when the one behind the next is on its way again", async () => {
     const app = testApplication({ clock: handClock() });
     await askChainBehind(app, [root]);
+    await spoil(app.store, first, parkedNaming(wordsBefore.first, root));
+
+    await passOverOnly(app, second);
+
+    expect(await parksOf(app, second)).toStrictEqual([parkedNaming(wordsBefore.second, first)]);
+  });
+
+  it("names the next alone when the policy has boros take the one behind the next up again", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    await askChainBehind(app, [root]);
+    await parkRootAsEffectFailed(app, clock);
     await spoil(app.store, first, parkedNaming(wordsBefore.first, root));
 
     await passOverOnly(app, second);

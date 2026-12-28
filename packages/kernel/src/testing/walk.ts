@@ -1,6 +1,5 @@
 import type { Policy } from "../policy/policy.ts";
 import { holdsInForce } from "../scheduling/schedule.ts";
-import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import type { StreamCommand } from "../work/commands.ts";
 import { decide } from "../work/decide.ts";
@@ -18,13 +17,14 @@ import {
   findingsAgainstPlanAt,
   findingsAgainstWorkAt,
   gatesReportsAt,
+  heldAt,
   integrationReportsAt,
   partOfBorosNamedAt,
-  policyAfterMergesAt,
   runPastLimitAt,
   runsStoppedOutsideAt,
   runWithoutTurnAt,
   sealReportAt,
+  WALKED,
 } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
@@ -93,8 +93,6 @@ function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
     { ...told, outcome: postponedAt(turn) },
   ];
 }
-
-const WALKED = StreamIdSchema.parse("walked");
 
 /**
  * The go of the scheduler, as it gives it: with the holds that the stream knows and that are in
@@ -173,6 +171,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "merged":
       return trunkReports(state, turn);
     case "absent":
+    case "divided":
     case "parked":
     case "inconsistent":
       return [];
@@ -302,7 +301,7 @@ export function walkFrom(
   choices.forEach((choice, turn) => {
     const now = turns.at(-1)?.after ?? state;
     const command = commandAt(now, plan, turn, choice, withNoise);
-    if (command) turns.push(apply(now, told(command), policyAfterMergesAt(policy, choice)));
+    if (command) turns.push(apply(now, told(command), heldAt(policy, choice)));
   });
   return turns;
 }
@@ -315,7 +314,7 @@ export function walk(
   withNoise: boolean,
   told: (command: StreamCommand) => StreamCommand = (command) => command,
 ): Turn[] {
-  const planned = apply(ABSENT, told(opening(plan, choices)), policyAfterMergesAt(policy, choices[0] ?? 0));
+  const planned = apply(ABSENT, told(opening(plan, choices)), heldAt(policy, choices[0] ?? 0));
   return [planned, ...walkFrom(planned.after, plan, policy, choices, withNoise, told)];
 }
 

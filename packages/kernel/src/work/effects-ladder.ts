@@ -1,4 +1,5 @@
 import type { Wanted } from "./effects.ts";
+import { copyPartWhenGiven } from "./part.ts";
 import type { Progress } from "./progress.ts";
 import type { Diagnosis } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -43,6 +44,7 @@ export function replanningOf(after: StateIn<"replanning">): Wanted[] {
       route: after.route,
       intent: after.intent,
       plan: after.plan,
+      ...copyPartWhenGiven(after),
       feedback: after.failure,
       ...foundBy(after),
       ...(after.hold ? { notBefore: after.hold.until } : {}),

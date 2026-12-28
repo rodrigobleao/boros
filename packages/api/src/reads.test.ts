@@ -1,5 +1,5 @@
-import { type Quotas, ServiceSchema } from "@boros/application";
-import { openOwn, TEST_PROJECT } from "@boros/application/testing";
+import { type Quotas, ServiceSchema, WorkReportSchema, WorkSummarySchema } from "@boros/application";
+import { carryingAtMost, openOwn, TEST_PROJECT } from "@boros/application/testing";
 import { type Instant, InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
@@ -15,7 +15,7 @@ const quotas: Quotas = { read: async (runtime) => (runtime === "fake" ? WINDOWS 
 
 let served: Served;
 beforeEach(async () => {
-  served = await serve({ quotas, commit: COMMIT });
+  served = await serve({ quotas, commit: COMMIT, policy: carryingAtMost(2) });
 });
 afterEach(() => served.close());
 
@@ -214,5 +214,42 @@ describe("the streams of a project, as a board draws them", () => {
       detail: "Dropped.",
       stoppedAt: "ready",
     });
+  });
+});
+
+describe("a request that was divided, as the API answers it", () => {
+  const parts = ["shop-1", "shop-2", "shop-3"];
+  const division = { stream: "shop", intent: "Sell books.", parts };
+  const threeSteps = ["the model", "the endpoint", "the page"].map((title) => ({
+    title,
+    instructions: `Add ${title}.`,
+  }));
+
+  async function expectAnswersToTellOfDivision(underWay: number, merged: number): Promise<void> {
+    const { streams } = await read(`${shop}/streams`, BoardSchema);
+    expect(streams.map(({ id }) => id)).toEqual(["shop", ...parts]);
+    const original = await read(`${shop}/streams/shop`, StreamViewSchema);
+    expect(original).toEqual(streams[0]);
+    expect(original).toMatchObject({ status: "divided", parts });
+    expect(original).not.toHaveProperty("commit");
+    expect(original).not.toHaveProperty("reason");
+    expect(streams.map(({ part }) => part)).toEqual([
+      undefined,
+      ...parts.map((_name, index) => ({ original: "shop", number: index + 1, count: 3 })),
+    ]);
+    const summary = await read(`${shop}/summary`, WorkSummarySchema);
+    expect(summary.divided).toMatchObject([division]);
+    expect(summary.stopped).toEqual([]);
+    const report = await read(`${shop}/report`, WorkReportSchema);
+    expect(report).toMatchObject({ streams: 4, merged, open: underWay, divided: 1, parked: {} });
+    expect(await read("/v1/service", ServiceSchema)).toMatchObject({ underWay, merged });
+  }
+
+  it("says so with the names of its parts, while they are under way and once they merged", async () => {
+    const request = { intent: "Sell books.", stream: "shop", steps: threeSteps };
+    expect((await served.call("ana", "POST", `${shop}/requests`, request)).status).toBe(202);
+    await expectAnswersToTellOfDivision(3, 0);
+    await served.work();
+    await expectAnswersToTellOfDivision(0, 3);
   });
 });

@@ -249,6 +249,7 @@ describe("the counts of a group by the size of the first plan", () => {
       merged: 0,
       mergedChangedNothing: 0,
       open: 0,
+      divided: 0,
       parked: {},
       usage: NO_USAGE,
       reviewed: 0,

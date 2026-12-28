@@ -253,7 +253,7 @@ const quota = fc.record({
  * revisits and the quota. The rest is at its default, and so is the tier of a path that no rule
  * names. The budgets are small enough for a walk to reach them: its runs cost up to a few dollars each.
  */
-export const policy = fc
+const policyWithoutLimitOnSteps = fc
   .record({
     maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
     maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
@@ -268,6 +268,18 @@ export const policy = fc
     maxRunsWithoutTurn: fc.integer({ min: 1, max: 10 }),
   })
   .map((raw) => PolicySchema.parse(raw));
+
+const LIMITS_ON_STEPS = [1, 2, 3];
+
+// why: a limit drawn at random would move every draw after it, and the walks sampled from a fixed seed would reach less; held by "is reached by the walks with each of its conditions said, and with each left out"
+export const policy = policyWithoutLimitOnSteps.map((limits) => {
+  const maxStepsPerStream = LIMITS_ON_STEPS[(limits.revisit.afterMinutes % 12) - 4];
+  return PolicySchema.parse({ ...limits, maxStepsPerStream });
+});
+
+export function carryingEveryPlanWhole(limits: Policy): Policy {
+  return PolicySchema.parse({ ...limits, maxStepsPerStream: undefined });
+}
 
 /**
  * The same policy with its rules of risk fixed at the default ones, for what rests on the tier that

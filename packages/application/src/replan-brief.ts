@@ -4,6 +4,7 @@ import {
   type Finding,
   type GateFailure,
   MAX_STEPS,
+  type PartOfRequest,
   type Plan,
   type StepFailure,
 } from "@boros/kernel";
@@ -15,18 +16,22 @@ import { DONE_BY_BOROS } from "./done-by-boros.ts";
 import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
 import type { FailedAttempt } from "./history.ts";
+import { isLastPart } from "./part-told.ts";
 import { describeWhyStepIsPlannedAgain, listEarlierRunsPastLimit } from "./past-limit-told.ts";
 import { STEPS_FOLLOW_COMMENT_RULE } from "./plan-brief.ts";
 import type { GateSpec } from "./project.ts";
 import { listStepsByNumber, tellHowToSeeEveryStep } from "./refused-once-committed.ts";
 import type { RunTimes } from "./run-times.ts";
 import { describeWhatFitsOneRun } from "./run-times-told.ts";
+import { countWithNoun } from "./text.ts";
 
 export type ReplanBriefInput = {
   readonly intent: string;
   /** The plan as it was, whole. */
   readonly plan: Plan;
   readonly step: number;
+  readonly part?: PartOfRequest | undefined;
+  readonly maxStepsPerStream?: number | undefined;
   readonly trunk: string;
   readonly gates: readonly GateSpec[];
   /** How to plan here: the text of the `plan` skill. */
@@ -213,20 +218,39 @@ function describeWhyPlannedAgain(input: ReplanBriefInput): ReplanBriefParts {
   }
 }
 
+function tellPlannerOfPart(part: PartOfRequest | undefined): string {
+  if (part === undefined) return "";
+  const place = `What you plan again is part ${part.number} of ${part.count} of that request`;
+  const alone = "The plan below is all of this part: plan what is left of it alone";
+  if (!isLastPart(part))
+    return `${place}, and the other parts are carried out by other streams. ${alone}, and leave the rest of the request to them.`;
+  return `${place}, the last one. The other parts are carried out by other streams, and what they did is already in this folder. ${alone}, and nothing more of the request unless a review of this work found that it is still missing.`;
+}
+
+function describeRoomForNewSteps({ step, part, maxStepsPerStream }: ReplanBriefInput): string {
+  const room = MAX_STEPS - step;
+  if (part === undefined || maxStepsPerStream === undefined) {
+    return `The stream has room for ${room} more steps at most.`;
+  }
+  const roomOfPart = countWithNoun(Math.min(room, maxStepsPerStream), "more step");
+  return `The stream has room for ${roomOfPart} at most: a longer plan is refused, so all that is left of this part goes into that many.`;
+}
+
 export function replanBriefOf(input: ReplanBriefInput): string {
-  const { intent, step, gates, guidance } = input;
+  const { intent, gates, guidance } = input;
   const { frame, whatHappened, answer } = describeWhyPlannedAgain(input);
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   return [
     frame,
     `What is wanted:\n${intent}`,
+    tellPlannerOfPart(input.part),
     ...whatHappened,
     checks,
     guidance.trim(),
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
     describeWhatFitsOneRun(input.runTimes),
     DONE_BY_BOROS,
-    `${answer}\nThe stream has room for ${MAX_STEPS - step} more steps at most.`,
+    `${answer}\n${describeRoomForNewSteps(input)}`,
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");

@@ -20,13 +20,15 @@ async function requestOf(
 ): Promise<RunRequest> {
   const { stream } = pending;
   const limits = limitsOf(app);
-  const { intent, plan, step, feedback, diagnosis } = effect;
+  const { intent, plan, step, part, feedback, diagnosis } = effect;
   const workspace = await app.workspaces.locate(project, stream);
   const attempts = await app.store.transaction(async (tx) => failedAttempts(await tx.eventsOf(stream), step));
   const opening = replanBriefOf({
     intent,
     plan,
     step,
+    part,
+    maxStepsPerStream: app.policy.maxStepsPerStream,
     trunk: project.trunk,
     gates: project.gates,
     guidance: app.skills.plan,

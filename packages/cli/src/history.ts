@@ -164,6 +164,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamPlanned":
       // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
       return `stream planned in ${countWithNoun(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}${forecastShown(event.forecast)}: ${oneLine(event.intent)}`;
+    case "StreamDivided":
+      return `stream divided in ${countWithNoun(event.parts.length, "part")}: ${event.parts.join("; ")}`;
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, ${byShown(event)}`;
     case "RunSucceeded":

@@ -1,6 +1,13 @@
-import { CommitIdSchema, HOURS_PER_DAY, type Instant, InstantSchema, TierSchema } from "@boros/kernel";
+import {
+  CommitIdSchema,
+  HOURS_PER_DAY,
+  type Instant,
+  InstantSchema,
+  isOver,
+  TierSchema,
+} from "@boros/kernel";
 import { z } from "zod";
-import { streamsOf, summaryOver } from "./front.ts";
+import { type StreamReading, streamsOf, summaryOver } from "./front.ts";
 import type { Application } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 
@@ -21,7 +28,6 @@ export const ServiceSchema = z.object({
   lastPassEndedMsAgo: count.optional(),
   /** How many projects it works on. */
   projects: count,
-  /** How many of their streams are under way, neither in the trunk nor parked. */
   underWay: count,
   /** How many reached the trunk in the last hours, and how many hours that is. */
   merged: count,
@@ -46,19 +52,16 @@ export type Running = {
 /** How the work of a project stands: how many streams are under way, and how many reached the trunk lately. */
 export type Standing = { readonly underWay: number; readonly merged: number };
 
-/**
- * How many streams of a project are under way, neither merged nor parked, and how many reached the
- * trunk in the last days. The merged ones are counted by the summary itself, so that whatever
- * shows these numbers never disagrees with it.
- */
+function isStreamUnderWay({ state }: StreamReading): boolean {
+  return !isOver(state) || state.status === "inconsistent";
+}
+
 export async function standingOf(
   app: Pick<Application, "store" | "clock">,
   project: ProjectConfig,
   days: number,
 ): Promise<Standing> {
-  const underWay = (await streamsOf(app, project)).filter(
-    ({ state }) => state.status !== "merged" && state.status !== "parked",
-  ).length;
+  const underWay = (await streamsOf(app, project)).filter(isStreamUnderWay).length;
   const { merged } = await summaryOver(app, project, days);
   return { underWay, merged: merged.length };
 }

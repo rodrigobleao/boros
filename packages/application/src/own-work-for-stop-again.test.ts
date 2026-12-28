@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
 import { steer } from "./steer.ts";
 import { handClock } from "./testing/clocks.ts";
+import { answerPlanning, carryingAtMost, firstTwoSteps } from "./testing/divided.ts";
 import {
   directoryOf,
   TEST_POLICY,
@@ -43,9 +44,9 @@ type Changeable<Value> = { -readonly [Key in keyof Value]: Value[Key] };
 const isOfBoros = (id: StreamId) => id.startsWith("improve-");
 const isRehearsal = (id: StreamId) => id.startsWith("rehearsal-");
 
-function shopThatStopsAgain() {
+function shopThatStopsAgain(policy = POLICY) {
   const clock = handClock();
-  const app: Changeable<TestApplication> = withBorosBesideOthers(testApplication({ clock, policy: POLICY }));
+  const app: Changeable<TestApplication> = withBorosBesideOthers(testApplication({ clock, policy }));
   app.world.onGate = (_gate, _seen, { workspace: { stream } }) =>
     isOfBoros(stream) || isRehearsal(stream) ? { kind: "passed" } : ABORTED;
   const stopShopBy = async (...streams: StreamId[]) => {
@@ -123,6 +124,37 @@ describe("a second stop of a queue by the cause of an earlier one", () => {
     await stopShopBy(pins, cups);
     expect(await listOwnStreamsOfStops(app)).toEqual([own, next, next]);
     expect(await listStreamsOf(app, BOROS)).toEqual([own, next]);
+  });
+});
+
+describe("a second stop by the cause of an earlier one, when the work asked for the first was divided", () => {
+  async function divideWorkAskedForFirstStop(prepare: (app: TestApplication) => void) {
+    const shop = shopThatStopsAgain(carryingAtMost(1, POLICY));
+    answerPlanning(shop.app, firstTwoSteps);
+    prepare(shop.app);
+    await shop.stopShopBy(books, maps);
+    await shop.letQueueGoOnWithout(books, maps);
+    expect((await statusOf(shop.app, own)).status).toBe("divided");
+    const ofParts = [`${own}-1`, `${own}-2`].map((id) => statusOf(shop.app, StreamIdSchema.parse(id)));
+    return { ...shop, parts: (await Promise.all(ofParts)).map(({ status }) => status) };
+  }
+
+  it("asks for new work once its last part reached the trunk", async () => {
+    const { app, stopShopBy, parts } = await divideWorkAskedForFirstStop(() => {});
+    expect(parts).toEqual(["merged", "merged"]);
+    holdPlannerOf(app);
+    await stopShopBy(games, pens);
+    expect(await listOwnStreamsOfStops(app)).toEqual([own, `${own}-3`]);
+  });
+
+  it("names it while its last part is parked, and asks for no other", async () => {
+    const { app, stopShopBy, parts } = await divideWorkAskedForFirstStop(({ world }) => {
+      world.onChange = () => ({ paths: ["package.json"], lines: 1 });
+    });
+    expect(parts).toEqual(["parked", "parked"]);
+    await stopShopBy(games, pens);
+    expect(await listOwnStreamsOfStops(app)).toEqual([own, own]);
+    expect(await listStreamsOf(app, BOROS)).toEqual([own, `${own}-1`, `${own}-2`]);
   });
 });
 

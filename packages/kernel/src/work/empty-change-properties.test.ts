@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { reviewerOf } from "../policy/routing.ts";
-import { plan, policy, withDefaultRules } from "../testing/arbitraries.ts";
+import { carryingEveryPlanWhole, plan, policy, withDefaultRules } from "../testing/arbitraries.ts";
 import { apply, askOf, CHANGES, FINDING, usageAt, walk } from "../testing/walk.ts";
 import type { Plan } from "./plan.ts";
 import { assess, type Change, ChangeSchema, filesOf, isAtLeast } from "./risk.ts";
@@ -34,10 +34,12 @@ const someFiles = fc.oneof(
 );
 
 /** Policies of every kind, and as many again that review nothing below T3. */
-const anyPolicy = fc.oneof(
-  policy,
-  policy.map((limits) => PolicySchema.parse({ ...limits, review: { ...limits.review, fromTier: "T3" } })),
-);
+const anyPolicy = fc
+  .oneof(
+    policy,
+    policy.map((limits) => PolicySchema.parse({ ...limits, review: { ...limits.review, fromTier: "T3" } })),
+  )
+  .map(carryingEveryPlanWhole);
 
 /** Every state of these walks that waits to hear what the stream changed. */
 function assessing(steps: Plan, limits: Policy, picks: readonly number[]): StreamState[] {

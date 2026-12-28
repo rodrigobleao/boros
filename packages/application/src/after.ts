@@ -12,6 +12,12 @@ import {
 import { handleCommand, systemCommandMeta } from "./handle-command.ts";
 import { stoppedOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
+import {
+  type LogOfStream,
+  type ReadLog,
+  readStreamsBehindNames,
+  streamsNamedUntilFirstStart,
+} from "./named-streams.ts";
 import type { Application, Origin, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { Troubles } from "./troubles.ts";
 
@@ -20,38 +26,24 @@ type NamedLog = NamedStream & Log;
 type ReadNamed = (names: readonly StreamId[]) => Promise<readonly NamedLog[]>;
 type Ended = Extract<Wait, { readonly kind: "ended" }>;
 type Park = Extract<StoredEvent["body"], { readonly type: "StreamParked" }>;
+type StreamWithNamed<Read> = { readonly stream: Read; readonly named: readonly LogOfStream[] };
 
-type OpeningThatMayName = { readonly type: string; readonly after?: readonly StreamId[] | undefined };
-
-function applyEventToNamedStreams(names: readonly StreamId[], { body }: StoredEvent): readonly StreamId[] {
-  switch (body.type) {
-    case "AfterReplaced":
-      return [...new Set(names.map((name) => (name === body.replaced ? body.replacement : name)))];
-    default:
-      return names;
-  }
-}
-
-export function streamsNamedUntilFirstStart(history: readonly StoredEvent[]): readonly StreamId[] {
-  const opening: OpeningThatMayName | undefined = history[0]?.body;
-  const started = history.some(({ body }) => body.type === "PlanningStarted" || body.type === "RunStarted");
-  if (started) return [];
-  return history.reduce(applyEventToNamedStreams, opening?.after ?? []);
-}
-
-function orderNamedBeforeNaming<Read extends ReadStream>(open: ReadonlyMap<StreamId, Read>): Read[] {
+function orderNamedBeforeNaming<Read extends ReadStream>(
+  open: readonly StreamWithNamed<Read>[],
+): StreamWithNamed<Read>[] {
+  const byId = new Map(open.map((each) => [each.stream.id, each]));
   const met = new Set<StreamId>();
-  const ordered: Read[] = [];
-  const addAfterNamedStreams = (stream: Read): void => {
-    if (met.has(stream.id)) return;
-    met.add(stream.id);
-    for (const name of streamsNamedUntilFirstStart(stream.history)) {
-      const named = open.get(name);
+  const ordered: StreamWithNamed<Read>[] = [];
+  const addAfterNamedStreams = (each: StreamWithNamed<Read>): void => {
+    if (met.has(each.stream.id)) return;
+    met.add(each.stream.id);
+    for (const { id } of each.named) {
+      const named = byId.get(id);
       if (named !== undefined) addAfterNamedStreams(named);
     }
-    ordered.push(stream);
+    ordered.push(each);
   };
-  for (const stream of open.values()) addAfterNamedStreams(stream);
+  for (const each of open) addAfterNamedStreams(each);
   return ordered;
 }
 
@@ -60,19 +52,28 @@ function willBeTakenUpAgain(history: readonly StoredEvent[], policy: Policy): bo
   return stopped !== undefined && revisitAt(stopped, policy) !== undefined;
 }
 
-async function readNamedStreams(
+function sayWhetherTakenUpAgain({ id, history, state }: LogOfStream, policy: Policy): NamedLog {
+  return { id, history, state, willBeTakenUpAgain: willBeTakenUpAgain(history, policy) };
+}
+
+function readOpenStreamsFirst(
   tx: Pick<WorkTransaction, "eventsOf">,
-  names: readonly StreamId[],
   open: ReadonlyMap<StreamId, Log>,
-  policy: Policy,
   troubles?: Troubles,
-): Promise<NamedLog[]> {
-  const named: NamedLog[] = [];
-  for (const id of names) {
-    const { history, state } = open.get(id) ?? (await logOf(tx, id, troubles));
-    named.push({ id, history, state, willBeTakenUpAgain: willBeTakenUpAgain(history, policy) });
+): ReadLog {
+  return async (id) => open.get(id) ?? (await logOf(tx, id, troubles));
+}
+
+async function readStreamsWithNamed<Read extends ReadStream>(
+  open: readonly Read[],
+  readLog: ReadLog,
+): Promise<StreamWithNamed<Read>[]> {
+  const read: StreamWithNamed<Read>[] = [];
+  for (const stream of open) {
+    const names = streamsNamedUntilFirstStart(stream.history);
+    read.push({ stream, named: await readStreamsBehindNames(names, readLog) });
   }
-  return named;
+  return read;
 }
 
 export async function addNamedStreamsToSnapshots<Read extends ReadStream>(
@@ -80,13 +81,11 @@ export async function addNamedStreamsToSnapshots<Read extends ReadStream>(
   open: readonly Read[],
   policy: Policy,
 ): Promise<Read[]> {
-  const byId = new Map(open.map((stream) => [stream.id, stream]));
-  const snapshots: Read[] = [];
-  for (const stream of open) {
-    const names = streamsNamedUntilFirstStart(stream.history);
-    snapshots.push({ ...stream, after: await readNamedStreams(tx, names, byId, policy) });
-  }
-  return snapshots;
+  const readLog = readOpenStreamsFirst(tx, new Map(open.map((stream) => [stream.id, stream])));
+  return (await readStreamsWithNamed(open, readLog)).map(({ stream, named }) => ({
+    ...stream,
+    after: named.map((each) => sayWhetherTakenUpAgain(each, policy)),
+  }));
 }
 
 function lastParkAsList(history: readonly StoredEvent[]): readonly Park[] {
@@ -140,10 +139,11 @@ export async function parkOrResumeStreamsNamingOthers<Read extends ReadStream & 
   open: readonly Read[],
 ): Promise<Read[]> {
   const latest = new Map(open.map((stream) => [stream.id, stream]));
-  const readNamed = (names: readonly StreamId[]) =>
-    readNamedStreams(tx, names, latest, app.policy, app.troubles);
-  for (const stream of orderNamedBeforeNaming(latest)) {
-    const after = await readNamed(streamsNamedUntilFirstStart(stream.history));
+  const readLog = readOpenStreamsFirst(tx, latest, app.troubles);
+  const readNamed: ReadNamed = async (names) =>
+    (await readStreamsBehindNames(names, readLog)).map((each) => sayWhetherTakenUpAgain(each, app.policy));
+  for (const { stream, named } of orderNamedBeforeNaming(await readStreamsWithNamed(open, readLog))) {
+    const after = named.map((each) => sayWhetherTakenUpAgain(latest.get(each.id) ?? each, app.policy));
     const command = await commandThatFollowsWait(stream, after, readNamed);
     if (command === undefined) {
       latest.set(stream.id, { ...stream, after });

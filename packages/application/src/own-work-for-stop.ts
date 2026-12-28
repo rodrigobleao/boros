@@ -4,12 +4,12 @@ import {
   isSameSharedCause,
   type StreamId,
   StreamIdSchema,
-  type StreamState,
 } from "@boros/kernel";
 import { z } from "zod";
 import { clipTo } from "./ask-runtime.ts";
 import { handleCommand, systemCommandMeta } from "./handle-command.ts";
 import { logOf } from "./log.ts";
+import { readStreamBehindName } from "./named-streams.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { QueueStop } from "./queue-stop.ts";
@@ -61,7 +61,8 @@ async function chooseFreeStreamName(tx: WorkTransaction, gate: string): Promise<
   }
 }
 
-function isWorkStillStanding(state: StreamState): boolean {
+async function isWorkStillStanding(tx: WorkTransaction, ownStream: StreamId): Promise<boolean> {
+  const { state } = await readStreamBehindName(ownStream, (id) => logOf(tx, id));
   return state.status !== "merged" && !isCancelledOrToldToStop(state);
 }
 
@@ -74,7 +75,7 @@ async function findOwnWorkStandingForCause(
     for (const earlier of await tx.queueStopsOf({ organization, project: id })) {
       const { ownStream } = earlier;
       if (!ownStream || !isSameSharedCause(earlier, stop)) continue;
-      if (isWorkStillStanding((await logOf(tx, ownStream)).state)) return ownStream;
+      if (await isWorkStillStanding(tx, ownStream)) return ownStream;
     }
   }
   return undefined;

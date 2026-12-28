@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "orders-archive-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-archive",
+    "sequence": 4,
+    "causedBy": "orders-archive-command-03",
+    "occurredAt": 1767199940000
+  },
+  "body": {
+    "type": "StreamDivided",
+    "parts": ["orders-archive-1", "orders-archive-2", "orders-archive-3"]
+  }
+}

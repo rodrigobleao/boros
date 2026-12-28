@@ -35,6 +35,7 @@ const REASONS_NEWER_THAN_THE_CHANGE: ReadonlySet<ParkReason> = new Set([
 
 function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
   const state = lastState(turns);
+  if (state.status === "divided") return false;
   return state.status !== "parked" || !REASONS_NEWER_THAN_THE_CHANGE.has(state.reason);
 }
 

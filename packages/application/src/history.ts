@@ -9,6 +9,7 @@ import {
   isParkedAsAfterEnded,
   NO_USAGE,
   type Opening,
+  type PartOfRequest,
   type RunUsage,
   revisitsSinceProgress,
   type Stopped,
@@ -42,11 +43,11 @@ export function ownOpening(history: readonly StoredEvent[]): StoredEvent | undef
 
 /**
  * What a request that boros made for itself rests on, as the event that opened its stream says it.
- * Only the event of a request that brought no steps says so, and any other is read as saying nothing.
  */
 export function restingOn(opened: StoredEvent): readonly string[] {
   // The evidence of a diagnosis is another thing, so the event is asked what it is first.
-  return opened.body.type === "StreamOpened" ? (opened.body.evidence ?? []) : [];
+  const isOpening = opened.body.type === "StreamOpened" || opened.body.type === "StreamPlanned";
+  return isOpening ? (opened.body.evidence ?? []) : [];
 }
 
 /**
@@ -61,6 +62,11 @@ export function autonomyNamed(history: readonly StoredEvent[]): Tier | undefined
 export function intentOfRequest(history: readonly StoredEvent[]): string | undefined {
   const said: { readonly type: string; readonly intent?: string | undefined } | undefined = history[0]?.body;
   return said?.intent;
+}
+
+export function partOpenedBy({ body }: StoredEvent): PartOfRequest | undefined {
+  const opening: { readonly type: string; readonly part?: PartOfRequest | undefined } = body;
+  return opening.part;
 }
 
 /** How a stream was opened, as far as what it is held to goes: its first event says all of it. */
@@ -117,6 +123,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "PlanningFailed":
     case "PlanningPostponed":
     case "StreamPlanned":
+    case "StreamDivided":
     case "RunSucceeded":
     case "RunFailed":
     case "RunWithoutTurn":

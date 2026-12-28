@@ -102,12 +102,13 @@ describe("what a decision calls for", () => {
 });
 
 describe("the end of a stream", () => {
-  it("is announced once, in the decision that ends it, as merged or as parked", async () => {
+  it("is announced once, in the decision that ends it, as merged or as parked, and never as divided", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
           const endsHere = !isOver(turn.before) && isOver(turn.after);
-          expect(announcedIn(turn)).toEqual(endsHere ? [turn.after.status] : []);
+          const isAnnounced = endsHere && turn.after.status !== "divided";
+          expect(announcedIn(turn)).toEqual(isAnnounced ? [turn.after.status] : []);
         }
       }),
     );

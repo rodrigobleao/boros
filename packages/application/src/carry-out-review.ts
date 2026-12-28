@@ -96,6 +96,7 @@ async function requestOf(
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));
   const opening = reviewBriefOf({
     intent: effect.intent,
+    part: effect.part,
     steps: effect.steps,
     designNotes: await joinDesignNotesFromTrunk(app, project, effect.intent),
     assumptions: effect.assumptions,

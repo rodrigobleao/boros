@@ -17,6 +17,7 @@ export { type CodeOfBorosUnderTest, describeCodeOfBoros } from "./code-of-boros-
 export { callsIn, type Death, everyDeath, mortal } from "./deaths.ts";
 export { FakeDisk, ROOMY_BYTES } from "./disk.ts";
 export { type DiskUnderTest, describeDisk } from "./disk-contract.ts";
+export { carryingAtMost, workUntilFirstPartRuns } from "./divided.ts";
 export { ChecksAnsweredByHand, workUntilForgeAskedAboutEach } from "./entry-line.ts";
 export {
   directoryOf,

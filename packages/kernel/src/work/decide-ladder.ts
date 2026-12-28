@@ -13,7 +13,7 @@ import {
 import type { StreamEvent } from "./events.ts";
 import { describeStepFailure, parkWithNoRungLeft, takeNextRung } from "./ladder.ts";
 import { copyPartOfBorosWhenNamed } from "./part-of-boros.ts";
-import { MAX_STEPS, MAX_SUMMARY_CHARS } from "./plan.ts";
+import { MAX_STEPS, MAX_SUMMARY_CHARS, type Plan } from "./plan.ts";
 import type { RunUsage } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
@@ -79,6 +79,19 @@ function withoutNewPlan(
   return [{ type: "ReplanningFailed", why, usage }, parkedWithoutNewPlan(state, why, policy)];
 }
 
+function describeWhyNewPlanIsRefused(
+  { part, step }: StateIn<"replanning">,
+  newSteps: Plan,
+  { maxStepsPerStream }: Held,
+): string | undefined {
+  if (part !== undefined && maxStepsPerStream !== undefined && newSteps.length > maxStepsPerStream) {
+    return `The new plan has ${newSteps.length} steps, and the policy lets one stream carry ${maxStepsPerStream}.`;
+  }
+  const whole = step + newSteps.length;
+  if (whole <= MAX_STEPS) return undefined;
+  return `The new plan makes the stream ${whole} steps long, and a stream holds ${MAX_STEPS}.`;
+}
+
 export function onReplanReport(
   state: StateIn<"replanning">,
   command: CommandOf<"ReportPlan">,
@@ -89,11 +102,8 @@ export function onReplanReport(
   switch (outcome.kind) {
     case "planned": {
       const { plan: steps, assumptions } = outcome;
-      const whole = step + steps.length;
-      if (whole > MAX_STEPS) {
-        const why = `The new plan makes the stream ${whole} steps long, and a stream holds ${MAX_STEPS}.`;
-        return accept(withoutNewPlan(state, why, usage, policy));
-      }
+      const whyRefused = describeWhyNewPlanIsRefused(state, steps, policy);
+      if (whyRefused !== undefined) return accept(withoutNewPlan(state, whyRefused, usage, policy));
       const spent = state.spentMicroUsd + usage.costMicroUsd;
       const forecast = forecastReplannedStreamCost(spent, steps.length, policy);
       return accept([{ type: "StreamReplanned", step, steps, assumptions, usage, forecast }]);

@@ -40,6 +40,7 @@ const ANSWER_WHILE: Record<Exclude<StreamStatus, "parked">, "taken" | "refused">
   reverifying: "refused",
   stopping: "refused",
   merged: "refused",
+  divided: "refused",
   inconsistent: "refused",
 };
 

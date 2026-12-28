@@ -5,10 +5,12 @@ import {
   type Judges,
   MAX_FINDINGS,
   type Outside,
+  type PartOfRequest,
   type Tier,
 } from "@boros/kernel";
 import { type CommentRule, describeCommentRule } from "./comment-rule.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
+import { isLastPart, type ReadingOfChange, tellReviewerOfPart } from "./part-told.ts";
 import type { GateSpec } from "./project.ts";
 import { oneLine } from "./text.ts";
 
@@ -28,6 +30,7 @@ export type ReviewedStep = {
 
 export type ReviewBriefInput = {
   readonly intent: string;
+  readonly part?: PartOfRequest | undefined;
   readonly steps: readonly ReviewedStep[];
   readonly designNotes?: string | undefined;
   /** What the planners took for granted where the request did not say, when they recorded any. */
@@ -148,6 +151,31 @@ const CHANGED_NOTHING_AGAIN_FRAME =
 const CHANGED_NOTHING_AGAIN =
   "Look first at the problems of the earlier review. A part of the request that it did not raise, and that is not done, is a reason to reject all the same: the question is the whole request.";
 
+type QuestionOfEmptyChange = {
+  readonly question: string;
+  readonly answer: string;
+  readonly again: string;
+};
+
+const WHETHER_TRUNK_DOES_REQUEST: QuestionOfEmptyChange = {
+  question: CHANGED_NOTHING,
+  answer: CHANGED_NOTHING_ANSWER,
+  again: CHANGED_NOTHING_AGAIN,
+};
+
+const WHETHER_TRUNK_DOES_STEPS: QuestionOfEmptyChange = {
+  question:
+    "This stream changed no file, so the diff is empty. Its author says that the trunk already does what its steps ask. The one question of this review is whether the trunk already does all of what those steps ask.",
+  answer:
+    "Answer approve only when everything that the steps ask is already done in the code. Otherwise answer reject, with one finding for each thing that is not done, each naming the place in the code, its path and its line when there is one, that does that thing or where it is missing.",
+  again:
+    "Look first at the problems of the earlier review. A thing that the steps ask, that it did not raise and that is not done, is a reason to reject all the same: the question is all of what the steps ask.",
+};
+
+function questionOfEmptyChange(part: PartOfRequest | undefined): QuestionOfEmptyChange {
+  return part === undefined || isLastPart(part) ? WHETHER_TRUNK_DOES_REQUEST : WHETHER_TRUNK_DOES_STEPS;
+}
+
 /**
  * A reviewer asked again from a fresh session knows nothing of its earlier answer, and gives the
  * same one unless it is told what was wrong with it.
@@ -162,11 +190,14 @@ function refusedAnswer(refused: string | undefined): string {
 }
 
 /** The first and the last words of the brief: who reads what, and how to answer. */
-function frameOf(again: boolean, changedNothing: boolean): { frame: string; answer: string } {
+function frameOf(
+  { again, changedNothing }: ReadingOfChange,
+  empty: QuestionOfEmptyChange,
+): { frame: string; answer: string } {
   if (changedNothing) {
     return again
-      ? { frame: CHANGED_NOTHING_AGAIN_FRAME, answer: `${CHANGED_NOTHING_AGAIN} ${CHANGED_NOTHING_ANSWER}` }
-      : { frame: FRAME, answer: CHANGED_NOTHING_ANSWER };
+      ? { frame: CHANGED_NOTHING_AGAIN_FRAME, answer: `${empty.again} ${empty.answer}` }
+      : { frame: FRAME, answer: empty.answer };
   }
   return again ? { frame: AGAIN_FRAME, answer: AGAIN_ANSWER } : { frame: FRAME, answer: ANSWER };
 }
@@ -256,19 +287,22 @@ function checked(gates: readonly GateSpec[]): string {
  * problems with evidence. What a program can check is left to the checks.
  */
 export function reviewBriefOf(input: ReviewBriefInput): string {
-  const { intent, steps, tier, trunk, gates, guidance } = input;
+  const { intent, part, steps, tier, trunk, gates, guidance } = input;
   const earlier = input.earlier ?? [];
   const again = earlier.length > 0;
   const changedNothing = input.changedNothing === true;
-  const { frame, answer } = frameOf(again, changedNothing);
+  const reading = { again, changedNothing };
+  const empty = questionOfEmptyChange(part);
+  const { frame, answer } = frameOf(reading, empty);
   return [
     frame,
     `What the change is for:\n${intent}`,
+    tellReviewerOfPart(part, reading),
     `The steps it was meant to carry out, with what each one asked:\n\n${numbered(steps)}`,
     steps.some(hasPathsOutside) ? OUTSIDE_PATHS_MEANING : "",
     assumed(input.assumptions ?? []),
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
-    changedNothing ? CHANGED_NOTHING : "",
+    changedNothing ? empty.question : "",
     checked(gates),
     flakedCheck(input.flaked),
     ownJudges(input.judges, trunk),

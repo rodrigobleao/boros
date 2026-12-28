@@ -5,6 +5,7 @@ import { DONE_BY_BOROS } from "./done-by-boros.ts";
 import type { GateSpec } from "./project.ts";
 import type { RunTimes } from "./run-times.ts";
 import { describeWhatFitsOneRun } from "./run-times-told.ts";
+import { countWithNoun } from "./text.ts";
 
 export type PlanBriefInput = {
   readonly intent: string;
@@ -16,6 +17,7 @@ export type PlanBriefInput = {
   readonly map?: string | undefined;
   readonly commentRule?: CommentRule | undefined;
   readonly runTimes: RunTimes;
+  readonly maxStepsPerStream?: number | undefined;
 };
 
 const FRAME =
@@ -31,12 +33,20 @@ const MAP =
 export const STEPS_FOLLOW_COMMENT_RULE =
   "The steps follow this rule: no step asks for a comment that it does not allow. Where a comment would hold a promise or a reason, the step asks for a test that holds it.";
 
-/** What the planner cannot see from here: what a stream holds, and who reads a step and what of it. */
-const READERS = [
-  `A stream holds ${MAX_STEPS} steps at most: a longer plan is refused, and work that needs more is more than one stream.`,
+const WHAT_A_STREAM_HOLDS = `A stream holds ${MAX_STEPS} steps at most: a longer plan is refused, and work that needs more is more than one stream.`;
+
+const WHO_READS_A_STEP = [
   `A reviewer is shown a plan whole up to ${MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS} characters of instructions in all; in a longer one the longest steps lose their end, so put early in the instructions of a step whatever must hold in review.`,
   "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
-].join("\n");
+];
+
+function describeDivisionOfLongerPlan(maxStepsPerStream: number | undefined): string[] {
+  if (maxStepsPerStream === undefined || maxStepsPerStream === MAX_STEPS) return [];
+  const most = countWithNoun(maxStepsPerStream, "step");
+  return [
+    `A plan of more than ${most} is divided into one stream for each step, each reviewed and taken into the trunk alone and in order. So every step of such a plan has to stand in the trunk by itself.`,
+  ];
+}
 
 const ANSWER =
   "Answer with the steps, in the order they are carried out, and with what you took for granted where the request did not say.";
@@ -50,6 +60,11 @@ export function planBriefOf(input: PlanBriefInput): string {
   const { intent, gates, guidance, map } = input;
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   const mapped = map === undefined ? "" : `${MAP}\n${map}`;
+  const readers = [
+    WHAT_A_STREAM_HOLDS,
+    ...describeDivisionOfLongerPlan(input.maxStepsPerStream),
+    ...WHO_READS_A_STEP,
+  ].join("\n");
   return [
     FRAME,
     `What is wanted:\n${intent}`,
@@ -58,7 +73,7 @@ export function planBriefOf(input: PlanBriefInput): string {
     guidance.trim(),
     input.designNotes ?? "",
     describeCommentRule(input.commentRule, STEPS_FOLLOW_COMMENT_RULE),
-    READERS,
+    readers,
     describeWhatFitsOneRun(input.runTimes),
     DONE_BY_BOROS,
     ANSWER,

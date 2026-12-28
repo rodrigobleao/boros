@@ -14,6 +14,7 @@ import {
   MAX_STEPS,
   MAX_TITLE_CHARS,
   MS_PER_MINUTE,
+  PartOfRequestSchema,
 } from "@boros/kernel";
 import { filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
@@ -53,6 +54,11 @@ const diagnosis: Diagnosis = {
   evidence: filled("The evidence.", MAX_DIAGNOSIS_EVIDENCE_CHARS),
   advice: filled("The advice.", MAX_DIAGNOSIS_ADVICE_CHARS),
 };
+const lastPartOfMostParts = PartOfRequestSchema.parse({
+  original: "sell-books",
+  number: MAX_STEPS,
+  count: MAX_STEPS,
+});
 
 const runTimes: RunTimes = {
   limitMs: 240 * MS_PER_MINUTE,
@@ -68,7 +74,8 @@ const longPaths = (files: number) =>
 describe("the largest brief with what boros does by itself in it", () => {
   it("parses for a planner that is given a map", () => {
     const map = filled("shop/", 6_000);
-    const opening = planBriefOf({ intent, designNotes, gates, guidance, map, runTimes });
+    const maxStepsPerStream = MAX_STEPS - 1;
+    const opening = planBriefOf({ intent, designNotes, gates, guidance, map, runTimes, maxStepsPerStream });
 
     expect(opening).toContain(designNotes);
     expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
@@ -80,6 +87,8 @@ describe("the largest brief with what boros does by itself in it", () => {
       intent,
       plan,
       step: 0,
+      part: lastPartOfMostParts,
+      maxStepsPerStream: MAX_STEPS - 1,
       trunk: "main",
       gates,
       guidance,

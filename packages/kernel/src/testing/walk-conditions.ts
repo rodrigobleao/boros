@@ -1,5 +1,7 @@
 import type { MergedStream, PolicyAndMergedStreams } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
+import { type StreamId, StreamIdSchema } from "../shared/ids.ts";
 import type {
   AnalysisOutcome,
   DiagnosisOutcome,
@@ -33,9 +35,26 @@ const SIX_MERGED_STREAMS_OF_EACH_LENGTH: readonly MergedStream[] = Array.from(
   }),
 );
 
-export function policyAfterMergesAt(policy: Policy, choice: number): PolicyAndMergedStreams {
+function policyAfterMergesAt(policy: Policy, choice: number): PolicyAndMergedStreams {
   const mergedStreams = [undefined, TWO_MERGED_STREAMS, SIX_MERGED_STREAMS_OF_EACH_LENGTH][choice % 3];
   return mergedStreams === undefined ? policy : { ...policy, mergedStreams };
+}
+
+export const WALKED = StreamIdSchema.parse("walked");
+
+const SETS_OF_NAMES_TAKEN: readonly (readonly string[])[] = [
+  [],
+  ["walked-1"],
+  ["walked-2", "walked-2-1", "another"],
+  ["walked-5"],
+];
+const NAMES_TAKEN: readonly ReadonlySet<StreamId>[] = SETS_OF_NAMES_TAKEN.map(
+  (names) => new Set(names.map((name) => StreamIdSchema.parse(name))),
+);
+
+export function heldAt(policy: Policy, choice: number): Held {
+  const existingStreams = NAMES_TAKEN[choice % NAMES_TAKEN.length] ?? new Set();
+  return { ...policyAfterMergesAt(policy, choice), streamNames: { ownStream: WALKED, existingStreams } };
 }
 
 export function baseReportedAt(turn: number, commit: CommitId) {

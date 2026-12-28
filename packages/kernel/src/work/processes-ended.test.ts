@@ -40,6 +40,7 @@ const ANSWER_WHILE: Record<StreamStatus, "taken" | "refused"> = {
   stopping: "taken",
   merged: "taken",
   parked: "taken",
+  divided: "taken",
   inconsistent: "refused",
 };
 

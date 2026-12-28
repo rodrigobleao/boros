@@ -14,8 +14,9 @@ import {
 } from "../testing/named-streams.ts";
 import { cancel, cancelled, start, told } from "../testing/telling.ts";
 import { instantAt } from "../testing/walk.ts";
+import { NamesOfPartsSchema } from "../work/part.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
-import { type NamedStream, waitOf } from "./after.ts";
+import { findLastPartOfDivided, type NamedStream, waitOf } from "./after.ts";
 import { type StreamSnapshot, selectStartable } from "./schedule.ts";
 
 const now = fc.nat({ max: 40 }).map(instantAt);
@@ -29,6 +30,11 @@ const named = (id: string, state: StreamState, willBeTakenUpAgain = false): Name
 const running = told(TEST_POLICY, READY, start).after;
 const stopping = told(TEST_POLICY, running, cancel).after;
 const aboveTier = parkedFor("needs_authorization");
+
+const DIVIDED: StreamState = {
+  status: "divided",
+  parts: NamesOfPartsSchema.parse(["on-its-way-1", "on-its-way-2"]),
+};
 
 const isMerged = ({ state }: NamedStream) => state.status === "merged";
 
@@ -54,6 +60,7 @@ describe("what a stream that comes after others waits for", () => {
     { what: "waits for its next step", state: READY, status: "ready" },
     { what: "is at work", state: running, status: "running" },
     { what: "was told to stop and still answers", state: stopping, status: "stopping" },
+    { what: "was divided, and whose parts have the work ahead", state: DIVIDED, status: "divided" },
   ])("is the one that $what, and not the one that is merged", ({ state, status }) => {
     expect(state.status).toBe(status);
     expect(waitOf([named("in-trunk", merged), named("on-its-way", state)])).toStrictEqual({
@@ -117,6 +124,21 @@ describe("what a stream that comes after others waits for", () => {
       }),
     );
   });
+});
+
+describe("the stream that stands for one that was divided", () => {
+  it("is its last part, however many parts it has", () => {
+    expect(findLastPartOfDivided(DIVIDED)).toBe("on-its-way-2");
+    const parts = NamesOfPartsSchema.parse(["shop-1", "shop-2", "shop-3"]);
+    expect(findLastPartOfDivided({ status: "divided", parts })).toBe("shop-3");
+  });
+
+  it.each([ABSENT, QUEUED, READY, running, stopping, merged, aboveTier, UNREADABLE])(
+    "is none for a stream that is not divided: $status",
+    (state) => {
+      expect(findLastPartOfDivided(state)).toBeUndefined();
+    },
+  );
 });
 
 describe("the scheduler, when streams come after others", () => {

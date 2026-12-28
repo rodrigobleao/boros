@@ -1,9 +1,10 @@
-import { InstantSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
+import { InstantSchema, PolicySchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { WorkStore, WorkTransaction } from "./ports.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
-import { type TestApplication, testApplication } from "./testing/fakes.ts";
+import { ask, carryingAtMost, shop, threeSteps } from "./testing/divided.ts";
+import { TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { runPastPauses } from "./testing/pauses.ts";
 import { oneStep, open, plan, statusOf, tell } from "./testing/requests.ts";
@@ -171,5 +172,59 @@ describe("what making a plan and recording it read", () => {
     const plannings = app.world.requests.filter(({ purpose }) => purpose === "plan");
     expect(plannings.length).toBeGreaterThan(0);
     expect(streamsRead(asked)).toHaveLength(plannings.length);
+  });
+});
+
+describe("what is read to name the parts of a plan", () => {
+  const namesLookedFor = (asked: readonly string[]) =>
+    eventsReadOf(asked).filter((stream) => stream.startsWith(`${shop}-`));
+
+  it.each([
+    { what: "under a policy with no limit", limit: undefined },
+    { what: "at the limit of the policy", limit: threeSteps.length },
+  ])("is nothing for a plan $what, which one stream carries", async ({ limit }) => {
+    const app = testApplication({ policy: carryingAtMost(limit) });
+    const { store, asked } = noting(app.store);
+    const watched = { ...app, store };
+    await ask(watched, shop, { steps: threeSteps });
+    await runUntilIdle(watched);
+    expect(await statusOf(app, shop)).toMatchObject({ status: "merged" });
+    expect(namesLookedFor(asked)).toEqual([]);
+    expect(asked).not.toContain("streams");
+  });
+
+  it("is nothing for a new plan of what is left, which is never divided", async () => {
+    const oneAttempt = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
+    const app = testApplication({ policy: carryingAtMost(1, oneAttempt) });
+    app.world.onRun = ({ instructions }) =>
+      instructions === oneStep[0]?.instructions
+        ? { kind: "failed", why: "it does not build" }
+        : { kind: "succeeded", summary: "done" };
+    app.world.onReplan = () => ({ steps: threeSteps.slice(1), assumptions: [] });
+    const { store, asked } = noting(app.store);
+    const watched = { ...app, store };
+    await ask(watched, shop, { steps: oneStep });
+    await runUntilIdle(watched);
+    expect(app.world.log).toContain("replan shop");
+    expect(await statusOf(app, shop)).toMatchObject({ status: "merged" });
+    expect(namesLookedFor(asked)).toEqual([]);
+  });
+
+  it("is the streams that would have the names, and never the list of every stream, which grows with each one that ended", async () => {
+    const readBesideStreamsThatEnded = async (ended: number) => {
+      const app = testApplication({ policy: carryingAtMost(1) });
+      await end(app, ended, 0, "earlier");
+      const { store, asked } = noting(app.store);
+      const watched = { ...app, store };
+      await ask(watched, shop, { steps: threeSteps });
+      expect(await statusOf(app, shop)).toMatchObject({ status: "divided" });
+      const looked = namesLookedFor(asked);
+      await runUntilIdle(watched);
+      expect(asked).not.toContain("streams");
+      return looked;
+    };
+    const few = await readBesideStreamsThatEnded(1);
+    expect(new Set(few)).toEqual(new Set([named("shop-1"), named("shop-2"), named("shop-3")]));
+    expect(await readBesideStreamsThatEnded(30)).toEqual(few);
   });
 });

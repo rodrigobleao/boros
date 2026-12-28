@@ -70,23 +70,18 @@ type Proposer = Pick<
   "store" | "clock" | "ids" | "policy" | "runtime" | "skills" | "isolation" | "disk"
 >;
 
-/**
- * How many requests boros may still make for itself now: what is left of the requests of a day,
- * counted over the last 24 hours from the streams it opened, or of the streams of its own that may
- * have work ahead at once, whichever is less. A stream of its own that is in the trunk or parked
- * has no work ahead, whatever it was parked for.
- */
+function leaveOutPartsOfDivided(own: readonly Own[]): readonly Own[] {
+  return own.filter(({ history }) => stateOf(history).part === undefined);
+}
+
 function roomFor(bounds: Improve, own: readonly Own[], now: Instant): number {
-  const lately = own.filter(({ opened }) => opened.meta.occurredAt > now - MS_PER_DAY);
+  const lately = leaveOutPartsOfDivided(own).filter(
+    ({ opened }) => opened.meta.occurredAt > now - MS_PER_DAY,
+  );
   const open = own.filter(({ history }) => !isOver(stateOf(history)));
   return Math.min(bounds.perDay - lately.length, bounds.open - open.length);
 }
 
-/**
- * The name of a run of a round. A round is one look at a project: there is one for each day and
- * each number of streams that boros opened for itself so far, so a look that opened nothing is not
- * taken again that day, and one that opened something makes room for the next.
- */
 function runOf(project: ProjectConfig, round: string, attempt: number): EffectRef {
   return {
     stream: StreamIdSchema.parse(project.id),
@@ -284,7 +279,7 @@ export async function propose(app: Proposer, project: ProjectConfig): Promise<Pr
   if (evidence.signals === 0) return NOTHING;
   // A proposal is a run too, and none starts while the disk is short: the next look finds the same work.
   if ((await readDisk(app)).kind === "short") return NOTHING;
-  const round = `${Math.floor(now / MS_PER_DAY)}-${own.length}`;
+  const round = `${Math.floor(now / MS_PER_DAY)}-${leaveOutPartsOfDivided(own).length}`;
   const told = { evidence: evidence.text, most: room };
   const ran = await reportOf(app, project, round, (run, attempt, route) =>
     requestOf(app, project, told, run, attempt, route),

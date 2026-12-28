@@ -154,6 +154,8 @@ It does four things, and each rule below is written there once.
   A request that says `replaces` names one stream of the project that is cancelled or was told to stop: a name that is no stream of the project is refused, and so is a stream in any other state, since moving away those that wait on a stream still at work would let two streams do the same work unseen.
   In the transaction that records it, every stream of the project that has not started and waits on the one replaced is told, by the command `ReplaceAfter` of whoever asked, to wait on the new one: the ones that are `queued`, `ready` or parked as `after_ended`.
   Such a request could close a cycle, so it is refused when a stream of its `after` is the one it replaces, or reaches it through the names that the streams not yet started wait on, also a stream that was cancelled before it started, since it may go on.
+  A stream that was divided is followed there to its last part, and so through its parts to what the first of them waits on.
+  When the one replaced is the last part of a divided stream, a stream that waits by the name of the divided one is told too, and its log says that this name was replaced.
   Each of these refusals has its own reason and its name, on the command line and in the API, and records nothing.
   The first event of the new stream does not say what it replaces: the log of each stream that waited does.
   A request from the inbox, or one of boros's own, names none and replaces none.
@@ -253,11 +255,16 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 
   - why it is parked and where it stopped
 
+  - the names of its parts in order, `parts`, once it was divided
+
+  - which part of which stream it is and how many there are, `part`, when it is one
+
   - what it consumed
 
   - when it began and last moved
 
   boros may come to say a status that a client does not know, and a client shows it as it is.
+  A client knows that a stream is over by one of three: its `commit` once it is in the trunk, its `reason` while it is parked, and its `parts` once it was divided, which is no failure and has neither of the others.
 
 - **A card says where its stream is seen outside boros,** in two parts that are there only when the log holds them: `record`, where the pull request of the stream is, once one was opened, and `askedIn`, where its issue is, when the work was asked in one.
   Each is the address of a page as the forge gave it, with the number it has there when it has one.
@@ -271,6 +278,8 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the program of the vendor.
   Readings asked together share one program, and one that the program does not answer in half a minute fails, and that program and everything it started are ended.
   `/service` counts the streams as the first line of `boros status` does.
+  Both count as under way the streams that are not over, as the kernel says it, and those whose log cannot be read: a stream that was divided is over, and its parts count.
+  Both take the count of the merged ones from the summary, so neither disagrees with it.
 
 ### The feed
 
@@ -322,6 +331,26 @@ Nobody is asked: the assumptions are recorded with the plan.
 Whoever plans, or plans again what is left, is told what the guide for agents in the trunk says of comments, so that no step asks for a comment that whoever writes it has to delete.
 It is told too the time limit of one run, from the policy in force, and how many runs of steps the project had in the last seven days, their median and the share that passed the limit, read from the logs of the streams of the project when the brief is made; a stream whose log cannot be read is left out, and with nothing measured only the limit is told.
 It is asked for steps that each fit one run with room to spare, the time of their tests counted.
+
+A stream may be one part of a request: its first event says which stream was divided, the number of the part and how many there are, with the intent of the whole request, and every run and review of it is told so.
+Its reviewer judges it against its own steps, and the reviewer of the last part is asked too whether the trunk together with it does the whole request.
+Whoever plans what is left of a part again is told so too, also when the policy no longer holds the limit below that divided the request.
+
+The policy may hold `maxStepsPerStream`, the most steps that a plan may have and still be carried as one stream, from 1 to 20; left out, there is no limit and nothing is divided.
+A plan over it, written by a planner or brought by a request, ends its stream as `divided` as soon as it is recorded: the event `StreamDivided` holds the names of the parts in order, one for each step.
+Such a stream is over and is no failure: it starts no run and no gate, holds no place, calls for no notice and takes no command but the record of processes that were ended, which changes nothing of it, and a stream that comes after it waits for its last part.
+An opening that is itself a part is never divided, and neither is a new plan of what is left.
+The planner of a request is told the limit, that a longer plan is divided, and that each step of such a plan has to stand in the trunk by itself; when the limit is 20 it is told only that a longer plan is refused, as without one.
+A part is named as the original, a dash and its number, with the start cut when the longest of the names would not fit; when one of them is taken, all get the number of their set before their own, as in `books-2-1` and `books-2-2`.
+The application hands the kernel, with each command that divides a plan, the name of the stream and which of the names that its parts may get are in use anywhere in the store; without them the kernel carries the plan as one stream.
+In the transaction that records the division, the application opens one stream for each step, by `PlanStream`, with that step as its whole plan, so a boros that dies leaves the stream undivided or with all its parts.
+When one part cannot be opened, nothing of the command is recorded: the request fails, and the report of a planner is tried again as an effect that failed.
+Each part has the words of the request as they were, so its commit refers to the same issues, the `autonomy` that the request named or none, the assumptions of the plan, and the facts that a request of boros's own rests on.
+It is opened in the name of whoever opened the original, since that name says what a stream is held to: a part of what a person asked is no work of boros's own, and a part of boros's own work is held as tight as the whole.
+Each part comes after the one before it, by `after`, so it is planned, gated, reviewed and merged alone, on a trunk that holds the parts before it.
+The first comes after what the original still waited for when the request brought its steps, and after nothing when boros planned it, since the original waited before its planning.
+`boros status` names the parts of a divided stream in order, and says of each part which one it is and of which stream.
+`boros report` counts the divided streams in a number of their own, neither among the ones under way nor among the parked, and shows it when there is one.
 
 A project may ask for a map, with `codeMap` in its file.
 Then the planner is given, in what it is told, a short text that a program makes at that moment from the files that git tracks in the workspace: the modules of the project, which are its packages and its top folders, the files of each with their number of lines, and the names that the TypeScript and JavaScript files export.
@@ -390,6 +419,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
    One that it names is still on its way while it is unfinished, or parked for a reason outside its work for which boros will still take it up again by itself; any other that is not merged has ended elsewhere, also one that a part of boros stopped, until a new version of boros takes it up.
    Each pass reads the streams that a stream names in its first event, with every name that an `AfterReplaced` of its log put in place of another, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
+   The name of a stream that was divided is read as its last part, whether it was named before or after the division, and nothing is written on the stream that names it.
    In that same transaction, before any start is chosen, it takes up again a stream parked so of which no named stream has ended elsewhere any more, so a whole line of streams, each after the one before, is taken up in one pass.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
@@ -419,7 +449,7 @@ What could not be ended is said as a trouble, stops neither the start of boros n
 
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
 The command `RecordProcessesEnded` gives that event.
-A stream takes it whatever it is doing, also stopping, parked or merged, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
+A stream takes it whatever it is doing, also stopping, parked, merged or divided, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
 Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutProcessesEnded`: who stopped or resumed a stream, how long its gates and its way to the trunk took, and when it last changed.
 `boros history` says it in one line.
 
@@ -478,6 +508,8 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    It reads the folder as the last attempt left it, with the failed work in it, and may write nothing.
    The steps before it stay, and the first new step has every rung once more.
    `replan.times` says how many times, one or none.
+   The new plan of a stream that is one part of a request has at most `maxStepsPerStream` steps, the sealed ones not counted, while the policy holds that limit; its planner is told the number, and a longer answer is no new plan: the stream is parked as when none came, the log says how many steps came and how many the policy allows, and nothing is divided or cut.
+   Any other stream is planned again whatever that limit, up to the 20 steps that a stream holds.
    A run that says that the only work left in its step is outside what it may change goes straight to this rung, since no other try could finish the step, and the stream is parked as `out_of_reach` with the words of the run when this rung is not open.
    A run past its time limit that does not go on, because its time went to the model or is not known or because an earlier run of the step passed the limit too, goes straight to this rung as well: the step is too large for one run, and is not asked a third time the same way.
    The planner is then told the true reason, and not that the step was tried in every way: that the step was too large for one run when the time went to the model, that a second run passed the limit when it went to commands, or that where it went is not known.
@@ -712,8 +744,8 @@ boros writes the message of that commit, and no agent does: the title of the ste
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
   A change that changes no file is the exception: it is read whatever its tier and whatever the policy says, because it claims that the trunk already does what was asked, and nothing else checks that.
-  The reviewer is told that the diff is empty and asked only whether the trunk does all of the request: a rejection names, for each part that is not done, the place in the code where it is missing.
-  When it comes back still empty, the whole request is asked about again, and not only what was found.
+  The reviewer is told that the diff is empty and asked only whether the trunk does all of the request, or all that its steps ask when it is a part before the last one: a rejection names, for each part that is not done, the place in the code where it is missing.
+  When it comes back still empty, all of that is asked about again, and not only what was found.
   When such a stream reaches the trunk, `boros status`, the notice, the summary and the report say that the request already held and nothing was changed, and not only that it merged.
   A change that its owner let in and that was then repaired for a trunk that took other work first is read too, whatever its tier: it is no longer the change that was let in.
 
@@ -1114,6 +1146,8 @@ The name `static` does not belong in `checks.certain` of that project file: the 
 The summary is made from the events inside its window, but for two things.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
 It says of each entry how the trunk read after it, even when the reading came after its window: green, with the earlier run it stands on when the reading named one, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
+It lists the streams that were divided inside the window, each with its intent, the names of its parts and when, and none of them among the ones that stopped.
+What the planner of a divided stream took for granted is told once, under that stream, though each part carries it for its reviewer; what a later planner of one part took for granted is told under that part.
 
 ## A pull request as the record of a change
 
@@ -1242,6 +1276,7 @@ A project that does not say so is never asked anything, but for the project of b
 
   - last, a few lines of what planners took for granted, only in streams that were then parked, sent back by a review or rescued
 
+  What the planner of a divided stream took for granted is told of that stream when it was one of its parts that was parked, sent back or rescued.
   A run that was repeated is no fact by itself: it is told with the gate or the file that caused it.
   Each kind has its share of the text, so the kind with the most facts does not crowd out the others, and a kind that does not use its share leaves it to the next.
   Within a kind the most frequent or the most recent comes first.
@@ -1266,10 +1301,11 @@ A project that does not say so is never asked anything, but for the project of b
   What was dropped is told as a trouble.
 
 - **The bounds are counts.**
-  `perDay` is the most streams that boros opens for itself in any 24 hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor parked.
+  `perDay` is the most requests that boros makes of itself in any 24 hours, and `open` is how many streams of its own may have work ahead at once: neither in the trunk nor parked.
+  A request that was divided is one request of the day, however many parts it has; the stream that was divided has no work ahead, and each of its parts does until it is over.
   A stream opened for a stopped queue is opened whatever they say, and counts in both for the proposals after it.
   A parked one holds no place, whatever it was parked for: a parked stream is over, and boros waits for nobody.
-  A look is named after its day and the number of streams boros opened so far, and its run is found again by that name: one that opened nothing is not taken again that day.
+  A look is named after its day and the number of requests boros made of itself so far, and its run is found again by that name: one that opened nothing is not taken again that day.
   A run that ended without an answer is followed by one more, and never by a third.
   When the proposer names a route to use while its own is held, a look that goes there may take one run more, and one whose two routes are held waits for the first of them, as any other work does.
   Each run is recorded with what it consumed, whatever it came to, and an answer that was read once opens nothing when it is found again.
@@ -1287,8 +1323,9 @@ A project that does not say so is never asked anything, but for the project of b
   The stream is named after the command, such as `improve-rules-cannot-run`, with a number after it when a stream has that name, and the record of the stop names it.
   One piece of work stands for one cause, also when it stops the queues of two projects: while the one asked for an earlier stop by the same command with the same first lines is neither in the trunk nor cancelled, the new stop names that one.
   A parked one stands too, since it may wait for its owner.
+  One that was divided stands for as long as its last part does.
 
-`boros summary` lists what boros asked for itself, with the facts each request rests on and what became of it, and `boros history` says who asked for a stream and who stopped it, took it up again or let it in: the owner, or boros when it took a parked stream up again by itself.
+`boros summary` lists what boros asked for itself, with the facts each request rests on and what became of it, a request that was divided once and without its parts, and `boros history` says who asked for a stream and who stopped it, took it up again or let it in: the owner, or boros when it took a parked stream up again by itself.
 When boros took it up because of its new version, that line says so, with the commit of that version and the kind and the name of the part of boros that had stopped the stream.
 The report and the summary count the looks of their days on a line of their own, with how many asked for work and what they consumed, and what they consumed is in the total of the period.
 In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
@@ -1372,6 +1409,7 @@ Only a stream that is `queued`, `ready` or parked as `after_ended` takes the com
 The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, which is the request that says `replaces`, under "Ask for work".
 A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
 The free places still go to the oldest that may start.
+A part of a divided plan that ends short of the trunk parks the parts after it so, and whoever waits on the last one, and they are taken up again with it.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.
@@ -1523,7 +1561,8 @@ So the application says whether a stream is open in the transaction that appends
 Open are a stream with work ahead of it, one that stopped for a reason outside its work that a pass takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
 One that a part of boros stopped is not open, since no pass takes it up: a boros that starts looks for it once, among every stream of its projects.
 Whoever makes the brief of a plan or of a new plan reads every stream of the project besides, once for each brief, for how long its runs took lately.
-A command that may record a plan reads every stream of its project too, once, for the forecast of what the planned stream costs.
+A command that may record a plan reads every stream of its project too, once, for the forecast of what the planned stream costs; the parts of a divided plan are opened from that same reading.
+A command that divides a plan looks for names that no stream has by asking for the streams of those names one by one: the work never reads the list of every stream of the store, which is for a copy or a check of the whole store, since it grows with every stream that ended.
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
@@ -1641,6 +1680,7 @@ When git cannot take one of the names away, as while another git holds it, the o
 What the stream offered to the checks at the remote stays there, and so do the names of the commits that its reviews read.
 
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside its branch and the folder is removed, without what the project ignores, which its setup makes again, and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
+The folder that the planning of a divided stream made is shelved so too, that many days after the division: nothing else would give it back.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
 
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.

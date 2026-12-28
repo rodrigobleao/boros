@@ -39,6 +39,7 @@ import { costShown, durationShown, looksShown, shortened, tokensShown, usageShow
 import { shortCommitShown } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { describeForecastAndLastAnswer } from "./overview-forecast.ts";
+import { describePartsOfDivided, describePlaceAsPart } from "./overview-parts.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
 import { describeReworkInOneLine, describeShareOfFirstPlanGroup, reworkLines } from "./report-lines.ts";
@@ -130,6 +131,8 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
       const why = showWhyParked(state.detail, gateRefusalBehindPark(history)?.detail);
       return `parked: ${state.reason}. ${shortened(why, MAX_STATUS_DETAIL_CHARS)}`;
     }
+    case "divided":
+      return describePartsOfDivided(state.parts);
     case "ready":
       return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state.hold)}`;
     case "running":
@@ -171,7 +174,8 @@ export async function overview(app: Application): Promise<string[]> {
       const inLine = describePositionInEntryLine(positions.get(id));
       const forecast = describeForecastAndLastAnswer(state, history);
       const besideForecast = forecast === "" ? "" : `  ${forecast}`;
-      lines.push(`${id}  ${describeState(state, history)}${inLine}${consumed}${besideForecast}`);
+      const place = describePlaceAsPart(state.part);
+      lines.push(`${id}  ${describeState(state, history)}${inLine}${place}${consumed}${besideForecast}`);
     }
   }
   return lines;
@@ -243,6 +247,7 @@ export function reportLines(found: WorkReport): string[] {
     found.mergedChangedNothing === 0
       ? ""
       : ` (${found.mergedChangedNothing} of them changed nothing: the request already held)`;
+  const divided = found.divided === 0 ? "" : `, ${found.divided} divided`;
   const median = [
     shown(found.sessionsPerMerged, (value) => countWithNoun(value, "session")),
     shown(found.tokensPerMerged, (value) => `${tokensShown(value)} tokens`),
@@ -255,7 +260,7 @@ export function reportLines(found: WorkReport): string[] {
   const which = `${owner.resumed} resumed, ${owner.authorized} let in afterwards, ${owner.cancelled} cancelled or stopped`;
   const without = `${countWithNoun(found.mergedWithoutOwner, "stream")} reached the trunk without it`;
   return [
-    `streams   ${found.streams}: ${found.merged} merged${held}, ${found.open} under way, ${stopped}`,
+    `streams   ${found.streams}: ${found.merged} merged${held}, ${found.open} under way${divided}, ${stopped}`,
     `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
     `reviews   ${countWithNoun(found.reviewed, "change")} read, ${found.approvedAtFirstReading} approved at the first reading`,
     `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,

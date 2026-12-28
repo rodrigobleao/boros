@@ -14,13 +14,17 @@ export type Wait =
   | { readonly kind: "waits"; readonly names: readonly StreamId[] }
   | { readonly kind: "ended"; readonly cameAfter: StreamId; readonly how: EndingShortOfTrunk };
 
+export function findLastPartOfDivided(state: StreamState): StreamId | undefined {
+  return state.status === "divided" ? state.parts.at(-1) : undefined;
+}
+
 function endingOfParkReason(reason: ParkReason): EndingShortOfTrunk {
   if (reason === "cancelled") return "cancelled";
   return reason === "needs_authorization" ? "above_tier" : "parked";
 }
 
 function endingShortOfTrunkOf({ state, willBeTakenUpAgain }: NamedStream): EndingShortOfTrunk | undefined {
-  if (state.status === "merged" || isUnfinished(state)) return undefined;
+  if (state.status === "merged" || state.status === "divided" || isUnfinished(state)) return undefined;
   if (state.status !== "parked") return "unreadable";
   return willBeTakenUpAgain ? undefined : endingOfParkReason(state.reason);
 }

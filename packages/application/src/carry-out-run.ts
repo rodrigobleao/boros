@@ -128,11 +128,12 @@ async function requestOf(
   workspace: WorkspaceRef,
 ): Promise<RunRequest> {
   const { stream } = pending;
-  const { step, attempt, title, instructions, intent, steps, route, continues, diagnosis } = effect;
+  const { step, attempt, title, instructions, intent, part, steps, route, continues, diagnosis } = effect;
   const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
   const needsCurrentTrunk = continues !== undefined && hasFindingThatNeedsCurrentTrunk(continues);
   const brief = briefOf({
     intent,
+    part,
     step,
     steps,
     title,

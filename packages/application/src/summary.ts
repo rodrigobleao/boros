@@ -6,6 +6,7 @@ import {
   evolve,
   type Instant,
   InstantSchema,
+  NamesOfPartsSchema,
   NO_USAGE,
   ParkReasonSchema,
   PlaceSchema,
@@ -16,7 +17,14 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
-import { changedNothing, ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
+import {
+  changedNothing,
+  ownOpening,
+  partOpenedBy,
+  refusalsNotRepeated,
+  restingOn,
+  stateOf,
+} from "./history.ts";
 import {
   EMPTY_INSTALLATION_SUMMARY,
   InstallationSummarySchema,
@@ -81,6 +89,7 @@ export const WorkSummarySchema = z.object({
       at: InstantSchema,
     }),
   ),
+  divided: z.array(z.object({ stream, intent, parts: NamesOfPartsSchema, at: InstantSchema })).default([]),
   /** What each planner took for granted, word for word, in the plans written inside the window. */
   assumptions: z.array(z.object({ stream, intent, assumptions: AssumptionsSchema, at: InstantSchema })),
   /** The checks that refused work once and passed when asked again on the same work, by name. */
@@ -165,6 +174,17 @@ function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummar
   );
 }
 
+function listDivisionsInWindow(history: readonly StoredEvent[], inWindow: Window): WorkSummary["divided"] {
+  const intent = intentOf(history);
+  return history
+    .filter(inWindow)
+    .flatMap(({ body, meta }) =>
+      body.type === "StreamDivided"
+        ? [{ stream: meta.stream, intent, parts: body.parts, at: meta.occurredAt }]
+        : [],
+    );
+}
+
 /**
  * What was taken for granted each time the stream was planned: at first, and when what was left of
  * it was planned again. The events of a plan are the ones that carry assumptions.
@@ -172,7 +192,7 @@ function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummar
 function assumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["assumptions"] {
   const intent = intentOf(history);
   return history
-    .filter(inWindow)
+    .filter((event) => inWindow(event) && partOpenedBy(event) === undefined)
     .flatMap(({ body, meta }) =>
       "assumptions" in body && body.assumptions && body.assumptions.length > 0
         ? [{ stream: meta.stream, intent, assumptions: body.assumptions, at: meta.occurredAt }]
@@ -220,7 +240,7 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
 /** A stream that boros opened for itself inside the window, with what it rests on and what became of it. */
 function proposedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["proposed"] {
   const opened = ownOpening(history);
-  if (opened === undefined || !inWindow(opened)) return [];
+  if (opened === undefined || !inWindow(opened) || partOpenedBy(opened) !== undefined) return [];
   const state = stateOf(history);
   const reason = state.status === "parked" ? { reason: state.reason } : {};
   const { stream: id, occurredAt: at } = opened.meta;
@@ -269,6 +289,7 @@ export function summaryOf(
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),
     aboveAutonomy: parked.flatMap(({ aboveAutonomy }) => aboveAutonomy ?? []).sort(byTime),
+    divided: histories.flatMap((history) => listDivisionsInWindow(history, inWindow)).sort(byTime),
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),

@@ -5,9 +5,11 @@ import type { Application } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { ServiceSchema, serviceOf, standingOf } from "./service.ts";
 import { handClock } from "./testing/clocks.ts";
+import { carryingAtMost, workUntilFirstPartRuns } from "./testing/divided.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { directoryOf } from "./testing/projects.ts";
-import { oneStep, tell } from "./testing/requests.ts";
+import { oneStep, plan, stream, tell } from "./testing/requests.ts";
+import { spoil } from "./testing/unreadable.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
 
@@ -50,6 +52,25 @@ describe("how the work of a project stands", () => {
     clock.advance(MS_PER_DAY + 1);
     expect(await standingOf(app, TEST_PROJECT, 1)).toEqual({ underWay: 1, merged: 0 });
     expect(await standingOf(app, TEST_PROJECT, 2)).toEqual({ underWay: 1, merged: 2 });
+  });
+
+  it("counts the parts of a stream that was divided, and never that stream", async () => {
+    const app = testApplication({ clock: handClock(START_MS), policy: carryingAtMost(2) });
+    const { finish } = await workUntilFirstPartRuns(app);
+    expect(await standingOf(app, TEST_PROJECT, 1)).toEqual({ underWay: 3, merged: 0 });
+    expect(await serviceOf(app, RUNNING, 1)).toMatchObject({ underWay: 3, merged: 0 });
+
+    await finish();
+    expect(await standingOf(app, TEST_PROJECT, 1)).toEqual({ underWay: 0, merged: 3 });
+    expect(await serviceOf(app, RUNNING, 1)).toMatchObject({ underWay: 0, merged: 3 });
+  });
+
+  it("still counts as under way a stream whose log cannot be read", async () => {
+    const app = testApplication({ clock: handClock(START_MS) });
+    await plan(app, stream, oneStep);
+    await spoil(app.store, stream);
+    expect(await standingOf(app, TEST_PROJECT, 1)).toEqual({ underWay: 1, merged: 0 });
+    expect(await serviceOf(app, RUNNING, 1)).toMatchObject({ underWay: 1, merged: 0 });
   });
 });
 

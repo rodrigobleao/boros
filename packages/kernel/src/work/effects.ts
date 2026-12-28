@@ -6,6 +6,7 @@ import { ReviewChangeSchema, review } from "./effects-review.ts";
 import type { StreamEvent } from "./events.ts";
 import type { StateIn } from "./evolution.ts";
 import { evolve } from "./evolve.ts";
+import { copyPartWhenGiven, PartOfRequestSchema } from "./part.ts";
 import {
   AskSchema,
   AttemptSchema,
@@ -61,6 +62,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     /** What the whole stream is for, and how many steps it has, so the step can be read in its place. */
     intent: IntentSchema,
     steps: z.number().int().min(1),
+    part: PartOfRequestSchema.optional(),
     route: RouteSchema,
     /**
      * Present when the step already had a run. This one goes on from its work, unless `clean` says
@@ -89,6 +91,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     ...failed,
     feedback: FeedbackSchema,
     plan: PlanSchema,
+    part: PartOfRequestSchema.optional(),
     diagnosis: DiagnosisSchema.optional(),
   }),
   AnalyzeSpendingSchema,
@@ -152,6 +155,7 @@ function runOf(after: StreamState): Wanted[] {
       instructions: step.instructions,
       intent: after.intent,
       steps: after.plan.length,
+      ...copyPartWhenGiven(after),
       route: after.route,
       ...(continues ? { continues } : {}),
       ...foundBy(after),

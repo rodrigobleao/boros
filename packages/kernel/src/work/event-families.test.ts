@@ -15,7 +15,14 @@ import {
 } from "./events.ts";
 
 const MEMBERS_OF_EACH_FAMILY = {
-  planning: ["StreamOpened", "PlanningStarted", "PlanningFailed", "PlanningPostponed", "StreamPlanned"],
+  planning: [
+    "StreamOpened",
+    "PlanningStarted",
+    "PlanningFailed",
+    "PlanningPostponed",
+    "StreamPlanned",
+    "StreamDivided",
+  ],
   step: [
     "RunStarted",
     "RunSucceeded",

@@ -51,6 +51,7 @@ const PeriodReportSchema = z.object({
   mergedChangedNothing: count,
   /** The streams that are still under way, or wait for something. */
   open: count,
+  divided: count,
   /** How many streams stopped without reaching the trunk, by the reason they gave. */
   parked: z.partialRecord(ParkReasonSchema, count),
   /** Of the streams that reached the trunk, the median of each: sessions, tokens, cost and time from the request. */
@@ -217,13 +218,15 @@ function sortStreamsByEnding(inTime: readonly (readonly StoredEvent[])[]) {
   const parked: Partial<Record<ParkReason, number>> = {};
   const merged: (readonly StoredEvent[])[] = [];
   let open = 0;
+  let divided = 0;
   for (const history of inTime) {
     const state = stateOf(history);
     if (state.status === "merged") merged.push(history);
     else if (state.status === "parked") parked[state.reason] = (parked[state.reason] ?? 0) + 1;
+    else if (state.status === "divided") divided += 1;
     else open += 1;
   }
-  return { merged, parked, open };
+  return { merged, parked, open, divided };
 }
 
 function countStreams(
@@ -231,7 +234,7 @@ function countStreams(
   firstReviewed: readonly (readonly StoredEvent[])[],
   contenders: number,
 ): StreamsReport {
-  const { merged, parked, open } = sortStreamsByEnding(inTime);
+  const { merged, parked, open, divided } = sortStreamsByEnding(inTime);
   const verdicts = firstReviewed.flatMap((history) => firstVerdict(history) ?? []);
   const steps = inTime.map(stepsOf);
   const doubts = inTime.map(doubtsOf);
@@ -242,6 +245,7 @@ function countStreams(
     merged: merged.length,
     mergedChangedNothing: merged.filter(changedNothing).length,
     open,
+    divided,
     parked,
     sessionsPerMerged: medianOf(merged.map(sessionsIn)),
     tokensPerMerged: medianOf(merged.map((history) => totalTokens(usageOf(history)))),

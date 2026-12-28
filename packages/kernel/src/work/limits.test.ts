@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
-import { NO_REPLAN_POLICY, policy } from "../testing/arbitraries.ts";
+import { carryingEveryPlanWhole, NO_REPLAN_POLICY, policy } from "../testing/arbitraries.ts";
 import { atItsLimits, filled, fullPlanOf } from "../testing/limits.ts";
 import { apply, askOf, CHANGES, commitNumber, FINDING, lastState, type Turn, walk } from "../testing/walk.ts";
 import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
@@ -64,7 +64,7 @@ describe("a stream that is told texts as long as their fields hold", () => {
     const told = (command: StreamCommand) => atItsLimits(neverApproved(command));
     await fc.assert(
       fc.property(fc.integer({ min: 1, max: 2 }), policy.map(putManifestAloneAtT2), (steps, limits) => {
-        const turns = walk(fullPlanOf(steps), limits, forwards, false, told);
+        const turns = walk(fullPlanOf(steps), carryingEveryPlanWhole(limits), forwards, false, told);
         for (const turn of turns) expectReadable(turn);
         // A policy that wants no review of such a change lets it in.
         expect(["parked", "merged"]).toContain(lastState(turns).status);

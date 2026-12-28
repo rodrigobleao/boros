@@ -1,5 +1,6 @@
 import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart } from "./evolution.ts";
 import { MOVEMENT_OF_NEW_PLAN } from "./movement.ts";
+import { copyPartWhenGiven } from "./part.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
 import type { StreamState } from "./state.ts";
 
@@ -38,6 +39,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
   if (!isIn(state, "absent") && !isIn(state, "planning")) return inconsistent(state, event);
   const planned = isIn(state, "planning") ? state : { spentMicroUsd: 0, ask: NOTHING_ASKED, otherHolds: [] };
   return {
+    ...copyPartWhenGiven(event),
     status: "ready",
     intent: event.intent,
     plan: event.plan,
@@ -69,6 +71,10 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     otherHolds: planned.otherHolds,
     hold: undefined,
   };
+}
+
+export function afterDivided(state: StreamState, event: EventOf<"StreamDivided">): StreamState {
+  return from(state, "ready", event, () => ({ status: "divided", parts: event.parts }));
 }
 
 /** A planning that gave no plan, or that its runtime could not take, puts the stream back in the queue. */

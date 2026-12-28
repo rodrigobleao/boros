@@ -2,12 +2,12 @@ import { CommitIdSchema, InstantSchema, MS_PER_MINUTE, NO_USAGE, StreamIdSchema 
 import { plan as anyPlan, policy as anyPolicy, walk } from "@boros/kernel/testing";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { streamsNamedUntilFirstStart } from "./after.ts";
 import { recordTextOf } from "./change-text.ts";
 import { evidenceOf } from "./evidence.ts";
 import { streamOf } from "./front.ts";
 import { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
 import * as readings from "./history.ts";
+import { streamsNamedUntilFirstStart } from "./named-streams.ts";
 import type { StoredEvent } from "./ports.ts";
 import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
 import { reportOf } from "./report.ts";

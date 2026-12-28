@@ -5,14 +5,13 @@ import { StreamIdSchema } from "../shared/ids.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { streamParkedSchema } from "./events-parked.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
+import { NamesOfPartsSchema, PartOfRequestSchema } from "./part.ts";
 import { NewVersionSchema, partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
 import {
-  AfterSchema,
   AssumptionsSchema,
   AttemptSchema,
   CommitIdSchema,
-  EvidenceSchema,
   GatePurposeSchema,
   IntentSchema,
   PlanSchema,
@@ -20,6 +19,7 @@ import {
   SummarySchema,
 } from "./plan.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
+import { requestFields } from "./request-fields.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
   ChangeFailureSchema,
@@ -83,14 +83,9 @@ export const planningEventSchemas = [
   z.object({
     type: z.literal("StreamOpened"),
     intent: IntentSchema,
-    /** What boros measured that the request rests on, when boros made the request for itself. */
-    evidence: EvidenceSchema.optional(),
-    /** Up to which tier the request lets its change into the trunk by itself, when it says. */
-    autonomy: TierSchema.optional(),
+    ...requestFields,
     /** Where the request was asked, when that was a place outside boros, such as an issue. */
     askedIn: PlaceSchema.optional(),
-    corrects: StreamIdSchema.optional(),
-    after: AfterSchema.optional(),
   }),
   z.object({
     type: z.literal("PlanningStarted"),
@@ -108,16 +103,14 @@ export const planningEventSchemas = [
     type: z.literal("StreamPlanned"),
     intent: IntentSchema,
     plan: PlanSchema,
-    /** What the planner took for granted, when boros planned the stream. */
     assumptions: AssumptionsSchema.optional(),
     /** What the planning consumed, when boros planned the stream. */
     usage: RunUsageSchema.optional(),
-    /** Up to which tier the request lets its change into the trunk by itself, when it brought its steps and says. */
-    autonomy: TierSchema.optional(),
-    corrects: StreamIdSchema.optional(),
-    after: AfterSchema.optional(),
+    ...requestFields,
+    part: PartOfRequestSchema.optional(),
     forecast: ForecastSchema.optional(),
   }),
+  z.object({ type: z.literal("StreamDivided"), parts: NamesOfPartsSchema }),
 ] as const;
 export const stepEventSchemas = [
   z.object({

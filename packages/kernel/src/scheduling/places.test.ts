@@ -24,6 +24,7 @@ function underWay(state: StreamState): string {
     case "queued":
     case "ready":
     case "merged":
+    case "divided":
     case "parked":
     case "inconsistent":
       return "nothing";

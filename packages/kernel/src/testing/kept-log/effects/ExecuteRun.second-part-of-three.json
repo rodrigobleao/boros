@@ -1,0 +1,20 @@
+{
+  "kind": "ExecuteRun",
+  "ask": 1,
+  "step": 0,
+  "attempt": 1,
+  "title": "Move the orders of past years",
+  "instructions": "Move every order of a past year to the archive when the year ends, with its test.",
+  "intent": "Keep the orders of past years out of the way of the ones of this year.",
+  "steps": 1,
+  "part": {
+    "original": "orders-archive",
+    "number": 2,
+    "count": 3
+  },
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  }
+}
