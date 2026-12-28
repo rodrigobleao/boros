@@ -50,6 +50,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   ...TEXT_OF_EACH_LINT_RULE_FILE,
   "packages/kernel/src/commented.ts": "// a comment in code that was not swept\nexport const three = 3;\n",
   "packages/application/src/index.ts": "export const four = 4;\n",
+  "packages/cli/src/constants.ts": "export const five = 5;\n",
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "pnpm-workspace.yaml": "minimumReleaseAge: 1440\nallowBuilds: {}\n",
   "packages/kernel/src/ids.test.ts":

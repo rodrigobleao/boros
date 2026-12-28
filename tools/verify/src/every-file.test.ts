@@ -19,6 +19,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "packages/kernel/src/parse.ts": 'import { z } from "zod";\nimport { parse } from "yaml";\n',
   "packages/application/src/gates/gate.ts": 'import "../planning/plan.ts";\n',
+  "packages/cli/src/history/history.ts": 'import "../service/serve.ts";\n',
   "packages/kernel/src/marked.ts": "// unobservable: the reason names no kind\nrun();\n",
   "packages/kernel/src/typed.ts": "// unobservable: types: one\na();\n// unobservable: types: two\nb();\n",
   "packages/kernel/src/marked.test.ts": "// unobservable: a test is never tried\nrun();\n",
@@ -34,7 +35,7 @@ for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
 }
 
 describe("the rules that hold for every file of a repository", () => {
-  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, an import against the order of the folders, and a document named after 1.0", () => {
+  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, an import against the order of the folders of its package, a loose file, and a document named after 1.0", () => {
     const findings = everyFileFindings({ root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) });
 
     expect(findings.map((finding) => `${finding.rule} at ${finding.where}`)).toEqual([
@@ -44,6 +45,8 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/no-suppression at tools/old.js:1",
       "boros/package-edge at packages/kernel/src/parse.ts:2",
       "boros/application-folder at packages/application/src/gates/gate.ts:1",
+      "boros/command-line-folder at packages/cli/src/main.mts",
+      "boros/command-line-folder at packages/cli/src/history/history.ts:1",
       "boros/unobservable-kind at packages/kernel/src/marked.ts:1",
       "boros/unobservable-count at packages/kernel",
       "boros/release-name at docs/release-1.0.md",
@@ -71,6 +74,13 @@ describe("the rules that hold for every file of a repository", () => {
         where: "packages/application/src/**",
         problem:
           "The check boros/application-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/cli/src/**",
+        problem:
+          "The check boros/command-line-folder found no file to read, so it would pass having read nothing.",
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
     ]);

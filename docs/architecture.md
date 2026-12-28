@@ -148,11 +148,34 @@ The rows are the order of the folders, from the top.
 | none | `scenarios`    | Tests that drive several subjects together                                                        |
 | none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                           |
 
-A source file imports only from its own folder, from `ports.ts` and from folders of a row further down, so two folders of one row never import from each other.
-A test, `testing`, `index.ts` and `ports.ts` may import from any folder.
+## The folders of the command line
+
+Each file of `packages/cli/src` is in the folder of its subject, and only `main.ts`, `runner-main.ts` and `constants.ts` are loose.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder         | What lives there                                                                                        |
+| ---- | -------------- | ------------------------------------------------------------------------------------------------------- |
+| 1    | `commands`     | The commands: what each is given, carries out and prints, and the wiring of the adapters                |
+| 2    | `doctor`       | What `boros doctor` looks at: the machine, the disk, the backups, the runtimes and the service          |
+| 3    | `reports`      | What the owner reads: the overview, the summary, the lines of the report, the quota, why work stopped   |
+| 3    | `service`      | `boros serve`, what it does by itself while it serves, and the service that the system keeps running    |
+| 4    | `updates`      | The version of boros at work: its commit, the update from its own trunk, its rehearsal, the put-back    |
+| 5    | `backups`      | The backup, its restore and its rehearsal, and the backups that a serving boros takes each day          |
+| 5    | `history`      | The history of a stream: the line of each kind of event, and the words that the lines share             |
+| 6    | `installation` | What an installation stands on: its folders, lock, settings, runtimes and issues, and how it is stopped |
+| 6    | `shared`       | Small helpers of no subject: forms of numbers, ids, a command with a time limit, the troubles           |
+| none | `scenarios`    | Tests that drive the whole of boros, several subjects together                                          |
+| none | `testing`      | The installations, programs and benches that tests start, and what else helps tests                     |
+
+## What both packages keep in their folders
+
+A source file in a folder imports only from its own folder, from folders of a row further down, and from one loose file: `ports.ts` in the application, `constants.ts` in the command line.
+So two folders of one row never import from each other, and no folder imports `index.ts`, `main.ts` or `runner-main.ts`.
+A test, `testing`, `index.ts`, `ports.ts`, `main.ts` and `runner-main.ts` may import from any folder.
 A folder of a row keeps its tests, and the data they read, in `tests` inside it, and has no other folder inside.
 `pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
-The list and the order it reads are at the top of `tools/verify/src/checks/application-folders.ts`.
+One check does that for both, `tools/verify/src/checks/package-folders.ts`.
+The list and the order it is given are at the top of `tools/verify/src/checks/application-folders.ts` for the application and of `tools/verify/src/checks/command-line-folders.ts` for the command line.
 
 ## Who may ask
 

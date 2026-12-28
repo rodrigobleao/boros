@@ -1,4 +1,5 @@
 import { applicationFolderFindings } from "./checks/application-folders.ts";
+import { commandLineFolderFindings } from "./checks/command-line-folders.ts";
 import { importsOfSourceFile } from "./checks/imports.ts";
 import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
 import { isManifestOfAPackage, packageEdgeFindings } from "./checks/package-edges.ts";
@@ -38,6 +39,7 @@ function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {
         ...sourceFiles.flatMap(suppressionFindings),
         ...packageEdgeFindings(manifests, imports),
         ...applicationFolderFindings(repository.paths, sourceFiles, imports),
+        ...commandLineFolderFindings(repository.paths, sourceFiles, imports),
       ];
     }),
   ];
