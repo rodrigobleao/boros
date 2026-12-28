@@ -903,11 +903,29 @@ The port of the gates can be asked for more once a round ended at a gate that di
   When the probe cannot do that, no command could, and the gate is told as one that could not run; when it can, the gate ran and failed.
   The probe runs only when the evidence is asked for, and once for each time that the gate ran.
 - A gate in a container needs no probe: Docker says by 125, 126 or 127 that the command did not run.
-- What the sandbox refused is told by quoting the lines of the output that name a refusal of the system or are a message of the sandbox program, and only for a round that something held.
+- What the sandbox refused is told by quoting the lines of the output that name a refusal of the system or are a message of the sandbox program, and only for a gate that something held.
   Such a line may have another cause, so it is quoted and nothing is concluded from it.
 - An output or a result that is there and cannot be read fails the question.
 
-A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence, the count of processes that were ended after it and the mark that stopped it included.
+The request for a round may say of one of its gates that nothing holds it, by `unheld`.
+No project file can say so, and nothing in the life of a stream asks for such a gate.
+
+- It starts as it is given, in the workspace of the round, with no sandbox around it, and its time limit, its evidence and its endings are those of any gate.
+  The other commands of the round, those of the setup among them, stay held.
+- It gets a home and a temporary folder of its own, `home` and `tmp` in the folder of its job, and `HOME` and `TMPDIR` name them whatever the project sets.
+  They are open only to the owner, and are made empty right before the gate starts, once all that an earlier start left running has ended.
+  So a gate that still runs when its round is asked for again keeps them as they are.
+- Its other variables are `PATH`, as boros has it unless the project sets one, and those of the project.
+  Of the rest of the environment of boros it gets nothing: it is given no `LANG`, no `BOROS_PATCH` and no `GIT_CONFIG_GLOBAL`.
+  The marks that every job gets stay, since boros finds by them what a gate left running.
+- Nothing keeps such a process from reading what its user can.
+  With a home of its own, what it is given does not lead it to the settings, the caches and the credentials of the owner, and what it writes at home does not stay for the next gate.
+- That nothing holds it is part of what was asked of it, so the answer of a held gate is never taken for that of one that nothing held, nor the other way.
+  For a gate that does not say it, what is written is what it always was, so a round under way when boros is updated is not run anew.
+- Its probe is held by nothing either, with the same variables and a home and a temporary folder of the probe's own, and its evidence says nothing of a sandbox.
+- A request that has such a gate and a container is refused before anything starts, with an error that says so.
+
+A round can be forgotten, by the operation `forgetRound`: what is under way of it is ended, and its folder goes with everything in it, the evidence, the homes and the temporary folders of its gates, the count of processes that were ended after it and the mark that stopped it included.
 The same round asked for again then runs its gates anew.
 boros forgets no round of a stream by itself.
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
@@ -1012,7 +1030,7 @@ For each stop of the queue of a project one notice goes to the address in `notic
 
 ## A gate that judges the change
 
-Every gate of a stream is told what the stream changes.
+Every gate of a stream is told what the stream changes, but for one whose request says that nothing holds it.
 The variable `BOROS_PATCH` names a file that holds what the candidate of the round changes against where the stream left the trunk: a patch, as `git diff` prints one.
 It is written again for each round of gates.
 A gate reads it and cannot write it, and in a container it is the one thing of the machine that a gate gets besides the files.

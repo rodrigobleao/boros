@@ -7,6 +7,7 @@ import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
 import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
 import { LIMIT_WITH_TIME_TO_PRINT_MS } from "./gates-under-test.ts";
 import { TEST_PROJECT } from "./projects.ts";
+import { describeGatesThatNothingHolds } from "./unheld-gates-contract.ts";
 
 /** A runner of gates, a workspace to run them in, and the ways to make gates that behave in a given way. */
 export type GatesUnderTest = {
@@ -210,7 +211,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       expect(otherwise).toMatchObject({ kind: "failed", gate: "second" });
     });
 
-    it("tells every gate where the patch is, over a variable of the project of the same name", async () => {
+    it("tells every held gate where the patch is, over a variable of the project of the same name", async () => {
       const under = await make();
       const patch = `${under.workspace.path}/stream.patch`;
       const gates = [
@@ -239,4 +240,5 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
 
   describeGatesThatCouldNotRun(name, make);
   describeEvidenceOfGates(name, make);
+  describeGatesThatNothingHolds(name, make);
 }

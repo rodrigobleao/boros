@@ -6,7 +6,7 @@ import {
   type OutcomeOfGateNotPassed,
   RoundCutShort,
 } from "../gate-runner.ts";
-import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
+import { type GateOfRound, type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project.ts";
 import type { EffectRef } from "../run-contract.ts";
 import type { FakeProcessesLeft } from "./work-outside.ts";
@@ -33,9 +33,12 @@ function placeRefusalOfScriptedRound({ gates }: GateRequest, scripted: ScriptedR
   return { ...scripted, indexInRound: gates.findIndex(({ name }) => name === scripted.gate) };
 }
 
-/** What every command of a round finds: the variables of the project, and the patch on top of them when there is one. */
-function seenBy(request: GateRequest): Readonly<Record<string, string>> {
-  const { environment, patch } = request;
+function variablesSeenByGate(
+  { environment, patch }: GateRequest,
+  gate: GateOfRound,
+  place: string,
+): Readonly<Record<string, string>> {
+  if (gate.unheld) return { ...environment, HOME: `memory://home/${place}`, TMPDIR: `memory://tmp/${place}` };
   return patch === undefined ? environment : { ...environment, [PATCH_VARIABLE]: patch };
 }
 
@@ -86,9 +89,10 @@ function evidenceOfEndedGate(gate: GateSpec, ended: FakeGateNotPassed): GateEvid
   }
 }
 
-/** What a round asks of a gate, as the real adapter writes it: the command, its time limit, the variables of the project and the container. */
-function askedOf(request: GateRequest, gate: GateSpec): string {
-  return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
+function askedOf(request: GateRequest, gate: GateOfRound): string {
+  const { environment, inContainer } = request;
+  const isUnheld = gate.unheld === true;
+  return JSON.stringify([gate.command, gate.timeoutMs, environment, inContainer?.container, isUnheld]);
 }
 
 class RoundsUnderWay {
@@ -141,7 +145,6 @@ export class RememberedGates {
 
   /** The gates run one after the other, and the first that does not pass ends the round. */
   walk(request: GateRequest, onGate: OnGate): EndingOfRound {
-    const seen = seenBy(request);
     const placed = request.gates.map((gate, index) => ({
       gate,
       place: placeOf(request, gate, index + 1),
@@ -149,7 +152,8 @@ export class RememberedGates {
     }));
     for (const { place, asked } of placed) if (this.kept.get(place)?.asked !== asked) this.kept.delete(place);
     for (const [indexInRound, { gate, place, asked }] of placed.entries()) {
-      const ended = this.kept.get(place)?.ended ?? onGate(gate, seen, request);
+      const ended =
+        this.kept.get(place)?.ended ?? onGate(gate, variablesSeenByGate(request, gate, place), request);
       this.kept.set(place, { asked, ended });
       if (ended.kind !== "passed") return { ...outcomeOfFakeGateNotPassed(gate, ended), indexInRound };
     }

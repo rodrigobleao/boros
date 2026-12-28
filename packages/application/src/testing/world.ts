@@ -7,6 +7,7 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
+import { refuseUnheldGateInContainer } from "../gate-request.ts";
 import type { EndingOfRound, GateRunner } from "../gate-runner.ts";
 import type {
   AgentRuntime,
@@ -277,6 +278,7 @@ export class FakeWorld
   }
 
   async runRound(request: GateRequest): Promise<EndingOfRound> {
+    refuseUnheldGateInContainer(request);
     refuseStoppedWork(this.stopped, { kind: "gates", ref: request.ref });
     this.log.push(`gates ${request.workspace.stream}`);
     this.rounds.push(request);

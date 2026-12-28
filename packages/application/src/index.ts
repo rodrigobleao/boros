@@ -39,6 +39,7 @@ export {
   workUntilTold,
 } from "./front.ts";
 export { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
+export { refuseUnheldGateInContainer } from "./gate-request.ts";
 export {
   cutToFirstLinesOfGate,
   type EndingOfGate,
@@ -81,6 +82,7 @@ export type {
   CodeMap,
   CodeMapRequest,
   Disk,
+  GateOfRound,
   GateRequest,
   IdSource,
   MarkLeft,

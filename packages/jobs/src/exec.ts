@@ -50,6 +50,7 @@ export async function runCommand(
   spec: ExecSpec,
   slowestPollMs?: number,
   sharedStop?: string,
+  makeFolderReady?: () => void,
 ): Promise<ExecResult | undefined> {
   const before = await inspectJob(dir);
   if (before.state === "absent" || before.state === "lost") {
@@ -57,6 +58,7 @@ export async function runCommand(
     writeWhole(join(dir, COMMAND_FILE), spec);
     await startJob(dir, {
       ...nodeJob(EXEC_MAIN, [dir]),
+      makeFolderReady,
       ...(sharedStop === undefined ? {} : { sharedStop }),
     });
   }

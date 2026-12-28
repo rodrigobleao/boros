@@ -333,18 +333,16 @@ export type Skills = {
   readonly diagnose: string;
 };
 
-/**
- * The variable in which every gate of a stream finds the file that holds the change of the stream.
- * It is part of what boros promises to the commands of a project, so it does not change lightly.
- */
 export const PATCH_VARIABLE = "BOROS_PATCH";
+
+export type GateOfRound = GateSpec & { readonly unheld?: boolean };
 
 export type GateRequest = {
   /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */
   readonly ref: EffectRef;
   readonly workspace: WorkspaceRef;
   readonly repository: ProjectConfig["repository"];
-  readonly gates: readonly GateSpec[];
+  readonly gates: readonly GateOfRound[];
   /** Variables of the project that every command gets. */
   readonly environment: Readonly<Record<string, string>>;
   /**
@@ -352,11 +350,6 @@ export type GateRequest = {
    * project, and the folder that holds the files of the stream as sealing would commit them.
    */
   readonly inContainer?: { readonly container: Container; readonly tree: string };
-  /**
-   * The file that holds what the stream changes compared with the trunk, as a patch. Every gate is
-   * told where it is, so that one may judge the change and not the whole project: only the lines
-   * that changed, for example. Absent for the commands that only make a workspace ready.
-   */
   readonly patch?: string;
 };
 

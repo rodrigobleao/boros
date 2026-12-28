@@ -1,11 +1,12 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { OUTPUT_FILE } from "./constants.ts";
-import { inspectJob, reapJob, startJob, waitForJob } from "./control.ts";
+import { OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
+import { inspectJob, markStopped, reapJob, startJob, waitForJob } from "./control.ts";
+import { countEndedProcessesOfEachStart } from "./ended-processes.ts";
 import { type ExecSpec, nodeJob, runCommand } from "./exec.ts";
 import { recordOf } from "./job-files.ts";
 import { kill, startOf } from "./process-table.ts";
@@ -114,6 +115,29 @@ describe("a command run as a job", () => {
     expect(readFileSync(counter, "utf8")).toBe("x");
   });
 
+  it("has its folder made ready before each start, and neither when it already ran nor once it was stopped", async () => {
+    const dir = newFolder();
+    let timesMadeReady = 0;
+    const asked = () =>
+      runCommand(dir, script('console.log("ran")'), undefined, undefined, () => {
+        timesMadeReady += 1;
+        appendFileSync(join(dir, OUTPUT_FILE), "ready\n");
+      });
+    await asked();
+    await asked();
+    expect(timesMadeReady).toBe(1);
+
+    rmSync(join(dir, RESULT_FILE));
+    expect((await inspectJob(dir)).state).toBe("lost");
+    await asked();
+    expect(readFileSync(join(dir, OUTPUT_FILE), "utf8")).toBe("ready\nran\nready\nran\n");
+
+    rmSync(join(dir, RESULT_FILE));
+    markStopped(dir);
+    await expect(asked()).rejects.toThrow("was stopped and does not start");
+    expect(timesMadeReady).toBe(2);
+  });
+
   it("leaves no process behind when it ends by itself", async () => {
     const dir = newFolder();
     const pidFile = join(dir, "child.pid");
@@ -166,7 +190,13 @@ describe("a job that was killed", () => {
     // The wrapper was killed before it could end what it started.
     expect(await startOf(orphan)).toBeDefined();
 
-    expect(await runCommand(dir, script("process.exit(0)"))).toEqual({ exitCode: 0, timedOut: false });
+    let completeEndingsWhenMadeReady = 0;
+    const makeFolderReady = () => {
+      completeEndingsWhenMadeReady = countEndedProcessesOfEachStart(dir).length;
+    };
+    const next = await runCommand(dir, script("process.exit(0)"), undefined, undefined, makeFolderReady);
+    expect(next).toEqual({ exitCode: 0, timedOut: false });
+    expect(completeEndingsWhenMadeReady).toBe(1);
     expect(await gone(orphan)).toBe(true);
   });
 

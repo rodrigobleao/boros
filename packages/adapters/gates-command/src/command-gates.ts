@@ -1,15 +1,16 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
   type EffectRef,
   type EndingOfRound,
   type GateEvidence,
+  type GateOfRound,
   type GateRequest,
   type GateRunner,
-  type GateSpec,
   type LeftByWork,
   PATCH_VARIABLE,
   RoundCutShort,
+  refuseUnheldGateInContainer,
 } from "@boros/application";
 import {
   type ExecResult,
@@ -35,6 +36,9 @@ import {
   ASKED_FILE,
   didGatePass,
   findFailedGate,
+  foldersOfUnheldGate,
+  letOwnerRemoveFolder,
+  makeFoldersOfUnheldGate,
   nameFolderOfGate,
   nameFolderOfProbe,
   readTextIfThere,
@@ -45,6 +49,7 @@ import { didProbePrintItsWord, PROBE } from "./gate-probe.ts";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
+const PASSED_ON_TO_UNHELD_GATE = ["PATH"];
 
 // why: the sandbox closes the home, and git ends with an error at a config there that it may not read; held by "does not find a setting that only the config of the home holds"
 const NO_GLOBAL_GIT_CONFIG = { GIT_CONFIG_GLOBAL: "/dev/null" };
@@ -52,10 +57,8 @@ const NO_GLOBAL_GIT_CONFIG = { GIT_CONFIG_GLOBAL: "/dev/null" };
 const GATE_DEPTH = 3;
 const GATE_DEPTH_IN_ITS_ROUND = 1;
 
-const OWNER_MAY_ALL_MODE = 0o700;
-
-function environment(): Record<string, string> {
-  const entries = PASSED_ON.flatMap((name) => {
+function variablesOfBorosNamed(names: readonly string[]): Record<string, string> {
+  const entries = names.flatMap((name) => {
     const value = process.env[name];
     return value === undefined ? [] : [[name, value]];
   });
@@ -111,16 +114,11 @@ export type GateOptions = {
 
 type JobForGate = {
   readonly request: GateRequest;
-  readonly gate: GateSpec;
+  readonly gate: GateOfRound;
   readonly dir: string;
   readonly command: Pick<ExecSpec, "program" | "args" | "timeoutMs">;
   readonly hold: ExecWrapper | undefined;
 };
-
-function letOwnerRemoveFolder(folder: string): void {
-  chmodSync(folder, OWNER_MAY_ALL_MODE);
-  for (const name of foldersIn(folder)) letOwnerRemoveFolder(join(folder, name));
-}
 
 export class CommandGates implements GateRunner {
   private readonly evidenceDir: string;
@@ -166,6 +164,7 @@ export class CommandGates implements GateRunner {
         if (await isUnderWay(dir)) await endForGood(dir);
       } else if (readTextIfThere(join(dir, ASKED_FILE)) !== now) {
         await endForGood(dir);
+        letOwnerRemoveFolder(dir);
         emptyFolderButForEndings(dir);
       }
     }
@@ -173,21 +172,33 @@ export class CommandGates implements GateRunner {
 
   private async runForGate(job: JobForGate): Promise<ExecResult | undefined> {
     const { request, gate, dir, command, hold } = job;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, ASKED_FILE), writeWhatGateIsAsked(gate, request));
+    if (gate.unheld) return this.runWithNothingHolding(job);
     const spec = {
       ...command,
       cwd: request.workspace.path,
       env: {
-        ...environment(),
+        ...variablesOfBorosNamed(PASSED_ON),
         ...NO_GLOBAL_GIT_CONFIG,
         ...request.environment,
         ...changeOf(request),
       },
     };
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, ASKED_FILE), writeWhatGateIsAsked(gate, request));
     const held = hold?.(spec, dir) ?? spec;
     const sharedStop = stopMarkOf(dirname(dir));
     return runCommand(dir, held, this.options.slowestPollMs, sharedStop);
+  }
+
+  private runWithNothingHolding({ request, dir, command }: JobForGate): Promise<ExecResult | undefined> {
+    const env = {
+      ...variablesOfBorosNamed(PASSED_ON_TO_UNHELD_GATE),
+      ...request.environment,
+      ...foldersOfUnheldGate(dir),
+    };
+    const spec = { ...command, cwd: request.workspace.path, env };
+    const sharedStop = stopMarkOf(dirname(dir));
+    return runCommand(dir, spec, this.options.slowestPollMs, sharedStop, () => makeFoldersOfUnheldGate(dir));
   }
 
   private async runGateOfRound(job: JobForGate): Promise<ExecResult> {
@@ -207,6 +218,7 @@ export class CommandGates implements GateRunner {
   }
 
   async runRound(request: GateRequest): Promise<EndingOfRound> {
+    refuseUnheldGateInContainer(request);
     const folder = this.folderOf(request.ref);
     const hold = await this.holdFor(request);
     const named = request.gates.map((gate, index) => ({ gate, name: nameFolderOfGate(index + 1, gate) }));
@@ -231,7 +243,7 @@ export class CommandGates implements GateRunner {
     return { kind: "passed" };
   }
 
-  private async doesProbeWork(request: GateRequest, gate: GateSpec, dir: string): Promise<boolean> {
+  private async doesProbeWork(request: GateRequest, gate: GateOfRound, dir: string): Promise<boolean> {
     const hold = this.options.wrap?.(request);
     const result = await this.runForGate({ request, gate, dir, command: PROBE, hold });
     if (!result)
@@ -246,7 +258,7 @@ export class CommandGates implements GateRunner {
     const { gate, name } = failed;
     const isInContainer = request.inContainer !== undefined;
     return gatherEvidence(failed, join(folder, name, OUTPUT_FILE), {
-      isHeld: isInContainer || this.options.wrap !== undefined,
+      isHeld: !gate.unheld && (isInContainer || this.options.wrap !== undefined),
       isInContainer,
       doesProbeWork: () => this.doesProbeWork(request, gate, join(folder, nameFolderOfProbe(name))),
     });

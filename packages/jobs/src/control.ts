@@ -52,6 +52,7 @@ export type JobCommand = {
    * several jobs share, such as the gates of one round, which are stopped together.
    */
   readonly sharedStop?: string;
+  readonly makeFolderReady?: (() => void) | undefined;
 };
 
 /**
@@ -218,6 +219,7 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
   for (const file of FILES_OF_A_RUN) rmSync(join(dir, file), { force: true });
   rmSync(join(dir, PROCESSES_FILE), { force: true });
+  command.makeFolderReady?.();
   const spawned = randomUUID();
   writeWhole(join(dir, SPAWNED_FILE), spawned);
   const output = openSync(join(dir, OUTPUT_FILE), "a", OWNER_ONLY_FILE_MODE);

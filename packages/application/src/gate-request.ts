@@ -25,3 +25,11 @@ export async function requestGatesOnCandidate(
     : {};
   return { ref, workspace, repository, gates, environment, patch, ...inContainer };
 }
+
+export function refuseUnheldGateInContainer({ gates, inContainer }: GateRequest): void {
+  const unheld = gates.find((gate) => gate.unheld);
+  if (unheld && inContainer)
+    throw new Error(
+      `The gate ${unheld.name} is to run with nothing holding it, and its round runs in a container. No gate of the round was started.`,
+    );
+}

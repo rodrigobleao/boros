@@ -1,10 +1,12 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { GateRequest, GateSpec } from "@boros/application";
-import { type ExecResult, ExecResultSchema, RESULT_FILE } from "@boros/jobs";
+import type { GateOfRound, GateRequest, GateSpec } from "@boros/application";
+import { type ExecResult, ExecResultSchema, foldersIn, RESULT_FILE } from "@boros/jobs";
 import { isAbsence } from "@boros/kernel";
 
 export const ASKED_FILE = "asked.json";
+
+const OWNER_MAY_ALL_MODE = 0o700;
 
 export function nameFolderOfGate(position: number, gate: GateSpec): string {
   return `${position}-${gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")}`;
@@ -14,8 +16,29 @@ export function nameFolderOfProbe(folderOfGate: string): string {
   return `probe-of-${folderOfGate}`;
 }
 
-export function writeWhatGateIsAsked(gate: GateSpec, request: GateRequest): string {
-  return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
+export function writeWhatGateIsAsked(gate: GateOfRound, request: GateRequest): string {
+  const asked = [gate.command, gate.timeoutMs, request.environment, request.inContainer?.container];
+  return JSON.stringify(gate.unheld ? [...asked, { unheld: true }] : asked);
+}
+
+export function letOwnerRemoveFolder(folder: string): void {
+  chmodSync(folder, OWNER_MAY_ALL_MODE);
+  for (const name of foldersIn(folder)) letOwnerRemoveFolder(join(folder, name));
+}
+
+export function foldersOfUnheldGate(folderOfGate: string): {
+  readonly HOME: string;
+  readonly TMPDIR: string;
+} {
+  return { HOME: join(folderOfGate, "home"), TMPDIR: join(folderOfGate, "tmp") };
+}
+
+export function makeFoldersOfUnheldGate(folderOfGate: string): void {
+  letOwnerRemoveFolder(folderOfGate);
+  for (const folder of Object.values(foldersOfUnheldGate(folderOfGate))) {
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { mode: OWNER_MAY_ALL_MODE });
+  }
 }
 
 export function readTextIfThere(path: string): string | undefined {
@@ -42,7 +65,7 @@ export function didGatePass(result: ExecResult): boolean {
   return result.exitCode === 0 && !result.timedOut;
 }
 
-export type FailedGate = { readonly gate: GateSpec; readonly name: string; readonly result: ExecResult };
+export type FailedGate = { readonly gate: GateOfRound; readonly name: string; readonly result: ExecResult };
 
 export function findFailedGate(folderOfRound: string, request: GateRequest): FailedGate | undefined {
   for (const [index, gate] of request.gates.entries()) {
