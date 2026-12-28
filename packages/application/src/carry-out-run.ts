@@ -21,6 +21,11 @@ import { keepBeginningOfDetail } from "./carry-out-gates.ts";
 import { joinDesignNotesFromTrunk } from "./design-notes.ts";
 import { requestSetupOfWorkspace } from "./gate-request.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "./history.ts";
+import {
+  hasFindingThatNeedsCurrentTrunk,
+  openWorkspaceOnCurrentTrunk,
+  readWorkPutOnNewerTrunk,
+} from "./newer-trunk.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
@@ -104,7 +109,10 @@ function opened(
   const startsAgain = continues?.clean === true && !goesOnFromLastRun(continues);
   if (!continues || startsAgain) return app.workspaces.prepare(project, stream);
   const clashed = continues.feedback?.kind === "conflict" && !goesOnFromLastRun(continues);
-  return clashed ? app.workspaces.replant(project, stream) : app.workspaces.reopen(project, stream);
+  if (clashed) return app.workspaces.replant(project, stream);
+  const needsCurrentTrunk = hasFindingThatNeedsCurrentTrunk(continues) && !goesOnFromLastRun(continues);
+  if (needsCurrentTrunk) return openWorkspaceOnCurrentTrunk(app, project, stream);
+  return app.workspaces.reopen(project, stream);
 }
 
 /**
@@ -127,6 +135,7 @@ async function requestOf(
   const { stream } = pending;
   const { step, attempt, title, instructions, intent, steps, route, continues, diagnosis } = effect;
   const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
+  const needsCurrentTrunk = continues !== undefined && hasFindingThatNeedsCurrentTrunk(continues);
   const brief = briefOf({
     intent,
     step,
@@ -144,6 +153,9 @@ async function requestOf(
     refusals: refusalsFor(history, effect),
     owed: findingsOwed(history),
     refusedWhole: readWholeChangeRefusedByRemote(project, history),
+    onNewerTrunk: needsCurrentTrunk
+      ? await readWorkPutOnNewerTrunk(app, project, stream, history)
+      : undefined,
   });
   return {
     run: { stream, id: pending.id },

@@ -689,6 +689,7 @@ boros writes the message of that commit, and no agent does: the title of the ste
   A finding may say, in `needsCurrentTrunk`, that its repair needs something that the trunk holds now and the commit the change started from does not, such as a file that entered since and that a table of the change has to name.
   The finding keeps that field in the log and on its way to the next run, and has none when the reviewer did not say so.
   The kernel decides nothing from it: the rung, the attempt and the round after such a refusal are those of any other.
+  When the trunk is past the commit under the stream, the work is put on the trunk as it is now before the run that answers starts, as "Stopping a stream, and taking it up again" says.
   The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, or after a new plan reads the whole change again.
   A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
   After the rounds of the policy the work goes once to the strongest model, and then the stream is parked.
@@ -1340,6 +1341,17 @@ It is not left marked: the agent is told which were taken and the commands of th
 A generated file that did not clash keeps what git made of the two.
 Then the stream goes its whole way again: its gates, its commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk.
 It stops only when that step has no attempt left.
+
+Work that a review sends back for something that only a newer trunk holds is put on top of that trunk in the same way, before the setup and the run that answers the review: a run may not move its branch, so on the old commit nobody could repair it.
+It is done when a finding of that refusal has `needsCurrentTrunk` and the trunk, read from the remote first, is past the commit of the trunk under the stream, for the same hands and for the rescue, and also for a change that changes no file.
+With no such finding nothing is asked of the trunk, and the workspace is opened as after any other refusal; with one and a trunk that did not move, it is opened so too.
+It is one refusal of the review: it adds no event, spends no attempt, and the rounds of review go on from where they were.
+The run is told every finding, and that the work was put on the newer trunk.
+Where the two changed the same lines it is told what a run that answers a clash is told, and which lines of which files hold the marks.
+It is told of the files that a program makes whenever the work was put there, since such a file is taken from the trunk and leaves no mark that would show it clashed.
+A run that goes on from one that was cut short, or that something outside its folder stopped, keeps what is in the folder, as after a clash.
+When the process dies in the middle, the next one looks at the trunk and at the stream again: it puts the work there when that was not done, or when the trunk moved once more, and otherwise goes on with the folder as it finds it.
+So what the run is told does not rest on which process put the work there: the commit of the trunk under the stream is compared with the `base` of the last run that succeeded, which is where the refused work stood, and a log that names no `base` counts as another commit.
 
 A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once they were asked again, is not stopped either.
 Its branch is already at the work on top of the trunk, so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the trunk moved under the work.

@@ -3,6 +3,8 @@ import { diagnosisTold } from "./diagnosis-told.ts";
 import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
 import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
 import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
+import { listLinesThatHoldMarks } from "./marks-told.ts";
+import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
 import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import type { GateSpec } from "./project.ts";
 import { askToMendRefusedChange, askToMendWorkOnTop, type WholeChange } from "./refused-once-committed.ts";
@@ -31,6 +33,7 @@ export type BriefInput = {
   readonly refusals?: readonly GateFailure[] | undefined;
   readonly owed?: readonly Finding[] | undefined;
   readonly refusedWhole?: WholeChange | undefined;
+  readonly onNewerTrunk?: WorkOnNewerTrunk | undefined;
 };
 
 const FRAME = "You are carrying out one step of a larger piece of work in this repository.";
@@ -77,9 +80,11 @@ function setupOf(setup: readonly GateSpec[]): string {
   return setup.length === 0 ? "" : [SETUP, ...commandsOf(setup)].join("\n");
 }
 
+const PUT_ON_THE_TRUNK = "The work is in this folder, put on top of the trunk as it is now.";
+
 /** What an agent does with work that was put on top of a trunk that changed the same lines. */
 const SETTLE_EACH = [
-  "The work is in this folder, put on top of the trunk as it is now. Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.",
+  `${PUT_ON_THE_TRUNK} Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.`,
   "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
 ].join("\n");
 
@@ -104,6 +109,22 @@ function settleOf({ generated = [], setup = [] }: BriefInput): string {
   return [SETTLE_EACH, generatedTold(generated, setup)].filter((part) => part.length > 0).join("\n");
 }
 
+const TRUNK_MOVED_SINCE =
+  "The trunk took other work since, and the repair of a problem above needs what it holds now.";
+
+const LINES_THAT_HOLD_MARKS =
+  "These lines hold such a mark, and those files may hold more of them than are listed:";
+
+function tellWorkOnNewerTrunk({ onNewerTrunk, generated = [], setup = [] }: BriefInput): string[] {
+  if (onNewerTrunk === undefined) return [];
+  const marked = listLinesThatHoldMarks(onNewerTrunk.marksLeft);
+  const placed = marked.length === 0 ? [PUT_ON_THE_TRUNK] : [SETTLE_EACH, LINES_THAT_HOLD_MARKS, ...marked];
+  return [TRUNK_MOVED_SINCE, ...placed, generatedTold(generated, setup)].filter((part) => part.length > 0);
+}
+
+const PASSES_IN_THIS_FOLDER = "The work of this step is in this folder and passes the checks.";
+const PASSED_ON_AN_OLDER_TRUNK = "The work of this step passed the checks on an older trunk.";
+
 const PUT_ASIDE =
   "That work was put aside. This folder is as it was before the step, and you start the step again.";
 
@@ -125,9 +146,10 @@ function feedbackToldToNewAgent(feedback: StepFailure, input: BriefInput): strin
       ].join("\n");
     case "review_rejected":
       return [
-        "The work of this step is in this folder and passes the checks. A review of it found these problems:",
+        `${input.onNewerTrunk ? PASSED_ON_AN_OLDER_TRUNK : PASSES_IN_THIS_FOLDER} A review of it found these problems:`,
         listFindingsWithEvidence(feedback.findings),
         FIX_EACH,
+        ...tellWorkOnNewerTrunk(input),
       ].join("\n");
     case "conflict":
       return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settleOf(input)}`;
@@ -157,6 +179,7 @@ function feedbackToldToSameAgent(feedback: StepFailure, input: BriefInput): stri
         "A review of your work found these problems:",
         listFindingsWithEvidence(feedback.findings),
         FIX_EACH,
+        ...tellWorkOnNewerTrunk(input),
       ].join("\n");
     case "conflict":
       return `The trunk took other work that changed the same lines as yours.\n${settleOf(input)}`;

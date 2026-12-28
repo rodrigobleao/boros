@@ -62,6 +62,9 @@ const runTimes: RunTimes = {
   runsPastLimit: 9_999,
 };
 
+const longPaths = (files: number) =>
+  Array.from({ length: files }, (_, index) => filled(`src/${index}/`, 1_024));
+
 describe("the largest brief with what boros does by itself in it", () => {
   it("parses for a planner that is given a map", () => {
     const map = filled("shop/", 6_000);
@@ -99,10 +102,14 @@ describe("the largest brief with what boros does by itself in it", () => {
       designNotes,
       gates,
       setup: gates,
+      generated: longPaths(20),
       guidance,
-      continues: { interrupted: false, feedback },
+      continues: { interrupted: false, feedback, session: "s-1" },
       diagnosis,
       refusals,
+      onNewerTrunk: {
+        marksLeft: longPaths(15).map((path) => ({ path, line: 100_000, text: filled("<<<<<<< ", 60) })),
+      },
     });
 
     expect(brief.opening).toContain(designNotes);

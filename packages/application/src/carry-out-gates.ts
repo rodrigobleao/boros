@@ -4,6 +4,7 @@ import { CandidateRefused } from "./candidate.ts";
 import { requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
 import { isStreamJustResumed } from "./history.ts";
+import { listLinesThatHoldMarks } from "./marks-told.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
@@ -34,10 +35,9 @@ const MARKS_GATE = GateNameSchema.parse("conflict-marks");
  * the same answer, so it counts at once, and the agent is told which lines to settle.
  */
 function marksRefusal(marks: readonly MarkLeft[]): GateOutcome {
-  const lines = marks.map((mark) => `${mark.path}, line ${mark.line}: ${mark.text}`);
   const detail = [
     "These lines of the files that clashed with the trunk still start with a conflict mark of git:",
-    ...lines,
+    ...listLinesThatHoldMarks(marks),
     "A file may hold more of them than are listed. Settle the whole of each file, keeping what both versions meant, and leave no mark behind.",
   ].join("\n");
   return { kind: "failed", gate: MARKS_GATE, detail, certain: true };
