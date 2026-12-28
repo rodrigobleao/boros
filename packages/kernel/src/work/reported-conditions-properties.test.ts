@@ -5,7 +5,7 @@ import { apply, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
 
-const CONDITIONS = ["base", "commit", "gates", "remote"] as const;
+const CONDITIONS = ["base", "commit", "gates", "remote", "onto"] as const;
 
 const FIELDS_OF_EACH_EVENT = {
   RunSucceeded: ["base"],
@@ -19,6 +19,7 @@ const FIELDS_OF_EACH_EVENT = {
   "GatesPassed of a change": ["commit", "gates", "remote"],
   "GatesPassed of an integration": ["commit", "gates", "remote"],
   "GatesPassed of an entry": ["commit", "gates", "remote"],
+  StreamRebased: ["onto"],
 } as const;
 
 const NAME_OF_PASSED_ROUND = {
@@ -41,6 +42,7 @@ function conditionsIn(holder: object): Record<string, unknown> {
 function conditionsReportedBy(command: StreamCommand): Record<string, unknown> {
   if (command.type === "ReportRun") return conditionsIn(command);
   if (command.type === "ReportGates") return conditionsIn(command.outcome);
+  if (command.type === "ReportIntegration") return conditionsIn(command.outcome);
   return {};
 }
 
@@ -51,6 +53,9 @@ function reportWithoutConditions(command: StreamCommand): StreamCommand {
   }
   if (command.type === "ReportGates" && command.outcome.kind === "passed") {
     return { ...command, outcome: { kind: "passed" } };
+  }
+  if (command.type === "ReportIntegration" && command.outcome.kind === "rebased") {
+    return { ...command, outcome: { kind: "rebased", head: command.outcome.head } };
   }
   return command;
 }
@@ -64,6 +69,7 @@ function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_E
     case "RunPastLimit":
     case "RunBlockedOutside":
     case "RunPostponed":
+    case "StreamRebased":
       return event.type;
     case "GatesPassed":
       return NAME_OF_PASSED_ROUND[event.purpose];
@@ -99,7 +105,7 @@ async function forEveryTurnOfTheWalks(judge: (turn: Turn) => void) {
   );
 }
 
-describe("the event of a run that ended, or of gates that passed", () => {
+describe("the event of a run that ended, of gates that passed, or of a stream that was rebased", () => {
   it("holds exactly the conditions that its report said, and nothing for one that the report left out", async () => {
     await forEveryTurnOfTheWalks(({ command, events }) => {
       for (const event of events) {

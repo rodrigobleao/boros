@@ -64,6 +64,7 @@ export class MemoryRepository {
   private readonly commits = new Map<CommitId, Commit>();
   /** The commit made of each candidate on each trunk, so that it is the same one when asked again, as git's is. */
   private readonly onTrunks = new Map<string, CommitId>();
+  private readonly firstMadeAs = new Map<CommitId, CommitId>();
   /** The commit that the trunk is at. The first one holds no file. */
   trunk: CommitId = this.commit(new Map());
 
@@ -161,10 +162,23 @@ export class MemoryRepository {
         return { kind: "conflict", clashing: countAndNameClashingPaths(paths) };
       }
       onto = this.commit(onTop.files, onto);
+      this.firstMadeAs.set(onto, this.firstMadeAs.get(was) ?? was);
       replayed.push({ was, made: onto });
       before = was;
     }
     return { kind: "replayed", commits: replayed };
+  }
+
+  private nameWorkAsFirstMade(head: CommitId): string {
+    const line = this.lineOf(head);
+    const sinceTrunk = line.slice(line.indexOf(this.forkOf(head)) + 1);
+    return sinceTrunk.map((commit) => this.firstMadeAs.get(commit) ?? commit).join(" ");
+  }
+
+  answerRebased(verified: CommitId, head: CommitId): IntegrationOutcome {
+    const isReplayOfVerified =
+      this.isKnown(verified) && this.nameWorkAsFirstMade(head) === this.nameWorkAsFirstMade(verified);
+    return { kind: "rebased", head, ...(isReplayOfVerified ? { onto: this.forkOf(head) } : {}) };
   }
 
   /**

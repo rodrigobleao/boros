@@ -8,7 +8,13 @@ import {
 import { branchHead, isAncestor } from "./checkout.ts";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { offeredBranch } from "./offer.ts";
-import { backOnBranch, mustBeOnBranch, type Retries, rebaseOn } from "./rebase.ts";
+import {
+  backOnBranch,
+  findTrunkCommitUnderOwnRebase,
+  mustBeOnBranch,
+  type Retries,
+  rebaseOn,
+} from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
 import {
   followRemoteOfProject,
@@ -91,9 +97,19 @@ async function mustHoldItsWork(at: Integration, head: CommitId): Promise<void> {
  * for the gates to judge it there. They read the folder, so it is made sure first that the folder
  * holds that commit and nothing else. When it does not, the order fails, and nothing is judged.
  */
-async function backToTheGates(at: Integration, checkout: Bound): Promise<IntegrationOutcome> {
-  await mustBeOnBranch(checkout, at.leftovers.branch);
-  return { kind: "rebased", head: await branchHead(at.repository, at.leftovers.branch) };
+async function backToTheGates(
+  integration: Integration,
+  checkout: Bound,
+  verified: CommitId,
+): Promise<IntegrationOutcome> {
+  await mustBeOnBranch(checkout, integration.leftovers.branch);
+  const head = await branchHead(integration.repository, integration.leftovers.branch);
+  const onto = await findTrunkCommitUnderOwnRebase(checkout, {
+    verified,
+    head,
+    trunk: branchRef(integration.trunk),
+  });
+  return { kind: "rebased", head, ...(onto === undefined ? {} : { onto }) };
 }
 
 /**
@@ -121,12 +137,12 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
   }
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
-  if (head !== verified) return backToTheGates(at, checkout);
+  if (head !== verified) return backToTheGates(at, checkout, verified);
   if ((await isAncestor(repository, trunk, head)) && (await advance(at, head, trunk))) {
     return inTheTrunk(at, head);
   }
   const outcome = await rebaseOn(checkout, at.leftovers.branch, branchRef(at.trunk), at.retries);
-  if (outcome.kind === "rebased") return backToTheGates(at, checkout);
+  if (outcome.kind === "rebased") return backToTheGates(at, checkout, verified);
   const clashing = countAndNameClashingPaths(outcome.paths);
   return { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) };
 }

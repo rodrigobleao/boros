@@ -200,6 +200,7 @@ const inARepository = {
   "the first workspace of a stream": (boros: GitWorkspaces) => boros.prepare(project, third),
   seal: (boros: GitWorkspaces) => boros.seal(project, second, label),
   changes: (boros: GitWorkspaces) => boros.changes(project, second, sealed),
+  streamHead: (boros: GitWorkspaces) => boros.streamHead(project, second),
   onTrunk: (boros: GitWorkspaces) => boros.onTrunk(project, second, sealed),
   "the steps that wrote refused lines": (boros: GitWorkspaces) =>
     boros.stepsThatWroteLines(project, second, sealed, [{ path: "endpoint.txt", line: 1 }]),

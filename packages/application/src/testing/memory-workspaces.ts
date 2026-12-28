@@ -77,8 +77,12 @@ export class MemoryWorkspaces {
   }
 
   /** The commit that the branch of a stream is at. */
-  headOf(stream: StreamId): CommitId {
-    return this.existing(stream).head;
+  headOf = (stream: StreamId): CommitId => this.branchOf(stream).head;
+
+  private branchOf(stream: StreamId): Workspace {
+    const branch = this.streams.get(stream);
+    if (!branch) throw new Error(`The stream ${stream} has no branch.`);
+    return branch;
   }
 
   /** Whether a stream gave its folder back, and what the folder held is kept. */
@@ -250,9 +254,7 @@ export class MemoryWorkspaces {
   }
 
   stepsThatWroteLines(stream: StreamId, judged: CommitId, lines: readonly NamedLine[]): number[] {
-    const branch = this.streams.get(stream);
-    if (!branch) throw new Error(`The stream ${stream} has no branch.`);
-    return findStepsBehindLinesInMemory(this.repository, branch, judged, lines);
+    return findStepsBehindLinesInMemory(this.repository, this.branchOf(stream), judged, lines);
   }
 
   /**
@@ -288,7 +290,7 @@ export class MemoryWorkspaces {
       if (repository.isAncestor(verified, repository.trunk)) return { kind: "merged", commit: verified };
       throw new Error(`The workspace of the stream ${stream} is missing.`);
     }
-    if (workspace.head !== verified) return { kind: "rebased", head: workspace.head };
+    if (workspace.head !== verified) return repository.answerRebased(verified, workspace.head);
     if (repository.isAncestor(repository.trunk, workspace.head)) {
       repository.trunk = workspace.head;
       return this.inTheTrunk(stream, workspace.head);
@@ -300,6 +302,6 @@ export class MemoryWorkspaces {
       workspace.head = made;
     }
     this.hold(stream, repository.filesOf(workspace.head));
-    return { kind: "rebased", head: workspace.head };
+    return repository.answerRebased(verified, workspace.head);
   }
 }

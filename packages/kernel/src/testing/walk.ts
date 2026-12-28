@@ -165,7 +165,11 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return answers({ ...state.at, ask }, turn, plan);
     case "integrating":
       return [
-        ...integrationReportsAt(ask, turn, { merged: state.head, rebased: commitNumber(turn) }),
+        ...integrationReportsAt(ask, turn, {
+          merged: state.head,
+          rebased: commitNumber(turn),
+          trunk: commitNumber(turn + 1),
+        }),
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];

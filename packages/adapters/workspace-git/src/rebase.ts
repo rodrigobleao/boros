@@ -2,6 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
+import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 
@@ -124,6 +126,22 @@ async function madeAgain(
   return { kind: "made", head: onto };
 }
 
+async function mergeByAttributesOfCommit<Merged>(
+  checkout: Bound,
+  commit: string,
+  merge: (merging: Bound) => Promise<Merged>,
+): Promise<Merged> {
+  const scratch = await mkdtemp(join(tmpdir(), ATTRIBUTES_FOLDER_PREFIX));
+  try {
+    const merging = { ...checkout, workTree: `${scratch}/${commit}` };
+    // why: with GIT_ATTR_SOURCE a merge-tree older than git 2.43 crashes, and one older than 2.41 reads the attributes of the folder; held by "are the same by a git whose merge crashes when it is told where to read the attributes"
+    await exportTree(checkout, commit, merging.workTree, EVERY_ATTRIBUTES_FILE);
+    return await merge(merging);
+  } finally {
+    await rm(scratch, { recursive: true });
+  }
+}
+
 async function findClashingPathsOfWholeWork(
   checkout: Bound,
   work: string,
@@ -131,17 +149,25 @@ async function findClashingPathsOfWholeWork(
   pathsOfClashedCommit: readonly string[],
 ): Promise<readonly string[]> {
   const failed = `The files that clash between the work at ${work} and the trunk at ${trunk} could not be read`;
-  const scratch = await mkdtemp(join(tmpdir(), ATTRIBUTES_FOLDER_PREFIX));
-  try {
-    // why: the folder holds the attributes of the stream, and a replanting merges by those of the trunk; held by "are told by the attributes of the trunk, which say how a replanting merges each file"
-    const merging = { ...checkout, workTree: `${scratch}/${trunk}` };
-    // why: with GIT_ATTR_SOURCE a merge-tree older than git 2.43 crashes, and one older than 2.41 reads the attributes of the folder; held by "are the same by a git whose merge crashes when it is told where to read the attributes"
-    await exportTree(checkout, trunk, merging.workTree, EVERY_ATTRIBUTES_FILE);
-    const whole = await mergedTree(merging.workTree, merging, { ours: trunk, theirs: work }, failed);
-    return whole.kind === "clashed" && whole.paths.length > 0 ? whole.paths : pathsOfClashedCommit;
-  } finally {
-    await rm(scratch, { recursive: true });
-  }
+  // why: the folder holds the attributes of the stream, and a replanting merges by those of the trunk; held by "are told by the attributes of the trunk, which say how a replanting merges each file"
+  const whole = await mergeByAttributesOfCommit(checkout, trunk, (merging) =>
+    mergedTree(merging.workTree, merging, { ours: trunk, theirs: work }, failed),
+  );
+  return whole.kind === "clashed" && whole.paths.length > 0 ? whole.paths : pathsOfClashedCommit;
+}
+
+export async function findTrunkCommitUnderOwnRebase(
+  checkout: Bound,
+  { verified, head, trunk }: { readonly verified: CommitId; readonly head: CommitId; readonly trunk: string },
+): Promise<CommitId | undefined> {
+  const shared = await inside(checkout, ["merge-base", "--octopus", verified, head, trunk]);
+  if (!shared.ok) return undefined;
+  const under = await outputInside(checkout, ["merge-base", head, trunk]);
+  // why: the folder holds the files of the new head by now, and the rebase merged by the attributes of the verified commit; held by "is said for a rebase that merged by attributes that the trunk no longer has"
+  const again = await mergeByAttributesOfCommit(checkout, verified, (merging) =>
+    madeAgain(merging, verified, under),
+  );
+  return isDeepStrictEqual(again, { kind: "made", head }) ? CommitIdSchema.parse(under) : undefined;
 }
 
 /**

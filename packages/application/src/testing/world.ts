@@ -141,6 +141,7 @@ export class FakeWorld
   locate = async (_project: ProjectConfig, stream: StreamId) => this.memory.locate(stream);
   trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (_, stream) =>
     this.memory.trunkCommitUnder(stream);
+  streamHead: Workspaces["streamHead"] = async (_, stream) => this.memory.headOf(stream);
   marksLeft = async (_project: ProjectConfig, stream: StreamId) =>
     this.onMarksLeft ? this.onMarksLeft(stream) : this.memory.marksLeft(stream);
 

@@ -230,8 +230,10 @@ export function onIntegrationReport(
   switch (command.outcome.kind) {
     case "merged":
       return accept([{ type: "StreamMerged", commit: command.outcome.commit }]);
-    case "rebased":
-      return accept([{ type: "StreamRebased", head: command.outcome.head }]);
+    case "rebased": {
+      const { head, onto } = command.outcome;
+      return accept([{ type: "StreamRebased", head, ...(onto === undefined ? {} : { onto }) }]);
+    }
     case "conflict": {
       const { clashing } = command.outcome;
       const feedback = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;

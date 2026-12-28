@@ -190,7 +190,11 @@ describe("a workspace whose files cannot be put as its branch has them", () => {
     }
 
     const head = await commitAt(project.repository, BRANCH);
-    expect(await workspaces.integrate(project, second, sealed)).toEqual({ kind: "rebased", head });
+    expect(await workspaces.integrate(project, second, sealed)).toEqual({
+      kind: "rebased",
+      head,
+      onto: trunk,
+    });
     expect(readFileSync(join(checkout.workTree, "endpoint.txt"), "utf8")).toBe("GET /books");
     expect(readFileSync(join(checkout.workTree, "model.txt"), "utf8")).toBe("12\n");
   });

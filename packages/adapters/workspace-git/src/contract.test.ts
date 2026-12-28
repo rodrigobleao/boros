@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { ProjectConfigSchema } from "@boros/application";
 import { describeWorkspaces } from "@boros/application/testing";
 import { afterAll } from "vitest";
-import { git } from "./git.ts";
+import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import { commitAt, createRemote, createRepository, messageAt, pushedElsewhere } from "./testing/index.ts";
 
@@ -39,6 +39,9 @@ describeWorkspaces("git worktrees of a project that is kept at a remote", async 
     },
     moveTrunk: async (path, content) => {
       await pushedElsewhere(folder, remote, path, content);
+    },
+    moveTrunkBackTo: async (commit) => {
+      await gitOutput(remote, ["update-ref", "refs/heads/main", commit]);
     },
     trunk: () => commitAt(remote, "main"),
     offered: async (stream) => {

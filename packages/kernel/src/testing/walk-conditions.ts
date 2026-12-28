@@ -213,12 +213,13 @@ type IntegrationReport = Extract<StreamCommand, { readonly type: "ReportIntegrat
 export function integrationReportsAt(
   ask: number,
   turn: number,
-  commits: { readonly merged: CommitId; readonly rebased: CommitId },
+  commits: { readonly merged: CommitId; readonly rebased: CommitId; readonly trunk: CommitId },
 ): IntegrationReport[] {
+  const onto = turn % 3 === 0 ? {} : { onto: commits.trunk };
   const clashing = turn % 2 === 0 ? { clashing: CLASHING_WITH_TRUNK } : {};
   return [
     { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: commits.merged } },
-    { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commits.rebased } },
+    { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commits.rebased, ...onto } },
     { type: "ReportIntegration", ask, outcome: { kind: "conflict", ...clashing } },
     { type: "ReportIntegration", ask, outcome: { kind: "gates_next" } },
   ];

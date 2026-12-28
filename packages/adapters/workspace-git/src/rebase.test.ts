@@ -193,7 +193,7 @@ describe("a workspace with something loose in it after its step was sealed", () 
 
 describe("a workspace that a dead git left off its branch", () => {
   it("is put back on it before the stream is taken to the trunk, so that the branch is what gets in", async () => {
-    const { workspaces, checkout, sealed, lock } = await behindTheTrunk(waits(0).retries);
+    const { workspaces, checkout, sealed, trunk, lock } = await behindTheTrunk(waits(0).retries);
     // A rebase that did everything but move the branch, which was held: the folder is on no branch.
     writeFileSync(lock, "");
     expect((await git(checkout.workTree, ["rebase", "--quiet", "main"], checkout)).ok).toBe(false);
@@ -204,7 +204,7 @@ describe("a workspace that a dead git left off its branch", () => {
     expect(outcome).toMatchObject({ kind: "rebased" });
     const after = await settled(checkout);
     expect(after).toMatchObject({ branch: BRANCH, loose: "" });
-    expect(outcome).toEqual({ kind: "rebased", head: after.head });
+    expect(outcome).toEqual({ kind: "rebased", head: after.head, onto: trunk });
     expect(existsSync(join(checkout.workTree, "endpoint.txt"))).toBe(true);
   });
 });

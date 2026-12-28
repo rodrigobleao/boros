@@ -6,7 +6,7 @@ import type { OtherBoros } from "./at-work.ts";
 import { ENDING_WAITS, makeRepositoryReady, makeWorkspaceReady, Readied } from "./at-work.ts";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
-import { checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./checkout.ts";
+import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./checkout.ts";
 import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
@@ -183,6 +183,9 @@ export class GitWorkspaces implements Workspaces {
   async trunkCommitUnder(project: ProjectConfig, stream: StreamId): Promise<CommitId> {
     return commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project));
   }
+
+  streamHead: Workspaces["streamHead"] = (project, stream) =>
+    this.repositoryReady(project).then(() => branchHead(project.repository, `${BRANCH_PREFIX}${stream}`));
 
   seal: Workspaces["seal"] = async (project, stream, label) => {
     const checkout = await this.existing(project, stream);

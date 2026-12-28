@@ -18,6 +18,7 @@ export type WorkspacesUnderTest = {
   read(folder: string, path: string): Awaitable<string | undefined>;
   /** Other work enters the trunk: someone changes a file of the project, from somewhere else. */
   moveTrunk(path: string, content: string): Awaitable<void>;
+  moveTrunkBackTo(commit: CommitId): Awaitable<void>;
   /** The commit that the trunk is at. */
   trunk(): Awaitable<string>;
   /** The candidate of a stream that the remote holds for its checks, or nothing. */
