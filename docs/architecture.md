@@ -1215,6 +1215,14 @@ That holds while the project file of this repository names the three commands as
 The condition of the job names the branches that are left out and not those that are let in, so a ref of any other kind would run it.
 The name `static` does not belong in `checks.certain` of that project file: the forge lists the check as skipped for a stream, which passes it, and it refuses nothing there.
 
+`pnpm check:sandbox` runs the tests of the job `sandbox-on-macos` on the machine where it is called, with the same retry and the same config, to which `vitest.sandbox.config.ts` adds only the report of the skipped tests.
+It is there so that a Mac at hand can answer when the forge gives none.
+It is called where no sandbox holds it: macOS starts no sandbox inside another, so the tests of the sandbox skip themselves in a command that is held in one.
+It fails on every system when a test failed.
+On macOS it also fails when a test was skipped, since that test proved nothing: it names each skipped test and says that no sandbox works there.
+On Linux a skipped test fails nothing, as in `pnpm test`, since a machine there may lack what the sandbox needs.
+It needs no git repository around it, and no variable but `PATH`, `HOME` and `TMPDIR`.
+
 The summary is made from the events inside its window, but for two things.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
 It says of each entry how the trunk read after it, even when the reading came after its window: green, with the earlier run it stands on when the reading named one, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
