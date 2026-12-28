@@ -1,10 +1,11 @@
 import { type EventOf, from, type StateIn, towardsTheTrunk } from "./evolution.ts";
 import {
+  movementAfterEntryRoundPassed,
   movementAfterGatesOfMachine,
   movementAfterRefusal,
   movementAfterRoundPassed,
   movementAfterWholeRoundPassed,
-  type PartOfRound,
+  type PassThatSettlesRefusal,
   rememberRefusalOfStep,
 } from "./movement.ts";
 import type { GatePurpose } from "./plan.ts";
@@ -17,18 +18,37 @@ const STATUS_JUDGED_FOR = {
   step: "verifying",
   change: "checking",
   integration: "reverifying",
+  entry: "proving",
 } as const satisfies Record<GatePurpose, StreamStatus>;
 
 const REFUSED_AS = {
   step: "gate_failed",
   change: "change_refused",
   integration: "broken_after_rebase",
+  entry: "change_refused",
 } as const satisfies Record<GatePurpose, Feedback["kind"]>;
 
-type Judged = StateIn<"verifying" | "checking" | "reverifying">;
+type Judged = StateIn<"verifying" | "checking" | "reverifying" | "proving">;
 
-function partOfRoundAnswering(judged: Judged): PartOfRound {
-  return judged.status === "checking" ? "checks" : judged.awaits;
+function findPassThatSettlesRefusal(judged: Judged): PassThatSettlesRefusal {
+  switch (judged.status) {
+    case "verifying":
+    case "reverifying":
+      return judged.awaits;
+    case "checking":
+      return "checks";
+    case "proving":
+      return "entry";
+  }
+}
+
+function afterEntryGatesAwaited(state: StreamState, event: EventOf<"EntryGatesAwaited">): StreamState {
+  return from(state, "integrating", event, (integrating) => ({
+    ...progressWithoutStatusFields(integrating),
+    status: "proving",
+    head: integrating.head,
+    doubts: [],
+  }));
 }
 
 /** The gates of this machine passed: from here on the stream waits only for the checks at the remote. */
@@ -57,18 +77,20 @@ function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): St
   const steps = writtenBySteps === undefined ? {} : { writtenBySteps };
   const feedback = { kind: REFUSED_AS[purpose], gate, detail, ...steps };
   return from(state, STATUS_JUDGED_FOR[purpose], event, (judged) => {
-    const movement = movementAfterRefusal(judged.movement, { gate, awaits: partOfRoundAnswering(judged) });
+    const awaits = findPassThatSettlesRefusal(judged);
+    const movement = movementAfterRefusal(judged.movement, { gate, awaits });
     const refusal = readWhatRefusalIsAbout(feedback, judged.step);
-    return { ...judged, feedback, movement: rememberRefusalOfStep(movement, refusal) };
+    const refused = { ...judged, feedback, movement: rememberRefusalOfStep(movement, refusal) };
+    return purpose === "entry" ? { ...refused, reviewRound: 0, letIn: undefined } : refused;
   });
 }
 
 function afterGatesAskedAgain(state: StreamState, event: EventOf<"GatesAskedAgain">): StreamState {
   const doubt = { gate: event.gate, detail: event.detail };
-  if (event.purpose === "change") {
-    return from(state, "checking", event, (checking) => ({
-      ...checking,
-      doubts: [...checking.doubts, doubt],
+  if (event.purpose === "change" || event.purpose === "entry") {
+    return from(state, STATUS_JUDGED_FOR[event.purpose], event, (judged) => ({
+      ...judged,
+      doubts: [...judged.doubts, doubt],
     }));
   }
   return from(state, STATUS_JUDGED_FOR[event.purpose], event, (judged) => ({
@@ -110,13 +132,24 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
           movement: movementAfterRoundPassed(reverifying.movement, reverifying.awaits),
         }),
       );
+    case "entry":
+      return from(state, "proving", event, (proving) =>
+        towardsTheTrunk({ ...proving, movement: movementAfterEntryRoundPassed(proving.movement) }),
+      );
   }
 }
 
 /** What an event of a round of gates makes of the state. */
 export function afterGates(
   state: StreamState,
-  event: EventOf<"ChecksAwaited" | "GatesPassed" | "GatesFailed" | "GatesAskedAgain" | "GatesCouldNotRun">,
+  event: EventOf<
+    | "ChecksAwaited"
+    | "GatesPassed"
+    | "GatesFailed"
+    | "GatesAskedAgain"
+    | "GatesCouldNotRun"
+    | "EntryGatesAwaited"
+  >,
 ): StreamState {
   switch (event.type) {
     case "ChecksAwaited":
@@ -129,5 +162,7 @@ export function afterGates(
       return afterGatesAskedAgain(state, event);
     case "GatesCouldNotRun":
       return afterGatesCouldNotRun(state, event);
+    case "EntryGatesAwaited":
+      return afterEntryGatesAwaited(state, event);
   }
 }

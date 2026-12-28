@@ -185,6 +185,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "RunPostponed":
       return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ChecksAwaited":
+    case "EntryGatesAwaited":
       return describeChecksThatAreNext(event);
     case "GatesPassed":
       return describePassedRound(event);

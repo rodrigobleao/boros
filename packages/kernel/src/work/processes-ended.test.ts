@@ -37,6 +37,7 @@ const ANSWER_WHILE: Record<StreamStatus, "taken" | "refused"> = {
   reviewing: "taken",
   integrating: "taken",
   reverifying: "taken",
+  proving: "taken",
   stopping: "taken",
   merged: "taken",
   parked: "taken",

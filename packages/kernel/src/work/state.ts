@@ -130,12 +130,20 @@ export type Steady =
       readonly hold: Hold | undefined;
     } & Progress)
   | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
-  | ({ readonly status: "reverifying"; readonly head: CommitId } & Judged & Progress);
+  | ({ readonly status: "reverifying"; readonly head: CommitId } & Judged & Progress)
+  | ({ readonly status: "proving"; readonly head: CommitId } & Doubted & Progress);
 
 export type WhereLadderEnds = Extract<
   Steady,
   {
-    readonly status: "running" | "verifying" | "checking" | "diagnosing" | "integrating" | "replanning";
+    readonly status:
+      | "running"
+      | "verifying"
+      | "checking"
+      | "diagnosing"
+      | "integrating"
+      | "proving"
+      | "replanning";
   }
 >;
 
@@ -232,6 +240,7 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "reviewing",
   "integrating",
   "reverifying",
+  "proving",
   "stopping",
 ]);
 
@@ -251,6 +260,7 @@ const WHERE_LADDER_ENDS: ReadonlySet<StreamStatus> = new Set([
   "checking",
   "diagnosing",
   "integrating",
+  "proving",
   "replanning",
 ]);
 

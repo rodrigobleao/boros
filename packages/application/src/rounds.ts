@@ -30,6 +30,8 @@ const CONFLICT =
 const PUT_ON_TRUNK =
   "The committed change was put on top of the trunk, which had taken other work, so its commits have other names since";
 
+const LAST_GATES = "The last gates before the trunk, asked of the whole change";
+
 const AFTER_CLASH = ", once the trunk had taken other work that changed the same lines";
 
 function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
@@ -48,6 +50,8 @@ function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
       return body.reviewer === undefined ? undefined : "A review of the whole change";
     case "StreamRebased":
       return PUT_ON_TRUNK;
+    case "EntryGatesAwaited":
+      return LAST_GATES;
     case "StepRetryGranted":
       return body.feedback.kind === "conflict" ? CONFLICT : undefined;
     default:
@@ -92,13 +96,18 @@ function describeEndOfRun(body: Body): string | undefined {
   }
 }
 
+const WORD_OF_PASSED_ROUND: Readonly<Record<BodyOf<"GatesPassed">["purpose"], string>> = {
+  step: "Every check passed.",
+  change: "The checks at the project's remote passed the whole change.",
+  integration: "Every check passed.",
+  entry: "The last gates before the trunk passed the whole change.",
+};
+
 function describeWordOfChecks(event: StoredEvent, { standing }: ToldBesideRounds): string | undefined {
   const { body } = event;
   switch (body.type) {
     case "GatesPassed":
-      return body.purpose === "change"
-        ? "The checks at the project's remote passed the whole change."
-        : "Every check passed.";
+      return WORD_OF_PASSED_ROUND[body.purpose];
     case "GatesFailed":
       return standing.has(event)
         ? `The check ${body.gate} refused the work. What it printed is told below, with what is left.`

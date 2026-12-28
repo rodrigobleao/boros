@@ -12,7 +12,7 @@ function isPartOfIntegration({ effect }: PendingEffect): boolean {
       return true;
     case "RunGates":
     case "AwaitChecks":
-      return effect.purpose === "integration";
+      return effect.purpose === "integration" || effect.purpose === "entry";
     default:
       return false;
   }

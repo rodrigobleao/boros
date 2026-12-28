@@ -162,7 +162,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportRun":
       return onRunReport(state, command, policy);
     case "ReportGates":
-      return state.status === "checking" || state.status === "reverifying"
+      return state.status === "checking" || state.status === "reverifying" || state.status === "proving"
         ? onGatesOfCommittedChange(state, command, policy)
         : onStepGates(state, command, policy);
     case "ReportLocalGatesPassed":

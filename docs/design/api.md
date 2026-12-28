@@ -46,7 +46,7 @@ What the API answers:
 - `GET /v1/feed` follows every project and takes `?project=`; `GET /v1/projects/{project}/feed` stays and carries the same message.
 - The board answers `{ cursor, at, streams }` and takes `?open=true` and `?endedSince=<instant>`.
 - The board and a card carry `ETag: "<cursor>"` and answer 304 to `If-None-Match`, decided before any stream is read.
-- A card gains `phase`, `orders` and `reasonSaid`, the words for its `reason`; its `status` is a closed list of nineteen: the statuses of the kernel but `absent`.
+- A card gains `phase`, `orders` and `reasonSaid`, the words for its `reason`; its `status` is a closed list of twenty: the statuses of the kernel but `absent`.
 - `orders` has `cancel`, `resume` and `authorize`, each `{ taken: true }` or `{ taken: false, reason, said }`.
 - A problem of the kind `order-refused` carries `reason` and `streamStatus`; `unreadable-request` carries `errors`, one `{ field, message }` for each wrong field, beside `detail`.
 - The kinds `order-refused`, `name-taken`, `cursor-after-end` and `key-reused` take the place of `conflict`, all with status 409; `read-only-token` and `wrong-host` are new.
@@ -57,7 +57,7 @@ The phase of a card, from its status:
 - `waiting`: queued, ready.
 - `working`: planning, running, diagnosing, replanning, analyzing, sealing.
 - `judging`: verifying, checking, assessing, reviewing.
-- `entering`: integrating, reverifying.
+- `entering`: integrating, reverifying, proving.
 - `yours`: parked, and `orders.authorize` is taken.
 - `stopped`: stopping, every other parked stream, inconsistent.
 - `done`: merged, divided.

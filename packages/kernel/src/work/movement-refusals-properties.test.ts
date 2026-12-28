@@ -112,7 +112,10 @@ function nameOfRefusal(refusal: Refusal): string {
 }
 
 const drawnWalks = (
-  await fc.sample(fc.tuple(plan, fc.oneof(policy, policyWithManyRefusals), choices), SAME_WALKS_EVERY_TIME)
+  await fc.sample(fc.tuple(plan, fc.oneof(policy, policyWithManyRefusals), choices), {
+    ...SAME_WALKS_EVERY_TIME,
+    numRuns: 2_000,
+  })
 ).map(([steps, limits, picks]) => walk(steps, limits, picks, true, refuseLinesByTurns));
 
 function* turnsThatKeepMovement(turns: readonly Turn[]) {

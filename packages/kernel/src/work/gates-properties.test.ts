@@ -21,23 +21,28 @@ type Seen = {
 
 const NOTHING_SEEN: Seen = { again: 0, doubted: undefined, flaked: undefined };
 
+const ROUNDS_OF_ONE_PART: readonly string[] = ["checking", "proving"];
+const isOnTopOfReview = (purpose: string) => purpose === "integration" || purpose === "entry";
+
 function afterEvent(seen: Seen, event: StreamEvent): Seen {
   switch (event.type) {
     // The gates have new work to judge.
     case "RunSucceeded":
     case "StreamRebased":
+    case "EntryGatesAwaited":
       return { ...seen, again: 0 };
     case "ChecksAwaited":
       return event.purpose === "change" ? { ...seen, again: 0 } : seen;
     case "GatesAskedAgain": {
-      const doubted =
-        event.purpose === "integration" ? seen.doubted : { gate: event.gate, detail: event.detail };
+      const doubted = isOnTopOfReview(event.purpose)
+        ? seen.doubted
+        : { gate: event.gate, detail: event.detail };
       return { ...seen, again: seen.again + 1, doubted };
     }
     case "GatesFailed":
-      return event.purpose === "integration" ? seen : { ...seen, doubted: undefined };
+      return isOnTopOfReview(event.purpose) ? seen : { ...seen, doubted: undefined };
     case "GatesPassed":
-      return event.purpose === "integration"
+      return isOnTopOfReview(event.purpose)
         ? seen
         : { ...seen, doubted: undefined, flaked: seen.doubted ?? seen.flaked };
     default:
@@ -77,7 +82,7 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
           if (!("doubts" in before)) throw new Error(before.status);
           expect(events).toHaveLength(1);
           const doubts = [...before.doubts, { gate: event.gate, detail: event.detail }];
-          const awaits = before.status === "checking" ? {} : { awaits: "gates" };
+          const awaits = ROUNDS_OF_ONE_PART.includes(before.status) ? {} : { awaits: "gates" };
           expect(after).toEqual({ ...before, ...awaits, doubts, ask: before.ask + 1 });
         }
       }),

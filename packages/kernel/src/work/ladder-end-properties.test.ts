@@ -20,6 +20,7 @@ const STATUSES_IT_IS_ASKED_IN = [
   "checking",
   "diagnosing",
   "integrating",
+  "proving",
   "replanning",
   "running",
   "verifying",

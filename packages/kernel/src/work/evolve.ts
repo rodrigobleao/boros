@@ -123,8 +123,8 @@ const ON_A_MOVED_TRUNK: ReadonlySet<StepFailure["kind"]> = new Set(["conflict", 
 function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted">): StreamState {
   const worked = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "reviewing");
   const judged = worked || isIn(state, "diagnosing");
-  const offered = isIn(state, "checking") || isIn(state, "integrating") || isIn(state, "reverifying");
-  if (!judged && !offered) return inconsistent(state, event);
+  const onTheWayIn = isIn(state, "integrating") || isIn(state, "reverifying") || isIn(state, "proving");
+  if (!judged && !isIn(state, "checking") && !onTheWayIn) return inconsistent(state, event);
   return {
     ...progressWithoutStatusFields(state),
     status: "ready",
@@ -214,6 +214,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "GatesFailed":
     case "GatesAskedAgain":
     case "GatesCouldNotRun":
+    case "EntryGatesAwaited":
       return afterGates(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
@@ -287,6 +288,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "ReviewFailed",
   "ReviewPostponed",
   "ReviewPassed",
+  "EntryGatesAwaited",
   "StreamRebased",
   "StreamResumed",
   "StreamAuthorized",

@@ -24,6 +24,7 @@ const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
   reviewing: "ReviewChange",
   integrating: "Integrate",
   reverifying: "RunGates",
+  proving: "RunGates",
 };
 
 /** The effects of a decision that the stream waits to hear of. An announcement is not one of them. */

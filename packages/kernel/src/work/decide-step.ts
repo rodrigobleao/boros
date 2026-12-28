@@ -108,7 +108,7 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
  * its answer is not asked again: it would say the same, and take as long to say it.
  */
 export function askedAgain(
-  state: StateIn<"verifying" | "checking" | "reverifying">,
+  state: StateIn<"verifying" | "checking" | "reverifying" | "proving">,
   purpose: GatePurpose,
   refusal: GateRefusal,
   policy: Policy,

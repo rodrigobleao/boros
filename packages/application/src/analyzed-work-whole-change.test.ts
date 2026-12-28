@@ -51,6 +51,20 @@ describe("a change that its checks refused as a whole", () => {
     expect(work.refusal).toEqual({ gate: "tests", detail: "1 failed" });
   });
 
+  it("is repaired for the last gates before the trunk that refused it, told whole once and apart from their round", () => {
+    const refusedAtEntry = { type: "GatesFailed", purpose: "entry", ...refusal };
+    const why = { tier: "T0", because: "Only text.", files: 1, lines: 1 };
+    const assessed = { type: "ChangeAssessed", head: "a".repeat(40), ...why };
+    const integrated = [started, succeeded, passed, sealed, assessed, { type: "EntryGatesAwaited" }];
+    const work = workAfter(...integrated, refusedAtEntry, grantedForWhole);
+    expect(work.repairedFor).toEqual({ kind: "change_refused", ...refusal });
+    expect(work.refusal).toBeUndefined();
+    expect(work.rounds.at(-1)).toEqual({
+      title: "The last gates before the trunk, asked of the whole change",
+      lines: ["The check static refused the work. What it printed is told below, with what is left."],
+    });
+  });
+
   it("leaves an earlier refusal of the whole change in its round", () => {
     const refusedAgain = [started, succeeded, passed, sealed, awaited, refusedWhole, grantedForWhole];
     const { rounds } = workAfter(...sealedAndRefused, ...refusedAgain);

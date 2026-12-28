@@ -38,6 +38,7 @@ const ANSWER_WHILE: Record<Exclude<StreamStatus, "parked">, "taken" | "refused">
   reviewing: "refused",
   integrating: "refused",
   reverifying: "refused",
+  proving: "refused",
   stopping: "refused",
   merged: "refused",
   divided: "refused",

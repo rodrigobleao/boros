@@ -220,6 +220,7 @@ export function integrationReportsAt(
     { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: commits.merged } },
     { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commits.rebased } },
     { type: "ReportIntegration", ask, outcome: { kind: "conflict", ...clashing } },
+    { type: "ReportIntegration", ask, outcome: { kind: "gates_next" } },
   ];
 }
 

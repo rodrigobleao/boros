@@ -63,7 +63,7 @@ describe("the only place of one machine", () => {
       WALKS_THAT_REACH_A_DIAGNOSIS,
     );
     expect([...seen]).toEqual(
-      expect.arrayContaining(["checks", "running", "gates", "diagnosing", "reviewing"]),
+      expect.arrayContaining(["checks", "running", "gates", "proving", "diagnosing", "reviewing"]),
     );
   });
 });

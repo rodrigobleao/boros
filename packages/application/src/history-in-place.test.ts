@@ -42,6 +42,7 @@ const eventsThatEndNoSession = [
   rescued,
   { type: "StepSealed", step: 0, commit: head },
   { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 },
+  { type: "EntryGatesAwaited" },
   { type: "StreamRebased", head },
   { type: "StreamMerged", commit: head },
   { type: "ChangeRecorded", record: { address: "https://forge.test/shop/pull/7", number: 7 } },

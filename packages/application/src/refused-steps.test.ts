@@ -1,6 +1,6 @@
 import { type GateOutcome, MAX_REMOTE_REFUSAL_DETAIL_CHARS, PlanSchema, PolicySchema } from "@boros/kernel";
 import { describe, expect, it, vi } from "vitest";
-import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
+import { readWholeChangeRefusedOnceSealed } from "./refused-whole.ts";
 import { runUntilIdle } from "./run.ts";
 import {
   ChecksWithTrunkReadApart,
@@ -101,7 +101,7 @@ const refusalsIn = async (app: TestApplication) =>
   (await eventsOf(app)).filter((body) => body.type === "GatesFailed");
 
 const wholeChangeRefusedIn = async (app: TestApplication) =>
-  readWholeChangeRefusedByRemote(PROJECT_CHECKED_ONCE_WHOLE, await historyOf(app, stream));
+  readWholeChangeRefusedOnceSealed(PROJECT_CHECKED_ONCE_WHOLE, await historyOf(app, stream));
 
 const lastRunOf = ({ world }: TestApplication) =>
   world.requests.filter(({ purpose }) => purpose === "implement").at(-1);

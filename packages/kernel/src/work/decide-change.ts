@@ -200,10 +200,11 @@ export function onReviewReport(
 const ROUND_OF_COMMITTED_CHANGE = {
   checking: { purpose: "change", refusedAs: "change_refused" },
   reverifying: { purpose: "integration", refusedAs: "broken_after_rebase" },
+  proving: { purpose: "entry", refusedAs: "change_refused" },
 } as const;
 
 export function onGatesOfCommittedChange(
-  state: StateIn<"checking" | "reverifying">,
+  state: StateIn<"checking" | "reverifying" | "proving">,
   { outcome }: CommandOf<"ReportGates">,
   policy: Held,
 ): Decision {
@@ -236,6 +237,8 @@ export function onIntegrationReport(
       const feedback = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;
       return accept(takeNextRung(state, policy, feedback));
     }
+    case "gates_next":
+      return accept([{ type: "EntryGatesAwaited" }]);
   }
 }
 

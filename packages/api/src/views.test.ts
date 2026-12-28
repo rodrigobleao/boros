@@ -256,6 +256,7 @@ const EVERY_STATUS_OF_WORK: Readonly<Record<StatusOfWork, true>> = {
   reviewing: true,
   integrating: true,
   reverifying: true,
+  proving: true,
   stopping: true,
   merged: true,
   divided: true,

@@ -144,6 +144,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "reverifying":
       return gatesReportsAt(turn, ask, commitNumber(turn), state.awaits);
     case "checking":
+    case "proving":
       return gatesReportsAt(turn, ask, commitNumber(turn), "checks");
     case "sealing":
       return [sealReportAt(turn, ask, commitNumber(turn))];

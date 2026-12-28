@@ -116,6 +116,7 @@ export function resumeParkedStream(parked: WhereAndWhyParked, repair?: boolean):
     case "verifying":
     case "checking":
     case "reverifying":
+    case "proving":
     case "diagnosing":
     case "replanning":
       // Refused by its gates, also on top of the trunk, or stopped on a rung that only asks: with

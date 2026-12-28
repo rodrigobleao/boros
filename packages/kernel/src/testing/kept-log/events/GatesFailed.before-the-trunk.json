@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "import-prices-event-16",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "import-prices",
+    "sequence": 16,
+    "causedBy": "import-prices-command-15",
+    "occurredAt": 1767200960000
+  },
+  "body": {
+    "type": "GatesFailed",
+    "purpose": "entry",
+    "gate": "sandbox",
+    "detail": "1 test failed: no sandbox could be started"
+  }
+}

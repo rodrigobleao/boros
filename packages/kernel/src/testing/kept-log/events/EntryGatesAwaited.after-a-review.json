@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "id": "import-prices-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "import-prices",
+    "sequence": 14,
+    "causedBy": "import-prices-command-13",
+    "occurredAt": 1767200840000
+  },
+  "body": {
+    "type": "EntryGatesAwaited"
+  }
+}

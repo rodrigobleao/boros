@@ -1,0 +1,7 @@
+{
+  "type": "ReportIntegration",
+  "ask": 8,
+  "outcome": {
+    "kind": "gates_next"
+  }
+}

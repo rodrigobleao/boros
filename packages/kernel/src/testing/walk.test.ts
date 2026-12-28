@@ -39,6 +39,7 @@ const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
   reviewing: "reached",
   integrating: "reached",
   reverifying: "reached",
+  proving: "reached",
   stopping: "reached",
   merged: "reached",
   divided: "reached",

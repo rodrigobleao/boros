@@ -68,6 +68,7 @@ function sealsBeforeTheLastStep(state: StreamState): boolean {
 function heldAfter(held: string | undefined, event: StreamEvent, state: StreamState): string | undefined {
   if (event.type === "StreamAuthorized") return event.tier === undefined ? undefined : event.head;
   if (event.type === "StepSealed" && sealsBeforeTheLastStep(state)) return undefined;
+  if (event.type === "GatesFailed" && event.purpose === "entry") return undefined;
   return LOSES.has(event.type) ? undefined : held;
 }
 

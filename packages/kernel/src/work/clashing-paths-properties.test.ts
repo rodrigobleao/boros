@@ -74,7 +74,7 @@ describe("what a clash says of its paths", () => {
   });
 
   it("is said by some of the clashes of the walks, and not by others, of those that a retry follows", async () => {
-    const walks = await fc.sample(fc.tuple(plan, policy, choices), { numRuns: 300, seed: 11 });
+    const walks = await fc.sample(fc.tuple(plan, policy, choices), { numRuns: 900, seed: 11 });
     const retried = walks
       .flatMap(([steps, limits, picks]) => clashesHeardIn(walk(steps, limits, picks, false)))
       .filter(({ turn }) => turn.events.some((event) => event.type === "StepRetryGranted"));

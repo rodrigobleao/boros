@@ -15,6 +15,7 @@ import {
   GatePurposeSchema,
   IntentSchema,
   PlanSchema,
+  PurposeReachingRemoteSchema,
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
@@ -143,7 +144,7 @@ export const stepEventSchemas = [
     ...heldFields,
   }),
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
-  z.object({ type: z.literal("ChecksAwaited"), purpose: GatePurposeSchema }),
+  z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema, ...GatePassSchema.shape }),
   z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...ChangeFailureSchema.shape }),
   /**
@@ -260,6 +261,7 @@ const changeEventsUpToTheMerge = [
     movesTo,
     usage: RunUsageSchema,
   }),
+  z.object({ type: z.literal("EntryGatesAwaited") }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
 ] as const;

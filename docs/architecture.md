@@ -590,6 +590,7 @@ All are read from the events of that stream alone, so a log written before boros
 - A gate that refused the work, with a refusal that counted, and whose last word is that the work passes.
   The gates of this machine say so when they pass, also when a check at the remote refuses the work after them.
   A check at the remote says so only when a round that waited for the remote passes, as the one of the whole change does, and not when a round asked only the gates of this machine.
+  A gate that refused the work in the last round before the trunk says so only when that round passes, and no other round says so in its place.
   A refusal that did not count, because the gates were asked again, is none.
 - Only in the second account: a refusal of a gate, or a clash with the trunk, that is the same as no earlier refusal of the step the work is at.
   `readWhatRefusalIsAbout`, in `packages/kernel/src/work/refusal.ts`, says what a refusal is about: who refused, which is a gate by its name, a clash with the trunk, or a run that gave up or passed its limit, and the lines it names.
@@ -622,7 +623,7 @@ In the rest it is a session as a diagnosis is.
 
 That analyst has a second question, about a step that used every rung of the ladder.
 The rule is one: where `parkReasonOf`, in `packages/kernel/src/work/ladder.ts`, says that a failure parks its stream as `attempts_exhausted`, that question is asked instead.
-So it is asked after a run that gave up, `run_failed`, a run that passed its time limit, `past_limit`, gates that refused the step, `gate_failed`, checks that refused the whole change once it was committed, `change_refused`, and a clash of such a change with the trunk, `conflict`.
+So it is asked after a run that gave up, `run_failed`, a run that passed its time limit, `past_limit`, gates that refused the step, `gate_failed`, checks that refused the whole change once it was committed, also in its last round before the trunk, `change_refused`, and a clash of such a change with the trunk, `conflict`.
 A stream is parked as `attempts_exhausted` only once that analyst said stop, or when no answer of it could be had.
 The question is the same from wherever the ladder ends: after the run or the refusal itself, after a diagnosis that leaves no rung, and after a new plan that the ladder asked for and that did not come, where the log says `ReplanningFailed` first.
 A new plan that an analyst asked for and that did not come asks nobody: the stream is parked as `planning_failed`, as told above.
@@ -673,11 +674,11 @@ So the streams that hold a place are never more than the limit: the scheduler gi
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 
 The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
-A stream is in the line while it is `integrating` or `reverifying`: it joins at the event that brings it to one of the two from any other status, it keeps its place while it goes from one to the other, and one that leaves and becomes ready again joins at the end.
+A stream is in the line while it is `integrating`, `proving` or `reverifying`: it joins at the event that brings it to one of the three from any other status, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end.
 The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
 A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
 Only the first of each line is put on top of the trunk and checked there.
-The work loop carries out its `Integrate`, and its `RunGates` and `AwaitChecks` whose purpose is `integration`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
+The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, and its `RunGates` whose purpose is `entry`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
 So no other stream of boros enters between the moment the first is put on top of the trunk and the moment it ends, and the next is put on the trunk that the first left, once, unless someone outside boros moves it.
 A first that is refused there, clashes, is parked or is cancelled leaves the line, and the next goes on in the pass that follows, while an agent repairs the one that left.
@@ -688,8 +689,17 @@ So the starts, the wait for a place, the next wake and `boros status` all find t
 Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the store.
 `boros status` says, after the status of each stream in a line, its position there and how many are in it, as `integrating, 2 of 3 in the line to the trunk`, and works it out at each reading from the logs and the effects that wait, by the rule of the work loop.
 
+The integration of a stream may answer that one last round of gates is due before it enters the trunk.
+The kernel does not know the gates of a project, so it takes that from the answer: `ReportIntegration` says `gates_next`, the log says `EntryGatesAwaited`, and the stream waits in the status `proving`, with the head it had, for a `RunGates` whose purpose is `entry`.
+Nothing gives that answer yet, so no stream waits for that round.
+When its gates pass, the stream is `integrating` again with the same head, and its `Integrate` is asked again.
+A refusal that is not certain is asked again as in any other round, and one that counts goes to the agent as `change_refused`, as a refusal of the whole change by the checks at the remote does.
+After one that counts the rounds of review start over and an earlier word of the owner holds no longer, since the review had approved and what comes next is a change that nobody read.
+A round that could not run parks the stream as `could_not_run`, and a stream parked or cancelled while it waits for the round asks for the same round once it is taken up again.
+The round runs on this machine, so a stream that waits for it holds a place.
+
 A change that is committed is not started again.
-Once every step of a stream was sealed, checks at the remote that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
+Once every step of a stream was sealed, checks at the remote or last gates before the trunk that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 After the first and the third of these, a refusal of the whole change and a clash, and after a repair of any of them that gave up, passed its limit or was refused by the gates, an analyst is asked before it is parked, as told above of the end of the ladder.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
 The rescue of such a stream goes on from the commit, and picks up the session of the hands before it only when its route names the same runtime and the same model: another model would pay its own price to read a conversation it did not write, so it starts a session of its own and is told what was refused.
@@ -1426,7 +1436,7 @@ There are three orders, on the command line and in the API.
   The rules of a stream read no clock, so they go by the hold being set, and what such an agent consumed is then on no record and does not count in what the stream spent.
   A run that ends with no word, or that waited for its next try after a failed one, is not tried after a pause: its failure is that last word at once.
   A stream that is entering the trunk is not cancelled: from the moment its integration began, also while it waits for its next try, the trunk may hold it already.
-  One that is `integrating` and whose integration has not begun, as while it waits for its turn in the line, is parked at once, and so is one whose gates or checks run on top of the trunk.
+  One that is `integrating` and whose integration has not begun, as while it waits for its turn in the line, is parked at once, and so is one whose gates or checks run on top of the trunk, or whose last gates run before it.
   The rules of a stream see neither the line nor its effects, so the application reads in the store that the integration has not begun, and says it with the order, in the transaction that records it.
   A parked stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled one that needed authorization still needs it.
   The cancel gave that change up, so authorize refuses it too, and only a new request brings it again.

@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "import-prices-event-15",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "import-prices",
+    "sequence": 15,
+    "causedBy": "import-prices-command-14",
+    "occurredAt": 1767200900000
+  },
+  "body": {
+    "type": "GatesCouldNotRun",
+    "purpose": "entry",
+    "gate": "sandbox",
+    "detail": "The program of the gate ended before it said anything."
+  }
+}

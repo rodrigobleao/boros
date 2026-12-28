@@ -14,6 +14,7 @@ import {
   cancel,
   changed,
   clashed,
+  gatesNext,
   NAMED_CHANGES,
   ONE_STEP,
   passed,
@@ -226,6 +227,7 @@ describe("the first of the line", () => {
   const signsThatItWentOn: readonly (readonly [string, readonly object[], object])[] = [
     ["ChangeRecorded", [], recorded],
     ["StreamRebased", [], rebased],
+    ["EntryGatesAwaited", [], gatesNext],
     ["ChecksAwaited", backOnTopOfTheTrunk, passedHere],
     ["GatesAskedAgain", backOnTopOfTheTrunk, refusedByGate],
     ["GatesPassed", backOnTopOfTheTrunk, passed],

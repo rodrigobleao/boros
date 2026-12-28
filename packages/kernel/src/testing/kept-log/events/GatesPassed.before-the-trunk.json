@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "import-prices-event-16",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "import-prices",
+    "sequence": 16,
+    "causedBy": "import-prices-command-15",
+    "occurredAt": 1767200960000
+  },
+  "body": {
+    "type": "GatesPassed",
+    "purpose": "entry",
+    "commit": "3333333333333333333333333333333333333333",
+    "gates": ["sandbox"]
+  }
+}

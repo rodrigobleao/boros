@@ -117,7 +117,7 @@ function findEventThatAskedForRepair(
   return history.findLast(({ body }) => {
     const { type, purpose }: { readonly type: Body["type"]; readonly purpose?: string } = body;
     if (why?.kind === "review_rejected") return type === "ReviewRejected";
-    if (why?.kind === "change_refused") return purpose === "change";
+    if (why?.kind === "change_refused") return purpose === "change" || purpose === "entry";
     return why?.kind === "broken_after_rebase" && purpose === "integration";
   });
 }

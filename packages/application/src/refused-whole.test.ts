@@ -1,6 +1,6 @@
 import { type GateOutcome, PolicySchema } from "@boros/kernel";
 import { expect, it } from "vitest";
-import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
+import { readWholeChangeRefusedOnceSealed } from "./refused-whole.ts";
 import { runUntilIdle } from "./run.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "./testing/checked-projects.ts";
 import { DONE } from "./testing/endings.ts";
@@ -60,7 +60,7 @@ it.each([
       "GatesFailed",
     ]);
     const readAfter = (count: number) =>
-      readWholeChangeRefusedByRemote(PROJECT_CHECKED_ONCE_WHOLE, history.slice(0, count));
+      readWholeChangeRefusedOnceSealed(PROJECT_CHECKED_ONCE_WHOLE, history.slice(0, count));
     for (let count = 0; count <= refusedAt; count++) expect(readAfter(count)).toBeUndefined();
     expect(readAfter(refusedAt + 1)).toEqual({ trunk: "main", plan: twoSteps });
     const { opening } = world.requests.filter(({ purpose }) => purpose === "implement").at(-1)?.brief ?? {};

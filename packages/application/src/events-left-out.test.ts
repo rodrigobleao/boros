@@ -9,7 +9,7 @@ import { gateRefusalBehindPark } from "./gate-refusal-behind-park.ts";
 import * as readings from "./history.ts";
 import { streamsNamedUntilFirstStart } from "./named-streams.ts";
 import type { StoredEvent } from "./ports.ts";
-import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
+import { readWholeChangeRefusedOnceSealed } from "./refused-whole.ts";
 import { reportOf } from "./report.ts";
 import { listRoundsOfWork } from "./rounds.ts";
 import { measureRunTimes } from "./run-times.ts";
@@ -66,7 +66,7 @@ const READINGS: Readonly<Record<string, Reading>> = {
   refusals: (history) => [
     readings.refusalsNotRepeated(history),
     gateRefusalBehindPark(history),
-    readWholeChangeRefusedByRemote(TEST_PROJECT, history),
+    readWholeChangeRefusedOnceSealed(TEST_PROJECT, history),
   ],
   ending: (history) => [readings.lastEndOf(history), readings.stoppedOf(history)],
   sealedCommit: (history) => [

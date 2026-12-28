@@ -29,7 +29,7 @@ import {
 import { reportPartOfBorosNamedIn } from "./part-of-boros-answer.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
-import { readWholeChangeRefusedByRemote } from "./refused-whole.ts";
+import { readWholeChangeRefusedOnceSealed } from "./refused-whole.ts";
 import { RUN_VERDICT_JSON_SCHEMA, type RunVerdict, RunVerdictSchema } from "./run-answer.ts";
 import type { RunEnding, RunReport, RunRequest } from "./run-contract.ts";
 import { setupOf } from "./work.ts";
@@ -148,7 +148,7 @@ async function requestOf(
     diagnosis,
     refusals: refusalsFor(history, effect),
     owed: findingsOwed(history),
-    refusedWhole: readWholeChangeRefusedByRemote(project, history),
+    refusedWhole: readWholeChangeRefusedOnceSealed(project, history),
     onNewerTrunk: needsCurrentTrunk
       ? await readWorkPutOnNewerTrunk(app, project, stream, history)
       : undefined,

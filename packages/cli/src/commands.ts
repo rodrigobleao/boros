@@ -158,6 +158,8 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
       return "waiting for the checks at the remote of its whole change";
     case "assessing":
       return "assessing what it changed";
+    case "proving":
+      return "waiting for its last gates before the trunk";
     case "reviewing":
       return `reviewing, round ${state.reviewRound}, tier ${state.tier}${waiting(state.hold)}`;
     default:

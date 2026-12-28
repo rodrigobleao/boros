@@ -117,6 +117,8 @@ export const rebasedAs = (head: string) => ({
   ask: 0,
   outcome: { kind: "rebased", head },
 });
+export const gatesNext = { type: "ReportIntegration", ask: 0, outcome: { kind: "gates_next" } };
+
 export const diagnosed = {
   type: "ReportDiagnosis",
   ask: 0,
@@ -230,6 +232,10 @@ export function checkingWholeChange(limits: Policy = TEST_POLICY, plan: Plan = O
 /** A stream of one step whose change waits for its review. */
 export function reviewing(limits: Policy = TEST_POLICY, change: Change | undefined = MANIFEST): StreamState {
   return told(limits, planned(limits, ONE_STEP), start, ran, passed, sealed, changed(change)).after;
+}
+
+export function tellUpToEntryGates(limits: Policy = TEST_POLICY): StreamState {
+  return told(limits, reviewing(limits), approved, gatesNext).after;
 }
 
 /**

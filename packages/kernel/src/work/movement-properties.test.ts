@@ -74,18 +74,40 @@ function pathsClosedByLastReview(log: readonly StreamEvent[]): Named[] {
   return [...closedAt].flatMap(([name, at]) => (at === undefined ? [] : [{ at, name }]));
 }
 
+type Round = "machine" | "remote" | "entry";
+type LastWord = { readonly round: Round; readonly passedAt: number | undefined };
+
+function roundsSettledBy(event: StreamEvent, part: Round): readonly Round[] {
+  if (event.type === "ChecksAwaited") return ["machine"];
+  if (event.type !== "GatesPassed") return [];
+  if (event.purpose === "entry") return ["entry"];
+  return part === "remote" ? ["machine", "remote"] : ["machine"];
+}
+
+function partAskedAfter(event: StreamEvent, part: Round): Round {
+  if (event.type === "ChecksAwaited") return "remote";
+  if (event.type === "RunSucceeded" || event.type === "StreamRebased") return "machine";
+  if (event.type !== "GatesAskedAgain") return part;
+  return event.purpose === "change" ? "remote" : "machine";
+}
+
+function roundThatOwesPass(purpose: string, part: Round, standing: LastWord | undefined): Round {
+  const isOwedToEntry = standing?.round === "entry" && standing.passedAt === undefined;
+  return purpose === "entry" || isOwedToEntry ? "entry" : part;
+}
+
 function gatesThatRefusedAndLastPassed(log: readonly StreamEvent[]): Named[] {
-  const last = new Map<string, { readonly isRemote: boolean; readonly passedAt: number | undefined }>();
-  let isRemote = false;
+  const last = new Map<string, LastWord>();
+  let part: Round = "machine";
   log.forEach((event, place) => {
-    if (event.type === "GatesFailed") last.set(event.gate, { isRemote, passedAt: undefined });
-    const isPass = event.type === "ChecksAwaited" || event.type === "GatesPassed";
-    const isPassOfRemote = event.type === "GatesPassed" && isRemote;
-    const settled = [...last].filter(([, word]) => isPass && (isPassOfRemote || !word.isRemote));
+    if (event.type === "GatesFailed") {
+      const round = roundThatOwesPass(event.purpose, part, last.get(event.gate));
+      last.set(event.gate, { round, passedAt: undefined });
+    }
+    const settling = roundsSettledBy(event, part);
+    const settled = [...last].filter(([, { round }]) => settling.includes(round));
     for (const [gate, word] of settled) last.set(gate, { ...word, passedAt: word.passedAt ?? place });
-    if (event.type === "ChecksAwaited") isRemote = true;
-    if (event.type === "RunSucceeded" || event.type === "StreamRebased") isRemote = false;
-    if (event.type === "GatesAskedAgain") isRemote = event.purpose === "change";
+    part = partAskedAfter(event, part);
   });
   return [...last].flatMap(([name, { passedAt }]) =>
     passedAt === undefined ? [] : [{ at: passedAt, name }],

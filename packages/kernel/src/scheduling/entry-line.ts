@@ -28,6 +28,7 @@ type StreamInLine = {
 
 const EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON: ReadonlySet<StreamEvent["type"]> = new Set([
   "ChangeRecorded",
+  "EntryGatesAwaited",
   "StreamRebased",
   "ChecksAwaited",
   "GatesAskedAgain",
@@ -35,7 +36,7 @@ const EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON: ReadonlySet<StreamEvent["type"]> = 
 ]);
 
 function isReadyToEnterTrunk({ status }: StreamState): boolean {
-  return status === "integrating" || status === "reverifying";
+  return status === "integrating" || status === "reverifying" || status === "proving";
 }
 
 function eventsSinceJoiningLine(history: readonly HappenedInProject[]): readonly HappenedInProject[] {

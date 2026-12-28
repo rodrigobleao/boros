@@ -16,6 +16,8 @@ import {
   InstructionsSchema,
   IntentSchema,
   PlanSchema,
+  type PurposeReachingRemote,
+  PurposeReachingRemoteSchema,
   StepIndexSchema,
   TitleSchema,
 } from "./plan.ts";
@@ -98,7 +100,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
   AnalyzeLadderEndSchema,
   z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
   /** Asks for the rest of a round whose gates of this machine passed: what the checks at the remote say. */
-  z.object({ kind: z.literal("AwaitChecks"), ...asked, purpose: GatePurposeSchema }),
+  z.object({ kind: z.literal("AwaitChecks"), ...asked, purpose: PurposeReachingRemoteSchema }),
   z.object({
     kind: z.literal("SealStep"),
     ...asked,
@@ -165,7 +167,7 @@ function runOf(after: StreamState): Wanted[] {
 }
 
 function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
-  if (purpose === "integration") return integrate(after);
+  if (purpose === "integration" || purpose === "entry") return integrate(after);
   if (purpose === "change") return assessmentOf(after);
   if (after.status !== "sealing") return [];
   const step = after.plan[after.step];
@@ -191,11 +193,11 @@ function assessmentOf(after: StreamState): Wanted[] {
 }
 
 function roundAskedAgain(purpose: GatePurpose): Wanted[] {
-  return [{ kind: purpose === "change" ? "AwaitChecks" : "RunGates", purpose }];
+  return [purpose === "change" ? { kind: "AwaitChecks", purpose } : { kind: "RunGates", purpose }];
 }
 
 /** The part of a round of gates that a stream waits for: the whole round, or only the checks at the remote. */
-function roundOf(after: StateIn<"verifying" | "reverifying">, purpose: GatePurpose): Wanted[] {
+function roundOf(after: StateIn<"verifying" | "reverifying">, purpose: PurposeReachingRemote): Wanted[] {
   return [{ kind: after.awaits === "checks" ? "AwaitChecks" : "RunGates", purpose }];
 }
 
@@ -225,6 +227,8 @@ function asBefore(after: StreamState): Wanted[] {
       return integrate(after);
     case "reverifying":
       return roundOf(after, "integration");
+    case "proving":
+      return roundAskedAgain("entry");
     default:
       return [];
   }
@@ -253,6 +257,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "AnalystAskedAtLadderEnd":
     case "AnalystFailed":
     case "AnalystPostponed":
+    case "EntryGatesAwaited":
       return asBefore(after);
     case "StepSealed":
       return assessmentOf(after);

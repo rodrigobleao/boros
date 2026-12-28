@@ -44,7 +44,8 @@ type Seen = {
   begunLaterByTheClockThanOneBehind: number;
 };
 
-const isReady = ({ status }: StreamState) => status === "integrating" || status === "reverifying";
+const READY: readonly StreamState["status"][] = ["integrating", "reverifying", "proving"];
+const isReady = ({ status }: StreamState) => READY.includes(status);
 
 const countOneMore = (counts: Record<string, number>, name = "nothing") => {
   counts[name] = (counts[name] ?? 0) + 1;

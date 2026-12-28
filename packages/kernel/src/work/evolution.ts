@@ -43,7 +43,9 @@ export function from<Status extends StreamStatus>(
  * A stream whose change may enter the trunk. It keeps where it was in its work: when the trunk
  * changed the same lines first, the stream goes back to an agent with all of it.
  */
-export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
+export function towardsTheTrunk(
+  state: StateIn<"assessing" | "reviewing" | "reverifying" | "proving">,
+): StreamState {
   return { ...progressWithoutStatusFields(state), status: "integrating", head: state.head };
 }
 

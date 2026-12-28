@@ -20,7 +20,8 @@ type FindingToldByPath = Moved["findings"][number];
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
 
 export type PartOfRound = "gates" | "checks";
-type RefusalThatCounted = { readonly gate: string; readonly awaits: PartOfRound };
+export type PassThatSettlesRefusal = PartOfRound | "entry";
+type RefusalThatCounted = { readonly gate: string; readonly awaits: PassThatSettlesRefusal };
 
 export type Movement = {
   readonly moved: Moved;
@@ -110,7 +111,8 @@ export function movementAfterRefusal(movement: Movement, refusal: RefusalThatCou
     checks: checks.filter((gate) => gate !== refusal.gate),
   }));
   const ofOtherGates = movement.refusals.filter(({ gate }) => gate !== refusal.gate);
-  return { ...withoutGate, refusals: [...ofOtherGates, refusal] };
+  const ofEntry = movement.refusals.find(({ gate, awaits }) => gate === refusal.gate && awaits === "entry");
+  return { ...withoutGate, refusals: [...ofOtherGates, ofEntry ?? refusal] };
 }
 
 function movementOncePassed(
@@ -124,11 +126,15 @@ function movementOncePassed(
 }
 
 export function movementAfterGatesOfMachine(movement: Movement): Movement {
-  return movementOncePassed(movement, ({ awaits }) => awaits !== "checks");
+  return movementOncePassed(movement, ({ awaits }) => awaits === "gates");
 }
 
 export function movementAfterWholeRoundPassed(movement: Movement): Movement {
-  return movementOncePassed(movement, () => true);
+  return movementOncePassed(movement, ({ awaits }) => awaits === "checks");
+}
+
+export function movementAfterEntryRoundPassed(movement: Movement): Movement {
+  return movementOncePassed(movement, ({ awaits }) => awaits === "entry");
 }
 
 export function movementAfterRoundPassed(movement: Movement, lastPart: PartOfRound): Movement {

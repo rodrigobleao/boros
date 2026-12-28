@@ -118,8 +118,11 @@ export const CommitPrefixSchema = z
   .max(MAX_COMMIT_ID_CHARS)
   .regex(/^[0-9a-f]+$/);
 
-export const GatePurposeSchema = z.enum(["step", "change", "integration"]);
+export const GatePurposeSchema = z.enum(["step", "change", "integration", "entry"]);
 export type GatePurpose = z.infer<typeof GatePurposeSchema>;
+
+export const PurposeReachingRemoteSchema = GatePurposeSchema.exclude(["entry"]);
+export type PurposeReachingRemote = z.infer<typeof PurposeReachingRemoteSchema>;
 
 export const ParkReasonSchema = z.enum([
   "attempts_exhausted",

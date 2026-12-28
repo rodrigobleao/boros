@@ -78,12 +78,13 @@ describe("the effects that wait for the turn of their stream in the line", () =>
     { kind: "AssessChange", ask: 3, head },
     { kind: "Announce", ending: "parked" },
     { kind: "ReadTrunk", commit: head, reading: 1 },
+    { kind: "RunGates", ask: 3, purpose: "entry" },
   ];
   const pending = effects.map((effect, index) => pendingEffect(`effect-${index}`, effect));
 
   it("are those that put it on top of the trunk and check it there, and no other", () => {
     const waiting = pending.filter((each) => waitsForTurnInLine(each, new Set([second])));
-    expect(waiting.map(({ id }) => id)).toEqual(["effect-0", "effect-1", "effect-2"]);
+    expect(waiting.map(({ id }) => id)).toEqual(["effect-0", "effect-1", "effect-2", "effect-9"]);
   });
 
   it("are the only ones for which it is recorded that an integration began", async () => {
@@ -94,7 +95,7 @@ describe("the effects that wait for the turn of their stream in the line", () =>
     });
     const kept = await store.transaction((tx) => tx.pendingEffects());
     const recorded = kept.filter(({ retryAt }) => retryAt !== undefined).map(({ id }) => id);
-    expect(recorded).toEqual(["effect-0", "effect-1", "effect-2"]);
+    expect(recorded).toEqual(["effect-0", "effect-1", "effect-2", "effect-9"]);
     expect(kept.filter(hasIntegrationBegun).map(({ id }) => id)).toEqual(recorded);
   });
 
