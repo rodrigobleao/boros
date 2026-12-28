@@ -51,6 +51,18 @@ describe("a change that touches what judges it", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
+  it("has every one of 46 tests that it took lines from named to its reviewer, and no word of more", async () => {
+    const weakened = Array.from({ length: 46 }, (_, index) => `src/part-${index}.test.ts`);
+    const { app, told } = await delivered({ paths: weakened, lines: 92, tookFrom: weakened });
+
+    const [request] = app.world.requests.filter(({ purpose }) => purpose === "review");
+    expect(told).toHaveLength(1);
+    expect(request?.brief.opening).toContain(
+      `It takes lines away from tests:\n${weakened.map((path) => `- ${path}\n`).join("")}A change may not pass by weakening what judges it.`,
+    );
+    expect(request?.brief.opening).not.toContain("there may be more files");
+  });
+
   it("goes to the trunk unread when it only adds to the tests", async () => {
     const { app, told } = await delivered({
       paths: ["src/price.ts", "src/price.test.ts"],

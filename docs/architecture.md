@@ -701,6 +701,7 @@ boros writes the message of that commit, and no agent does: the title of the ste
 
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
+  Up to 100 are named in each of the two lists, the files that decide the checks or guide an agent and the tests that lost lines; right under a list that is full, the brief says that there may be more and gives the git command that shows every file of the change with how many lines it took from each.
   Of the guide it is handed only what the one of the trunk says of comments, so that a comment deleted by that rule, with its reason kept elsewhere, is no finding, also when a step of the plan asked for it.
   The reviewer names where the reason is kept, and boros drops a finding that names it: a rejection that lists nothing else is an approval.
   A change reported with a test whose version in the trunk fails on its code or could not run is at least of `risk.judges.trunkTestsTier`, T2 unless the owner raises it to T3 to keep such a change out of the trunk until someone lets it in, though nothing in boros measures this yet.

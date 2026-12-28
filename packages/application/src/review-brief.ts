@@ -1,6 +1,7 @@
 import {
   type Finding,
   type GateFailure,
+  isListOfJudgesFull,
   type Judges,
   MAX_FINDINGS,
   type Outside,
@@ -77,8 +78,16 @@ function named(title: string, paths: readonly string[]): string {
   return paths.length === 0 ? "" : `${title}\n${paths.map((path) => `- ${path}`).join("\n")}`;
 }
 
+const HOW_TO_READ_LINES_TAKEN_AWAY =
+  "It prints one line for each file that the change touches. The second number of a line is how many lines the change takes away from that file, so every test with a second number other than 0 lost something. A `-` in place of the number is a file that is not text.";
+
+function describeFullListOfJudges(paths: readonly string[], trunk: string): string {
+  if (!isListOfJudgesFull(paths)) return "";
+  return `This list is full, so there may be more files than the ones it names. See them all with: git diff --numstat --no-renames ${trunk}...HEAD\n${HOW_TO_READ_LINES_TAKEN_AWAY}`;
+}
+
 /** What the reviewer is told when the change touches its own judges. Nothing when it touches none. */
-function ownJudges(judges: Judges | undefined): string {
+function ownJudges(judges: Judges | undefined, trunk: string): string {
   if (!judges) return "";
   return [
     "This change touches what judges it.",
@@ -86,7 +95,9 @@ function ownJudges(judges: Judges | undefined): string {
       "It changes what decides how a change is checked, or what tells an agent how to work:",
       judges.checks,
     ),
+    describeFullListOfJudges(judges.checks, trunk),
     named("It takes lines away from tests:", judges.tests),
+    describeFullListOfJudges(judges.tests, trunk),
     OWN_JUDGES,
   ]
     .filter((part) => part.length > 0)
@@ -260,7 +271,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     changedNothing ? CHANGED_NOTHING : "",
     checked(gates),
     flakedCheck(input.flaked),
-    ownJudges(input.judges),
+    ownJudges(input.judges, trunk),
     REPAIR_NEEDS_CURRENT_TRUNK,
     STEP_AGAINST_A_RULE,
     guidance.trim(),

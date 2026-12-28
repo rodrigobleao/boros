@@ -40,12 +40,16 @@ function newJudge(judges: Judges | undefined, letIn: LetIn): string | undefined 
   return [...(judges?.checks ?? []), ...(judges?.tests ?? [])].find((path) => !touched.has(path));
 }
 
+export function isListOfJudgesFull(named: readonly string[]): boolean {
+  return named.length >= MAX_NAMED_JUDGES;
+}
+
 /**
  * Whether a list of judges is as long as a list may be: it may have left names out, so the change may
  * touch a file of its judges that it does not name.
  */
 function isFull(judges: Judges | undefined): boolean {
-  return (judges?.checks.length ?? 0) >= MAX_NAMED_JUDGES || (judges?.tests.length ?? 0) >= MAX_NAMED_JUDGES;
+  return isListOfJudgesFull(judges?.checks ?? []) || isListOfJudgesFull(judges?.tests ?? []);
 }
 
 /**

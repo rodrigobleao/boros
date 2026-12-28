@@ -263,10 +263,11 @@ describe("a change that touches what judges it", () => {
     });
   });
 
-  it("names at most twenty of them", () => {
-    const tests = Array.from({ length: 30 }, (_, index) => `src/part-${index}.test.ts`);
-    const { judges } = assess({ paths: tests, lines: 90, tookFrom: tests }, risk);
-    expect(judges?.tests).toEqual(tests.slice(0, 20));
+  it("names at most one hundred checks and one hundred tests, the first of each", () => {
+    const tests = Array.from({ length: 130 }, (_, index) => `src/part-${index}.test.ts`);
+    const checks = Array.from({ length: 130 }, (_, index) => `.github/workflows/${index}.yml`);
+    const { judges } = assess({ paths: [...checks, ...tests], lines: 90, tookFrom: tests }, risk);
+    expect(judges).toEqual({ checks: checks.slice(0, 100), tests: tests.slice(0, 100) });
   });
 
   it("never lowers the tier of a change, whatever it takes from", async () => {

@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "id": "rounded-prices-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "rounded-prices",
+    "sequence": 14,
+    "causedBy": "rounded-prices-command-14",
+    "occurredAt": 1767000600000
+  },
+  "body": {
+    "type": "ChangeAssessed",
+    "head": "7777777777777777777777777777777777777777",
+    "tier": "T2",
+    "because": "src/orders/rule-01.test.ts is a test, and the change takes lines away from it.",
+    "files": 52,
+    "lines": 318,
+    "reviewer": {
+      "runtime": "codex",
+      "model": "model-b"
+    },
+    "judges": {
+      "checks": [],
+      "tests": [
+        "src/orders/rule-01.test.ts",
+        "src/orders/rule-02.test.ts",
+        "src/orders/rule-03.test.ts",
+        "src/orders/rule-04.test.ts",
+        "src/orders/rule-05.test.ts",
+        "src/orders/rule-06.test.ts",
+        "src/orders/rule-07.test.ts",
+        "src/orders/rule-08.test.ts",
+        "src/orders/rule-09.test.ts",
+        "src/orders/rule-10.test.ts",
+        "src/orders/rule-11.test.ts",
+        "src/orders/rule-12.test.ts",
+        "src/orders/rule-13.test.ts",
+        "src/orders/rule-14.test.ts",
+        "src/orders/rule-15.test.ts",
+        "src/orders/rule-16.test.ts",
+        "src/orders/rule-17.test.ts",
+        "src/orders/rule-18.test.ts",
+        "src/orders/rule-19.test.ts",
+        "src/orders/rule-20.test.ts",
+        "src/orders/rule-21.test.ts",
+        "src/orders/rule-22.test.ts",
+        "src/orders/rule-23.test.ts",
+        "src/orders/rule-24.test.ts",
+        "src/orders/rule-25.test.ts",
+        "src/orders/rule-26.test.ts",
+        "src/orders/rule-27.test.ts",
+        "src/orders/rule-28.test.ts",
+        "src/orders/rule-29.test.ts",
+        "src/orders/rule-30.test.ts",
+        "src/orders/rule-31.test.ts",
+        "src/orders/rule-32.test.ts",
+        "src/orders/rule-33.test.ts",
+        "src/orders/rule-34.test.ts",
+        "src/orders/rule-35.test.ts",
+        "src/orders/rule-36.test.ts",
+        "src/orders/rule-37.test.ts",
+        "src/orders/rule-38.test.ts",
+        "src/orders/rule-39.test.ts",
+        "src/orders/rule-40.test.ts",
+        "src/orders/rule-41.test.ts",
+        "src/orders/rule-42.test.ts",
+        "src/orders/rule-43.test.ts",
+        "src/orders/rule-44.test.ts",
+        "src/orders/rule-45.test.ts",
+        "src/orders/rule-46.test.ts"
+      ]
+    }
+  }
+}

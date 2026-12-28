@@ -61,7 +61,7 @@ export const ChangeSchema = z
 export type Change = z.infer<typeof ChangeSchema>;
 
 /** A reviewer reads this many names. A change that touches more of its judges than this is told by the first ones. */
-export const MAX_NAMED_JUDGES = 20;
+export const MAX_NAMED_JUDGES = 100;
 
 /**
  * What of its own judges a change touches: `checks` are the files it changed that decide how a

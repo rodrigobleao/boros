@@ -31,6 +31,7 @@ import { fromOwner, open, statusOf, stream } from "./testing/requests.ts";
 const NOTE_LIMIT_CHARS = 1_000;
 const NOTES_WITH_ROOM = 60;
 const NOTES_THAT_FIT_IN_AN_INTENT = 114;
+const MOST_JUDGES_NAMED_IN_A_LIST = 100;
 
 const withReviewer = PolicySchema.parse({
   ...NO_REPLAN_POLICY,
@@ -139,6 +140,8 @@ describe("the largest brief of a review", () => {
     const opening = request?.brief.opening ?? "";
 
     const { paths, tookFrom = [] } = changeOfManyJudges();
+    const checksNamed = paths.slice(0, MOST_JUDGES_NAMED_IN_A_LIST);
+    const testsNamed = tookFrom.slice(0, MOST_JUDGES_NAMED_IN_A_LIST);
     const shownOfSteps = fullPlanOf(MAX_STEPS).map(
       ({ title, instructions }) =>
         `${title}\n${instructions.slice(0, 1_000)}\n[The rest of what this step asked, 19000 more characters,`,
@@ -154,7 +157,10 @@ describe("the largest brief of a review", () => {
       ...gates.map((gate) => gate.name),
       `The check ${flakyGate} refused this change once`,
       REFUSAL.detail,
-      ...[...paths.slice(0, 20), ...tookFrom.slice(0, 20)].map((path) => `- ${path}\n`),
+      ...[...checksNamed, ...testsNamed].map((path) => `- ${path}\n`),
+      `${checksNamed.at(-1)}\nThis list is full,`,
+      `${testsNamed.at(-1)}\nThis list is full,`,
+      `git diff --numstat --no-renames ${project.trunk}...HEAD`,
       GUIDANCE,
       ...reviewNotes.map((note) => `- ${note}\n`),
       `${COMMENT_RULE.slice(0, 1_494)} [cut]\n\n`,
@@ -165,6 +171,7 @@ describe("the largest brief of a review", () => {
       `It was refused because: ${NO_VERDICT}`,
     ];
     expect(notesNamed).toHaveLength(NOTES_THAT_FIT_IN_AN_INTENT);
+    expect(new Set([...checksNamed, ...testsNamed]).size).toBe(2 * MOST_JUDGES_NAMED_IN_A_LIST);
     expect(opening.split(shownOutside)).toHaveLength(MAX_STEPS + 1);
     expect(parts.filter((part) => !opening.includes(part))).toEqual([]);
     expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();

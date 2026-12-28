@@ -121,6 +121,7 @@ export {
   StreamCommandSchema,
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
+export { isListOfJudgesFull } from "./work/decide-change.ts";
 export { saidWithoutNewPlan } from "./work/decide-ladder.ts";
 export { dollarsAndCents, holdOfPostponedRoute } from "./work/decision.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
