@@ -7,7 +7,7 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
-import { type EndingOfRound, type GateRunner, RoundCutShort } from "../gate-runner.ts";
+import type { EndingOfRound, GateRunner } from "../gate-runner.ts";
 import type {
   AgentRuntime,
   CodeMap,
@@ -28,6 +28,7 @@ import { FakeNotifier } from "./fake-notifier.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
+import { FakeProcessesLeft, refuseStoppedWork } from "./work-outside.ts";
 
 /** How many lines a run of this world writes: enough to be work, and too few to be a large change. */
 const LINES_OF_A_RUN = 10;
@@ -52,6 +53,7 @@ export class FakeWorld
   /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
   readonly stopped: Work[] = [];
   left: Work[] = [];
+  readonly processesLeft = new FakeProcessesLeft();
   /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
   /** Every round of gates, as it was asked for. */
@@ -107,7 +109,7 @@ export class FakeWorld
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
   private readonly reports = new Map<string, RunReport>();
-  readonly answered = new RememberedGates();
+  readonly answered = new RememberedGates(this.processesLeft);
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
   /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
@@ -177,15 +179,8 @@ export class FakeWorld
 
   resume = async (run: EffectRef) => (this.remembers ? this.reports.get(keyOf(run)) : undefined);
 
-  /** Like the real adapters: work that was told to stop never starts. */
-  private refuseIfStopped(kind: Work["kind"], ref: EffectRef): void {
-    const stopped = this.stopped.some((work) => work.kind === kind && keyOf(work.ref) === keyOf(ref));
-    const Refusal = kind === "gates" ? RoundCutShort : Error;
-    if (stopped) throw new Refusal(`The ${kind} ${ref.id} was stopped and does not start.`);
-  }
-
   async start(request: RunRequest): Promise<RunReport> {
-    this.refuseIfStopped("run", request.run);
+    refuseStoppedWork(this.stopped, { kind: "run", ref: request.run });
     this.requests.push(request);
     const stopped = new Promise<RunEnding>((say, kill) =>
       this.inFlight.set(keyOf(request.run), { say, kill }),
@@ -197,6 +192,7 @@ export class FakeWorld
       return report;
     } finally {
       this.inFlight.delete(keyOf(request.run));
+      this.processesLeft.endAfterWork({ kind: "run", ref: request.run });
     }
   }
 
@@ -213,6 +209,7 @@ export class FakeWorld
     if (work.kind === "run") this.inFlight.delete(keyOf(work.ref));
     if (this.listens) run?.say({ kind: "failed", why: "The run was stopped." });
     else run?.kill(new Error("The run ended without a report."));
+    this.processesLeft.endAfterWork(work);
   }
 
   async list(): Promise<Work[]> {
@@ -221,6 +218,9 @@ export class FakeWorld
       .map((request): Work => ({ kind: "run", ref: request.run }));
     return [...runs, ...this.answered.underWay.listRounds(), ...this.left];
   }
+
+  endProcessesLeftByEndedWork = async () => this.processesLeft.endAfterAllWorkBut(await this.list());
+  processesEndedAfterWork = async (work: Work) => this.processesLeft.tellAfterWork(work);
 
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     if (request.purpose === "plan") return this.planning(request);
@@ -276,7 +276,7 @@ export class FakeWorld
   }
 
   async runRound(request: GateRequest): Promise<EndingOfRound> {
-    this.refuseIfStopped("gates", request.ref);
+    refuseStoppedWork(this.stopped, { kind: "gates", ref: request.ref });
     this.log.push(`gates ${request.workspace.stream}`);
     this.rounds.push(request);
     return this.answered.waitForScriptedRound(request, this.onGates(request));

@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "search-box-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 9,
+    "causedBy": "search-box-command-08",
+    "occurredAt": 1766801200000
+  },
+  "body": {
+    "type": "ProcessesEnded",
+    "work": "run",
+    "effect": "search-box-effect-03",
+    "count": 1
+  }
+}

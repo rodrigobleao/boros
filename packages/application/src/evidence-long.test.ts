@@ -65,6 +65,26 @@ describe("the time that a long stream took", () => {
     ]);
   });
 
+  it("tells the same of a stream when processes left by its gates were ended in a round, after it and once it is over", () => {
+    const minutes = (count: number) => SINCE + count * MS_PER_MINUTE;
+    const processesEnded = { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 1 };
+    const told = historyOfBodies("left-processes", [
+      [SINCE, planned()],
+      [minutes(1), ran],
+      [minutes(2), ran],
+      [minutes(3), ran],
+      [minutes(4), ran],
+      [minutes(8), processesEnded],
+      [minutes(9), { type: "GatesPassed", purpose: "step" }],
+      [minutes(10), processesEnded],
+      [minutes(11), { type: "StreamMerged", commit: "c".repeat(40) }],
+      [minutes(90), processesEnded],
+    ]);
+    expect(ofKind("long", told)).toEqual([
+      "long: left-processes » took 4 sessions and 9 minutes for 1 step, and is inconsistent",
+    ]);
+  });
+
   it("counts no time for a round of gates that no event came before", () => {
     const gatedFirst = historyOfBodies("gated-first", [
       [SINCE, { type: "GatesPassed", purpose: "step" }],

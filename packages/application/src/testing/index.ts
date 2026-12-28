@@ -1,4 +1,10 @@
-export { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_RUN, CALLS_OF_A_STEP } from "./calls.ts";
+export {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_LOCAL_ROUND,
+  CALLS_OF_A_RUN,
+  CALLS_OF_A_STEP,
+  CALLS_OF_STARTING_BOROS,
+} from "./calls.ts";
 export { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 export { FakeChecks, type RanCheck } from "./checks.ts";
 export { describeRemoteChecks } from "./checks-contract.ts";
@@ -24,6 +30,7 @@ export {
 export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
+export type { ProcessLeftRunning } from "./left-by-work-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";

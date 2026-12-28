@@ -40,6 +40,7 @@ const upToItsChange = [plan, start, ran, passed, sealed];
 const readUpToItsVerdict = [...upToItsChange, changed(manifest)];
 const rebased = rebasedAs(commitNumber(8));
 const failedForGood = { type: "ReportEffectFailure", ask: 0, why: "the remote did not answer" };
+const processesEnded = { type: "RecordProcessesEnded", work: "gates", effect: "effect-7", count: 2 };
 const recorded = { type: "RecordChange", record: { address: "https://forge.test/shop/pull/7" } };
 const repairedAndApproved = [start, ran, passed, sealed, changed(manifest), approved];
 
@@ -183,6 +184,28 @@ describe("the line of the streams ready to enter the trunk", () => {
 });
 
 describe("the first of the line", () => {
+  it.each([
+    { when: "before it joined", told: [[5, plan, processesEnded, ...upToItsChange.slice(1), changed(text)]] },
+    { when: "as soon as it joined", told: [[5, ...upToItsChange, changed(text), processesEnded]] },
+    {
+      when: "after another joined",
+      told: [
+        [5, ...upToItsChange, changed(text)],
+        [30, processesEnded],
+      ],
+    },
+  ] as const)(
+    "stays the first, and any other stays behind it, when processes it left were ended $when",
+    ({ told }) => {
+      const first = streamTold("first", told);
+      const second = readyAt("second", 20, [30, processesEnded]);
+      expect(first.history.map(({ body }) => body.type)).toContain("ProcessesEnded");
+      expect(linesOf([second, first])).toEqual(shopLine("first", "second"));
+      expect(linesOf([second, readyAt("first", 5)])).toEqual(shopLine("first", "second"));
+      expect(linesOf([second, readyAt("third", 25)])).toEqual(shopLine("second", "third"));
+    },
+  );
+
   it("is the one created first when two became ready at the same instant", () => {
     const [one, other] = [readyAt("one", 10), readyAt("other", 10)];
     expect(linesOf([one, other])).toEqual(shopLine("one", "other"));

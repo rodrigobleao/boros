@@ -36,6 +36,7 @@ import type { RehearsalTurns } from "./rehearsal.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 import type { Troubles } from "./troubles.ts";
+import type { EnderOfProcessesLeft } from "./work.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -368,7 +369,7 @@ export type Work = {
 };
 
 /** What goes on outside boros on behalf of the streams, and the way to end it. */
-export interface UnderWay {
+export interface UnderWay extends EnderOfProcessesLeft {
   /**
    * Ends a piece of work for good: what runs is ended with everything it started, and what has not
    * started never will. It may be asked twice, and of work that never existed.

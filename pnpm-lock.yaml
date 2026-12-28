@@ -269,6 +269,9 @@ importers:
       '@boros/application':
         specifier: workspace:*
         version: link:../../application
+      '@boros/jobs':
+        specifier: workspace:*
+        version: link:../../jobs
       '@boros/kernel':
         specifier: workspace:*
         version: link:../../kernel

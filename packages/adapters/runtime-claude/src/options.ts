@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { RunRequest } from "@boros/application";
+import { MARKS_VARIABLE } from "@boros/jobs";
 import { approverFor } from "./approver.ts";
 import {
   APPROVED,
@@ -113,11 +114,16 @@ function readableFor(request: RunRequest): string[] {
   }
 }
 
+function variablesOfProjectButMarks({ environment }: RunRequest): Record<string, string> {
+  const { [MARKS_VARIABLE]: _marksOfProject, ...others } = environment;
+  return others;
+}
+
 function variablesFor(request: RunRequest, parts: SessionParts): Record<string, string> {
   switch (request.access) {
     case "write":
     case "read":
-      return { ...environmentFor(parts.environment), ...request.environment };
+      return { ...environmentFor(parts.environment), ...variablesOfProjectButMarks(request) };
     case "web":
       return environmentFor(parts.environment);
   }

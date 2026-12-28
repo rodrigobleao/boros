@@ -38,7 +38,7 @@ The reader is `packages/kernel/src/work/stored.ts`, exported by the kernel:
 - `eventIn` and `pendingIn` (`packages/adapters/store-sqlite/src/rows.ts:58-87`) call it between the JSON and the schema, and hand what it answers to the schema and to `whyNoEvent` (`packages/application/src/log.ts:38`); the replay of `boros doctor` (`#2008`) and the test of the kept log read through the same calls.
 - Its first case is an `ExecuteRun` stored with `continues`, which `#1945` reshapes (`docs/design/stream-state.md`).
 
-Every field that a unit adds to the log, all absent from every event already written, and all optional but for `replaced` and `replacement`, whose event is new with them:
+Every field that a unit adds to the log, all absent from every event already written, and all optional but for `replaced` and `replacement`, and for `work`, `effect` and `count`, whose events are new with them:
 
 | Field                                                                                        | On                                                                                   | Declared by                                   | Filled by                                                                    |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -79,12 +79,15 @@ Every field that a unit adds to the log, all absent from every event already wri
 | `borosCommit`, the commit of the boros that ran when the stream stopped                      | `StreamParked`, beside `causeLiesIn`                                                 | `#2322`, step 1                               | the decision, when its start conditions hold one                             |
 | `newVersionRuns: true`: another version of boros runs than the one the stream stopped under  | `ResumeStream`                                                                       | `#2322`, step 4                               | the application, from `new-version.ts`, as boros starts to work              |
 | `newVersion`: the commit of the version that took the stream up, and the part of boros       | `StreamResumed`, beside `repair`                                                     | `#2322`, step 4                               | the decision on a `ResumeStream` that says `newVersionRuns`                  |
+| `work`, `effect` and `count`: what left processes, its id, how many were ended               | the new event `ProcessesEnded` and the new command `RecordProcessesEnded`            | `#2350`                                       | the application, from `processes-left.ts`                                    |
 
 - `writtenBySteps` holds the indexes of the steps in order and each once, on the feedback `change_refused` and `broken_after_rebase` too, and is absent when no step was found, as in every refusal written before it.
 - `decide` copies `base`, `commit`, `gates` and `remote` from a report that holds them into the event, and reads none of them; the last word of a run that was told to stop is a `WorkStopped`, which has no `base`.
 - New types and values: the event `RunRefused` (`#2036`), which spreads `ranFields` and is of the family `step`; the command `AfterEnded` (`#2109`); the event `AfterReplaced` of the family `steering`, and the command `ReplaceAfter` that asks for it (`#2304`); the outcome `refused` of a run and the park reason `model_refused` (`#2036`); the park reason `after_ended` (`#2109`); the purpose `change` of a round of gates and the feedback `change_refused` (`#2314`); the event `AnalystSaidEnd`, of the family `ladder`, the outcome `end` of an analysis and the park reason `ended_by_analyst` (`#2323`, step 4); the event `AnalystSaidReplan`, of the family `ladder`, the outcome `replan` of an analysis and the kind `asked_by_analyst` of a feedback (`#2323`, step 5).
 - `#2314`, step 2, adds the event `RunPastLimit`, which spreads `ranFields` and is of the family `step`, and `past_limit`, the outcome of a run and the kind of feedback that say the same.
   The event and the feedback hold `timeWentTo`: `commands`, `model` or `not_known`, decided from `commandsMs` and `durationMs` when the run is reported, so the fold needs no rule.
+- `#2350` adds the event `ProcessesEnded`, of the family `step`, and the command `RecordProcessesEnded` that gives it.
+  `work` is `run` or `gates`, `effect` is the id of the effect that the work was named by, and `count` is a whole number of at least one.
 - The five families of events are declared as the table of `docs/design/stream-state.md` says, as the lists `StreamEventSchema` (`events.ts:273`) is built from.
 
 What belongs to no stream, and the files a person writes:

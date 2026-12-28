@@ -1,6 +1,11 @@
 import { type StreamId, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_LOCAL_ROUND, CALLS_OF_A_STEP } from "./testing/calls.ts";
+import {
+  CALLS_FROM_THE_TRUNK_ON,
+  CALLS_OF_A_LOCAL_ROUND,
+  CALLS_OF_A_STEP,
+  CALLS_OF_STARTING_BOROS,
+} from "./testing/calls.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { DONE } from "./testing/endings.ts";
 import { oneStep, plan, statusOf, stream } from "./testing/requests.ts";
@@ -20,6 +25,7 @@ const ONE_READING_OF_GIT_FOR_EACH_VERSION = streams.length;
 const TRUNK_ORDERED_AGAIN = 1;
 const CALLS_BEHIND_THE_OTHER_STREAM = CALLS_OF_A_LOCAL_ROUND + TRUNK_ORDERED_AGAIN;
 const CALLS_OF_THE_NEW_VERSION =
+  CALLS_OF_STARTING_BOROS +
   ONE_READING_OF_GIT_FOR_EACH_VERSION +
   streams.length * (CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON) +
   CALLS_BEHIND_THE_OTHER_STREAM;

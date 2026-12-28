@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type Asker, askForWork, streamOf, WorkRequestSchema, workUntilTold } from "./front.ts";
 import type { WorkStore } from "./ports.ts";
 import type { Passes } from "./run.ts";
-import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP } from "./testing/calls.ts";
+import { CALLS_FROM_THE_TRUNK_ON, CALLS_OF_A_STEP, CALLS_OF_STARTING_BOROS } from "./testing/calls.ts";
 import { handClock } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { type FakeEnding, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
@@ -66,6 +66,10 @@ function sticking() {
 
 /** The calls to the outside world of a stream of one step that boros is given the steps of. */
 const CALLS_OF_ONE_STEP = CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
+const CALLS_WITH_THE_START = CALLS_OF_STARTING_BOROS + CALLS_OF_ONE_STEP;
+const DEATHS_IN_AN_EFFECT = everyDeath(CALLS_WITH_THE_START).filter(
+  ({ atCall }) => atCall > CALLS_OF_STARTING_BOROS,
+);
 
 describe("the passes of the work, as an entry point that watches them is told", () => {
   it("begin and end in turn, and the work has nothing to do once the last one ended, before the wait", async () => {
@@ -199,10 +203,10 @@ describe("the passes of the work, with the process stuck at any call to the outs
       await askForWork(app, ana, request);
       await workUntilTold(app, { before: nothing, wait: () => false });
     });
-    expect(calls).toBe(CALLS_OF_ONE_STEP);
+    expect(calls).toBe(CALLS_WITH_THE_START);
   });
 
-  it.each(everyDeath(CALLS_OF_ONE_STEP))(
+  it.each(DEATHS_IN_AN_EFFECT)(
     "at call $atCall, $moment it took effect: the call is an effect under way, and leaves no pass open",
     async (death) => {
       const first = testApplication({ clock: handClock(1_000) });
@@ -221,7 +225,7 @@ describe("the passes of the work, with the process stuck at any call to the outs
     },
   );
 
-  it.each(everyDeath(CALLS_OF_ONE_STEP))(
+  it.each(DEATHS_IN_AN_EFFECT)(
     "at call $atCall, $moment it took effect: no pass is left open when a timer for the next wake is handed in",
     async (death) => {
       const clock = handClock(1_000);

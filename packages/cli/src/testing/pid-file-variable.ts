@@ -1,0 +1,1 @@
+export const PID_FILE_VARIABLE = "PID_FILE_OF_WHAT_IS_LEFT";

@@ -211,6 +211,16 @@ describe("the walks that a property draws", () => {
     ]);
   });
 
+  it("tell of processes that were ended, left by a run and by gates, also of a stream that stops or is over", () => {
+    const told = drawnTurns.flatMap(({ before, command }) =>
+      command.type === "RecordProcessesEnded" ? [{ status: before.status, work: command.work }] : [],
+    );
+    expect(told.map(({ status }) => status)).toEqual(
+      expect.arrayContaining(["running", "verifying", "integrating", "stopping", "parked", "merged"]),
+    );
+    expect(new Set(told.map(({ work }) => work))).toEqual(new Set(["run", "gates"]));
+  });
+
   it("take up again a stream that was parked for the end of another", () => {
     const takenUp = drawnTurns.filter(
       ({ before, after }) =>

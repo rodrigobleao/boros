@@ -4,6 +4,7 @@ import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { streamParkedSchema } from "./events-parked.ts";
+import { trunkEventSchemas } from "./events-trunk.ts";
 import { NewVersionSchema, partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
 import {
@@ -18,6 +19,7 @@ import {
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
+import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
   ChangeFailureSchema,
@@ -176,6 +178,7 @@ export const stepEventSchemas = [
     commit: CommitIdSchema,
     outside: OutsideSchema.optional(),
   }),
+  z.object({ type: z.literal("ProcessesEnded"), ...ProcessesEndedSchema.shape }),
 ] as const;
 export const ladderEventSchemas = [
   /** The attempts at a step are over, and someone is asked why before anyone else tries it. */
@@ -315,10 +318,7 @@ export const changeEventSchemas = [
    * this is where it is seen. It is said again only when the record is somewhere else.
    */
   z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
-  z.object({ type: z.literal("TrunkAskedAgain"), ...GateFailureSchema.shape }),
-  z.object({ type: z.literal("TrunkPassed"), standsOn: PlaceSchema.optional() }),
-  z.object({ type: z.literal("TrunkFailed"), ...GateFailureSchema.shape }),
-  z.object({ type: z.literal("TrunkUnread"), why: SummarySchema }),
+  ...trunkEventSchemas,
 ] as const;
 
 export type PlanningEvent = z.infer<(typeof planningEventSchemas)[number]>;

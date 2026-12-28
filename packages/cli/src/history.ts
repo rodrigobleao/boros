@@ -1,4 +1,4 @@
-import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
+import { countWithNoun, leaveOutProcessesEnded, oneLine, type StoredEvent } from "@boros/application";
 import type { Actor, Finding, LadderEvent, RunUsage } from "@boros/kernel";
 import { analystSaidShown } from "./history-analyst.ts";
 import { autonomyShown } from "./history-autonomy.ts";
@@ -6,6 +6,7 @@ import { consumptionShown } from "./history-consumption.ts";
 import { forecastShown } from "./history-forecast.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
+import { describeProcessesEnded } from "./history-processes-ended.ts";
 import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import {
@@ -210,6 +211,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return saidOfRung(event);
     case "StepSealed":
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${shortCommitShown(event.commit)}`;
+    case "ProcessesEnded":
+      return describeProcessesEnded(event);
     case "ChangeAssessed": {
       const size = `${countWithNoun(event.files, "file")}, ${countWithNoun(event.lines, "line")}`;
       const reviewer = event.reviewer ? `, reviewer ${routeShown(event.reviewer)}` : "";
@@ -294,7 +297,8 @@ export function historyLines(history: readonly StoredEvent[]): string[] {
   return history.flatMap(({ meta, body }, index) => {
     const usage = usageOf(body);
     const tail = usage ? `  (${withoutTerminalSequences(consumptionShown(usage))})` : "";
-    const line = said(body, meta.actor, history[index - 1]?.body);
+    const before = leaveOutProcessesEnded(history.slice(0, index)).at(-1);
+    const line = said(body, meta.actor, before?.body);
     return [`${until(meta.occurredAt)}  ${withoutTerminalSequences(line)}${tail}`, ...outputOf(body)];
   });
 }

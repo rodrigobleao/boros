@@ -1,3 +1,4 @@
+import { MARKS_VARIABLE } from "@boros/jobs";
 import { MS_PER_SECOND } from "@boros/kernel";
 
 /**
@@ -71,10 +72,6 @@ export const MODEL_CREDENTIAL_VARIABLES = [
   MODEL_KEY_FILE_VARIABLE,
 ] as const;
 
-/**
- * What the process of the agent may see of the environment of boros: what a program needs to run,
- * and what tells Claude Code how to reach its model. Nothing else is passed on.
- */
 export const PASSED_ON = [
   "PATH",
   "HOME",
@@ -95,4 +92,5 @@ export const PASSED_ON = [
   "AWS_PROFILE",
   "AWS_REGION",
   ...MODEL_CREDENTIAL_VARIABLES,
+  MARKS_VARIABLE,
 ];

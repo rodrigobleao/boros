@@ -1,4 +1,4 @@
-import { ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
+import { EffectIdSchema, ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
 import { type Clashing, MAX_NAMED_CLASHING_PATHS } from "../work/clashing-paths.ts";
 import type {
   AnalysisOutcome,
@@ -277,6 +277,8 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       };
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
+    case "RecordProcessesEnded":
+      return { ...command, effect: EffectIdSchema.parse(filled(command.effect, ID_MAX_CHARS)) };
     case "ReportSeal":
       return command.outside === undefined ? command : { ...command, outside: fullOutside(command.outside) };
     case "ReportIntegration":

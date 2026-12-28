@@ -222,6 +222,15 @@ describe("the history of a stream as lines", () => {
       "stream parked, cancelled: Dropped.",
     );
     expect(last([{ type: "WorkStopped", usage: USAGE }, parked])).toBe("stream parked, cancelled: Dropped.");
+    const processesEnded = { type: "ProcessesEnded", work: "run", effect: "effect-3", count: 1 };
+    const stopping = { type: "StreamStopping", why: "Dropped." };
+    expect(last([stopping, processesEnded, processesEnded, parked])).toBe(
+      "stream parked, cancelled: Dropped.",
+    );
+    expect(last([{ type: "StreamResumed" }, processesEnded, parked])).toBe(
+      "stream parked, cancelled by ana: Dropped.",
+    );
+    expect(last([processesEnded, parked])).toBe("stream parked, cancelled by ana: Dropped.");
     // A parking for another reason names nobody, whatever came before it.
     expect(last([{ type: "StreamResumed" }, { ...parked, reason: "attempts_exhausted" }])).toBe(
       "stream parked, attempts_exhausted: Dropped.",

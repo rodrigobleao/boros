@@ -3,7 +3,12 @@ import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart, towardsThe
 import { afterAnalyst, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
-import { afterNoPlanBackInQueue, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
+import {
+  afterNoPlanBackInQueue,
+  afterOpened,
+  afterPlanned,
+  afterPlanningStarted,
+} from "./evolve-planning.ts";
 import { afterReview } from "./evolve-review.ts";
 import {
   afterAuthorizationHeld,
@@ -21,7 +26,8 @@ import {
   progressOnceStepSealed,
 } from "./evolve-step.ts";
 import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "./part-of-boros.ts";
-import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
+import { FIRST_ATTEMPT } from "./plan.ts";
+import { afterProcessesEnded } from "./processes-ended.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { StepFailure } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
@@ -135,15 +141,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
   if (isAnalystEvent(event)) return afterAnalyst(state, event);
   switch (event.type) {
     case "StreamOpened":
-      return from(state, "absent", event, () => ({
-        status: "queued",
-        intent: event.intent,
-        spentMicroUsd: 0,
-        failures: 0,
-        ask: NOTHING_ASKED,
-        otherHolds: [],
-        hold: undefined,
-      }));
+      return afterOpened(state, event);
     case "PlanningStarted":
       return afterPlanningStarted(state, event);
     case "PlanningFailed":
@@ -217,6 +215,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterRung(state, event);
     case "StepSealed":
       return afterStepSealed(state, event);
+    case "ProcessesEnded":
+      return afterProcessesEnded(state, event);
     case "ChangeAssessed":
       return afterChangeAssessed(state, event);
     case "ReviewPassed":

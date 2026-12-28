@@ -6,6 +6,7 @@ import {
   CALLS_OF_A_LOCAL_ROUND,
   CALLS_OF_A_RUN,
   CALLS_OF_A_STEP,
+  CALLS_OF_STARTING_BOROS,
 } from "./testing/calls.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
@@ -27,7 +28,8 @@ const CALLS_OF_A_REHEARSAL =
   CALLS_OF_A_LOCAL_ROUND +
   ROUNDS_FORGOTTEN_AND_WORKSPACE_DISCARDED;
 const CALLS_OF_THE_STREAM_TAKEN_UP = CALLS_OF_A_STEP - CALLS_OF_A_RUN + CALLS_FROM_THE_TRUNK_ON;
-const CALLS = CALLS_OF_A_REHEARSAL + CALLS_OF_THE_STREAM_TAKEN_UP;
+const CALLS_UNTIL_REHEARSAL_ENDS = CALLS_OF_STARTING_BOROS + CALLS_OF_A_REHEARSAL;
+const CALLS = CALLS_UNTIL_REHEARSAL_ENDS + CALLS_OF_THE_STREAM_TAKEN_UP;
 
 function workUntilNothingIsDue(app: TestApplication): Promise<void> {
   return workUntilTold(app, { before: () => {}, wait: () => false });
@@ -59,7 +61,7 @@ describe("the process dying at any call of the rehearsal of a stopped queue, or 
       await dying.atRest();
 
       const survivor = startBoros("second");
-      const isRehearsalRecorded = death.atCall > CALLS_OF_A_REHEARSAL;
+      const isRehearsalRecorded = death.atCall > CALLS_UNTIL_REHEARSAL_ENDS;
       const [stop] = await readStopsOf(survivor);
       expect(stop?.ended?.resumed).toEqual(isRehearsalRecorded ? [stream] : undefined);
       expect(stop?.lastRehearsalNotPassedAt).toBeUndefined();

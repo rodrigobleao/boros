@@ -51,7 +51,9 @@ describe("a stream that is told to stop, whatever it is doing", () => {
   it("is parked by the last word of that work, whatever it says, and keeps what the work consumed", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
+        const mayBeLastWord = ({ command }: Turn) => command.type !== "RecordProcessesEnded";
+        for (const turn of walk(steps, limits, picks, true).filter(mayBeLastWord)) {
+          const { before, command, events, after } = turn;
           if (before.status !== "stopping" || events.length === 0) continue;
           const consumed = "usage" in command ? command.usage.costMicroUsd : 0;
           expect(after).toMatchObject({

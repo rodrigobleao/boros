@@ -9,6 +9,7 @@ import { inspectJob, reapJob, startJob, waitForJob } from "./control.ts";
 import { type ExecSpec, nodeJob, runCommand } from "./exec.ts";
 import { recordOf } from "./job-files.ts";
 import { kill, startOf } from "./process-table.ts";
+import { startCommandNobodyWaitsFor } from "./testing/nobody-waits.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-jobs-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -64,7 +65,7 @@ describe("a command run as a job", () => {
     expect((await inspectJob(dir)).state).toBe("ended");
   });
 
-  it("gets the environment it was given and nothing else", async () => {
+  it("gets nothing of the environment of whoever started it", async () => {
     const dir = newFolder();
     process.env["BOROS_TEST_SECRET"] = "do not pass on";
     const spec = script("console.log(JSON.stringify(Object.keys(process.env).sort()))");
@@ -155,7 +156,7 @@ describe("a job that was killed", () => {
   it("is found lost, and what it left running is ended before the next one starts", async () => {
     const dir = newFolder();
     const pidFile = join(dir, "child.pid");
-    void runCommand(dir, script(withSleeper(pidFile, WAIT_FOREVER)), 60_000);
+    await startCommandNobodyWaitsFor(dir, script(withSleeper(pidFile, WAIT_FOREVER)));
     const orphan = await pidIn(pidFile);
     const leader = recordOf(dir)?.pid ?? 0;
 

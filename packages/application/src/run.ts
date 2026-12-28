@@ -18,6 +18,7 @@ import { handleCommand, systemCommandMeta } from "./handle-command.ts";
 import { originOf, stoppedOf } from "./history.ts";
 import { logOf } from "./log.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
+import { tellWhatEffectLeftRunning } from "./processes-left.ts";
 import { RehearsalsBesideWork, readRehearsalsAhead } from "./rehearse-stopped-queue.ts";
 import {
   findWhatStoppedQueuesHold,
@@ -231,7 +232,9 @@ export async function runUntilIdle(
     const rehearsalDue = await rehearsals.findRehearsalDue(disk);
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
-      const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
+      const carried = dispatch(app, pending)
+        .then(() => tellWhatEffectLeftRunning(app, pending))
+        .finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
     rehearsals.startRehearsalOf(rehearsalDue);

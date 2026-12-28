@@ -26,7 +26,7 @@ const NAME_OF_PASSED_ROUND = {
   integration: "GatesPassed of an integration",
 } as const;
 
-const SAME_WALKS_EVERY_TIME = { numRuns: 150, seed: 1 };
+const SAME_WALKS_EVERY_TIME = { numRuns: 300, seed: 1 };
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 

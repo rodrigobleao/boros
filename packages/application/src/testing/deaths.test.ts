@@ -60,6 +60,7 @@ const counted: [string, Call][] = [
   ["shelving a workspace", (app) => app.workspaces.shelve(TEST_PROJECT, stream)],
   ["running the gates", (app) => app.gates.runRound(gatesOf(app))],
   ["ending a piece of work", (app) => app.underWay.stop({ kind: "run", ref: { stream, id: round } })],
+  ["ending what ended work left running", (app) => app.underWay.endProcessesLeftByEndedWork()],
   ["telling that a stream is over", (app) => app.notifier.announce(TEST_PROJECT, noticeOf(app))],
   ["telling that a request was taken", (app) => app.inbox.acknowledge(TEST_PROJECT, waitingRequest(1))],
   ["asking the checks at the remote", (app) => app.checks.judge(TEST_PROJECT, app.world.trunk)],
@@ -82,6 +83,10 @@ const notCounted: [string, Call][] = [
   ["reading what a candidate adds", (app) => app.workspaces.added(TEST_PROJECT, stream, app.world.trunk)],
   ["making a map", (app) => app.codeMap.describe(mapOf())],
   ["listing what is under way", (app) => app.underWay.list()],
+  [
+    "asking what was ended after a piece of work",
+    (app) => app.underWay.processesEndedAfterWork({ kind: "run", ref: { stream, id: round } }),
+  ],
   ["reading the inbox", (app) => app.inbox.waiting(TEST_PROJECT)],
 ];
 

@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { CALLS_OF_A_STEP, callsIn, type Death, mortal } from "@boros/application/testing";
+import {
+  CALLS_OF_A_STEP,
+  CALLS_OF_STARTING_BOROS,
+  callsIn,
+  type Death,
+  mortal,
+} from "@boros/application/testing";
 import {
   answerChecksOf,
   type CredentialProgram,
@@ -230,7 +236,7 @@ describe("a project that asks for a pull request for each stream", () => {
   );
 });
 
-const OFFER = CALLS_OF_A_STEP + 1;
+const OFFER = CALLS_OF_STARTING_BOROS + CALLS_OF_A_STEP + 1;
 const TRUNK = OFFER + 2;
 const CALLS = TRUNK + 1;
 

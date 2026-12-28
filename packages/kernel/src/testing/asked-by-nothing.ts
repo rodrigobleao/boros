@@ -1,3 +1,4 @@
+import { EffectIdSchema } from "../shared/ids.ts";
 import type { StreamCommand } from "../work/commands.ts";
 import type { Place } from "../work/place.ts";
 import type { StreamState } from "../work/state.ts";
@@ -7,6 +8,16 @@ const RECORD_PLACES_A_WALK_KNOWS = 2;
 export function recordAt(turn: number): StreamCommand {
   const number = (turn % RECORD_PLACES_A_WALK_KNOWS) + 1;
   return { type: "RecordChange", record: { address: `https://forge.test/shop/pull/${number}`, number } };
+}
+
+const PROCESSES_LEFT_AT_MOST_IN_A_WALK = 3;
+
+export function processesEndedAt(turn: number): StreamCommand {
+  const count = (turn % PROCESSES_LEFT_AT_MOST_IN_A_WALK) + 1;
+  const told = { type: "RecordProcessesEnded", count } as const;
+  return turn % 2 === 0
+    ? { ...told, work: "run", effect: EffectIdSchema.parse(`effect-${turn}`) }
+    : { ...told, work: "gates", effect: EffectIdSchema.parse(`effect-${turn}-setup`) };
 }
 
 function earlierRunAt(turn: number): Place {

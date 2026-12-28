@@ -8,7 +8,7 @@ import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
 import { FeedbackSchema, NO_USAGE } from "./run.ts";
 
-const SAME_WALKS_EVERY_TIME = { numRuns: 250, seed: 1 };
+const SAME_WALKS_EVERY_TIME = { numRuns: 1_000, seed: 1 };
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 const WHY = "the run passed its time limit";

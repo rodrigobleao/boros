@@ -10,14 +10,8 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import {
-  changedNothing,
-  eventsUpToEntryIntoTrunk,
-  refusalsNotRepeated,
-  sessionsInPlace,
-  stateOf,
-  usageOf,
-} from "./history.ts";
+import { eventsUpToEntryIntoTrunk } from "./events-left-out.ts";
+import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "./history.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import { medianOf } from "./median.ts";
 import type { StoredEvent } from "./ports.ts";

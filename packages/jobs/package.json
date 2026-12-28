@@ -5,7 +5,8 @@
   "description": "Processes that outlive the one that started them, leave their result in a folder and never leave children behind.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

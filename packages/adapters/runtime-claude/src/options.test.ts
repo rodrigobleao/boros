@@ -143,12 +143,15 @@ describe("how Claude Code is started for a run", () => {
 });
 
 describe("what the agent sees of the environment of boros", () => {
-  it("is what a program needs and what tells Claude Code how to reach its model, and nothing else", () => {
+  it("is what a program needs, what tells Claude Code how to reach its model and the marks of its job, and nothing else", () => {
     const environment = environmentFor({
       PATH: "/usr/bin",
       HOME: "/home/ana",
       ANTHROPIC_API_KEY: "key",
       CLAUDE_CODE_USE_BEDROCK: "1",
+      BOROS_JOB_MARKS: "5f0c-run",
+      BOROS_JOB_LEADER: "do not pass on",
+      BOROS_JOB_SHARED_STOP: "do not pass on",
       GITHUB_TOKEN: "do not pass on",
       DATABASE_URL: "do not pass on",
       CLAUDECODE: "1",
@@ -159,6 +162,7 @@ describe("what the agent sees of the environment of boros", () => {
       HOME: "/home/ana",
       ANTHROPIC_API_KEY: "key",
       CLAUDE_CODE_USE_BEDROCK: "1",
+      BOROS_JOB_MARKS: "5f0c-run",
     });
     expect(optionsFor(request, parts).env).toEqual({ PATH: "/usr/bin", HOME: "/home/ana" });
   });

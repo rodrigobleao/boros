@@ -2,9 +2,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { JOB_FILE } from "./constants.ts";
+import { JOB_FILE, SPAWNED_FILE } from "./constants.ts";
 import { inspectJob, markStopped } from "./control.ts";
-import { foldersIn, readJson, stopMarkOf, writeWhole } from "./job-files.ts";
+import { foldersIn, markOfStart, readJson, stopMarkOf, writeWhole } from "./job-files.ts";
 
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 
@@ -54,6 +54,29 @@ describe("a file of a job, read as JSON", () => {
     const file = join(root, "broken.json");
     writeFileSync(file, '{ "pid": 7');
     expect(() => readJson(file)).toThrow(SyntaxError);
+  });
+});
+
+describe("the mark of the start of a job", () => {
+  const spawned = () => join(root, SPAWNED_FILE);
+
+  it("is what the start wrote", () => {
+    writeWhole(spawned(), "5f0c-first");
+    expect(markOfStart(root)).toBe("5f0c-first");
+  });
+
+  it("is nothing when the file is empty, as an older boros left it", () => {
+    writeFileSync(spawned(), "");
+    expect(markOfStart(root)).toBeUndefined();
+  });
+
+  it("is nothing when there is no file", () => {
+    expect(markOfStart(root)).toBeUndefined();
+  });
+
+  it("fails to be told when the file holds something else", () => {
+    writeWhole(spawned(), 7);
+    expect(() => markOfStart(root)).toThrow();
   });
 });
 

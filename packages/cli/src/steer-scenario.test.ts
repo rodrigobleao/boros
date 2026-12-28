@@ -214,7 +214,8 @@ describe("a boros that died right after it recorded that a stream was cancelled"
       // The cancel is recorded and nothing is ended: what the process that died never got to do.
       const app = compose({ ...installed, settings: installed.settings });
       try {
-        const mute = { ...app, underWay: { stop: async () => {}, list: async () => [] } };
+        const underWay = { ...app.underWay, stop: async () => {}, list: async () => [] };
+        const mute = { ...app, underWay };
         expect(
           await tell(mute, installed.project, StreamIdSchema.parse("slow"), { type: "CancelStream" }),
         ).toMatchObject({
@@ -250,6 +251,7 @@ describe("a boros that serves the API", () => {
       } as const;
       const stopped: Work[] = [];
       const underWay = {
+        ...app.underWay,
         list: async () => [stray],
         stop: async (work: Work) => {
           stopped.push(work);

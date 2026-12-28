@@ -74,3 +74,12 @@ export async function stopStrays(app: Pick<Application, "store" | "underWay">): 
   for (const work of toStop) await app.underWay.stop(work);
   return toStop.length;
 }
+
+export type LeftByWork =
+  | { readonly kind: "ended"; readonly work: Work; readonly start: string; readonly count: number }
+  | { readonly kind: "failed"; readonly why: string };
+
+export interface EnderOfProcessesLeft {
+  endProcessesLeftByEndedWork(): Promise<LeftByWork[]>;
+  processesEndedAfterWork(work: Work): Promise<LeftByWork[]>;
+}

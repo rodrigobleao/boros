@@ -5,6 +5,18 @@ import type { StreamState } from "./state.ts";
 
 /** What becomes of a stream when it is planned: its planning starts, gives its steps, or gives none. */
 
+export function afterOpened(state: StreamState, event: EventOf<"StreamOpened">): StreamState {
+  return from(state, "absent", event, () => ({
+    status: "queued",
+    intent: event.intent,
+    spentMicroUsd: 0,
+    failures: 0,
+    ask: NOTHING_ASKED,
+    otherHolds: [],
+    hold: undefined,
+  }));
+}
+
 /**
  * The planning of a stream starts, on the route of the planner or on the one that stands in for it.
  * A stream that starts on that one keeps aside the hold it waited for.

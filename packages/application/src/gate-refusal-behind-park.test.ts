@@ -14,6 +14,7 @@ const feedback = { kind: "gate_failed", ...REFUSAL };
 const route = { runtime: "fake" };
 const putOff = { runtime: "fake", until: 50, why: "The quota is spent.", usage: NO_USAGE };
 const refusedByTests = refused(REFUSAL.gate, REFUSAL.detail);
+const processesEnded = { type: "ProcessesEnded", work: "run", effect: "effect-3", count: 2 };
 const parkedForTests = parked("The gate tests failed.");
 
 function refusalBehindParkAfterPlanAnd(...bodies: unknown[]) {
@@ -64,6 +65,14 @@ describe("the refusal of a gate that a stream is parked for", () => {
     { type: "ReplanningFailed", why: "It said nothing.", usage: NO_USAGE },
   ])("is found past $type, which tries nothing", (between) => {
     expect(refusalBehindParkAfterPlanAnd(refusedByTests, between, parkedForTests)).toEqual(REFUSAL);
+  });
+
+  it.each([
+    ["between the refusal and the park", [refusedByTests, processesEnded, parkedForTests]],
+    ["after the park", [refusedByTests, parkedForTests, processesEnded]],
+    ["at both places", [refusedByTests, processesEnded, parkedForTests, processesEnded]],
+  ])("is found when processes that outlived the work were ended %s", (_where, bodies) => {
+    expect(refusalBehindParkAfterPlanAnd(...bodies)).toEqual(REFUSAL);
   });
 
   it("is found in the log of a stream whose diagnosis and new plan were asked for and did not come", async () => {
@@ -130,6 +139,11 @@ describe("a stream that is not parked for the refusal of a gate", () => {
     ["it was cancelled once it was parked", [parkedForTests, parked("Dropped.", "cancelled")]],
     ["it was taken up again", [parkedForTests, { type: "StreamResumed" }]],
     ["it is still at work", []],
+    ["it is still at work, and processes left by a run were ended", [processesEnded]],
+    [
+      "a run failed after the refusal, and processes it left were ended",
+      [granted, started, failed, processesEnded, parked("It gave up."), processesEnded],
+    ],
   ])("has none when %s", (_why, after) => {
     expect(refusalBehindParkAfterPlanAnd(refusedByTests, ...after)).toBeUndefined();
   });

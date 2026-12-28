@@ -42,6 +42,24 @@ describe("a stream that is opened with an intent alone", () => {
     ]);
   });
 
+  it("starts with nothing spent, failed, asked or held, and is opened only once", () => {
+    const queued = {
+      status: "queued",
+      intent: "Sell books.",
+      spentMicroUsd: 0,
+      failures: 0,
+      ask: 0,
+      otherHolds: [],
+      hold: undefined,
+    };
+    expect(opened()).toStrictEqual(queued);
+    expect(evolve(opened(), { type: "StreamOpened", intent: "Sell books." })).toEqual({
+      status: "inconsistent",
+      event: "StreamOpened",
+      previous: "queued",
+    });
+  });
+
   it("is planned by the route that implements when the policy names no planner", () => {
     expect(started(opened()).events).toEqual([
       { type: "PlanningStarted", route: TEST_POLICY.routes.implement },
