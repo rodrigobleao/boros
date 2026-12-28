@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "price-notes-event-18",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 18,
+    "causedBy": "price-notes-command-18",
+    "occurredAt": 1767001080000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "review_not_converging",
+    "detail": "The review still finds problems. The first one: The price has no comment that says its unit.",
+    "causeLiesIn": {
+      "kind": "boros",
+      "part": {
+        "kind": "rule",
+        "name": "no-comment",
+        "paths": ["lint-rules/no-comment.grit"]
+      }
+    },
+    "borosCommit": "6666666666666666666666666666666666666666"
+  }
+}

@@ -1,6 +1,7 @@
 import type { Policy, StartConditions } from "@boros/kernel";
 import type { ChangeRecords } from "../change-record.ts";
 import type { Examinable } from "../checkup.ts";
+import type { CodeOfBoros } from "../code-of-boros.ts";
 import type { Inbox } from "../inbox.ts";
 import type { Application, Clock, Disk, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
@@ -10,6 +11,7 @@ import { IsolationSchema } from "../run-contract.ts";
 import type { Troubles } from "../troubles.ts";
 import { FakeChecks } from "./checks.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
+import { FakeCodeOfBoros } from "./code-of-boros.ts";
 import { FakeDisk } from "./disk.ts";
 import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
@@ -43,6 +45,7 @@ export function testApplication(parts: {
   quotas?: Quotas;
   disk?: Disk;
   rehearsalTurns?: FakeRehearsalTurns;
+  codeOfBoros?: CodeOfBoros;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   return {
@@ -54,6 +57,7 @@ export function testApplication(parts: {
     projects: directoryOf(parts.project ?? TEST_PROJECT),
     runtime: world,
     workspaces: world,
+    codeOfBoros: parts.codeOfBoros ?? new FakeCodeOfBoros(),
     gates: world,
     rehearsalTurns: parts.rehearsalTurns ?? new FakeRehearsalTurns(),
     underWay: world,

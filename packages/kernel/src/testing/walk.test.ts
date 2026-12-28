@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { EndingShortOfTrunkSchema } from "../work/commands.ts";
-import { StreamEventSchema } from "../work/events.ts";
+import { type StreamEvent, StreamEventSchema } from "../work/events.ts";
 import { unreadable } from "../work/evolution.ts";
 import type { Route } from "../work/run.ts";
 import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../work/state.ts";
@@ -47,6 +47,14 @@ const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
       "A walk records only what the kernel decides, and that always follows what came before.",
   },
 };
+
+const EVENTS_THAT_MAY_NAME_A_PART: ReadonlySet<StreamEvent["type"]> = new Set([
+  "RunSucceeded",
+  "RunFailed",
+  "RunWithoutTurn",
+  "StepDiagnosed",
+  "ReviewRejected",
+]);
 
 const EVENT_TYPES = StreamEventSchema.options.map((option) => option.shape.type.value);
 
@@ -172,6 +180,35 @@ describe("the walks that a property draws", () => {
     const refused = told.filter(({ events }) => events.length === 0).map(({ before }) => before.status);
     expect([...new Set(taken)].sort()).toEqual(["parked", "queued", "ready"]);
     expect(refused.length).toBeGreaterThan(0);
+  });
+
+  it("report a part of boros in every event that may name one, and in some of each name none", () => {
+    const seen = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) => {
+        const holders = event.type === "ReviewRejected" ? event.findings : [event];
+        return EVENTS_THAT_MAY_NAME_A_PART.has(event.type)
+          ? holders.map((holder) => `${event.type}, ${"partOfBoros" in holder ? "named" : "none"}`)
+          : [];
+      }),
+    );
+    const expected = [...EVENTS_THAT_MAY_NAME_A_PART].flatMap((type) => [`${type}, named`, `${type}, none`]);
+    expect([...new Set(seen)].sort()).toEqual(expected.sort());
+  });
+
+  it("park a stream whose tries are spent with the cause in the work and in boros, for either reason", () => {
+    const parks = drawnTurns.flatMap(({ events }) =>
+      events.flatMap((event) =>
+        event.type === "StreamParked" && event.causeLiesIn !== undefined
+          ? [`${event.reason}, ${event.causeLiesIn.kind}`]
+          : [],
+      ),
+    );
+    expect([...new Set(parks)].sort()).toEqual([
+      "attempts_exhausted, boros",
+      "attempts_exhausted, work",
+      "review_not_converging, boros",
+      "review_not_converging, work",
+    ]);
   });
 
   it("take up again a stream that was parked for the end of another", () => {

@@ -123,7 +123,8 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
           const cancelled = apply(after, { type: "CancelStream" }, limits).after;
           expect(cancelled).toMatchObject({ status: "parked", reason: "cancelled" });
           const taken = apply(cancelled, { type: "ResumeStream" }, limits);
-          expect(taken.after).toEqual({ ...after, letIn: undefined, ask: after.ask + 1 });
+          const kept = { ...after, letIn: undefined, partOfBoros: undefined };
+          expect(taken.after).toEqual({ ...kept, ask: after.ask + 1 });
           expect(effectsOfTurn(taken)).toEqual([
             { kind: "AwaitChecks", purpose: "change", ask: after.ask + 1 },
           ]);

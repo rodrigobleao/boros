@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "id": "price-notes-event-21",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 21,
+    "causedBy": "price-notes-command-21",
+    "occurredAt": 1767001260000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "attempts_exhausted",
+    "detail": "The tests of the price do not pass.",
+    "causeLiesIn": {
+      "kind": "work"
+    }
+  }
+}

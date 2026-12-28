@@ -23,7 +23,7 @@ import { apply, type Turn, walk } from "../testing/walk.ts";
 import type { StreamEvent } from "./events.ts";
 import { StreamEventSchema } from "./events.ts";
 import { evolve } from "./evolve.ts";
-import { ABSENT } from "./state.ts";
+import { ABSENT, type StreamState } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const opening = fc.record({
@@ -71,15 +71,23 @@ function startsWork(event: StreamEvent): boolean {
   return ["PlanningStarted", "RunStarted", "DiagnosisStarted"].includes(event.type);
 }
 
+function conditionsExpectedOf(event: StreamEvent, given: StartConditions): StartConditions {
+  if (startsWork(event)) return given;
+  const { borosCommit } = given;
+  const saysCommit =
+    event.type === "StreamParked" && ["attempts_exhausted", "review_not_converging"].includes(event.reason);
+  return saysCommit && borosCommit !== undefined ? { borosCommit } : {};
+}
+
 function conditionsSaidBy(event: object): object {
   return Object.fromEntries(
     Object.entries(event).filter(([field]) => field === "policyHash" || field === "borosCommit"),
   );
 }
 
-function withoutConditions(event: StreamEvent): object {
+function withoutConditions(holder: StreamEvent | StreamState): object {
   return Object.fromEntries(
-    Object.entries(event).filter(([field]) => field !== "policyHash" && field !== "borosCommit"),
+    Object.entries(holder).filter(([field]) => field !== "policyHash" && field !== "borosCommit"),
   );
 }
 
@@ -101,7 +109,7 @@ describe("the policy hash and the commit of boros that a start of work says", ()
     );
   });
 
-  it("are said by every start of a stream and by no other event, whatever is asked and in whatever order", async () => {
+  it("are said by every start of a stream, the commit also by a park for spent tries, and by no other event, whatever is asked and in whatever order", async () => {
     await fc.assert(
       fc.property(
         plan,
@@ -112,7 +120,9 @@ describe("the policy hash and the commit of boros that a start of work says", ()
         (steps, owner, opened, conditions, picks) => {
           const turns = walk(steps, policyOfStream(owner, opened, conditions), picks, true);
           for (const event of eventsOf(turns)) {
-            expect(conditionsSaidBy(event), event.type).toStrictEqual(startsWork(event) ? conditions : {});
+            expect(conditionsSaidBy(event), event.type).toStrictEqual(
+              conditionsExpectedOf(event, conditions),
+            );
           }
         },
       ),
@@ -216,19 +226,21 @@ describe("a stream whose starts say no policy hash and no commit of boros", () =
           const silent = walk(steps, policyOfStream(owner, opened), picks, true);
           expect(eventsOf(silent).map(conditionsSaidBy)).toStrictEqual(eventsOf(silent).map(() => ({})));
           expect(eventsOf(saying).map(withoutConditions)).toStrictEqual(eventsOf(silent));
-          expect(saying.map(({ after }) => after)).toStrictEqual(silent.map(({ after }) => after));
+          expect(saying.map(({ after }) => withoutConditions(after))).toStrictEqual(
+            silent.map(({ after }) => withoutConditions(after)),
+          );
           expect(saying.map(effectsOfTurn)).toStrictEqual(silent.map(effectsOfTurn));
         },
       ),
     );
   });
 
-  it("replays to the same state as one whose starts say them", async () => {
+  it("replays to the same state as one whose starts say them, but for the commit of a park", async () => {
     await fc.assert(
       fc.property(plan, policy, startConditions, choices, (steps, owner, conditions, picks) => {
         const events = eventsOf(walk(steps, heldUnder(owner, conditions), picks, true));
         const silent = events.map((event) => StreamEventSchema.parse(withoutConditions(event)));
-        expect(silent.reduce(evolve, ABSENT)).toStrictEqual(events.reduce(evolve, ABSENT));
+        expect(silent.reduce(evolve, ABSENT)).toStrictEqual(withoutConditions(events.reduce(evolve, ABSENT)));
       }),
     );
   });

@@ -11,9 +11,10 @@ import {
   type StateIn,
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { describeStepFailure, parkReasonOf, takeNextRung } from "./ladder.ts";
+import { describeStepFailure, parkWithNoRungLeft, takeNextRung } from "./ladder.ts";
+import { copyPartOfBorosWhenNamed } from "./part-of-boros.ts";
 import { MAX_STEPS, MAX_SUMMARY_CHARS } from "./plan.ts";
-import type { Feedback, RunUsage } from "./run.ts";
+import type { RunUsage } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /** The rules of the two rungs of the ladder that are answered with words: a diagnosis, and a new plan. */
@@ -42,12 +43,14 @@ export function onDiagnosisReport(
   if (state.status !== "diagnosing") return reject(state, "stale_report");
   const { outcome, usage } = command;
   const { step, failure } = state;
+  const answered = outcome.kind === "diagnosed" ? { ...state, partOfBoros: outcome.partOfBoros } : state;
   // The next rung is the same with a diagnosis or without one: the step was asked about already.
-  const onwards = takeNextRung(state, policy, failure);
+  const onwards = takeNextRung(answered, policy, failure);
   switch (outcome.kind) {
     case "diagnosed": {
       const { cause, evidence, advice } = outcome;
-      return accept([{ type: "StepDiagnosed", step, cause, evidence, advice, usage }, ...onwards]);
+      const found = { cause, evidence, advice, ...copyPartOfBorosWhenNamed(outcome) };
+      return accept([{ type: "StepDiagnosed", step, ...found, usage }, ...onwards]);
     }
     case "failed":
       return accept([{ type: "DiagnosisFailed", step, why: outcome.why, usage }, ...onwards]);
@@ -59,16 +62,21 @@ export function onDiagnosisReport(
   }
 }
 
-function parkedWithoutNewPlan(failure: Feedback, why: string): StreamEvent {
+function parkedWithoutNewPlan(state: StateIn<"replanning">, why: string, policy: Held): StreamEvent {
+  const { failure } = state;
   if (failure.kind === "asked_by_analyst") {
     return { type: "StreamParked", reason: "planning_failed", detail: saidWithoutNewPlan(why) };
   }
-  const detail = saidWithoutNewPlan(describeStepFailure(failure));
-  return { type: "StreamParked", reason: parkReasonOf(failure), detail };
+  return parkWithNoRungLeft(state, policy, failure, saidWithoutNewPlan(describeStepFailure(failure)));
 }
 
-function withoutNewPlan(state: StateIn<"replanning">, why: string, usage: RunUsage): StreamEvent[] {
-  return [{ type: "ReplanningFailed", why, usage }, parkedWithoutNewPlan(state.failure, why)];
+function withoutNewPlan(
+  state: StateIn<"replanning">,
+  why: string,
+  usage: RunUsage,
+  policy: Held,
+): StreamEvent[] {
+  return [{ type: "ReplanningFailed", why, usage }, parkedWithoutNewPlan(state, why, policy)];
 }
 
 export function onReplanReport(
@@ -84,14 +92,14 @@ export function onReplanReport(
       const whole = step + steps.length;
       if (whole > MAX_STEPS) {
         const why = `The new plan makes the stream ${whole} steps long, and a stream holds ${MAX_STEPS}.`;
-        return accept(withoutNewPlan(state, why, usage));
+        return accept(withoutNewPlan(state, why, usage, policy));
       }
       const spent = state.spentMicroUsd + usage.costMicroUsd;
       const forecast = forecastReplannedStreamCost(spent, steps.length, policy);
       return accept([{ type: "StreamReplanned", step, steps, assumptions, usage, forecast }]);
     }
     case "failed":
-      return accept(withoutNewPlan(state, outcome.why, usage));
+      return accept(withoutNewPlan(state, outcome.why, usage, policy));
     case "postponed": {
       const held = holdOfPostponedRoute(state.route, outcome);
       const moved = movedBy({ asked: state.route, ...state }, planRoutingOf(policy).whileHeld, held);

@@ -14,13 +14,16 @@ import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   analysesAt,
   baseReportedAt,
+  diagnosedAt,
   findingsAgainstPlanAt,
   findingsAgainstWorkAt,
   gatesReportsAt,
   integrationReportsAt,
+  partOfBorosNamedAt,
   policyAfterMergesAt,
   runPastLimitAt,
   runsStoppedOutsideAt,
+  runWithoutTurnAt,
   sealReportAt,
 } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
@@ -119,16 +122,12 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         usage: usageAt(turn),
         ...baseReportedAt(turn, commitNumber(turn)),
       } as const;
+      const named = partOfBorosNamedAt(turn);
       return [
-        { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
-        { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
+        { ...ran, outcome: { kind: "succeeded", summary: "done", ...named }, session: `session-${turn}` },
+        { ...ran, outcome: { kind: "failed", why: "the agent gave up", ...named } },
         { ...ran, outcome: postponedAt(turn), session: `session-${turn}` },
-        {
-          ...ran,
-          usage: { ...ran.usage, turns: 0 },
-          outcome: { kind: "failed", why: "the session could not start" },
-          session: `session-${turn}`,
-        },
+        runWithoutTurnAt(ran, turn),
         ...runsStoppedOutsideAt(ran, turn),
         runPastLimitAt(ran, turn),
       ];
@@ -136,7 +135,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "diagnosing": {
       const told = { type: "ReportDiagnosis", ask, usage: usageAt(turn) } as const;
       return [
-        { ...told, outcome: { kind: "diagnosed", ...DIAGNOSIS } },
+        { ...told, outcome: diagnosedAt(turn) },
         { ...told, outcome: { kind: "failed", why: "the diagnosis gave no cause" } },
         { ...told, outcome: postponedAt(turn) },
       ];

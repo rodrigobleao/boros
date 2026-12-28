@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "id": "price-notes-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 10,
+    "causedBy": "price-notes-command-10",
+    "occurredAt": 1767000600000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 0,
+    "attempt": 1,
+    "feedback": {
+      "kind": "review_rejected",
+      "findings": [
+        {
+          "path": "src/price.ts",
+          "line": 4,
+          "problem": "The price has no comment that says its unit.",
+          "evidence": "The guide of the review asks for one above each price.",
+          "partOfBoros": {
+            "kind": "rule",
+            "name": "no-comment",
+            "paths": ["lint-rules/no-comment.grit"]
+          }
+        }
+      ]
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

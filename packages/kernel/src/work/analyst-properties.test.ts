@@ -101,7 +101,7 @@ describe("a stream that is told to start, whatever was asked of it before", () =
     }
   });
 
-  it("is parked when its analyst ends it and, once taken up, is where it was but for what was let in, and has its analyst asked before any run", () => {
+  it("is parked when its analyst ends it and, once taken up, is where it was but for what was let in and the part of boros that was named, and has its analyst asked before any run", () => {
     let ended = 0;
     for (const turns of drawnWalks) {
       for (const { left, turn } of endsByAnalyst(turns)) {
@@ -109,7 +109,7 @@ describe("a stream that is told to start, whatever was asked of it before", () =
         expect(turn.after).toMatchObject({ status: "parked", reason: "ended_by_analyst" });
         const { after: takenUp } = apply(turn.after, { type: "ResumeStream" }, turn.policy);
         expect(withoutWhatAnAnalystMayChange(takenUp)).toEqual(
-          withoutWhatAnAnalystMayChange({ ...left, letIn: undefined }),
+          withoutWhatAnAnalystMayChange({ ...left, letIn: undefined, partOfBoros: undefined }),
         );
         const started = apply(takenUp, { type: "StartWork" }, turn.policy);
         expect(started.events.map(({ type }) => type)).toEqual(["AnalystAsked"]);

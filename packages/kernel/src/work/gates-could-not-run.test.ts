@@ -115,7 +115,7 @@ describe.each([
         const again = apply(turn.after, { type: "ResumeStream" }, limits);
         expect(again.events).toEqual([{ type: "StreamResumed" }]);
         const ask = round.ask + 1;
-        expect(again.after).toEqual({ ...round, letIn: undefined, ask });
+        expect(again.after).toEqual({ ...round, letIn: undefined, partOfBoros: undefined, ask });
         const kind = round.awaits === "gates" ? "RunGates" : "AwaitChecks";
         expect(effectsOfTurn(again)).toEqual([{ kind, purpose, ask }]);
       });

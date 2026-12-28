@@ -196,13 +196,19 @@ describe("the event that takes a rung", () => {
 
   it("parks the stream for its attempts, or for reviews that do not converge, saying what was wrong", () => {
     expect(takeNextRung(spent(), NO_RUNG, GAVE_UP)).toEqual([
-      { type: "StreamParked", reason: "attempts_exhausted", detail: "it does not build" },
+      {
+        type: "StreamParked",
+        reason: "attempts_exhausted",
+        detail: "it does not build",
+        causeLiesIn: { kind: "work" },
+      },
     ]);
     expect(takeNextRung(spent(), NO_RUNG, REFUSED)).toEqual([
       {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "The gate tests failed.",
+        causeLiesIn: { kind: "work" },
       },
     ]);
     expect(takeNextRung(spent({ allSealed: true }), NO_RUNG, CLASHED)).toEqual([
@@ -210,6 +216,7 @@ describe("the event that takes a rung", () => {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "The stream changes the same lines as a commit that entered the trunk first.",
+        causeLiesIn: { kind: "work" },
       },
     ]);
     expect(takeNextRung(spent({ reviewRound: 2, allSealed: true }), NO_RUNG, SENT_BACK)).toEqual([
@@ -217,6 +224,7 @@ describe("the event that takes a rung", () => {
         type: "StreamParked",
         reason: "review_not_converging",
         detail: `The review still finds problems. The first one: ${FINDING.problem}`,
+        causeLiesIn: { kind: "work" },
       },
     ]);
   });

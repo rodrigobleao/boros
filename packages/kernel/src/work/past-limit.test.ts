@@ -48,7 +48,12 @@ const IN_THE_MODEL = pastLimit(50);
 const NOT_KNOWN = pastLimit();
 
 const goingTo = (timeWentTo: string) => ({ kind: "past_limit", why: WHY, timeWentTo });
-const PARKED = { type: "StreamParked", reason: "attempts_exhausted", detail: WHY };
+const PARKED = {
+  type: "StreamParked",
+  reason: "attempts_exhausted",
+  detail: WHY,
+  causeLiesIn: { kind: "work" },
+};
 const SAME_HANDS = { rescue: false, clean: false, newSession: false };
 
 const running = (limits: Policy = EVERY_RUNG): StreamState => told(limits, planned(limits), start).after;

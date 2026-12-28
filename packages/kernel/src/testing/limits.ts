@@ -10,6 +10,12 @@ import type {
   RunOutcome,
   StreamCommand,
 } from "../work/commands.ts";
+import {
+  MAX_PART_OF_BOROS_NAME_CHARS,
+  MAX_PART_OF_BOROS_PATH_CHARS,
+  MAX_PART_OF_BOROS_PATHS,
+  type PartOfBoros,
+} from "../work/part-of-boros.ts";
 import { MAX_WEB_ADDRESS_CHARS, type Place } from "../work/place.ts";
 import {
   MAX_ASSUMPTIONS,
@@ -130,12 +136,22 @@ function fullChange(change: Change): Change {
   };
 }
 
+function fullPartOfBoros(holder: { readonly partOfBoros?: PartOfBoros | undefined }): {
+  partOfBoros?: PartOfBoros;
+} {
+  if (holder.partOfBoros === undefined) return {};
+  const { kind, name } = holder.partOfBoros;
+  const paths = every(MAX_PART_OF_BOROS_PATHS, (index) => filled(`${index}/`, MAX_PART_OF_BOROS_PATH_CHARS));
+  return { partOfBoros: { kind, name: filled(name, MAX_PART_OF_BOROS_NAME_CHARS), paths } };
+}
+
 function fullFinding(finding: Finding): Finding {
   return {
     ...finding,
     path: filled(finding.path, MAX_FINDING_PATH_CHARS),
     problem: filled(finding.problem, MAX_FINDING_CHARS),
     evidence: filled(finding.evidence, MAX_FINDING_CHARS),
+    ...fullPartOfBoros(finding),
   };
 }
 
@@ -150,8 +166,13 @@ function fullGateFailure({ gate, detail }: GateFailure): GateFailure {
 }
 
 function fullRun(outcome: RunOutcome): RunOutcome {
-  if (outcome.kind === "succeeded") return { ...outcome, summary: summary(outcome.summary) };
+  if (outcome.kind === "succeeded") {
+    return { ...outcome, summary: summary(outcome.summary), ...fullPartOfBoros(outcome) };
+  }
   if (outcome.kind === "setup_could_not_run") return { ...outcome, ...fullGateFailure(outcome) };
+  if (outcome.kind === "failed") {
+    return { ...outcome, why: summary(outcome.why), ...fullPartOfBoros(outcome) };
+  }
   return { ...outcome, why: summary(outcome.why) };
 }
 
@@ -162,6 +183,7 @@ function fullDiagnosis(outcome: DiagnosisOutcome): DiagnosisOutcome {
     cause: filled(outcome.cause, MAX_DIAGNOSIS_CAUSE_CHARS),
     evidence: filled(outcome.evidence, MAX_DIAGNOSIS_EVIDENCE_CHARS),
     advice: filled(outcome.advice, MAX_DIAGNOSIS_ADVICE_CHARS),
+    ...fullPartOfBoros(outcome),
   };
 }
 

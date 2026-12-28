@@ -1,0 +1,35 @@
+{
+  "kind": "ExecuteRun",
+  "step": 0,
+  "attempt": 1,
+  "title": "Add the list of orders",
+  "instructions": "Add a page that lists the orders of the shop, newest first.",
+  "intent": "Add a page that lists the orders of the shop.",
+  "steps": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "continues": {
+    "interrupted": false,
+    "feedback": {
+      "kind": "review_rejected",
+      "findings": [
+        {
+          "path": "src/price.ts",
+          "line": 4,
+          "problem": "The price has no comment that says its unit.",
+          "evidence": "The guide of the review asks for one above each price.",
+          "partOfBoros": {
+            "kind": "rule",
+            "name": "no-comment",
+            "paths": ["lint-rules/no-comment.grit"]
+          }
+        }
+      ]
+    },
+    "session": "session-a1"
+  },
+  "ask": 9
+}

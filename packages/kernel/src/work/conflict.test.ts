@@ -72,7 +72,9 @@ describe("a stream that changes the same lines as work that entered the trunk fi
   it("stops, saying why, when its step has no attempt left and there is no rescue", () => {
     const once = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
     const turn = told(once, integrating(once), conflict);
-    expect(turn.events).toEqual([{ type: "StreamParked", reason: "attempts_exhausted", detail: WHY }]);
+    expect(turn.events).toEqual([
+      { type: "StreamParked", reason: "attempts_exhausted", detail: WHY, causeLiesIn: { kind: "work" } },
+    ]);
     const resumed = told(once, turn.after, resume);
     expect(resumed.after).toMatchObject({
       status: "ready",

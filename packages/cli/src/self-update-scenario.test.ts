@@ -33,12 +33,13 @@ const access = { tokens: [ana.entry] };
 
 const served = vi.hoisted(() => ({ folder: "", timesAsked: 0 }));
 vi.mock("./commit.ts", async (importOriginal) => {
-  const { commitOf } = await importOriginal<typeof import("./commit.ts")>();
+  const original = await importOriginal<typeof import("./commit.ts")>();
   return {
+    ...original,
     commitOf: (folder?: string) => {
-      if (folder !== undefined) return commitOf(folder);
+      if (folder !== undefined) return original.commitOf(folder);
       served.timesAsked += 1;
-      return commitOf(served.folder);
+      return original.commitOf(served.folder);
     },
   };
 });

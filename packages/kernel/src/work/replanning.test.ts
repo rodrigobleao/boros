@@ -182,7 +182,12 @@ describe("a stream whose step nothing finished", () => {
     const parked = told(all, usual.after, gaveUp, start, gaveUp, start, gaveUp);
     expect(parked.events).toEqual([
       { type: "RunFailed", step: 0, attempt: 3, usage: { ...NO_USAGE, turns: 1 }, why: "it does not build" },
-      { type: "StreamParked", reason: "attempts_exhausted", detail: "it does not build" },
+      {
+        type: "StreamParked",
+        reason: "attempts_exhausted",
+        detail: "it does not build",
+        causeLiesIn: { kind: "work" },
+      },
     ]);
   });
 
@@ -209,6 +214,7 @@ describe("a stream whose step nothing finished", () => {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "A new plan of what was left was asked for, and none came. it does not build",
+        causeLiesIn: { kind: "work" },
       },
     ]);
   });
@@ -221,6 +227,7 @@ describe("a stream whose step nothing finished", () => {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "A new plan of what was left was asked for, and none came. it does not build",
+        causeLiesIn: { kind: "work" },
       },
     ]);
     expect(turn.after).toMatchObject({
@@ -256,6 +263,7 @@ describe("a stream whose step nothing finished", () => {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "A new plan of what was left was asked for, and none came. The gate tests failed.",
+        causeLiesIn: { kind: "work" },
       },
     ]);
   });

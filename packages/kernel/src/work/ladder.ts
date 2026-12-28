@@ -35,7 +35,7 @@ export function describeStepFailure(feedback: StepFailure): string {
   }
 }
 
-export function parkReasonOf(feedback: StepFailure): ParkReason {
+function parkReasonOf(feedback: StepFailure): ParkReason {
   switch (feedback.kind) {
     case "review_rejected":
       return "review_not_converging";
@@ -49,6 +49,29 @@ export function parkReasonOf(feedback: StepFailure): ParkReason {
     case "conflict":
       return "attempts_exhausted";
   }
+}
+
+export const REASONS_THAT_SAY_WHERE_CAUSE_LIES: ReadonlySet<ParkReason> = new Set([
+  "attempts_exhausted",
+  "review_not_converging",
+]);
+
+export function parkWithNoRungLeft(
+  { partOfBoros }: Pick<Progress, "partOfBoros">,
+  { startConditions }: Held,
+  feedback: StepFailure,
+  detail: string,
+): StreamEvent {
+  const reason = parkReasonOf(feedback);
+  if (!REASONS_THAT_SAY_WHERE_CAUSE_LIES.has(reason)) return { type: "StreamParked", reason, detail };
+  const borosCommit = startConditions?.borosCommit;
+  return {
+    type: "StreamParked",
+    reason,
+    detail,
+    causeLiesIn: partOfBoros === undefined ? { kind: "work" } : { kind: "boros", part: partOfBoros },
+    ...(borosCommit === undefined ? {} : { borosCommit }),
+  };
 }
 
 /** One rung of the ladder, with what whoever takes it has to know. */
@@ -124,9 +147,8 @@ export function nextRung(progress: Progress, policy: Policy, feedback: StepFailu
 
 export function takeNextRung(progress: Progress, policy: Held, feedback: StepFailure): StreamEvent[] {
   const rung = nextRung(progress, policy, feedback);
-  if (rung.kind === "park") {
-    return [{ type: "StreamParked", reason: parkReasonOf(feedback), detail: describeStepFailure(feedback) }];
-  }
+  if (rung.kind === "park")
+    return [parkWithNoRungLeft(progress, policy, feedback, describeStepFailure(feedback))];
   const { step } = progress;
   const attempt = feedback.kind === "review_rejected" ? FIRST_ATTEMPT : progress.attempt + 1;
   const granted = { type: "StepRetryGranted", step, attempt, feedback } as const;

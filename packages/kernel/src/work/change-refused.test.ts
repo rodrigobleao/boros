@@ -30,6 +30,7 @@ const PARKED_FOR_IT = {
   type: "StreamParked",
   reason: "attempts_exhausted",
   detail: "The gate tests refused the whole change once every step was committed.",
+  causeLiesIn: { kind: "work" },
 };
 const refusedForCertain = {
   type: "ReportGates",

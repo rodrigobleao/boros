@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "price-notes-event-06",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 6,
+    "causedBy": "price-notes-command-06",
+    "occurredAt": 1767000360000
+  },
+  "body": {
+    "type": "RunFailed",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-s1",
+    "base": "1111111111111111111111111111111111111111",
+    "why": "A rule refuses the comment that the review asks for.",
+    "partOfBoros": {
+      "kind": "rule",
+      "name": "no-comment",
+      "paths": ["lint-rules/no-comment.grit"]
+    }
+  }
+}

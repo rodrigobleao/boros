@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "id": "price-notes-event-19",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 19,
+    "causedBy": "price-notes-command-19",
+    "occurredAt": 1767001140000
+  },
+  "body": {
+    "type": "StreamResumed",
+    "newVersion": {
+      "borosCommit": "7777777777777777777777777777777777777777",
+      "part": {
+        "kind": "rule",
+        "name": "no-comment",
+        "paths": ["lint-rules/no-comment.grit"]
+      }
+    }
+  }
+}

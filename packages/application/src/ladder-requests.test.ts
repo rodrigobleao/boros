@@ -1,6 +1,7 @@
 import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { DIAGNOSIS_JSON_SCHEMA, DiagnosisAnswerSchema } from "./diagnosis-answer.ts";
+import { PART_OF_BOROS_JSON_SCHEMA } from "./part-of-boros-answer.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { RunRequestSchema } from "./run-contract.ts";
@@ -99,6 +100,7 @@ describe("a diagnosis and a new plan of what is left", () => {
           description:
             "What whoever tries the step next should do differently, in a few sentences. At most 1000 characters",
         },
+        partOfBoros: PART_OF_BOROS_JSON_SCHEMA,
       },
       required: ["cause", "evidence", "advice"],
       additionalProperties: false,

@@ -5,7 +5,10 @@ import { compose } from "./compose.ts";
 import { policyHashOf } from "./policy-hash.ts";
 import { installTestProject, type TestInstallation } from "./testing/installation.ts";
 
-vi.mock("./commit.ts", () => ({ commitOf: vi.fn() }));
+vi.mock("./commit.ts", async (original) => ({
+  ...(await original<typeof import("./commit.ts")>()),
+  commitOf: vi.fn(),
+}));
 const COMMIT = CommitIdSchema.parse("0123456789abcdef0123456789abcdef01234567");
 
 let installed: TestInstallation;

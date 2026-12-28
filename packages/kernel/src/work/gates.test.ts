@@ -68,10 +68,10 @@ describe("gates that refuse the work of a step", () => {
   });
 
   it("park the stream with none of what the gate printed, which the event of the refusal holds whole", () => {
-    const turn = told(oneAttempt, verifying(oneAttempt), refusedWithKeyAndPath);
-    expect(turn.events).toEqual([
+    const spent = { reason: "attempts_exhausted", causeLiesIn: { kind: "work" } };
+    expect(told(oneAttempt, verifying(oneAttempt), refusedWithKeyAndPath).events).toEqual([
       { type: "GatesFailed", purpose: "step", gate: "tests", detail: PRINT_WITH_KEY_AND_PATH },
-      { type: "StreamParked", reason: "attempts_exhausted", detail: "The gate tests failed." },
+      { type: "StreamParked", detail: "The gate tests failed.", ...spent },
     ]);
   });
 

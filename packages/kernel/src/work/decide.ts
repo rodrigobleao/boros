@@ -163,7 +163,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "CancelStream":
       return onCancel(state, command);
     case "ResumeStream":
-      return onResume(state);
+      return onResume(state, command, policy);
     case "AuthorizeStream":
       return onAuthorize(state, command);
     case "RecordChange":

@@ -13,10 +13,12 @@ export {
   PublicFindingSchema,
   publicOf,
 } from "./checkup.ts";
+export type { CodeOfBoros, PathsChangedInBoros } from "./code-of-boros.ts";
 export { GUIDE_FILES } from "./comment-rule.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
 export { gigabytesIn } from "./disk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./entry-line.ts";
+export { FILES_OF_EACH_BRIEF } from "./files-of-briefs.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
   type Asked,
@@ -133,6 +135,7 @@ export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";
 export { reviewBriefOf } from "./review-brief.ts";
 export { type Passes, runUntilIdle, type WakeTimer } from "./run.ts";
+export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./run-answer.ts";
 export {
   type EffectRef,
   type Isolation,
@@ -141,14 +144,12 @@ export {
   overlap,
   REVIEW_VERDICT_JSON_SCHEMA,
   ReviewVerdictSchema,
-  RUN_VERDICT_JSON_SCHEMA,
   type RunEnding,
   type RunLimits,
   type RunReport,
   RunReportSchema,
   type RunRequest,
   RunRequestSchema,
-  RunVerdictSchema,
 } from "./run-contract.ts";
 export {
   type Fetch,

@@ -78,6 +78,10 @@ export class MemoryRepository {
     return found;
   }
 
+  isKnown(commit: CommitId): boolean {
+    return this.commits.has(commit);
+  }
+
   refuseUnknown(commit: CommitId): void {
     this.known(commit);
   }

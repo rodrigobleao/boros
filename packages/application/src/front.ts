@@ -20,6 +20,7 @@ import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { startOfLastDays } from "./last-days.ts";
 import { type Log, logOf } from "./log.ts";
 import type { Look } from "./look.ts";
+import { takeUpStreamsAfterNewVersion } from "./new-version.ts";
 import { openStreamOfRequest, type RequestResult } from "./open-request.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -314,15 +315,9 @@ function earliest(...instants: (Instant | undefined)[]): number | undefined {
   return given.length === 0 ? undefined : Math.min(...given);
 }
 
-/**
- * Works until it is told to stop, as the one boros of its store. The order is the same for every
- * entry point: what a boros that died left under way is ended, the entry point gets its moment,
- * and then boros works until nothing is left to do now, waits as it is handed, and works again.
- * What waits for a runtime on hold, for the next try of an effect, or for room on the disk of the
- * data folder is taken up again by itself: `nextWake` says when to look.
- */
 export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
   await stopStrays(app);
+  await takeUpStreamsAfterNewVersion(app);
   await shift.before();
   for (;;) {
     shift.passes?.began();

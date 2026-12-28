@@ -222,7 +222,11 @@ describe("the end of a stream that another was to come after, whatever that othe
         for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
           if (command.type !== "ResumeStream" || events.length === 0) continue;
           if (before.status !== "parked" || stoppedFor(before) !== "after_ended") continue;
-          expect({ ...after, record: undefined }).toEqual({ ...before.at, record: undefined });
+          expect({ ...after, record: undefined }).toEqual({
+            ...before.at,
+            record: undefined,
+            partOfBoros: undefined,
+          });
         }
       }),
     );

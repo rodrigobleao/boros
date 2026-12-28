@@ -106,7 +106,7 @@ Code carries no other comment but the kinds a program reads, which `.claude/skil
 | `packages/application`               | Phase 1 | The front for entry points, commands, effects, the loop, the ports   |
 | `packages/jobs`                      | Phase 2 | Processes that outlive boros and leave their result in a folder      |
 | `packages/adapters/store-sqlite`     | Phase 1 | Commands, events and effects in one SQLite file                      |
-| `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
+| `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, the way into the trunk, the code of boros   |
 | `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
 | `packages/adapters/runtime-process`  | Phase 2 | Each run of a runtime in a process of its own                        |
 | `packages/adapters/runtime-claude`   | Phase 2 | A run carried out by Claude Code, and the reading of its quota       |
@@ -180,7 +180,7 @@ It does four things, and each rule below is written there once.
   - what this boros is and how its work stands (`service.ts`)
 
 - **Work until told to stop.**
-  boros ends what a boros that died left under way, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
+  boros ends what a boros that died left under way, then takes up again the streams that a part of boros stopped and that this version changed, as "Stopping a stream, and taking it up again" says, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
   The entry point also hands in the timer of the next wake, which ends a wait on effects under way too: a stream that stopped for a reason outside its work is taken up again at its instant, also while the run of another stream goes on.
   A timer whose wait ended for another reason is let go, so that none keeps the process alive once the work is over.
@@ -388,7 +388,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    Under `byFirstPlanSize` the same numbers come once more in three groups, always all there: the streams whose first plan had one step, two steps, and three or more, whether boros made that plan or the request brought its steps.
    A stream counts whole in the group of its first plan, its first review too, and stays there when it is planned again; one that was never planned is in none.
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
-   One that it names is still on its way while it is unfinished, or parked for a reason for which boros will still take it up again by itself; any other that is not merged has ended elsewhere.
+   One that it names is still on its way while it is unfinished, or parked for a reason outside its work for which boros will still take it up again by itself; any other that is not merged has ended elsewhere, also one that a part of boros stopped, until a new version of boros takes it up.
    Each pass reads the streams that a stream names in its first event, with every name that an `AfterReplaced` of its log put in place of another, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
    In that same transaction, before any start is chosen, it takes up again a stream parked so of which no named stream has ended elsewhere any more, so a whole line of streams, each after the one before, is taken up in one pass.
 
@@ -480,6 +480,20 @@ With `everyStep` it is told that they judge its own work after the gates, and th
 
 6. The stream is parked for its attempts.
    Its sealed steps stay on its branch, and nothing of it enters the trunk.
+   That park, and one for reviews that do not converge, says in `causeLiesIn` whether its cause lies in the work or in boros, and then which part of boros: a rule, a brief, a gate or a setup, with its name and at most 20 paths of the repository.
+   Beside it, `borosCommit` says the commit of boros that ran, when it is known; a park for any other reason says neither.
+   The kernel judges no text for it: the part is the last one that the report of a run, of a review or of a diagnosis named in `partOfBoros`, and of several findings the first that names one.
+   With none named the cause lies in the work, and so it does after a diagnosis that was found and named none; one that failed changes nothing.
+   A named part is forgotten when the stream is planned again or taken up again, when a review passes and when a step is sealed for the first time.
+   It is kept when an analyst says to go on, and when a repair is sealed, since the review that refuses that repair may be what stops the stream.
+   An agent names a part in one optional field, the same in the answer of a run, in each finding of a review and in the answer of a diagnosis: the kind of the part, and for a brief the kind of work that it is for, or for any other part the path, in the repository of boros, of the file that would have to change.
+   It is asked to fill it only when something it read or ran shows that fault, as when a review asks for what a rule refuses, and to leave it out for a fault of the work and when in doubt.
+   A run may name a part with `done` as with `blocked`, since a run that did what it could about a finding that a rule refuses is the only one that can say so; with any other status it is not kept, and a run past its time limit has no answer to name one in.
+   No session is started to find a cause.
+   The application records a brief with all the files of its row in `packages/application/src/files-of-briefs.ts`, also when one of those files was named in its place: a file of several briefs stands for the first of them in that table.
+   Any other name is recorded with that one path, as git writes it, and with none when it is absolute, goes up, is empty or is too long.
+   A field that cannot be read is left out and the rest of the answer is taken, so a wrong name never costs an attempt.
+   What the park says is read when boros starts: a stream whose cause lies in a part of boros that the new version changed is taken up again once, as "Stopping a stream, and taking it up again" says, and one whose cause lies in the work never is for that.
 
 A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count in what the stream spent, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened, or go at once to the route that their role names to use while its own is held.
 A review does the same.
@@ -617,12 +631,14 @@ Some things go wrong and stop no work:
 
 - a new commit of that trunk that boros refused to move to
 
+- a git that failed when a boros that starts asked what changed in its own code since a part of it stopped a stream
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
-A refused commit is the exception: it is told once, when it is refused, and at no pass after that.
+Two are told once and at no pass after that: a refused commit when it is refused, and the git that failed as boros starts, since only the next start asks it again.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
 
@@ -1254,6 +1270,7 @@ A project that does not say so is never asked anything, but for the project of b
   A parked one stands too, since it may wait for its owner.
 
 `boros summary` lists what boros asked for itself, with the facts each request rests on and what became of it, and `boros history` says who asked for a stream and who stopped it, took it up again or let it in: the owner, or boros when it took a parked stream up again by itself.
+When boros took it up because of its new version, that line says so, with the commit of that version and the kind and the name of the part of boros that had stopped the stream.
 The report and the summary count the looks of their days on a line of their own, with how many asked for work and what they consumed, and what they consumed is in the total of the period.
 In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
 The facts stay in the log: they may quote a reviewer or name a folder of the machine.
@@ -1316,6 +1333,7 @@ A stream whose run answered that what stops it is outside its folder is not take
 Its owner takes it up, once the fault is mended.
 A stream that stopped for what its work was judged to be, because its analyst ended it, by a word of its owner, or because a stream it was to come after ended short of the trunk, is never taken up that way: time changes none of them.
 The last of these is taken up by what becomes of that other stream, as said next, and that is not one of the two.
+One that spent its attempts or its reviews for a cause in a part of boros may be taken up by a new version of boros, as said after that, and that is not one of the two either.
 
 The reason of a park says what would have to change: `cancelled` is a word of its owner, and `after_ended` is the end of another stream.
 The rules of a stream park one that waits for its start as `after_ended` when they are told, by the command `AfterEnded`, that a stream it was to come after was parked, was cancelled, ended above what its request lets in, or has a log that cannot be read.
@@ -1334,6 +1352,27 @@ Only a stream that is `queued`, `ready` or parked as `after_ended` takes the com
 The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, which is the request that says `replaces`, under "Ask for work".
 A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
 The free places still go to the oldest that may start.
+
+A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
+The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.
+In every other case they refuse it and nothing changes: a stream that was cancelled, also after such a stop, one that waits for an authorization or that its analyst ended, one whose cause lies in the work, and one whose park says no cause or no commit, as in an old log.
+The stream goes on exactly as when its owner takes it up, and `StreamResumed` says in `newVersion` the commit that runs and the part.
+Nothing is counted to make it once: a stream that stops again under that version says that commit in its new park, so the same version is refused, also when its owner took it up or cancelled it in between, and a later one may take it up once more.
+It is no revisit: it uses up none of the two, and does not start their count over.
+The rules compare commits and read no path.
+Whether the new version changed the part is asked by whoever sends the command, before it is sent, with `isPartOfBorosChanged`: it looks for a path of the part, or a file below one, among the paths that changed.
+A part that was recorded with no path is never found changed.
+As boros starts to work, by `boros serve` or by `boros run`, `packages/application/src/new-version.ts` looks once at the parked streams of all its projects, before the entry point gets its moment and before the first pass, and sends that command, as the system, to each stream whose part was changed between the commit it stopped under and the one that runs.
+It looks as boros starts and not at every pass, since a version changes only when a process starts, and it reads the log of every stream of a project, which a pass does not do on purpose.
+For each commit other than the running one under which a part of boros stopped a stream it asks once which paths changed, through the port `CodeOfBoros`, which the git adapter answers from the checkout that this boros runs from; with no such stream, or when the running commit is not known, git is asked nothing.
+The two commits are compared as they are: a part that was changed and put back between them did not change, and a file that was moved or removed changed under its old path.
+The port cannot tell when one of the commits is not there, when boros runs from no checkout, or when the commit of the stop is none that the running one grew from, as after a version was put back: the stream then stays stopped.
+A git that fails is told as a trouble that names both commits, and stops neither the start of boros nor the look at the streams that stopped under another commit; the next start asks again.
+A log that cannot be read is told as a trouble too, and stops no other stream.
+Git is read outside every transaction of the store, so a stream may change meanwhile, as when its owner cancels it, and the rules then refuse the command.
+A boros that dies during the look loses nothing and takes nothing up twice: a stream that was taken up is no longer parked, and the next start finds the others as they were.
+In a project whose queue is stopped, a stream that was taken up this way waits like any other and starts once the stop is over.
+Nothing else in boros sends that command, and the API and the command line give an owner only the plain one.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
@@ -1368,6 +1407,7 @@ Then it goes the same whole way again.
 A run is asked for with everything it needs: the goal of the stream, the step, the checks that will judge it, the route, its limits and what it may touch.
 The application writes the brief.
 An adapter only delivers it.
+The JSON Schema that the answer of a run is asked with holds no limit of length, because the runtimes do not enforce one: the schema that reads the answer does.
 How long a design note named in an intent may be when it is joined to a brief is `maxDesignNoteChars` of the policy, 30,000 characters unless it says otherwise: a longer note is cut, and the cut says that the rest is in the file.
 The notes of one brief share a room of 60,000 characters, which they take in the order in which the intent names them, and a note with no room left is named, to be read in the file, and not shown.
 `packages/application/src/design-notes.ts` finds the notes that an intent names, each a file `docs/design/<name>.md` that stands alone in the text, and makes one text of them.
@@ -1456,11 +1496,12 @@ The store is one port, and one adapter keeps the work in a file.
 The port waits for its answers, so a store on another machine can stand behind it.
 Its tables have versions, and a file that holds work is copied before its tables change.
 
-Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether boros may still do something for it with no word from outside.
+Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether a pass of the work may still do something for it with no word from outside.
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
 So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
-Open are a stream with work ahead of it, one that stopped for a reason that boros takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
+Open are a stream with work ahead of it, one that stopped for a reason outside its work that a pass takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
+One that a part of boros stopped is not open, since no pass takes it up: a boros that starts looks for it once, among every stream of its projects.
 Whoever makes the brief of a plan or of a new plan reads every stream of the project besides, once for each brief, for how long its runs took lately.
 A command that may record a plan reads every stream of its project too, once, for the forecast of what the planned stream costs.
 The store reads no event to tell.
@@ -1728,6 +1769,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the records of a forge: `describeChangeRecords`
 
 - the map of a project: `describeCodeMap`
+
+- what changed in the code of boros: `describeCodeOfBoros`
 
 - the disk: `describeDisk`
 

@@ -45,6 +45,7 @@ export const NAMED_CHANGES = {
 
 export const cancel: StreamCommand = { type: "CancelStream" };
 export const resume: StreamCommand = { type: "ResumeStream" };
+export const resumeForNewVersion: StreamCommand = { type: "ResumeStream", newVersionRuns: true };
 export const authorize: StreamCommand = { type: "AuthorizeStream" };
 
 export const start: StreamCommand = { type: "StartWork" };

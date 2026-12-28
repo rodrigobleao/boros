@@ -85,6 +85,7 @@ describe("a clash that parks its stream", () => {
         type: "StreamParked",
         reason: "attempts_exhausted",
         detail: "The stream changes the same lines as a commit that entered the trunk first.",
+        causeLiesIn: { kind: "work" },
       },
     ]);
     const resumed = told(ONE_TRY, parked.after, resume).after;

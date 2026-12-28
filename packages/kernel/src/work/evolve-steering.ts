@@ -20,6 +20,10 @@ function keptAt(whereStopped: Steady): Steady {
   return "letIn" in whereStopped ? { ...whereStopped, letIn: undefined } : whereStopped;
 }
 
+function withoutNamedPartOfBoros(takenUp: Steady): Steady {
+  return "partOfBoros" in takenUp ? { ...takenUp, partOfBoros: undefined } : takenUp;
+}
+
 /**
  * A stream with work ahead of it may be parked at any moment: while work is under way, or when it
  * would need a run it cannot pay for. It keeps where it stopped. A parked stream that is cancelled
@@ -42,7 +46,15 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
   }
   if (!isUnfinished(state)) return inconsistent(state, event);
   const at = keptAt(state.status === "stopping" ? state.at : state);
-  return { status: "parked", reason: event.reason, detail: event.detail, at };
+  const { reason, detail, causeLiesIn, borosCommit } = event;
+  return {
+    status: "parked",
+    reason,
+    detail,
+    at,
+    ...(causeLiesIn === undefined ? {} : { causeLiesIn }),
+    ...(borosCommit === undefined ? {} : { borosCommit }),
+  };
 }
 
 /** A stream that an agent works for is told to stop: it waits, under the same number, for the last word of that work. */
@@ -70,7 +82,9 @@ export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped
  */
 export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
   return from(state, "parked", event, (parked) =>
-    needsAuthorization(parked) ? inconsistent(parked, event) : resumed(parked, event.repair === true),
+    needsAuthorization(parked)
+      ? inconsistent(parked, event)
+      : withoutNamedPartOfBoros(resumed(parked, event.repair === true)),
   );
 }
 

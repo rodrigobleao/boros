@@ -1,11 +1,24 @@
 import type { MergedStream, PolicyAndMergedStreams } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
-import type { AnalysisOutcome, GateOutcome, Postponed, StreamCommand } from "../work/commands.ts";
+import type {
+  AnalysisOutcome,
+  DiagnosisOutcome,
+  GateOutcome,
+  Postponed,
+  StreamCommand,
+} from "../work/commands.ts";
 import { hasAnythingMoved } from "../work/movement.ts";
+import type { PartOfBoros } from "../work/part-of-boros.ts";
 import type { CommitId, Plan } from "../work/plan.ts";
 import type { Progress } from "../work/progress.ts";
 import { type Finding, NO_USAGE, type RunUsage } from "../work/run.ts";
-import { CLASHING_WITH_TRUNK, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
+import {
+  CLASHING_WITH_TRUNK,
+  DIAGNOSIS,
+  FINDING,
+  OUTSIDE_OF_A_STEP,
+  PARTS_OF_BOROS,
+} from "./walk-examples.ts";
 
 const TWO_MERGED_STREAMS: readonly MergedStream[] = [
   { steps: 1, costMicroUsd: 100_000 },
@@ -49,8 +62,14 @@ export function sealReportAt(turn: number, ask: number, commit: CommitId): Strea
   };
 }
 
+export function partOfBorosNamedAt(turn: number): { partOfBoros?: PartOfBoros } {
+  const partOfBoros = PARTS_OF_BOROS[Math.floor(turn / 3) % PARTS_OF_BOROS.length];
+  return turn % 3 !== 1 || partOfBoros === undefined ? {} : { partOfBoros };
+}
+
 function findingAt(turn: number): Finding {
-  return turn % 2 === 0 ? FINDING : { ...FINDING, needsCurrentTrunk: true };
+  const needsCurrentTrunk = turn % 2 === 0 ? {} : ({ needsCurrentTrunk: true } as const);
+  return { ...FINDING, ...needsCurrentTrunk, ...partOfBorosNamedAt(turn) };
 }
 
 export function findingsAgainstWorkAt(turn: number): Finding[] {
@@ -58,7 +77,11 @@ export function findingsAgainstWorkAt(turn: number): Finding[] {
 }
 
 export function findingsAgainstPlanAt(turn: number, steps: Plan): Finding[] {
-  return [FINDING, { ...findingAt(turn), againstStep: turn % (steps.length + 1) }];
+  return [findingAt(turn), { ...findingAt(turn + 1), againstStep: turn % (steps.length + 1) }];
+}
+
+export function diagnosedAt(turn: number): DiagnosisOutcome {
+  return { kind: "diagnosed", ...DIAGNOSIS, ...partOfBorosNamedAt(turn) };
 }
 
 function refusedAt(turn: number): GateOutcome {
@@ -111,6 +134,15 @@ export function analysesAt(
 }
 
 type RunReport = Extract<StreamCommand, { readonly type: "ReportRun" }>;
+
+export function runWithoutTurnAt(ran: Omit<RunReport, "outcome">, turn: number): RunReport {
+  return {
+    ...ran,
+    usage: { ...ran.usage, turns: 0 },
+    outcome: { kind: "failed", why: "the session could not start", ...partOfBorosNamedAt(turn) },
+    session: `session-${turn}`,
+  };
+}
 
 export function runsStoppedOutsideAt(ran: Omit<RunReport, "outcome">, turn: number): RunReport[] {
   const setup = { gate: "install", detail: `The program said nothing at turn ${turn}.` };

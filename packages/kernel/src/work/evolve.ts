@@ -18,9 +18,9 @@ import {
   afterRunBlockedOutside,
   afterRunWithoutTurn,
   afterSetupCouldNotRun,
-  outsideOfStepsAfterSeal,
+  progressOnceStepSealed,
 } from "./evolve-step.ts";
-import { movementAfterSeal } from "./movement.ts";
+import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { StepFailure } from "./run.ts";
@@ -30,13 +30,14 @@ import { afterEntry, afterTrunkRead, isTrunkRead } from "./trunk.ts";
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPastLimit" | "RunPostponed">;
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
-function afterRun(progress: Progress, event: RunEnded): Progress {
+function afterRun(progress: Progress, event: RunEnded & MayNamePartOfBoros): Progress {
   return {
     ...progressWithoutStatusFields(progress),
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
     session: event.session ?? progress.session,
     runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
     faultOutside: event.type === "RunPostponed" ? progress.faultOutside : undefined,
+    partOfBoros: partNamedByReportOrBefore([event], progress.partOfBoros),
   };
 }
 
@@ -47,9 +48,7 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
  */
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
   return from(state, "sealing", event, (before) => {
-    const outsideOfSteps = outsideOfStepsAfterSeal(before, event);
-    const movement = movementAfterSeal(before);
-    const sealing = { ...before, outsideOfSteps, movement, passedTimeLimit: false };
+    const sealing = progressOnceStepSealed(before, event);
     const isLastStep = sealing.step === sealing.plan.length - 1;
     if (isLastStep) {
       return {

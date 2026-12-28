@@ -30,6 +30,12 @@ function parkedBy(event: Extract<Body, { type: "StreamParked" }>, actor: Actor, 
   return ` by ${whoOf(actor)}`;
 }
 
+function describeNewVersionBehindResume({ newVersion }: Extract<Body, { type: "StreamResumed" }>): string {
+  if (newVersion === undefined) return "";
+  const { borosCommit, part } = newVersion;
+  return ` because of its new version at ${shortCommitShown(borosCommit)}, after a stop whose cause was the ${part.kind} ${oneLine(part.name)}`;
+}
+
 /**
  * What an event of an order says, and who gave the order: the owner, a service, or boros when it
  * took a stream up again by itself. The event before it tells a parking that ends stopped work.
@@ -43,7 +49,7 @@ export function saidOfOrder(event: OrderEvent, actor: Actor, before?: Body): str
     case "StreamParked":
       return `stream parked, ${event.reason}${parkedBy(event, actor, before)}: ${oneLine(event.detail)}`;
     case "StreamResumed":
-      return `stream resumed by ${whoOf(actor)}`;
+      return `stream resumed by ${whoOf(actor)}${describeNewVersionBehindResume(event)}`;
     case "StreamAuthorized":
       return `stream authorized by ${whoOf(actor)} at ${shortCommitShown(event.head)}`;
     case "AfterReplaced":

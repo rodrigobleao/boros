@@ -2,6 +2,7 @@ import { z } from "zod";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { ClashingSchema } from "./clashing-paths.ts";
+import { partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
 import {
   AfterSchema,
@@ -47,8 +48,8 @@ export type Postponed = z.infer<typeof PostponedSchema>;
  * its quota is used up, and the same attempt is made again after `until`.
  */
 const RunOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("succeeded"), summary: SummarySchema }),
-  z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("succeeded"), summary: SummarySchema, ...partNamedFields }),
+  z.object({ kind: z.literal("failed"), why: SummarySchema, ...partNamedFields }),
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   z.object({ kind: z.literal("past_limit"), why: SummarySchema }),
   PostponedSchema,
@@ -114,7 +115,7 @@ export type PlanningOutcome = z.infer<typeof PlanningOutcomeSchema>;
  * off, and one that ended without the answer is `failed`: the step goes on without it.
  */
 const DiagnosisOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("diagnosed"), ...DiagnosisSchema.shape }),
+  z.object({ kind: z.literal("diagnosed"), ...DiagnosisSchema.shape, ...partNamedFields }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   PostponedSchema,
 ]);
@@ -245,7 +246,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     why: SummarySchema.min(1).optional(),
     integrationNotBegun: z.literal(true).optional(),
   }),
-  z.object({ type: z.literal("ResumeStream") }),
+  z.object({ type: z.literal("ResumeStream"), newVersionRuns: z.literal(true).optional() }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({

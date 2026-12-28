@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "id": "price-notes-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 12,
+    "causedBy": "price-notes-command-12",
+    "occurredAt": 1767000720000
+  },
+  "body": {
+    "type": "RunSucceeded",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-s1",
+    "base": "1111111111111111111111111111111111111111",
+    "summary": "The unit is in the name of the price, since a rule refuses the comment.",
+    "partOfBoros": {
+      "kind": "rule",
+      "name": "no-comment",
+      "paths": ["lint-rules/no-comment.grit"]
+    }
+  }
+}

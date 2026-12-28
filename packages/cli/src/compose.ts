@@ -20,8 +20,8 @@ import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
-import { GitWorkspaces, type OtherBoros } from "@boros/workspace-git";
-import { commitOf } from "./commit.ts";
+import { CheckoutOfBoros, GitWorkspaces, type OtherBoros } from "@boros/workspace-git";
+import { commitOf, THIS_BOROS } from "./commit.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { VolumeDisk } from "./disk.ts";
 import type { Machine } from "./doctor-files.ts";
@@ -149,6 +149,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     projects: { find: (id) => projects.find((each) => each.id === id), all: () => projects },
     runtime,
     workspaces,
+    codeOfBoros: new CheckoutOfBoros(THIS_BOROS),
     gates,
     rehearsalTurns: rehearsalTurnsIn(dataDir),
     underWay: underWayOf(runtime, gates),

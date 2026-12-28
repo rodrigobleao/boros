@@ -1,7 +1,7 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
-import { RunVerdictSchema } from "./run-contract.ts";
+import { RunVerdictSchema } from "./run-answer.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 import { zodSays } from "./testing/zod-says.ts";

@@ -2,12 +2,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Application, type Finding, ProjectConfigSchema } from "@boros/application";
-import { InstantSchema, ProjectIdSchema } from "@boros/kernel";
+import { CommitIdSchema, InstantSchema, ProjectIdSchema } from "@boros/kernel";
 import { ClaudeQuota } from "@boros/runtime-claude";
+import { gitOutput } from "@boros/workspace-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compose, type Installation, withPartsOfServing } from "./compose.ts";
 
-vi.mock("./commit.ts", () => ({ commitOf: () => undefined }));
+const checkoutThatRuns = vi.hoisted(() => ({ folder: "" }));
+vi.mock("./commit.ts", () => ({
+  commitOf: () => undefined,
+  get THIS_BOROS() {
+    return checkoutThatRuns.folder;
+  },
+}));
 
 const FOLDER_WITH_NO_ROOM = process.platform === "linux" ? "/proc" : "/dev";
 const NOON = InstantSchema.parse(Date.UTC(2026, 11, 26, 12));
@@ -123,6 +130,26 @@ describe("the disk of an installation", () => {
     rmSync(dataDir, { recursive: true });
     symlinkSync(FOLDER_WITH_NO_ROOM, dataDir);
     expect(await disk.freeBytes()).toBe(0);
+  });
+});
+
+describe("the code of boros, as an installation asks what changed in it", () => {
+  it("is the checkout that this boros runs from, and not the repository of a project", async () => {
+    checkoutThatRuns.folder = join(folder, "boros");
+    mkdirSync(checkoutThatRuns.folder);
+    await gitOutput(checkoutThatRuns.folder, ["init", "--quiet"]);
+    const commitRule = async (rule: string) => {
+      writeFileSync(join(checkoutThatRuns.folder, "a-rule.grit"), rule);
+      await gitOutput(checkoutThatRuns.folder, ["add", "--all"]);
+      await gitOutput(checkoutThatRuns.folder, ["commit", "--quiet", "--message", "Change the rule"]);
+      return CommitIdSchema.parse(await gitOutput(checkoutThatRuns.folder, ["rev-parse", "HEAD"]));
+    };
+    const stoppedUnder = await commitRule("refuse every comment\n");
+    const running = await commitRule("refuse most comments\n");
+
+    expect(await composeUntilTestEnds().codeOfBoros.pathsChangedInBoros(stoppedUnder, running)).toStrictEqual(
+      { kind: "told", paths: ["a-rule.grit"] },
+    );
   });
 });
 

@@ -5,6 +5,7 @@ import type { GateOutcome, GateRefusal, GateThatCouldNotRun, SetupThatCouldNotRu
 import { type CommandOf, type Decision, holdOfPostponedRoute, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { takeNextRung } from "./ladder.ts";
+import { copyPartOfBorosWhenNamed, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { type GatePurpose, MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Progress } from "./progress.ts";
 import type { RunUsage, TimeWentTo } from "./run.ts";
@@ -59,12 +60,14 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
   };
   switch (outcome.kind) {
     case "succeeded":
-      return accept([{ type: "RunSucceeded", ...ran, summary: outcome.summary }]);
+      return accept([
+        { type: "RunSucceeded", ...ran, summary: outcome.summary, ...copyPartOfBorosWhenNamed(outcome) },
+      ]);
     case "failed":
-    case "past_limit":
+    case "past_limit": {
       if (hadNoTurn(usage)) {
         return accept([
-          { type: "RunWithoutTurn", ...ran, why: outcome.why },
+          { type: "RunWithoutTurn", ...ran, why: outcome.why, ...copyPartOfBorosWhenNamed(outcome) },
           ...parkedAfterRunWithoutTurn(state, policy, outcome.why),
         ]);
       }
@@ -75,10 +78,12 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
           ...takeNextRung(state, policy, { kind: "past_limit", ...passed }),
         ]);
       }
+      const partOfBoros = partNamedByReportOrBefore([outcome], state.partOfBoros);
       return accept([
-        { type: "RunFailed", ...ran, why: outcome.why },
-        ...takeNextRung(state, policy, { kind: "run_failed", why: outcome.why }),
+        { type: "RunFailed", ...ran, why: outcome.why, ...copyPartOfBorosWhenNamed(outcome) },
+        ...takeNextRung({ ...state, partOfBoros }, policy, { kind: "run_failed", why: outcome.why }),
       ]);
+    }
     case "out_of_reach":
       return accept([
         { type: "RunOutOfReach", ...ran, why: outcome.why },

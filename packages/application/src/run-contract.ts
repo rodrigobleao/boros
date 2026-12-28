@@ -7,6 +7,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { PART_OF_BOROS_JSON_SCHEMA, PartOfBorosAnswerSchema } from "./part-of-boros-answer.ts";
 import { FetchesSchema } from "./run-fetches.ts";
 
 /**
@@ -199,38 +200,6 @@ export const RunReportSchema = z
   .readonly();
 export type RunReport = z.infer<typeof RunReportSchema>;
 
-const RUN_VERDICT_STATUSES = ["done", "blocked", "out_of_reach", "outside"] as const;
-
-/** What an agent answers at the end of a run of a step. `blocked` is an honest answer, not a fault. */
-export const RunVerdictSchema = z.object({
-  status: z.enum(RUN_VERDICT_STATUSES),
-  summary: z.string().min(1).max(MAX_ENDING_CHARS),
-});
-export type RunVerdict = z.infer<typeof RunVerdictSchema>;
-
-/**
- * The same answer as a JSON Schema, for runtimes that hold the model to one. It carries no length
- * limits because those runtimes do not enforce them: the schema above checks what comes back.
- */
-export const RUN_VERDICT_JSON_SCHEMA = {
-  type: "object",
-  properties: {
-    status: {
-      type: "string",
-      enum: RUN_VERDICT_STATUSES,
-      description:
-        "done when the work of the step is complete and the checks you could run pass. A check you cannot run here is run for you elsewhere: it does not make you blocked, out_of_reach or outside, you finish the work as done, and you name it in your summary. out_of_reach when the only work left in the step is outside what you may change, such as the commit message, the branch or the merge, and your summary says which work that is. blocked only when the work itself cannot be done. outside only when what stops the work is a fault that no change in this folder can mend, in boros, the machine or the setup: your summary says what it is and what shows it",
-    },
-    summary: {
-      type: "string",
-      description:
-        "What you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone",
-    },
-  },
-  required: ["status", "summary"],
-  additionalProperties: false,
-} as const;
-
 export function hasReasonKeptElsewhere(finding: { readonly reasonKeptIn?: string | undefined }): boolean {
   return finding.reasonKeptIn !== undefined && finding.reasonKeptIn.trim() !== "";
 }
@@ -254,6 +223,7 @@ export const ReviewVerdictSchema = z
           reasonKeptIn: z.string().optional(),
           stepAgainstRule: z.number().optional(),
           needsCurrentTrunk: z.boolean().optional(),
+          partOfBoros: PartOfBorosAnswerSchema,
         }),
       )
       .default([]),
@@ -304,6 +274,7 @@ export const REVIEW_VERDICT_JSON_SCHEMA = {
             description:
               "Only for a problem whose repair needs something that the trunk holds now and the commit this change started from does not, such as a file that entered since: true. boros puts the work on the trunk as it is now only when a finding says so. Leave it out for every other problem",
           },
+          partOfBoros: PART_OF_BOROS_JSON_SCHEMA,
         },
         required: ["path", "problem", "evidence"],
         additionalProperties: false,

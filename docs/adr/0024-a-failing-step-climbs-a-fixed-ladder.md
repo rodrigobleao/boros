@@ -64,7 +64,7 @@ for a change that a review sent back.
   starts from a clean one, and a stream that stops there is taken up again from the failed work.
 - "Deliver what is proven and park the rest", the sixth rung of record 0006, is not built. A parked
   stream keeps its sealed steps on its branch and nothing of it enters the trunk. Its risk tier and
-  its review are of the whole change, and a part of a request in the trunk is a change nobody asked
-  for.
+  its review are of the whole change, and nobody asked for a part of a request in the trunk.
 - Also not built: contenders side by side, a diagnosis for a change that is committed, a new plan for
-  one that no review found wrongly asked, and taking a stream up by itself for a reason in its work.
+  one that no review found wrongly asked, and taking a stream up by itself for a reason in its work. A
+  cause in boros is the exception: a version that changed the part at fault takes the stream up once.

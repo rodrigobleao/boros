@@ -35,8 +35,8 @@ const asAna = { headers: { authorization: `Bearer ${ana.token}` } };
 
 const served = vi.hoisted(() => ({ folder: "" }));
 vi.mock("./commit.ts", async (importOriginal) => {
-  const { commitOf: commitOfFolder } = await importOriginal<typeof import("./commit.ts")>();
-  return { commitOf: (folder?: string) => commitOfFolder(folder ?? served.folder) };
+  const original = await importOriginal<typeof import("./commit.ts")>();
+  return { ...original, commitOf: (folder?: string) => original.commitOf(folder ?? served.folder) };
 });
 
 let bench: UpdateBench;

@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "id": "price-notes-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-notes",
+    "sequence": 10,
+    "causedBy": "price-notes-command-10",
+    "occurredAt": 1767000600000
+  },
+  "body": {
+    "type": "StepDiagnosed",
+    "step": 0,
+    "cause": "The brief of the review asks for a comment that a rule refuses.",
+    "evidence": "The review asks for a comment above the price, and the check of the comments refuses it.",
+    "advice": "Say the unit in the name of the price.",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "partOfBoros": {
+      "kind": "brief",
+      "name": "review",
+      "paths": ["packages/application/src/review-brief.ts"]
+    }
+  }
+}

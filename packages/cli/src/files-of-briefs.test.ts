@@ -1,0 +1,86 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { FILES_OF_EACH_BRIEF, RunRequestSchema } from "@boros/application";
+import { describe, expect, it } from "vitest";
+import { listAsksOfAgents } from "./testing/asks-of-agents.ts";
+import { type DeclarationWithWords, findWordsBehind } from "./testing/words-of-briefs.ts";
+
+const REPOSITORY = join(import.meta.dirname, "..", "..", "..");
+const FOLDER_OF_STEP_TEXTS = "packages/cli/skills";
+const inApplication = (name: string) => `packages/application/src/${name}.ts`;
+const nameWords = (name: string, path: string) => `${name} of ${path}`;
+
+const TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ = [
+  nameWords("UnreadableLog", inApplication("log")),
+  nameWords("aboutTheLogOf", inApplication("log")),
+];
+const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
+  nameWords("NO_PLAN", inApplication("carry-out-planning")),
+  nameWords("planOf", inApplication("carry-out-planning")),
+];
+const WORDS_LOOKED_FOR_IN_A_PARK = [
+  nameWords("NO_NEW_PLAN", "packages/kernel/src/work/decide-ladder.ts"),
+  nameWords("saidWithoutNewPlan", "packages/kernel/src/work/decide-ladder.ts"),
+];
+const RECORDING_OF_THE_REQUEST_PROPOSED = { path: inApplication("handle-command"), name: "handleCommand" };
+
+type FollowedWork = {
+  readonly askedBy: string;
+  readonly reachedAndToldToNoAgent: readonly string[];
+  readonly toldToNoAgentWithAllBehind?: readonly DeclarationWithWords[];
+};
+
+const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>> = {
+  review: { askedBy: inApplication("carry-out-review"), reachedAndToldToNoAgent: [] },
+  implement: { askedBy: inApplication("carry-out-run"), reachedAndToldToNoAgent: [] },
+  plan: {
+    askedBy: inApplication("carry-out-planning"),
+    reachedAndToldToNoAgent: TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+  },
+  replan: {
+    askedBy: inApplication("carry-out-replanning"),
+    reachedAndToldToNoAgent: [...REFUSAL_OF_THE_PLAN_THAT_CAME_BACK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
+  },
+  diagnose: { askedBy: inApplication("carry-out-diagnosis"), reachedAndToldToNoAgent: [] },
+  analyze: { askedBy: inApplication("carry-out-analysis"), reachedAndToldToNoAgent: [] },
+  propose: {
+    askedBy: inApplication("propose"),
+    reachedAndToldToNoAgent: [...WORDS_LOOKED_FOR_IN_A_PARK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
+    toldToNoAgentWithAllBehind: [RECORDING_OF_THE_REQUEST_PROPOSED],
+  },
+};
+
+const FILES_BY_WORK: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(FILES_OF_EACH_BRIEF));
+const listFilesOf = (work: string) => FILES_BY_WORK.get(work) ?? [];
+const isWorkOfAgent = (work: string) => RunRequestSchema.unwrap().shape.purpose.safeParse(work).success;
+
+describe("the files that write each brief", () => {
+  it.each(Object.keys(FILES_OF_EACH_BRIEF))("are all in the repository: %s", (work) => {
+    expect(listFilesOf(work).filter((path) => !existsSync(join(REPOSITORY, path)))).toEqual([]);
+  });
+
+  it("have every step text among them", () => {
+    const stepTexts = readdirSync(join(REPOSITORY, FOLDER_OF_STEP_TEXTS));
+    const named = [...FILES_BY_WORK.values()].flat();
+    expect(stepTexts).toContain("review.md");
+    expect(stepTexts.filter((name) => !named.includes(`${FOLDER_OF_STEP_TEXTS}/${name}`))).toEqual([]);
+  });
+
+  it.each(Object.entries(FOLLOWED))(
+    "have among them the file that asks for it and every file whose words it may say: %s",
+    (work, { askedBy, reachedAndToldToNoAgent, toldToNoAgentWithAllBehind }) => {
+      const files = listFilesOf(work);
+      const words = findWordsBehind(REPOSITORY, askedBy, toldToNoAgentWithAllBehind);
+      const leftOut = words.filter(({ path }) => !files.includes(path));
+      expect(files).toContain(askedBy);
+      expect(leftOut.map(({ name, path }) => nameWords(name, path)).sort()).toEqual(
+        [...reachedAndToldToNoAgent].sort(),
+      );
+    },
+  );
+
+  it("are followed from every file of the application that asks an agent for work", () => {
+    const followed = Object.entries(FOLLOWED).map(([work, { askedBy }]) => [work, askedBy]);
+    expect(listAsksOfAgents(REPOSITORY, isWorkOfAgent).sort()).toEqual(followed.sort());
+  });
+});
