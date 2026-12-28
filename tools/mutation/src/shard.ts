@@ -10,6 +10,8 @@ export type ShardAsked = { readonly targets: readonly Target[]; readonly startLi
 
 const SHARD_FORM = /^(\d+)\/(\d+)$/;
 
+const COUNT_OF_SHARDS_FORM = /^[1-9]\d*$/;
+
 const HASH = "sha256";
 
 const VERDICT_COMES_LAST =
@@ -33,6 +35,15 @@ export function shardFromOption(given: string | undefined): Shard | undefined {
 
 export function partFromOption(given: string | undefined): PlaceOfPart | undefined {
   return placeFromOption(given, "--prepare", "part");
+}
+
+export function startedShardsFromOption(given: string | undefined): number | undefined {
+  if (given === undefined) return undefined;
+  if (!COUNT_OF_SHARDS_FORM.test(given))
+    throw new Error(
+      `${given} is not a number of shards: give --needed-of <n>, a whole number above zero, as in --needed-of 8.`,
+    );
+  return Number(given);
 }
 
 function shardOfMutant(mutant: Mutant, count: number): number {

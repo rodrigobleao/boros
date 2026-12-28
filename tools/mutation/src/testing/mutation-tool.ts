@@ -9,9 +9,11 @@ function environmentOutsideARun(): NodeJS.ProcessEnv {
   return env;
 }
 
-export function runMutationTool(args: readonly string[]) {
-  const env = environmentOutsideARun();
-  const ended = spawnSync(process.execPath, [PROGRAM_OF_MUTATION_TOOL, ...args], { env, encoding: "utf8" });
+export function runMutationTool(args: readonly string[], variables: Readonly<Record<string, string>> = {}) {
+  const ended = spawnSync(process.execPath, [PROGRAM_OF_MUTATION_TOOL, ...args], {
+    env: { ...environmentOutsideARun(), ...variables },
+    encoding: "utf8",
+  });
   return { status: ended.status, printed: ended.stdout, usage: ended.stderr };
 }
 

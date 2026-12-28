@@ -61,6 +61,10 @@ export const MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS = 100;
 
 export const MIN_TEST_FILES_TO_PREPARE_IN_PARTS = 100;
 
+export const WRONG_CHANGES_FOR_EACH_SHARD = 80;
+
+export const MIN_SHARDS_NEEDED = 2;
+
 /** The variable in which boros names the file that holds the change of a stream. */
 export const PATCH_VARIABLE = "BOROS_PATCH";
 

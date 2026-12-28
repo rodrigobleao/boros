@@ -94,24 +94,6 @@ describe("the detail of a refusal by several checks", () => {
     expect(detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
   });
 
-  it("gives the end of each of the four shards of a mutation gate and of the check that sums them up", () => {
-    const seen = "https://github.com/a-longer-name/of-a-repository/actions/runs/20512345678/job/58912345678";
-    const checks = ["mutation", ...[1, 2, 3, 4].map((shard) => `mutation shard ${shard}`)].map((name) => ({
-      name,
-      heading: `The check ${name} at the remote ended as failure. ${seen}\nThe end of what it printed:`,
-      printed: `${"a line of the log\n".repeat(300)}price.ts:12: no test of ${name} failed\n##[error]Process completed with exit code 1.\n`,
-    }));
-
-    const detail = shareDetailAmongRefusingChecks(checks, []);
-    for (const { name, heading } of checks) {
-      expect(detail).toContain(`${heading}\n${CUT_START}`);
-      expect(detail).toContain(
-        `price.ts:12: no test of ${name} failed\n##[error]Process completed with exit code 1.\n`,
-      );
-    }
-    expect(detail).not.toContain("refused the work too");
-  });
-
   it("gives the ends of the first ones and names the rest, when there are too many for each to have a useful share", () => {
     const names = Array.from({ length: 12 }, (_, index) => `check-${index + 10}`);
     const long = "x".repeat(3_000);

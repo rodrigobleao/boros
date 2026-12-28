@@ -1,11 +1,12 @@
 import type { PlaceOfPart } from "./preparation-part.ts";
-import { partFromOption, type Shard, shardFromOption } from "./shard.ts";
+import { partFromOption, type Shard, shardFromOption, startedShardsFromOption } from "./shard.ts";
 
 export type PartToPrepare = { readonly part: PlaceOfPart; readonly folder: string };
 
 export type PreparedShard = { readonly shard: Shard; readonly folder: string };
 
 export type WorkAsked =
+  | { readonly kind: "count the needed shards"; readonly startedShards: number }
   | ({ readonly kind: "prepare a part" } & PartToPrepare)
   | ({ readonly kind: "try with prepared parts" } & PreparedShard)
   | { readonly kind: "try"; readonly shard: Shard | undefined };
@@ -14,12 +15,21 @@ type OptionsOfWork = {
   readonly shard?: string | undefined;
   readonly prepare?: string | undefined;
   readonly prepared?: string | undefined;
+  readonly "needed-of"?: string | undefined;
 };
 
 export function workAskedByOptions(options: OptionsOfWork): WorkAsked {
   const shard = shardFromOption(options.shard);
   const part = partFromOption(options.prepare);
   const folder = options.prepared;
+  const startedShards = startedShardsFromOption(options["needed-of"]);
+  if (startedShards !== undefined) {
+    if (shard !== undefined || part !== undefined || folder !== undefined)
+      throw new Error(
+        "--needed-of only says how many shards the change needs, so it does not go with --shard, --prepare or --prepared: give --needed-of <n> without them, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
+      );
+    return { kind: "count the needed shards", startedShards };
+  }
   if (part !== undefined && shard !== undefined)
     throw new Error(
       "--prepare tries no wrong change, so it does not go with --shard: give --prepare <i>/<n> --prepared <folder> to write a part, and --shard <i>/<n> --prepared <folder> in another call to use the parts.",

@@ -1,7 +1,13 @@
 import { z } from "zod";
-import { jobNamed, jobs } from "./verify-workflow.ts";
+import { jobNamed, jobs, type StepOfVerifyWorkflow } from "./verify-workflow.ts";
 
 export type PushedRef = Readonly<{ ref: string; runFoundForTree?: string }>;
+
+export type StateBeforeStep = Readonly<{
+  variables: Readonly<Record<string, string>>;
+  runAttempt: string;
+  hasStepFailed: boolean;
+}>;
 
 type Value = string | boolean;
 type ConditionReading = Readonly<{
@@ -14,6 +20,7 @@ const NeededJobSchema = z.string().optional();
 const WRAPPED = /^\$\{\{(.*)\}\}$/s;
 const TOKENS = /'[^']*'|&&|\|\||[!=]=|[!(),]|[\w.-]+/g;
 const SPACES = /\s+/g;
+const PREFIX_OF_VARIABLES = "env.";
 const STATUS_FUNCTION = /\b(?:always|cancelled|failure|success)\(/;
 
 function tokensOfCondition(condition: string): string[] {
@@ -77,7 +84,8 @@ function evaluateAlternatives(reading: ConditionReading): Value {
   return answer;
 }
 
-function doesConditionHold(reading: ConditionReading): boolean {
+function doesConditionHold(written: string, valueOfName: ConditionReading["valueOfName"]): boolean {
+  const reading = { tokens: tokensOfCondition(WRAPPED.exec(written)?.[1] ?? written), valueOfName };
   const answer = evaluateAlternatives(reading);
   if (reading.tokens.length > 0)
     throw new Error(`The condition goes on after its end: ${reading.tokens.join(" ")}`);
@@ -90,7 +98,6 @@ export function doesJobRunForPush(key: string, push: PushedRef): boolean {
   const didNeededJobRun = needed === undefined || doesJobRunForPush(needed, push);
   if (written === undefined) return didNeededJobRun;
   const isToldOfRun = needed === JOB_THAT_LOOKS_FOR_A_RUN && didNeededJobRun;
-  const condition = WRAPPED.exec(written)?.[1] ?? written;
   const valueOfName = (name: string, given: readonly Value[]) => {
     if (name === "github.ref") return push.ref;
     if (name === "cancelled") return false;
@@ -99,8 +106,19 @@ export function doesJobRunForPush(key: string, push: PushedRef): boolean {
       return isToldOfRun ? (push.runFoundForTree ?? "") : "";
     throw new Error(`These tests do not know what ${name} is in a condition.`);
   };
-  const holds = doesConditionHold({ tokens: tokensOfCondition(condition), valueOfName });
-  return holds && (didNeededJobRun || STATUS_FUNCTION.test(condition));
+  return doesConditionHold(written, valueOfName) && (didNeededJobRun || STATUS_FUNCTION.test(written));
+}
+
+export function doesStepRun({ if: written = "" }: StepOfVerifyWorkflow, state: StateBeforeStep): boolean {
+  if (state.hasStepFailed && !STATUS_FUNCTION.test(written)) return false;
+  if (written === "") return true;
+  return doesConditionHold(written, (name) => {
+    if (name === "always") return true;
+    if (name === "github.run_attempt") return state.runAttempt;
+    if (name.startsWith(PREFIX_OF_VARIABLES))
+      return state.variables[name.slice(PREFIX_OF_VARIABLES.length)] ?? "";
+    throw new Error(`These tests do not know what ${name} is in the condition of a step.`);
+  });
 }
 
 export function jobsRunForPush(push: PushedRef): string[] {

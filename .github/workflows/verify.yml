@@ -19,10 +19,11 @@ permissions:
 
 # COULD_NOT_TELL is the line that boros looks for in the log of a check that failed, as the GitHub
 # adapter declares it, and takes the check then for one that could tell nothing about the change: it is
-# written here once. The mutation gate is tried in MUTATION_SHARDS shards, on as many machines at once.
+# written here once. The mutation gate starts MUTATION_SHARDS shards, and uses as many as the change needs.
 env:
   COULD_NOT_TELL: The mutation gate could tell nothing about this change.
-  MUTATION_SHARDS: 4
+  MUTATION_SHARDS: 16
+  MIN_SHARDS_NEEDED: 2
 
 concurrency:
   group: verify-${{ github.ref }}
@@ -138,8 +139,7 @@ jobs:
       # is here, named by its content. The registry refuses a pull now and then, so it is tried again
       # a few times. When it still refuses, the step says so in a fixed line and fails: boros reads
       # that line in the log, and does not charge the stream for a check that could tell nothing.
-      - &pull-test-image
-        run: |
+      - run: |
           for pause in 0 15 45; do
             sleep "$pause"
             if docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028; then
@@ -279,10 +279,11 @@ jobs:
           exit "$status"
 
   # Makes a wrong change to every line that a stream changed, and wants a test to fail for each. Only
-  # for what boros offers of a stream: the trunk holds what already passed it. The wrong changes are
-  # split into shards that as many machines try at once, and every wrong change is tried in one shard
-  # when all of them name the same split, which the job `mutation` looks at. The list of the matrix
-  # counts to MUTATION_SHARDS.
+  # for what boros offers of a stream: the trunk holds what already passed it. Each shard first counts
+  # the wrong changes of the whole change, and with them the shards that are needed. The wrong changes are
+  # split among those, on as many machines at once, and every wrong change is tried in one of them when all
+  # of them name the same split, which the job `mutation` looks at. The list of the matrix counts to
+  # MUTATION_SHARDS.
   mutation-shard:
     if: startsWith(github.ref, 'refs/heads/boros/checks/')
     name: mutation shard ${{ matrix.shard }}
@@ -291,7 +292,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,63 +303,105 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - *pull-test-image
+      - run: pnpm install --frozen-lockfile --filter @boros/mutation...
+      - name: Count the wrong changes of the whole change, and the shards that they need
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation"
+          set +e
+          node tools/mutation/src/cli.ts --since origin/main --needed-of "$MUTATION_SHARDS" | tee "$RUNNER_TEMP/counted"
+          status=${PIPESTATUS[0]}
+          set -e
+          count=$(sed -n 's/^Wrong changes that the change offers: //p' "$RUNNER_TEMP/counted")
+          needed=$(sed -n 's/^Shards that the change needs: //p' "$RUNNER_TEMP/counted")
+          if [ "$status" -ne 0 ] || ! [[ "$count" =~ ^[0-9]+$ ]] || ! [[ "$needed" =~ ^[1-9][0-9]?$ ]] ||
+            [ "$needed" -lt "$MIN_SHARDS_NEEDED" ] || [ "$needed" -gt "$MUTATION_SHARDS" ]; then
+            echo 2 > "$RUNNER_TEMP/mutation/status"
+            echo "This shard could not learn how many shards the change needs, so it tries nothing."
+            echo "$COULD_NOT_TELL"
+            exit 1
+          fi
+          echo "$count" > "$RUNNER_TEMP/mutation/wrong-changes"
+          echo "$needed" > "$RUNNER_TEMP/mutation/needed-shards"
+          size="the change offers $count wrong changes, which need the first $needed of the $MUTATION_SHARDS shards"
+          if [ "$SHARD" -gt "$needed" ]; then
+            echo 0 > "$RUNNER_TEMP/mutation/status"
+            echo "Shard $SHARD is not needed: $size."
+            exit 0
+          fi
+          echo "Shard $SHARD is needed: $size."
+          echo "SHARD_IS_NEEDED=yes" >> "$GITHUB_ENV"
+          echo "NEEDED_SHARDS=$needed" >> "$GITHUB_ENV"
+      - if: env.SHARD_IS_NEEDED == 'yes'
+        run: pnpm install --frozen-lockfile
+      - name: Pull the image of the tests
+        if: env.SHARD_IS_NEEDED == 'yes'
+        run: |
+          for pause in 0 15 45; do
+            sleep "$pause"
+            if docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028; then
+              exit 0
+            fi
+          done
+          echo "The image of the tests could not be pulled, so this check could tell nothing about this change."
+          exit 1
       - name: Prepare a part of a large change
+        if: env.SHARD_IS_NEEDED == 'yes'
         continue-on-error: true
         timeout-minutes: 20
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm mutation --since origin/main --most 3000 --prepare "$SHARD/$MUTATION_SHARDS" --prepared "$RUNNER_TEMP/own-part"
-      - name: Keep the part for all shards, only in the first attempt of the run
-        if: github.run_attempt == '1'
+        run: pnpm mutation --since origin/main --most 3000 --prepare "$SHARD/$NEEDED_SHARDS" --prepared "$RUNNER_TEMP/own-part"
+      - name: Keep the part for all needed shards, only in the first attempt of the run
+        if: env.SHARD_IS_NEEDED == 'yes' && github.run_attempt == '1'
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-part-${{ matrix.shard }}
-          path: ${{ runner.temp }}/own-part/part-${{ matrix.shard }}-of-${{ env.MUTATION_SHARDS }}.json
+          path: ${{ runner.temp }}/own-part/part-${{ matrix.shard }}-of-${{ env.NEEDED_SHARDS }}.json
           if-no-files-found: ignore
           overwrite: false
           retention-days: 1
       - &decide-to-look-for-parts
-        name: Decide whether to look for the parts of all shards, and wait before a new look
-        if: env.LOOK_FOR_PARTS != 'no'
+        name: Decide whether to look for the parts of all needed shards, and wait before a new look
+        if: env.SHARD_IS_NEEDED == 'yes' && env.LOOK_FOR_PARTS != 'no'
         continue-on-error: true
         timeout-minutes: 5
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          if ! [ -e "$RUNNER_TEMP/own-part/part-$SHARD-of-$MUTATION_SHARDS.json" ]; then
+          if ! [ -e "$RUNNER_TEMP/own-part/part-$SHARD-of-$NEEDED_SHARDS.json" ]; then
             echo "This shard wrote no part, so it looks for none."
             echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
             exit 0
           fi
           missing=""
-          for part in $(seq 1 "$MUTATION_SHARDS"); do
-            if ! jq --exit-status .index "$RUNNER_TEMP/parts/part-$part-of-$MUTATION_SHARDS.json" > /dev/null 2>&1; then
+          for part in $(seq 1 "$NEEDED_SHARDS"); do
+            if ! jq --exit-status .index "$RUNNER_TEMP/parts/part-$part-of-$NEEDED_SHARDS.json" > /dev/null 2>&1; then
               missing="$missing $part"
             fi
           done
           if [ -z "$missing" ]; then
-            echo "All the $MUTATION_SHARDS parts are here."
+            echo "All the $NEEDED_SHARDS parts are here."
             echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
             exit 0
           fi
           pauses=(0 20 40 60 80 100 120 140)
           taken=${PAUSES_TAKEN:-0}
           if [ "$taken" -ge "${#pauses[@]}" ]; then
-            echo "The time to look is over, and these of the $MUTATION_SHARDS parts are not here:$missing."
+            echo "The time to look is over, and these of the $NEEDED_SHARDS parts are not here:$missing."
             echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
             exit 0
           fi
-          echo "These of the $MUTATION_SHARDS parts are not here:$missing. The next look is in ${pauses[taken]} s."
+          echo "These of the $NEEDED_SHARDS parts are not here:$missing. The next look is in ${pauses[taken]} s."
           sleep "${pauses[taken]}"
           echo "LOOK_FOR_PARTS=yes" >> "$GITHUB_ENV"
           echo "PAUSES_TAKEN=$((taken + 1))" >> "$GITHUB_ENV"
       - &look-for-parts
-        name: Look for the parts of all shards
-        if: env.LOOK_FOR_PARTS == 'yes'
+        name: Look for the parts of all needed shards
+        if: env.SHARD_IS_NEEDED == 'yes' && env.LOOK_FOR_PARTS == 'yes'
         continue-on-error: true
         timeout-minutes: 2
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -383,15 +426,16 @@ jobs:
       - *decide-to-look-for-parts
       # A large change is tried at up to this many places, not at the few hundred of a quick round: a
       # change that large is where a gap hides. The limit counts over the whole change, before it is
-      # split, so a change too large for it is refused in every shard. When the tool reaches no
+      # split, so a change too large for it is refused in every needed shard. When the tool reaches no
       # verdict, with code 2, the step says so in the fixed line and still fails. What it printed and
       # how it ended are kept for the job `mutation`, which reports for every shard.
-      - env:
+      - if: env.SHARD_IS_NEEDED == 'yes'
+        env:
           SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p "$RUNNER_TEMP/mutation"
           set +e
-          pnpm mutation --since origin/main --most 3000 --shard "$SHARD/$MUTATION_SHARDS" --prepared "$RUNNER_TEMP/parts" | tee "$RUNNER_TEMP/mutation/output"
+          pnpm mutation --since origin/main --most 3000 --shard "$SHARD/$NEEDED_SHARDS" --prepared "$RUNNER_TEMP/parts" | tee "$RUNNER_TEMP/mutation/output"
           status=${PIPESTATUS[0]}
           set -e
           echo "$status" > "$RUNNER_TEMP/mutation/status"
@@ -407,11 +451,12 @@ jobs:
           retention-days: 1
 
   # The check that boros reads under the name `mutation`, which a project names as certain. It passes
-  # only when every shard passed and all name the same split. When a shard refused the change, it prints
-  # the closing lines of each such shard and fails, so that the end of its own log says what to fix. When
-  # none refused and one reached no verdict, or did not run, or ended before it said one, or named another
-  # split than the others, it says so in the fixed line: boros then does not charge the stream, and reads
-  # the shard that the forge ended for itself.
+  # only when every shard passed, all name the same count of wrong changes and the same number of needed
+  # shards, and every needed one names the same split. When a shard refused the change, it prints the
+  # closing lines of each such shard and fails, so that the end of its own log says what to fix. When none
+  # refused and one reached no verdict, or did not run, or ended before it said one, or named another
+  # count, number or split than the others, it says so in the fixed line: boros then does not charge the
+  # stream, and reads the shard that the forge ended for itself.
   mutation:
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/boros/checks/') }}
     needs: mutation-shard
@@ -425,14 +470,9 @@ jobs:
           path: shards
       - run: |
           refused=""
-          blind=""
           for shard in $(seq 1 "$MUTATION_SHARDS"); do
-            status=$(cat "shards/mutation-shard-$shard/status" 2>/dev/null || echo none)
-            case "$status" in
-              0) ;;
-              1) refused="$refused $shard" ;;
-              *) blind="$blind $shard" ;;
-            esac
+            status=$(cat "shards/mutation-shard-$shard/status" 2>/dev/null || true)
+            if [ "$status" = 1 ]; then refused="$refused $shard"; fi
           done
           if [ -n "$refused" ]; then
             echo "The mutation gate refused this change in these of its $MUTATION_SHARDS shards:$refused."
@@ -443,22 +483,40 @@ jobs:
             done
             exit 1
           fi
-          if [ -n "$blind" ]; then
-            echo "These of the $MUTATION_SHARDS shards reached no verdict:$blind."
-            echo "$COULD_NOT_TELL"
-            exit 1
-          fi
-          named=""
-          differ=""
+          wrong=""
+          count=""
+          needed=""
+          split=""
           for shard in $(seq 1 "$MUTATION_SHARDS"); do
-            split=$(sed -n '/^Split of the wrong changes: /{s///p;q;}' "shards/mutation-shard-$shard/output" || true)
-            named="$named"$'\n'"Shard $shard of $MUTATION_SHARDS names ${split:-no split}."
-            if [ "$shard" -eq 1 ]; then common="$split"; fi
-            if [ -z "$split" ] || [ "$split" != "$common" ]; then differ=yes; fi
+            left="shards/mutation-shard-$shard"
+            status=$(cat "$left/status" 2>/dev/null || true)
+            own_count=$(cat "$left/wrong-changes" 2>/dev/null || true)
+            own_needed=$(cat "$left/needed-shards" 2>/dev/null || true)
+            own_split=$(sed -n '/^Split of the wrong changes: /{s///p;q;}' "$left/output" 2>/dev/null || true)
+            problem=""
+            if [ -z "$status" ]; then
+              problem="left no status"
+            elif [ "$status" != 0 ]; then
+              problem="reached no verdict"
+            elif ! [[ "$own_count" =~ ^[0-9]+$ ]]; then
+              problem="names no count of the wrong changes"
+            elif ! [[ "$own_needed" =~ ^[1-9][0-9]?$ ]] ||
+              [ "$own_needed" -lt "$MIN_SHARDS_NEEDED" ] || [ "$own_needed" -gt "$MUTATION_SHARDS" ]; then
+              problem="names no number of needed shards from $MIN_SHARDS_NEEDED to $MUTATION_SHARDS"
+            elif [ "$own_count" != "${count:=$own_count}" ]; then
+              problem="counted $own_count wrong changes, and a shard before it counted $count"
+            elif [ "$own_needed" != "${needed:=$own_needed}" ]; then
+              problem="says that $own_needed shards are needed, and a shard before it says $needed"
+            elif [ "$shard" -le "$needed" ] && [ -z "$own_split" ]; then
+              problem="is needed and names no split"
+            elif [ "$shard" -le "$needed" ] && [ "$own_split" != "${split:=$own_split}" ]; then
+              problem="names the split $own_split, and a shard before it names $split"
+            fi
+            if [ -n "$problem" ]; then wrong="$wrong"$'\n'"Shard $shard of $MUTATION_SHARDS $problem."; fi
           done
-          if [ -n "$differ" ]; then
-            echo "The shards do not all name the same split, so some wrong changes may have been tried in none:$named"
+          if [ -n "$wrong" ]; then
+            echo "The shards do not show that every wrong change was tried:$wrong"
             echo "$COULD_NOT_TELL"
             exit 1
           fi
-          echo "Every one of the $MUTATION_SHARDS shards passed, and all name the same split: $common."
+          echo "Every one of the $MUTATION_SHARDS shards passed. For $count wrong changes $needed shards were needed, and all of those name the same split: $split."

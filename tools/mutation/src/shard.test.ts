@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mutant, MutantKind } from "./mutant.ts";
 import type { Target } from "./outcome.ts";
-import { shardFromOption, targetsAskedOfShard } from "./shard.ts";
+import { shardFromOption, startedShardsFromOption, targetsAskedOfShard } from "./shard.ts";
 
 const KINDS: readonly MutantKind[] = ["condition", "statement", "text", "argument"];
 
@@ -74,6 +74,32 @@ describe("the shard that --shard names", () => {
     ])
       expect(() => shardFromOption(given), given).toThrow(`${given} is not a shard`);
   });
+});
+
+describe("the number of started shards that --needed-of names", () => {
+  it("is none when the option is not given", () => {
+    expect(startedShardsFromOption(undefined)).toBeUndefined();
+  });
+
+  it.each([
+    ["1", 1],
+    ["9", 9],
+    ["16", 16],
+    ["100", 100],
+  ])("is a whole number above zero, as %s", (given, startedShards) => {
+    expect(startedShardsFromOption(given)).toBe(startedShards);
+  });
+
+  it.each(["0", "00", "04", "-4", "+4", "1.5", "4x", "x4", "1x4", "4/4", "1e1", "0x10", " 4", "4 ", "x", ""])(
+    "is refused, saying what to give, for '%s'",
+    (given) => {
+      expect(() => startedShardsFromOption(given)).toThrow(
+        new Error(
+          `${given} is not a number of shards: give --needed-of <n>, a whole number above zero, as in --needed-of 8.`,
+        ),
+      );
+    },
+  );
 });
 
 describe("the wrong changes of each shard", () => {

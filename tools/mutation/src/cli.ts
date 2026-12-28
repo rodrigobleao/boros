@@ -6,15 +6,22 @@ import {
   EXIT_OK,
   EXIT_REFUSED,
   MAX_MUTANTS,
+  MIN_SHARDS_NEEDED,
   MIN_TEST_FILES_TO_PREPARE_IN_PARTS,
   MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS,
   PATCH_VARIABLE,
+  WRONG_CHANGES_FOR_EACH_SHARD,
 } from "./constants.ts";
 import { refuseUnfit } from "./fit.ts";
 import { isInsideARun } from "./inside-a-run.ts";
 import type { ChangeOfProject } from "./large-change.ts";
+import {
+  sayNeededShards,
+  WORDS_BEFORE_COUNT_OF_WRONG_CHANGES,
+  WORDS_BEFORE_NEEDED_SHARDS,
+} from "./needed-shards.ts";
 import { countIn, limited, offeredIn, touchedBy } from "./offer.ts";
-import type { Outcome, Round } from "./outcome.ts";
+import type { Outcome, Round, Target } from "./outcome.ts";
 import { writeOutcomesFile } from "./outcomes-file.ts";
 import { readPatch } from "./patch.ts";
 import { preparePartOfLargeChange } from "./prepare-part.ts";
@@ -36,6 +43,7 @@ const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root 
                      [--shard <i>/<n>]
                      [--outcomes <file>]
                      [--prepare <i>/<n>] [--prepared <folder>]
+                     [--needed-of <n>]
 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
 the package each one is in. It fails when a test does not notice one of them.
@@ -73,6 +81,13 @@ With --prepared, a shard prints one line that names its split: "${WORDS_BEFORE_N
 and the name of the joined preparation, or "${NAME_OF_SPLIT_BY_HASH}". The shards count together only when all of
 them name the same split.
 
+--needed-of n tries nothing, prepares nothing and starts no test. It says how many of the n shards
+that a pipeline started the change needs: one for each ${WRONG_CHANGES_FOR_EACH_SHARD} wrong changes, rounded up, at least ${MIN_SHARDS_NEEDED} and at
+most n. It counts what the change offers before --most leaves any out. It prints two lines, each with
+its number at the end: "${WORDS_BEFORE_COUNT_OF_WRONG_CHANGES}" and "${WORDS_BEFORE_NEEDED_SHARDS}".
+The needed shards are then called with --shard i/needed and --prepare i/needed: --needed-of does not
+go with --shard, --prepare or --prepared in one call.
+
 Inside a run of boros, the test files that ${SETTINGS_FILE} names under notInARun are not run.
 
 --outcomes writes every wrong change that was tried, with its file, its line, what was done and its
@@ -96,6 +111,7 @@ const OPTIONS = {
   shard: { type: "string" },
   prepare: { type: "string" },
   prepared: { type: "string" },
+  "needed-of": { type: "string" },
   outcomes: { type: "string" },
 } as const;
 
@@ -131,6 +147,16 @@ function sayVerdictForExitCode(found: Found, outcomesPath: string | undefined): 
   return verdict.passes ? EXIT_OK : EXIT_REFUSED;
 }
 
+function sayNeededShardsForExitCode(
+  offered: readonly Target[],
+  startedShards: number,
+  outcomesPath: string | undefined,
+): number {
+  sayNeededShards({ wrongChanges: countIn(offered), startedShards }, say);
+  writeOutcomesWhenAsked(outcomesPath, []);
+  return EXIT_OK;
+}
+
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: OPTIONS });
   const root = resolve(values.root ?? ".");
@@ -149,6 +175,8 @@ async function main(): Promise<number> {
   if (proven > 0)
     say(`Mutation: changed lines left out, since the proof of the sweep covers them: ${proven}.`);
   const { targets: offered, excused, unkinded, lines } = offeredIn(root, left, settings);
+  if (work.kind === "count the needed shards")
+    return sayNeededShardsForExitCode(offered, work.startedShards, values.outcomes);
   const targets = limited(offered, most);
   const notTried = countIn(offered) - countIn(targets);
   const change = { root, patch, targets, settings, insideARun: isInsideARun(process.env) };

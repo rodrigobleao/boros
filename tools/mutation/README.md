@@ -68,13 +68,15 @@ A project may keep that line as a script of its `package.json`:
 | `--shard <i>/<n>`     | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.                                                                               |
 | `--prepare <i>/<n>`   | Tries nothing: runs part i of the test files on the code as it is, for the shards to use. Nothing is run or written for a small change. See "Prepare once for many shards".           |
 | `--prepared <folder>` | Where `--prepare` writes its part, and where `--shard` finds the parts. A shard that refuses them says why and prepares by itself, and each shard prints a line that names its split. |
+| `--needed-of <n>`     | Tries nothing: says how many of the n shards that a pipeline started the change needs. See "How many shards a change needs".                                                          |
 | `--outcomes <file>`   | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                                                                                            |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
 with 2 when it could tell nothing, with the reason in its last line: a runner that cannot run, a
 project that it cannot judge, settings that it cannot read, options that do not go together. With
-`--prepare` it judges nothing, and ends with 0 when its part is written or the change is small. Inside a
+`--prepare` it judges nothing, and ends with 0 when its part is written or the change is small. With
+`--needed-of` it judges nothing either, and ends with 0 when it said how many shards are needed. Inside a
 run it also ends with 0 over wrong changes that it could not judge there: see "Inside a run of boros".
 
 A large change may be split across machines with `--shard`. Each wrong change goes to one part by a
@@ -88,7 +90,7 @@ With `--outcomes` the tool also writes a list to the file named, one entry for e
 tried in this run: its `file`, its `line`, what was done (`shown`) and its `result`. The result is
 `noticed`, `timed out`, `unnoticed`, `unreached` (no test of the package runs that code), `unheld` (the
 tests of the package pass even with the file broken at its top) or `unjudged` (left to the forge, only
-inside a run of boros). The first two count as noticed, and the last as neither. The list is written whether the change passes or is refused, and is empty when there was nothing to try, as with `--prepare`. When the
+inside a run of boros). The first two count as noticed, and the last as neither. The list is written whether the change passes or is refused, and is empty when there was nothing to try, as with `--prepare` and `--needed-of`. When the
 tool could tell nothing, it writes no file. What it prints and how it ends are the same with the option
 and without it.
 
@@ -155,6 +157,43 @@ passes, and no shard can know it alone. So whoever starts the shards compares th
 differ the change was not judged. The words before the name are `WORDS_BEFORE_NAME_OF_SPLIT` and the name
 `hash` is `NAME_OF_SPLIT_BY_HASH`, both in `src/prepared-shard.ts`.
 
+### How many shards a change needs
+
+A pipeline says how many machines it starts before it knows the change. Each of them can ask how many the
+change needs, and end at once when its own number is above that:
+
+```sh
+node ../boros/tools/mutation/src/cli.ts --since main --needed-of 8
+```
+
+The call tries nothing, prepares nothing, starts no test and ends with 0. It prints two lines, each with
+its number at the end:
+
+```text
+Wrong changes that the change offers: 161
+Shards that the change needs: 3
+```
+
+When the proof of the sweep covers some of the changed lines, a line before these two says how many, as in
+every other call: they are in neither number.
+
+The first number counts the whole change, as the shards would share it, before `--most` leaves any out. The
+second comes from the first and from n alone: one shard for each 80 wrong changes, rounded up, at least 2
+and at most n. So 0 to 160 wrong changes need 2 shards and 161 need 3, and with n = 1 the answer is 1. Every
+machine that asks with the same n at the same commit gets the same two numbers.
+
+**The shards that are needed are then called with that number**, and not with the number that was started:
+`--prepare <i>/<needed>` and `--shard <i>/<needed>`, with i from 1 to it. When all of them name the same
+split, every wrong change is tried in exactly one of them. `--needed-of` does not go with `--shard`,
+`--prepare` or `--prepared` in one call.
+
+The call needs only what the tool itself needs: the packages of the project need not be installed yet, and
+nobody looks for its vitest. When the change or the project cannot be judged for another reason, it ends
+with 2, says why and prints neither line.
+
+The words before the numbers are `WORDS_BEFORE_COUNT_OF_WRONG_CHANGES` and `WORDS_BEFORE_NEEDED_SHARDS`,
+both in `src/needed-shards.ts`.
+
 ## Run it in a pipeline
 
 The project and boros are checked out side by side, and the history of the project comes whole, for
@@ -192,44 +231,55 @@ jobs:
 ### On several machines
 
 A large change is tried sooner by several shards, and sooner still when they prepare it together, as "Prepare
-once for many shards" says. The shards themselves are the machines that prepare. With four of them, shard 2
-does this, after the checkouts and the installs above:
+once for many shards" says. The shards themselves are the machines that prepare. A small change needs only a
+few of them, so each shard first asks how many the change needs, as "How many shards a change needs" says.
+With sixteen shards started and three of them needed, shard 2 does this, after the checkouts and the install
+of what the tool itself needs:
 
-1. It prepares its part: `--since origin/main --prepare 2/4 --prepared <a folder of its own>`. Every call of
-   every shard gets the same `--since`, and the same `--most` when there is one: parts made for other wrong
-   changes are refused.
-2. When a part was written, it uploads the file `part-2-of-4.json`, under a name that only this shard uses.
+1. It counts: `--since origin/main --needed-of 16`, before it installs the project or runs a test. It keeps
+   the two numbers that the call prints, for the job below. When the call ends with 2, or prints no number
+   that can be read, the shard fails and tries nothing: with a number of its own it could split the wrong
+   changes another way than the others.
+2. Its number is not above the three that are needed, so it goes on and installs the project. Shards 4 to 16
+   end here: each says that it is not needed and passes, and keeps its two numbers for the job below too.
+3. It prepares its part: `--since origin/main --prepare 2/3 --prepared <a folder of its own>`. Every call of
+   every shard gets the same `--since`, and from here on the same `--most` when there is one: parts made for
+   other wrong changes are refused.
+4. When a part was written, it uploads the file `part-2-of-3.json`, under a name that only this shard uses.
    For a small change none is written, so nothing is uploaded and nothing is waited for.
-3. When it wrote a part, it looks for the four parts and brings them into another folder, which holds nothing
+5. When it wrote a part, it looks for the three parts and brings them into another folder, which holds nothing
    else. It looks at once, then after pauses that grow, and stops when all are there or the time for it is
    over: ten minutes in the pipeline of boros.
-4. It tries its wrong changes: `--since origin/main --shard 2/4 --prepared <the folder of all parts>`. It keeps
+6. It tries its wrong changes: `--since origin/main --shard 2/3 --prepared <the folder of all parts>`. It keeps
    what this call prints and how it ended, for the job below.
 
-Steps 1 to 3 only save time, so none of them may fail the shard or go on without a limit, and step 4 runs
+Steps 3 to 5 only save time, so none of them may fail the shard or go on without a limit, and step 6 runs
 whatever became of them.
 
 **When a part is missing**, since a machine was slow or its preparation failed, a shard stops looking, says in
-step 4 which part it lacks, prepares by itself and takes its wrong changes by the hash. When all shards lack
-it, all name the split `hash`, and the round counts as any other. When it came in time for some of them only,
-their splits differ, and the round does not count.
+step 6 which part it lacks, prepares by itself and takes its wrong changes by the hash. When all needed
+shards lack it, all name the split `hash`, and the round counts as any other. When it came in time for some of
+them only, their splits differ, and the round does not count.
 
-**A last job looks at all shards.** It waits for them, and passes only when each one ended with 0 and all of
-them name the same split, in the line that "Prepare once for many shards" shows. When a shard refused the
-change, the change is refused, whatever the splits are. When the splits differ, or a shard names none, the
-change was not judged: start the round again.
+**A last job looks at all sixteen shards**, needed or not. It waits for them, and passes only when each one
+ended with 0, all of them name the same count of wrong changes and the same number of needed shards, and every
+needed one names the same split, in the line that "Prepare once for many shards" shows. When a shard refused
+the change, the change is refused, whatever the counts and the splits are. When a count, a number or a split
+differs, when a needed shard names no split, or when a shard reached no verdict or left nothing, the change was
+not judged: start the round again. A shard that left nothing counts also when it seems not to be needed, since
+nobody knows what it counted.
 
 **A part that was uploaded is never replaced**, and a shard that is run again uploads none. The times in a new
 part would be others, and so would the split, while the other shards ended with the first one. With the parts
 as they were, it finds what they found and splits as they did.
 
-**Do not make the parts in a job that the shards wait for** when something reads the checks listed so far, as
-boros does. GitHub lists a job that waits for another only once that one ended. Between the two, every check
-in the list may have passed while no shard is there yet, and a change that nothing judged would be let
+**Do not count or make the parts in a job that the shards wait for** when something reads the checks listed so
+far, as boros does. GitHub lists a job that waits for another only once that one ended. Between the two, every
+check in the list may have passed while no shard is there yet, and a change that nothing judged would be let
 through. With the shards listed from the start there is no such moment. Where nothing reads the list before
-the end, such a job works too, and no shard has to look for the parts.
+the end, such a job works too, and no shard has to count or to look for the parts.
 
-The workflow of boros does all this in the jobs `mutation-shard` and `mutation` of
+The workflow of boros does all this, with sixteen shards, in the jobs `mutation-shard` and `mutation` of
 `.github/workflows/verify.yml`.
 
 ## Run it as a gate of boros

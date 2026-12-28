@@ -19,6 +19,11 @@ describe("the work that the options ask for", () => {
       { prepare: "3/4", prepared: "parts" },
       { kind: "prepare a part", part: { index: 3, count: 4 }, folder: "parts" },
     ],
+    [
+      "how many of the started shards are needed, with --needed-of",
+      { "needed-of": "16" },
+      { kind: "count the needed shards", startedShards: 16 },
+    ],
   ])("is %s", (_, options, asked) => {
     expect(workAskedByOptions(options)).toEqual(asked);
   });
@@ -41,5 +46,19 @@ describe("the work that the options ask for", () => {
     ],
   ])("is none for %s, and the refusal says how to ask", (_, options, refusal) => {
     expect(() => workAskedByOptions(options)).toThrow(new Error(refusal));
+  });
+
+  it.each([
+    ["--shard", { shard: "1/4" }],
+    ["--prepare", { prepare: "1/4" }],
+    ["--prepared", { prepared: "parts" }],
+    ["--shard and --prepared", { shard: "1/4", prepared: "parts" }],
+    ["--prepare and --prepared", { prepare: "1/4", prepared: "parts" }],
+  ])("is none for --needed-of with %s, and the refusal says how to ask", (_, options) => {
+    expect(() => workAskedByOptions({ ...options, "needed-of": "4" })).toThrow(
+      new Error(
+        "--needed-of only says how many shards the change needs, so it does not go with --shard, --prepare or --prepared: give --needed-of <n> without them, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
+      ),
+    );
   });
 });
