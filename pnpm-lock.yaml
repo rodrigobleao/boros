@@ -1283,8 +1283,8 @@ packages:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
 
-  node-forge@1.4.5:
-    resolution: {integrity: sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA==}
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
     engines: {node: '>= 6.13.0'}
 
   object-assign@4.1.1:
@@ -1610,7 +1610,7 @@ snapshots:
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
-      node-forge: 1.4.5
+      node-forge: 1.5.0
       zod: 4.6.7
 
   '@anthropic-ai/sdk@1.23.0(zod@4.6.7)':
@@ -2173,7 +2173,7 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
-  node-forge@1.4.5: {}
+  node-forge@1.5.0: {}
 
   object-assign@4.1.1: {}
 
