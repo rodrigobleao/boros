@@ -14,7 +14,6 @@ import { callsIn, everyDeath, mortal } from "../testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, type TestApplication, testApplication } from "../testing/fakes.ts";
 import type { FakeGate } from "../testing/gate-rounds.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
-import { runPastPauses } from "../testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell } from "../testing/requests.ts";
 
 const WAIT_MS = 10 * MS_PER_MINUTE;
@@ -29,7 +28,6 @@ const project = ProjectConfigSchema.parse({
 });
 
 const ABORTED: FakeGate = { kind: "ended_by_signal", exitCode: 134, printed: "" };
-const REFUSED: FakeGate = { kind: "refused", printed: "the registry is unreachable" };
 const PASSED: FakeGate = { kind: "passed" };
 const FINDINGS = "src/books.ts:3 expected 2, got 3";
 const PARKED_FOR_IT = {
@@ -179,34 +177,6 @@ describe("what is said of a setup command that could not run", () => {
     const kept = `first\n${"x".repeat(MAX_GATE_DETAIL_CHARS - 6 - CUT_MARK.length)}${CUT_MARK}`;
     expect(kept).toHaveLength(MAX_GATE_DETAIL_CHARS);
     expect(await detailInTheLog(detail)).toBe(kept);
-  });
-});
-
-describe("a stream whose setup prints why and ends with 1 before its run", () => {
-  it("tries it again, and goes on to the trunk when it passes then", async () => {
-    const { app, clock } = await streamThatMet(worldWithFault({ beforeAttempt: 1, ended: PASSED }));
-    expect((await statusOf(app, stream)).status).toBe("merged");
-
-    const world = new FakeWorld();
-    let tries = 0;
-    world.onGates = () =>
-      tries++ === 0 ? { kind: "failed", gate: "install", detail: "no registry" } : { kind: "passed" };
-    const refusedOnce = testApplication({ clock, project, world });
-    await plan(refusedOnce, stream, oneStep);
-    await runPastPauses(refusedOnce, clock);
-    expect((await statusOf(refusedOnce, stream)).status).toBe("merged");
-    expect(await typesOf(refusedOnce)).toEqual(await typesOf(app));
-  });
-
-  it("is parked for the effect that kept failing, and not as could_not_run", async () => {
-    const clock = handClock();
-    const app = testApplication({ clock, project });
-    app.world.onGate = ({ name }) => (name === "install" ? REFUSED : PASSED);
-    await plan(app, stream, oneStep);
-    await runPastPauses(app, clock);
-    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
-    expect(setupsBeforeRuns(app)).toBe(3);
-    expect(await typesOf(app)).toEqual(["StreamPlanned", "RunStarted", "StreamParked"]);
   });
 });
 

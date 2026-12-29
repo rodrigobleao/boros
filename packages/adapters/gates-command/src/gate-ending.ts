@@ -1,4 +1,4 @@
-import type { EndingOfGate, GateSpec, OutcomeOfGateNotPassed } from "@boros/application";
+import type { EndingOfGate, GateOfRound, GateSpec, OutcomeOfGateNotPassed } from "@boros/application";
 import type { ExecResult } from "@boros/jobs";
 import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { beginningOfOutput, endOfOutput } from "./gate-output.ts";
@@ -54,13 +54,13 @@ function describeGateThatCouldNotRun(beginningOfItsOutput: string, words: string
 }
 
 export async function outcomeOfGateNotPassed(
-  gate: GateSpec,
+  gate: GateOfRound,
   result: ExecResult,
   outputFile: string,
 ): Promise<OutcomeOfGateNotPassed> {
   const ending = describeEnding(result);
   const words = sayEndingInWords(gate, ending);
-  if ((await endingIfCommandRan(ending, outputFile)) === undefined) {
+  if (gate.judgesNoWork || (await endingIfCommandRan(ending, outputFile)) === undefined) {
     const detail = describeGateThatCouldNotRun(await beginningOfOutput(outputFile), words);
     return { kind: "could_not_run", gate: gate.name, detail };
   }

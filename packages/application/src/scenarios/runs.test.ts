@@ -3,9 +3,7 @@ import { describe, expect, it } from "vitest";
 import { sessionsOf, usageOf } from "../log/history.ts";
 import { ProjectConfigSchema } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
-import { handClock } from "../testing/clocks.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "../testing/fakes.ts";
-import { runPastPauses } from "../testing/pauses.ts";
 import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "../testing/requests.ts";
 
 describe("a run", () => {
@@ -170,17 +168,16 @@ describe("a project whose workspace has to be made ready", () => {
   });
 
   it("starts no run in a workspace that could not be made ready, and parks the stream saying why", async () => {
-    const clock = handClock();
-    const app = testApplication({ clock, project });
-    app.world.onGates = () => ({ kind: "failed", gate: "install", detail: "the registry is unreachable" });
+    const app = testApplication({ project });
+    app.world.onGate = () => ({ kind: "refused", printed: "the registry is unreachable" });
     await plan(app, stream, oneStep);
-    await runPastPauses(app, clock);
+    await runUntilIdle(app);
 
     expect(app.world.requests).toEqual([]);
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
-      reason: "effect_failed",
-      detail: "The workspace could not be made ready: install failed. the registry is unreachable",
+      reason: "could_not_run",
+      detail: "The setup command install could not run: exit code 1\nthe registry is unreachable",
     });
   });
 

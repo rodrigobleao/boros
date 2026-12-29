@@ -96,11 +96,11 @@ flowchart TD
   Before a stream whose tries are used up is parked, an analyst reads the work and either gives it its
   tries anew, has what is left planned again, or says why it stops for a person.
   Delivering the part that is proven, and contenders side by side, are not built.
-- When one cause keeps two streams in a row from running a setup or a gate, the fault is not in their
-  work, and boros stops the queue of their project. No new run and no new round of gates starts there: a
-  stream that needs one waits where it is, is not parked for it and spends no attempt. boros rehearses the
-  trunk from time to time, and when that passes it goes on by itself and takes up the streams that the
-  cause had parked. Meanwhile `boros status` says, right after its counts, that the queue is stopped,
+- When one cause fails the setup of two streams in a row, or keeps a gate of both from running, the fault is
+  not in their work, and boros stops the queue of their project. No new run and no new round of gates starts
+  there: a stream that needs one waits where it is, is not parked for it and spends no attempt. boros
+  rehearses the trunk from time to time, and when that passes it goes on by itself and takes up the streams
+  that the cause had parked. Meanwhile `boros status` says, right after its counts, that the queue is stopped,
   since when, which command could not run and what it printed first.
 - The boxes follow [the statuses of a stream](packages/kernel/src/work/state.ts), and
   [the architecture map](docs/architecture.md) has the rest.

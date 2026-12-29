@@ -74,14 +74,11 @@ async function runSetupOfWorkspace(
   workspace: WorkspaceRef,
 ): Promise<GateFailure | undefined> {
   if (project.setup.length === 0) return undefined;
-  const outcome = await app.gates.runRound(
-    requestSetupOfWorkspace(project, { ref: setupOf(pending), workspace }),
-  );
+  const setup = requestSetupOfWorkspace(project, { ref: setupOf(pending), workspace });
+  const gates = setup.gates.map((command) => ({ ...command, judgesNoWork: true }));
+  const outcome = await app.gates.runRound({ ...setup, gates });
   if (outcome.kind === "passed") return undefined;
-  if (outcome.kind === "could_not_run") {
-    return { gate: outcome.gate, detail: keepBeginningOfDetail(outcome.detail) };
-  }
-  throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
+  return { gate: outcome.gate, detail: keepBeginningOfDetail(outcome.detail) };
 }
 
 function goesOnFromLastRun({ interrupted, faultOutside }: Continuation): boolean {

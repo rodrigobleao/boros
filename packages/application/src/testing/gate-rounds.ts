@@ -13,7 +13,7 @@ import type { FakeProcessesLeft } from "./work-outside.ts";
 
 export type FakeGate =
   | { readonly kind: "passed" }
-  | { readonly kind: "refused"; readonly printed: string }
+  | { readonly kind: "refused"; readonly printed: string; readonly exitCode?: number }
   | { readonly kind: "ended_by_signal"; readonly exitCode: number | null; readonly printed: string }
   | { readonly kind: "lasted"; readonly printed: string };
 
@@ -44,10 +44,10 @@ function variablesSeenByGate(
 
 type FakeGateNotPassed = Exclude<FakeGate, { kind: "passed" }>;
 
-function describeEndOfFakeGate(
-  gate: GateSpec,
-  ended: Exclude<FakeGateNotPassed, { kind: "refused" }>,
-): string {
+const EXIT_CODE_OF_A_REFUSAL = 1;
+
+function describeEndOfFakeGate(gate: GateSpec, ended: FakeGateNotPassed): string {
+  if (ended.kind === "refused") return `exit code ${ended.exitCode ?? EXIT_CODE_OF_A_REFUSAL}`;
   if (ended.kind === "lasted") return `stopped after ${gate.timeoutMs} ms`;
   const exitCode = ended.exitCode === null ? "no exit code" : `exit code ${ended.exitCode}`;
   return `ended by a signal, with ${exitCode}`;
@@ -57,11 +57,13 @@ function refusalOfFakeGate(gate: GateSpec, printed: string): OutcomeOfGateNotPas
   return { kind: "failed", gate: gate.name, detail: printed.slice(-MAX_GATE_DETAIL_CHARS) };
 }
 
-function outcomeOfFakeGateNotPassed(gate: GateSpec, ended: FakeGateNotPassed): OutcomeOfGateNotPassed {
+function outcomeOfFakeGateNotPassed(gate: GateOfRound, ended: FakeGateNotPassed): OutcomeOfGateNotPassed {
   const { printed } = ended;
-  if (ended.kind === "refused") return refusalOfFakeGate(gate, printed);
   const ending = describeEndOfFakeGate(gate, ended);
-  if (ended.kind === "lasted" && printed !== "") return refusalOfFakeGate(gate, `${printed}\n${ending}`);
+  if (!gate.judgesNoWork) {
+    if (ended.kind === "refused") return refusalOfFakeGate(gate, printed);
+    if (ended.kind === "lasted" && printed !== "") return refusalOfFakeGate(gate, `${printed}\n${ending}`);
+  }
   const detail = `${ending}\n${printed === "" ? "It printed nothing." : printed}`;
   return { kind: "could_not_run", gate: gate.name, detail: detail.slice(0, MAX_GATE_DETAIL_CHARS) };
 }
@@ -75,13 +77,15 @@ function placeOf(request: GateRequest, gate: GateSpec, position: number): string
   return JSON.stringify([stream, id, position, gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")]);
 }
 
-const EXIT_CODE_OF_A_REFUSAL = 1;
-
 function evidenceOfEndedGate(gate: GateSpec, ended: FakeGateNotPassed): GateEvidence {
   const left = { gate: gate.name, firstLines: cutToFirstLinesOfGate(ended.printed) };
   switch (ended.kind) {
     case "refused":
-      return { ...left, kind: "failed", ending: { kind: "exited", exitCode: EXIT_CODE_OF_A_REFUSAL } };
+      return {
+        ...left,
+        kind: "failed",
+        ending: { kind: "exited", exitCode: ended.exitCode ?? EXIT_CODE_OF_A_REFUSAL },
+      };
     case "lasted":
       return { ...left, kind: "failed", ending: { kind: "timed_out" } };
     case "ended_by_signal":

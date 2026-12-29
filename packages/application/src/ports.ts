@@ -335,7 +335,7 @@ export type Skills = {
 
 export const PATCH_VARIABLE = "BOROS_PATCH";
 
-export type GateOfRound = GateSpec & { readonly unheld?: boolean };
+export type GateOfRound = GateSpec & { readonly unheld?: boolean; readonly judgesNoWork?: boolean };
 
 export type GateRequest = {
   /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */

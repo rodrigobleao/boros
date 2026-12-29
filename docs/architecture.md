@@ -528,9 +528,11 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    A round of gates that is reported as one that could not run says nothing about the work, so it is no refusal and takes no rung: it spends no attempt, is not asked again at once, and parks the stream as `could_not_run`, with the name of the gate and the beginning of what was reported.
    "What a round of gates judges" says which ends of a gate are that.
    The stream keeps all it had, also the refusals in doubt, and taken up again it asks for the gates of the same work, or of the same rebased commit, with no run in between.
-   The setup that comes before a run may meet the same fault, and then no agent is started for that run.
+   The setup that comes before a run judges no work, since no agent has worked yet in that run, so any end of one of its commands but a pass counts as this, an ordinary exit code included, and then no agent is started for that run.
+   A gate is different: it judges what a run did, so one that ends with an exit code refuses that work, and so does a command of the setup among the gates of a round.
    The log says so as `SetupCouldNotRun`, with the step, the attempt, the command and what was reported, and the stream is parked at once as `could_not_run`, in the same form.
    It spends no attempt and no money, takes no rung, and is not counted as a run without a turn.
+   The clock takes the stream up, as "Stopping a stream, and taking it up again" says, so one bad moment of a network mends itself.
    Taken up again, the stream waits for the start of the same attempt as if that run had never been asked for, so a first run is not told that an earlier one was cut short.
    When the last two of these failures of a project, of a setup or of gates, are of two streams, name the same command and begin with the same five lines, but for ids, numbers and addresses, and nothing recorded between them shows that the command ran, `findCauseSharedByLastFailures`, in `packages/kernel/src/scheduling/shared-cause.ts`, tells them as one cause.
    The second of them then stops the queue of the project, as "What goes wrong and stops no work" says.
@@ -847,15 +849,17 @@ The disk is told as a trouble with the space that is free and the floor, in whol
 A reading that fails stops no work and is told as a trouble of the disk too.
 `boros doctor` says the same of the disk: wrong under the floor or when it cannot be read, ok above it, and absent with no floor.
 
-A setup or a gate that no stream of a project can run is not charged to the work either.
-The queue of a project stops when one cause keeps two streams in a row from running a command, as "A step that keeps failing" says of the streams parked as `could_not_run`.
+A setup that passes for no stream of a project, or a gate that none can run, is not charged to the work either.
+The queue of a project stops when one cause parks two streams in a row as `could_not_run`, as "A step that keeps failing" says.
+Any end of a setup before a run but a pass counts, whatever its exit code, since no agent has worked yet in that run.
+A gate counts only when it could not run: one that ends with an exit code judged the work and refuses it, which says nothing of the next stream.
 The transaction that records the second failure asks for that cause and records the stop, in `packages/application/src/queue/stop-queue-of-project.ts`, so a boros that dies there leaves both or neither.
 A run or a round of gates that a pass had read by then and not begun is held too: whether the queue is stopped is asked once more as each of them is taken up, so no session starts after that failure is in the log.
 The log of the project is read for it only when such a failure is recorded, and never at each pass.
 That transaction also asks one piece of work of boros itself for what stopped the queue, as "Work that boros asks of itself" says.
 
 - What was recorded before the last stop of the project ended does not count, and while a stop stands no other is recorded.
-- A stream that a passing rehearsal took up, and that failed for the same cause again with no progress in between, does not count: its cause is in its own work, and counting it would stop and start the queue for ever.
+- A stream that a passing rehearsal took up, and that failed for the same cause again with no progress in between, does not count: its cause is in its own work, as when its own steps broke its setup, and counting it would stop and start the queue for ever.
 - The failures of two projects are never put together.
 - The stop keeps the first lines cut as those of the evidence of a gate, by `cutToFirstLinesOfGate`, and a line that holds a key is replaced whole by a mark that names the kind of key, such as `[a key: npm token]`.
   A failure is compared with a stop by its lines cut and marked in the same way.
@@ -965,8 +969,9 @@ This holds in the sandbox and in a container too.
 The runtime of the sandbox ends with 0 when its command was ended by `SIGTERM` or `SIGINT`, and with 1 for any other signal, so the adapter has a shell stay beside the command and end with 128 plus the number of the signal.
 
 The commands of the setup also run by themselves before each run, to make its workspace ready, and there is no work to judge there yet.
-One that could not run is told by the same ends and parks the stream, as "A step that keeps failing" says.
-Every other end but zero fails the effect that asked for the run, which is tried again after a pause, and parks the stream as `effect_failed` when it lasts.
+The request for that round says so of each of them, by `judgesNoWork`, and then every end of it but zero is answered as one that could not run, also an ordinary exit code, and also the time limit when it had printed something.
+It is told in the same form, by how it ended, with its exit code, and then the beginning of its output, and it parks the stream, as "A step that keeps failing" says.
+The setup of a rehearsal does not say it, and is judged as the commands of any other round.
 
 Each gate of a round keeps what it printed and how it ended in a folder of its own, inside the folder of its round.
 A round that ends at a gate that did not pass answers its place in the round beside its name, since a command of the setup and a gate may have the same name: whether a refusal is certain, and whether a rehearsal ended in the setup or at a gate, is told by the place and never by the name.
