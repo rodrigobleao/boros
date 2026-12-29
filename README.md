@@ -252,10 +252,10 @@ trunk in one session.
   nothing. `credentials` is a program that hands git the secret, which is written nowhere. `boros init`
   makes the empty repository of such a project.
 - **A policy file.** YAML, `policy.yaml` in the data folder (`.boros` where boros is started, or `--data`)
-  or named with `--policy`, read when boros starts. It says who plans, writes, reviews, diagnoses, rescues
-  and contends (a runtime, a model, an effort), what a run may spend, what a stream is forecast to
-  cost while none has merged, how risk is read from paths, from which tier a change is read and up to
-  which one enters, and what a run may write, read and reach.
+  or named with `--policy`, read when boros starts. It says who plans, writes, reviews, diagnoses, rescues,
+  contends and answers an interview (a runtime, a model, an effort), what a run may spend, what a stream
+  is forecast to cost while none has merged, how risk is read from paths, from which tier a change is read
+  and up to which one enters, and what a run may write, read and reach.
   [The policy](packages/kernel/src/policy/policy.ts) and
   [the isolation](packages/application/src/agent/run-contract.ts) declare every key.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,

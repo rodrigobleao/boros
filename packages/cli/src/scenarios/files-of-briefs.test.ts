@@ -7,6 +7,7 @@ import { type DeclarationWithWords, findWordsBehind } from "../testing/words-of-
 
 const REPOSITORY = join(import.meta.dirname, "..", "..", "..", "..");
 const FOLDER_OF_STEP_TEXTS = "packages/cli/skills";
+const TEXT_THAT_NO_BRIEF_JOINS_YET = "interview.md";
 const inApplication = (name: string) => `packages/application/src/${name}.ts`;
 const nameWords = (name: string, path: string) => `${name} of ${path}`;
 
@@ -102,11 +103,13 @@ describe("the files that write each brief", () => {
     expect(listFilesOf(work).filter((path) => !existsSync(join(REPOSITORY, path)))).toEqual([]);
   });
 
-  it("have every step text among them", () => {
+  it("have every step text among them, but for the one of an interview, which no use case asks for yet", () => {
     const stepTexts = readdirSync(join(REPOSITORY, FOLDER_OF_STEP_TEXTS));
     const named = [...FILES_BY_WORK.values()].flat();
     expect(stepTexts).toContain("review.md");
-    expect(stepTexts.filter((name) => !named.includes(`${FOLDER_OF_STEP_TEXTS}/${name}`))).toEqual([]);
+    expect(stepTexts.filter((name) => !named.includes(`${FOLDER_OF_STEP_TEXTS}/${name}`))).toEqual([
+      TEXT_THAT_NO_BRIEF_JOINS_YET,
+    ]);
   });
 
   it.each(Object.entries(FOLLOWED))(

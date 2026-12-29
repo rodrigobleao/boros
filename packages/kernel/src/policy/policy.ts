@@ -198,6 +198,7 @@ const RoutesSchema = z
     review: PolicyRouteSchema.optional(),
     /** Who takes over a step that the usual route could not finish: the strongest model there is. */
     rescue: PolicyRouteSchema.optional(),
+    interview: PolicyRouteSchema.optional(),
     /** Who reads what boros measured in its own work and proposes what to improve. Whoever plans, when not named. */
     propose: PolicyRouteSchema.optional(),
     /** Who says why a step keeps failing, before anyone else tries it. It reads the work and writes nothing. */

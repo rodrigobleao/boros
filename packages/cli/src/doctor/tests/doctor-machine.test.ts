@@ -112,7 +112,15 @@ describe("a look at the files of boros itself", () => {
       "the skill review",
       "the skill propose",
       "the skill diagnose",
+      "the skill interview",
       "the entry of a run",
+    ]);
+  });
+
+  it("is wrong when the text of an interview alone is gone", async () => {
+    const files = { ...OWN_FILES, "the skill interview": join(root, "interview.md") };
+    expect(await new OwnFilesCheckup(files).examine()).toMatchObject([
+      { status: "wrong", seen: "boros cannot read files of its own: the skill interview." },
     ]);
   });
 

@@ -1741,6 +1741,8 @@ Then it goes the same whole way again.
 A run is asked for with everything it needs: the goal of the stream, the step, the checks that will judge it, the route, its limits and what it may touch.
 The application writes the brief.
 An adapter only delivers it.
+The texts of `packages/cli/skills`, which say how to work, are read once, when boros puts its parts together.
+The text of an interview is read with them, and whoever answers one is the route `interview` of the policy, or whoever plans when none is named: no use case asks for an interview yet.
 The JSON Schema that the answer of a run is asked with holds no limit of length, because the runtimes do not enforce one: the schema that reads the answer does.
 How long a design note named in an intent may be when it is joined to a brief is `maxDesignNoteChars` of the policy, 30,000 characters unless it says otherwise: a longer note is cut, and the cut says that the rest is in the file.
 The notes of one brief share a room of 60,000 characters, which they take in the order in which the intent names them, and a note with no room left is named, to be read in the file, and not shown.

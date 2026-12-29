@@ -4,6 +4,8 @@ import { PolicySchema } from "../policy.ts";
 import {
   analystRoutingOf,
   diagnoseRoutingOf,
+  interviewerOf,
+  interviewRoutingOf,
   plannerOf,
   planRoutingOf,
   proposeRoutingOf,
@@ -25,6 +27,7 @@ const NAMED = PolicySchema.parse({
     plan: { runtime: "codex", whileHeld: opus },
     review: { ...sonnet, whileHeld: codex },
     rescue: { ...opus, whileHeld: codex },
+    interview: { ...sonnet, whileHeld: codex },
     propose: { ...codex, whileHeld: sonnet },
     diagnose: { ...sonnet, whileHeld: opus },
     compete: [{ ...codex, whileHeld: opus }],
@@ -64,6 +67,7 @@ describe("a route of the policy that names one to use while it is held", () => {
     expect(planRoutingOf(NAMED)).toStrictEqual({ own: { runtime: "codex" }, whileHeld: opus });
     expect(reviewRoutingOf(NAMED)).toStrictEqual({ own: sonnet, whileHeld: codex });
     expect(proposeRoutingOf(NAMED)).toStrictEqual({ own: codex, whileHeld: sonnet });
+    expect(interviewRoutingOf(NAMED)).toStrictEqual({ own: sonnet, whileHeld: codex });
     expect(diagnoseRoutingOf(NAMED)).toStrictEqual({ own: sonnet, whileHeld: opus });
     expect(diagnoseRoutingOf(PolicySchema.parse({ routes: { implement: opus } }))).toBeUndefined();
   });
@@ -77,9 +81,26 @@ describe("a route of the policy that names one to use while it is held", () => {
     expect(analystRoutingOf(only)).toStrictEqual({ own: opus, whileHeld: sonnet });
   });
 
+  it("gives whoever answers an interview the two routes of whoever plans, when the policy names none for it", () => {
+    const { interview: _, ...withoutInterview } = NAMED.routes;
+    const planned = PolicySchema.parse({ routes: withoutInterview });
+    expect(interviewRoutingOf(planned)).toStrictEqual({ own: { runtime: "codex" }, whileHeld: opus });
+    const only = PolicySchema.parse({ routes: { implement: { ...opus, whileHeld: sonnet } } });
+    expect(interviewRoutingOf(only)).toStrictEqual({ own: opus, whileHeld: sonnet });
+  });
+
+  it("is not lent by whoever plans to an interview whose own route names none", () => {
+    const routes = { ...NAMED.routes, interview: sonnet };
+    expect(interviewRoutingOf(PolicySchema.parse({ routes }))).toStrictEqual({
+      own: sonnet,
+      whileHeld: undefined,
+    });
+  });
+
   it("is left out of the route that goes into events and effects, which keep it as a route is written", () => {
     const routes = [routeOf(NAMED, USUAL), plannerOf(NAMED), reviewerOf(NAMED), proposerOf(NAMED)];
     expect(routes).toStrictEqual([opus, { runtime: "codex" }, sonnet, codex]);
+    expect(interviewerOf(NAMED)).toStrictEqual(sonnet);
     for (const route of routes) expect(RouteSchema.parse(route)).toStrictEqual(route);
   });
 

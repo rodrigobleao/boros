@@ -59,6 +59,10 @@ export function proposeRoutingOf(policy: Policy): Routing {
   return routingOf(policy.routes.propose ?? planningRouteOf(policy));
 }
 
+export function interviewRoutingOf(policy: Policy): Routing {
+  return routingOf(policy.routes.interview ?? planningRouteOf(policy));
+}
+
 /**
  * Who carries out a run of a step: the usual route, the rescue once the stream was handed to it, or
  * the contender that took it after the rescue.
@@ -75,6 +79,10 @@ export function plannerOf(policy: Policy): Route {
 /** Who proposes what boros improves by itself: the route named for it, or whoever plans when there is no other. */
 export function proposerOf(policy: Policy): Route {
   return proposeRoutingOf(policy).own;
+}
+
+export function interviewerOf(policy: Policy): Route {
+  return interviewRoutingOf(policy).own;
 }
 
 /** Who reviews a change: the route named for it, or the one that implements when there is no other. */

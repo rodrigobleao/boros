@@ -82,6 +82,20 @@ describe("the hash of a policy", () => {
     expect(policyHashOf(changed)).not.toBe(policyHashOf(policyInFile("before.yaml", WRITTEN)));
   });
 
+  it("is the one that a policy written before the route of an interview had, until it names that route", () => {
+    const policy = policyInFile("no-interview.yaml", WRITTEN);
+    const routesReadBefore: Policy["routes"] = {
+      implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+      review: { runtime: "claude", model: "claude-opus-5-5", effort: "high" },
+      compete: [],
+    };
+    expect(policy.routes).toStrictEqual(routesReadBefore);
+    expect(policyHashOf(policy)).toBe(policyHashOf({ ...policy, routes: routesReadBefore }));
+
+    const naming = WRITTEN.replace("routes:\n", "routes:\n  interview: { runtime: claude }\n");
+    expect(policyHashOf(policyInFile("interview.yaml", naming))).not.toBe(policyHashOf(policy));
+  });
+
   it("is another one when the contenders take their turns in another order", () => {
     expect(policyHashOf(policyWithContenders("one", "two"))).not.toBe(
       policyHashOf(policyWithContenders("two", "one")),

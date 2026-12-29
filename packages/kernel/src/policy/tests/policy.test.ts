@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_STEPS } from "../../work/plan.ts";
 import { PolicySchema } from "../policy.ts";
-import { proposerOf, reviewerOf, routeOf } from "../routing.ts";
+import { interviewerOf, proposerOf, reviewerOf, routeOf } from "../routing.ts";
 
 const routes = { implement: { runtime: "scripted" } };
 
@@ -184,6 +184,20 @@ describe("the policy", () => {
     expect(proposerOf(PolicySchema.parse({ routes: { ...routes, plan: planner } }))).toEqual(planner);
     const named = PolicySchema.parse({ routes: { ...routes, plan: planner, propose: proposer } });
     expect(proposerOf(named)).toEqual(proposer);
+  });
+
+  it("sends an interview to whoever plans, and so to the usual route, when no route is named for it", () => {
+    const planner = { runtime: "claude", model: "planner" };
+    const interviewer = { runtime: "claude", model: "interviewer" };
+    expect(interviewerOf(PolicySchema.parse({ routes }))).toEqual(routes.implement);
+    expect(interviewerOf(PolicySchema.parse({ routes: { ...routes, plan: planner } }))).toEqual(planner);
+    const named = PolicySchema.parse({ routes: { ...routes, plan: planner, interview: interviewer } });
+    expect(interviewerOf(named)).toEqual(interviewer);
+  });
+
+  it("reads a policy that names nobody for an interview with no such route, as before there was one", () => {
+    const written = { ...routes, plan: { runtime: "claude" }, propose: { runtime: "claude" } };
+    expect(PolicySchema.parse({ routes: written }).routes).toStrictEqual({ ...written, compete: [] });
   });
 
   it("sends a run to the contender that the stream was handed to, whether it was rescued before or not", () => {

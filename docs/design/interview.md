@@ -18,7 +18,7 @@ In the trunk:
 To be done, in this order; 1 to 4 give an interview that runs from the command line and opens nothing.
 
 1. The answer says what kind of thing was asked, what could be better, what others do and the stages of a large project, and the code checks each. T2. Done, in the same change as this note.
-2. `#1916` the text, its place beside the five step texts, its route. T3. After 1.
+2. `#1916` the text, its place beside the five step texts, its route. T3. After 1. Done.
 3. `#2108` an answer has a home. T3. After 1.
 4. `#1918` the run, with the commands that ask, correct, ask for the next stage and read: one run answers a checked answer; nothing opens. T2. After `#1916` and `#2108`.
 5. `#2111`, its third part: an interview is given research. T3. After `#1918`.
@@ -112,8 +112,8 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 - Its purpose is `interview`, and the contract refuses a request of that purpose whose `access` is not `read` (`run-contract.ts:151`).
 - It stands where a look stands: in the repository of the project, with no file checked out (`propose.ts:251`), and reads the trunk through git at the commit its brief names; it gets no workspace and no branch.
 - It is named `interview-<id>-<attempt>` under the id of the project, as a look is named (`propose.ts:87`), and a boros that starts does not end it as a stray (`work.ts:10`, `:69`).
-- Its route is `routes.interview` of the policy, or whoever plans when none is named: `interviewerOf` beside `proposerOf` (`packages/kernel/src/policy/policy.ts:324`).
-- The text is `packages/cli/skills/interview.md` (planned), the field is `Skills.interview` (`ports.ts:292`), and `boros doctor` names the file in `OWN_FILES` (`packages/cli/src/doctor/doctor-machine.ts:69`); `doctor-runtimes.ts:13`, beside it, already walks every route the policy gains.
+- Its route is `routes.interview` of the policy, or whoever plans when none is named: `interviewerOf` beside `proposerOf` (`packages/kernel/src/policy/routing.ts`).
+- The text is `packages/cli/skills/interview.md`, the field is `Skills.interview` (`ports.ts:328`), and `boros doctor` names the file in `OWN_FILES` (`packages/cli/src/doctor/doctor-machine.ts:69`); `doctor-runtimes.ts:13`, beside it, already walks every route the policy gains.
 - Its brief holds, in this order: the frame, which says to answer in English and to ask nothing; how to read the trunk at the commit; the guide as the trunk has it; the streams that are open and what entered lately, by title and state; the command, as data, and whether the owner asked for research or refused it; the earlier answer, as data, when one is corrected or its next stage is asked for; the text; what to answer.
 - The command and an earlier answer are handed over each under a line that says it is data, in the form of `printedBy` of `#2104` (`docs/design/agent-texts.md`), with what a person cannot see taken out by `harmless` (`docs/design/exits.md`), when those are in the trunk; `#1918` waits for neither.
 - A command has at most 40,000 characters: one over it is refused before any run, and a command is never cut.

@@ -331,6 +331,7 @@ export type Skills = {
   readonly review: string;
   readonly propose: string;
   readonly diagnose: string;
+  readonly interview: string;
 };
 
 export const PATCH_VARIABLE = "BOROS_PATCH";

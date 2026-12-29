@@ -141,6 +141,30 @@ describe("a look at the runtimes of the routes", () => {
     ]);
   });
 
+  it("is wrong with a runtime that does not exist and that only an interview or its stand-in names", async () => {
+    const { runtimes } = runtimesOfATest();
+    const examineInterview = (interview: object) =>
+      new RuntimesCheckup(runtimes).examine({ projects: [], policy: policyWith({ interview }) });
+    expect(await examineInterview({ runtime: "nobody" })).toEqual([
+      PLAIN,
+      {
+        name: "runtime nobody",
+        status: "wrong",
+        seen: "The policy names the runtime nobody for interview, and there is none by that name. The ones that exist are: vendor, plain.",
+        advice: "Name one that exists in `routes.interview.runtime` of the policy file.",
+      },
+    ]);
+    expect(await examineInterview({ runtime: "plain", whileHeld: { runtime: "nobody" } })).toEqual([
+      PLAIN,
+      {
+        name: "runtime nobody",
+        status: "wrong",
+        seen: "The policy names the runtime nobody for interview while it is held, and there is none by that name. The ones that exist are: vendor, plain.",
+        advice: "Name one that exists in `whileHeld.runtime` under `routes.interview` of the policy file.",
+      },
+    ]);
+  });
+
   it("looks at a runtime that a route names only to use while it is held, and says where that is written", async () => {
     const { runtimes, part } = runtimesOfATest();
     const policy = policyWith({

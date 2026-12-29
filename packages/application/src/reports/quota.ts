@@ -43,7 +43,14 @@ export type RuntimeQuota = z.infer<typeof RuntimeQuotaSchema>;
  * each route the one that it names to use while it is held.
  */
 function runtimesOf({ routes }: Policy): RuntimeName[] {
-  const named = [routes.implement, routes.plan, routes.review, routes.rescue, routes.propose];
+  const named = [
+    routes.implement,
+    routes.plan,
+    routes.review,
+    routes.rescue,
+    routes.interview,
+    routes.propose,
+  ];
   const taking = named.flatMap((route) => [route, route?.whileHeld]);
   return [...new Set(taking.flatMap((route) => (route ? [route.runtime] : [])))];
 }

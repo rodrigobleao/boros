@@ -19,6 +19,8 @@ const EVERY_PLACE = [
   "`routes.review.whileHeld`",
   "`routes.rescue`",
   "`routes.rescue.whileHeld`",
+  "`routes.interview`",
+  "`routes.interview.whileHeld`",
   "`routes.propose`",
   "`routes.propose.whileHeld`",
   "`routes.diagnose`",
@@ -66,9 +68,12 @@ describe("the trouble of a model that does not exist", () => {
   it("names them all, in less than the thousand characters of a trouble, when every place uses it", async () => {
     const model = "m".repeat(80);
     const long = { runtime: "fake", model, whileHeld: { runtime: "fake", model } };
-    const [implement, plan, review, rescue, propose, diagnose] = Array.from({ length: 6 }, () => long);
+    const [implement, plan, review, rescue, interview, propose, diagnose] = Array.from(
+      { length: 7 },
+      () => long,
+    );
     const compete = [long, long, long];
-    const policy = policyOf({ implement, plan, review, rescue, propose, diagnose, compete });
+    const policy = policyOf({ implement, plan, review, rescue, interview, propose, diagnose, compete });
     const troubles = await tellMissing(policy, { runtime: "fake", model });
 
     const [line = ""] = troubles.ofModels.flatMap(({ wrong }) => wrong);

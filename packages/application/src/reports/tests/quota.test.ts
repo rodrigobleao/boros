@@ -76,6 +76,18 @@ describe("the quota of the runtimes", () => {
     expect(asked).toEqual(["limited", "free", "plain", "other"]);
   });
 
+  it("is read for the runtime that answers an interview, and for the one that stands in for it", async () => {
+    const asked: string[] = [];
+    const interview = { runtime: "plain", whileHeld: { runtime: "other" } };
+    const policy = PolicySchema.parse({
+      ...TEST_POLICY,
+      routes: { implement: { runtime: "limited" }, interview, propose: { runtime: "free" } },
+    });
+
+    await quotasOf({ policy, quotas: quotas(asked), troubles: new RecordedTroubles() });
+    expect(asked).toEqual(["limited", "plain", "other", "free"]);
+  });
+
   it("is read for the one runtime of a policy that names only who implements", async () => {
     const found = await quotasOf({ policy: TEST_POLICY, quotas: quotas(), troubles: new RecordedTroubles() });
     expect(found).toEqual([{ runtime: "fake", kind: "unreadable" }]);

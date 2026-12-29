@@ -77,6 +77,7 @@ export function testApplication(parts: {
       review: "Leave style to the linter.",
       propose: "Propose the smallest change.",
       diagnose: "Say the cause, and show it.",
+      interview: "Answer with how it would be.",
     },
     isolation: IsolationSchema.parse({}),
     parts: [],

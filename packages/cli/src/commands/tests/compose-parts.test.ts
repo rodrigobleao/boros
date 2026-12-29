@@ -65,14 +65,15 @@ describe("how to work, as an installation tells each kind of run", () => {
     ["implement", "implement.md"],
     ["review", "review.md"],
     ["propose", "propose.md"],
+    ["interview", "interview.md"],
   ] as const)("is for %s the text of the file %s", (kind, file) => {
     const text = readFileSync(join(import.meta.dirname, "..", "..", "..", "skills", file), "utf8");
     expect(composeUntilTestEnds().skills[kind]).toBe(text);
   });
 
   it("is another text for each kind", () => {
-    const { plan, implement, review, propose, diagnose } = composeUntilTestEnds().skills;
-    expect(new Set([plan, implement, review, propose, diagnose]).size).toBe(5);
+    const { plan, implement, review, propose, diagnose, interview } = composeUntilTestEnds().skills;
+    expect(new Set([plan, implement, review, propose, diagnose, interview]).size).toBe(6);
   });
 });
 

@@ -33,6 +33,8 @@ export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
 export { type Opening, policyOfStream, type StartConditions } from "./policy/request.ts";
 export {
+  interviewerOf,
+  interviewRoutingOf,
   type NamedRoute,
   proposeRoutingOf,
   proposerOf,
