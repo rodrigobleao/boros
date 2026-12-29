@@ -129,6 +129,44 @@ describe("the seal of a repair that changed nothing", () => {
   });
 });
 
+describe("the seal of the one commit that holds every step, once the work was put on a newer trunk", () => {
+  const OF_FIRST = "packages/kernel/src/first.ts";
+  const OF_SECOND = "packages/kernel/src/second.ts";
+  const bothName = PlanSchema.parse([{ ...model, paths: ["packages/cli/**"] }, ...apiStep]);
+  const pathsUnder = (step: string, paths: readonly string[]) =>
+    `${step}\nPaths that this step changed and its plan did not expect:\n${paths.map((path) => `- ${path}\n`).join("")}\n`;
+
+  async function sealAfterReview(needsCurrentTrunk: boolean) {
+    const world = worldWhereEachStepWrites([OF_FIRST], [OF_FIRST, OF_SECOND]);
+    const finding = { path: OF_SECOND, problem: "A rule.", evidence: "AGENTS.md" };
+    world.onReview = () => {
+      if (reviewBriefsIn(world).length > 1) return { verdict: "approve", findings: [] };
+      world.memory.repository.land("docs/entered.md", "from elsewhere\n");
+      return {
+        verdict: "reject",
+        findings: [{ ...finding, ...(needsCurrentTrunk ? { needsCurrentTrunk: true } : {}) }],
+      };
+    };
+    const { sealed } = await sealWork(world, bothName);
+    expect(sealed).toHaveLength(3);
+    return { outside: sealed.at(-1)?.outside, brief: reviewBriefsIn(world).at(-1) };
+  }
+
+  it("tells under the last step no path that an earlier one is told to have changed, and the reviewer reads each once", async () => {
+    const { outside, brief } = await sealAfterReview(true);
+
+    expect(outside).toEqual({ count: 1, paths: [OF_SECOND] });
+    expect(brief).toContain(pathsUnder("Create the book model.", [OF_FIRST]));
+    expect(brief).toContain(pathsUnder("Expose the books.", [OF_SECOND]));
+  });
+
+  it("tells every path of the last step while each step has a commit of its own", async () => {
+    const { outside } = await sealAfterReview(false);
+
+    expect(outside).toEqual({ count: 2, paths: [OF_FIRST, OF_SECOND] });
+  });
+});
+
 describe("the seal of a step that names no paths", () => {
   it("does not ask the workspace for them, and is reported with the commit alone", async () => {
     const world = worldWhereEachStepWrites(CHANGED, CHANGED);

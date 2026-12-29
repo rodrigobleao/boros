@@ -22,7 +22,7 @@ import { setupOf } from "../agent/work.ts";
 import { briefOf } from "../briefs/brief.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
 import {
-  hasFindingThatNeedsCurrentTrunk,
+  isCurrentTrunkNeeded,
   openWorkspaceOnCurrentTrunk,
   readWorkPutOnNewerTrunk,
 } from "../briefs/newer-trunk.ts";
@@ -97,13 +97,14 @@ function opened(
   project: ProjectConfig,
   stream: StreamId,
   continues: Continuation | undefined,
+  needsCurrentTrunk: boolean,
 ): Promise<WorkspaceRef> {
   const startsAgain = continues?.clean === true && !goesOnFromLastRun(continues);
   if (!continues || startsAgain) return app.workspaces.prepare(project, stream);
   const clashed = continues.feedback?.kind === "conflict" && !goesOnFromLastRun(continues);
   if (clashed) return app.workspaces.replant(project, stream);
-  const needsCurrentTrunk = hasFindingThatNeedsCurrentTrunk(continues) && !goesOnFromLastRun(continues);
-  if (needsCurrentTrunk) return openWorkspaceOnCurrentTrunk(app, project, stream);
+  if (needsCurrentTrunk && !goesOnFromLastRun(continues))
+    return openWorkspaceOnCurrentTrunk(app, project, stream);
   return app.workspaces.reopen(project, stream);
 }
 
@@ -122,12 +123,11 @@ async function requestOf(
   project: ProjectConfig,
   pending: PendingEffect,
   effect: RunEffect,
-  workspace: WorkspaceRef,
+  { workspace, needsCurrentTrunk }: { readonly workspace: WorkspaceRef; readonly needsCurrentTrunk: boolean },
 ): Promise<RunRequest> {
   const { stream } = pending;
   const { step, attempt, title, instructions, intent, part, steps, route, continues, diagnosis } = effect;
   const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
-  const needsCurrentTrunk = continues !== undefined && hasFindingThatNeedsCurrentTrunk(continues);
   const brief = briefOf({
     intent,
     part,
@@ -178,7 +178,10 @@ export async function carryOutRun(
 ): Promise<Answer> {
   const earlier = await findReportOfEarlierRun(app, pending);
   if (earlier !== undefined) return answerWithReportOfRun(app, project, pending, earlier);
-  const workspace = await opened(app, project, pending.stream, effect.continues);
+  const { stream } = pending;
+  const { continues } = effect;
+  const needsCurrentTrunk = continues !== undefined && (await isCurrentTrunkNeeded(app, stream, continues));
+  const workspace = await opened(app, project, stream, continues, needsCurrentTrunk);
   const setupThatCouldNotRun = await runSetupOfWorkspace(app, project, pending, workspace);
   if (setupThatCouldNotRun !== undefined) {
     return {
@@ -187,7 +190,7 @@ export async function carryOutRun(
       usage: NO_USAGE,
     };
   }
-  const request = await requestOf(app, project, pending, effect, workspace);
+  const request = await requestOf(app, project, pending, effect, { workspace, needsCurrentTrunk });
   return answerWithReportOfRun(app, project, pending, await startRunAndTellOpening(app, request));
 }
 

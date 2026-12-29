@@ -6,6 +6,7 @@ import {
   CALLS_OF_A_REMOTE_PASS,
   CALLS_OF_A_REMOTE_REFUSAL,
   CALLS_OF_A_STEP,
+  CALLS_THAT_LOOK_AT_THE_TRUNK,
 } from "../testing/calls.ts";
 import { sequentialIds } from "../testing/clocks.ts";
 import {
@@ -42,6 +43,7 @@ const LIVES = [
     projectThatAnswers: createProjectWhoseChecksRefuse,
     goOn:
       CALLS_UNTIL_ANSWERED_ON_REFUSAL +
+      CALLS_THAT_LOOK_AT_THE_TRUNK +
       CALLS_OF_A_STEP +
       CALLS_OF_A_REMOTE_PASS +
       CALLS_FROM_THE_TRUNK_ON +

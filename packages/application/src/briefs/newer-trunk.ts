@@ -1,12 +1,23 @@
 import type { CommitId, Continuation, StreamId } from "@boros/kernel";
+import { isRefusalOfWholeChange, wasLastRefusalAtRemote } from "../log/refused-change.ts";
 import type { Application, MarkLeft, StoredEvent, WorkspaceRef } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
 export type WorkOnNewerTrunk = { readonly marksLeft: readonly MarkLeft[] };
 
-export function hasFindingThatNeedsCurrentTrunk({ feedback }: Continuation): boolean {
+function hasFindingThatNeedsCurrentTrunk({ feedback }: Continuation): boolean {
   if (feedback?.kind !== "review_rejected") return false;
   return feedback.findings.some(({ needsCurrentTrunk }) => needsCurrentTrunk);
+}
+
+export async function isCurrentTrunkNeeded(
+  { store }: Pick<Application, "store">,
+  stream: StreamId,
+  continues: Continuation,
+): Promise<boolean> {
+  if (hasFindingThatNeedsCurrentTrunk(continues)) return true;
+  if (!isRefusalOfWholeChange(continues)) return false;
+  return wasLastRefusalAtRemote(await store.transaction((tx) => tx.eventsOf(stream)));
 }
 
 export async function openWorkspaceOnCurrentTrunk(
@@ -21,8 +32,12 @@ export async function openWorkspaceOnCurrentTrunk(
   return hasTrunkMovedPastWork ? workspaces.replant(project, stream) : reopened;
 }
 
-function commitUnderWorkThatReviewRefused(history: readonly StoredEvent[]): CommitId | undefined {
-  return history.flatMap(({ body }) => (body.type === "RunSucceeded" ? [body.base] : [])).at(-1);
+function commitUnderRefusedWork(history: readonly StoredEvent[]): CommitId | undefined {
+  const under = history.flatMap(({ body }) => {
+    if (body.type === "StreamRebased") return [body.onto];
+    return body.type === "RunSucceeded" ? [body.base] : [];
+  });
+  return under.at(-1);
 }
 
 export async function readWorkPutOnNewerTrunk(
@@ -33,6 +48,6 @@ export async function readWorkPutOnNewerTrunk(
 ): Promise<WorkOnNewerTrunk | undefined> {
   const under = await workspaces.trunkCommitUnder(project, stream);
   // why: a boros that died may have put the work there, so the log says where the refused work stood; held by "at call $atCall, $moment it took effect: the run is told the same, and the work enters once"
-  if (under === commitUnderWorkThatReviewRefused(history)) return undefined;
+  if (under === commitUnderRefusedWork(history)) return undefined;
   return { marksLeft: await workspaces.marksLeft(project, stream) };
 }

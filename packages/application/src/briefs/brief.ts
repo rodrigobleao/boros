@@ -19,8 +19,11 @@ import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import {
   askToMendRefusedChange,
   askToMendWorkOnTop,
+  type BrokenOnTop,
   type JudgeOfWholeChange,
+  type RefusedChange,
   type WholeChange,
+  type WhoseWork,
 } from "./refused-once-committed.ts";
 import { type ChecksAtTheRemote, tellChecksAtTheRemote } from "./remote-checks-told.ts";
 
@@ -98,10 +101,12 @@ function setupOf(setup: readonly GateSpec[]): string {
 const PUT_ON_THE_TRUNK = "The work is in this folder, put on top of the trunk as it is now.";
 
 /** What an agent does with work that was put on top of a trunk that changed the same lines. */
-const SETTLE_EACH = [
-  `${PUT_ON_THE_TRUNK} Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.`,
+const SETTLE_BOTH_VERSIONS = [
+  "Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.",
   "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
 ].join("\n");
+
+const SETTLE_EACH = `${PUT_ON_THE_TRUNK} ${SETTLE_BOTH_VERSIONS}`;
 
 /**
  * What an agent is told of the files that a program makes, when work clashed with the trunk: they
@@ -127,14 +132,39 @@ function settleOf({ generated = [], setup = [] }: BriefInput): string {
 const TRUNK_MOVED_SINCE =
   "The trunk took other work since, and the repair of a problem above needs what it holds now.";
 
+const REFUSAL_MAY_COME_FROM_TRUNK =
+  "The trunk took other work since, and what the check refused may come from what it holds now.";
+
 const LINES_THAT_HOLD_MARKS =
   "These lines hold such a mark, and those files may hold more of them than are listed:";
 
-function tellWorkOnNewerTrunk({ onNewerTrunk, generated = [], setup = [] }: BriefInput): string[] {
+type ToldWhereWorkIs = { readonly withoutClash: string; readonly withClash: string };
+
+function tellWhereWorkIsNow(
+  { onNewerTrunk, generated = [], setup = [] }: BriefInput,
+  { withoutClash, withClash }: ToldWhereWorkIs,
+): string[] {
   if (onNewerTrunk === undefined) return [];
   const marked = listLinesThatHoldMarks(onNewerTrunk.marksLeft);
-  const placed = marked.length === 0 ? [PUT_ON_THE_TRUNK] : [SETTLE_EACH, LINES_THAT_HOLD_MARKS, ...marked];
-  return [TRUNK_MOVED_SINCE, ...placed, generatedTold(generated, setup)].filter((part) => part.length > 0);
+  const placed = marked.length === 0 ? [withoutClash] : [withClash, LINES_THAT_HOLD_MARKS, ...marked];
+  return [...placed, generatedTold(generated, setup)].filter((part) => part.length > 0);
+}
+
+function tellWorkOnNewerTrunk(input: BriefInput, whyItMatters: string): string[] {
+  return tellWhereWorkIsNow(input, {
+    withoutClash: `${whyItMatters}\n${PUT_ON_THE_TRUNK}`,
+    withClash: `${whyItMatters}\n${SETTLE_EACH}`,
+  });
+}
+
+function tellRefusalOnTop(feedback: BrokenOnTop, whose: WhoseWork, input: BriefInput): string {
+  const placed = tellWhereWorkIsNow(input, { withoutClash: "", withClash: SETTLE_BOTH_VERSIONS });
+  return [askToMendWorkOnTop(feedback, whose, input), ...placed].join("\n");
+}
+
+function tellRefusalOfWholeChange(feedback: RefusedChange, input: BriefInput): string {
+  const placed = tellWorkOnNewerTrunk(input, REFUSAL_MAY_COME_FROM_TRUNK);
+  return [askToMendRefusedChange(feedback, input), ...placed].join("\n");
 }
 
 const PASSES_IN_THIS_FOLDER = "The work of this step is in this folder and passes the checks.";
@@ -164,14 +194,14 @@ function feedbackToldToNewAgent(feedback: StepFailure, input: BriefInput): strin
         `${input.onNewerTrunk ? PASSED_ON_AN_OLDER_TRUNK : PASSES_IN_THIS_FOLDER} A review of it found these problems:`,
         listFindingsWithEvidence(feedback.findings),
         FIX_EACH,
-        ...tellWorkOnNewerTrunk(input),
+        ...tellWorkOnNewerTrunk(input, TRUNK_MOVED_SINCE),
       ].join("\n");
     case "conflict":
       return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settleOf(input)}`;
     case "broken_after_rebase":
-      return askToMendWorkOnTop(feedback, "The work", input.refusedWhole);
+      return tellRefusalOnTop(feedback, "The work", input);
     case "change_refused":
-      return askToMendRefusedChange(feedback, input.refusedWhole, input.judgeOfChange);
+      return tellRefusalOfWholeChange(feedback, input);
   }
 }
 
@@ -194,14 +224,14 @@ function feedbackToldToSameAgent(feedback: StepFailure, input: BriefInput): stri
         "A review of your work found these problems:",
         listFindingsWithEvidence(feedback.findings),
         FIX_EACH,
-        ...tellWorkOnNewerTrunk(input),
+        ...tellWorkOnNewerTrunk(input, TRUNK_MOVED_SINCE),
       ].join("\n");
     case "conflict":
       return `The trunk took other work that changed the same lines as yours.\n${settleOf(input)}`;
     case "broken_after_rebase":
-      return askToMendWorkOnTop(feedback, "Your work", input.refusedWhole);
+      return tellRefusalOnTop(feedback, "Your work", input);
     case "change_refused":
-      return askToMendRefusedChange(feedback, input.refusedWhole, input.judgeOfChange);
+      return tellRefusalOfWholeChange(feedback, input);
   }
 }
 

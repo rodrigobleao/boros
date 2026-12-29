@@ -889,6 +889,7 @@ The tier is that of the riskiest path, at least T2 for a change larger than `ris
 The tier comes with a reason in words, shown in the history of the stream, in the text of its change and to whoever is asked to let the change in, which says what set the tier, but for a change reported with a test whose version in the trunk fails on it or with a kind of risk in its content, below.
 A step may name the paths it expects to change, and the kernel answers which of the paths it changed are outside them, never counting a path that the policy puts at T0; nothing refuses a step for them.
 When boros commits such a step, it asks the workspace which paths the step changed and records with the commit how many are outside and the first of them; for a step that names none it asks and records nothing more.
+When that commit holds the work of every step, since the work was put whole on a newer trunk, a path that is already told of an earlier step is not told of the last one too.
 boros writes the message of that commit, and no agent does: the title of the step, the line `Boros-Run` that names the run, the line `Boros-Model` that says who did the work, and last each reference that the request asks for with `Refs` before the number of an issue, such as `Refs #12`, once and on a line of its own; a word that closes an issue is not carried.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
@@ -1242,13 +1243,16 @@ A path is only looked up among the files that the stream changed, and is never h
 The step of a line is the one whose commit last wrote it.
 The number counts lines of the commit that was judged, so when that commit holds another version of the file than the branch, or the line is of the trunk, the steps that changed the file are named in its place.
 A commit of a step that a new plan replaced names no step of the plan in force, and its lines are treated in the same way.
-The refusal carries the steps in `writtenBySteps`, and leaves the field out when none was found.
+Work of several steps that was put whole on a newer trunk, as below, is one commit that git ties to the last step alone, so no step is looked up for it.
+boros reads that from the log: a run ended on another commit of the trunk than the one before it, and no rebase said that it put the commits there.
+The refusal carries the steps in `writtenBySteps`, and leaves the field out when none was found or looked up.
 A lookup that fails changes nothing of the refusal, which is reported without steps, and is told as a trouble.
-The run that answers such a refusal, in its session or in a new one, is told the title of every step by its number, that each is done and committed, how to see the work of all of them, which steps wrote the refused lines or changed their files, or that the refusal names no line of the change as far as boros can tell, and that it may mend the work of any step.
+The run that answers such a refusal, in its session or in a new one, is told the title of every step by its number, that each is done and committed, how to see the work of all of them, which steps wrote the refused lines or changed their files, or that the refusal names no line of the change as far as boros can tell, or that the steps were one commit and boros cannot tell them apart, and that it may mend the work of any step.
+When the trunk moved past the commit under the stream, that run gets the work on top of the trunk as it is now, as "Stopping a stream, and taking it up again" says.
 
 What goes to the remote is that commit, the candidate or the sealed one, as it would be in the trunk: put on top of the trunk as the remote holds it at that moment, as one commit that is part of no branch here, and that is the same commit when it is asked again.
 So a check that the trunk cured while the stream was at work, or was parked, does not refuse the stream for it.
-When the two changed the same lines it goes as it is, and the way into the trunk finds the clash and tells it.
+When the two changed the same lines it goes as it is, and the clash is found and told on the way into the trunk, or before the run that answers a refusal of these checks.
 The workspace, its branch and the candidate that sealing commits are left as they are.
 
 Files that these checks already passed are not sent to them again.
@@ -1697,11 +1701,17 @@ Where the two changed the same lines it is told what a run that answers a clash 
 It is told of the files that a program makes whenever the work was put there, since such a file is taken from the trunk and leaves no mark that would show it clashed.
 A run that goes on from one that was cut short, or that something outside its folder stopped, keeps what is in the folder, as after a clash.
 When the process dies in the middle, the next one looks at the trunk and at the stream again: it puts the work there when that was not done, or when the trunk moved once more, and otherwise goes on with the folder as it finds it.
-So what the run is told does not rest on which process put the work there: the commit of the trunk under the stream is compared with the `base` of the last run that succeeded, which is where the refused work stood, and a log that names no `base` counts as another commit.
+So what the run is told does not rest on which process put the work there: the commit of the trunk under the stream is compared with where the refused work stood, which is the `base` of the last run that succeeded, or the commit that a later rebase put it `onto`, and a log that names neither counts as another commit.
+
+A refusal of the whole change by a check at the remote does the same, after the last seal or on top of a trunk that moved: that check judged the change on the trunk of its moment, so what it refused may be in no file of a folder that stands on an older one.
+One function, `isCurrentTrunkNeeded` in `packages/application/src/briefs/newer-trunk.ts`, says for both causes that a run needs the current trunk, and the opening of the folder and the brief both go by its answer.
+A refusal by a gate of this machine, or by the last gates before the trunk, asks nothing of the trunk: those judged the files that the folder holds.
+The run is told what the check printed, that the trunk moved, which files hold the marks of a clash, and to see the work with `git diff HEAD`, since no commit holds it until the step is sealed again.
+It is one refusal of that check: it adds no event, and the move spends no attempt.
 
 A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once they were asked again, is not stopped either.
 Its branch is already at the work on top of the trunk, so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the trunk moved under the work.
-When it was a check at the remote that refused it, the attempt is told the whole change too, as "Checks that run where the remote is" says.
+When it was a check at the remote that refused it, the attempt is told the whole change too, as "Checks that run where the remote is" says, and a trunk that moved once more since has the work put on it first, with no second word of a move.
 Then it goes the same whole way again.
 
 ## A run

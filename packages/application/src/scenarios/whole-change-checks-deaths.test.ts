@@ -9,6 +9,7 @@ import {
   CALLS_OF_A_STEP,
   CALLS_OF_LOOKING_FOR_A_GUIDE,
   CALLS_THAT_COMPARE_WITH_PASSED_FILES,
+  CALLS_THAT_LOOK_AT_THE_TRUNK,
 } from "../testing/calls.ts";
 import {
   ChecksWithTrunkReadApart,
@@ -96,6 +97,7 @@ const lives: readonly Life[] = [
     calls:
       CALLS_OF_TWO_STEPS +
       CALLS_OF_A_REMOTE_REFUSAL +
+      CALLS_THAT_LOOK_AT_THE_TRUNK +
       CALLS_OF_A_STEP +
       CALLS_OF_A_REMOTE_PASS +
       CALLS_OF_A_REVIEW +
@@ -110,6 +112,7 @@ const lives: readonly Life[] = [
       CALLS_OF_TWO_STEPS +
       CALLS_OF_A_REMOTE_REFUSAL +
       STEPS_LOOKED_UP +
+      CALLS_THAT_LOOK_AT_THE_TRUNK +
       CALLS_OF_A_STEP +
       CALLS_OF_A_REMOTE_PASS +
       CALLS_OF_A_REVIEW +

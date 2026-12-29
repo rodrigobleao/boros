@@ -1,12 +1,19 @@
 import type { Feedback, Plan } from "@boros/kernel";
+import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
 
-type BrokenOnTop = Extract<Feedback, { kind: "broken_after_rebase" }>;
-type RefusedChange = Extract<Feedback, { kind: "change_refused" }>;
-type WhoseWork = "The work" | "Your work";
+export type BrokenOnTop = Extract<Feedback, { kind: "broken_after_rebase" }>;
+export type RefusedChange = Extract<Feedback, { kind: "change_refused" }>;
+export type WhoseWork = "The work" | "Your work";
 
 export type JudgeOfWholeChange = "checks_at_remote" | "entry_gates";
 
-export type WholeChange = Readonly<{ trunk: string; plan: Plan }>;
+export type WholeChange = Readonly<{ trunk: string; plan: Plan; isOneCommit?: boolean }>;
+
+type ToldWithRefusal = Readonly<{
+  refusedWhole?: WholeChange | undefined;
+  judgeOfChange?: JudgeOfWholeChange | undefined;
+  onNewerTrunk?: WorkOnNewerTrunk | undefined;
+}>;
 
 export function listStepsByNumber(plan: Plan): string[] {
   return plan.map(({ title }, index) => `${index + 1}. ${title}`);
@@ -22,14 +29,31 @@ const LINES_ARE_OF_STEPS =
 const LINES_ARE_OF_NO_STEP =
   "As far as boros can tell, the refusal names no line of the change that one of these steps wrote.";
 
-function describeWholeChange({ trunk, plan }: WholeChange, writtenBySteps: readonly number[]): string {
-  const steps = listStepsByNumber(plan);
-  const behind = steps.filter((_, index) => writtenBySteps.includes(index));
+const LINES_ARE_OF_ONE_COMMIT =
+  "The work of these steps was one commit when the check judged it, so boros cannot tell which of them wrote the lines that the refusal names.";
+
+const HOW_TO_SEE_WORK_NO_COMMIT_HOLDS =
+  "No commit holds the work of these steps now. See it with: git diff HEAD\nThat leaves out the files they added, which this names: git status --untracked-files=all";
+
+function listStepsBehindRefusal(
+  { plan, isOneCommit }: WholeChange,
+  writtenBySteps: readonly number[],
+): string[] {
+  if (isOneCommit) return [LINES_ARE_OF_ONE_COMMIT];
+  const behind = listStepsByNumber(plan).filter((_, index) => writtenBySteps.includes(index));
+  return behind.length === 0 ? [LINES_ARE_OF_NO_STEP] : [LINES_ARE_OF_STEPS, ...behind];
+}
+
+function describeWholeChange(
+  whole: WholeChange,
+  writtenBySteps: readonly number[],
+  isCommitted: boolean,
+): string {
   return [
-    "The steps of the whole change, each one done and committed:",
-    ...steps,
-    tellHowToSeeEveryStep(trunk),
-    ...(behind.length === 0 ? [LINES_ARE_OF_NO_STEP] : [LINES_ARE_OF_STEPS, ...behind]),
+    `The steps of the whole change, each one done${isCommitted ? " and committed" : ""}:`,
+    ...listStepsByNumber(whole.plan),
+    isCommitted ? tellHowToSeeEveryStep(whole.trunk) : HOW_TO_SEE_WORK_NO_COMMIT_HOLDS,
+    ...listStepsBehindRefusal(whole, writtenBySteps),
     "You may mend the work of any step, and not only of the last one.",
   ].join("\n");
 }
@@ -37,16 +61,22 @@ function describeWholeChange({ trunk, plan }: WholeChange, writtenBySteps: reado
 function joinWithWholeChange(
   refusal: string,
   { writtenBySteps = [] }: BrokenOnTop | RefusedChange,
-  refusedWhole: WholeChange | undefined,
+  { refusedWhole, onNewerTrunk }: ToldWithRefusal,
   whatToDo: string,
 ): string {
-  const whole = refusedWhole === undefined ? [] : [describeWholeChange(refusedWhole, writtenBySteps)];
+  const isCommitted = onNewerTrunk === undefined;
+  const whole =
+    refusedWhole === undefined ? [] : [describeWholeChange(refusedWhole, writtenBySteps, isCommitted)];
   return [refusal, ...whole, whatToDo].join("\n");
 }
 
-export function describeWorkBrokenOnTop(feedback: BrokenOnTop, whose: WhoseWork): string {
+export function describeWorkBrokenOnTop(
+  feedback: BrokenOnTop,
+  whose: WhoseWork,
+  whichTrunk: "as it is now" | "as it was then" = "as it is now",
+): string {
   return [
-    `${whose} of this request was done, checked and read. Then the trunk took other work and moved under it, and ${whose.toLowerCase()} was put on top of the trunk as it is now, with no clash of lines. There the check ${feedback.gate} refused it. The end of what the check printed:`,
+    `${whose} of this request was done, checked and read. Then the trunk took other work and moved under it, and ${whose.toLowerCase()} was put on top of the trunk ${whichTrunk}, with no clash of lines. There the check ${feedback.gate} refused it. The end of what the check printed:`,
     feedback.detail,
   ].join("\n");
 }
@@ -54,13 +84,13 @@ export function describeWorkBrokenOnTop(feedback: BrokenOnTop, whose: WhoseWork)
 const PASS_ON_TOP =
   "It is in this folder, on top of the trunk. Make the work pass the checks on top of the trunk as it is now, and keep what the trunk did.";
 
-export function askToMendWorkOnTop(
-  feedback: BrokenOnTop,
-  whose: WhoseWork,
-  refusedWhole: WholeChange | undefined,
-): string {
-  const refusal = describeWorkBrokenOnTop(feedback, refusedWhole === undefined ? whose : "The work");
-  return joinWithWholeChange(refusal, feedback, refusedWhole, PASS_ON_TOP);
+export function askToMendWorkOnTop(feedback: BrokenOnTop, whose: WhoseWork, told: ToldWithRefusal): string {
+  const refusal = describeWorkBrokenOnTop(
+    feedback,
+    told.refusedWhole === undefined ? whose : "The work",
+    told.onNewerTrunk === undefined ? "as it is now" : "as it was then",
+  );
+  return joinWithWholeChange(refusal, feedback, told, PASS_ON_TOP);
 }
 
 const HOW_WHOLE_CHANGE_WAS_JUDGED: Readonly<Record<JudgeOfWholeChange, string>> = {
@@ -79,11 +109,7 @@ export function describeRefusedChange(
 const PASS_AS_A_WHOLE =
   "The work of every step is in this folder. Start from it and make the checks pass, whichever step the refused lines are of.";
 
-export function askToMendRefusedChange(
-  feedback: RefusedChange,
-  refusedWhole: WholeChange | undefined,
-  judge?: JudgeOfWholeChange,
-): string {
-  const refusal = describeRefusedChange(feedback, judge);
-  return joinWithWholeChange(refusal, feedback, refusedWhole, PASS_AS_A_WHOLE);
+export function askToMendRefusedChange(feedback: RefusedChange, told: ToldWithRefusal): string {
+  const refusal = describeRefusedChange(feedback, told.judgeOfChange);
+  return joinWithWholeChange(refusal, feedback, told, PASS_AS_A_WHOLE);
 }

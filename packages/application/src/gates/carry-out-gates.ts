@@ -7,6 +7,7 @@ import {
 } from "@boros/kernel";
 import { listLinesThatHoldMarks } from "../briefs/marks-told.ts";
 import { isStreamJustResumed } from "../log/history.ts";
+import { areStepsInOneCommit } from "../log/steps-in-one-commit.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports.ts";
 import type { GateSpec, ProjectConfig } from "../project/project.ts";
@@ -184,11 +185,11 @@ export async function nameStepsThatWroteRefusedLines(
   app: Pick<Application, "workspaces" | "troubles">,
   project: ProjectConfig,
   stream: StreamId,
-  judged: CommitId,
+  { judged, history }: { readonly judged: CommitId; readonly history: readonly StoredEvent[] },
   refusal: GateRefusal,
 ): Promise<GateRefusal> {
   const lines = readLinesNamedInRefusal(refusal.detail);
-  if (lines.length === 0) return refusal;
+  if (lines.length === 0 || areStepsInOneCommit(history)) return refusal;
   const about = `the steps behind a refusal of the stream ${stream}`;
   try {
     const writtenBySteps = await app.workspaces.stepsThatWroteLines(project, stream, judged, lines);
@@ -220,7 +221,7 @@ export async function carryOutChecks(
   const there = await remotelyChecked(app, project, stream, sentOnTrunk);
   const isWholeChangeRefused = there.kind === "failed" && purpose !== "step";
   const answered = isWholeChangeRefused
-    ? await nameStepsThatWroteRefusedLines(app, project, stream, sentOnTrunk, there)
+    ? await nameStepsThatWroteRefusedLines(app, project, stream, { judged: sentOnTrunk, history }, there)
     : there;
   const outcome = namingWhatPassed(answered, project, { commit: judged, remote: true });
   return {

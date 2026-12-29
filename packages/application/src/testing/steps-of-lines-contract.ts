@@ -109,6 +109,20 @@ export function describeStepsThatWroteLines(name: string, make: MakeWorkspaces):
       expect(await ask(at("README.md", 2))).toEqual([]);
     });
 
+    it("answers for work put on top of the trunk again the step of its one new commit, whichever step wrote the line before", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, { "model.txt": "one\n" }, 1);
+      await sealed(under, first, { "page.txt": "books\n" }, 2);
+      await under.moveTrunk("README.md", `${SHOP}With maps.\n`);
+      await workspaces.replant(project, first);
+      const judged = await workspaces.seal(project, first, { ...labelOf(3), step: 1 });
+      const ask = asksTwice(under, judged);
+
+      expect(await ask(at("model.txt", 1))).toEqual([1]);
+      expect(await ask(at("page.txt", 1))).toEqual([1]);
+    });
+
     it("names no step that a new plan replaced: a line of its commit is of the new steps that changed the file", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

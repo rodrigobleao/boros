@@ -70,7 +70,13 @@ export async function carryOutEntryGates(
   const answered = withCertainty(ending, request.gates);
   const outcome =
     answered.kind === "failed"
-      ? await nameStepsThatWroteRefusedLines(app, project, stream, commit, answered)
+      ? await nameStepsThatWroteRefusedLines(
+          app,
+          project,
+          stream,
+          { judged: commit, history: await readHistory(app, stream) },
+          answered,
+        )
       : answered;
   return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
 }
