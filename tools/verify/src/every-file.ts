@@ -10,6 +10,7 @@ import { commandLineFolderFindings } from "./folders/command-line-folders.ts";
 import { kernelFolderFindings } from "./folders/kernel-folders.ts";
 import { isManifestOfAPackage, packageEdgeFindings } from "./folders/package-edges.ts";
 import { smallPackageTestFolderFindings } from "./folders/small-package-test-folders.ts";
+import { toolFolderFindings } from "./folders/tool-folders.ts";
 import { suppressionFindings } from "./names/suppressions.ts";
 import {
   type FileOfCode,
@@ -46,6 +47,7 @@ function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {
         ...kernelFolderFindings(repository.paths, sourceFiles, imports),
         ...adapterFolderFindings(repository.paths, sourceFiles, imports),
         ...smallPackageTestFolderFindings(repository.paths, sourceFiles),
+        ...toolFolderFindings(repository.paths, sourceFiles, imports),
       ];
     }),
   ];

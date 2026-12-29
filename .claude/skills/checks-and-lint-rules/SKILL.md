@@ -49,6 +49,18 @@ group would bring `noExportsInTest`, which refuses every contract suite (`lint-r
 
 ### Writing a check of tools/verify
 
+A new check goes in the folder of what it reads, and its test in `tests` inside that folder:
+
+- `folders`: where a file may be and what it may import;
+- `names`: what a line of code may say, such as a name, a comment or the title of a test;
+- `documents`: what a text may say, such as the glossary, a record or a skill;
+- `repository`: a workflow, a dependency, the kept log, a count over the whole repository;
+- `shared`: no new check, only what the checks of several folders use.
+
+These four folders of checks never import from each other. "The folders of tools/verify" and "The folders of
+tools/mutation" in `docs/architecture.md` have the maps. A new folder gets a row there and a place in
+`tools/verify/src/folders/tool-folders.ts`.
+
 To read TypeScript use `withTypeScriptParser`; to see comments use `scanTokensKeepingComments`, since a
 regular expression over the text takes a string for a comment. A finding has `rule`, `where` (a path, with
 `:line`), `problem` (what is, with the numbers: "The glossary has 16 terms. The limit is 15.") and `fix` (an
@@ -83,6 +95,8 @@ repository. The corrections of the second reader of the analysis of lint and gua
   `tools/verify/src/tests/lint-messages.test.ts`.
 - A plugin not in `biome.json` or not in the README: `boros/lint-rule-registered`.
 - A check that read no file: `boros/check-matched-nothing`.
+- A file of `tools/verify` or `tools/mutation` out of its folder, an import against the order of the folders, or
+  a test out of its place there or in `tools/sweep`: `boros/tool-folder`.
 - A line that turns a check off: `boros/no-suppression`.
 - Every line of a check: `pnpm mutation`.
 

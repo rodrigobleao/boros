@@ -32,6 +32,9 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/jobs/src/tests/states.json": "[]",
   "packages/jobs/src/tests/unread.json": "[]",
   "packages/api/src/feed.test.ts": "",
+  "tools/mutation/src/runs/tree.ts": 'import "../verdict/offer.ts";\n',
+  "tools/verify/src/shared/imports.ts": 'import "../names/swept.ts";\n',
+  "tools/sweep/src/count.test.ts": "",
   "packages/kernel/src/shared/marked.ts": "// unobservable: the reason names no kind\nrun();\n",
   "packages/kernel/src/shared/typed.ts":
     "// unobservable: types: one\na();\n// unobservable: types: two\nb();\n",
@@ -68,6 +71,9 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/small-package-test-folder at packages/jobs/src/tests/unread.json",
       "boros/small-package-test-folder at packages/api/src/feed.test.ts",
       "boros/small-package-test-folder at packages/adapters/notices-mail/src/mail.test.ts",
+      "boros/tool-folder at tools/mutation/src/runs/tree.ts:1",
+      "boros/tool-folder at tools/verify/src/shared/imports.ts:1",
+      "boros/tool-folder at tools/sweep/src/count.test.ts",
       "boros/unobservable-kind at packages/kernel/src/shared/marked.ts:1",
       "boros/unobservable-count at packages/kernel",
       "boros/release-name at docs/release-1.0.md",
@@ -136,6 +142,24 @@ describe("the rules that hold for every file of a repository", () => {
         where: "packages/api/src/**",
         problem:
           "The check boros/small-package-test-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "tools/mutation/src/**",
+        problem: "The check boros/tool-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "tools/verify/src/**",
+        problem: "The check boros/tool-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "tools/sweep/src/**",
+        problem: "The check boros/tool-folder found no file to read, so it would pass having read nothing.",
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
     ]);

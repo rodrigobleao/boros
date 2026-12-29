@@ -220,19 +220,57 @@ The rows are the order of the folders, from the top.
 | none | `testing` | The GitHub that tests play, and what else helps tests                                             |
 | none | `tests`   | The tests of the loose files                                                                      |
 
+## The folders of tools/mutation
+
+Each file of `tools/mutation/src` is in the folder of its subject, and only `cli.ts` and `constants.ts` are loose.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder        | What lives there                                                                                        |
+| ---- | ------------- | ------------------------------------------------------------------------------------------------------- |
+| 1    | `shards`      | The round of wrong changes and what each shard is given: how many shards, their split, their tally      |
+| 1    | `proof`       | The lines of a sweep that need no wrong change, proved by its tables of names and the syntax trees      |
+| 2    | `preparation` | The tests run on the code as it is, before any wrong change: in parts, in files, and joined             |
+| 2    | `verdict`     | Which lines offer a wrong change, which are excused, and what the gate says at its end                  |
+| 3    | `runs`        | The runs of tests: the copies of the project, their time limits, what each run reached and how it ended |
+| 4    | `mutants`     | The wrong changes that a line of code offers, by their kind, and the reading of that code               |
+| 5    | `shared`      | Small helpers of no subject: the patch, the commit it counts from, the settings of the project          |
+| none | `scenarios`   | Tests that drive the whole gate, several subjects together                                              |
+| none | `testing`     | The projects and the changes that tests make, and what else helps tests                                 |
+| none | `tests`       | The tests of the loose files                                                                            |
+
+## The folders of tools/verify
+
+Each check of `tools/verify/src` is in the folder of its subject.
+Loose are the programs that a script or a workflow starts, the files that gather the checks of several folders, and what those files or every folder reads.
+The list of the files that may be loose is at the top of `tools/verify/src/folders/tool-folders.ts`.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder       | What lives there                                                                                                 |
+| ---- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| 1    | `folders`    | Where a file may be and what it may import: the folders of each package, and the edges between packages          |
+| 1    | `names`      | What a line of code may say: names, comments, sizes of functions, titles of tests, lines that turn a check off   |
+| 1    | `documents`  | What a text may say: the glossary, the records, the skills, the threat model, the language, the releases         |
+| 1    | `repository` | What is neither code nor a text: the workflows, the dependencies, the kept log, the count of excused lines       |
+| 2    | `shared`     | Small helpers of no subject: the imports, comments and paths that several checks read, a check that read nothing |
+| none | `testing`    | The trees and the workflows that tests hand to a check, and what else helps tests                                |
+| none | `tests`      | The tests of the loose files, and those that hold this repository to its rules                                   |
+
 ## What these packages keep in their folders
 
-A source file in a folder imports only from its own folder, from folders of a row further down, and from one loose file: `ports.ts` in the application, `constants.ts` in the command line and in `issues-github`, and none in the kernel and in `workspace-git`.
+A source file in a folder imports only from its own folder, from folders of a row further down, and from the loose files that any folder may import: `ports.ts` in the application, `constants.ts` in the command line and in `issues-github`, and none in the kernel and in `workspace-git`.
+In `tools/mutation` any folder may import `constants.ts`, and in `tools/verify` any may import `constants.ts`, `finding.ts`, `repository-files.ts` and `typescript-parser.ts`.
 So two folders of one row never import from each other, and no folder imports any other loose file.
 A test, `testing` and a loose file may import from any folder.
 A folder of a row keeps its tests, and the data they read, in `tests` inside it, and has no other folder inside.
-In the two adapters, `src/tests` keeps the tests of the loose files.
+In the two adapters and in the two tools, `src/tests` keeps the tests of the loose files.
 `pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
-One check does that for the five, `tools/verify/src/folders/package-folders.ts`.
+One check does that for the seven, `tools/verify/src/folders/package-folders.ts`.
 The list and the order it is given are at the top of `tools/verify/src/folders/kernel-folders.ts` for the kernel, of `tools/verify/src/folders/application-folders.ts` for the application, of `tools/verify/src/folders/command-line-folders.ts` for the command line and of `tools/verify/src/folders/adapter-folders.ts` for the two adapters.
-A folder may have twenty source files, and `shared` nine in the kernel, whose ids, instants and units every rule uses, and five in the four others.
+Those of the two tools are at the top of `tools/verify/src/folders/tool-folders.ts`.
+A folder may have twenty source files, and `shared` nine in the kernel, whose ids, instants and units every rule uses, and five in the six others.
 In `packages/jobs`, in `packages/api` and in every other adapter of `packages/adapters`, the same check holds only that each test, but for those in `testing`, is in `tests` directly inside the folder of what it tests, where only tests and the data they read may be.
 It finds those adapters by looking in `packages/adapters`, so a new one is held from its first file.
+In `tools/sweep` the same check holds the place of the tests alone, in the same way.
 
 ## Who may ask
 
