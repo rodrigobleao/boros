@@ -9,6 +9,7 @@ import type {
   Steering,
   streamOf,
   summaryOver,
+  tellWhatIssuesCameTo,
 } from "@boros/application";
 import type { backup, Rehearsal, rehearse, restore } from "../backups/backup.ts";
 import { DEFAULT_SUMMARY_DAYS, EXIT_FAILED, EXIT_OK, MAX_TOKEN_DAYS } from "../constants.ts";
@@ -16,6 +17,7 @@ import { historyLines } from "../history/history.ts";
 import type { makeDataFolder } from "../installation/folders.ts";
 import type { loadSettings } from "../installation/settings.ts";
 import type { stopAll, waitForSignalToStop } from "../installation/stop.ts";
+import { listLinesOfIssueFound, listLinesOfIssuesFound } from "../reports/issues-found.ts";
 import { quotaLines } from "../reports/quota.ts";
 import { summaryLines } from "../reports/summary.ts";
 import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } from "../service/serve.ts";
@@ -36,6 +38,7 @@ import type { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import {
   answerUnreadableValue,
   commitGiven,
+  issueNumberGiven,
   printUsageAndRefuse,
   refuseWithSentence,
   streamGiven,
@@ -88,6 +91,7 @@ export type PartsOfCommandLine = {
   readonly submit: typeof submit;
   readonly summaryOver: typeof summaryOver;
   readonly tell: typeof tell;
+  readonly tellWhatIssuesCameTo: typeof tellWhatIssuesCameTo;
   readonly thisMachine: typeof thisMachine;
   readonly waitForSignalToStop: typeof waitForSignalToStop;
   readonly withPartsOfServing: typeof withPartsOfServing;
@@ -174,6 +178,22 @@ async function serveUntilToldToStop(handed: HandedToCommandOfProject): Promise<n
   return EXIT_OK;
 }
 
+async function showWhatIssuesCameTo(handed: HandedToCommandOfProject): Promise<number> {
+  const { asked, project, opening, parts, say, complain } = handed;
+  const given = issueNumberGiven(asked.argument);
+  if (given.kind === "refused") return answerUnreadableValue(given);
+  const found = await parts.tellWhatIssuesCameTo(opening.open(), project);
+  if (given.kind === "missing") {
+    return sayEachLine(say, asked.json ? [JSON.stringify(found)] : listLinesOfIssuesFound(found));
+  }
+  const issue = found.issues.find(({ number }) => number === given.value);
+  if (issue) return sayEachLine(say, asked.json ? [JSON.stringify(issue)] : listLinesOfIssueFound(issue));
+  complain(
+    `no answer to show for the issue #${given.value} of the project ${project.id}: boros issues lists the ones that have one`,
+  );
+  return EXIT_FAILED;
+}
+
 type CommandOfProject = (handed: HandedToCommandOfProject) => Promise<number>;
 
 const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
@@ -232,6 +252,7 @@ const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
       complain(`no stream ${stream.value} in project ${project.id}`);
       return EXIT_FAILED;
     },
+    issues: showWhatIssuesCameTo,
     async backup({ asked, project, opening, parts, say }) {
       if (!asked.argument) return printUsageAndRefuse();
       opening.check();

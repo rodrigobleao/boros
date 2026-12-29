@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commitGiven, streamGiven } from "../given.ts";
+import { commitGiven, issueNumberGiven, streamGiven } from "../given.ts";
 
 describe("the stream that a command names", () => {
   it("is read when it is a stream id", () => {
@@ -16,6 +16,28 @@ describe("the stream that a command names", () => {
       why: '"not a stream" is not a stream id: a stream id is made of letters, digits, "-" and "_", begins with a letter or a digit, and has at most 64 characters',
     });
   });
+});
+
+describe("the issue that a command names", () => {
+  it("is read by its number, also as it is written in a text", () => {
+    expect(issueNumberGiven("12")).toEqual({ kind: "read", value: 12 });
+    expect(issueNumberGiven("#7")).toEqual({ kind: "read", value: 7 });
+    expect(issueNumberGiven("123456789")).toEqual({ kind: "read", value: 123_456_789 });
+  });
+
+  it("is missing when it is left out", () => {
+    expect(issueNumberGiven(undefined)).toEqual({ kind: "missing" });
+  });
+
+  it.each(["", "0", "-1", "1.5", "012", "books", "12 books", "##1", "1234567890"])(
+    "is refused, saying what is taken, when it is %j",
+    (written) => {
+      expect(issueNumberGiven(written)).toEqual({
+        kind: "refused",
+        why: `${JSON.stringify(written)} is not the number of an issue: issues takes a whole number, as in boros issues 12`,
+      });
+    },
+  );
 });
 
 describe("the commit that --commit names", () => {

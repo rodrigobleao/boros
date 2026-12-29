@@ -30,6 +30,7 @@ const COMMANDS_OF_ONE_PROJECT = [
   ["report"],
   ["summary"],
   ["history", "books"],
+  ["issues"],
   ["backup", "out"],
   ["rehearse", "out"],
   ["init"],
@@ -114,11 +115,15 @@ const NOT_A_STREAM =
 const NOT_A_COMMIT =
   "boros: --commit takes the id of the commit, or a beginning of it of at least 7 characters of 0-9 and a-f\n";
 
+const NOT_AN_ISSUE =
+  'boros: "books" is not the number of an issue: issues takes a whole number, as in boros issues 12\n';
+
 it.each([
   [NOT_A_STREAM, ["cancel", "not a stream"]],
   [NOT_A_STREAM, ["resume", "not a stream"]],
   [NOT_A_STREAM, ["authorize", "not a stream"]],
   [NOT_A_STREAM, ["history", "not a stream"]],
+  [NOT_AN_ISSUE, ["issues", "books"]],
   [NOT_A_COMMIT, ["authorize", "books", "--commit", "012345"]],
   [NOT_A_COMMIT, ["authorize", "books", "--commit", ""]],
 ])("says %j alone, and opens no installation, to %j", async (sentence, words) => {

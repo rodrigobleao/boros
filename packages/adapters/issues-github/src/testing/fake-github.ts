@@ -1,4 +1,5 @@
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
+import { MS_PER_SECOND } from "@boros/kernel";
 import { FakePulls } from "./fake-pulls.ts";
 
 /** An issue as the server of the tests keeps it. */
@@ -14,6 +15,8 @@ export type FakeIssue = {
   pullRequest: boolean;
   /** The texts of its comments, in the order they were written. */
   readonly comments: string[];
+  readonly commentedBy: Map<number, string>;
+  updatedAt: string;
 };
 
 /** A call that the server received. */
@@ -77,6 +80,7 @@ export class FakeGitHub {
   permissions: Readonly<Record<string, boolean>> | undefined = { pull: true, triage: true, push: true };
   /** The pull requests of the repositories, and what a test says of the branches they come from. */
   readonly pulls = new FakePulls();
+  private instants = 0;
   private readonly repositories = new Map<string, FakeIssue[]>();
   private readonly server: Server;
   private address = "";
@@ -118,7 +122,10 @@ export class FakeGitHub {
   }
 
   /** Someone opens an issue in a repository. Answers the issue, which a test may go on changing. */
-  open(repository: string, parts: Partial<Omit<FakeIssue, "number" | "comments">> = {}): FakeIssue {
+  open(
+    repository: string,
+    parts: Partial<Omit<FakeIssue, "number" | "comments" | "commentedBy">> = {},
+  ): FakeIssue {
     const issues = this.repositories.get(repository) ?? [];
     const issue: FakeIssue = {
       // GitHub numbers the issues and the pull requests of a repository together.
@@ -130,11 +137,28 @@ export class FakeGitHub {
       state: "open",
       stateReason: null,
       pullRequest: false,
+      updatedAt: this.nextInstant(),
       ...parts,
       comments: [],
+      commentedBy: new Map(),
     };
     this.repositories.set(repository, [...issues, issue]);
     return issue;
+  }
+
+  private nextInstant(): string {
+    this.instants += 1;
+    return new Date(this.instants * MS_PER_SECOND).toISOString().replace(".000Z", "Z");
+  }
+
+  change(issue: FakeIssue, words: Partial<Pick<FakeIssue, "title" | "body" | "labels" | "state">>): void {
+    Object.assign(issue, words, { updatedAt: this.nextInstant() });
+  }
+
+  comment(issue: FakeIssue, by: string, text: string): void {
+    issue.commentedBy.set(issue.comments.length, by);
+    issue.comments.push(text);
+    issue.updatedAt = this.nextInstant();
   }
 
   /** The issues of a repository, the oldest first. */
@@ -172,7 +196,7 @@ export class FakeGitHub {
     const issue = this.issuesOf(one?.[1] ?? "").find((each) => each.number === Number(one?.[2]));
     if (!issue) return NOT_FOUND;
     if (COMMENTS.test(url.pathname)) return this.comments(issue, call, url.searchParams);
-    return call.method === "PATCH" ? this.change(issue, call) : NOT_FOUND;
+    return call.method === "PATCH" ? this.patch(issue, call) : NOT_FOUND;
   }
 
   /** What is read of a repository itself, and of the checks of a commit: none was started, unless a test says otherwise. */
@@ -203,6 +227,7 @@ export class FakeGitHub {
       user: issue.user === null ? null : { login: issue.user },
       labels: issue.labels.map((name) => ({ name })),
       comments: issue.comments.length,
+      updated_at: issue.updatedAt,
       html_url: `https://github.com/${repository}/issues/${issue.number}`,
       ...(issue.pullRequest ? { pull_request: { url: "https://example.test/pull" } } : {}),
     }));
@@ -211,7 +236,13 @@ export class FakeGitHub {
 
   private comments(issue: FakeIssue, call: FakeCall, asked: URLSearchParams): FakeAnswer {
     if (call.method === "GET") {
-      return { status: 200, body: paged(issue.comments, asked).map((body, id) => ({ id, body })) };
+      return {
+        status: 200,
+        body: paged([...issue.comments.entries()], asked).map(([id, body]) => {
+          const login = issue.commentedBy.get(id) ?? "the-account-of-boros";
+          return { id, body, user: { login } };
+        }),
+      };
     }
     if (call.method !== "POST") return NOT_FOUND;
     const written = this.written(call);
@@ -220,7 +251,7 @@ export class FakeGitHub {
     return { status: 201, body: { id: issue.comments.length, body: written["body"] } };
   }
 
-  private change(issue: FakeIssue, call: FakeCall): FakeAnswer {
+  private patch(issue: FakeIssue, call: FakeCall): FakeAnswer {
     const written = this.written(call);
     if (written?.["state"] !== "closed") return { status: 422, body: { message: "Validation Failed" } };
     issue.state = "closed";

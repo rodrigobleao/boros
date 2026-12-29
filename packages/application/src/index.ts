@@ -80,6 +80,23 @@ export {
   recordStartOfBoros,
   type StartOfBoros,
 } from "./installation/installation.ts";
+export {
+  type IssueFound,
+  IssueFoundSchema,
+  type IssuesFound,
+  IssuesFoundSchema,
+  KINDS_OF_ISSUE_ANSWER_AS_SHOWN,
+  tellWhatIssuesCameTo,
+} from "./issues/issues-found.ts";
+export { type ReadingOfIssues, readOpenIssues } from "./issues/issues-reading.ts";
+export {
+  type AnswerOfIssue,
+  type AnswersOfIssues,
+  findIssuesThatAwaitEachOther,
+  isDailyReadingUnderWay,
+  isReadingOfIssuesUnderWay,
+  listNewestAnswersOfIssues,
+} from "./issues/issues-rounds.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log/cursor.ts";
 export { leaveOutProcessesEnded } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
@@ -144,6 +161,7 @@ export {
 export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./queue/rehearsal-finding.ts";
 export { isGoOnOffered } from "./recovery/analyst-answer.ts";
 export { isStopOffered } from "./recovery/ladder-end-answer.ts";
+export { type IssueAnswer, IssueAnswerSchema } from "./reports/issue-answer.ts";
 export { type Look, LookSchema } from "./reports/look.ts";
 export { type Notice, NoticeSchema } from "./reports/notice.ts";
 export {
@@ -180,6 +198,12 @@ export {
 } from "./service/front.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./service/inbox.ts";
 export { type Label, labelOf, type Places, placesOf } from "./service/label.ts";
+export type {
+  CommentOfIssue,
+  OpenIssue,
+  OpenIssues,
+  OpenIssuesListed,
+} from "./service/open-issues.ts";
 export { type Passes, runUntilIdle, type WakeTimer } from "./service/run.ts";
 export {
   type Running,

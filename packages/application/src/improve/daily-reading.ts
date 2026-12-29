@@ -1,13 +1,20 @@
-import { EffectIdSchema, type Instant, NO_USAGE } from "@boros/kernel";
+import type { Instant } from "@boros/kernel";
 import { clip, refusalOf } from "../agent/ask-runtime.ts";
-import { PROPOSING } from "../agent/work.ts";
 import { readDisk } from "../installation/disk.ts";
 import type { Application, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { type Look, listReadingsOfLooks } from "../reports/look.ts";
+import { listReadingsOfLooks } from "../reports/look.ts";
 import type { Reading } from "../reports/reading.ts";
 import type { Days, SignalsLeftOut } from "../reports/signal.ts";
 import { findSignalsOfDays } from "../reports/signals.ts";
+import {
+  askInRounds,
+  type QuestionOfRound,
+  readLooksOfProject,
+  recordLookWithoutRun,
+  recordRunOfLook,
+  recordRunThatOpenedNothing,
+} from "../rounds/rounds-of-asking.ts";
 import { streamsOf } from "../service/front.ts";
 import { READING_JSON_SCHEMA, ReadingAnswerSchema } from "./reading-answer.ts";
 import { describeSignals, type NumberedSignals, numberSignals, writeReadingBrief } from "./reading-brief.ts";
@@ -16,12 +23,6 @@ import { judgeReadingAnswer, type ToldToReader } from "./reading-findings.ts";
 import { tellHistoriesOfSignals } from "./reading-histories.ts";
 import { tellStreamsOfLately } from "./reading-mends.ts";
 import { leaveOutKnownSignals, type SignalsToRead } from "./reading-signals.ts";
-import {
-  askInRounds,
-  type QuestionOfRound,
-  recordRunOfLook,
-  recordRunThatOpenedNothing,
-} from "./rounds-of-asking.ts";
 
 const NO_ANSWER = "The reader ended without the findings that were asked.";
 
@@ -43,11 +44,6 @@ type DaysToAskAbout = {
   readonly signalsLeftOut: readonly SignalsLeftOut[];
 };
 
-async function readReadings(app: ReaderOfProjects, project: ProjectConfig): Promise<Reading[]> {
-  const origin = { organization: project.organization, project: project.id };
-  return listReadingsOfLooks(await app.store.transaction((tx) => tx.looksOf(origin)));
-}
-
 async function readHistoriesUpTo(
   app: ReaderOfProjects,
   project: ProjectConfig,
@@ -55,25 +51,6 @@ async function readHistoriesUpTo(
 ): Promise<Histories> {
   const streams = await streamsOf(app, project);
   return streams.map(({ history }) => history.filter(({ meta }) => meta.occurredAt <= until));
-}
-
-function recordQuietReading(
-  app: ReaderOfProjects,
-  project: ProjectConfig,
-  days: Days,
-  known: number,
-): Promise<void> {
-  const look: Look = {
-    run: EffectIdSchema.parse(`${PROPOSING}${days.until}-quiet`),
-    organization: project.organization,
-    project: project.id,
-    recordedAt: app.clock.now(),
-    usage: NO_USAGE,
-    ending: "answered",
-    opened: [],
-    reading: { kind: "quiet", ...days, known },
-  };
-  return app.store.transaction((tx) => tx.recordLook(look));
 }
 
 type Asked = { readonly question: QuestionOfRound; readonly told: ToldToReader };
@@ -134,14 +111,15 @@ async function askWhatIsBehind(
 export async function takeDailyReading(app: ReaderOfProjects, project: ProjectConfig): Promise<DailyReading> {
   if (project.improve === undefined) return NOTHING_WENT_WRONG;
   const until = findLastHourOfReading(app.clock.now(), project.improve);
-  const readings = await readReadings(app, project);
+  const readings = listReadingsOfLooks(await readLooksOfProject(app, project));
   const days = findDaysToRead(readings, until);
   if (days === undefined) return NOTHING_WENT_WRONG;
   const histories = await readHistoriesUpTo(app, project, until);
   const { signals, signalsLeftOut } = findSignalsOfDays(histories, days);
   const found = leaveOutKnownSignals(signals, readings, days, histories);
   if (found.unread.length === 0) {
-    await recordQuietReading(app, project, days, found.known);
+    const reading: Reading = { kind: "quiet", ...days, known: found.known };
+    await recordLookWithoutRun(app, project, `${days.until}-quiet`, { reading });
     return NOTHING_WENT_WRONG;
   }
   if ((await readDisk(app)).kind === "short") return NOTHING_WENT_WRONG;

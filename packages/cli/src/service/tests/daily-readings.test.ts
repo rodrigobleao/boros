@@ -16,6 +16,7 @@ import {
 import { MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "../daily-readings.ts";
+import { ReadingsInTurn } from "../readings-in-turn.ts";
 
 const HOUR_READ = Date.parse("2026-12-27T07:00:00.000Z");
 const MS_PER_HOUR = 3_600_000;
@@ -54,7 +55,16 @@ async function shopAndBlogToRead(findings: readonly unknown[] = [finding()], imp
   const troubles = new RecordedTroubles();
   const { store, asked: askedOfStore } = notingStore(ofShop.store);
   const app = { ...ofShop, store, troubles, projects: directoryOf(shop, blog) };
-  return { app, asked, askedOfStore, clock, troubles, shop, blog, readings: new DailyReadings(app) };
+  return {
+    app,
+    asked,
+    askedOfStore,
+    clock,
+    troubles,
+    shop,
+    blog,
+    readings: new DailyReadings(app, new ReadingsInTurn(app)),
+  };
 }
 
 function listReadingsOf(app: Application, { organization, id }: ProjectConfig) {

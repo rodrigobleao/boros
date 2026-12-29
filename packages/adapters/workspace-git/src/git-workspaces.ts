@@ -28,6 +28,7 @@ import { bringBack, isShelved, shelve } from "./shelf.ts";
 import { listPathsChangedBySeal } from "./step-paths.ts";
 import { findStepsBehindLines } from "./steps-of-lines.ts";
 import { trackedFiles } from "./tracked.ts";
+import { findCommitInHistory, listPathsChangedInHistory } from "./trunk-history.ts";
 import { readTrunkFile, readTrunkHead } from "./trunk-reading.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -233,25 +234,24 @@ export class GitWorkspaces implements Workspaces {
     return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteReading));
   }
 
-  async hasFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId) {
-    await this.repositoryReady(project);
-    return isTreeOfPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit);
-  }
-
-  async keepFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId) {
-    await this.repositoryReady(project);
-    await keepPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit);
-  }
-
-  async trunkHead(project: ProjectConfig): Promise<CommitId> {
+  hasFilesPassedByRemoteChecks: Workspaces["hasFilesPassedByRemoteChecks"] = (project, stream, commit) =>
+    this.repositoryReady(project).then(() =>
+      isTreeOfPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit),
+    );
+  keepFilesPassedByRemoteChecks: Workspaces["keepFilesPassedByRemoteChecks"] = (project, stream, commit) =>
+    this.repositoryReady(project).then(() =>
+      keepPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit),
+    );
+  trunkHead: Workspaces["trunkHead"] = async (project) => {
     await this.repositoryReady(project);
     return this.inTurn(project.repository, () => readTrunkHead(project, this.remoteReading));
-  }
-
-  async trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined> {
-    await this.repositoryReady(project);
-    return readTrunkFile(project, path, commit);
-  }
+  };
+  trunkFile: Workspaces["trunkFile"] = (project, path, commit) =>
+    this.repositoryReady(project).then(() => readTrunkFile(project, path, commit));
+  findCommitOnTrunk: Workspaces["findCommitOnTrunk"] = (project, named, trunk) =>
+    this.repositoryReady(project).then(() => findCommitInHistory(project, named, trunk));
+  listPathsChangedOnTrunk: Workspaces["listPathsChangedOnTrunk"] = (project, since, trunk) =>
+    this.repositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk));
 
   async offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void> {
     const remote = remoteOf(project);

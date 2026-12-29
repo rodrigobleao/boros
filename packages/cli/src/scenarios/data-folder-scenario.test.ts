@@ -57,6 +57,7 @@ const READ_OR_STEER: readonly (readonly string[])[] = [
   ["report"],
   ["summary"],
   ["history", "books"],
+  ["issues"],
   ["quota"],
   ["cancel", "books"],
   ["resume", "books"],
@@ -80,6 +81,7 @@ const MISUSED: readonly (readonly string[])[] = [
 /** Commands given a value that their schema refuses: one sentence says so, and not the usage. */
 const REFUSED: readonly (readonly string[])[] = [
   ["history", "not a stream"],
+  ["issues", "books"],
   ["authorize", "books", "--commit", "not-a-commit"],
   ["report", "--days=0"],
   ["summary", "--days=0"],

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { describeHowToReadTrunk } from "./trunk-told.ts";
+import { describeHowToReadTrunk } from "../rounds/trunk-told.ts";
 
 /**
  * What a proposer answers: requests for work, or none. It is read leniently and fitted afterwards:

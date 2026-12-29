@@ -94,6 +94,7 @@ function dullAnswers(app: Application): PartsOfCommandLine {
     submit: async () => ({ stream: StreamIdSchema.parse("books"), result: { kind: "accepted", events: [] } }),
     summaryOver: () => Promise.reject(new Error("This test gives no summary.")),
     tell: async () => ({ kind: "accepted", events: [] }),
+    tellWhatIssuesCameTo: () => Promise.reject(new Error("This test reads no issues.")),
     thisMachine: () => ({
       platform: "a machine of a test",
       home: "/home",
@@ -148,6 +149,7 @@ function recordCallsOfParts(calls: Call[], parts: PartsOfCommandLine): PartsOfCo
     submit: recorded("submit", parts.submit),
     summaryOver: recorded("summaryOver", parts.summaryOver),
     tell: recorded("tell", parts.tell),
+    tellWhatIssuesCameTo: recorded("tellWhatIssuesCameTo", parts.tellWhatIssuesCameTo),
     thisMachine: recorded("thisMachine", parts.thisMachine),
     waitForSignalToStop: recorded("waitForSignalToStop", parts.waitForSignalToStop),
     withPartsOfServing: recorded("withPartsOfServing", parts.withPartsOfServing),

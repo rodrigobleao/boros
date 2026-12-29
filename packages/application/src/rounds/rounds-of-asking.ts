@@ -2,6 +2,8 @@ import {
   EffectIdSchema,
   FIRST_ATTEMPT,
   FIRST_STEP,
+  type Instant,
+  NO_USAGE,
   proposeRoutingOf,
   type Route,
   type StreamId,
@@ -13,9 +15,10 @@ import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts"
 import { PROPOSING } from "../agent/work.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import type { IssuesReading } from "../reports/issue-answer.ts";
 import { endingOfLook, type Look } from "../reports/look.ts";
 import type { Reading } from "../reports/reading.ts";
-import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
+import { type Asking, askingAfterUnansweredRun } from "../rounds/propose-route.ts";
 
 const MAX_ROUND_RUNS = 2;
 
@@ -36,7 +39,42 @@ export type QuestionOfRound = {
 
 export type RunOfRound = { readonly run: EffectRef; readonly report: RunReport };
 
-export type WhatLookCameTo = { readonly opened: readonly StreamId[]; readonly reading?: Reading };
+export type LastRunOfRound = RunOfRound & {
+  readonly isRoundSpent?: boolean;
+  readonly heldUntil?: Instant | undefined;
+};
+
+export type WhatLookCameTo = {
+  readonly opened: readonly StreamId[];
+  readonly reading?: Reading;
+  readonly issues?: IssuesReading;
+};
+
+export function readLooksOfProject(
+  app: Pick<Application, "store">,
+  { organization, id }: ProjectConfig,
+): Promise<Look[]> {
+  return app.store.transaction((tx) => tx.looksOf({ organization, project: id }));
+}
+
+export function recordLookWithoutRun(
+  app: Pick<Application, "clock" | "store">,
+  project: ProjectConfig,
+  name: string,
+  cameTo: Omit<WhatLookCameTo, "opened">,
+): Promise<void> {
+  const look: Look = {
+    run: EffectIdSchema.parse(`${PROPOSING}${name}`),
+    organization: project.organization,
+    project: project.id,
+    recordedAt: app.clock.now(),
+    usage: NO_USAGE,
+    ending: "answered",
+    opened: [],
+    ...cameTo,
+  };
+  return app.store.transaction((tx) => tx.recordLook(look));
+}
 
 function nameRunOfRound(project: ProjectConfig, round: string, attempt: number): EffectRef {
   return {
@@ -97,11 +135,15 @@ function buildRequestOfRound(
   };
 }
 
+function keepInstantToCome(until: Instant | undefined, now: Instant): Instant | undefined {
+  return until !== undefined && until > now ? until : undefined;
+}
+
 export async function askInRounds(
   app: AskerInRounds,
   project: ProjectConfig,
   question: QuestionOfRound,
-): Promise<RunOfRound> {
+): Promise<LastRunOfRound> {
   const { own, whileHeld } = proposeRoutingOf(app.policy);
   let asking: Asking = { route: own, holds: [] };
   let most = MAX_ROUND_RUNS;
@@ -116,9 +158,10 @@ export async function askInRounds(
     const next = askingAfterUnansweredRun(asking, report.ending, whileHeld);
     const toOther = next.moved?.standsInFor !== undefined;
     if (toOther) most = MAX_ROUND_RUNS + RUNS_ON_OTHER_ROUTE;
-    const isHeld = next.until !== undefined && next.until > app.clock.now();
-    const later = isHeld || (earlier === undefined && !toOther);
-    if (attempt === most || later) return ran;
+    const heldUntil = keepInstantToCome(next.until, app.clock.now());
+    const later = heldUntil !== undefined || (earlier === undefined && !toOther);
+    const isRoundSpent = attempt === most;
+    if (isRoundSpent || later) return { ...ran, isRoundSpent, heldUntil };
     await recordRunThatOpenedNothing(app, project, ran);
     asking = next.asking;
   }

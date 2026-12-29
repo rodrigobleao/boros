@@ -73,6 +73,7 @@ export const OWN_FILES: Readonly<Record<string, string>> = {
   "the skill propose": own("../../skills/propose.md"),
   "the skill diagnose": own("../../skills/diagnose.md"),
   "the skill interview": own("../../skills/interview.md"),
+  "the skill issues": own("../../skills/issues.md"),
   "the entry of a run": own("../runner-main.ts"),
 };
 

@@ -19,6 +19,7 @@ import type {
 } from "@boros/kernel";
 import type { Closing } from "./agent/closing.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./agent/run-contract.ts";
+import type { Skills } from "./agent/skills.ts";
 import type { EnderOfProcessesLeft } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
@@ -30,6 +31,7 @@ import type { InstallationRecordKeeper } from "./installation/installation.ts";
 import type { Cursor, PlacedEvent } from "./log/cursor.ts";
 import type { Troubles } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
+import type { ReaderOfTrunk } from "./merge/reader-of-trunk.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopKeeper } from "./queue/queue-stop.ts";
 import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
@@ -38,6 +40,7 @@ import type { Look } from "./reports/look.ts";
 import type { Notice } from "./reports/notice.ts";
 import type { Quotas } from "./reports/quota.ts";
 import type { Inbox } from "./service/inbox.ts";
+import type { OpenIssues } from "./service/open-issues.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -215,7 +218,7 @@ export type MarkLeft = {
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
  */
-export interface Workspaces {
+export interface Workspaces extends ReaderOfTrunk {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void>;
@@ -271,8 +274,6 @@ export interface Workspaces {
   onTrunk(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<CommitId>;
   hasFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId): Promise<boolean>;
   keepFilesPassedByRemoteChecks(project: ProjectConfig, stream: StreamId, commit: CommitId): Promise<void>;
-  trunkHead(project: ProjectConfig): Promise<CommitId>;
-  trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined>;
   /**
    * Takes a commit of the stream to the remote of the project, on a branch of its own there that is
    * no part of the trunk: for the checks that run there, and for the record of a change that is
@@ -323,16 +324,6 @@ export interface AgentRuntime {
   /** Carries out the run in its workspace, and answers when it ends. */
   start(request: RunRequest): Promise<RunReport>;
 }
-
-/** How to work, by kind of run: short texts that the owner may tune, given to the agent as they are. */
-export type Skills = {
-  readonly plan: string;
-  readonly implement: string;
-  readonly review: string;
-  readonly propose: string;
-  readonly diagnose: string;
-  readonly interview: string;
-};
 
 export const PATCH_VARIABLE = "BOROS_PATCH";
 
@@ -419,6 +410,7 @@ export type Application = {
   readonly codeMap: CodeMap;
   /** The place outside boros where work is asked of the projects. */
   readonly inbox: Inbox;
+  readonly openIssues: OpenIssues;
   /** The checks of a project that run where its remote is. */
   readonly checks: RemoteChecks;
   /** The record, at the forge of a project, of each change that enters its trunk. */

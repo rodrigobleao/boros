@@ -37,6 +37,10 @@ const WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED = [
   "WORDS_BETWEEN_COUNT_AND_NAMES",
   "findPlaceOfLeftOutNames",
 ].map((name) => nameWords(name, inApplication("reports/tests-left-out-by-mutation")));
+const JUDGING_OF_THE_ANSWERS_OF_ISSUES = {
+  path: inApplication("issues/issues-judgement"),
+  name: "judgeAnswersOfIssues",
+};
 const JUDGING_OF_THE_ANSWER_OF_THE_READER = {
   path: inApplication("improve/reading-findings"),
   name: "judgeReadingAnswer",
@@ -83,7 +87,7 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
   },
   propose: {
-    askedBy: inApplication("improve/rounds-of-asking"),
+    askedBy: inApplication("rounds/rounds-of-asking"),
     otherQuestionWrittenBy: inApplication("improve/daily-reading"),
     reachedAndToldToNoAgent: [
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
@@ -91,6 +95,15 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
       ...WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED,
     ],
     toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
+  },
+  read_issues: {
+    askedBy: inApplication("rounds/rounds-of-asking"),
+    otherQuestionWrittenBy: inApplication("issues/issues-reading"),
+    reachedAndToldToNoAgent: [
+      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
+    toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWERS_OF_ISSUES],
   },
 };
 
@@ -129,7 +142,9 @@ describe("the files that write each brief", () => {
   );
 
   it("are followed from every file of the application that asks an agent for work", () => {
-    const followed = Object.entries(FOLLOWED).map(([work, { askedBy }]) => [work, askedBy]);
+    const followed = Object.entries(FOLLOWED)
+      .filter(([work]) => isWorkOfAgent(work))
+      .map(([work, { askedBy }]) => [work, askedBy]);
     expect(listAsksOfAgents(REPOSITORY, isWorkOfAgent).sort()).toEqual(followed.sort());
   });
 });

@@ -7,6 +7,7 @@ import {
   type IntegrationOutcome,
   type StreamId,
 } from "@boros/kernel";
+import type { ReaderOfTrunk } from "../merge/reader-of-trunk.ts";
 import { compareLinesOfTexts } from "./line-diff.ts";
 
 /** What each file of a folder or of a commit says, by its path. */
@@ -25,6 +26,8 @@ type Replay =
 const BEFORE_OURS = "<<<<<<< the trunk\n";
 const BETWEEN = "=======\n";
 const AFTER_THEIRS = ">>>>>>> the stream\n";
+
+const SHORTENED_COMMIT_ID = /^[0-9a-f]{7,40}$/;
 
 /** What a file says. One that is not there says nothing, like one that is empty. */
 export function said(files: Files, path: string): string {
@@ -112,6 +115,17 @@ export class MemoryRepository {
   isAncestor(ancestor: CommitId, descendant: CommitId): boolean {
     return this.known(descendant).line.includes(ancestor);
   }
+
+  findCommitOnTrunk: ReaderOfTrunk["findCommitOnTrunk"] = async (_, named, trunk) => {
+    if (!SHORTENED_COMMIT_ID.test(named)) return undefined;
+    const found = this.known(trunk).line.filter((commit) => commit.startsWith(named));
+    return found.length === 1 ? found[0] : undefined;
+  };
+
+  listPathsChangedOnTrunk: ReaderOfTrunk["listPathsChangedOnTrunk"] = async (_, since, trunk) => {
+    if (!this.isAncestor(since, trunk)) return undefined;
+    return changeBetween(this.filesOf(since), this.filesOf(trunk)).paths;
+  };
 
   /** Where the line of a commit left the trunk: the newest commit that both grew from. */
   forkOf(commit: CommitId): CommitId {

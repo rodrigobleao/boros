@@ -47,6 +47,7 @@ import {
 import { showWhyParked } from "../reports/why-parked.ts";
 import { describeStoppedQueueForStatus } from "../reports/why-queue-stopped.ts";
 import { DailyReadings } from "../service/daily-readings.ts";
+import { ReadingsInTurn } from "../service/readings-in-turn.ts";
 import { startWakeTimer, Wakes } from "../service/wakes.ts";
 import {
   costShown,
@@ -129,7 +130,7 @@ export async function workUntilToldToStop(
     await workUntilTold(app, {
       before: async () => {
         await new Readings(app).read();
-        await new DailyReadings(app).takeDueReadings();
+        await new DailyReadings(app, new ReadingsInTurn(app)).takeDueReadings();
       },
       // The sleep answers that there is work again. With nothing to sleep for, the work is over.
       wait: (ms) => wait && ms !== undefined && wakes.wait(ms),

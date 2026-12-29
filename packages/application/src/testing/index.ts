@@ -37,6 +37,8 @@ export type { ProcessLeftRunning } from "./left-by-work-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
+export { FakeOpenIssues } from "./open-issues.ts";
+export { describeOpenIssues, type OpenIssuesUnderTest } from "./open-issues-contract.ts";
 export { openOwn } from "./own.ts";
 export { runPastPauses } from "./pauses.ts";
 export {
@@ -47,6 +49,13 @@ export {
   TEXT_WITH_MARK,
   writeTextsWithKeyAtCut,
 } from "./printed-keys.ts";
+export {
+  type IssuesUnderReading,
+  issuesUnderReading,
+  pointShown,
+  projectWhoseIssuesAreRead,
+  worthDoing,
+} from "./readings-of-issues.ts";
 export { FakeRecords } from "./records.ts";
 export { describeChangeRecords, type HeldRecord, type RecordsUnderTest } from "./records-contract.ts";
 export { describeRehearsalTurns, type RehearsalTurnsUnderTest } from "./rehearsal-turns-contract.ts";

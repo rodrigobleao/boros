@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { RunRequestSchema } from "../../agent/run-contract.ts";
 import type { StoredEvent } from "../../ports.ts";
 import { FEWEST_USUAL_SESSIONS } from "../../reports/signals-of-costs.ts";
+import { MAX_LIST_OF_STREAMS_CHARS } from "../../rounds/streams-told.ts";
 import {
   DISK_FULL,
   finding,
@@ -30,7 +31,6 @@ import {
   MAX_ROUND_OF_STREAM_CHARS,
   MAX_ROUNDS_OF_STREAM_CHARS,
 } from "../reading-histories.ts";
-import { MAX_LIST_OF_STREAMS_CHARS } from "../reading-mends.ts";
 
 const RUN = { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "fake", model: "coder" } };
 const LONGEST_REQUEST_CHARS = 2_000;

@@ -169,6 +169,8 @@ export class FakeWorld
     this.memory.passedFiles.keepPassedCommit(stream, commit);
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
+  findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
+  listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);
