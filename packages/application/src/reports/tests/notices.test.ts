@@ -56,7 +56,7 @@ describe("the end of a stream", () => {
 
     const history = await historyOf(app, stream);
     expect(history.map(({ body }) => body)).toContainEqual(
-      expect.objectContaining({ type: "GatesFailed", detail: printed.join("\n") }),
+      expect.objectContaining({ type: "GatesFailed", detail: `${printed[0]}\n[a key: GitHub token]` }),
     );
     expect(app.world.notices).toHaveLength(1);
     const sent = JSON.stringify(app.world.notices[0]);

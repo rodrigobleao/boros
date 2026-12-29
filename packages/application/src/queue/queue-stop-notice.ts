@@ -1,9 +1,8 @@
 import { type StreamId, StreamIdSchema, SummarySchema } from "@boros/kernel";
 import { z } from "zod";
-import { clip } from "../agent/ask-runtime.ts";
+import { cutAgentWordsWithoutKeys } from "../agent/ask-runtime.ts";
 import { logOf } from "../log/log.ts";
 import type { StoredEvent, WorkTransaction } from "../ports.ts";
-import { replaceLinesThatHoldKeys } from "./cause-of-queue-stop.ts";
 import { type QueueStop, QueueStopSchema } from "./queue-stop.ts";
 
 const LastRunSchema = z.discriminatedUnion("kind", [
@@ -41,7 +40,7 @@ function answerOfEndedRun({ body }: StoredEvent): string | undefined {
 function describeLastRun(history: readonly StoredEvent[]): StreamOfQueueStop["lastRun"] {
   const answer = history.map(answerOfEndedRun).findLast((each) => each !== undefined);
   if (answer === undefined) return { kind: "none_started" };
-  return { kind: "answered", answer: clip(replaceLinesThatHoldKeys(answer)) };
+  return { kind: "answered", answer: cutAgentWordsWithoutKeys(answer) };
 }
 
 export async function writeNoticeOfQueueStop(

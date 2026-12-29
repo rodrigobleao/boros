@@ -1,6 +1,13 @@
 import { type AnalysisOutcome, type Answer, type Effect, MICRO_USD_PER_USD } from "@boros/kernel";
 import type { z } from "zod";
-import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "../agent/ask-runtime.ts";
+import {
+  cutAgentWordsWithoutKeys,
+  isolationFor,
+  limitsOf,
+  postponedBy,
+  refusalOf,
+  reportOf,
+} from "../agent/ask-runtime.ts";
 import type { RunEnding, RunRequest } from "../agent/run-contract.ts";
 import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -28,7 +35,7 @@ const NO_ANALYSIS = "The analyst ended without the answer that was asked.";
 function outcomeOfGoOn({ forecastUsd, why }: Extract<AnalystAnswer, { answer: "go_on" }>): AnalysisOutcome {
   // why: a forecast has no upper limit, and the log holds only whole numbers that are exact; held by "takes a forecast larger than the log can hold as the largest that it holds"
   const forecastMicroUsd = Math.min(Math.round(forecastUsd * MICRO_USD_PER_USD), Number.MAX_SAFE_INTEGER);
-  return { kind: "go_on", forecastMicroUsd, why: clip(why) };
+  return { kind: "go_on", forecastMicroUsd, why: cutAgentWordsWithoutKeys(why) };
 }
 
 function outcomeOfAnalysis(answer: AnalystAnswer): AnalysisOutcome {
@@ -36,9 +43,9 @@ function outcomeOfAnalysis(answer: AnalystAnswer): AnalysisOutcome {
     case "go_on":
       return outcomeOfGoOn(answer);
     case "replan":
-      return { kind: "replan", why: clip(answer.why) };
+      return { kind: "replan", why: cutAgentWordsWithoutKeys(answer.why) };
     case "end":
-      return { kind: "end", why: clip(answer.why) };
+      return { kind: "end", why: cutAgentWordsWithoutKeys(answer.why) };
   }
 }
 
@@ -61,7 +68,7 @@ function analysisOutcomeOf<Read>(
     case "answered":
       return readAnswerToQuestion(question, ending.answer);
     case "failed":
-      return { kind: "failed", why: clip(ending.why) };
+      return { kind: "failed", why: cutAgentWordsWithoutKeys(ending.why) };
     case "postponed":
       return postponedBy(app, ending);
   }

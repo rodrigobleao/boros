@@ -47,13 +47,17 @@ The key check.
 - A line longer than `MAX_CHECKED_LINE_CHARS` is refused by name: "line too long to check" is a kind like the others.
 - The refusal of `keys` says the path, or "a file whose name git could not write", the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
 - For a line too long to check it says instead, or as well: "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work."
-- In what a gate printed, a key is replaced by `[a key: <kind>]`.
-- What a command printed goes to the log by two ways, and the key is replaced in each, before anything is measured or cut:
+- In what a gate printed and in what an agent said, each line that holds a key is replaced whole by `[a key: <kind>]`, by the one function `replaceLinesThatHoldKeys`.
+  The words of the refusal of `keys` are boros's own and are only cut, so a file whose name is a key is still named there.
+- What a command printed goes to the log by three ways, and the key is replaced in each, before anything is measured or cut:
   - what a round of gates reports, and what the checks say of the trunk after an entry (`judgeTrunkAtCommit`, `dispatch.ts`), in `cutDetailToReportLength` (`carry-out-gates.ts`), so the event of a refusal never holds the key, nor does anything that is read from it;
-  - what a setup that did not pass before a run printed, in `keepBeginningOfDetail` (`carry-out-gates.ts`), which `runSetupOfWorkspace` (`carry-out-run.ts`) calls without the function above.
+  - what a setup that did not pass before a run printed, in `keepBeginningOfDetail` (`carry-out-gates.ts`), which `runSetupOfWorkspace` (`carry-out-run.ts`) calls without the function above;
+  - what any other work that failed said, and why the checks of the trunk could not be read, in `keepBeginningOfFailure` (`dispatch.ts`).
+- What an agent said, in a run, a review, a diagnosis, a plan, the answer of an analyst or the findings of a daily reading, has its keys replaced in `cutAgentWordsWithoutKeys` (`ask-runtime.ts`), before it is cut.
+- An adapter that keeps only a part of what was printed replaces the lines before it cuts, or drops the part of a key that its cut left at the edge.
 - The notice of a stream needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
 - The notice that a queue stopped is the one that holds what a command printed, by the request of the owner (`#2303`): the first lines of the command that could not run, and what the last run of each of the two streams answered.
-  Each is cut to a limit, and each line in which `kindsOfKeysInText` finds a key is replaced whole by the mark above, by `replaceLinesThatHoldKeys` (`cause-of-queue-stop.ts`), before it is cut.
+  Each is cut to a limit, and each line in which `kindsOfKeysInText` finds a key is replaced whole by the mark above, by `replaceLinesThatHoldKeys` (`packages/application/src/shared/lines-that-hold-keys.ts`), before it is cut.
 - The detail of a stream parked for a refusal, unless its analyst stopped it, names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
   That of a stream whose gate could not run, or whose setup did not pass before a run, holds the beginning of what the command printed, with a key replaced as said above.
   That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; the notice of that stream does not carry them.
@@ -102,7 +106,7 @@ The other shapes.
 
 - None of them changes the tier of a change or what a reviewer is shown.
 - `#1985` adds `added` and `keys`, and leaves the patch and `BOROS_PATCH` as they are.
-- `#1986` marks what a gate or a setup command printed, in the two places named above, and leaves the notice and the words of a run alone.
+- `#1986` marks what a gate or a setup command printed and what an agent said, in the places named above, and leaves the notice of a stream alone.
 - `#1987` changes when such a candidate is refused, not the tier that the policy gives it afterwards.
 - `#1988` adds no setting of git: the settings boros gives git are `docs/design/workspace-git.md`.
 - `#1991` changes `intentOf` and no file of the forge adapter.

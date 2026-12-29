@@ -1,5 +1,6 @@
 import { LINE_THAT_OPENS_REFUSED_LINES, MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { MARK_OF_CUT_START } from "./carry-out-gates.ts";
 import { type GatheredLists, gatherRefusedLines, type RefusedLine } from "./refused-line-lists.ts";
 
@@ -200,9 +201,10 @@ function tellRefusedLinesBeforeEnds(
 }
 
 export function shareDetailAmongRefusingChecks(
-  refusing: readonly RefusingCheck[],
+  checks: readonly RefusingCheck[],
   closing: readonly string[],
 ): string {
+  const refusing = checks.map((check) => ({ ...check, printed: replaceLinesThatHoldKeys(check.printed) }));
   const gathered = gatherRefusedLines(refusing);
   if (gathered !== undefined) return tellRefusedLinesBeforeEnds(refusing, gathered, closing);
   const whole = composeDetail({ opening: [], told: refusing, sentences: closing });

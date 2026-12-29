@@ -1,4 +1,10 @@
-import { addedLinesOfPatch, EffectIdSchema, EffectSchema, MAX_CHECKED_LINE_CHARS } from "@boros/kernel";
+import {
+  addedLinesOfPatch,
+  EffectIdSchema,
+  EffectSchema,
+  MAX_CHECKED_LINE_CHARS,
+  MAX_GATE_DETAIL_CHARS,
+} from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { PendingEffect } from "../../ports.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
@@ -68,6 +74,24 @@ describe("the gates of a step whose candidate adds a key", () => {
     expect(app.world.candidates.offered).toEqual([]);
     expect(app.world.memory.offered(stream)).toBeUndefined();
     expect(checks.judged).toEqual([]);
+  });
+
+  it("names the file that holds it also when the name of the file is a key", async () => {
+    const path = `keys/${keyOfGitHub}.txt`;
+    const { answer } = await gatesOfWorkHolding(path, `${keyOfGitHub}\n`);
+    expect(answer).toMatchObject({
+      outcome: { gate: "keys", detail: expect.stringContaining("line 1: GitHub token") },
+    });
+    expect(answer).not.toMatchObject({ outcome: { detail: expect.stringContaining("[a key: ") } });
+  });
+
+  it("refuse it with the first line and the end of what they say when too many lines hold one", async () => {
+    const { answer } = await gatesOfWorkHolding("src/keys.ts", `${keyOfGitHub}\n`.repeat(200));
+    const detail =
+      answer.type === "ReportGates" && answer.outcome.kind === "failed" ? answer.outcome.detail : "";
+    expect(detail.length).toBeLessThanOrEqual(MAX_GATE_DETAIL_CHARS);
+    expect(detail).toMatch(/^These lines that the change adds hold what looks like a key/);
+    expect(detail).toMatch(/such as example, fake or placeholder\.$/);
   });
 
   it("go on to the gates of the project as before when the value says it is made up, and then to the checks at its remote", async () => {

@@ -1,6 +1,7 @@
 import type { GateOutcome } from "@boros/kernel";
 import type { EffectRef } from "../agent/run-contract.ts";
 import type { GateRequest } from "../ports.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 
 export const MAX_FIRST_LINES_OF_GATE = 20;
 export const MAX_FIRST_LINES_OF_GATE_CHARS = 2_000;
@@ -37,6 +38,6 @@ export interface GateRunner {
 }
 
 export function cutToFirstLinesOfGate(printed: string): string {
-  const lines = printed.trimEnd().split(/\r?\n/).slice(0, MAX_FIRST_LINES_OF_GATE);
+  const lines = replaceLinesThatHoldKeys(printed).trimEnd().split(/\r?\n/).slice(0, MAX_FIRST_LINES_OF_GATE);
   return lines.join("\n").slice(0, MAX_FIRST_LINES_OF_GATE_CHARS);
 }

@@ -94,7 +94,7 @@ describe("the detail of a refusal by any checks of which some list refused lines
         const detail = detailOf(generated, closing);
         expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
         const refusal: GateOutcome = { kind: "failed", gate: "mutation", detail };
-        expect(cutDetailToReportLength(refusal, MAX_REMOTE_REFUSAL_DETAIL_CHARS)).toBe(refusal);
+        expect(cutDetailToReportLength(refusal, MAX_REMOTE_REFUSAL_DETAIL_CHARS)).toStrictEqual(refusal);
         expect(detail.split("\n")[0]).toBe("The check check-10 refused.");
         for (const { check } of generated) expect(detail).toContain(check.name);
       }),

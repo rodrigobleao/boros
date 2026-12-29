@@ -9,8 +9,7 @@ import {
   type ReviewOutcome,
 } from "@boros/kernel";
 import {
-  clip,
-  clipTo,
+  cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
   postponedBy,
@@ -50,8 +49,8 @@ function cutFindingToItsLimits(finding: FindingOfReviewer, steps: ReviewEffect["
   return {
     path: finding.path.slice(0, MAX_FINDING_PATH_CHARS),
     ...(finding.line === undefined ? {} : { line: finding.line }),
-    problem: clipTo(finding.problem, MAX_FINDING_CHARS),
-    evidence: clipTo(finding.evidence, MAX_FINDING_CHARS),
+    problem: cutAgentWordsWithoutKeys(finding.problem, MAX_FINDING_CHARS),
+    evidence: cutAgentWordsWithoutKeys(finding.evidence, MAX_FINDING_CHARS),
     ...stepOfPlanFoundAgainst(finding, steps),
     ...(finding.needsCurrentTrunk === true ? { needsCurrentTrunk: true } : {}),
     ...reportPartOfBorosNamedIn(finding),
@@ -88,7 +87,7 @@ function concludeReview(
     case "answered":
       return readReviewVerdict(ending.answer, steps);
     case "failed":
-      return { kind: "failed", why: clip(ending.why) };
+      return { kind: "failed", why: cutAgentWordsWithoutKeys(ending.why) };
     case "postponed":
       return postponedBy(app, ending);
   }

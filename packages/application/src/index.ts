@@ -184,4 +184,10 @@ export {
   standingOf,
 } from "./service/service.ts";
 export type { Steering } from "./service/steer.ts";
+export {
+  dropPartOfKeyAtEnd,
+  dropPartOfKeyAtStart,
+  MAX_PART_OF_KEY_CHARS,
+  replaceLinesThatHoldKeys,
+} from "./shared/lines-that-hold-keys.ts";
 export { countWithNoun, oneLine } from "./shared/text.ts";

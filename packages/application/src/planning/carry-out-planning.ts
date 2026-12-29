@@ -12,8 +12,8 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import {
-  clip,
   clipTo,
+  cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
   postponedBy,
@@ -59,15 +59,15 @@ export function planOf(answer: unknown): PlanningOutcome {
   }
   const fitted = FittedSchema.safeParse({
     steps: steps.map((step) => ({
-      title: clipTo(oneLine(step.title), MAX_TITLE_CHARS),
-      instructions: clipTo(step.instructions, MAX_INSTRUCTIONS_CHARS),
+      title: cutAgentWordsWithoutKeys(oneLine(step.title), MAX_TITLE_CHARS),
+      instructions: cutAgentWordsWithoutKeys(step.instructions, MAX_INSTRUCTIONS_CHARS),
     })),
   });
   if (!fitted.success) return { kind: "failed", why: refusalOf(NO_PLAN, fitted.error) };
   return {
     kind: "planned",
     plan: fitted.data.steps,
-    assumptions: assumptions.slice(0, MAX_ASSUMPTIONS).map(clip),
+    assumptions: assumptions.slice(0, MAX_ASSUMPTIONS).map((each) => cutAgentWordsWithoutKeys(each)),
   };
 }
 
@@ -79,7 +79,7 @@ export function planningOutcomeOf(
     case "answered":
       return planOf(ending.answer);
     case "failed":
-      return { kind: "failed", why: clip(ending.why) };
+      return { kind: "failed", why: cutAgentWordsWithoutKeys(ending.why) };
     case "postponed":
       return postponedBy(app, ending);
   }

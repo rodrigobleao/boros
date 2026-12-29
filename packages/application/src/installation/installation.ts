@@ -1,6 +1,7 @@
 import { type CommitId, CommitIdSchema, type Instant, InstantSchema } from "@boros/kernel";
 import { z } from "zod";
 import type { Application, Awaitable } from "../ports.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 
 export const MAX_UPDATE_OUTPUT_CHARS = 2_000;
 
@@ -107,7 +108,7 @@ export function recordRefusedUpdate(
   app: Pick<Application, "store">,
   { printed, kept, ...update }: Omit<RefusedUpdate, "kind" | "said"> & PrintedByUpdate,
 ): Promise<void> {
-  const said = CUT_OF_EACH_KEPT_PART[kept](printed);
+  const said = CUT_OF_EACH_KEPT_PART[kept](replaceLinesThatHoldKeys(printed));
   return app.store.transaction((tx) => tx.recordInstallation({ kind: "updateRefused", ...update, said }));
 }
 

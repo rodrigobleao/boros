@@ -4,28 +4,16 @@ import {
   eventsSinceProgress,
   isCouldNotRun,
   isFailureOfSharedCause,
-  kindsOfKeysInText,
   type StreamId,
 } from "@boros/kernel";
 import { cutToFirstLinesOfGate } from "../gates/gate-runner.ts";
 import type { IdSource, StoredEvent } from "../ports.ts";
 import type { QueueStop } from "./queue-stop.ts";
 
-const LINE_END = /\r?\n/;
-
-function replaceLineThatHoldsKey(line: string): string {
-  const kinds = kindsOfKeysInText(line);
-  return kinds.length === 0 ? line : kinds.map((kind) => `[a key: ${kind}]`).join(" ");
-}
-
-export function replaceLinesThatHoldKeys(text: string): string {
-  return text.split(LINE_END).map(replaceLineThatHoldsKey).join("\n");
-}
-
 export function tellFailureAsStopKeepsIt(event: StoredEvent): StoredEvent {
   const { meta, body } = event;
   return isCouldNotRun(body)
-    ? { meta, body: { ...body, detail: cutToFirstLinesOfGate(replaceLinesThatHoldKeys(body.detail)) } }
+    ? { meta, body: { ...body, detail: cutToFirstLinesOfGate(body.detail) } }
     : event;
 }
 

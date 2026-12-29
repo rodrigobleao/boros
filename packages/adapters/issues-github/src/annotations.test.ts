@@ -1,3 +1,4 @@
+import { MARK_OF_PRINTED_KEY, PRINTED_KEY } from "@boros/application/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchAnnotationNamingTimeLimit, MAX_ANNOTATION_CHARS } from "./annotations.ts";
 import { API, REACH } from "./testing/log-reading.ts";
@@ -73,5 +74,13 @@ describe("the annotation of a check run that names the time limit", () => {
   it("is nothing when nothing answers", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new Error("no network")));
     expect(await annotationRead()).toBeUndefined();
+  });
+
+  it("has a mark in place of a line that holds a key, wherever it is cut", async () => {
+    answerWithAnnotations({ message: `${TIME_LIMIT}\n${PRINTED_KEY}` });
+    expect(await annotationRead()).toBe(`${TIME_LIMIT}\n${MARK_OF_PRINTED_KEY}`);
+    const far = ".".repeat(MAX_ANNOTATION_CHARS - TIME_LIMIT.length - 20);
+    answerWithAnnotations({ message: `${TIME_LIMIT}\n${far} ${PRINTED_KEY}` });
+    expect(await annotationRead()).toBe(`${TIME_LIMIT}\n${MARK_OF_PRINTED_KEY}`);
   });
 });

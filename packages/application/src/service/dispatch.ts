@@ -33,6 +33,7 @@ import { carryOutReplanning } from "../recovery/carry-out-replanning.ts";
 import { noticeOf } from "../reports/notice.ts";
 import { carryOutReview } from "../review/carry-out-review.ts";
 import { carryOutRun } from "../runs/carry-out-run.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 
 /**
  * How many times carrying out an effect may fail before boros gives it up and tells the stream.
@@ -44,6 +45,10 @@ const MAX_EFFECT_ATTEMPTS = 3;
 type Attempt =
   | { readonly kind: "done"; readonly answer: Answer | undefined }
   | { readonly kind: "failed"; readonly why: string };
+
+function keepBeginningOfFailure(why: string): string {
+  return replaceLinesThatHoldKeys(why).slice(0, MAX_SUMMARY_CHARS);
+}
 
 /**
  * What of a change fits in a report. A file that does not fit is counted, never dropped in silence
@@ -127,7 +132,7 @@ async function judgeTrunkAtCommit(
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {
-    return { kind: "unread", why: saidBy(error).slice(0, MAX_SUMMARY_CHARS) };
+    return { kind: "unread", why: keepBeginningOfFailure(saidBy(error)) };
   }
 }
 
@@ -209,7 +214,7 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
   const { effect } = pending;
   if (!("ask" in effect)) return undefined;
   if (result.kind === "failed") {
-    return { type: "ReportEffectFailure", ask: effect.ask, why: result.why.slice(0, MAX_SUMMARY_CHARS) };
+    return { type: "ReportEffectFailure", ask: effect.ask, why: keepBeginningOfFailure(result.why) };
   }
   return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
 }

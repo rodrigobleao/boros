@@ -6,6 +6,13 @@ import { summaryOver } from "../../service/front.ts";
 import { handClock } from "../../testing/clocks.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import {
+  holdsPartOfPrintedKey,
+  MARK_OF_PRINTED_KEY,
+  TEXT_WITH_KEY,
+  TEXT_WITH_MARK,
+  writeTextsWithKeyAtCut,
+} from "../../testing/printed-keys.ts";
+import {
   type InstallationRecord,
   MAX_UPDATE_OUTPUT_CHARS,
   type PrintedByUpdate,
@@ -174,5 +181,14 @@ describe("what the failing command of an update said", () => {
     expect(fits).toHaveLength(MAX_UPDATE_OUTPUT_CHARS);
     expect(await saidOfUpdateThatPrinted(`\n${fits}\n`, "start")).toBe(fits);
     expect(await saidOfUpdateThatPrinted(`\n${fits}cut\nlast\n`, "start")).toBe(fits);
+  });
+
+  it.each(["start", "end"] as const)("holds no part of a key when its %s is kept", async (kept) => {
+    expect(await saidOfUpdateThatPrinted(TEXT_WITH_KEY, kept)).toBe(TEXT_WITH_MARK);
+    for (const printed of writeTextsWithKeyAtCut(MAX_UPDATE_OUTPUT_CHARS)) {
+      const said = await saidOfUpdateThatPrinted(printed, kept);
+      expect(said).toContain(MARK_OF_PRINTED_KEY);
+      expect(holdsPartOfPrintedKey(said)).toBe(false);
+    }
   });
 });

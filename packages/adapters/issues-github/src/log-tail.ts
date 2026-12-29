@@ -1,3 +1,4 @@
+import { dropPartOfKeyAtStart, MAX_PART_OF_KEY_CHARS, replaceLinesThatHoldKeys } from "@boros/application";
 import { LINES_THAT_TELL_NOTHING } from "./constants.ts";
 
 /** How much of the end of a log is brought back. What a report keeps of it is decided elsewhere. */
@@ -70,6 +71,15 @@ function keepEndOfGrowingText(text: string): string {
   return text.length > 2 * LOG_TAIL_CHARS ? text.slice(-LOG_TAIL_CHARS) : text;
 }
 
+function keepEndOfGrowingLines(lines: string): string {
+  return lines.length > 2 * LOG_TAIL_CHARS ? replaceLinesThatHoldKeys(lines).slice(-LOG_TAIL_CHARS) : lines;
+}
+
+function keepEndOfGrowingLine(line: string): string {
+  if (line.length <= 2 * LOG_TAIL_CHARS) return line;
+  return dropPartOfKeyAtStart(line.slice(-(LOG_TAIL_CHARS + MAX_PART_OF_KEY_CHARS)));
+}
+
 /** Whether a text that an instant may start with is still on the way to one with one more character. */
 function stampGoesOn(held: string, next: string): boolean {
   const shape = STAMP_START[held.length];
@@ -86,6 +96,7 @@ function stampGoesOn(held: string, next: string): boolean {
 export class LogCutter {
   /** The end of what was printed so far, and that end as it was after the last line that says an error. */
   private kept = "";
+  private lineBeingRead = "";
   private atError: string | undefined;
   private outOfTime = false;
   private blind = false;
@@ -108,7 +119,7 @@ export class LogCutter {
   /** How many characters it holds. */
   get held(): number {
     const pending = (this.stamp?.length ?? 0) + (this.style?.length ?? 0);
-    return this.kept.length + this.start.length + this.window.length + pending;
+    return this.kept.length + this.lineBeingRead.length + this.start.length + this.window.length + pending;
   }
 
   push(text: string): void {
@@ -124,7 +135,7 @@ export class LogCutter {
     // An instant or a style that did not end when the log did is said as it was.
     this.said(this.stamp ?? this.style ?? "");
     this.lineEnd(false);
-    const tail = this.atError ?? this.kept.slice(-LOG_TAIL_CHARS);
+    const tail = replaceLinesThatHoldKeys(this.atError ?? this.kept).slice(-LOG_TAIL_CHARS);
     return { kind: "read", tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind };
   }
 
@@ -185,14 +196,16 @@ export class LogCutter {
     const seen = this.window + piece;
     this.timed = this.timed || seen.includes(TIME_LIMIT_WORDS);
     this.window = seen.slice(-(TIME_LIMIT_WORDS.length - 1));
-    this.kept = keepEndOfGrowingText(this.kept + piece);
+    this.lineBeingRead = keepEndOfGrowingLine(this.lineBeingRead + piece);
   }
 
   /** The end of a line: what it said is kept, and the next one starts. The last line of a log ends with no newline. */
   private lineEnd(newline: boolean): void {
+    this.kept += this.lineBeingRead;
+    this.lineBeingRead = "";
     if (this.start === ERROR_MARK) {
       this.outOfTime = this.outOfTime || this.timed;
-      this.atError = `${this.kept}\n`.slice(-LOG_TAIL_CHARS);
+      this.atError = `${this.kept}\n`;
     }
     // A carriage return ends a line only together with the newline after it.
     const told = this.told.some(
@@ -200,7 +213,7 @@ export class LogCutter {
         matchedChars === withReturn.length - "\r".length || (newline && matchedChars === withReturn.length),
     );
     this.blind = this.blind || told;
-    if (newline) this.kept = keepEndOfGrowingText(`${this.kept}\n`);
+    if (newline) this.kept = keepEndOfGrowingLines(`${this.kept}\n`);
     this.start = "";
     for (const line of this.told) line.matchedChars = 0;
     this.window = "";

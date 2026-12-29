@@ -4,6 +4,7 @@ import { handleCommand } from "../../log/handle-command.ts";
 import { openedAs } from "../../log/history.ts";
 import { runUntilIdle } from "../../service/run.ts";
 import { openOwn } from "../../testing/own.ts";
+import { TEXT_WITH_KEY, TEXT_WITH_MARK } from "../../testing/printed-keys.ts";
 import { COUNTED, id, measured, opened, PARKED, proposal, REFUSED } from "../../testing/proposing.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf } from "../../testing/requests.ts";
 import { spoil } from "../../testing/unreadable.ts";
@@ -52,6 +53,16 @@ describe("a proposal that tries to say up to which tier its change enters the tr
       status: "parked",
       reason: "needs_authorization",
     });
+  });
+});
+
+describe("a proposal whose intent holds a key", () => {
+  it("opens a stream with a mark in place of the line that holds it", async () => {
+    const leaky = proposal("leaky", [PARKED], TEXT_WITH_KEY);
+    const { app, project } = await measured({ perDay: 6, open: 4 }, [leaky]);
+    expect(await propose(app, project)).toEqual(opened("improve-leaky"));
+    const [first] = await historyOf(app, id("improve-leaky"));
+    expect(first?.body).toMatchObject({ type: "StreamOpened", intent: TEXT_WITH_MARK });
   });
 });
 

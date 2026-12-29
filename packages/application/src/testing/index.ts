@@ -38,6 +38,14 @@ export { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
 export { openOwn } from "./own.ts";
 export { runPastPauses } from "./pauses.ts";
+export {
+  holdsPartOfPrintedKey,
+  MARK_OF_PRINTED_KEY,
+  PRINTED_KEY,
+  TEXT_WITH_KEY,
+  TEXT_WITH_MARK,
+  writeTextsWithKeyAtCut,
+} from "./printed-keys.ts";
 export { FakeRecords } from "./records.ts";
 export { describeChangeRecords, type HeldRecord, type RecordsUnderTest } from "./records-contract.ts";
 export { describeRehearsalTurns, type RehearsalTurnsUnderTest } from "./rehearsal-turns-contract.ts";

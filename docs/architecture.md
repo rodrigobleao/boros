@@ -144,7 +144,7 @@ The rows are the order of the folders, from the top.
 | 7    | `agent`        | How any agent is asked: the contract of a run, its isolation, its fetches and its times           |
 | 8    | `log`          | The log of a stream: commands into events, its history, the names of streams, the troubles        |
 | 8    | `project`      | The project file: its schema and its defaults                                                     |
-| 8    | `shared`       | Small helpers of no subject: text, the median, the last days                                      |
+| 8    | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
 | none | `scenarios`    | Tests that drive several subjects together                                                        |
 | none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                           |
 
@@ -1026,6 +1026,10 @@ The same round asked for again then runs its gates anew.
 Of the rounds of a stream, boros forgets by itself only the last one before the trunk, each time that it is carried out.
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
 
+What a gate printed is recorded with each line that holds a key of a known format replaced by a mark that names its kind, such as `[a key: npm token]`.
+The same is done, before anything is cut, to what a setup or a check at the remote printed and to what an agent said: the summary of a run, why it did not end well, the findings of a review and of a daily reading, and the words of a diagnosis, an analyst and a planner.
+Words with no key are recorded as they came, and `docs/threat-model.md` says what is left.
+
 ## Rehearsing the gates on the trunk
 
 The trunk passed its own gates to become the trunk, so running them there is a check of the installation and not of any work.
@@ -1879,6 +1883,7 @@ Of that answer boros reads only the parts it needs, and leaves what it does not 
 A commit whose copy, install, doctor or rehearsal fails is recorded as refused with a part of what was said, its copy is removed, and it is not tried again; the boros that runs goes on, and the summary shows the refusal.
 That part is the last lines, but of a rehearsal the start is kept instead: the sentence of its finding, which names the gate, and then the first lines that the gate printed; only when no finding tells what was wrong is it the last lines too.
 So what a gate printed at such a rehearsal is in that record, and in the summary and the answer of the API that show it, as what an install printed is.
+A line of either that holds a key of a known format is replaced there by a mark, as in what a round of gates printed.
 A refusal at any of these stages is also told as a trouble, so that the owner does not believe that the new commit runs: the commit, the stage, the commit that goes on running and what was said, which for a rehearsal is the gate and its first lines.
 Since a trouble is cut at its end, only as much of the last lines as it has room for is told of the other stages, up to the last of them, which says why the program failed.
 It is recorded first and told after, once: a commit whose refusal is recorded is not tried again, so neither a later look nor a boros that is started again tells it, and of one that died between the two only the summary knows.

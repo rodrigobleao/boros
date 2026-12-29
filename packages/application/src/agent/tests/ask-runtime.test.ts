@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { handClock } from "../../testing/clocks.ts";
+import { MARK_OF_PRINTED_KEY, PRINTED_KEY } from "../../testing/printed-keys.ts";
 import { zodSays } from "../../testing/zod-says.ts";
 import { refusalOf, waitUntil } from "../ask-runtime.ts";
 
@@ -54,6 +55,13 @@ describe("the reason an answer that failed its schema was refused", () => {
     expect(refusalOf(OPENING, errorOf(fourFields, { d: "" }))).toBe(
       `${OPENING} What was wrong: a (${missing("a")}); b (${missing("b")}); c (${missing("c")}).`,
     );
+  });
+
+  it("holds no key when the answer named a field by one", () => {
+    const answer = { [PRINTED_KEY]: "leaked" };
+    const { error } = z.strictObject({}).safeParse(answer);
+    expect(JSON.stringify(error?.issues)).toContain(PRINTED_KEY);
+    expect(refusalOf(OPENING, errorOf(z.strictObject({}), answer))).toBe(MARK_OF_PRINTED_KEY);
   });
 
   it("is cut to the length of the reason of an event", () => {

@@ -18,6 +18,11 @@ const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),
   nameWords("planOf", inApplication("planning/carry-out-planning")),
 ];
+const MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG = [
+  nameWords("replaceLineThatHoldsKey", inApplication("shared/lines-that-hold-keys")),
+  nameWords("KEY_KINDS", "packages/kernel/src/keys/formats.ts"),
+  nameWords("PATTERN_OF_KEY_KIND", "packages/kernel/src/keys/formats.ts"),
+];
 const JUDGING_OF_THE_ANSWER_OF_THE_READER = {
   path: inApplication("improve/reading-findings"),
   name: "judgeReadingAnswer",
@@ -31,26 +36,45 @@ type FollowedWork = {
 };
 
 const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>> = {
-  review: { askedBy: inApplication("review/carry-out-review"), reachedAndToldToNoAgent: [] },
-  implement: { askedBy: inApplication("runs/carry-out-run"), reachedAndToldToNoAgent: [] },
+  review: {
+    askedBy: inApplication("review/carry-out-review"),
+    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+  },
+  implement: {
+    askedBy: inApplication("runs/carry-out-run"),
+    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+  },
   plan: {
     askedBy: inApplication("planning/carry-out-planning"),
-    reachedAndToldToNoAgent: TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+    reachedAndToldToNoAgent: [
+      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
   },
   replan: {
     askedBy: inApplication("recovery/carry-out-replanning"),
-    reachedAndToldToNoAgent: [...REFUSAL_OF_THE_PLAN_THAT_CAME_BACK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
+    reachedAndToldToNoAgent: [
+      ...REFUSAL_OF_THE_PLAN_THAT_CAME_BACK,
+      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
   },
-  diagnose: { askedBy: inApplication("recovery/carry-out-diagnosis"), reachedAndToldToNoAgent: [] },
+  diagnose: {
+    askedBy: inApplication("recovery/carry-out-diagnosis"),
+    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+  },
   analyze: {
     askedBy: inApplication("recovery/carry-out-analysis"),
     otherQuestionWrittenBy: inApplication("recovery/carry-out-ladder-end-analysis"),
-    reachedAndToldToNoAgent: [],
+    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
   },
   propose: {
     askedBy: inApplication("improve/rounds-of-asking"),
     otherQuestionWrittenBy: inApplication("improve/daily-reading"),
-    reachedAndToldToNoAgent: TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+    reachedAndToldToNoAgent: [
+      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
     toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
   },
 };
@@ -81,7 +105,7 @@ describe("the files that write each brief", () => {
       ];
       const leftOut = words.filter(({ path }) => !files.includes(path));
       expect(files).toContain(askedBy);
-      expect(leftOut.map(({ name, path }) => nameWords(name, path)).sort()).toEqual(
+      expect([...new Set(leftOut.map(({ name, path }) => nameWords(name, path)))].sort()).toEqual(
         [...reachedAndToldToNoAgent].sort(),
       );
     },

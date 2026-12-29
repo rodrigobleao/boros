@@ -1,7 +1,8 @@
-import type { CommitId, FileOfAddedLine, GateOutcome, KeyFinding, StreamId } from "@boros/kernel";
+import type { CommitId, FileOfAddedLine, KeyFinding, StreamId } from "@boros/kernel";
 import { findKeysInAddedLines, GateNameSchema, LINE_TOO_LONG_TO_CHECK } from "@boros/kernel";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import type { GateRefusal } from "./remote-checks.ts";
 
 const KEYS_GATE = GateNameSchema.parse("keys");
 
@@ -25,7 +26,7 @@ function nameFileOfFoundKey(file: FileOfAddedLine): string {
   }
 }
 
-function refusalOfFoundKeys(findings: readonly KeyFinding[]): GateOutcome {
+function refusalOfFoundKeys(findings: readonly KeyFinding[]): GateRefusal {
   const lines = findings.map(({ file, line, kind }) => `${nameFileOfFoundKey(file)}, line ${line}: ${kind}`);
   const hasKey = findings.some((finding) => finding.kind !== LINE_TOO_LONG_TO_CHECK);
   const hasTooLong = findings.some((finding) => finding.kind === LINE_TOO_LONG_TO_CHECK);
@@ -39,7 +40,7 @@ export async function refusalByOwnChecks(
   project: ProjectConfig,
   stream: StreamId,
   candidate: CommitId,
-): Promise<GateOutcome | undefined> {
+): Promise<GateRefusal | undefined> {
   const findings = findKeysInAddedLines(await app.workspaces.added(project, stream, candidate));
   return findings.length > 0 ? refusalOfFoundKeys(findings) : undefined;
 }

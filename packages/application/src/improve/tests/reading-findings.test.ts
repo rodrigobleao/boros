@@ -8,6 +8,13 @@ import {
   projectToRead,
   SINCE_READ,
 } from "../../testing/daily-readings.ts";
+import {
+  holdsPartOfPrintedKey,
+  MARK_OF_PRINTED_KEY,
+  TEXT_WITH_KEY,
+  TEXT_WITH_MARK,
+  writeTextsWithKeyAtCut,
+} from "../../testing/printed-keys.ts";
 import { historyToldBy } from "../../testing/signals.ts";
 import { opened } from "../../testing/stored.ts";
 import { MAX_COMMIT_NAMED_CHARS, MAX_TEXT_OF_FINDING_CHARS } from "../reading-findings.ts";
@@ -142,6 +149,34 @@ describe("a finding that holds", () => {
       },
       { mended: { commit: `${"c".repeat(MAX_COMMIT_NAMED_CHARS - " [cut]".length)} [cut]` } },
     ]);
+  });
+});
+
+describe("a finding whose words hold a key", () => {
+  const withWords = (words: string) => {
+    const proposal = { change: words, size: "small", number: words };
+    return finding({ happened: words, cause: words, mayBeWrong: words, proposal });
+  };
+
+  it("is recorded with a mark in place of each line that holds it", async () => {
+    const { reading } = await readingOf([withWords(TEXT_WITH_KEY)]);
+    expect(reading.findings).toMatchObject([
+      {
+        happened: TEXT_WITH_MARK,
+        cause: TEXT_WITH_MARK,
+        mayBeWrong: TEXT_WITH_MARK,
+        proposal: { change: TEXT_WITH_MARK, number: TEXT_WITH_MARK },
+      },
+    ]);
+    expect(holdsPartOfPrintedKey(JSON.stringify(reading))).toBe(false);
+  });
+
+  it("is recorded with no part of a key that is where its words are cut", async () => {
+    for (const words of writeTextsWithKeyAtCut(MAX_TEXT_OF_FINDING_CHARS)) {
+      const { reading } = await readingOf([withWords(words)]);
+      expect(reading.findings[0]?.cause).toContain(MARK_OF_PRINTED_KEY);
+      expect(holdsPartOfPrintedKey(JSON.stringify(reading))).toBe(false);
+    }
   });
 });
 

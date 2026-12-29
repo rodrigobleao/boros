@@ -9,6 +9,7 @@ import {
 } from "../gates/gate-runner.ts";
 import { type GateOfRound, type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import type { FakeProcessesLeft } from "./work-outside.ts";
 
 export type FakeGate =
@@ -58,7 +59,7 @@ function refusalOfFakeGate(gate: GateSpec, printed: string): OutcomeOfGateNotPas
 }
 
 function outcomeOfFakeGateNotPassed(gate: GateOfRound, ended: FakeGateNotPassed): OutcomeOfGateNotPassed {
-  const { printed } = ended;
+  const printed = replaceLinesThatHoldKeys(ended.printed);
   const ending = describeEndOfFakeGate(gate, ended);
   if (!gate.judgesNoWork) {
     if (ended.kind === "refused") return refusalOfFakeGate(gate, printed);

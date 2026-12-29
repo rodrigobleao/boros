@@ -16,6 +16,7 @@ import type { Improve } from "../project/improve.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { recordRequest, streamsOf } from "../service/front.ts";
 import { intentOf } from "../service/inbox.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, OWN_STREAM_PREFIX, oneLine } from "../shared/text.ts";
 import { evidenceOf } from "./evidence.ts";
 import { readFactKey } from "./evidence-fact.ts";
@@ -98,7 +99,7 @@ function fitted(
       );
     } else {
       const stream = StreamIdSchema.parse(said);
-      const intent = intentOf({ title: proposal.intent, body: "" });
+      const intent = intentOf({ title: replaceLinesThatHoldKeys(proposal.intent), body: "" });
       fit.push({ stream, intent, evidence: evidence.slice(0, MAX_EVIDENCE_LINES) });
     }
   }

@@ -8,7 +8,7 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import {
-  clip,
+  cutAgentWordsWithoutKeys,
   findReportOfEarlierRun,
   isolationFor,
   limitsOf,
@@ -39,7 +39,7 @@ type RunEffect = Extract<Effect, { kind: "ExecuteRun" }>;
 const NO_REPORT = "The agent ended without the report that was asked.";
 
 function outcomeOfVerdict(verdict: RunVerdict): RunOutcome {
-  const words = clip(verdict.summary);
+  const words = cutAgentWordsWithoutKeys(verdict.summary);
   switch (verdict.status) {
     case "done":
       return { kind: "succeeded", summary: words, ...reportPartOfBorosNamedIn(verdict) };
@@ -61,7 +61,10 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
       return outcomeOfVerdict(verdict.data);
     }
     case "failed":
-      return { kind: ending.cause === "time_limit" ? "past_limit" : "failed", why: clip(ending.why) };
+      return {
+        kind: ending.cause === "time_limit" ? "past_limit" : "failed",
+        why: cutAgentWordsWithoutKeys(ending.why),
+      };
     case "postponed":
       return postponedBy(app, ending);
   }

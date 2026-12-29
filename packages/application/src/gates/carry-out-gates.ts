@@ -11,6 +11,7 @@ import { areStepsInOneCommit } from "../log/steps-in-one-commit.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports.ts";
 import type { GateSpec, ProjectConfig } from "../project/project.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { CandidateRefused } from "./candidate.ts";
 import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
@@ -61,7 +62,8 @@ function untaken(thrown: unknown): GateOutcome {
   return { kind: "failed", gate: CANDIDATE_GATE, detail: thrown.message, certain: true };
 }
 
-export function keepBeginningOfDetail(detail: string): string {
+export function keepBeginningOfDetail(printed: string): string {
+  const detail = replaceLinesThatHoldKeys(printed);
   if (detail.length <= MAX_GATE_DETAIL_CHARS) return detail;
   return `${detail.slice(0, MAX_GATE_DETAIL_CHARS - CUT_END_MARK.length)}${CUT_END_MARK}`;
 }
@@ -71,19 +73,22 @@ export function keepBeginningOfDetail(detail: string): string {
  * first line is kept too when it is short: a check at a forge says there which check it is, how it
  * ended and where it is seen, and whoever mends the work needs that as much as the end.
  */
+function keepHeadingAndEndOfDetail(detail: string, maxChars: number): string {
+  if (detail.length <= maxChars) return detail;
+  const heading = detail.slice(0, detail.indexOf("\n") + 1);
+  const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
+  const start = isKept ? `${heading}${GAP_MARK}` : MARK_OF_CUT_START;
+  return `${start}${detail.slice(start.length - maxChars)}`;
+}
+
 export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, GateRefusal>>(
   outcome: Unrefused | GateRefusal,
   maxRefusalChars = MAX_GATE_DETAIL_CHARS,
 ): Unrefused | GateRefusal {
   if (outcome.kind === "passed") return outcome;
-  const { detail } = outcome;
-  if (outcome.kind === "could_not_run") return { ...outcome, detail: keepBeginningOfDetail(detail) };
-  if (detail.length <= maxRefusalChars) return outcome;
-  // Nothing, for output of one line: no line ends in it.
-  const heading = detail.slice(0, detail.indexOf("\n") + 1);
-  const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
-  const start = isKept ? `${heading}${GAP_MARK}` : MARK_OF_CUT_START;
-  return { ...outcome, detail: `${start}${detail.slice(start.length - maxRefusalChars)}` };
+  if (outcome.kind === "could_not_run") return { ...outcome, detail: keepBeginningOfDetail(outcome.detail) };
+  const detail = keepHeadingAndEndOfDetail(replaceLinesThatHoldKeys(outcome.detail), maxRefusalChars);
+  return { ...outcome, detail };
 }
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
@@ -141,7 +146,11 @@ export async function carryOutGates(
   if ("kind" in taken) return { type: "ReportGates", outcome: cutDetailToReportLength(taken) };
   const { commit } = taken;
   const refused = await refusalByOwnChecks(app, project, stream, commit);
-  if (refused) return { type: "ReportGates", outcome: cutDetailToReportLength(refused) };
+  if (refused) {
+    // why: a file may be named by a key, and the agent has to be told where to look; held by "names the file that holds it also when the name of the file is a key"
+    const detail = keepHeadingAndEndOfDetail(refused.detail, MAX_GATE_DETAIL_CHARS);
+    return { type: "ReportGates", outcome: { ...refused, detail } };
+  }
   const request = await requestGatesOnCandidate(app, project, { ref, workspace }, taken);
   const here = await app.gates.runRound(request);
   if (here.kind !== "passed") {

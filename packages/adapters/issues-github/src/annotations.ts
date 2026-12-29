@@ -1,4 +1,4 @@
-import { clipTo } from "@boros/application";
+import { clipTo, replaceLinesThatHoldKeys } from "@boros/application";
 import { z } from "zod";
 import { PAGE_SIZE } from "./constants.ts";
 import { TIME_LIMIT_WORDS } from "./log-tail.ts";
@@ -17,5 +17,5 @@ export async function fetchAnnotationNamingTimeLimit(
   const read = AnnotationsSchema.safeParse(await call(reach, "GET", path).catch(() => undefined));
   const messages = (read.data ?? []).map((annotation) => annotation.message ?? "");
   const naming = messages.find((message) => message.includes(TIME_LIMIT_WORDS));
-  return naming === undefined ? undefined : clipTo(naming, MAX_ANNOTATION_CHARS);
+  return naming === undefined ? undefined : clipTo(replaceLinesThatHoldKeys(naming), MAX_ANNOTATION_CHARS);
 }

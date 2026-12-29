@@ -1,5 +1,5 @@
 import type { AnalysisOutcome, Answer, Effect } from "@boros/kernel";
-import { clip } from "../agent/ask-runtime.ts";
+import { cutAgentWordsWithoutKeys } from "../agent/ask-runtime.ts";
 import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { askAnalyst } from "./carry-out-analysis.ts";
@@ -28,6 +28,9 @@ export function carryOutLadderEndAnalysis(
     writeBrief: (work) => writeLadderEndBrief({ ...effect, work }),
     jsonSchema: mayGoOn ? LADDER_END_JSON_SCHEMA : LADDER_END_JSON_SCHEMA_WITHOUT_GO_ON,
     answerSchema: LadderEndAnswerSchema,
-    describeOutcome: ({ answer, why }) => ({ kind: OUTCOME_OF_ANSWER[answer], why: clip(why) }),
+    describeOutcome: ({ answer, why }) => ({
+      kind: OUTCOME_OF_ANSWER[answer],
+      why: cutAgentWordsWithoutKeys(why),
+    }),
   });
 }

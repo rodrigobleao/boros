@@ -2,6 +2,7 @@ import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE, type Pos
 import type { z } from "zod";
 import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { oneLine } from "../shared/text.ts";
 import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
 
@@ -30,6 +31,10 @@ export function clip(text: string): string {
   return clipTo(text, MAX_SUMMARY_CHARS);
 }
 
+export function cutAgentWordsWithoutKeys(words: string, maxChars = MAX_SUMMARY_CHARS): string {
+  return clipTo(replaceLinesThatHoldKeys(words), maxChars);
+}
+
 /**
  * How many of the problems of an answer that failed its schema are told. Three say what to fix,
  * and the reason of an event holds a few hundred characters: more would be cut in the middle.
@@ -55,7 +60,7 @@ export function refusalOf(opening: string, error: { readonly issues: readonly Pr
     .map((issue) => `${fieldOf(issue.path)} (${issue.message})`);
   const untold = error.issues.length - told.length;
   const listed = untold > 0 ? [...told, `and ${untold} more`] : told;
-  return clip(`${opening} What was wrong: ${listed.join("; ")}.`);
+  return cutAgentWordsWithoutKeys(`${opening} What was wrong: ${listed.join("; ")}.`);
 }
 
 /**
@@ -80,7 +85,7 @@ export function postponedBy(
   ending: Extract<RunEnding, { readonly kind: "postponed" }>,
 ): Postponed {
   const { why, until, model } = ending;
-  return { kind: "postponed", why: clip(why), until: waitUntil(app, until), model };
+  return { kind: "postponed", why: cutAgentWordsWithoutKeys(why), until: waitUntil(app, until), model };
 }
 
 /**

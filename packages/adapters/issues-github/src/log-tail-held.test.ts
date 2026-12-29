@@ -23,6 +23,16 @@ describe("what is held of a log while it is read", () => {
       LOG_TAIL_CHARS + 9 + 34,
     ],
     [
+      "lines twice as long as what is kept, which are not cut yet",
+      `${"a".repeat(LOG_TAIL_CHARS - 1)}\n`.repeat(2),
+      2 * LOG_TAIL_CHARS,
+    ],
+    [
+      "lines one character longer, cut to what is kept",
+      `\n${`${"a".repeat(LOG_TAIL_CHARS - 1)}\n`.repeat(2)}`,
+      LOG_TAIL_CHARS,
+    ],
+    [
       "an instant that never ends, twice as long as what is kept",
       `2026-12-22T${"1".repeat(2 * LOG_TAIL_CHARS - 11)}`,
       2 * LOG_TAIL_CHARS,

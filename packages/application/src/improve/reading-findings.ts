@@ -1,5 +1,5 @@
 import type { StreamId } from "@boros/kernel";
-import { clipTo } from "../agent/ask-runtime.ts";
+import { clipTo, cutAgentWordsWithoutKeys } from "../agent/ask-runtime.ts";
 import type { FindingOfReading, Mended, ProposalOfFinding } from "../reports/reading.ts";
 import type { Signal } from "../reports/signal.ts";
 import { MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
@@ -32,7 +32,7 @@ type Judgement =
   | { readonly kind: "holds"; readonly finding: FindingOfReading }
   | { readonly kind: "dropped"; readonly why: string };
 
-const cutTextOfFinding = (text: string): string => clipTo(text, MAX_TEXT_OF_FINDING_CHARS);
+const cutTextOfFinding = (text: string): string => cutAgentWordsWithoutKeys(text, MAX_TEXT_OF_FINDING_CHARS);
 
 function pickSignals(signals: NumberedSignals, numbers: readonly string[]): Signal[] {
   return [...signals].filter(([number]) => numbers.includes(number)).map(([, signal]) => signal);

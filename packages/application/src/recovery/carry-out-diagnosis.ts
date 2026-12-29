@@ -7,8 +7,7 @@ import {
   MAX_DIAGNOSIS_EVIDENCE_CHARS,
 } from "@boros/kernel";
 import {
-  clip,
-  clipTo,
+  cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
   postponedBy,
@@ -34,9 +33,9 @@ function diagnosisOf(answer: unknown): DiagnosisOutcome {
   if (!read.success) return { kind: "failed", why: refusalOf(NO_DIAGNOSIS, read.error) };
   return {
     kind: "diagnosed",
-    cause: clipTo(read.data.cause, MAX_DIAGNOSIS_CAUSE_CHARS),
-    evidence: clipTo(read.data.evidence, MAX_DIAGNOSIS_EVIDENCE_CHARS),
-    advice: clipTo(read.data.advice, MAX_DIAGNOSIS_ADVICE_CHARS),
+    cause: cutAgentWordsWithoutKeys(read.data.cause, MAX_DIAGNOSIS_CAUSE_CHARS),
+    evidence: cutAgentWordsWithoutKeys(read.data.evidence, MAX_DIAGNOSIS_EVIDENCE_CHARS),
+    advice: cutAgentWordsWithoutKeys(read.data.advice, MAX_DIAGNOSIS_ADVICE_CHARS),
     ...reportPartOfBorosNamedIn(read.data),
   };
 }
@@ -46,7 +45,7 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
     case "answered":
       return diagnosisOf(ending.answer);
     case "failed":
-      return { kind: "failed", why: clip(ending.why) };
+      return { kind: "failed", why: cutAgentWordsWithoutKeys(ending.why) };
     case "postponed":
       return postponedBy(app, ending);
   }

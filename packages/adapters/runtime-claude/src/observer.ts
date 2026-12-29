@@ -4,6 +4,7 @@ import {
   type RunLimits,
   type RunReport,
   type RunRequest,
+  replaceLinesThatHoldKeys,
 } from "@boros/application";
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { CommandsTimed } from "./commands-timed.ts";
@@ -177,7 +178,7 @@ export class RunObserver {
    * at once. That is no failure of the work, and whoever runs boros reads what the system said.
    */
   private unopened(): RunEnding {
-    const said = this.breakage ?? "it ended before it said anything.";
+    const said = replaceLinesThatHoldKeys(this.breakage ?? "it ended before it said anything.");
     const why = `Claude Code could not be started: ${said}`.slice(0, MAX_ENDING_CHARS);
     return { kind: "postponed", why, unopened: true };
   }

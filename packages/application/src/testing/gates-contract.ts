@@ -5,6 +5,7 @@ import { type GateRequest, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts
 import type { GateSpec } from "../project/project.ts";
 import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
 import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
+import { describeGatesThatPrintKeys } from "./gates-print-keys-contract.ts";
 import { LIMIT_WITH_TIME_TO_PRINT_MS } from "./gates-under-test.ts";
 import { TEST_PROJECT } from "./projects.ts";
 import { describeGatesThatNothingHolds } from "./unheld-gates-contract.ts";
@@ -239,6 +240,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
   });
 
   describeGatesThatCouldNotRun(name, make);
+  describeGatesThatPrintKeys(name, make);
   describeEvidenceOfGates(name, make);
   describeGatesThatNothingHolds(name, make);
 }

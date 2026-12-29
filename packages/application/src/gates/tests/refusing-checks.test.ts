@@ -210,7 +210,7 @@ describe("the detail of a refusal by any checks, whatever their names, their end
         expect(detail.length).toBeLessThanOrEqual(MAX_REMOTE_REFUSAL_DETAIL_CHARS);
         expect(detail.split("\n")[0]).toBe(checks[0]?.heading);
         const refusal: GateOutcome = { kind: "failed", gate: "verify", detail };
-        expect(cutDetailToReportLength(refusal, MAX_REMOTE_REFUSAL_DETAIL_CHARS)).toBe(refusal);
+        expect(cutDetailToReportLength(refusal, MAX_REMOTE_REFUSAL_DETAIL_CHARS)).toStrictEqual(refusal);
       }),
     );
   });
