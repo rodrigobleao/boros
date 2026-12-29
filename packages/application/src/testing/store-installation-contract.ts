@@ -96,7 +96,7 @@ export function describeInstallationRecords(
         } as const;
         await record(store, refused);
         expect(await recordsIn(store)).toEqual([refused]);
-        expect(await refusalIn(store, NEW)).toBe("readable");
+        expect(await refusalIn(store, NEW)).toEqual({ kind: "readable", update: refused });
         await store.close();
       },
     );
@@ -127,15 +127,16 @@ export function describeInstallationRecords(
       await store.close();
     });
 
-    it("says of a commit whether its update was refused, also when that record cannot be read", async () => {
+    it("gives the refusal of a commit as it was first recorded, and says so when there is none or it cannot be read", async () => {
       const store = await open();
-      expect(await refusalIn(store, NEW)).toBe("none");
+      expect(await refusalIn(store, NEW)).toEqual({ kind: "none" });
       const unreadable = refusedUpdateTo(NEWER, "x".repeat(MAX_UPDATE_OUTPUT_CHARS + 1));
       await record(store, start, refusedUpdateTo(NEW), unreadable, refusedUpdateTo(NEWER), moveTo(OLD));
 
-      expect(await refusalIn(store, NEW)).toBe("readable");
-      expect(await refusalIn(store, NEWER)).toBe("unreadable");
-      expect(await refusalIn(store, OLD)).toBe("none");
+      await record(store, refusedUpdateTo(NEW, "asked again"));
+      expect(await refusalIn(store, NEW)).toEqual({ kind: "readable", update: refusedUpdateTo(NEW) });
+      expect(await refusalIn(store, NEWER)).toEqual({ kind: "unreadable" });
+      expect(await refusalIn(store, OLD)).toEqual({ kind: "none" });
       expect(await recordsIn(store)).toEqual([start, refusedUpdateTo(NEW), moveTo(OLD)]);
       await store.close();
     });

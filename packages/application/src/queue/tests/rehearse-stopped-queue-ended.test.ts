@@ -35,12 +35,12 @@ describe("the rehearsal of a stopped queue whose end was recorded", () => {
     const troubles = new RecordedTroubles();
     const tell = troubles.tell.bind(troubles);
     const wasLockedWhenTold: boolean[] = [];
-    troubles.tell = (about, wrong) => {
-      if (about === SUBJECT) {
+    troubles.tell = (subject, wrong) => {
+      if (subject.about === SUBJECT) {
         wasLockedWhenTold.push(store.isLocked);
         store.isLocked = false;
       }
-      tell(about, wrong);
+      tell(subject, wrong);
     };
     const app = testApplication({ store, clock, troubles });
     await parkByCause(app, [stream]);
@@ -51,6 +51,7 @@ describe("the rehearsal of a stopped queue whose end was recorded", () => {
     await runUntilIdle(app);
     expect(wasLockedWhenTold).toEqual([true]);
     expect(troubles.told).toEqual([{ about: SUBJECT, wrong: [] }]);
+    expect(troubles.kindOfEachSubject.get(SUBJECT)).toBe("lasting");
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 });

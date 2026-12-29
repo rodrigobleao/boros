@@ -304,7 +304,9 @@ trunk in one session.
   request whose `Host` header names another host is refused too. `boros token --name <who>` makes the token
   a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
   A `serve` whose work is stuck ends itself, so that it is started again: see `longestPassMinutes`.
-  `GET /v1/service` says how long ago its work last made a pass, in `lastPassEndedMsAgo`.
+  `GET /v1/service` says how long ago its work last made a pass, in `lastPassEndedMsAgo`. What goes wrong
+  and stops no work, such as a secret that expired or a forge that is away, is shown for as long as it
+  lasts by `boros status`, by `boros service status` and in the `troubles` of `GET /v1/service`.
 - **A boros that follows its own trunk.** `"selfUpdate": true`, in the file of the project whose trunk
   this boros runs, has `boros serve` look at that trunk every minute; one project at most may say it, and
   nothing of the installation, such as its data folder, may be in the folder of boros, which an update

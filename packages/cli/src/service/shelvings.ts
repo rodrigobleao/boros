@@ -1,4 +1,4 @@
-import { type Application, saidBy, shelveParked } from "@boros/application";
+import { type Application, saidBy, shelveParked, subjectThatMayWorkAgain } from "@boros/application";
 import { type Instant, InstantSchema, MINUTES_PER_HOUR, MS_PER_MINUTE } from "@boros/kernel";
 import { inTheProject } from "../shared/readings.ts";
 
@@ -35,7 +35,8 @@ export class Shelvings {
         problems: [`No workspace was shelved. ${saidBy(failure)}`],
       }));
       const wrong = pass.problems.map((problem) => inTheProject(project, problem));
-      this.app.troubles.tell(`the workspaces of the project ${project.id}`, wrong);
+      const subject = subjectThatMayWorkAgain(`the workspaces of the project ${project.id}`);
+      this.app.troubles.tell(subject, wrong);
     }
   }
 

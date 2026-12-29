@@ -153,6 +153,7 @@ What belongs to no stream, and the files a person writes:
   The first one is in, `installation_records`, with the starts of boros, the updates of it that were refused and the moves of its runtime to a new commit: a row has a kind, a name when it is recorded once under it, and a body that holds its instant, and it has no recorded line yet.
   `#1856`, `#2064` and `#2108` follow it, and this note is corrected in place if one enters with another shape.
   The stops of the queue of a project (`#2303`) have a table of their own, `queue_stops`: such a record is found by its project and replaced while the stop stands, and a row of `installation_records` is of no project and is never replaced.
+  The troubles that are open (`#1851`) have one too, `open_troubles`: its rows are replaced by what they are about, and a boros that starts drops them all.
 - **One name, `corrects`, for two things.**
   The field names the stream that a request corrects, and `boros interview --corrects <id>` names an earlier answer of an interview (`docs/design/interview.md`).
   Meanwhile both stay; which is renamed is the owner's, and the field is one-way once an event holds it.

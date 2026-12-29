@@ -1,4 +1,5 @@
 import { type NamedRoute, type Policy, type Route, routesNamedByPolicy } from "@boros/kernel";
+import { subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application } from "../ports.ts";
 import type { RunEnding } from "./run-contract.ts";
 
@@ -48,9 +49,9 @@ export function tellWhetherModelIsMissing(
   route: Route,
   ending: RunEnding,
 ): void {
-  const about = `${TROUBLE_SUBJECT_OF_A_MODEL}${nameModelOfRoute(route)}`;
-  if (ending.kind === "answered") app.troubles.tell(about, []);
+  const subject = subjectThatMayWorkAgain(`${TROUBLE_SUBJECT_OF_A_MODEL}${nameModelOfRoute(route)}`);
+  if (ending.kind === "answered") app.troubles.tell(subject, []);
   if (ending.kind === "postponed" && ending.modelMissing === true) {
-    app.troubles.tell(about, [describeMissingModel(app.policy, route)]);
+    app.troubles.tell(subject, [describeMissingModel(app.policy, route)]);
   }
 }

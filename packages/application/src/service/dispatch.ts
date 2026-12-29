@@ -17,7 +17,7 @@ import { areEntryGatesDue, carryOutEntryGates } from "../gates/carry-out-entry-g
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "../gates/carry-out-gates.ts";
 import { type CommandResult, handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import { carryOutSeal } from "../merge/carry-out-seal.ts";
 import { closeRecord, recordChange } from "../merge/change-record.ts";
 import { recordThatIntegrationBegan } from "../merge/entry-line.ts";
@@ -226,7 +226,7 @@ function describeLostEffect(pending: PendingEffect): string {
 }
 
 function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, why: string): void {
-  app.troubles.tell(`the effect ${pending.id}`, [
+  app.troubles.tell(subjectThatEnded(`the effect ${pending.id}`), [
     `${describeLostEffect(pending)} was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
   ]);
 }

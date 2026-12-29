@@ -73,7 +73,15 @@ export async function eventBodiesOf(app: TestApplication, stream: StreamId): Pro
   return (await historyOf(app, stream)).map(({ body }) => body);
 }
 
-export function troublesToldBy({ troubles }: TestApplication): RecordedTroubles["told"] {
+function recordedTroublesOf({ troubles }: TestApplication): RecordedTroubles {
   if (!(troubles instanceof RecordedTroubles)) throw new Error("These troubles are not recorded.");
-  return troubles.told;
+  return troubles;
+}
+
+export function kindOfTroubleToldBy(app: TestApplication, about: string) {
+  return recordedTroublesOf(app).kindOfEachSubject.get(about);
+}
+
+export function troublesToldBy(app: TestApplication): RecordedTroubles["told"] {
+  return recordedTroublesOf(app).told;
 }

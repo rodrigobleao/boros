@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ProjectConfig, Troubles } from "@boros/application";
+import { type ProjectConfig, subjectThatMayWorkAgain, type Troubles } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { isAncestor } from "./checkout.ts";
 import { branchRef, type GitResult, git, gitOutput } from "./git.ts";
@@ -163,7 +163,7 @@ async function followRemoteBack(repository: string, back: MovedBack, told?: Remo
   const { trunk, branch, was, theirs } = back;
   await gitOutput(repository, ["update-ref", branchRef(trunk), theirs]);
   if (told?.troubles) {
-    const subject = `the remote of the project ${told.project}`;
+    const subject = subjectThatMayWorkAgain(`the remote of the project ${told.project}`);
     told.troubles.tell(subject, [
       `The branch ${branch} of the remote was moved back, behind where boros knew it to be: the trunk ${trunk} of boros was at ${was} and follows it to ${theirs} now, and sends nothing there.`,
     ]);

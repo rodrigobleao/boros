@@ -69,7 +69,7 @@ describe("the head of the trunk", () => {
 
   it("follows a remote that was moved back, and tells it as a trouble of the project", async () => {
     const told: string[] = [];
-    const troubles: Troubles = { tell: (subject, wrong) => told.push(subject, ...wrong) };
+    const troubles: Troubles = { tell: ({ about }, wrong) => told.push(about, ...wrong) };
     const telling = new GitWorkspaces(join(folder, "workspaces"), undefined, undefined, undefined, troubles);
     const theirs = await pushReadme("Another shop.\n");
     expect(await telling.trunkHead(project)).toBe(theirs);

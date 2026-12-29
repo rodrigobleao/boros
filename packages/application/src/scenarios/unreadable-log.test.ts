@@ -44,15 +44,18 @@ function rowsOf(app: TestApplication, id: string): number {
 }
 
 describe("the log of a stream, read so that it stops no other", () => {
-  it("gives the events and their state when every event is read, and tells nothing", async () => {
-    const { app, told } = listening();
+  it("gives the events and their state when every event is read, and tells that nothing is wrong with the log", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({});
     await plan(app, stream, oneStep);
 
-    const log = await app.store.transaction((tx) => logOf(tx, stream, app.troubles));
+    const log = await app.store.transaction((tx) => logOf(tx, stream, troubles));
 
     expect(log.history).toEqual(await historyOf(app, stream));
     expect(log.state).toMatchObject({ status: "ready", step: 0 });
-    expect(told).toEqual([]);
+    expect(troubles.told).toEqual([]);
+    expect(troubles.ofLogsThatRead).toEqual([{ about: ABOUT, wrong: [] }]);
+    expect(troubles.kindOfEachSubject.get(ABOUT)).toBe("lasting");
   });
 
   it("gives the events before the one that cannot be read, and the state of a log that makes no sense", async () => {

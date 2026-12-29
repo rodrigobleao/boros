@@ -33,7 +33,7 @@ beforeEach(async () => {
   start = await commitAt(repository, "main");
 });
 
-const troubles: Troubles = { tell: (about, wrong) => told.push([about, wrong]) };
+const troubles: Troubles = { tell: ({ about }, wrong) => told.push([about, wrong]) };
 
 function readTelling(): Promise<void> {
   return followRemote(repository, "main", remote, AT_ONCE, REMOTE_LIMITS, { troubles, project: "shop" });

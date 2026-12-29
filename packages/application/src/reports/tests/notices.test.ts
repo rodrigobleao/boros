@@ -168,6 +168,7 @@ describe("the end of a stream", () => {
         ],
       },
     ]);
+    expect(troubles.kindOfEachSubject.get(`the effect ${ids[0]}`)).toBe("ended");
   });
 
   it("is a document that its schema reads back whole, with the command that opened the stream", async () => {

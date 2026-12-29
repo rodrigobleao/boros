@@ -278,7 +278,7 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 
 | Route                                                     | What it answers                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /service`                                            | The version and the commit of the code, since when it serves, the bounds |
+| `GET /service`                                            | The version, the commit, since when it serves, its bounds, open troubles |
 | `GET /quota`                                              | How much of the plan of each runtime of the policy is used               |
 | `GET /projects`                                           | The projects, each with what a screen draws with                         |
 | `POST /projects/{project}/requests`                       | Asks for work, and names the stream it became                            |
@@ -338,6 +338,9 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
   `/service` counts the streams as the first line of `boros status` does.
   Both count as under way the streams that are not over, as the kernel says it, and those whose log cannot be read: a stream that was divided is over, and its parts count.
   Both take the count of the merged ones from the summary, so neither disagrees with it.
+
+- **What goes wrong and stops no work** is in `troubles` of `/service`, a list that is empty when nothing does: what each trouble is about, its words and since when, the oldest first.
+  The words come whole, as they were told, so a client that prints them in a terminal takes out what commands it.
 
 ### The feed
 
@@ -840,9 +843,30 @@ That one is over only when a run on that model was answered, so a hold that ends
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
-Three are told once and at no pass after that: a refused commit when it is refused, the git that failed as boros starts, since only the next start asks it again, and the temporary folder when its round is stopped.
+Who tells a trouble says which of two kinds its subject is, so a new one has to choose, in `packages/application/src/log/troubles.ts`.
+A subject that this boros looks at again may work again: its trouble lasts until it is told that it does.
+A refused commit is one: each look at the trunk tells it again while the trunk is at that commit, and it is over when the trunk is back at the commit that runs, or when a newer commit is ready to run.
+A subject that ended may have no later moment at which it works: an effect that was given up, a run that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, and the temporary folder of a round that was stopped.
+Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
+
+The troubles that are open are kept in the store too, in a table of its own, `open_troubles`: the subject and its kind, the words as they are said, and when they were first told.
+Only the boros that holds the lock of the data folder writes them, from when it takes the lock until it gives it back, and any other command tells its own on the error output alone.
+It drops what the boros before it left before its first pass, since whatever still goes wrong is told again.
+Whoever tells a trouble waits for no write and never fails by one: what changed is written after, in the order it was told, and a pass that changes nothing writes nothing.
+A write that fails is said on the error output, once for as long as writes fail, is no trouble itself, and is made again when its subject is next told.
+At most fifty troubles are kept, the newest, so that a fault that names a new subject each time cannot fill the table.
+`listTroublesToShow` reads them, the oldest first, without those of a subject that ended more than a day ago.
+A boros that ended or was killed leaves them there, so they are shown until the next one starts.
+
+Three places show them, each trouble with since when and the words it was told in.
+`boros status` lists them after the streams, only when there is one, cut to the length of a detail and with what commands a terminal taken out, and its first line says how many are open.
+The trouble of a stopped queue is in that count and not in that list, since the queue has a line of its own above the streams.
+`boros service status` ends with the same list, of the data folder that the file of the service names, whatever folder the command was given, and there a stopped queue is in the list.
+It reads the database as it is, without bringing its tables up to date and without writing beside it, since a look at the service changes nothing: a database from before the troubles were kept has none to show.
+One that cannot be read is said on the error output, after the state of the service, and changes nothing of how the command ends.
+`GET /v1/service` gives them in `troubles`, with their words whole.
 
 A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
@@ -885,6 +909,7 @@ A stop ends by itself: boros rehearses the trunk of the project from time to tim
 Its owner is told of it, as "A stopped queue is told to its owner once" says.
 
 `boros status` says it too, on one line for each project whose queue is stopped, right after the counts and before the streams: since when, the command that could not run and the first lines it left, cut to the length of a detail and with what commands a terminal taken out.
+The stop is told as a trouble too, and is shown on that line alone.
 It asks `listStandingQueueStops`, in `packages/application/src/service/front.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
 
 ## Before the trunk
@@ -1828,7 +1853,7 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps three more things beside the log, which the log does not say.
+It keeps four more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 A quiet reading is kept there too, under a name of its own, though it had no run.
 A look is no stream, so its runs are no events of one.
@@ -1846,6 +1871,7 @@ A stop that cannot be read is left out, and keeps no other from being recorded, 
 Each pass of the work reads the stops of the projects it has work of, as "What goes wrong and stops no work" says, and those of every project of this boros for the rehearsals and the notices that are due, and to tell the stops that stand as troubles.
 An effect that starts a run or a round of gates reads the ones of its project as it is taken up, and `boros status` those of the projects it lists.
 The report of a failure records a stop, with the stream that boros asked of itself for it, and the rehearsals keep their instant in it and end it.
+The fourth is the troubles that are open, as "What goes wrong and stops no work" says.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
@@ -1891,7 +1917,9 @@ So what a gate printed at such a rehearsal is in that record, and in the summary
 A line of either that holds a key of a known format is replaced there by a mark, as in what a round of gates printed.
 A refusal at any of these stages is also told as a trouble, so that the owner does not believe that the new commit runs: the commit, the stage, the commit that goes on running and what was said, which for a rehearsal is the gate and its first lines.
 Since a trouble is cut at its end, only as much of the last lines as it has room for is told of the other stages, up to the last of them, which says why the program failed.
-It is recorded first and told after, once: a commit whose refusal is recorded is not tried again, so neither a later look nor a boros that is started again tells it, and of one that died between the two only the summary knows.
+It is recorded first and told after, in words that are made from the record, so a key that a program printed is not told either.
+A commit whose refusal is recorded is not tried again, and each look that finds the trunk still at it tells it again from that record, also a look of a boros that was started again: each boros says it once on its error output, and it is shown for as long as it stands.
+The record does not say which part of a rehearsal or of a trial was kept, so a boros that did not refuse the commit itself tells the start of that part, also when it is the last lines.
 It has a subject of its own, apart from the one of the looks at the trunk, which says that all is well after each look that did not fail.
 A record of a refusal that this boros cannot read, as one that a newer boros wrote before the owner put the previous version back, holds as well: the commit is not tried again, and since the summary leaves that record out, it is told as a trouble for as long as the trunk is at that commit.
 A commit of a trunk that does not hold the one that runs is refused the same way, before anything is copied.
@@ -1934,6 +1962,7 @@ That doctor is given the flags of this installation and the time limit of the do
 The command opens the store before that doctor looks, so the doctor judges the database as this boros leaves it.
 The boros at work goes on beside that doctor and may take a newer commit meanwhile, so the two folders are looked at again after it.
 The commit given up is recorded as refused, at the stage `putBack`, before anything moves: without that, the boros that was put back would find it on the trunk a minute later and take it again.
+That refusal is told as no trouble, since the owner asked for it, while one at the stage `trial` is told by each look at the trunk, as the others are.
 A newer commit of the trunk is still tried, and a restored boros that is too old to know that stage reads that record as one it cannot read, as above, and does not try the commit either.
 Going back only renames, with the same renames that put themselves back: the version given up takes the name of the folder of boros and `.discarded`, for the next look at the trunk to delete, after one already there was removed, and the previous version takes the name of the folder.
 When a rename fails, what was moved is put back, or the failure says in which folder it is when that fails too, and the command can be asked again: a refusal is kept once, and the boros that goes on running is at that commit already.
@@ -2095,6 +2124,7 @@ The service of macOS then starts it again, and the next boros finds what was und
 A number that keeps growing says that the work stopped making passes, even while the API answers.
 
 Closing a boros that serves waits for the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk that are under way, so nothing asks the projects, the inbox or the store for them after it.
+It waits for the last write of the open troubles too, and only then gives back the lock of the data folder.
 The work is watched until then, so a boros that is stuck as it closes ends too.
 It waits for no run of a stream: a run is a job that outlives boros, goes on in its own processes, and the next boros finds it again.
 

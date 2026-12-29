@@ -53,6 +53,7 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "disk.freeBytes",
   // Says a line on the error output of the process, at once. A later process finds nothing changed by it.
   "troubles.tell",
+  "troubles.hearEachTelling",
 ]);
 
 /**

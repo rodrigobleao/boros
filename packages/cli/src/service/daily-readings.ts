@@ -1,4 +1,4 @@
-import { type Application, saidBy, takeDailyReading } from "@boros/application";
+import { type Application, saidBy, subjectThatMayWorkAgain, takeDailyReading } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { atAPace, inTheProject, type Paced } from "../shared/readings.ts";
 
@@ -22,7 +22,8 @@ export class DailyReadings {
         problems: [`The days were not read. ${saidBy(failure)}`],
       }));
       const wrong = problems.map((problem) => inTheProject(project, problem));
-      this.app.troubles.tell(`the daily reading of the project ${project.id}`, wrong);
+      const subject = subjectThatMayWorkAgain(`the daily reading of the project ${project.id}`);
+      this.app.troubles.tell(subject, wrong);
     }
     return NO_STREAM_OPENED;
   }

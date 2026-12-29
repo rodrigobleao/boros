@@ -2,7 +2,7 @@ import { StreamEventSchema, type StreamId, type StreamState, unreadable } from "
 import { z } from "zod";
 import type { StoredEvent, WorkTransaction } from "../ports.ts";
 import { stateOf } from "./history.ts";
-import type { Troubles } from "./troubles.ts";
+import { type SubjectOfTrouble, subjectThatMayWorkAgain, type Troubles } from "./troubles.ts";
 
 /**
  * The log of one stream, read so that a row that is no event of this program stops that stream and
@@ -63,8 +63,8 @@ export type Log = {
 };
 
 /** What the trouble of a log that cannot be read is about: that one stream, the same way wherever it is read. */
-function aboutTheLogOf(stream: StreamId): string {
-  return `the log of the stream ${stream}`;
+function subjectOfLogOfStream(stream: StreamId): SubjectOfTrouble {
+  return subjectThatMayWorkAgain(`the log of the stream ${stream}`);
 }
 
 /**
@@ -81,10 +81,11 @@ export async function logOf(
 ): Promise<Log> {
   try {
     const history = await tx.eventsOf(stream);
+    troubles?.tell(subjectOfLogOfStream(stream), []);
     return { history, state: stateOf(history) };
   } catch (failure) {
     if (!(failure instanceof UnreadableLog)) throw failure;
-    troubles?.tell(aboutTheLogOf(stream), [failure.message]);
+    troubles?.tell(subjectOfLogOfStream(stream), [failure.message]);
     return { history: failure.before, state: unreadable(stateOf(failure.before)) };
   }
 }

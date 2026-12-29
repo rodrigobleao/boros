@@ -134,7 +134,7 @@ describe("a ready copy whose move was recorded", () => {
       expect(bench.filesOfRuntime()).toEqual(before);
       expect(existsSync(previous)).toBe(false);
       expect(await bench.records()).toEqual([moveTo(tried)]);
-      expect(bench.troubles.told).toEqual([]);
+      expect(bench.troubles.told.flatMap(({ wrong }) => wrong)).toEqual([]);
 
       expect((await updates.takeReadyCopy()) !== undefined).toBe(readyAgain);
       expect(commitOf(bench.runtime.folder)).toBe(trunk);

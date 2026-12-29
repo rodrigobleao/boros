@@ -1,5 +1,6 @@
 import { EffectIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { subjectThatMayWorkAgain } from "../log/troubles.ts";
 import { callsIn, everyDeath, mortal } from "./deaths.ts";
 import { TEST_PROJECT, type TestApplication, testApplication } from "./fakes.ts";
 import { waitingRequest } from "./inbox.ts";
@@ -211,12 +212,14 @@ describe("a process that dies at a call to the outside world", () => {
   it("tells a trouble at once while it lives, which is no moment of death, and tells none once it is dead", async () => {
     const troubles = new RecordedTroubles();
     const dying = mortal(testApplication({ troubles }), AT_THE_FIRST_CALL);
-    expect(dying.app.troubles.tell("the work", ["The map could not be made."])).toBeUndefined();
+    expect(
+      dying.app.troubles.tell(subjectThatMayWorkAgain("the work"), ["The map could not be made."]),
+    ).toBeUndefined();
     expect(troubles.told).toEqual([{ about: "the work", wrong: ["The map could not be made."] }]);
 
     void dying.app.workspaces.seal(TEST_PROJECT, stream, label);
     await dying.died;
-    dying.app.troubles.tell("the work", []);
+    dying.app.troubles.tell(subjectThatMayWorkAgain("the work"), []);
     expect(troubles.told).toHaveLength(1);
   });
 

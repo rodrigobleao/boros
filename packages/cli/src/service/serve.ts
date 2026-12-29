@@ -2,12 +2,18 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { isIPv6 } from "node:net";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, type Clock, recordStartOfBoros, saidBy, workUntilTold } from "@boros/application";
+import {
+  type Application,
+  type Clock,
+  recordStartOfBoros,
+  saidBy,
+  subjectThatMayWorkAgain,
+  workUntilTold,
+} from "@boros/application";
 import { InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "../backups/daily-backups.ts";
 import { EXIT_TO_RUN_TAKEN_UPDATE, VERSION } from "../constants.ts";
-import { acquireInstanceLock } from "../installation/instance-lock.ts";
 import { READING_EVERY_MS, Readings } from "../shared/readings.ts";
 import {
   followTrunkWhileServing,
@@ -16,6 +22,7 @@ import {
   takeReadyCopyOrElse,
 } from "../updates/self-updates.ts";
 import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "./daily-readings.ts";
+import { takeDataFolderToWork } from "./data-folder-at-work.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
 import { Shelvings } from "./shelvings.ts";
 import { startWakeTimer, Wakes } from "./wakes.ts";
@@ -25,7 +32,7 @@ import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts
 const ACCESS_FILE_MODE = 0o600;
 
 /** What the trouble of a request that boros failed to serve is about. */
-const THE_API = "the API";
+const SUBJECT_OF_THE_API = subjectThatMayWorkAgain("the API");
 
 /** The address the API listens on when none is given: this machine only. */
 export const DEFAULT_LISTEN = "127.0.0.1:8787";
@@ -126,7 +133,7 @@ export async function serve(
   followedTrunk?: TrunkFollowedWhileServing,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
-  const lock = await acquireInstanceLock(dataDir);
+  const dataFolder = await takeDataFolderToWork(app, dataDir);
   const wakes = new Wakes();
   const watch = new Watch(app, watching);
   const start = { version: VERSION, commit: app.startConditions?.borosCommit, at: app.clock.now() };
@@ -141,8 +148,8 @@ export async function serve(
     // Whoever asked is told nothing of why, so each request that failed is said: its trouble is
     // over as soon as it is answered, and the next one is another.
     onFailure: (failure) => {
-      app.troubles.tell(THE_API, [saidBy(failure)]);
-      app.troubles.tell(THE_API, []);
+      app.troubles.tell(SUBJECT_OF_THE_API, [saidBy(failure)]);
+      app.troubles.tell(SUBJECT_OF_THE_API, []);
     },
   });
   const shelvings = new Shelvings(app);
@@ -188,9 +195,9 @@ export async function serve(
           try {
             await Promise.all([ended, new Promise((resolve) => server.close(resolve))]);
           } finally {
+            await dataFolder.giveBack();
             // Last, since what closing waits for may be stuck too, and then only the watch ends the process.
             watch.stop();
-            lock.release();
           }
         },
       });
@@ -207,7 +214,7 @@ export async function serve(
   try {
     return await door.promise;
   } catch (error) {
-    lock.release();
+    await dataFolder.giveBack();
     throw error;
   }
 }

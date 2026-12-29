@@ -176,6 +176,12 @@ Each of these is a decision to take before boros works for people who do not tru
 - **Whoever holds a token may do everything the API does,** also let in a change that boros holds back.
   boros has one owner, and a token is that owner's key.
 
+- **What the service says of itself says something of the machine.**
+  Whoever holds a token reads in `GET /v1/service` the version and the commit of boros, since when it serves, how much it works on, the bounds of its policy and the words of each trouble that is open.
+  Those words may name a path of the machine, such as the folder of a run that was lost, and a project, a stream, a commit, a program or the address of a server, and they may quote what the system, git or a forge said.
+  The secret of a remote and the one of GitHub are kept out of them, as threats 26 and 30 say, and nothing looks into them for anything else that should not be said.
+  They are given whole: `boros status` and `boros service status` take out what commands a terminal, and another client of the API does that by itself.
+
 - **A change that weakens its own checks is caught by a reader, not by a proof.**
   Such a change is reviewed, and the reviewer is told which tests lost lines and which files that decide the checks changed.
   Nothing runs the tests of the trunk against the code of the stream, and a check that lives in a file the policy does not name is not seen.

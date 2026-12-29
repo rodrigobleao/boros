@@ -1,4 +1,4 @@
-import { type Application, saidBy, type Troubles, takeIn } from "@boros/application";
+import { type Application, saidBy, subjectThatMayWorkAgain, type Troubles, takeIn } from "@boros/application";
 import { MS_PER_MINUTE, timerDelayMs } from "@boros/kernel";
 
 /**
@@ -55,7 +55,7 @@ export function atAPace(
       return 0;
     });
     if (stopped) return;
-    troubles.tell(about, wrong);
+    troubles.tell(subjectThatMayWorkAgain(about), wrong);
     if (opened > 0) onOpened?.();
     timer = setTimeout(startNextRound, timerDelayMs(everyMs));
   };
@@ -88,7 +88,8 @@ export class Readings {
       const intake = await takeIn(this.app, project);
       opened += intake.opened.length;
       const wrong = intake.problems.map((problem) => inTheProject(project, problem));
-      this.app.troubles.tell(`what is asked of the project ${project.id}`, wrong);
+      const subject = subjectThatMayWorkAgain(`what is asked of the project ${project.id}`);
+      this.app.troubles.tell(subject, wrong);
     }
     return opened;
   }

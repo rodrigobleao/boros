@@ -44,7 +44,7 @@ beforeEach(async () => {
     remote: { url: remote },
   });
   told = [];
-  const troubles: Troubles = { tell: (about, wrong) => told.push([about, wrong]) };
+  const troubles: Troubles = { tell: ({ about }, wrong) => told.push([about, wrong]) };
   workspaces = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, AT_ONCE, ENDING_WAITS, troubles);
   start = await commitAt(repository, "main");
 });

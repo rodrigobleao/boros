@@ -30,7 +30,7 @@ import {
   type tell,
   type work,
 } from "./commands.ts";
-import type { compose, withPartsOfServing } from "./compose.ts";
+import type { compose, listTroublesKeptIn, withPartsOfServing } from "./compose.ts";
 import type { doctor } from "./doctor.ts";
 import type { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import {
@@ -70,6 +70,7 @@ export type PartsOfCommandLine = {
   readonly compose: typeof compose;
   readonly doctor: typeof doctor;
   readonly initiate: typeof initiate;
+  readonly listTroublesKeptIn: typeof listTroublesKeptIn;
   readonly loadAccess: typeof loadAccess;
   readonly loadSettings: typeof loadSettings;
   readonly makeDataFolder: typeof makeDataFolder;

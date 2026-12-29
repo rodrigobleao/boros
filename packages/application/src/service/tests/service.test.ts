@@ -1,5 +1,6 @@
 import { ActorIdSchema, InstantSchema, MS_PER_DAY, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { subjectThatEnded, subjectThatMayWorkAgain } from "../../log/troubles.ts";
 import type { Application } from "../../ports.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
 import { handClock } from "../../testing/clocks.ts";
@@ -91,7 +92,27 @@ describe("what a boros that serves says of itself", () => {
       merged: 2,
       mergedOverHours: 24,
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
+      troubles: [],
     });
+  });
+
+  it("says the troubles that are open, the oldest first, in the words they were told in", async () => {
+    const clock = handClock(START_MS);
+    const app = testApplication({ clock });
+    const asked = subjectThatMayWorkAgain("what is asked of the project shop");
+    const away = { words: "\u001b[31mThe forge is away.\u001b[0m", since: InstantSchema.parse(4_000) };
+    const lost = { words: "The notice was lost.", since: InstantSchema.parse(3_000) };
+    await app.store.transaction((tx) => tx.replaceOpenTroubles(asked, [away]));
+    const shownAway = { about: "what is asked of the project shop", ...away };
+    expect((await serviceOf(app, RUNNING, 1)).troubles).toEqual([shownAway]);
+
+    await app.store.transaction((tx) => tx.replaceOpenTroubles(subjectThatEnded("the effect e1"), [lost]));
+    expect((await serviceOf(app, RUNNING, 1)).troubles).toEqual([
+      { about: "the effect e1", ...lost },
+      shownAway,
+    ]);
+    clock.advance(MS_PER_DAY);
+    expect((await serviceOf(app, RUNNING, 1)).troubles).toEqual([shownAway]);
   });
 
   it("names no commit when it could not tell one, and looks as far back as it is told", async () => {
@@ -145,8 +166,14 @@ describe("what a boros that serves says of itself", () => {
       merged: 0,
       mergedOverHours: 24,
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
+      troubles: [{ about: "the disk", words: "The disk is short.", since: 1 }],
     };
     expect(ServiceSchema.parse(service)).toEqual(service);
+    expect(ServiceSchema.safeParse({ ...service, troubles: undefined }).success).toBe(false);
+    expect(ServiceSchema.shape.troubles.description).toBe(
+      "What goes wrong and stops no work, the oldest first: each for as long as it lasts, and one of a thing that ended, such as a notice that was given up, for a day at the most. `about` names the thing, `since` is when it was first told, and `words` are the ones it was told in, on one line. They may quote what a program or a server said, so a client takes out what commands a terminal before it prints them in one. The list is empty when nothing goes wrong.",
+    );
+    expect(ServiceSchema.safeParse({ ...service, troubles: [{ about: "the disk" }] }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, commit: "not-a-commit" }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, underWay: -1 }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, mergedOverHours: 0 }).success).toBe(false);

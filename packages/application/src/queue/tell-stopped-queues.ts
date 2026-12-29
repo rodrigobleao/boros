@@ -1,5 +1,6 @@
 import { type Instant, InstantSchema, MS_PER_MINUTE, type Policy } from "@boros/kernel";
-import { saidBy } from "../log/troubles.ts";
+import type { OpenTrouble } from "../log/open-troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { writeInstantAsDate } from "./own-work-for-stop.ts";
@@ -45,8 +46,16 @@ export async function readNoticesOfStopsAhead(
   return listStopsToTell(await readQueuesOfProjects(app, tx), app.policy).map(({ dueAt }) => dueAt);
 }
 
-function nameTroubleOfQueue({ id }: ProjectConfig): string {
+function nameTroubleOfQueue({ id }: Pick<ProjectConfig, "id">): string {
   return `the queue of the project ${id}`;
+}
+
+export function leaveOutTroublesOfStops(
+  troubles: readonly OpenTrouble[],
+  stops: readonly QueueStop[],
+): OpenTrouble[] {
+  const subjectsOfStops = new Set(stops.map(({ project }) => nameTroubleOfQueue({ id: project })));
+  return troubles.filter(({ about }) => !subjectsOfStops.has(about));
 }
 
 function nameTroubleOfNotice(project: ProjectConfig): string {
@@ -59,8 +68,11 @@ function describeStandingStop({ project, gate, since }: QueueStop): string {
 
 function tellStopsAsTroubles({ troubles }: Application, queues: readonly QueueOfProject[]): void {
   for (const { project, stop } of queues) {
-    troubles.tell(nameTroubleOfQueue(project), stop ? [describeStandingStop(stop)] : []);
-    if (!stop) troubles.tell(nameTroubleOfNotice(project), []);
+    troubles.tell(
+      subjectThatMayWorkAgain(nameTroubleOfQueue(project)),
+      stop ? [describeStandingStop(stop)] : [],
+    );
+    if (!stop) troubles.tell(subjectThatMayWorkAgain(nameTroubleOfNotice(project)), []);
   }
 }
 
@@ -94,7 +106,7 @@ async function tellOwnerOfStop(app: Application, due: StopToTell): Promise<{ isR
   const kept = notTaken.length === 0 ? { ownerToldAt: at } : { lastNoticeNotTakenAt: at };
   const notKept = await describeFailureToRecord(keepInRecordOfStop(app, due, kept));
   app.troubles.tell(
-    nameTroubleOfNotice(due.project),
+    subjectThatMayWorkAgain(nameTroubleOfNotice(due.project)),
     [...notTaken, ...notKept].map(
       (words) =>
         `The queue of the project ${due.project.id} was stopped, so its owner was to be told. ${words}`,

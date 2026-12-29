@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Application, saidBy } from "@boros/application";
+import { type Application, saidBy, subjectThatMayWorkAgain } from "@boros/application";
 import {
   failedWith,
   type Instant,
@@ -142,7 +142,7 @@ export class DailyBackups {
     if (this.standingFailure !== undefined) {
       wrong.push(`No backup of the database was taken. ${this.standingFailure.said}`);
     }
-    this.app.troubles.tell(THE_BACKUP, wrong);
+    this.app.troubles.tell(subjectThatMayWorkAgain(THE_BACKUP), wrong);
   }
 
   /** Takes a backup when one is due, and then deletes the oldest backups past the ones kept. Answers no stream opened. */

@@ -51,9 +51,12 @@ describe("the usage text", () => {
     );
   });
 
-  it("says what the line of a stream holds in the status, its forecast and the last answer of its analyst among it", () => {
+  it("says what the status holds: its counts, the line of a stream with its forecast and the last answer of its analyst, and the open troubles", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "then list the streams, where each one is, what it consumed, what it spent beside its forecast and the last answer of the analyst that read it once it passed that report ",
+      " status say how many streams of the project are under way, how many reached the trunk in the last day and how many troubles are open, and, while one cause stops the queue of the project, since when and why; then list the streams, where each one is, what it consumed, what it spent beside its forecast and the last answer of the analyst that read it once it passed that; then list the open troubles, which are what goes wrong and stops no work, each with since when report ",
+    );
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "whether it is running, and for how long, and list the open troubles of its data folder, as status does",
     );
   });
 

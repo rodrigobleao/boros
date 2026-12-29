@@ -12,7 +12,7 @@ const nameWords = (name: string, path: string) => `${name} of ${path}`;
 
 const TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ = [
   nameWords("UnreadableLog", inApplication("log/log")),
-  nameWords("aboutTheLogOf", inApplication("log/log")),
+  nameWords("subjectOfLogOfStream", inApplication("log/log")),
 ];
 const TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN = [
   nameWords("TROUBLE_SUBJECT_OF_A_MODEL", inApplication("agent/missing-model")),

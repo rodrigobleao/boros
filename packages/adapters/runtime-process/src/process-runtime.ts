@@ -7,6 +7,8 @@ import {
   type RunReport,
   RunReportSchema,
   type RunRequest,
+  type SubjectOfTrouble,
+  subjectThatEnded,
   type Troubles,
 } from "@boros/application";
 import {
@@ -35,8 +37,8 @@ function reportLeftByEndedRun(result: unknown, dir: string): RunReport {
   );
 }
 
-function runNamedInTroubles(run: EffectRef): string {
-  return `the run ${run.id} of the stream ${run.stream}`;
+function subjectOfLostRun(run: EffectRef): SubjectOfTrouble {
+  return subjectThatEnded(`the run ${run.id} of the stream ${run.stream}`);
 }
 
 function describeRunLostWithoutReport(run: EffectRef, dir: string): string {
@@ -64,9 +66,7 @@ export class ProcessRuntime implements AgentRuntime {
     const end = await waitForJob(this.folderOfRun(run), this.pollMs);
     if (end.state === "ended") return reportLeftByEndedRun(end.result, this.folderOfRun(run));
     if (end.state === "lost")
-      this.troubles?.tell(runNamedInTroubles(run), [
-        describeRunLostWithoutReport(run, this.folderOfRun(run)),
-      ]);
+      this.troubles?.tell(subjectOfLostRun(run), [describeRunLostWithoutReport(run, this.folderOfRun(run))]);
     return undefined;
   }
 
@@ -116,6 +116,7 @@ export class ProcessRuntime implements AgentRuntime {
     await startJob(dir, this.runner(dir));
     const end = await waitForJob(dir, this.pollMs);
     if (end.state !== "ended") throw new Error(`The run ended without a report. Its folder is ${dir}.`);
+    this.troubles?.tell(subjectOfLostRun(request.run), []);
     return reportLeftByEndedRun(end.result, dir);
   }
 }

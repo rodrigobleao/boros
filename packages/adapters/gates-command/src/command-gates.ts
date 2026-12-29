@@ -11,6 +11,7 @@ import {
   PATCH_VARIABLE,
   RoundCutShort,
   refuseUnheldGateInContainer,
+  subjectThatEnded,
   type Troubles,
 } from "@boros/application";
 import {
@@ -283,7 +284,7 @@ export class CommandGates implements GateRunner {
    */
   async stop(ref: EffectRef): Promise<void> {
     const wrong = explainTemporaryFoldersNotRemoved(await endEveryGateOfRound(this.folderOf(ref)));
-    this.options.troubles?.tell(nameTemporaryFoldersOfRound(ref), wrong);
+    this.options.troubles?.tell(subjectThatEnded(nameTemporaryFoldersOfRound(ref)), wrong);
   }
 
   /** The rounds that have a gate under way, whoever started them. */

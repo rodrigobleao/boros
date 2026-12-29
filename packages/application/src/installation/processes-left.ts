@@ -3,7 +3,7 @@ import { type LeftByWork, stopStrays, workOf } from "../agent/work.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { originOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, PendingEffect, Work } from "../ports.ts";
 
 export const TROUBLE_SUBJECT_OF_PROCESSES_LEFT = "the processes left by";
@@ -52,7 +52,7 @@ async function tellWhatWasLeft(app: Teller, by: string, asked: Promise<LeftByWor
   const left = await answerFailureAsLeft(asked);
   for (const each of left) if (each.kind === "ended") await tellStreamOfProcessesEnded(app, each);
   const wrong = left.flatMap((each) => (each.kind === "failed" ? [each.why] : []));
-  app.troubles.tell(`${TROUBLE_SUBJECT_OF_PROCESSES_LEFT} ${by}`, wrong);
+  app.troubles.tell(subjectThatEnded(`${TROUBLE_SUBJECT_OF_PROCESSES_LEFT} ${by}`), wrong);
 }
 
 export async function endStraysAndWhatWorkLeft(app: Teller): Promise<void> {

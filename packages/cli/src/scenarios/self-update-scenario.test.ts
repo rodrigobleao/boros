@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { mintToken } from "@boros/api";
 import {
   type Application,
@@ -82,14 +83,14 @@ async function readKindsOfRecords(): Promise<string[]> {
 }
 
 function storeHoldingLookAskingForRefusal(store: WorkStore) {
-  const notRefused: RefusalOfUpdateRead = "none";
+  const notRefused: RefusalOfUpdateRead = { kind: "none" };
   const asked = Promise.withResolvers<void>();
   const letGo = Promise.withResolvers<void>();
   const holding: WorkStore = {
     close: () => store.close(),
     transaction: async (work) => {
       const answer = await store.transaction(work);
-      if (answer === notRefused) {
+      if (isDeepStrictEqual(answer, notRefused)) {
         asked.resolve();
         await letGo.promise;
       }

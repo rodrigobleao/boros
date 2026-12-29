@@ -98,7 +98,7 @@ describe("a look at the trunk by the boros that was put back", () => {
     expect(bench.callsOfPrograms()).toEqual(calls);
     expect(existsSync(bench.copy)).toBe(false);
     expect(existsSync(putBacks.discarded)).toBe(false);
-    expect(bench.troubles.told).toEqual([]);
+    expect(bench.troubles.told.flatMap(({ wrong }) => wrong)).toEqual([]);
   });
 
   it("prepares a newer commit, whose taking can be given up in its turn", async () => {

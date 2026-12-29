@@ -14,7 +14,7 @@ const LONGEST_PASS_MINUTES = 1;
 /** How often the watch looks, and the hand clock moves a minute on: the process ends soon after it is stuck. */
 const LOOK_EVERY_MS = 10;
 
-const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 2;
+const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 3;
 
 const memory = new MemoryStore();
 const stuck = Promise.withResolvers<void>();

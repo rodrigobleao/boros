@@ -8,7 +8,9 @@ import {
   changedNothing,
   countWithNoun,
   gateRefusalBehindPark,
+  leaveOutTroublesOfStops,
   listStandingQueueStops,
+  listTroublesToShow,
   type PositionInEntryLine,
   type ProjectConfig,
   positionsInEntryLine,
@@ -36,7 +38,7 @@ import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "../constants.ts";
 import { shortCommitShown } from "../history/history-words.ts";
-import { acquireInstanceLock } from "../installation/instance-lock.ts";
+import { describeCountOfOpenTroubles, listLinesOfOpenTroubles } from "../reports/open-troubles-shown.ts";
 import { describeForecastAndLastAnswer } from "../reports/overview-forecast.ts";
 import { describePartsOfDivided, describePlaceAsPart } from "../reports/overview-parts.ts";
 import {
@@ -47,6 +49,7 @@ import {
 import { showWhyParked } from "../reports/why-parked.ts";
 import { describeStoppedQueueForStatus } from "../reports/why-queue-stopped.ts";
 import { DailyReadings } from "../service/daily-readings.ts";
+import { takeDataFolderToWork } from "../service/data-folder-at-work.ts";
 import { startWakeTimer } from "../service/wakes.ts";
 import {
   costShown,
@@ -108,7 +111,7 @@ export function tell(
  * whose runtime refused work is not left behind: boros sleeps until the runtime takes work again.
  */
 export async function work(app: Application, dataDir: string, wait = false): Promise<void> {
-  const lock = await acquireInstanceLock(dataDir);
+  const dataFolder = await takeDataFolderToWork(app, dataDir);
   try {
     await workUntilTold(app, {
       before: async () => {
@@ -120,7 +123,7 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
       startWakeTimer,
     });
   } finally {
-    lock.release();
+    await dataFolder.giveBack();
   }
 }
 
@@ -201,10 +204,12 @@ export async function status(app: Application, project: ProjectConfig): Promise<
   const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
   const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
   const stops = await listStandingQueueStops(app);
+  const troubles = await listTroublesToShow(app);
   return [
-    `${underWay} under way, ${merged} merged in the last ${hours} hours`,
+    `${underWay} under way, ${merged} merged in the last ${hours} hours${describeCountOfOpenTroubles(troubles)}`,
     ...stops.map(describeStoppedQueueForStatus),
     ...(await overview(app)),
+    ...listLinesOfOpenTroubles(leaveOutTroublesOfStops(troubles, stops)),
   ];
 }
 

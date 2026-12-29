@@ -156,6 +156,17 @@ create table queue_stops (
 ) strict;
 `;
 
+export const THE_OPEN_TROUBLES = `
+create table open_troubles (
+  about text not null,
+  place integer not null,
+  kind text not null,
+  words text not null,
+  since integer not null,
+  primary key (about, place)
+) strict;
+`;
+
 /**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
@@ -172,6 +183,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_INSTALLATION_RECORDS,
   PARKS_AS_AFTER_ENDED_ARE_OPEN,
   THE_QUEUE_STOPS,
+  THE_OPEN_TROUBLES,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

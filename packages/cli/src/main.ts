@@ -2,7 +2,7 @@ import { quotasOf, reportOn, streamOf, summaryOver } from "@boros/application";
 import { backup, rehearse, restore } from "./backups/backup.ts";
 import { carryOutCommandLine } from "./commands/command-line.ts";
 import { overview, status, submit, tell, work } from "./commands/commands.ts";
-import { CLOCK, compose, withPartsOfServing } from "./commands/compose.ts";
+import { CLOCK, compose, listTroublesKeptIn, withPartsOfServing } from "./commands/compose.ts";
 import { doctor } from "./commands/doctor.ts";
 import { chooseTrunkFollowedWhileServing } from "./commands/followed-project.ts";
 import { initiate } from "./commands/init.ts";
@@ -30,6 +30,7 @@ process.exitCode = await carryOutCommandLine(
     compose,
     doctor,
     initiate,
+    listTroublesKeptIn,
     loadAccess,
     loadSettings,
     makeDataFolder,

@@ -14,7 +14,7 @@ import { type Serving, serve } from "../serve.ts";
 import type { Ending } from "../watch.ts";
 
 const LOOK_EVERY_MS = 1_000;
-const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 2;
+const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 3;
 
 let dataDir: string;
 let serving: Serving | undefined;

@@ -29,6 +29,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
+import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING, SCHEMA_VERSION } from "./schema.ts";
 
@@ -36,13 +37,7 @@ const StreamRowSchema = z.object({ stream: z.string() });
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
 
-class SqliteTransaction implements WorkTransaction {
-  private readonly db: DatabaseSync;
-
-  constructor(db: DatabaseSync) {
-    this.db = db;
-  }
-
+class SqliteTransaction extends OpenTroublesInDatabase implements WorkTransaction {
   hasCommand(id: CommandId): boolean {
     return this.db.prepare("select 1 from commands where id = ?").get(id) !== undefined;
   }
@@ -189,8 +184,9 @@ class SqliteTransaction implements WorkTransaction {
     const row = this.db
       .prepare("select body from installation_records where kind = ? and name = ?")
       .get("updateRefused", tried);
-    if (row === undefined) return "none";
-    return installationRecordIn(row).length === 0 ? "unreadable" : "readable";
+    if (row === undefined) return { kind: "none" };
+    const [update] = installationRecordIn(row);
+    return update?.kind === "updateRefused" ? { kind: "readable", update } : { kind: "unreadable" };
   }
 
   recordQueueStop(stop: QueueStop): void {
