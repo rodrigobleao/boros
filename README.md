@@ -312,7 +312,8 @@ trunk in one session.
   `127.0.0.1:8787`, with its document at `/v1/openapi.json`. It listens only on this machine: `--listen`
   may name `localhost`, an address in 127.0.0.0/8 or `[::1]`, and anything else is refused at start. A
   request whose `Host` header names another host is refused too. `boros token --name <who>` makes the token
-  a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
+  a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends,
+  through a small launcher that it copies into the data folder.
   A `serve` whose work is stuck ends itself, so that it is started again: see `longestPassMinutes`.
   `GET /v1/service` says how long ago its work last made a pass, in `lastPassEndedMsAgo`.
 - **A boros that follows its own trunk.** `"selfUpdate": true`, in the file of the project whose trunk
@@ -332,14 +333,23 @@ trunk in one session.
   through launchd. The taking waits for the runs and gates that boros waits for, and one that still goes
   on is found again by the boros that starts. Before it ends, `serve` says which commit it took: one that
   was started by hand has to be started again by hand.
+- **A new version has to prove itself.** Under that service, the version before judges the one just
+  taken: its doctor has to find nothing wrong, its API has to answer, and one pass of its work has to end
+  well. When that does not hold within `updateTrial.proveWithinMinutes` of the policy, fifteen by default,
+  or the process ends before it did more than `updateTrial.maxEndsBeforeProof` times, two by default, the
+  version before is put back by itself, as `boros put-back` does it. The log of the service says once
+  which commit was given up and what was wrong, and `boros summary` lists it. A version that proved itself
+  is never taken back by this. When the version before is missing, or its doctor refuses, nothing moves,
+  and that is said. A service installed before this was there needs one new `boros service install`, with
+  the same options: until then nothing goes back by itself, and `boros doctor` warns of it. A boros started
+  by hand is not judged.
 - **Going back from an update.** `boros put-back --project <project.json>`, with the `--data` and
   `--policy` of the installation, puts the folder of boros back at the commit that its last update left.
   The `boros doctor` of that version looks at the installation first: when it finds that it cannot work
   there, as with a database that the newer boros brought up to date, nothing moves and what it found is
   printed. The commit given up is not tried again, and `boros summary` lists it; a newer commit of the
   trunk still is. The boros at work is ended, for the service to start the restored version, and the runs
-  and gates under way go on. One that was started by hand has to be started again by hand. Nothing goes
-  back by itself.
+  and gates under way go on. One that was started by hand has to be started again by hand.
 - **What a front will be built on.** The API answers the projects, the streams as cards, the quota, the
   look at the installation (`GET /v1/checkup`) and a live feed of every event of a project
   (`GET /v1/projects/{project}/feed`: server-sent events, with a cursor to come back from).

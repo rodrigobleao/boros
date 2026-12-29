@@ -2,7 +2,14 @@ import { homedir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { LAUNCHCTL, PS, SERVICE_LABEL, SERVICE_LOG_FILE, thisMachine } from "../service.ts";
-import { listenAddressOf, logFileOf, propertyList, serviceFilesOf, variablesOf } from "../service-plist.ts";
+import {
+  listenAddressOf,
+  logFileOf,
+  programArgumentsOf,
+  propertyList,
+  serviceFilesOf,
+  variablesOf,
+} from "../service-plist.ts";
 
 const SPEC = {
   label: "x.y",
@@ -73,6 +80,17 @@ describe("the variables that a property list carries", () => {
   it("come back as they were written when a name was escaped", () => {
     const list = "<key>EnvironmentVariables</key> <dict> <key>A&amp;B&lt;C</key> <string>x</string> </dict>";
     expect(variablesOf(list)).toEqual(["A&B<C"]);
+  });
+});
+
+describe("the command that a property list starts", () => {
+  it("comes back word by word as it was written, and holds nothing else of the list", () => {
+    const command = ["/node", "/a&b <c>/launcher", "", "--data", "/w"];
+    expect(programArgumentsOf(propertyList({ ...SPEC, arguments: command }))).toEqual(command);
+  });
+
+  it("is empty when the list names none", () => {
+    expect(programArgumentsOf("<plist><array><string>/node</string></array></plist>")).toEqual([]);
   });
 });
 

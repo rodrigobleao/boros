@@ -10,6 +10,7 @@ import { workingIn } from "../installation/instance-lock.ts";
 import { waitOnTheClockUntil } from "../testing/clock-wait.ts";
 import { type StartOfEntry, startEntryOnTrial } from "../testing/entry-on-trial.ts";
 import { prepareJudgeOf } from "../testing/judge-bench.ts";
+import { REAL_JUDGE, startLauncherOverTrial } from "../testing/launched-trial.ts";
 import { FINDS_ALL_WELL, openTrialBench, type StandIn, type TrialBench } from "../testing/trial-bench.ts";
 import { commandLineOfVersionIn } from "../updates/runtime-folders.ts";
 import { type ServedVersion, startServedVersion } from "../updates/served-version.ts";
@@ -54,12 +55,15 @@ async function findFreePort(): Promise<number> {
   return address.port;
 }
 
-async function startOnPort(port: number): Promise<StartOfEntry> {
-  const words = [bench.folder, "--data", bench.dataDir, "--listen", `127.0.0.1:${port}`];
-  const entry = startEntryOnTrial(bench, { words });
+async function followUntilItServes(entry: StartOfEntry): Promise<StartOfEntry> {
   entries.push(entry);
   await waitOnTheClockUntil(() => entry.printed.output === "serving\n");
   return entry;
+}
+
+function startOnPort(port: number): Promise<StartOfEntry> {
+  const words = [bench.folder, "--data", bench.dataDir, "--listen", `127.0.0.1:${port}`];
+  return followUntilItServes(startEntryOnTrial(bench, { words }));
 }
 
 async function killVersionAtWork(): Promise<void> {
@@ -86,6 +90,26 @@ describe("the program that serves a version on trial, with a version that works"
     expect(second.printed).toEqual({ output: "serving\ntold to end\n", errorOutput: "" });
     expect(first.printed.errorOutput).toBe("");
     expect(doctors()).toBe("asked ");
+    expect(bench.commits()).toEqual({ runtime: bench.taken, previous: bench.left, discarded: undefined });
+  });
+});
+
+describe("the service, with a version that proved itself", () => {
+  it("starts it again when it ends later, and never goes back from it", async () => {
+    const limits = { proveWithinMinutes: 10, maxEndsBeforeProof: 0 };
+    bench = await openTrialBench({ previous: { serve: "", judge: REAL_JUDGE }, taken: WORKS }, limits);
+    const listen = `127.0.0.1:${await findFreePort()}`;
+    const first = await followUntilItServes(startLauncherOverTrial(bench, { listen }));
+    await waitOnTheClockUntil(() => bench.trial() === undefined);
+
+    await killVersionAtWork();
+
+    expect(await first.ended).toBe(137);
+    const second = await followUntilItServes(startLauncherOverTrial(bench, { listen }));
+    second.program.kill("SIGTERM");
+    expect(await second.ended).toBe(0);
+    expect(second.printed).toEqual({ output: "serving\ntold to end\n", errorOutput: "" });
+    expect(first.printed.errorOutput).toBe("");
     expect(bench.commits()).toEqual({ runtime: bench.taken, previous: bench.left, discarded: undefined });
   });
 });

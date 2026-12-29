@@ -22,7 +22,7 @@ export const SERVES_UNTIL_TOLD = `
   setInterval(() => {}, 1000);
   console.log("serving");`;
 
-export type StandIn = { readonly serve: string; readonly doctor?: string };
+export type StandIn = { readonly serve: string; readonly doctor?: string; readonly judge?: string };
 
 export type TrialBench = {
   readonly root: string;
@@ -40,7 +40,10 @@ export type TrialBench = {
   remove(): void;
 };
 
-export function writeStandInVersion(folder: string, { serve, doctor = FINDS_ALL_WELL }: StandIn): CommitId {
+export function writeStandInVersion(
+  folder: string,
+  { serve, doctor = FINDS_ALL_WELL, judge }: StandIn,
+): CommitId {
   const entry = commandLineOfVersionIn(folder);
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(
@@ -53,6 +56,7 @@ if (command === "doctor") {${doctor}
 }
 `,
   );
+  if (judge !== undefined) writeFileSync(join(dirname(entry), "boros-on-trial.mjs"), judge);
   const git = (...args: string[]) => execFileSync("git", ["-C", folder, ...AUTHOR, ...args]);
   git("init", "--quiet");
   git("add", ".");

@@ -2,13 +2,18 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { saidBy } from "@boros/application";
 import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "../constants.ts";
 import { makeDataFolder } from "../installation/folders.ts";
 import { flagsThatNameInstallation } from "../installation/installation-flags.ts";
+import { closeTrialOfUpdate } from "../updates/update-trial.ts";
 import { addressOf, DEFAULT_LISTEN } from "./serve.ts";
+import {
+  commandOfLaunchedService,
+  copyLauncherInto,
+  isStartedThroughLauncher,
+} from "./service-launcher-copy.ts";
 import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
@@ -41,15 +46,6 @@ export const SERVICE_PAUSE_MS = 250;
 
 /** How many times install tries to load the agent before it says it failed: launchd that is still ending the old one takes a few. */
 export const LOAD_TRIES = 3;
-
-/** The bin of this copy of boros, found from this file, because the service does not start where the owner is. */
-const BOROS_BIN = fileURLToPath(new URL("../../bin/boros.mjs", import.meta.url));
-
-/**
- * The flags that the service starts node with, the same as in the first line of the bin. The service runs at
- * every sign-in, so a flag of the session that installs it, such as one that opens a debugger, is never copied.
- */
-const SERVICE_NODE_FLAGS: readonly string[] = ["--disable-warning=ExperimentalWarning"];
 
 /** Everything that ties the service to this machine. A test gives its own. */
 export type Machine = {
@@ -194,18 +190,13 @@ function install(machine: Machine, settings: ServiceSettings): number {
   const dataDir = resolve(settings.dataDir);
   const file = agentFile(machine);
   makeDataFolder(dataDir);
+  copyLauncherInto(dataDir);
   mkdirSync(join(machine.home, ...AGENTS_FOLDER), { recursive: true });
   writeFileSync(
     file,
     propertyList({
       label: SERVICE_LABEL,
-      arguments: [
-        machine.execPath,
-        ...SERVICE_NODE_FLAGS,
-        BOROS_BIN,
-        "serve",
-        ...flagsThatNameInstallation(settings),
-      ],
+      arguments: commandOfLaunchedService(machine.execPath, dataDir, flagsThatNameInstallation(settings)),
       path: machine.path,
       workingDirectory: dataDir,
       logFile: join(dataDir, SERVICE_LOG_FILE),
@@ -215,6 +206,7 @@ function install(machine: Machine, settings: ServiceSettings): number {
   if (refused(unloaded)) return fail(machine, "could not unload the service", unloaded);
   // Only an agent that was there can still be ending.
   if (unloaded.status === 0) waitUntilForgotten(machine);
+  closeTrialOfUpdate(dataDir);
   const failedToLoad = load(machine, file);
   if (failedToLoad) return fail(machine, "could not load the service", failedToLoad);
   machine.say(`the service is installed: ${file}`);
@@ -254,15 +246,22 @@ export type Agent = {
   readonly variables: readonly string[];
   /** The default when the file names no address, as `serve` takes it. Undefined only when there is no file. */
   readonly listen: string | undefined;
+  readonly startsThroughLauncher: boolean;
 };
 
 /** The file of the service, and what it says: no variable and no address when there is no file. It only reads. */
 export function agentOf(machine: Machine): Agent {
   const file = agentFile(machine);
-  if (!existsSync(file)) return { file, variables: [], listen: undefined };
+  if (!existsSync(file)) return { file, variables: [], listen: undefined, startsThroughLauncher: false };
   // unobservable: encoding: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
   const list = readFileSync(file, "utf8");
-  return { file, variables: variablesOf(list), listen: listenAddressOf(list) ?? DEFAULT_LISTEN };
+  const listen = listenAddressOf(list) ?? DEFAULT_LISTEN;
+  return {
+    file,
+    variables: variablesOf(list),
+    listen,
+    startsThroughLauncher: isStartedThroughLauncher(list),
+  };
 }
 
 function status(machine: Machine): number {

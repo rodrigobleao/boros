@@ -1,5 +1,6 @@
 import type { Examinable, Finding, Installed, ProjectConfig } from "@boros/application";
 import {
+  type Agent,
   agentOf,
   type Machine,
   type ServiceState,
@@ -15,6 +16,11 @@ const READ_THE_LOG =
 /** Why the service cannot be given a variable that a project names, and what the owner can do instead. */
 const CANNOT_CARRY =
   "The service of boros is started only with what its file carries, and `boros service install` does not write the secrets of a project there, since any program of yours can read that file. Remove the service with `boros service remove` and start boros by hand with `boros serve` from a terminal where the variable is set, or take `notices.secretVariable` out of the project file to send its notices unsigned.";
+
+const NOT_THROUGH_LAUNCHER =
+  "The installed service starts boros itself, and not through the launcher that `boros service install` puts in the data folder: when a version that boros takes does not work, nothing goes back by itself.";
+
+const INSTALL_AGAIN = "Run `boros service install` again with the same options.";
 
 /** A variable of the environment that boros reads when it works, and the projects that name it. */
 type Named = { readonly variable: string; readonly projects: readonly string[] };
@@ -38,6 +44,11 @@ function howItIs(state: Exclude<ServiceState, { status: "absent" }>): string {
   if (state.status === "stopped") return "The service is installed and is not running.";
   const as = state.pid === undefined ? "" : `, as process ${state.pid}`;
   return `The service is installed and running${as}.`;
+}
+
+function warnOfServiceWithoutLauncher(name: string, { file, startsThroughLauncher }: Agent): Finding[] {
+  if (startsThroughLauncher) return [];
+  return [{ name, status: "warn", seen: NOT_THROUGH_LAUNCHER, advice: INSTALL_AGAIN, where: file }];
 }
 
 /**
@@ -65,6 +76,7 @@ export class ServiceCheckup implements Examinable {
       return [{ name, status: "absent", seen }];
     }
     const agent = agentOf(this.machine);
+    const warnings = warnOfServiceWithoutLauncher(name, agent);
     const missing = variablesNamed(installed.projects).filter(
       ({ variable }) => !agent.variables.includes(variable),
     );
@@ -73,9 +85,9 @@ export class ServiceCheckup implements Examinable {
       const which = missing.map(({ variable, projects }) => `${variable} (named by ${projects.join(", ")})`);
       const seen = `${how} Its file does not carry variables that projects name, so the service is started without them: ${which.join(", ")}.`;
       const advice = state.status === "running" ? CANNOT_CARRY : `${READ_THE_LOG} ${CANNOT_CARRY}`;
-      return [{ name, status: "wrong", seen, advice, where: agent.file }];
+      return [{ name, status: "wrong", seen, advice, where: agent.file }, ...warnings];
     }
-    if (state.status === "running") return [{ name, status: "ok", seen: how }];
+    if (state.status === "running") return [{ name, status: "ok", seen: how }, ...warnings];
     return [
       {
         name,
@@ -83,6 +95,7 @@ export class ServiceCheckup implements Examinable {
         seen: how,
         advice: `${READ_THE_LOG} Then run \`boros service install\` again with the same options.`,
       },
+      ...warnings,
     ];
   }
 }

@@ -129,9 +129,10 @@ capabilities:
       each new commit of its own trunk beside the runtime, where the code of that commit rehearses the
       gates of the project, and takes it only when they passed and while it carries out nothing, so
       that no step is cut in the middle. Nobody is asked, because the gates and, by its tier, a review
-      judged what entered that trunk. The version before is kept, and boros put-back returns to it when
-      its own doctor says that it can work here; the commit given up is not taken again. Nothing goes
-      back by itself: only the owner asks for it.
+      judged what entered that trunk. The version before is kept. Under the service, on macOS, it judges
+      the new one, and is put back by itself when that one does not prove in time that it works; the
+      owner goes back to it with boros put-back. Either way its own doctor has to say that it can work
+      here, and the commit given up is not taken again.
 
   - id: digest
     capability: A digest and a narration of what happened.
@@ -217,8 +218,9 @@ capabilities:
     reason: Thousands of lines to supervise a process the operating system can supervise.
     insteadOf: >-
       The service manager of the operating system, on macOS, which starts boros again when it ends, and
-      a boros that serves ends itself when a pass of its work is stuck. An update is undone by the owner,
-      with boros put-back; an automatic rollback is not built.
+      a boros that serves ends itself when a pass of its work is stuck. A launcher of one small file
+      stands between the two: it has an update judged by the version before it, which is put back by
+      itself when the new one does not prove that it works. It repairs nothing else.
 
   - id: state-replica
     capability: A replica of the state database.

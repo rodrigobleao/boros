@@ -127,7 +127,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           the commit given up is not tried again, and a newer one is; the boros
                           that works in the data folder is ended, for the service to start it
                           again, and the runs and the gates under way go on; one that was started
-                          by hand has to be started again by hand; nothing goes back by itself
+                          by hand has to be started again by hand; the service that service install
+                          made goes back by itself from a version that did not prove itself
   backup <folder>         copy the database and the repositories to a new folder, while boros works
   rehearse <folder>       restore a backup aside and check it as a whole, changing nothing
   restore <folder>        put a backup in place where there is no database yet, and each repository

@@ -2004,7 +2004,7 @@ It holds that folder, the commit that is left, the one that is taken, the two li
 It has room for two facts that come later: how the last start ended, with the last of what it printed, and the verdict that the version is to be given up, with why.
 The two limits are `proveWithinMinutes`, the minutes that a version just taken has to prove itself after a start, fifteen unless the policy says otherwise and from one to a day, and `maxEndsBeforeProof`, how many times its process may end before it did, two unless the policy says otherwise and from none to ten.
 The trial is a file and not a record of the store, since the new version may have changed the store, and it holds the limits so that whoever judges that version has no policy file to read.
-Only the judge of a version on trial, below, reads it, and since the service does not start that judge yet, no version is judged, whatever the two limits say.
+Only the launcher of the service and the judge of a version on trial, both below, read it, so of a boros that was started by hand, or by a service installed before there was a launcher, no version is judged, whatever the two limits say.
 The file is replaced whole, so a boros killed as it writes leaves the old content or the new one, and there is at most one trial, since a new one takes the place of an old one.
 A file that does not read as a trial is told apart from one that is not there.
 When the trial cannot be written nothing is renamed, the failure is told as a trouble of the work, and the copy stays ready, as when the record cannot be written.
@@ -2013,10 +2013,10 @@ After the record and the trial, taking it only renames: a previous version kept 
 So a boros whose data folder, access file, policy file, project file or repository is in its own folder refuses at start to follow its trunk: an update would take them away with the version it replaces.
 The taking deletes no checkout, also when it fails, since deleting one takes many seconds, for which the work would wait.
 What was set aside is deleted by the next look at the trunk, the first one of the boros that starts, and a look that finds no commit to try deletes the copy that is left.
-Then boros says on its error output, which is the log of the service, which commit it took and where the version it had is kept, serving closes and the process ends with `EXIT_TO_RUN_TAKEN_UPDATE`, 5; launchd, which keeps the service alive, starts boros again from the same path, which now holds the new commit, and that boros records its start with its version and commit.
+Then boros says on its error output, which is the log of the service, which commit it took and where the version it had is kept, serving closes and the process ends with `EXIT_TO_RUN_TAKEN_UPDATE`, 5; launchd, which keeps the service alive, starts its launcher again, which finds the trial and has the judge serve what the folder of boros now holds, the new commit, and that boros records its start with its version and commit.
 The end of the process is the `ending` of the watch of the passes, the one place where `serve` ends itself.
 When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the trial is closed, which deletes its file, and the commit is recorded as refused at the stage `take` with what the system said, after the record of the move that did not happen, boros goes on serving, and the next look deletes the copy.
-Nothing goes back to the previous version by itself: its folder is there for the owner, who goes back to it with `boros put-back`.
+The folder of the previous version is there for the judge of a version on trial, below, which goes back to it when the new one does not prove itself, and for the owner, who goes back to it with `boros put-back` whenever they want.
 That command puts the folder of boros that it runs from back at the commit that the last recorded move left.
 What it does is one function, `goBackToPreviousVersion`, which is handed the folder of boros, the stage of the refusal and what was wrong, and answers whether it went back, so that whoever else goes back does it with the same steps: the judge of a version on trial, below, is the other one that calls it.
 It moves nothing, says why and fails when no move is recorded, when that folder is not at the commit that the move took, as when it is back at the one that it left already, or when the previous version is missing or not at the commit that it left.
@@ -2035,8 +2035,7 @@ It is killed when it has not ended in the time that `boros stop` gives.
 Which commit runs from now on and which was given up is said right after the renames, before that boros is told: when it cannot be told or is not seen to end, the command fails, and says that the previous version was put back, which process still runs the commit given up, and that it has to be ended by hand.
 
 A version just taken is judged by the version that it replaced, since a broken version cannot judge or mend itself.
-The judge is a program of its own, `packages/cli/bin/boros-on-trial.mjs`, which is no command of `boros`; it is made to run from the folder of boros and `.previous`, so all that it decides with is code that worked before the update.
-The service does not start it yet, so nothing is judged today, and nothing goes back by itself.
+The judge is a program of its own, `packages/cli/bin/boros-on-trial.mjs`, which is no command of `boros`; it is run from the folder of boros and `.previous`, so all that it decides with is code that worked before the update.
 It is given the folder of boros and the flags of `serve`.
 It starts `serve` of that folder with them, as its child, passes on what that prints, hands it a signal to end as `SIGTERM`, and ends with its exit code, or with the one that a shell gives when a signal ended it.
 Once the version ended, the judge waits for its output to close for no longer than a second, since a process that the version left running may hold it open.
@@ -2053,12 +2052,32 @@ Then the judge goes back with `goBackToPreviousVersion`, at the stage `trial`, c
 The runs and the gates under way are not touched, and the next boros finds them again.
 When nothing can move, as when the previous version is missing or at another commit, when its doctor refuses, when it cannot open the store as the new version left it, or when a rename fails, the version on trial stays the one that runs; that is said once, with both reasons, and the trial is closed.
 A judge that starts and finds a verdict does not try the version again: it finishes going back, and then starts `serve` of the version that is in the folder.
-When it finds the folder at the commit that was left already, it only closes the trial and says so; when the one before it was killed between the two renames, it first gives the version given up its folder back, and goes back from there.
+When it finds the folder at the commit that was left already, it only closes the trial and says so: that is so when the one before it was killed after the two renames, and also between them, since the launcher has put the previous version in its place by then.
+A judge that is started with no launcher before it, and finds the folder gone, first gives the version given up its folder back, and goes back from there.
 The trial is closed right before the owner is told, so nothing is told twice, and of a judge that is killed between the two only the summary knows, as with a refusal.
 A trial of a commit that the folder is no longer at, with no verdict, is closed without a word, as after `boros put-back`; a folder whose commit cannot be read is judged on.
 The judge writes over no trial of another commit: the version on trial may itself take a newer one, which opens a new trial, and end with 5.
 When the trial cannot be read or written, the judge says so and leaves the file, and the version is served all the same without a judgement.
 Its rules are in `trial-judgement.ts` of `packages/cli/src/updates`, which is handed the looks, the child and the clock.
+
+What launchd starts is neither boros nor the judge, but the launcher of the service, one small file that `boros service install` copies from `packages/cli/src/service/service-launcher.ts` into the data folder, as `service-launcher.mts`.
+It is the part that stands outside the code that was taken, and it is in the data folder and not in the folder of boros because launchd starts a path: while the folder of boros is replaced that path is gone for a moment, and a kill right then would leave nothing to start.
+It imports only what node brings, so it runs whatever the folder of boros holds, and it judges nothing: it only chooses what to start, and the judgement is code of the version that worked before.
+The property list hands it the folder of boros and the flags of `serve`, and it hands the flags of node that it was started with to what it starts.
+At each start it does three things, in this order.
+First, when the folder of boros is missing and the one of the previous version is there, it renames that one into place and says so: that is what a kill between two renames leaves, in a going back or in a taking.
+Then, when there is no trial file, it starts `serve` of the folder of boros.
+When there is one, it starts the judge from the folder of the previous version, or from the folder of boros when there is no previous one.
+That last judge is the previous version itself when a kill came between the renames, and it only closes the trial and tells; else the previous version is gone, and the judge, which is then code of the version it judges, can move nothing and tells that.
+A judge that ended by itself, not by a signal, and left the trial file exactly as it was could not do its work, as one that cannot start, or one that cannot read the trial; a previous version from before there was a judge has none to start.
+The launcher then deletes the trial, says so once, with the name of the previous version when it is missing, and starts `serve` itself: a judge that cannot run never keeps a version from serving.
+The trial is deleted before the owner is told, for the same reason as above.
+A `SIGTERM` or a `SIGINT` to the launcher is handed to the program it started, and the launcher ends with the exit code of that program, or with the one that a shell gives when a signal ended it, so launchd starts it again whenever boros ends.
+The launcher is replaced whole, by a rename, since launchd may start the old one meanwhile.
+The copy in a data folder is older than the versions it starts, since only `boros service install` replaces it: the path and the arguments of the judge, the path of the command line and the name of the trial file are a promise between versions, and `packages/cli/src/service/tests/service-launcher.test.ts` holds them as written text.
+`boros service install` also closes a trial that is open, once the old service has ended: the owner chose the version it is run from.
+A service that was installed before there was a launcher goes on as it did, with nothing that goes back by itself, until `boros service install` is run again with the same options.
+`boros doctor` warns of it and never calls it wrong, since a doctor that finds something wrong would refuse every update of such an installation.
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
@@ -2108,7 +2127,7 @@ What cannot be known without spending or changing something is said as not known
 | The container of the gates    | `container-docker`                 | Docker answers and holds the image, when a project names one  |
 | GitHub                        | `issues-github`                    | Readings with the secret, and what GitHub tells of its rights |
 | The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
-| The service of the system     | The command line                   | Its file, and what launchd says of it                         |
+| The service of the system     | The command line                   | Its file, its launcher, and what launchd says of it           |
 | The log of the service        | The command line                   | The size of the file its file names, against a limit          |
 | Where boros listens           | The command line                   | The address the service or the command line gives             |
 | The local ports of the policy | The command line                   | Open in the policy of a boros that serves, or of the service  |

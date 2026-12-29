@@ -45,7 +45,7 @@ const LOG: Finding = {
 function installServiceIn(folder: string, served: readonly string[]): void {
   mkdirSync(dirname(bench.agent()), { recursive: true });
   const spec = { label: SERVICE_LABEL, path: undefined, workingDirectory: folder };
-  const started = ["node", "boros.mjs", "serve", ...served];
+  const started = ["node", join(folder, "service-launcher.mts"), "/boros", ...served];
   writeFileSync(
     bench.agent(),
     propertyList({ ...spec, logFile: join(folder, "service.log"), arguments: started }),
@@ -283,7 +283,7 @@ describe("the doctor command", () => {
   it("warns that it judges nothing of the local ports of a service started with another policy, and ends well", async () => {
     await shop();
     const theirs = join(bench.folder, "elsewhere", "theirs.yaml");
-    installServiceIn(dirname(theirs), ["--policy", theirs]);
+    installServiceIn(dirname(theirs), ["--data", dirname(theirs), "--policy", theirs]);
     const machine = bench.machine({ print: { code: 0, out: "state = running\n" } });
 
     const { code, said } = await run(partsOf(join(bench.folder, "data"), DEFAULT_LISTEN, machine));

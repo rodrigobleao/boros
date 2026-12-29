@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Installed, ProjectConfigSchema } from "@boros/application";
+import { canWork, type Installed, ProjectConfigSchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
 import { describe, expect, it, vi } from "vitest";
 import { SERVICE_LABEL } from "../../service/service.ts";
@@ -33,11 +33,26 @@ const SIGNED: Installed = { projects: [noticing("shop", "SHOP_SECRET")] };
 
 const RUNNING = { print: { code: 0, out: "state = running\n\tpid = 4711\n" } };
 
+const flagsThatNameDataFolder = () => ["--data", join(bench.folder, "data")];
+
+const warningOfServiceWithoutLauncher = () => ({
+  name: "service",
+  status: "warn",
+  seen: "The installed service starts boros itself, and not through the launcher that `boros service install` puts in the data folder: when a version that boros takes does not work, nothing goes back by itself.",
+  advice: "Run `boros service install` again with the same options.",
+  where: bench.agent(),
+});
+
 /** Puts the file of the service where launchd looks for it, as an install would have, or the text given. */
 function installed(
   list = propertyList({
     label: SERVICE_LABEL,
-    arguments: ["/opt/node/bin/node", "boros.mjs", "serve"],
+    arguments: [
+      "/opt/node/bin/node",
+      join(bench.folder, "data", "service-launcher.mts"),
+      "/boros",
+      ...flagsThatNameDataFolder(),
+    ],
     path: "/usr/bin:/bin",
     workingDirectory: join(bench.folder, "data"),
     logFile: join(bench.folder, "data", "service.log"),
@@ -156,6 +171,7 @@ describe("a look at the variables that the service is started with", () => {
     );
     expect(await new ServiceCheckup(bench.machine(RUNNING)).examine(SIGNED)).toEqual([
       { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
+      warningOfServiceWithoutLauncher(),
     ]);
   });
 
@@ -173,10 +189,62 @@ describe("a look at the variables that the service is started with", () => {
   });
 
   it("is as before for a project with notices and no secret, and for one without notices", async () => {
-    installed("<plist/>");
+    installed();
     const projects = [noticing("shop"), QUIET];
     expect(await new ServiceCheckup(bench.machine(RUNNING)).examine({ projects })).toEqual([
       { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
     ]);
+  });
+});
+
+describe("a look at how the service starts boros", () => {
+  const listFromBeforeTheLauncher = () =>
+    propertyList({
+      label: SERVICE_LABEL,
+      arguments: [
+        "/opt/node/bin/node",
+        "/boros/packages/cli/bin/boros.mjs",
+        "serve",
+        ...flagsThatNameDataFolder(),
+      ],
+      path: "/usr/bin:/bin",
+      workingDirectory: join(bench.folder, "data"),
+      logFile: join(bench.folder, "data", "service.log"),
+    });
+
+  it("warns of a service that does not start through the launcher, beside what is ok, and boros can work", async () => {
+    installed(listFromBeforeTheLauncher());
+
+    const findings = await new ServiceCheckup(bench.machine(RUNNING)).examine(NONE);
+
+    expect(findings).toEqual([
+      { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
+      warningOfServiceWithoutLauncher(),
+    ]);
+    expect(canWork(findings)).toBe(true);
+  });
+
+  it("warns beside what is wrong with the service", async () => {
+    installed(listFromBeforeTheLauncher());
+
+    const stopped = await new ServiceCheckup(bench.machine()).examine(NONE);
+    const withoutItsVariable = await new ServiceCheckup(bench.machine(RUNNING)).examine(SIGNED);
+
+    for (const findings of [stopped, withoutItsVariable]) {
+      expect(findings).toEqual([
+        expect.objectContaining({ status: "wrong" }),
+        warningOfServiceWithoutLauncher(),
+      ]);
+    }
+  });
+
+  it("warns of a launcher of another data folder than the one the service works in", async () => {
+    installed(
+      listFromBeforeTheLauncher().replace("/boros/packages/cli/bin/boros.mjs", "/other/service-launcher.mts"),
+    );
+
+    expect(await new ServiceCheckup(bench.machine(RUNNING)).examine(NONE)).toContainEqual(
+      warningOfServiceWithoutLauncher(),
+    );
   });
 });

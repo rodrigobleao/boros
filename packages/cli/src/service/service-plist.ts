@@ -94,6 +94,11 @@ function textOfKey(list: string, key: string): string | undefined {
   return written === undefined ? undefined : unescapeXml(written);
 }
 
+export function programArgumentsOf(list: string): string[] {
+  const written = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(list)?.[1] ?? "";
+  return [...written.matchAll(/<string>([^<]*)<\/string>/g)].map(([, word = ""]) => unescapeXml(word));
+}
+
 export function listenAddressOf(list: string): string | undefined {
   return argumentAfter(list, "--listen");
 }

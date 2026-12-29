@@ -14,10 +14,12 @@ import {
   thisMachine,
 } from "../service.ts";
 
-const BOROS = join(import.meta.dirname, "..", "..", "..", "bin", "boros.mjs");
+const RUNTIME = join(import.meta.dirname, "..", "..", "..", "..", "..");
+const BOROS = join(RUNTIME, "packages", "cli", "bin", "boros.mjs");
 const bench = serviceBench();
 const run = bench.run;
 const AGENT = () => bench.agent();
+const LAUNCHER = () => join(bench.folder, "data", "service-launcher.mts");
 
 function strings(list: string, key: string): string[] {
   const block = new RegExp(
@@ -49,8 +51,8 @@ describe("service install", () => {
     expect(strings(list, "ProgramArguments")).toEqual([
       "/opt/node/bin/node",
       "--disable-warning=ExperimentalWarning",
-      BOROS,
-      "serve",
+      LAUNCHER(),
+      RUNTIME,
       "--data",
       join(bench.folder, "data"),
       "--project",
@@ -85,10 +87,10 @@ describe("service install", () => {
     }
     const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments");
     expect(args).not.toContain("--inspect-brk");
-    expect(args.slice(0, args.indexOf("serve"))).toEqual([
+    expect(args.slice(0, args.indexOf(RUNTIME))).toEqual([
       process.execPath,
       "--disable-warning=ExperimentalWarning",
-      BOROS,
+      LAUNCHER(),
     ]);
   });
 
@@ -96,7 +98,7 @@ describe("service install", () => {
     run("install");
     const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments");
     const [firstLine] = readFileSync(BOROS, "utf8").split("\n");
-    expect(firstLine).toBe(`#!/usr/bin/env -S node ${args.slice(1, args.indexOf(BOROS)).join(" ")}`);
+    expect(firstLine).toBe(`#!/usr/bin/env -S node ${args.slice(1, args.indexOf(LAUNCHER())).join(" ")}`);
   });
 
   it("makes every path absolute, keeps the policy and every project, and the address given", () => {
@@ -109,9 +111,10 @@ describe("service install", () => {
       projectFiles: [a, b],
       listen: "127.0.0.2:9000",
     });
-    const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments").slice(3);
+    const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments").slice(2);
     expect(args).toEqual([
-      "serve",
+      join(cwd, "relative-data", "service-launcher.mts"),
+      RUNTIME,
       "--data",
       join(cwd, "relative-data"),
       "--policy",
@@ -176,13 +179,23 @@ describe("service install", () => {
     writeFileSync(file, JSON.stringify({ repository: join(bench.folder, "repository.git"), notices }));
     vi.stubEnv("SHOP_NOTICES_SECRET", "the-signing-secret");
     try {
-      expect(agentOf(bench.machine())).toEqual({ file: AGENT(), variables: [], listen: undefined });
+      expect(agentOf(bench.machine())).toEqual({
+        file: AGENT(),
+        variables: [],
+        listen: undefined,
+        startsThroughLauncher: false,
+      });
       expect(run("install", { projectFiles: [file] })).toBe(EXIT_OK);
     } finally {
       vi.unstubAllEnvs();
     }
     const list = readFileSync(AGENT(), "utf8");
-    expect(agentOf(bench.machine())).toEqual({ file: AGENT(), variables: ["PATH"], listen: DEFAULT_LISTEN });
+    expect(agentOf(bench.machine())).toEqual({
+      file: AGENT(),
+      variables: ["PATH"],
+      listen: DEFAULT_LISTEN,
+      startsThroughLauncher: true,
+    });
     expect(list).not.toContain("SHOP_NOTICES_SECRET");
     expect(list).not.toContain("the-signing-secret");
   });
