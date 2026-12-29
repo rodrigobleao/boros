@@ -33,6 +33,8 @@ import {
 } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
 import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
+import { SignalSchema, SignalsLeftOutSchema } from "./signal.ts";
+import { findSignalsOfDays } from "./signals.ts";
 
 const count = z.number().int().nonnegative();
 const stream = StreamIdSchema;
@@ -116,6 +118,8 @@ export const WorkSummarySchema = z.object({
    */
   looks: LooksCountSchema.default(NO_LOOKS),
   installation: InstallationSummarySchema.default(EMPTY_INSTALLATION_SUMMARY),
+  signals: z.array(SignalSchema).default([]),
+  signalsLeftOut: z.array(SignalsLeftOutSchema).default([]),
   /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
@@ -295,6 +299,7 @@ export function summaryOf(
     checksThatChangedTheirMind: changedMinds(histories, inWindow),
     looks,
     installation: summarizeInstallation(installationRecords, since, until),
+    ...findSignalsOfDays(histories, { since, until }),
     consumed: {
       usage: consumed.reduce((total, each) => addUsage(total, each.usage), NO_USAGE),
       sessions: consumed.reduce((total, each) => total + each.sessions, 0),

@@ -77,6 +77,10 @@ function evenOutNumbers(line: string): string {
   return line.replace(HEXADECIMAL_ADDRESS, EVENED_OUT).replace(NUMBER, EVENED_OUT);
 }
 
+export function evenOutIdsAndNumbers(text: string, streams: readonly StreamId[]): string {
+  return evenOutNumbers(text.replace(patternOfIdsIn(streams), EVENED_OUT));
+}
+
 function evenOutWhatRoundsChange(firstLines: string, ids: RegExp): string {
   const [howItEnded, ...printed] = firstLines.replace(ids, EVENED_OUT).split("\n");
   return [howItEnded, ...printed.map(evenOutNumbers)].join("\n");

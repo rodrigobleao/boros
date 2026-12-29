@@ -1348,11 +1348,32 @@ On macOS it also fails when a test was skipped, since that test proved nothing: 
 On Linux a skipped test fails nothing, as in `pnpm test`, since a machine there may lack what the sandbox needs.
 It needs no git repository around it, and no variable but `PATH`, `HOME` and `TMPDIR`.
 
-The summary is made from the events inside its window, but for two things.
+The summary is made from the events inside its window, but for two things and for its signals, which are told below.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
 It says of each entry how the trunk read after it, even when the reading came after its window: green, with the earlier run it stands on when the reading named one, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 It lists the streams that were divided inside the window, each with its intent, the names of its parts and when, and none of them among the ones that stopped.
 What the planner of a divided stream took for granted is told once, under that stream, though each part carries it for its reviewer; what a later planner of one part took for granted is told under that part.
+
+The summary holds the signals of its days: the few things that a person should look at.
+A program reads them from the log each time, in `packages/application/src/reports/signals.ts`: no model is asked, nothing is stored, and the same log and the same days give the same signals.
+There are four kinds, in this order, and each signal says how many streams it is about and names five of them at most.
+
+- `waited_for_person`: the hours that parked streams waited until a person, and not boros, took them up or let them in, one signal for each cause, the most hours first.
+  Only the time inside the days counts, also of a park that came before them.
+  A park as `after_ended` or `cancelled` is not told here.
+
+- `parked_streams`: one cause that parked streams, with how many times, in how many streams, and how many other streams were parked as `after_ended` behind those, the most streams first.
+  A stream parked behind another is counted under what had parked the first stream of its chain by then, which the event of its park names, and is never a signal of its own.
+  A park as `cancelled` or `needs_authorization` is no trouble, so it is not told here.
+
+- `costly_session`: a session that cost a dollar or more, and more than five times as much a minute as the median session of the seven days before, the dearest first.
+  That median leaves out the sessions of less than thirty seconds and those whose cost was lost, and with fewer than twenty left there is no such signal.
+  A session of less than a second is judged as one of a second.
+
+- `refused_test_file`: the path of one test file in what the gates printed when they refused, or were asked again, in three streams or more, the most streams first.
+
+A cause is the reason of the park with the first words of its detail, and it is one when those words are the same but for ids, commits, addresses and numbers, as `evenOutIdsAndNumbers` of the kernel evens them out.
+A summary holds five signals of a kind at most, and `signalsLeftOut` says, by kind, how many more there were.
 
 ## A pull request as the record of a change
 

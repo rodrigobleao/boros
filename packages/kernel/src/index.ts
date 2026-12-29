@@ -63,6 +63,7 @@ export {
 } from "./scheduling/schedule.ts";
 export {
   type EventInLogOfProject,
+  evenOutIdsAndNumbers,
   type FailuresToRead,
   findCauseSharedByLastFailures,
   isCouldNotRun,
