@@ -24,6 +24,7 @@ import {
   takeReadyCopyOrElse,
 } from "../updates/self-updates.ts";
 import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "./daily-readings.ts";
+import { recordFirstPassThatEndedWell } from "./first-pass.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
 import { Shelvings } from "./shelvings.ts";
 import { startWakeTimer, Wakes } from "./wakes.ts";
@@ -213,7 +214,7 @@ export async function serve(
     asked: () => wakes.asked(),
     startWakeTimer,
     whenIdle: () => takeReadyCopyOrElse(following, restartToRunTakenCopy, () => shelvings.whenIdle()),
-    passes: watch.hooks,
+    passes: recordFirstPassThatEndedWell(watch.hooks, app.troubles, dataDir, lock.holder),
     // A boros that serves goes on after a failure of its work, which is told as a trouble.
     afterFailure: "goesOn",
   });

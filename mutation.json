@@ -90,6 +90,7 @@
     "packages/cli/src/service/tests/serve-backups.test.ts",
     "packages/cli/src/service/tests/serve-checkup.test.ts",
     "packages/cli/src/service/tests/serve-closing.test.ts",
+    "packages/cli/src/service/tests/serve-first-pass.test.ts",
     "packages/cli/src/service/tests/serve-idle.test.ts",
     "packages/cli/src/service/tests/serve-orders.test.ts",
     "packages/cli/src/service/tests/serve-reads.test.ts",

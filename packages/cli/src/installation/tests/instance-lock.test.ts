@@ -72,6 +72,14 @@ describe("acquireInstanceLock", () => {
     expect(existsSync(join(folder, LOCK_FILE))).toBe(false);
   });
 
+  it("answers the holder that it wrote in the file, which is this process", async () => {
+    const folder = dataFolder();
+    const lock = await acquireInstanceLock(folder);
+    expect(lock.holder).toEqual({ pid: process.pid, startedAt: "now" });
+    expect(JSON.parse(readFileSync(join(folder, LOCK_FILE), "utf8"))).toEqual(lock.holder);
+    lock.release();
+  });
+
   it("takes over a lock that names no holder", async () => {
     const folder = dataFolder();
     writeFileSync(join(folder, LOCK_FILE), '{"pid":');

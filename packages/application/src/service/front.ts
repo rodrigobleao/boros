@@ -31,6 +31,7 @@ import { summaryOf, type WorkSummary } from "../reports/summary.ts";
 import { openStreamOfRequest, type RequestResult } from "../requests/open-request.ts";
 import { type AskedOutside, commandOf, type Resting } from "../requests/request.ts";
 import { startOfLastDays } from "../shared/last-days.ts";
+import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
 import { letWorkUnderWayEndAfter, TROUBLE_SUBJECT_OF_THE_WORK } from "./end-of-work.ts";
 import { takeUpStreamsAfterNewVersion } from "./new-version.ts";
 import { nextWake, type Passes, runUntilIdle, type WakeTimers } from "./run.ts";
@@ -299,11 +300,6 @@ export type Shift = WakeTimers & {
    * serves, which a failure must not end.
    */
   readonly afterFailure?: "ends" | "goesOn";
-  /**
-   * Told when each pass of the work begins and ends, and when nothing is left to do: for an entry
-   * point that watches whether its work is stuck. A pass that failed ends too, but after work that
-   * failed nothing left to do is not said: an effect may still be going.
-   */
   readonly passes?: Passes;
 };
 
@@ -320,11 +316,11 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
   await letWorkUnderWayEndAfter(app, shift.passes, async () => {
     while (!app.closing?.hasBegun()) {
       shift.passes?.began();
-      let round: Round;
+      let round: Round | undefined;
       try {
         round = await lookOnce(app, shift);
       } finally {
-        shift.passes?.ended();
+        shift.passes?.ended(round?.end ?? "failed");
       }
       if (round.settled) shift.passes?.idle();
       if (!(await shift.wait(round.waitMs))) return;
@@ -332,8 +328,7 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
   });
 }
 
-/** What one look at the work found: how long to wait, and whether its work ended well, with nothing left under way. */
-type Round = { readonly waitMs: number | undefined; readonly settled: boolean };
+type Round = { readonly waitMs: number | undefined; readonly settled: boolean; readonly end: EndOfPass };
 
 /** One look at the work: it is carried out until nothing is left to do now. */
 async function lookOnce(app: Application, shift: Shift): Promise<Round> {
@@ -359,5 +354,6 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   const wake = earliest(await nextWake(app, since, seen).catch(keepFailureOrRethrow), again);
   // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
   app.troubles.tell(TROUBLE_SUBJECT_OF_THE_WORK, wrong);
-  return { waitMs: wake === undefined ? undefined : Math.max(0, wake - app.clock.now()), settled };
+  const waitMs = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
+  return { waitMs, settled, end: nameEndOfPass(app, wrong) };
 }

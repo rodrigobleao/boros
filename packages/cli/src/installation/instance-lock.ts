@@ -24,9 +24,8 @@ const TAKEOVER_SETTLE_MS = 300;
 const HolderSchema = z.object({ pid: z.number().int().positive(), startedAt: z.string().min(1) });
 export type Holder = z.infer<typeof HolderSchema>;
 
-type LockAnswer =
-  | { readonly status: "taken"; readonly release: () => void }
-  | { readonly status: "held"; readonly holder: Holder };
+type TakenLock = { readonly status: "taken"; readonly holder: Holder; readonly release: () => void };
+type LockAnswer = TakenLock | { readonly status: "held"; readonly holder: Holder };
 
 /**
  * The holder that the lock file names. A file that is not there names none, and so does one that a
@@ -69,7 +68,7 @@ async function livingHolderOfLock(path: string): Promise<Holder | undefined> {
  * two processes doing that over the same repository would step on each other.
  * A lock whose process is gone is taken over: that is what a killed boros leaves behind.
  */
-export async function acquireInstanceLock(dataDir: string): Promise<{ release: () => void }> {
+export async function acquireInstanceLock(dataDir: string): Promise<TakenLock> {
   const answer = await takeLockUnlessHeld(join(dataDir, LOCK_FILE));
   if (answer.status === "taken") return answer;
   throw new Error(`Another boros is working in this folder (process ${answer.holder.pid}).`);
@@ -88,7 +87,7 @@ async function takeLockUnlessHeld(path: string): Promise<LockAnswer> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     try {
       writeFileSync(path, JSON.stringify(own), { flag: "wx" });
-      return { status: "taken", release: removeLockOnce(path) };
+      return { status: "taken", holder: own, release: removeLockOnce(path) };
     } catch (error) {
       if (!failedWith(error, PRESENT_CODE)) throw error;
       const holder = await livingHolderOfLock(path);

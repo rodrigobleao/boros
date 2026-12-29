@@ -253,7 +253,10 @@ It does four things, and each rule below is written there once.
   A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended, something new came or the next wake came, and it ends when the work waits, on the effects under way or for the next wake.
   Runs and gates are jobs that no pass waits for, so a pass waits only for the store, for the system to say how much of the disk is free and, in the idle moment, for local git calls.
   The last pass, as boros closes, waits for the short effects under way too.
-  The entry point may be told when each pass begins and ends, and when nothing is left to do, which is never said after work that failed: an effect may still be going.
+  The entry point may be told when each pass begins, when it ends, well, failed or as boros closes, and when nothing is left to do, so that it can watch whether its work is stuck.
+  That nothing is left to do is about the work before the idle moment alone: it is said once that work found nothing more to do now, and never when that work failed, since an effect may still be going.
+  The idle moment and the reading of the next wake come after it, so a pass where only one of those two failed ends as failed, and where boros goes on after a failure it is still said that nothing is left to do.
+  A pass that ends as boros closes may have looked at nothing, or left what it found to the next boros, so it did not end well; one with a failure still ends as failed.
 
 Work that is asked while other work is under way does not wait for it.
 The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log, which it reads every second, has moved: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else.
@@ -2107,6 +2110,15 @@ It says on the error output which pass, since when and for how long.
 The service of macOS then starts it again, and the next boros finds what was under way in the log.
 `GET /v1/service` says the same while boros lives, in `lastPassEndedMsAgo`: how long ago the last pass ended, left out until one has.
 A number that keeps growing says that the work stopped making passes, even while the API answers.
+
+`boros serve` also says, once in its life, that a pass of its work ended well: when the first one does, it writes the file `first-pass.json` in the data folder, which names the process by its id and the instant it started, as `run.lock` names its holder.
+A pass that failed does not count, also when only its idle moment or its reading of the next wake failed, and one that ends to wait on runs or gates under way does, so the file does not wait for the work to be idle.
+One that ends as boros closes does not count either, so a boros that is told to close before a pass of its work ended well leaves no such file.
+The file is replaced whole, and one that an earlier process left names that process, so it is never taken for the one of the boros that serves now.
+When it cannot be written, that is told as a trouble and stops no work, and the next pass that ends well tries again.
+It is for whoever judges from outside whether a version just taken works, with no token for `GET /v1/service`; `/healthz`, which every program of the machine may ask, says nothing of the passes.
+That judge may be an older boros than the one that writes the file, so its name and its text are a promise between versions, and `packages/cli/src/service/tests/first-pass.test.ts` holds both as written text.
+Nothing reads it yet.
 
 Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
 The wait for a run, a round of gates or the checks at the remote is given up at once, since those outlive boros: nothing is recorded of it, no failure, no attempt and no trouble, and the next boros finds them and goes on from there.

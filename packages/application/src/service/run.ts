@@ -36,6 +36,7 @@ import {
 import { NoticesOfStopsBesideWork, readNoticesOfStopsAhead } from "../queue/tell-stopped-queues.ts";
 import { addNamedStreamsToSnapshots, parkOrResumeStreamsNamingOthers } from "../requests/after.ts";
 import { dispatch } from "./dispatch.ts";
+import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
@@ -172,11 +173,7 @@ export type Passes = {
   /** The work starts looking at the store. */
   readonly began: () => void;
   /** The work stops looking, to wait: on the effects under way and on news, or for the next wake. */
-  readonly ended: () => void;
-  /**
-   * Nothing is left to do now: the work ended well and is about to wait for the next wake. Never
-   * said after work that failed, which may have left an effect going.
-   */
+  readonly ended: (end: EndOfPass) => void;
   readonly idle: () => void;
 };
 
@@ -259,7 +256,7 @@ export async function runUntilIdle(
     const timer =
       startWakeTimer && wake !== undefined ? startWakeTimer(Math.max(0, wake - app.clock.now())) : undefined;
     const timeIsUp = timer ? [timer.ended] : [];
-    passes.ended();
+    passes.ended(nameEndOfPass(app, []));
     try {
       await Promise.race([...allUnderWay, news, ...timeIsUp]);
     } finally {

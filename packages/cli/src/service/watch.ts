@@ -62,7 +62,7 @@ export class Watch {
   }
 
   /** The hooks that the work tells of its passes. */
-  readonly hooks: Passes = {
+  readonly hooks = {
     began: () => {
       this.passes += 1;
       this.record = { ...this.record, underWay: { pass: this.passes, since: this.app.clock.now() } };
@@ -73,7 +73,7 @@ export class Watch {
     idle: () => {
       this.record = { ...this.record, lastIdleAt: this.app.clock.now() };
     },
-  };
+  } satisfies Passes;
 
   /** What is known of the passes now. */
   passesSoFar(): PassRecord {
