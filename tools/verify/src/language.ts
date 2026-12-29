@@ -1,14 +1,14 @@
-import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
 import {
   FILES_WRITTEN_BY_PROGRAMS_FROM_OUTSIDE,
   languageFindingsOfCommit,
   languageFindingsOfFile,
   PATH_OF_THE_LIST_OF_WORDS,
   TESTS_THAT_HOLD_WORDS_OF_ANOTHER_LANGUAGE,
-} from "./checks/one-language.ts";
+} from "./documents/one-language.ts";
 import type { Finding } from "./finding.ts";
 import type { CommitMessage } from "./git-commits.ts";
 import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
+import { checkMatchedNothingFindings } from "./shared/matched-nothing.ts";
 
 const FILES_THAT_HOLD_WORDS_OF_ANOTHER_LANGUAGE_ON_PURPOSE = [
   PATH_OF_THE_LIST_OF_WORDS,

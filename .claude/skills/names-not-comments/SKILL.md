@@ -97,7 +97,7 @@ one they came from; cut a level higher instead.
 
 ### Renaming safely
 
-- One package at a time, in the order of `tools/verify/src/checks/swept.ts`; enrol the package in the change
+- One package at a time, in the order of `tools/verify/src/names/swept.ts`; enrol the package in the change
   that sweeps it. `pnpm sweep` does the mechanical part (`docs/design/sweep.md`).
 - Rename with the language service, never with search and replace, which also changes strings and documents.
 - Behaviour does not change, and no test changes but for the names it imports.
@@ -119,7 +119,7 @@ The table of before and after is from the sweep's own renames. "Prefer a name th
 ## What the checks hold
 
 They hold every line a change adds, in every package, and every line of a package that
-`tools/verify/src/checks/swept.ts` lists as swept.
+`tools/verify/src/names/swept.ts` lists as swept.
 
 - A comment that is none of the four kinds: `boros/no-comment`.
 - A comment that turns a check off: `boros/no-suppression`.

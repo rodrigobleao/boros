@@ -5,16 +5,6 @@ import {
   patchOfChangeUnderReview,
   TRUNK_AS_THE_FORGE_GAVE_IT,
 } from "./change-under-review.ts";
-import { capabilityFindings } from "./checks/capabilities.ts";
-import { agentGuideFindings, decisionRecordFindings, glossaryFindings } from "./checks/docs-limits.ts";
-import {
-  type FolderOfRecordedLines,
-  folderOfRecordedLine,
-  keptLogFindings,
-  kindsOfTheLog,
-  type RecordedLine,
-} from "./checks/kept-log.ts";
-import { SWEPT_LIST_PATH, SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
 import {
   AGENT_GUIDE_PATH,
   CAPABILITIES_PATH,
@@ -25,6 +15,8 @@ import {
   GLOSSARY_PATH,
   KEPT_LOG_DIR,
 } from "./constants.ts";
+import { capabilityFindings } from "./documents/capabilities.ts";
+import { agentGuideFindings, decisionRecordFindings, glossaryFindings } from "./documents/docs-limits.ts";
 import { documentFindings } from "./documents.ts";
 import { everyFileFindings } from "./every-file.ts";
 import { describeFinding, type Finding } from "./finding.ts";
@@ -36,7 +28,15 @@ import {
 import { listMessagesOfCommitsOfHead } from "./git-commits.ts";
 import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 import { languageFindings } from "./language.ts";
+import { SWEPT_LIST_PATH, SWEPT_PATH_PREFIXES } from "./names/swept.ts";
 import { namesNotCommentsFindings } from "./names-not-comments.ts";
+import {
+  type FolderOfRecordedLines,
+  folderOfRecordedLine,
+  keptLogFindings,
+  kindsOfTheLog,
+  type RecordedLine,
+} from "./repository/kept-log.ts";
 import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
 
 const FLAG_OF_PREFIXES_READ_AS_IF_SWEPT = "--as-if-swept";

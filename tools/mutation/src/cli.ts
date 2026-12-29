@@ -12,32 +12,32 @@ import {
   PATCH_VARIABLE,
   WRONG_CHANGES_FOR_EACH_SHARD,
 } from "./constants.ts";
-import { refuseUnfit } from "./fit.ts";
-import { isInsideARun } from "./inside-a-run.ts";
-import type { ChangeOfProject } from "./large-change.ts";
+import { leftToTry } from "./proof/swept.ts";
+import { isInsideARun } from "./runs/inside-a-run.ts";
+import type { Outcome, Round, Target } from "./runs/outcome.ts";
+import { writeOutcomesFile } from "./runs/outcomes-file.ts";
+import { refuseUnfit } from "./shards/fit.ts";
+import type { ChangeOfProject } from "./shards/large-change.ts";
 import {
   sayNeededShards,
   WORDS_BEFORE_COUNT_OF_WRONG_CHANGES,
   WORDS_BEFORE_NEEDED_SHARDS,
-} from "./needed-shards.ts";
-import { countIn, limited, offeredIn, touchedBy } from "./offer.ts";
-import type { Outcome, Round, Target } from "./outcome.ts";
-import { writeOutcomesFile } from "./outcomes-file.ts";
-import { readPatch } from "./patch.ts";
-import { preparePartOfLargeChange } from "./prepare-part.ts";
+} from "./shards/needed-shards.ts";
+import { preparePartOfLargeChange } from "./shards/prepare-part.ts";
 import {
   type DealtByTime,
   dealToPreparedShard,
   NAME_OF_SPLIT_BY_HASH,
   WORDS_BEFORE_NAME_OF_SPLIT,
-} from "./prepared-shard.ts";
-import { tryAll } from "./round.ts";
-import { SETTINGS_FILE, settingsOf } from "./settings.ts";
-import { type Shard, targetsAskedOfShard } from "./shard.ts";
-import { patchSince } from "./since.ts";
-import { leftToTry } from "./swept.ts";
-import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
-import { workAskedByOptions } from "./work-asked.ts";
+} from "./shards/prepared-shard.ts";
+import { tryAll } from "./shards/round.ts";
+import { type Shard, targetsAskedOfShard } from "./shards/shard.ts";
+import { workAskedByOptions } from "./shards/work-asked.ts";
+import { readPatch } from "./shared/patch.ts";
+import { SETTINGS_FILE, settingsOf } from "./shared/settings.ts";
+import { patchSince } from "./shared/since.ts";
+import { countIn, limited, offeredIn, touchedBy } from "./verdict/offer.ts";
+import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict/verdict.ts";
 
 const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
                      [--shard <i>/<n>]

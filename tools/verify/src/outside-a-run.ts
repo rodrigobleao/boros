@@ -1,4 +1,4 @@
-import { isInsideARun } from "@boros/mutation/inside-a-run.ts";
+import { isInsideARun } from "@boros/mutation/runs/inside-a-run.ts";
 import { EXIT_INSIDE_A_RUN } from "./constants.ts";
 import { WHAT_TO_RUN_INSIDE_A_RUN } from "./run-sandbox.ts";
 

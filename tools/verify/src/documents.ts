@@ -1,24 +1,24 @@
-import { pathMentionFindings, scriptMentionFindings, testMentionFindings } from "./checks/doc-paths.ts";
-import { decisionRecordLengthFindings } from "./checks/docs-limits.ts";
-import { BIOME_CONFIGURATION_PATH } from "./checks/function-size-list.ts";
-import {
-  FIXTURE_CONFIGURATION_PATH,
-  LINT_RULES_README_PATH,
-  lintRuleIdsOfRepository,
-  lintRuleRegisteredFindings,
-} from "./checks/lint-rules-registered.ts";
-import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
-import { isDocumentPath } from "./checks/release-names.ts";
+import { AGENT_GUIDE_PATH, DECISION_RECORDS_DIR } from "./constants.ts";
+import { decisionRecordLengthFindings } from "./documents/docs-limits.ts";
+import { isDocumentPath } from "./documents/release-names.ts";
 import {
   isSkillText,
   isSourceOfACheck,
   ruleIdsReportedByChecks,
   skillTextFindings,
-} from "./checks/skill-texts.ts";
-import { isStepText, stepTextFindings } from "./checks/step-texts.ts";
-import { AGENT_GUIDE_PATH, DECISION_RECORDS_DIR } from "./constants.ts";
+} from "./documents/skill-texts.ts";
+import { isStepText, stepTextFindings } from "./documents/step-texts.ts";
 import type { Finding } from "./finding.ts";
+import { BIOME_CONFIGURATION_PATH } from "./names/function-size-list.ts";
+import {
+  FIXTURE_CONFIGURATION_PATH,
+  LINT_RULES_README_PATH,
+  lintRuleIdsOfRepository,
+  lintRuleRegisteredFindings,
+} from "./names/lint-rules-registered.ts";
 import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
+import { pathMentionFindings, scriptMentionFindings, testMentionFindings } from "./shared/doc-paths.ts";
+import { checkMatchedNothingFindings } from "./shared/matched-nothing.ts";
 
 export const THREAT_MODEL_PATH = "docs/threat-model.md";
 export const ROOT_PACKAGE_PATH = "package.json";

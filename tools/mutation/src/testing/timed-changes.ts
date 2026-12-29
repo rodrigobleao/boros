@@ -1,6 +1,6 @@
-import type { Mutant } from "../mutant.ts";
-import type { PreparedTest } from "../outcome.ts";
-import type { Wrong } from "../wrong.ts";
+import type { Mutant } from "../mutants/mutant.ts";
+import type { PreparedTest } from "../runs/outcome.ts";
+import type { Wrong } from "../runs/wrong.ts";
 
 export const CART = "packages/cart";
 export const STOCK = "packages/stock";

@@ -1,6 +1,6 @@
-import { changed, type Mutant } from "../mutant.ts";
-import { mutantsOf } from "../mutants.ts";
-import { Reader } from "../source.ts";
+import { changed, type Mutant } from "../mutants/mutant.ts";
+import { mutantsOf } from "../mutants/mutants.ts";
+import { Reader } from "../mutants/source.ts";
 
 /** A wrong change, with the code as it is after it. */
 export type Tried = Mutant & { readonly after: string };

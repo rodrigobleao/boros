@@ -141,7 +141,7 @@ The jobs:
 - `#1816`, the report's part, reads the fields and writes none.
 - `#2040` changes nothing that a session is offered; the tests of the adapter pass unchanged.
 - `#2042` adds the function and leaves its callers; `#2043` changes the callers and nothing else.
-- `#2041` moves files and corrects the places that name them: record 0013, `docs/measurements.md`, `docs/threat-model.md`, `tools/mutation/src/offer.test.ts:38`; it leaves `mutation.json` as it is.
+- `#2041` moves files and corrects the places that name them: record 0013, `docs/measurements.md`, `docs/threat-model.md`, `tools/mutation/src/verdict/tests/offer.test.ts:38`; it leaves `mutation.json` as it is.
 - `#1834` changes what the agent's shell is given, and nothing else of `constants.ts`.
 - Every unit that adds a field or an event adds its own recorded line to the kept log, and edits none that is there.
 - The reasons and the sweep of these packages belong to the note `sweep`.

@@ -1,9 +1,9 @@
-import { isCommentKeptInSweptCode } from "@boros/verify/checks/comments.ts";
+import { isCommentKeptInSweptCode } from "@boros/verify/names/comments.ts";
 import {
   isCommentToken,
   type SourceToken,
   scanTokensKeepingComments,
-} from "@boros/verify/checks/source-tokens.ts";
+} from "@boros/verify/shared/source-tokens.ts";
 import type { ParsedSourceFile } from "@boros/verify/typescript-parser.ts";
 
 const LINE_BREAK = "\n";

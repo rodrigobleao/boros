@@ -1,5 +1,5 @@
 import { getTokenAtPosition, isIdentifier, type Node } from "typescript/ast";
-import { lineOf, type Reader, type Source, startOf } from "../source.ts";
+import { lineOf, type Reader, type Source, startOf } from "../mutants/source.ts";
 import { declarationsOfCodeNamed } from "./declarations.ts";
 import type { RowOfTable } from "./table.ts";
 import { differencesOfTrees, type RenameAllowed } from "./trees.ts";

@@ -1,11 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CommitIdSchema } from "@boros/kernel";
-import type { Mutant } from "../mutant.ts";
-import type { Preparation, PreparedTest, Test } from "../outcome.ts";
-import { writePreparationPart } from "../preparation-file.ts";
-import { type ChangeToPrepare, type PlaceOfPart, testsOfPart } from "../preparation-part.ts";
-import { AT_ROOT } from "../tests.ts";
+import type { Mutant } from "../mutants/mutant.ts";
+import { writePreparationPart } from "../preparation/preparation-file.ts";
+import { type ChangeToPrepare, type PlaceOfPart, testsOfPart } from "../preparation/preparation-part.ts";
+import type { Preparation, PreparedTest, Test } from "../runs/outcome.ts";
+import { AT_ROOT } from "../runs/tests.ts";
 
 export const CART = "packages/cart";
 export const CART_A = "packages/cart/src/a.test.ts";

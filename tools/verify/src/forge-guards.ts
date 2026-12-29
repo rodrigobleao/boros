@@ -1,3 +1,5 @@
+import { THREAT_MODEL_PATH, threatModelProofFindings } from "./documents/threat-model-proofs.ts";
+import type { Finding } from "./finding.ts";
 import {
   LOCK_PATH,
   lockFindings,
@@ -6,11 +8,9 @@ import {
   settingsFileFindings,
   WORKSPACE_PATH,
   workspaceFindings,
-} from "./checks/dependencies.ts";
-import { THREAT_MODEL_PATH, threatModelProofFindings } from "./checks/threat-model-proofs.ts";
-import { readWorkflow } from "./checks/workflow-shape.ts";
-import { WORKFLOWS_FOLDER, workflowFindings } from "./checks/workflows.ts";
-import type { Finding } from "./finding.ts";
+} from "./repository/dependencies.ts";
+import { readWorkflow } from "./repository/workflow-shape.ts";
+import { WORKFLOWS_FOLDER, workflowFindings } from "./repository/workflows.ts";
 import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
 
 const WORKFLOW_ENDING = /\.ya?ml$/;

@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { declarationsOfCodeNamed } from "@boros/mutation/proof/declarations.ts";
 import { describeRow, FOLDER_OF_TABLES, type TableOfNames } from "@boros/mutation/proof/table.ts";
 import { differencesOfTrees, type RenameAllowed } from "@boros/mutation/proof/trees.ts";
-import { lineOfPosition } from "@boros/verify/checks/source-tokens.ts";
 import { isSourcePath } from "@boros/verify/repository-files.ts";
+import { lineOfPosition } from "@boros/verify/shared/source-tokens.ts";
 import { type ParseSourceFile, withTypeScriptParser } from "@boros/verify/typescript-parser.ts";
 
 const END_OF_FIELD_IN_GIT_LIST = "\0";

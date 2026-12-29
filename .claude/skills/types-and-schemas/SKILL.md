@@ -101,7 +101,7 @@ count, and silent defaults as a sharp edge: Trail of Bits' `sharp-edges`. Invari
 - A switch with no `default` that misses a member, in a function with a declared return type:
   `pnpm typecheck`.
 - A brand made any way but its schema: `boros/no-type-assertion`, since only a cast could make one.
-- More lines of the kind `types` than `tools/verify/src/checks/unobservable-counts.ts` allows:
+- More lines of the kind `types` than `tools/verify/src/repository/unobservable-counts.ts` allows:
   `boros/unobservable-count`.
 - A constraint of a schema that no test holds, and `z.strictObject` that could be `z.object`:
   `pnpm mutation`.

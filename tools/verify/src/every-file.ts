@@ -1,24 +1,24 @@
-import { adapterFolderFindings } from "./checks/adapter-folders.ts";
-import { applicationFolderFindings } from "./checks/application-folders.ts";
-import { commandLineFolderFindings } from "./checks/command-line-folders.ts";
-import { importsOfSourceFile } from "./checks/imports.ts";
-import { kernelFolderFindings } from "./checks/kernel-folders.ts";
-import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
-import { isManifestOfAPackage, packageEdgeFindings } from "./checks/package-edges.ts";
 import {
   isDocumentPath,
   releaseNameInPathFindings,
   releaseNameInTitleFindings,
-} from "./checks/release-names.ts";
-import { smallPackageTestFolderFindings } from "./checks/small-package-test-folders.ts";
-import { suppressionFindings } from "./checks/suppressions.ts";
+} from "./documents/release-names.ts";
+import type { Finding } from "./finding.ts";
+import { adapterFolderFindings } from "./folders/adapter-folders.ts";
+import { applicationFolderFindings } from "./folders/application-folders.ts";
+import { commandLineFolderFindings } from "./folders/command-line-folders.ts";
+import { kernelFolderFindings } from "./folders/kernel-folders.ts";
+import { isManifestOfAPackage, packageEdgeFindings } from "./folders/package-edges.ts";
+import { smallPackageTestFolderFindings } from "./folders/small-package-test-folders.ts";
+import { suppressionFindings } from "./names/suppressions.ts";
 import {
   type FileOfCode,
   UNOBSERVABLE_LINES_ALLOWED,
   unobservableLineFindings,
-} from "./checks/unobservable-counts.ts";
-import type { Finding } from "./finding.ts";
+} from "./repository/unobservable-counts.ts";
 import { isSourcePath, type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
+import { importsOfSourceFile } from "./shared/imports.ts";
+import { checkMatchedNothingFindings } from "./shared/matched-nothing.ts";
 import { withTypeScriptParser } from "./typescript-parser.ts";
 
 function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {

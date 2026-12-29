@@ -1,6 +1,6 @@
-import { MODULE, type Mutant } from "../mutant.ts";
-import type { Outcome, Result } from "../outcome.ts";
-import type { Found } from "../verdict.ts";
+import { MODULE, type Mutant } from "../mutants/mutant.ts";
+import type { Outcome, Result } from "../runs/outcome.ts";
+import type { Found } from "../verdict/verdict.ts";
 
 export const SEED_GIVEN = "Every test run was given the same seed: `BOROS_MUTATION_SEED=1`.";
 

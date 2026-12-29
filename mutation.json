@@ -130,7 +130,7 @@
     "packages/jobs/src/tests/running-jobs-under-way.test.ts",
     "packages/jobs/src/tests/started-by-job.test.ts",
     "packages/jobs/src/tests/stop.test.ts",
-    "tools/mutation/src/cli.test.ts",
-    "tools/mutation/src/elsewhere.test.ts"
+    "tools/mutation/src/tests/cli.test.ts",
+    "tools/mutation/src/scenarios/elsewhere.test.ts"
   ]
 }

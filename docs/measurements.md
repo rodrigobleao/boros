@@ -1007,6 +1007,6 @@ To tally the artifacts by hand, from a checkout of this repository with its pack
 
 1. Download them with `gh run download <run> --pattern 'mutation-whole-*' --dir <folder>`.
 
-2. Add them up with `node tools/mutation/src/tally.ts <folder>`.
+2. Add them up with `node tools/mutation/src/shards/tally.ts <folder>`.
 
 No numbers are written here yet, because the workflow had not run when this section was written.

@@ -26,7 +26,7 @@ const asksForDocComment = {
   evidence: "src/model.ts:12 has no doc comment.",
 };
 const GATE_FILE = "tools/verify/src/cli.ts";
-const RULE_FILE = "tools/verify/src/checks/comments.ts";
+const RULE_FILE = "tools/verify/src/names/comments.ts";
 
 const answered = (answer: object): FakeEnding => ({ kind: "answered", answer });
 const GAVE_UP = answered({ status: "blocked", summary: "The gate refuses every file." });

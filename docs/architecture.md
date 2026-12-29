@@ -228,8 +228,8 @@ A test, `testing` and a loose file may import from any folder.
 A folder of a row keeps its tests, and the data they read, in `tests` inside it, and has no other folder inside.
 In the two adapters, `src/tests` keeps the tests of the loose files.
 `pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
-One check does that for the five, `tools/verify/src/checks/package-folders.ts`.
-The list and the order it is given are at the top of `tools/verify/src/checks/kernel-folders.ts` for the kernel, of `tools/verify/src/checks/application-folders.ts` for the application, of `tools/verify/src/checks/command-line-folders.ts` for the command line and of `tools/verify/src/checks/adapter-folders.ts` for the two adapters.
+One check does that for the five, `tools/verify/src/folders/package-folders.ts`.
+The list and the order it is given are at the top of `tools/verify/src/folders/kernel-folders.ts` for the kernel, of `tools/verify/src/folders/application-folders.ts` for the application, of `tools/verify/src/folders/command-line-folders.ts` for the command line and of `tools/verify/src/folders/adapter-folders.ts` for the two adapters.
 A folder may have twenty source files, and `shared` nine in the kernel, whose ids, instants and units every rule uses, and five in the four others.
 In `packages/jobs`, in `packages/api` and in every other adapter of `packages/adapters`, the same check holds only that each test, but for those in `testing`, is in `tests` directly inside the folder of what it tests, where only tests and the data they read may be.
 It finds those adapters by looking in `packages/adapters`, so a new one is held from its first file.

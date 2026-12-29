@@ -8,8 +8,8 @@ description: How to turn a rule into a program here - a Biome rule, a GritQL plu
 
 - Take the first home that can hold the rule: a type or the compiler; a rule Biome already has (the keys
   of `node_modules/@biomejs/biome/configuration_schema.json`); a plugin in `lint-rules/` for a pattern
-  in one file; a check in `tools/verify/src/checks/` when it needs comments, names across files, documents
-  or a `package.json`; a test named after the reason.
+  in one file; a check in the folder of its subject in `tools/verify/src/` when it needs comments, names
+  across files, documents or a `package.json`; a test named after the reason.
 - A Biome rule is set to `"error"`. GritQL sees the syntax of one file only: no type, no import's target, no
   comment. Write nodes by Biome's names, not by those of Grit's own reference.
 - A message is `boros/<name>: <what is wrong>. <one way out>`, and the way out is one every other rule
@@ -58,8 +58,8 @@ repository; the mutation gate tries it too. A check runs on every change: no net
 
 ### A rule with many offenders is held on a list that only shrinks
 
-New code is held now; old code package by package, as `tools/verify/src/checks/swept.ts` does for names and
-comments, and `tools/verify/src/checks/unobservable-counts.ts` for excused lines. The test fails when a
+New code is held now; old code package by package, as `tools/verify/src/names/swept.ts` does for names and
+comments, and `tools/verify/src/repository/unobservable-counts.ts` for excused lines. The test fails when a
 listed path would pass without being listed.
 
 ### The mutation gate is a judge of every stream
@@ -78,9 +78,9 @@ repository. The corrections of the second reader of the analysis of lint and gua
 ## What the checks hold
 
 - A rule that reports a line it should not, misses one it should, or has no marked line:
-  `tools/verify/src/lint-rules.test.ts`.
+  `tools/verify/src/tests/lint-rules.test.ts`.
 - A message that does not start with its rule, or that advises a comment, a suppression or a cast:
-  `tools/verify/src/lint-messages.test.ts`.
+  `tools/verify/src/tests/lint-messages.test.ts`.
 - A plugin not in `biome.json` or not in the README: `boros/lint-rule-registered`.
 - A check that read no file: `boros/check-matched-nothing`.
 - A line that turns a check off: `boros/no-suppression`.

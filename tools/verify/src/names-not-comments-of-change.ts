@@ -1,10 +1,10 @@
-import { changedLines } from "@boros/mutation/patch.ts";
-import { commentFindings } from "./checks/comments.ts";
-import { functionNameFindings, functionNameTakenFindings } from "./checks/function-names.ts";
-import { functionSizeFindingsOnLines, type LinesOfEachPath } from "./checks/function-size-of-change.ts";
-import { isPathUnderSweptPrefix } from "./checks/swept.ts";
-import { whyLineFindings } from "./checks/why-lines.ts";
+import { changedLines } from "@boros/mutation/shared/patch.ts";
 import type { Finding } from "./finding.ts";
+import { commentFindings } from "./names/comments.ts";
+import { functionNameFindings, functionNameTakenFindings } from "./names/function-names.ts";
+import { functionSizeFindingsOnLines, type LinesOfEachPath } from "./names/function-size-of-change.ts";
+import { isPathUnderSweptPrefix } from "./names/swept.ts";
+import { whyLineFindings } from "./names/why-lines.ts";
 import type { ReadingOfRepository } from "./names-not-comments.ts";
 import type { ParsedSourceFile } from "./typescript-parser.ts";
 

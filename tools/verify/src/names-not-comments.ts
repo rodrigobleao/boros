@@ -1,15 +1,15 @@
-import { commentFindings } from "./checks/comments.ts";
-import { canFileDeclareTests } from "./checks/file-kinds.ts";
-import { functionBodyTakenFindings } from "./checks/function-bodies.ts";
-import { functionNameFindings, functionNameTakenFindings } from "./checks/function-names.ts";
-import { BIOME_CONFIGURATION_PATH, functionSizeListFindings } from "./checks/function-size-list.ts";
-import { anchorsOfMarkdownHeadings, MEASUREMENTS_PATH } from "./checks/measurement-anchors.ts";
-import { isPathUnderSweptPrefix, PLANNED_SWEEP_ORDER, sweptListFindings } from "./checks/swept.ts";
-import { collectTitlesOfTests, type TitlesOfTests } from "./checks/test-titles.ts";
-import { whyLineFindings } from "./checks/why-lines.ts";
 import type { Finding } from "./finding.ts";
+import { commentFindings } from "./names/comments.ts";
+import { canFileDeclareTests } from "./names/file-kinds.ts";
+import { functionBodyTakenFindings } from "./names/function-bodies.ts";
+import { functionNameFindings, functionNameTakenFindings } from "./names/function-names.ts";
+import { BIOME_CONFIGURATION_PATH, functionSizeListFindings } from "./names/function-size-list.ts";
+import { isPathUnderSweptPrefix, PLANNED_SWEEP_ORDER, sweptListFindings } from "./names/swept.ts";
+import { collectTitlesOfTests, type TitlesOfTests } from "./names/test-titles.ts";
+import { whyLineFindings } from "./names/why-lines.ts";
 import { findingsOfLinesTheChangeTouches } from "./names-not-comments-of-change.ts";
 import { isSourcePath, type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
+import { anchorsOfMarkdownHeadings, MEASUREMENTS_PATH } from "./shared/measurement-anchors.ts";
 import { type ParsedSourceFile, type ParseSourceFile, withTypeScriptParser } from "./typescript-parser.ts";
 
 export type ReadingOfRepository = Readonly<{

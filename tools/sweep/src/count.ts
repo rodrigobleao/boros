@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { functionBodyTakenFindings } from "@boros/verify/checks/function-bodies.ts";
-import { functionNameFindings, functionNameTakenFindings } from "@boros/verify/checks/function-names.ts";
 import type { Finding } from "@boros/verify/finding.ts";
+import { functionBodyTakenFindings } from "@boros/verify/names/function-bodies.ts";
+import { functionNameFindings, functionNameTakenFindings } from "@boros/verify/names/function-names.ts";
 import { withTypeScriptParser } from "@boros/verify/typescript-parser.ts";
 import { sourcePathsUnderPrefixes } from "./apply.ts";
 import { functionsOverTheLimitOfLines } from "./biome.ts";

@@ -61,7 +61,7 @@ Open [`ladder.ts`](../packages/kernel/src/retry/ladder.ts), then
 
 ## 5. The gate that tries a change wrong holds its own code
 
-Open [`tests.ts`](../tools/mutation/src/tests.ts) of the mutation gate, and the job `mutation` in
+Open [`tests.ts`](../tools/mutation/src/runs/tests.ts) of the mutation gate, and the job `mutation` in
 [`verify.yml`](../.github/workflows/verify.yml).
 
 - The gate makes a wrong change to each line that a stream changed and wants a test to fail for each.

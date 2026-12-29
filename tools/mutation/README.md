@@ -99,10 +99,10 @@ inside a run of boros). The first two count as noticed, and the last as neither.
 tool could tell nothing, it writes no file. What it prints and how it ends are the same with the option
 and without it.
 
-The files of several shards are added up by a script beside the tool, given the folders that hold them:
+The files of several shards are added up by another script of the tool, given the folders that hold them:
 
 ```sh
-node ../boros/tools/mutation/src/tally.ts <folder>...
+node ../boros/tools/mutation/src/shards/tally.ts <folder>...
 ```
 
 It reads every file under those folders, however deep, whose name ends in `.json`, and takes each for a
@@ -160,7 +160,7 @@ The first is the name of the joined preparation, the second the split by hash. A
 hash, beside shards that were split by time, leaves wrong changes that nobody tries, even when every shard
 passes, and no shard can know it alone. So whoever starts the shards compares their lines, and when they
 differ the change was not judged. The words before the name are `WORDS_BEFORE_NAME_OF_SPLIT` and the name
-`hash` is `NAME_OF_SPLIT_BY_HASH`, both in `src/prepared-shard.ts`.
+`hash` is `NAME_OF_SPLIT_BY_HASH`, both in `src/shards/prepared-shard.ts`.
 
 ### How many shards a change needs
 
@@ -197,7 +197,7 @@ nobody looks for its vitest. When the change or the project cannot be judged for
 with 2, says why and prints neither line.
 
 The words before the numbers are `WORDS_BEFORE_COUNT_OF_WRONG_CHANGES` and `WORDS_BEFORE_NEEDED_SHARDS`,
-both in `src/needed-shards.ts`.
+both in `src/shards/needed-shards.ts`.
 
 ## Run it in a pipeline
 
@@ -466,7 +466,7 @@ either, and the change is refused, saying which kinds there are. A change may ex
 its lines that offer a wrong change, and two in a small change: with more, the change is refused.
 
 In this repository `pnpm rules` also counts such lines by package and by kind, and refuses a count
-above the one written in `tools/verify/src/checks/unobservable-counts.ts`. The lines kept for the types
+above the one written in `tools/verify/src/repository/unobservable-counts.ts`. The lines kept for the types
 are counted apart, under `types`, until the change that tightens each type: that count only goes down.
 
 ## A line that only a sweep changed
