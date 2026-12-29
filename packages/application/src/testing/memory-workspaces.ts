@@ -1,6 +1,7 @@
 import type { AddedLine, CommitId, EffectId, IntegrationOutcome, NamedLine, StreamId } from "@boros/kernel";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
 import { oneLine } from "../shared/text.ts";
+import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
@@ -14,7 +15,7 @@ type Workspace = {
   /** The ask of the last seal: asked again under it, the step is not committed again. */
   sealed?: number;
   /** The candidate that is kept: the one of the newest round of gates, until a seal commits it. */
-  kept?: { readonly round: EffectId; readonly commit: CommitId } | undefined;
+  kept?: MemoryCandidate | undefined;
   /** The commit that held the work of the stream when it was last replanted. */
   replanted?: CommitId;
   /** The files that the last replanting left marked. */
@@ -39,6 +40,7 @@ export class MemoryWorkspaces {
   private readonly offers = new Map<StreamId, CommitId>();
   private readonly reviewed = new Set<CommitId>();
   readonly passedFiles = new MemoryPassedFiles(this.repository);
+  private readonly candidates = new MemoryCandidates(this.repository);
 
   private static refOf(stream: StreamId): WorkspaceRef {
     return { stream, path: `memory://${stream}` };
@@ -169,8 +171,9 @@ export class MemoryWorkspaces {
     return MemoryWorkspaces.refOf(stream);
   }
 
-  trunkCommitUnder(stream: StreamId): CommitId {
-    return this.repository.forkOf(this.existing(stream).head);
+  trunkCommitUnder(stream: StreamId, candidate?: CommitId): CommitId {
+    const { head } = this.existing(stream);
+    return this.repository.forkOf(candidate ?? head);
   }
 
   /** What the candidate that is kept of a stream holds or, with none kept, what its folder holds now. */
@@ -182,9 +185,7 @@ export class MemoryWorkspaces {
   /** Only the newest candidate of a stream is kept: the round that took it gets it again. */
   private takenBy(stream: StreamId, round: EffectId, files: () => Files): CommitId {
     const workspace = this.existing(stream);
-    if (workspace.kept?.round !== round) {
-      workspace.kept = { round, commit: this.repository.commit(files(), workspace.head) };
-    }
+    workspace.kept = this.candidates.takeCandidate({ stream, round, files }, workspace);
     return workspace.kept.commit;
   }
 

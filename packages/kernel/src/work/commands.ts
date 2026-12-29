@@ -20,13 +20,13 @@ import {
 import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { ChangeSchema, TierSchema } from "./risk.ts";
 import {
-  ChangeFailureSchema,
   DiagnosisSchema,
   FindingsSchema,
   GateFailureSchema,
   GatePassSchema,
   HoldSchema,
   ModelNameSchema,
+  RefusalInRoundSchema,
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
@@ -68,7 +68,7 @@ const GateOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("passed"), ...GatePassSchema.shape }),
   z.object({
     kind: z.literal("failed"),
-    ...ChangeFailureSchema.shape,
+    ...RefusalInRoundSchema.shape,
     /**
      * Said of a gate that answers the same whenever it is asked about the same work. Its refusal
      * counts at once: asking it again would only cost its time once more.

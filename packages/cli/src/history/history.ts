@@ -1,4 +1,11 @@
-import { countWithNoun, leaveOutProcessesEnded, oneLine, type StoredEvent } from "@boros/application";
+import {
+  countWithNoun,
+  leaveOutProcessesEnded,
+  oneLine,
+  type StoredEvent,
+  splitIntoVisibleLines,
+  withoutTerminalSequences,
+} from "@boros/application";
 import type { Actor, Finding, LadderEvent, RunUsage } from "@boros/kernel";
 import { analystSaidShown } from "./history-analyst.ts";
 import { autonomyShown } from "./history-autonomy.ts";
@@ -22,37 +29,6 @@ import {
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
-
-const ESCAPE = "\u001b";
-const BELL = "\u0007";
-
-/**
- * What a program writes to colour, move or name a terminal: `ESC [ ... letter`, and `ESC ] ... BEL`.
- * The text of an agent or of a gate is not trusted to command the terminal of whoever reads it.
- */
-const TERMINAL_SEQUENCES = new RegExp(
-  `${ESCAPE}\\[[0-?]*[ -/]*[@-~]|${ESCAPE}\\][^${BELL}${ESCAPE}]*(?:${BELL}|${ESCAPE}\\\\)?`,
-  "g",
-);
-
-/** Characters that are not seen and may command a terminal or reorder a line: controls and format marks. */
-const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
-
-/** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
-export function withoutTerminalSequences(text: string): string {
-  return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
-}
-
-export function splitIntoVisibleLines(printed: string): string[] {
-  return (
-    printed
-      .replace(TERMINAL_SEQUENCES, "")
-      .split(/[\r\n]+/)
-      // White space is collapsed before the unseen marks go, so a tab between words is a space, not a join.
-      .map((line) => oneLine(oneLine(line).replace(UNSEEN, "")))
-      .filter((line) => line !== "")
-  );
-}
 
 export function visibleLinesPrinted(detail: string): string[] {
   return splitIntoVisibleLines(detail).map((line) => `${OUTPUT_INDENT}${line}`);

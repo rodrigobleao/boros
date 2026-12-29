@@ -29,8 +29,9 @@ import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, O
 import { FakeNotifier } from "./fake-notifier.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
+import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
-import { FakeProcessesLeft, refuseStoppedWork } from "./work-outside.ts";
+import { FakeProcessesLeft, refuseStoppedWork, type WaysToEndRun } from "./work-outside.ts";
 
 /** How many lines a run of this world writes: enough to be work, and too few to be a large change. */
 const LINES_OF_A_RUN = 10;
@@ -64,6 +65,7 @@ export class FakeWorld
   readonly opened: string[] = [];
   /** The repository of this world and the folders of its streams: a test writes there what a run would. */
   readonly memory = new MemoryWorkspaces();
+  readonly trunkOffers = new MemoryTrunkOffers(this.memory.repository);
   /** The candidates that the rounds of gates took, and where each one went. */
   readonly candidates = new FakeCandidates(this.log, this.opened);
   /** Who each commit says did its work. */
@@ -116,10 +118,7 @@ export class FakeWorld
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
   /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
-  private readonly inFlight = new Map<
-    string,
-    { say: (word: RunEnding) => void; kill: (gone: Error) => void }
-  >();
+  private readonly inFlight = new Map<string, WaysToEndRun>();
 
   static commit(n: number): CommitId {
     return MemoryRepository.idOf(n);
@@ -142,8 +141,8 @@ export class FakeWorld
     this.prepare(project, stream).then(() => this.memory.keepReviewed(reviewed));
 
   locate = async (_project: ProjectConfig, stream: StreamId) => this.memory.locate(stream);
-  trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (_, stream) =>
-    this.memory.trunkCommitUnder(stream);
+  trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (_, stream, candidate) =>
+    this.memory.trunkCommitUnder(stream, candidate);
   streamHead: Workspaces["streamHead"] = async (_, stream) => this.memory.headOf(stream);
   marksLeft = async (_project: ProjectConfig, stream: StreamId) =>
     this.onMarksLeft ? this.onMarksLeft(stream) : this.memory.marksLeft(stream);
@@ -171,6 +170,7 @@ export class FakeWorld
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
+  offerTrunk: Workspaces["offerTrunk"] = async (_, trunk, round) => this.trunkOffers.offerTrunk(trunk, round);
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);

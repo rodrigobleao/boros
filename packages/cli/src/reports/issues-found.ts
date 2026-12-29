@@ -4,9 +4,10 @@ import {
   type IssuesFound,
   KINDS_OF_ISSUE_ANSWER_AS_SHOWN,
   oneLine,
+  splitIntoVisibleLines,
+  withoutTerminalSequences,
 } from "@boros/application";
 import { totalTokens } from "@boros/kernel";
-import { splitIntoVisibleLines, withoutTerminalSequences } from "../history/history.ts";
 import { shortCommitShown } from "../history/history-words.ts";
 import { costShown, tokensShown } from "../shared/format.ts";
 import { cutVisibleTextToLine } from "./summary-signals.ts";

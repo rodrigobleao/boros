@@ -6,6 +6,7 @@ import { TEST_POLICY, type TestApplication, testApplication } from "../testing/f
 import { MemoryStore } from "../testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, tell, until } from "../testing/requests.ts";
 import { ABORTED, abortGatesOf, holdRoundsOfStreams, readStopsOf } from "../testing/stopped-queues.ts";
+import { StoreCountingReadingsOfProjectLog } from "../testing/store-counting-readings.ts";
 
 const PACE_MS = 10 * MS_PER_MINUTE;
 const NO_REVISITS = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 1, revisit: { times: 0 } });
@@ -13,21 +14,6 @@ const books = StreamIdSchema.parse("books");
 const maps = StreamIdSchema.parse("maps");
 const games = StreamIdSchema.parse("games");
 const pens = StreamIdSchema.parse("pens");
-
-class StoreCountingReadingsOfProjectLog extends MemoryStore {
-  readonly readings: { readonly after: number; readonly limit: number }[] = [];
-
-  override transaction: MemoryStore["transaction"] = (work) =>
-    super.transaction((tx) =>
-      work({
-        ...tx,
-        eventsAfter: (origin, after, limit) => {
-          this.readings.push({ after, limit });
-          return tx.eventsAfter(origin, after, limit);
-        },
-      }),
-    );
-}
 
 class StoreRefusingToRecordStop extends MemoryStore {
   refusals = 1;

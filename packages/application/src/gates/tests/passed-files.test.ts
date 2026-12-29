@@ -165,10 +165,11 @@ describe("one question to the remote checks", () => {
   it("answers `passed` for files that passed, asked again and again, and asks the forge once", async () => {
     const checks = new FakeChecks();
     const app = testApplication({ project: checked, checks });
+    await app.world.prepare(checked, stream);
     const asked = () => remotelyChecked(app, checked, stream, app.world.trunk);
 
     expect([await asked(), await asked(), await asked()]).toEqual([
-      { kind: "passed" },
+      { kind: "passed", trunkUnder: app.world.trunk },
       { kind: "passed" },
       { kind: "passed" },
     ]);
@@ -177,16 +178,17 @@ describe("one question to the remote checks", () => {
   });
 
   it.each([
-    ["a refusal", refusal],
-    ["a check that did not judge", unjudged],
-  ])("leaves nothing behind after %s: the same files are asked about again", async (_what, first) => {
+    { after: "a refusal", first: refusal, told: { ...refusal, trunkUnder: FakeWorld.commit(0) } },
+    { after: "a check that did not judge", first: unjudged, told: unjudged },
+  ])("leaves nothing behind after $after: the same files are asked about again", async ({ first, told }) => {
     const checks = new FakeChecks();
     checks.onChecks = () => (checks.judged.length === 1 ? first : { kind: "passed" });
     const app = testApplication({ project: checked, checks });
     const { trunk } = app.world;
+    await app.world.prepare(checked, stream);
 
-    expect(await remotelyChecked(app, checked, stream, trunk)).toEqual(first);
-    expect(await remotelyChecked(app, checked, stream, trunk)).toEqual({ kind: "passed" });
+    expect(await remotelyChecked(app, checked, stream, trunk)).toEqual(told);
+    expect(await remotelyChecked(app, checked, stream, trunk)).toEqual({ kind: "passed", trunkUnder: trunk });
     expect(checks.judged).toEqual([trunk, trunk]);
   });
 
@@ -198,9 +200,10 @@ describe("one question to the remote checks", () => {
     };
     const app = testApplication({ project: checked, checks });
     const { trunk } = app.world;
+    await app.world.prepare(checked, stream);
 
     await expect(remotelyChecked(app, checked, stream, trunk)).rejects.toThrow("The forge is away.");
-    expect(await remotelyChecked(app, checked, stream, trunk)).toEqual({ kind: "passed" });
+    expect(await remotelyChecked(app, checked, stream, trunk)).toEqual({ kind: "passed", trunkUnder: trunk });
     expect(checks.judged).toEqual([trunk, trunk]);
   });
 });

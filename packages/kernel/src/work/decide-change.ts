@@ -2,7 +2,12 @@ import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { reviewerOf, reviewRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
-import { askedAgain, gatesPassedAsReported, parkWhenGateCouldNotRun } from "./decide-step.ts";
+import {
+  askedAgain,
+  copyTrunkUnderWhenNamed,
+  gatesPassedAsReported,
+  parkWhenGateCouldNotRun,
+} from "./decide-step.ts";
 import {
   type CommandOf,
   type Decision,
@@ -219,7 +224,7 @@ export function onGatesOfCommittedChange(
   const { gate, detail, writtenBySteps } = outcome;
   const refused = { gate, detail, ...(writtenBySteps === undefined ? {} : { writtenBySteps }) };
   return accept([
-    { type: "GatesFailed", purpose, ...refused },
+    { type: "GatesFailed", purpose, ...refused, ...copyTrunkUnderWhenNamed(outcome) },
     ...takeNextRung(state, policy, { kind: refusedAs, ...refused }),
   ]);
 }

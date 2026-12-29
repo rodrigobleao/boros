@@ -12,7 +12,8 @@ import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { saidBy } from "../log/troubles.ts";
-import type { Application, Origin, StoredEvent, WorkTransaction } from "../ports.ts";
+import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
+import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { hasFailedAgainSinceTakenUp, isFailureOfStop, nameTakingUp } from "./cause-of-queue-stop.ts";
 import { isQueueStopStanding, type QueueStop } from "./queue-stop.ts";
@@ -30,10 +31,6 @@ type StoppedQueue = Pick<RehearsalAhead, "project" | "stop">;
 type RehearsalInTurn = Rehearsal | { readonly kind: "turn_held" };
 
 type TriedRehearsal = RehearsalInTurn | { readonly kind: "threw"; readonly said: string };
-
-export function originOfProject({ organization, id }: ProjectConfig): Origin {
-  return { organization, project: id };
-}
 
 function rehearsalDueAt({ since, lastRehearsalNotPassedAt }: QueueStop, { revisit }: Policy): Instant {
   return InstantSchema.parse((lastRehearsalNotPassedAt ?? since) + revisit.afterMinutes * MS_PER_MINUTE);

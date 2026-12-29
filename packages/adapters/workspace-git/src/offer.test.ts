@@ -115,3 +115,35 @@ describe("what a stream offers to the checks at its remote", () => {
     );
   });
 });
+
+describe("the trunk that is offered to the checks by itself", () => {
+  const TRUNK_OFFERED = "refs/heads/boros/checks/+trunk";
+  const round = EffectIdSchema.parse("the-first-question");
+
+  it("is on a branch that no stream can have", async () => {
+    const trunk = await workspaces.trunkHead(project);
+    const offered = await workspaces.offerTrunk(project, trunk, round);
+    expect(await commitAt(remote, TRUNK_OFFERED)).toBe(offered);
+    expect(StreamIdSchema.safeParse(TRUNK_OFFERED.replace("refs/heads/boros/checks/", "")).success).toBe(
+      false,
+    );
+    expect(await commitAt(remote, "main")).toBe(trunk);
+  });
+
+  it("bears the dates of the trunk and names it with the round, so it is the same commit whenever it is asked", async () => {
+    const trunk = await workspaces.trunkHead(project);
+    const offered = await workspaces.offerTrunk(project, trunk, round);
+    const told = (commit: string, format: string) =>
+      gitOutput(project.repository, ["log", "-1", `--format=${format}`, commit]);
+    expect(await told(offered, "%aI %cI")).toBe(await told(trunk, "%aI %cI"));
+    expect(await told(offered, "%B")).toBe(`The trunk at ${trunk}, asked by itself as ${round}`);
+  });
+
+  it("fails, saying whose it was, when the project has no remote or the remote does not take it", async () => {
+    const trunk = await workspaces.trunkHead(project);
+    const { remote: _, ...kept } = project;
+    await expect(workspaces.offerTrunk(ProjectConfigSchema.parse(kept), trunk, round)).rejects.toThrow(
+      `The project shop has no remote to offer the work of the trunk at ${trunk} to.`,
+    );
+  });
+});

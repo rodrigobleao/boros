@@ -79,20 +79,16 @@ type Story = {
   readonly troubles?: RecordedTroubles;
 };
 
-async function deliver({ answers, project = PROJECT_CHECKED_ONCE_WHOLE, world, troubles }: Story) {
+async function deliver({ answers, ...parts }: Story) {
   const checks = new ChecksWithTrunkReadApart();
-  checks.onChecks = () => answers[checks.judged.length - 1] ?? PASSED;
-  const app = testApplication({
-    project,
-    policy,
-    checks,
-    world: world ?? worldWhereEachStepWritesFiles(),
-    ...(troubles ? { troubles } : {}),
-  });
+  const usual = { project: PROJECT_CHECKED_ONCE_WHOLE, world: worldWhereEachStepWritesFiles() };
+  const app = testApplication({ policy, checks, ...usual, ...parts });
+  const trunks: string[] = [];
+  checks.onChecks = () => answers[trunks.push(app.world.trunk) - 1] ?? PASSED;
   await plan(app, stream, threeSteps);
   await runUntilIdle(app);
   expect(await statusOf(app, stream)).toMatchObject({ status: "merged" });
-  return { app, checks };
+  return { app, checks, trunks };
 }
 
 const eventsOf = async (app: TestApplication) => (await historyOf(app, stream)).map(({ body }) => body);
@@ -121,11 +117,13 @@ describe("a whole change of three steps that the checks at the remote refuse", (
   const detail = "src/step-1.ts:2: 1 wrong change survived";
 
   it("goes back to a run that is told all the steps and that the first one wrote the refused line, and enters once the remote passed it", async () => {
-    const { app, checks } = await deliver({ answers: [refusing(detail)] });
+    const { app, checks, trunks } = await deliver({ answers: [refusing(detail)] });
 
     const failure = { gate: "mutation", detail, writtenBySteps: [0] };
     const events = await eventsOf(app);
-    expect(await refusalsIn(app)).toStrictEqual([{ type: "GatesFailed", purpose: "change", ...failure }]);
+    expect(await refusalsIn(app)).toStrictEqual([
+      { type: "GatesFailed", purpose: "change", ...failure, trunkUnder: trunks[0] },
+    ]);
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "StepRetryGranted",
@@ -143,11 +141,11 @@ describe("a whole change of three steps that the checks at the remote refuse", (
 
   it("goes back in the same way when it is refused on top of a trunk that took other work", async () => {
     const world = landsBeforeEntering(worldWhereEachStepWritesFiles(), "notes.txt", "from elsewhere\n");
-    const { app, checks } = await deliver({ answers: [PASSED, refusing(detail)], world });
+    const { app, checks, trunks } = await deliver({ answers: [PASSED, refusing(detail)], world });
 
     const failure = { gate: "mutation", detail, writtenBySteps: [0] };
     expect(await refusalsIn(app)).toStrictEqual([
-      { type: "GatesFailed", purpose: "integration", ...failure },
+      { type: "GatesFailed", purpose: "integration", ...failure, trunkUnder: trunks[1] },
     ]);
     const told = refusedOnTop(detail, [THESE_STEPS, "1. Add the model"]);
     expect(lastRunOf(app)?.brief.opening).toContain(`\n\n${told}`);
@@ -182,9 +180,9 @@ describe("a whole change of three steps that the checks at the remote refuse", (
     ["names no line", "3 wrong changes went unnoticed"],
     ["names a path outside the change", "lib/other.ts:4 /src/step-1.ts:1 ../../src/step-1.ts:1 --output=x:1"],
   ])("says that it knows of no step when the refusal %s", async (_which, printed) => {
-    const { app } = await deliver({ answers: [refusing(printed)] });
+    const { app, trunks } = await deliver({ answers: [refusing(printed)] });
     expect(await refusalsIn(app)).toStrictEqual([
-      { type: "GatesFailed", purpose: "change", gate: "mutation", detail: printed },
+      { type: "GatesFailed", purpose: "change", gate: "mutation", detail: printed, trunkUnder: trunks[0] },
     ]);
     expect(lastRunOf(app)?.brief.opening).toContain(refusedWhole(printed, [NO_STEP]));
   });
@@ -203,12 +201,14 @@ describe("a whole change of three steps that the checks at the remote refuse", (
     const world = worldWhereEachStepWritesFiles();
     vi.spyOn(world, "stepsThatWroteLines").mockRejectedValueOnce(new Error("The disk is away."));
     const troubles = new RecordedTroubles();
-    const { app } = await deliver({ answers: [refusing(detail), refusing(detail)], world, troubles });
+    const answers = [refusing(detail), refusing(detail)];
+    const { app, trunks } = await deliver({ answers, world, troubles });
 
     const about = `the steps behind a refusal of the stream ${stream}`;
+    const failure = { type: "GatesFailed", purpose: "change", gate: "mutation", detail };
     expect(await refusalsIn(app)).toStrictEqual([
-      { type: "GatesFailed", purpose: "change", gate: "mutation", detail },
-      { type: "GatesFailed", purpose: "change", gate: "mutation", detail, writtenBySteps: [0] },
+      { ...failure, trunkUnder: trunks[0] },
+      { ...failure, writtenBySteps: [0], trunkUnder: trunks[1] },
     ]);
     expect(troubles.told.filter((trouble) => trouble.about === about)).toEqual([
       {
@@ -254,14 +254,14 @@ describe("a refusal that is not of the remote about a whole change", () => {
   it("names no step when the remote refuses one step, whose run is told of that step alone", async () => {
     const world = worldWhereEachStepWritesFiles();
     const lookUp = vi.spyOn(world, "stepsThatWroteLines");
-    const { app } = await deliver({
+    const { app, trunks } = await deliver({
       answers: [PASSED, refusing(detail)],
       project: PROJECT_CHECKED_AFTER_EVERY_STEP,
       world,
     });
     expect(lookUp).not.toHaveBeenCalled();
     expect(await refusalsIn(app)).toStrictEqual([
-      { type: "GatesFailed", purpose: "step", gate: "mutation", detail },
+      { type: "GatesFailed", purpose: "step", gate: "mutation", detail, trunkUnder: trunks[1] },
     ]);
     const answer = app.world.requests.find(({ step, attempt }) => step === 1 && attempt === 2);
     expect(answer?.brief.opening).toContain("the check mutation refused it");

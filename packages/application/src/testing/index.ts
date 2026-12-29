@@ -5,7 +5,7 @@ export {
   CALLS_OF_A_STEP,
   CALLS_OF_STARTING_BOROS,
 } from "./calls.ts";
-export { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
+export { PROJECT_CHECKED_AFTER_EVERY_STEP, PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 export { FakeChecks, type RanCheck } from "./checks.ts";
 export { describeRemoteChecks } from "./checks-contract.ts";
 export type { ChecksUnderTest } from "./checks-under-test.ts";
@@ -58,6 +58,19 @@ export {
 } from "./readings-of-issues.ts";
 export { FakeRecords } from "./records.ts";
 export { describeChangeRecords, type HeldRecord, type RecordsUnderTest } from "./records-contract.ts";
+export {
+  askForWork as workOnRequests,
+  books,
+  breakTrunk,
+  maps,
+  mending,
+  policyWith,
+  prices,
+  refusalBy,
+  shopWhoseTrunkBreaks,
+  WHAT_VERIFY_PRINTS,
+  workAfter,
+} from "./red-trunk.ts";
 export { describeRehearsalTurns, type RehearsalTurnsUnderTest } from "./rehearsal-turns-contract.ts";
 export {
   fromOwner,

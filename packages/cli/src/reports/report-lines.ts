@@ -1,5 +1,4 @@
-import { countWithNoun, oneLine, type WorkReport } from "@boros/application";
-import { withoutTerminalSequences } from "../history/history.ts";
+import { countWithNoun, oneLine, type WorkReport, withoutTerminalSequences } from "@boros/application";
 
 type CountsOfRework = Pick<WorkReport, "streams" | "merged" | "rework">;
 type FirstPlanGroup = WorkReport["byFirstPlanSize"][number];

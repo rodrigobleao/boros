@@ -14,6 +14,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { listRedTrunksOf } from "../gates/red-trunk.ts";
 import { readDisk } from "../installation/disk.ts";
 import { endStraysAndWhatWorkLeft } from "../installation/processes-left.ts";
 import { leaveOutProcessesEnded } from "../log/events-left-out.ts";
@@ -23,8 +24,6 @@ import { type Log, logOf } from "../log/log.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import type { QueueStop } from "../queue/queue-stop.ts";
-import { readQueuesOfProjects } from "../queue/tell-stopped-queues.ts";
 import type { Look } from "../reports/look.ts";
 import { reportOf, type WorkReport } from "../reports/report.ts";
 import { summaryOf, type WorkSummary } from "../reports/summary.ts";
@@ -226,13 +225,6 @@ export function streamsOf(app: Reader, project: ProjectConfig): Promise<StreamRe
   });
 }
 
-export function listStandingQueueStops(app: Pick<Application, "store" | "projects">): Promise<QueueStop[]> {
-  return app.store.transaction(async (tx) => {
-    const queues = await readQueuesOfProjects(app, tx);
-    return queues.flatMap(({ stop }) => stop ?? []);
-  });
-}
-
 async function historiesOf(app: Reader, project: ProjectConfig): Promise<(readonly StoredEvent[])[]> {
   return (await streamsOf(app, project)).map((reading) => reading.history);
 }
@@ -264,7 +256,9 @@ export async function summaryOver(
   const now = app.clock.now();
   const histories = await historiesOf(app, project);
   const records = await app.store.transaction((tx) => tx.installationRecords());
-  return summaryOf(histories, startOfLastDays(now, days), now, await looksOf(app, project), records);
+  const looks = await looksOf(app, project);
+  const redTrunks = await listRedTrunksOf(app, project);
+  return summaryOf(histories, startOfLastDays(now, days), now, looks, records, redTrunks);
 }
 
 /** What an entry point hands to the work: the application has no timer, and does not know when to end. */

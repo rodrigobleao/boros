@@ -11,11 +11,13 @@ import {
   nextEffectTryAt,
   type Place,
   type StreamCommand,
+  type StreamId,
   type TrunkOutcome,
 } from "@boros/kernel";
 import { WaitGivenUp } from "../agent/closing.ts";
 import { areEntryGatesDue, carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "../gates/carry-out-gates.ts";
+import { type NextOfWaitForTrunk, settleWaitForTrunk, type WaitForTrunk } from "../gates/wait-for-trunk.ts";
 import { type CommandResult, handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
 import { saidBy } from "../log/troubles.ts";
@@ -46,6 +48,8 @@ const MAX_EFFECT_ATTEMPTS = 3;
 type Attempt =
   | { readonly kind: "done"; readonly answer: Answer | undefined }
   | { readonly kind: "failed"; readonly why: string };
+
+type AttemptOrWait = Attempt | { readonly kind: "waits"; readonly next: NextOfWaitForTrunk };
 
 function keepBeginningOfFailure(why: string): string {
   return replaceLinesThatHoldKeys(why).slice(0, MAX_SUMMARY_CHARS);
@@ -154,8 +158,16 @@ async function readTrunkAfterEntry(
   return undefined;
 }
 
+async function assessWholeChange(app: Application, project: ProjectConfig, stream: StreamId, head: CommitId) {
+  const change = await app.workspaces.changes(project, stream, head);
+  return { type: "ReportChange", change: runByGates(project, withinLimits(change)) } as const;
+}
+
 /** Carries out one effect through the ports, and says what it found. An announcement finds nothing. */
-async function perform(app: Application, pending: PendingEffect): Promise<Answer | undefined> {
+async function carryOutEffect(
+  app: Application,
+  pending: PendingEffect,
+): Promise<Answer | WaitForTrunk | undefined> {
   const project = app.projects.find(pending.origin.project);
   if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
@@ -184,10 +196,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutChecks(app, project, pending, effect);
     case "SealStep":
       return carryOutSeal(app, project, pending, effect);
-    case "AssessChange": {
-      const change = await app.workspaces.changes(project, stream, effect.head);
-      return { type: "ReportChange", change: runByGates(project, withinLimits(change)) };
-    }
+    case "AssessChange":
+      return assessWholeChange(app, project, stream, effect.head);
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
     case "Integrate": {
@@ -203,9 +213,11 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
   }
 }
 
-async function attempt(app: Application, pending: PendingEffect): Promise<Attempt> {
+async function attemptEffect(app: Application, pending: PendingEffect): Promise<AttemptOrWait> {
   try {
-    return { kind: "done", answer: await perform(app, pending) };
+    const answer = await carryOutEffect(app, pending);
+    if (answer?.type === "WaitForTrunk") return { kind: "waits", next: answer.next };
+    return { kind: "done", answer };
   } catch (error) {
     if (error instanceof WaitGivenUp) throw error;
     return { kind: "failed", why: saidBy(error) };
@@ -216,10 +228,8 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
 function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | undefined {
   const { effect } = pending;
   if (!("ask" in effect)) return undefined;
-  if (result.kind === "failed") {
-    return { type: "ReportEffectFailure", ask: effect.ask, why: keepBeginningOfFailure(result.why) };
-  }
-  return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
+  if (result.kind === "done") return result.answer && { ...result.answer, ask: effect.ask };
+  return { type: "ReportEffectFailure", ask: effect.ask, why: keepBeginningOfFailure(result.why) };
 }
 
 function describeLostEffect(pending: PendingEffect): string {
@@ -263,8 +273,9 @@ async function recordReport(
  * to stop is given up at its first failure: another try could only be refused, and the stream would
  * wait for nothing.
  */
-function settle(app: Application, pending: PendingEffect, result: Attempt): Promise<void> {
+function settleEffect(app: Application, pending: PendingEffect, result: AttemptOrWait): Promise<void> {
   return app.store.transaction(async (tx) => {
+    if (result.kind === "waits") return settleWaitForTrunk(tx, pending, result.next);
     if (result.kind === "failed") {
       const failures = await tx.countEffectFailure(pending.id);
       // A stream told to stop waits only for a last word, and its work was told never to start again.
@@ -297,11 +308,11 @@ function settle(app: Application, pending: PendingEffect, result: Attempt): Prom
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   if (!(await takeUpEffectIfStillWanted(app, pending))) return;
-  const result = await attempt(app, pending);
+  const result = await attemptEffect(app, pending);
   try {
-    await settle(app, pending, result);
+    await settleEffect(app, pending, result);
   } catch (error) {
     if (!(error instanceof NotRecorded)) throw error;
-    await settle(app, pending, { kind: "failed", why: error.message });
+    await settleEffect(app, pending, { kind: "failed", why: error.message });
   }
 }

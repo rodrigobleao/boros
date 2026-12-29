@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "wish-list-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "wish-list",
+    "sequence": 9,
+    "causedBy": "wish-list-command-08",
+    "occurredAt": 1798000540000
+  },
+  "body": {
+    "type": "GatesPassed",
+    "purpose": "change",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "remote": true,
+    "trunkUnder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

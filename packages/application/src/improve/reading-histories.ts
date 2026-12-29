@@ -1,11 +1,10 @@
 import type { Actor, Instant, StreamId } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
 import type { StoredEvent } from "../ports.ts";
-import { writeInstantAsDate } from "../queue/own-work-for-stop.ts";
 import { describeRounds, listLatestOfKind } from "../recovery/analyst-brief.ts";
 import { listRoundsOfWork } from "../recovery/rounds.ts";
 import type { Signal } from "../reports/signal.ts";
-import { countWithNoun, keepFirstTextsThatFit, oneLine } from "../shared/text.ts";
+import { countWithNoun, keepFirstTextsThatFit, oneLine, writeInstantAsDate } from "../shared/text.ts";
 
 export const MAX_ROUNDS_OF_STREAM_CHARS = 12_000;
 export const MAX_ROUND_OF_STREAM_CHARS = 4_000;

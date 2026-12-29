@@ -26,6 +26,8 @@ type StreamInLine = {
   readonly integrationIsUnderWay: boolean;
 };
 
+const NO_STREAMS: ReadonlySet<StreamId> = new Set();
+
 const EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON: ReadonlySet<StreamEvent["type"]> = new Set([
   "ChangeRecorded",
   "EntryGatesAwaited",
@@ -64,14 +66,16 @@ function isOfSameProject({ joined: one }: StreamInLine, { joined: other }: Strea
 export function linesOfStreamsReadyToEnter(
   streamsAsCreated: readonly StreamWithLog[],
   integrationsUnderWay: ReadonlySet<StreamId>,
+  backAfterWaitOutsideLine: ReadonlySet<StreamId> = NO_STREAMS,
 ): EntryLine[] {
   const inTurn = streamsAsCreated
     .flatMap(({ id, state, history }): StreamInLine[] => {
       const [joining, ...afterwards] = isReadyToEnterTrunk(state) ? eventsSinceJoiningLine(history) : [];
       if (joining === undefined) return [];
-      const integrationWentOn = afterwards.some(({ body }) =>
+      const wentOnSinceJoining = afterwards.some(({ body }) =>
         EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON.has(body.type),
       );
+      const integrationWentOn = wentOnSinceJoining && !backAfterWaitOutsideLine.has(id);
       const integrationIsUnderWay = integrationsUnderWay.has(id);
       return [{ id, joined: joining.meta, integrationWentOn, integrationIsUnderWay }];
     })

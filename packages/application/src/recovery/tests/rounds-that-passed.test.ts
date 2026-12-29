@@ -21,6 +21,7 @@ const checksOf: PendingEffect = {
 };
 const OF_A_STEP = { purpose: "step" } as const;
 
+const TRUNK_AT_THE_START = "0000000000000000000000000000000000000000";
 const FIRST_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000001";
 const SECOND_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000002";
 
@@ -52,6 +53,7 @@ const PASSED_AS_A_WHOLE = {
   gates: GATES_WITHOUT_THE_SETUP,
   remote: true,
 };
+const JUDGED_AS_A_WHOLE = { ...PASSED_AS_A_WHOLE, trunkUnder: TRUNK_AT_THE_START };
 
 describe("a round that passed on this machine", () => {
   it("names the commit it judged and the gates of the project in their order, and leaves the setup out", async () => {
@@ -72,12 +74,12 @@ describe("a round that passed on this machine", () => {
       where: "at the remote once the change is whole",
       project: preparedProjectWithChecks,
       ofStep: {},
-      ofChange: [PASSED_AS_A_WHOLE],
+      ofChange: [JUDGED_AS_A_WHOLE],
     },
     {
       where: "at the remote after every step",
       project: preparedProjectCheckedAtEveryStep,
-      ofStep: { remote: true },
+      ofStep: { remote: true, trunkUnder: TRUNK_AT_THE_START },
       ofChange: [PASSED_AS_A_WHOLE],
     },
   ])("$where is in the log with its commit and its gates", async ({ project, ofStep, ofChange }) => {
@@ -108,8 +110,8 @@ async function passedOnThisMachine() {
   return app;
 }
 
-function passedAtTheRemoteOn(commit: string) {
-  const outcome = { kind: "passed", commit, gates: GATES_WITHOUT_THE_SETUP, remote: true };
+function passedAtTheRemoteOn(commit: string, trunkUnder: string) {
+  const outcome = { kind: "passed", commit, gates: GATES_WITHOUT_THE_SETUP, remote: true, trunkUnder };
   return { type: "ReportGates", outcome };
 }
 
@@ -119,7 +121,7 @@ describe("a round whose checks at the remote passed", () => {
     app.world.memory.repository.land("notes.txt", "from elsewhere\n");
 
     const answer = await carryOutChecks(app, preparedProjectCheckedAtEveryStep, checksOf, OF_A_STEP);
-    expect(answer).toStrictEqual(passedAtTheRemoteOn(FIRST_COMMIT_AFTER_THE_TRUNK));
+    expect(answer).toStrictEqual(passedAtTheRemoteOn(FIRST_COMMIT_AFTER_THE_TRUNK, app.world.trunk));
     expect(app.world.candidates.offered).toHaveLength(1);
     expect(app.world.candidates.offered).not.toContain(FIRST_COMMIT_AFTER_THE_TRUNK);
   });
@@ -129,7 +131,7 @@ describe("a round whose checks at the remote passed", () => {
     app.world.keptCandidate = async () => undefined;
 
     const answer = await carryOutChecks(app, preparedProjectCheckedAtEveryStep, checksOf, OF_A_STEP);
-    expect(answer).toStrictEqual(passedAtTheRemoteOn(SECOND_COMMIT_AFTER_THE_TRUNK));
+    expect(answer).toStrictEqual(passedAtTheRemoteOn(SECOND_COMMIT_AFTER_THE_TRUNK, TRUNK_AT_THE_START));
   });
 
   it("names the gates alone, and makes no call that a process could die at, when the project names no checks any more", async () => {

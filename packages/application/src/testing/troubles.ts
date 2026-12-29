@@ -34,6 +34,10 @@ export class RecordedTroubles implements Troubles {
     return about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told;
   }
 
+  lastToldOf(about: string): readonly string[] | undefined {
+    return this.tellingsOfKind(about).findLast((telling) => telling.about === about)?.wrong;
+  }
+
   tell(about: string, wrong: readonly string[]): void {
     this.tellingsOfKind(about).push({ about, wrong });
   }

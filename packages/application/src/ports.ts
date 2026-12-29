@@ -24,7 +24,7 @@ import type { EnderOfProcessesLeft } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
-import type { RemoteChecks } from "./gates/remote-checks.ts";
+import type { CheckOnTrunkKeeper, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
 import type { Examinable } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationRecordKeeper } from "./installation/installation.ts";
@@ -101,7 +101,7 @@ export type RecordedCommand = {
 export type Awaitable<Value> = Value | Promise<Value>;
 
 /** What the application may do to the store inside one transaction. */
-export interface WorkTransaction extends InstallationRecordKeeper, QueueStopKeeper {
+export interface WorkTransaction extends InstallationRecordKeeper, QueueStopKeeper, CheckOnTrunkKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**
@@ -143,7 +143,7 @@ export interface WorkTransaction extends InstallationRecordKeeper, QueueStopKeep
    * Records the instant before which a pending effect is not tried again, in place of any earlier
    * one. The effect stays pending, and one that was completed stays completed.
    */
-  postponeEffect(id: EffectId, until: Instant): Awaitable<void>;
+  postponeEffect(id: EffectId, until?: Instant): Awaitable<void>;
   /**
    * Every stream, in the order they were created: for a copy or a check of the whole store. The
    * work does not read it, since it grows with every stream that ended.
@@ -218,7 +218,7 @@ export type MarkLeft = {
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
  */
-export interface Workspaces extends ReaderOfTrunk {
+export interface Workspaces extends ReaderOfTrunk, TrunkOfferer {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void>;
@@ -236,7 +236,7 @@ export interface Workspaces extends ReaderOfTrunk {
   marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]>;
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
-  trunkCommitUnder(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
+  trunkCommitUnder(project: ProjectConfig, stream: StreamId, candidate?: CommitId): Promise<CommitId>;
   streamHead(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
   /**
    * Takes the candidate of a round of gates: what the workspace of the stream holds now, as a

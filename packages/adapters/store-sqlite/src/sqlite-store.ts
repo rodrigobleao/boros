@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
+  type CheckOnTrunkKeeper,
   type Cursor,
   type InstallationRecord,
   isAnotherQueueStopStanding,
@@ -28,6 +29,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { keepChecksOnTrunksIn } from "./checks-on-trunks.ts";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING, SCHEMA_VERSION } from "./schema.ts";
@@ -36,7 +38,7 @@ const StreamRowSchema = z.object({ stream: z.string() });
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
 
-class SqliteTransaction implements WorkTransaction {
+class SqliteTransaction implements Omit<WorkTransaction, keyof CheckOnTrunkKeeper> {
   private readonly db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
@@ -122,8 +124,8 @@ class SqliteTransaction implements WorkTransaction {
     return CountRowSchema.parse(row).failures;
   }
 
-  postponeEffect(id: EffectId, until: Instant): void {
-    this.db.prepare("update effects set retry_at = ? where id = ?").run(until, id);
+  postponeEffect(id: EffectId, until?: Instant): void {
+    this.db.prepare("update effects set retry_at = ? where id = ?").run(until ?? null, id);
   }
 
   streams(): StreamId[] {
@@ -286,7 +288,9 @@ export class SqliteStore implements WorkStore {
     return this.turns.take(async () => {
       this.db.exec("begin immediate");
       try {
-        const value = await work(new SqliteTransaction(this.db));
+        const value = await work(
+          Object.assign(new SqliteTransaction(this.db), keepChecksOnTrunksIn(this.db)),
+        );
         this.db.exec("commit");
         return value;
       } catch (error) {

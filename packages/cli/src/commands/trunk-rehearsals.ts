@@ -12,12 +12,12 @@ import {
   type Rehearsal,
   rehearseTrunk,
   saidBy,
+  splitIntoVisibleLines,
   type Troubles,
 } from "@boros/application";
 import { failedWith } from "@boros/kernel";
 import { EXPORTS_FOLDER } from "@boros/workspace-git";
 import { EVIDENCE_FOLDER, WORKSPACES_FOLDER } from "../constants.ts";
-import { splitIntoVisibleLines } from "../history/history.ts";
 import { makeDataFolder } from "../installation/folders.ts";
 import { type Holder, takeRehearsalLock, workingIn } from "../installation/instance-lock.ts";
 import { IDS } from "../shared/ids.ts";

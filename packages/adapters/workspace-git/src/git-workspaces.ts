@@ -11,7 +11,7 @@ import { exportOf, exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { forgetMarked, marksLeftIn } from "./marks.ts";
-import { offerTo } from "./offer.ts";
+import { offerTo, offerTrunkAnew } from "./offer.ts";
 import { onTrunkOf } from "./on-trunk.ts";
 import { isTreeOfPassedFiles, keepPassedFiles } from "./passed-files.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./patch.ts";
@@ -181,8 +181,8 @@ export class GitWorkspaces implements Workspaces {
     return { stream, path: (await this.existing(project, stream)).workTree };
   }
 
-  async trunkCommitUnder(project: ProjectConfig, stream: StreamId): Promise<CommitId> {
-    return commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project));
+  async trunkCommitUnder(project: ProjectConfig, stream: StreamId, candidate?: CommitId): Promise<CommitId> {
+    return commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project), candidate);
   }
 
   streamHead: Workspaces["streamHead"] = (project, stream) =>
@@ -253,13 +253,11 @@ export class GitWorkspaces implements Workspaces {
   listPathsChangedOnTrunk: Workspaces["listPathsChangedOnTrunk"] = (project, since, trunk) =>
     this.repositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk));
 
-  async offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void> {
-    const remote = remoteOf(project);
-    if (!remote)
-      throw new Error(`The project ${project.id} has no remote to offer the work of ${stream} to.`);
-    await this.repositoryReady(project);
-    await offerTo(project.repository, remote, stream, candidate);
-  }
+  offer: Workspaces["offer"] = (project, stream, candidate) =>
+    this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
+
+  offerTrunk: Workspaces["offerTrunk"] = (project, trunk, round) =>
+    this.repositoryReady(project).then(() => offerTrunkAnew(project, trunk, round));
 
   /**
    * The files that git tracks in the workspace of a stream, as paths from its top. It is not a

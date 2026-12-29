@@ -452,12 +452,14 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
 3. The answer comes back as a report, which is a command like any other.
    It names the ask it answers, and the report and the completion of the effect are recorded together.
-   When a report says the commit of the trunk under its run, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads it.
+   When a report says the commit of the trunk under its run, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads these.
    A run of a step says the commit of the trunk under the workspace of its stream, asked once the run ended, so that a run found again after a crash says it too.
    A round of gates that passed says the commit it judged and the gates it ran, as the project file names them at that moment, and never the setup.
    When the checks at the remote passed too, as they do for a rebase, and for a step of a project that asks for them after every step, it says that as well, and the commit is still the candidate, the one that sealing commits, even when the trunk had moved and the checks ran on a commit made of both.
    The round of the whole change, which comes after the last seal, says the commit that was sealed, the held gates of the project and that the checks at the remote passed: both are true of its files, whichever commit took them to the remote.
    A round whose project file stopped naming checks while the stream waited for them says the gates alone.
+   A round that the checks at the remote judged, passed or refused, says in `trunkUnder` the commit of the trunk under the commit that they judged, and leaves it out when they judged nothing, as for files that they had passed before.
+   One rule reads that field, `isTrunkSuspected`, as "A trunk that a check refuses by itself" says.
    `boros history` says the base of a run, what passed and on which commit, and the model that answered from these events alone, and never from the project file as it is now.
    The record of a change says which gates passed, on which commit, and whether the checks did, from the last round of held gates that passed.
    When the last round of all is the one of the unheld gates, it says after that which of them passed, and on which commit.
@@ -753,11 +755,13 @@ Such a stream is still unfinished for everything else: `boros status` counts it 
 
 The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
 A stream is in the line while it is `integrating`, `proving` or `reverifying`: it joins at the event that brings it to one of the three from any other status, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end.
-The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
+The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, unless the caller says that it came back after it waited outside the line, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
 A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
 Only the first of each line is put on top of the trunk and checked there.
 The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, and its `RunGates` whose purpose is `entry`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
+A stream whose way in waits for a check that refuses the trunk by itself is out of the line while it waits, so the ones behind it, which may hold the mend, enter before it.
+When its wait ends it comes back as one whose integration did not begin, whatever its log shows: behind the one whose integration is under way, and among the others by the instant it became ready.
 So no other stream of boros enters between the moment the first is put on top of the trunk and the moment it ends, and the next is put on the trunk that the first left, once, unless someone outside boros moves it.
 A first that is refused there, clashes, is parked or is cancelled leaves the line, and the next goes on in the pass that follows, while an agent repairs the one that left.
 One whose integration failed and waits for its next try is still the first, and the others wait for it until it enters or is parked.
@@ -827,6 +831,8 @@ Some things go wrong and stop no work:
 
 - a queue of a project that is stopped, for as long as it stands, and a notice of it that was not taken
 
+- a trunk that a check at the remote refuses by itself, for as long as streams wait for it, and once more when that wait is over
+
 - a map that could not be made
 
 - a place where work is asked that could not be read
@@ -858,7 +864,8 @@ That one is over only when a run on that model was answered, so a hold that ends
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
-Three are told once and at no pass after that: a refused commit when it is refused, the git that failed as boros starts, since only the next start asks it again, and the temporary folder when its round is stopped.
+Four are told once and at no pass after that: a refused commit when it is refused, the git that failed as boros starts, since only the next start asks it again, the temporary folder when its round is stopped, and the end of the wait for a red trunk.
+That end is the one good news that is told there, since the owner may be at work on what broke the trunk.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
 
@@ -903,7 +910,7 @@ A stop ends by itself: boros rehearses the trunk of the project from time to tim
 Its owner is told of it, as "A stopped queue is told to its owner once" says.
 
 `boros status` says it too, on one line for each project whose queue is stopped, right after the counts and before the streams: since when, the command that could not run and the first lines it left, cut to the length of a detail and with what commands a terminal taken out.
-It asks `listStandingQueueStops`, in `packages/application/src/service/front.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
+It asks `listStandingQueueStops`, in `packages/application/src/queue/tell-stopped-queues.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
 
 ## Before the trunk
 
@@ -1096,7 +1103,7 @@ It knows nothing of the command line, so any part of boros may call it.
   Only an empty folder is taken away, so what something else wrote there stays, with the folders that hold it.
 - A policy that could not be read rehearses nothing, since how the gates would be held is not known.
   A repository that is not there is not made, and a data folder that cannot be worked in is a finding with the reason.
-- What the finding quotes has its terminal sequences taken out, by the function that shows what a gate printed in the history of a stream.
+- What the finding quotes has its terminal sequences taken out, by the function that shows what a gate printed in the history of a stream, `splitIntoVisibleLines` in `packages/application/src/shared/text.ts`.
 - What the workspaces tell of a remote, such as a trunk that was moved back there, is said on the error output, as for a stream.
 
 ## A stopped queue is rehearsed until it passes
@@ -1400,8 +1407,10 @@ On macOS it also fails when a test was skipped, since that test proved nothing: 
 On Linux a skipped test fails nothing, as in `pnpm test`, since a machine there may lack what the sandbox needs.
 It needs no git repository around it, and no variable but `PATH`, `HOME` and `TMPDIR`.
 
-The summary is made from the events inside its window and the looks recorded in it, but for two things and for its signals, which are told below.
+The summary is made from the events inside its window and the looks recorded in it, but for three things and for its signals, which are told below.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
+It says beside the entries which checks refuse the trunk by themselves as it is asked, whatever the window, in `checksThatRefuseTheTrunk`: the commit, the check, since when, the streams that wait and what the check printed there.
+`boros summary` prints one line for each, right after what reached the trunk, and none when there is none.
 It says of each entry how the trunk read after it, even when the reading came after its window: green, with the earlier run it stands on when the reading named one, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 It lists the streams that were divided inside the window, each with its intent, the names of its parts and when, and none of them among the ones that stopped.
 What the planner of a divided stream took for granted is told once, under that stream, though each part carries it for its reviewer; what a later planner of one part took for granted is told under that part.
@@ -1429,6 +1438,44 @@ There are four kinds, in this order, and each signal says how many streams it is
 
 A cause is the reason of the park with the first words of its detail, cut at `MAX_CAUSE_CHARS`, and it is one when those words are the same but for ids, commits, addresses and numbers, as `evenOutIdsAndNumbers` of the kernel evens them out.
 A summary holds `MAX_SIGNALS_OF_A_KIND` signals of a kind at most, and `signalsLeftOut` says, by kind, how many more there were.
+
+## A trunk that a check refuses by itself
+
+A check may refuse every change for a reason that no change holds: a push by hand that broke the trunk, a test that depends on the date, a new image of the forge.
+So boros asks the checks about the trunk alone when a check refused a stream, the refusal before it in the project by the same check was of another stream, both were judged on top of the same commit of the trunk, and that check passed on no commit on top of it between the two.
+`isTrunkSuspected`, in `packages/kernel/src/scheduling/suspected-trunk.ts`, says so from the logs of the project.
+A check that the project names as certain, as the mutation gate, asks nothing: it judges the lines of a change, and a trunk by itself has none.
+The refusal that made boros ask waits for the answer before it is reported.
+
+What is judged is a new commit with the files of the trunk, on top of it, since a forge repeats its first answer about a commit that it judged.
+It goes to the branch `boros/checks/+trunk`, a name that no stream can have, and it is the same commit when the same question is asked again, by another stream or after boros died.
+Each commit of the trunk is asked about once for each check, and the store keeps the answer.
+When the check passes there, that is kept too, and the refusals count as any other.
+When another check is the one that refuses it, nothing is kept and no trouble is told: the refusal counts, and the next refusal that fits asks again.
+The same holds when the forge does not judge that commit or when it could not be taken to the remote, but for a trouble, which says that no answer came and why.
+
+When the check refuses the trunk, a stream that it refuses on that commit waits: its effect stays pending, no refusal is written in its log, it spends no attempt and it holds no place.
+The effect is looked at again each minute, and only that look ends the wait, also when the check had passed there since at the question of another stream.
+In the transaction that ends it the record names the effect among those that came back, and the instant of its next try is taken away, so a boros that dies then finds the stream behind the one that is under way.
+When the trunk moved, the change is put on the new one and judged again; when that clashes, the refusal counts, and the run that answers it settles the clash.
+When the trunk did not move, the check is asked about that commit again once `revisit.afterMinutes` of the policy passed since the last time, and when it passes the change is judged again as a new commit.
+A boros that dies finds the same record and the same pending effect, and one that closes gives the question up like any other long wait.
+
+A stream that was opened after the trunk was found red is not made to wait, since it may be the one that mends it.
+Its refusal counts, and the run that answers it is told in one sentence that the check refuses the trunk without its change, with the end of what the check printed there.
+No entry is forbidden meanwhile: a change that the checks pass on top of that trunk enters.
+
+The owner is told of it as a trouble, one for each project and check, by `tellRedTrunks` in `packages/application/src/gates/red-trunk.ts`, at each pass of the work.
+It says the commit, the check, since when, how many streams waited when it was first told, that `boros status` says how many wait now, that a request which mends it is judged as usual, and the end of what the check had printed by then, cut at `MAX_REPORT_SHOWN_CHARS`, on one line and with what commands a terminal taken out.
+That count and that output are the ones of the first telling, kept in `told` of the record, and the words say so: a stream more that waits or another output of the check does not tell it again, and a boros that starts again says the same.
+The wait is over when no stream waits for that check on that commit any more, and that is told once, with what ended it: the check passes there, the trunk moved, or the streams that waited were stopped.
+It is told before it is recorded as told, so a boros that dies in between leaves it to the next one, which may say it once more.
+A trunk that nobody waits for is not shown as red, since nobody looks whether it still is; a stream that the check refuses there later is still told.
+
+`boros status` says it on one line for each check that refuses a trunk so, right after the counts and the queues that are stopped, with how many streams wait now and what the check printed last.
+Each stream that waits says there that it waits for the trunk, and by which check, in place of its status, and has no position in the line to the trunk.
+The status and the summary take their words from `describeRedTrunkToOwner`, and the trouble from `describeRedTrunkAsFirstTold` beside it, which differs only in what it says of the first telling.
+All of it is read from the store at each call, by `listRedTrunksOf`, so the answer is the same before a boros that starts again asked anything, and when none is working.
 
 ## A pull request as the record of a change
 
@@ -1918,7 +1965,7 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps three more things beside the log, which the log does not say.
+It keeps four more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -1937,6 +1984,9 @@ A stop that cannot be read is left out, and keeps no other from being recorded, 
 Each pass of the work reads the stops of the projects it has work of, as "What goes wrong and stops no work" says, and those of every project of this boros for the rehearsals and the notices that are due, and to tell the stops that stand as troubles.
 An effect that starts a run or a round of gates reads the ones of its project as it is taken up, and `boros status` those of the projects it lists.
 The report of a failure records a stop, with the stream that boros asked of itself for it, and the rehearsals keep their instant in it and end it.
+The fourth is what a check at the remote said of a commit of the trunk by itself, in a table of its own, `checks_on_trunks`, one record for each project, commit and check.
+It holds whether the check passed there or refused it, how many times it was asked, the effects that wait for it, those that came back from it, what the owner was told of it while it lasts and, of a refusal, when it was found, when the check was last asked and the end of what it printed.
+A record is replaced by the next answer about the same commit and check, and one that cannot be read is left out, so the check is asked about that commit again.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

@@ -86,10 +86,9 @@ describe("the refusal of a check at the remote that no certain name covers", () 
     const checks = new FakeChecks();
     checks.onChecks = () => refusedBy("mutation");
     const app = testApplication({ project: TEST_PROJECT, checks });
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await app.world.prepare(TEST_PROJECT, stream);
 
     const outcome = await remotelyChecked(app, TEST_PROJECT, stream, FakeWorld.commit(0));
-    expect(outcome).toEqual(refusedBy("mutation"));
+    expect(outcome).toEqual({ ...refusedBy("mutation"), trunkUnder: app.world.trunk });
   });
 });

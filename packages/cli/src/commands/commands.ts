@@ -9,6 +9,7 @@ import {
   countWithNoun,
   gateRefusalBehindPark,
   giveUpLongWaitsOnClosing,
+  listRedTrunksOf,
   listStandingQueueStops,
   type PositionInEntryLine,
   type ProjectConfig,
@@ -39,6 +40,7 @@ import { shortCommitShown } from "../history/history-words.ts";
 import { acquireInstanceLock } from "../installation/instance-lock.ts";
 import { describeForecastAndLastAnswer } from "../reports/overview-forecast.ts";
 import { describePartsOfDivided, describePlaceAsPart } from "../reports/overview-parts.ts";
+import { describeRedTrunksForStatus, describeWaitForTrunk } from "../reports/overview-red-trunk.ts";
 import {
   describeReworkInOneLine,
   describeShareOfFirstPlanGroup,
@@ -202,13 +204,15 @@ export async function overview(app: Application): Promise<string[]> {
   for (const project of app.projects.all()) {
     const streams = await streamsOf(app, project);
     const positions = await positionsInEntryLine(app, streams);
+    const redTrunks = await listRedTrunksOf(app, project);
     for (const { id, state, history, sessions, usage } of streams) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
+      const where = describeWaitForTrunk(id, state, redTrunks) ?? describeState(state, history);
       const inLine = describePositionInEntryLine(positions.get(id));
       const forecast = describeForecastAndLastAnswer(state, history);
       const besideForecast = forecast === "" ? "" : `  ${forecast}`;
       const place = describePlaceAsPart(state.part);
-      lines.push(`${id}  ${describeState(state, history)}${inLine}${place}${consumed}${besideForecast}`);
+      lines.push(`${id}  ${where}${inLine}${place}${consumed}${besideForecast}`);
     }
   }
   return lines;
@@ -216,11 +220,10 @@ export async function overview(app: Application): Promise<string[]> {
 
 export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
   const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
-  const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
-  const stops = await listStandingQueueStops(app);
   return [
-    `${underWay} under way, ${merged} merged in the last ${hours} hours`,
-    ...stops.map(describeStoppedQueueForStatus),
+    `${underWay} under way, ${merged} merged in the last ${DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY} hours`,
+    ...(await listStandingQueueStops(app)).map(describeStoppedQueueForStatus),
+    ...(await describeRedTrunksForStatus(app)),
     ...(await overview(app)),
   ];
 }

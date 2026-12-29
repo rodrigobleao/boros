@@ -1,0 +1,10 @@
+{
+  "type": "ReportGates",
+  "ask": 6,
+  "outcome": {
+    "kind": "failed",
+    "gate": "verify",
+    "detail": "The check verify refused the work: 1 test of the wish list failed",
+    "trunkUnder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

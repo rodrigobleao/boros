@@ -1,6 +1,5 @@
-import { countWithNoun, oneLine, type WorkSummary } from "@boros/application";
+import { countWithNoun, oneLine, type WorkSummary, withoutTerminalSequences } from "@boros/application";
 import { MAX_SUMMARY_CHARS, MINUTES_PER_HOUR, MS_PER_MINUTE } from "@boros/kernel";
-import { withoutTerminalSequences } from "../history/history.ts";
 import { costShown, durationShown, shortened } from "../shared/format.ts";
 
 type SignalsOfSummary = Pick<WorkSummary, "signals" | "signalsLeftOut">;

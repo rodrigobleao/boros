@@ -10,7 +10,7 @@ When all of it is in, a stream that is due is taken up when it is due, a pass th
 - `#1999` the tests of the kernel go through its interface, and three names are not exported for them; T3; after `#1944` and `#1946`, which rewrite the same tests.
 - `#2000` boros reads the trunk after a change entered; T2; no order; it brings `standing` by itself, since `#1842` of the note `forge` was built without it.
 - `#2001` a change that was undone says why it got in, and the report counts what was touched again; T2; after `#2000`.
-- Later, each in a note of its own or as its open issue is written: `#1821` a trunk that is already red, `#2002` a stream that undoes a change, `#2003` no entry while the trunk is red, `#2004` a sample of changes nobody read, `#2005` the reading after a clash, `#1824` an outage of the forge, `#1825` a gate that ran out of time.
+- Later, each in a note of its own or as its open issue is written: `#2002` a stream that undoes a change, `#2004` a sample of changes nobody read, `#2005` the reading after a clash, `#1824` an outage of the forge, `#1825` a gate that ran out of time.
 
 ## The shape when it is done
 
@@ -70,7 +70,7 @@ The fact of a change that was undone (`#2001`).
 | One reading a pass                 | One list, one transaction, the rules first, the starts last, and one more pass after a rule acted                           | Three readings of every open stream a pass is three times the cost of what a pass does most                                           | `run.ts:60`, `:80`, `:113`   | cheap                                               |
 | Who holds what is under way        | The caller that outlives a pass                                                                                             | A pass that failed leaves its effects going, and the next call starts with nothing                                                    | `run.ts:143`; `front.ts:317` | cheap                                               |
 | How a test stops work              | One hold of the fake world                                                                                                  | A test that dispatches by hand does not go through the loop, which is where a mistake would be                                        | `testing/world.ts:234`       | cheap                                               |
-| The later work on the trunk        | A note of its own when it is taken up, not this one                                                                         | Undoing and holding rest on how often the trunk reads red, which nobody has measured, and two of those units change the kernel        | judgment                     | cheap                                               |
+| The later work on the trunk        | A note of its own when it is taken up, not this one                                                                         | Undoing rests on how often the trunk reads red, which nobody has measured, and two of those units change the kernel                   | judgment                     | cheap                                               |
 
 ## What each unit leaves alone
 
@@ -84,13 +84,16 @@ The fact of a change that was undone (`#2001`).
 
 ## Out
 
-- Undoing a change, holding the trunk, and asking the trunk before a stream is blamed: later, in a note of their own.
+- Undoing a change: later, in a note of its own.
+- Asking the trunk before a stream is blamed (`#1821`): in, as "A trunk that a check refuses by itself" of `docs/architecture.md` says.
+- Forbidding every entry while the trunk is red (`#2003`): not done, and not left for later.
+  The checks judge a change on top of the trunk, so a broken trunk already refuses it, and a rule that kept everything out would keep out the change that mends it.
 - A batch of streams that enters together: `docs/design/forge.md` says why not now.
 - A new event or a new command for anything in this group beyond what `trunk-read` brought.
 - One way to wait in place of the holds, the pauses and the revisits: `#1963`, in `docs/design/stream-state.md`.
 
 ## Not settled
 
-- Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary says of each entry how the trunk read after it, and nothing of a trunk that turned red by another way; meanwhile that is a trouble, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
+- Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary says of each entry how the trunk read after it, and, of a trunk that turned red by another way, only the check that refuses it while streams wait for it; what else is read of it is a trouble meanwhile, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
 - How many commits a look should read, since nobody counted how many enter in a day with every place taken; meanwhile the unit names the number as a constant, with its reason.
 - Whether `#2005` needs the kernel at all, since the rounds a change gets after a clash are the kernel's (`ON_A_MOVED_TRUNK` in `evolve.ts`) and the frame is the application's; either way it is expected at T2, since the line of 2026-12-24 leaves `evolve.ts` to boros, and the unit finds out first.

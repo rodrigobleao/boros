@@ -33,6 +33,8 @@ type Walker = {
   readyAt: number;
   integrationBegan: boolean;
   integrationIsUnderWay: boolean;
+  isWaitingOutsideLine: boolean;
+  isBackAfterWait: boolean;
 };
 
 type Seen = {
@@ -42,6 +44,7 @@ type Seen = {
   firstRefusedAheadOfOthers: number;
   sameInstant: number;
   begunLaterByTheClockThanOneBehind: number;
+  backBehindOneThatBeganMeanwhile: number;
 };
 
 const READY: readonly StreamState["status"][] = ["integrating", "reverifying", "proving"];
@@ -56,7 +59,15 @@ function openWalkers(ofEachProject: number, limits: Policy): Walker[] {
     ORIGINS.map((origin, place) => {
       const created = round * ORIGINS.length + place;
       const stream = tellStreamAt(limits, streamWithoutEvents(`s${created}`, origin), 0, ...upToItsChange);
-      return { created, stream, readyAt: 0, integrationBegan: false, integrationIsUnderWay: false };
+      return {
+        created,
+        stream,
+        readyAt: 0,
+        integrationBegan: false,
+        integrationIsUnderWay: false,
+        isWaitingOutsideLine: false,
+        isBackAfterWait: false,
+      };
     }),
   );
 }
@@ -81,7 +92,23 @@ function tellWalker(
     countOneMore(seen.left, last?.type === "StreamParked" ? last.reason : last?.type);
     walker.integrationBegan = false;
   }
-  if ("ask" in command || !isReady(after.state)) walker.integrationIsUnderWay = false;
+  if ("ask" in command || !isReady(after.state)) {
+    walker.integrationIsUnderWay = false;
+    walker.isBackAfterWait = false;
+  }
+}
+
+function goOutsideLineOrComeBack(walker: Walker, choice: number): boolean {
+  if (walker.isWaitingOutsideLine) {
+    walker.isWaitingOutsideLine = false;
+    walker.isBackAfterWait = true;
+    return true;
+  }
+  if (!walker.integrationIsUnderWay || choice % 3 > 0) return false;
+  walker.isWaitingOutsideLine = true;
+  walker.integrationBegan = false;
+  walker.integrationIsUnderWay = false;
+  return true;
 }
 
 function commandFor({ stream, integrationIsUnderWay }: Walker, turn: number, choice: number) {
@@ -108,6 +135,8 @@ function expectLineOfProject(line: EntryLine, ofProject: readonly Walker[], seen
   seen.longestLine = Math.max(seen.longestLine, members.length);
   if (new Set(members.map(({ readyAt }) => readyAt)).size < members.length) seen.sameInstant += 1;
   const begun = members.find(({ integrationBegan }) => integrationBegan);
+  if (begun && waiting.some(({ isBackAfterWait }) => isBackAfterWait))
+    seen.backBehindOneThatBeganMeanwhile += 1;
   if (begun && waiting.some(({ readyAt }) => readyAt < begun.readyAt)) {
     seen.begunLaterByTheClockThanOneBehind += 1;
   }
@@ -119,7 +148,9 @@ function expectOneEntryAtATime(
   origin: ProjectOrigin,
   seen: Seen,
 ): void {
-  const ofProject = walkers.filter(({ stream }) => stream.origin === origin);
+  const ofProject = walkers.filter(
+    ({ stream, isWaitingOutsideLine }) => stream.origin === origin && !isWaitingOutsideLine,
+  );
   const ready = ofProject.filter(({ stream }) => isReady(stream.state)).map(({ stream }) => stream.id);
   const linesOfProject = lines.filter(
     ({ organization, project }) => organization === origin.organization && project === origin.project,
@@ -143,12 +174,16 @@ function walkTogether(ofEachProject: number, limits: Policy, picks: readonly Pic
   let now = INSTANT_AT_THE_START;
   picks.forEach(({ who, choice, clockMoves }, turn) => {
     now += clockMoves;
-    const underWay = walkers.filter(({ integrationIsUnderWay }) => integrationIsUnderWay);
-    const streams = walkers.map(({ stream }) => stream);
-    const lines = linesOfStreamsReadyToEnter(streams, new Set(underWay.map(({ stream }) => stream.id)));
+    const idsOf = (chosen: readonly Walker[]) => new Set(chosen.map(({ stream }) => stream.id));
+    const underWay = idsOf(walkers.filter(({ integrationIsUnderWay }) => integrationIsUnderWay));
+    const back = idsOf(walkers.filter(({ isBackAfterWait }) => isBackAfterWait));
+    const inLine = walkers.filter(({ isWaitingOutsideLine }) => !isWaitingOutsideLine);
+    const streams = inLine.map(({ stream }) => stream);
+    const lines = linesOfStreamsReadyToEnter(streams, underWay, back);
     const walker = walkers[who % walkers.length];
     if (!walker) return;
     expectOneEntryAtATime(walkers, lines, walker.stream.origin, seen);
+    if (goOutsideLineOrComeBack(walker, choice)) return;
     const lineItLeads = lines.find(({ first }) => first === walker.stream.id);
     const command = commandFor(walker, turn, choice);
     if (command) tellWalker(walker, command, now, limits, seen);
@@ -179,6 +214,7 @@ describe("several streams of several projects, of which only the first of each l
       firstRefusedAheadOfOthers: 0,
       sameInstant: 0,
       begunLaterByTheClockThanOneBehind: 0,
+      backBehindOneThatBeganMeanwhile: 0,
     };
     await fc.assert(
       fc.property(fc.integer({ min: 2, max: 4 }), policy, picks, (ofEachProject, limits, chosen) =>
@@ -199,5 +235,6 @@ describe("several streams of several projects, of which only the first of each l
     expect(seen.firstRefusedAheadOfOthers).toBeGreaterThan(0);
     expect(seen.sameInstant).toBeGreaterThan(0);
     expect(seen.begunLaterByTheClockThanOneBehind).toBeGreaterThan(0);
+    expect(seen.backBehindOneThatBeganMeanwhile).toBeGreaterThan(0);
   });
 });

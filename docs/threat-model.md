@@ -189,8 +189,14 @@ Each of these is a decision to take before boros works for people who do not tru
   Gates that refuse the work are asked again on the same work before the refusal counts, once unless the policy says otherwise: a check that fails by chance should not cost a stream its attempts.
   The price is that work which fails by chance passes more often.
   The refusal stays in the log and in the report, and a reviewer is shown it.
-  A change of a tier that nobody reads gets in with it, and nothing runs the check on the trunk to see whether it failed there before.
+  A change of a tier that nobody reads gets in with it.
   `gates.rerunsOnFailure: 0` in the policy makes every refusal count.
+
+- **A fault of the trunk is noticed only when a check at the remote met it in two streams.**
+  When the same check at the remote refused two different streams one after the other on the same commit of the trunk, that commit is given to the checks by itself, and while the check refuses it too the streams that it refuses there wait and spend no attempt, as "A trunk that a check refuses by itself" of `docs/architecture.md` says.
+  The owner is told once, and `boros status` and `boros summary` show it.
+  A fault that only one stream met is not noticed: its refusal counts as one of its own work, as does the first of the two.
+  Nor is a fault of the trunk that a gate of this machine meets, since no gate of this machine is asked about the trunk to tell whose fault a refusal is.
 
 - **The gate that tries a change wrong belongs to this repository, and is as good as its own files.**
   A project in another language has none until it brings its own.

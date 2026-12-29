@@ -9,6 +9,7 @@ import {
   CALLS_OF_A_RUN,
   CALLS_THAT_COMPARE_WITH_PASSED_FILES,
   CALLS_UP_TO_THE_OFFER,
+  TRUNK_UNDER_JUDGED_COMMIT_ASKED,
 } from "../../testing/calls.ts";
 import { FakeChecks, type RanCheck, tellOutcomeOfRanChecks } from "../../testing/checks.ts";
 import { handClock, sequentialIds } from "../../testing/clocks.ts";
@@ -209,14 +210,14 @@ const passing = {
   checks: "pass",
   calls: CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
   offers: [OFFER],
-  judgments: [CALLS_OF_A_ROUND],
+  judgments: [CALLS_OF_A_ROUND - TRUNK_UNDER_JUDGED_COMMIT_ASKED],
   keptAt: CALLS_OF_A_ROUND + PASSED_FILES_KEPT,
 };
 const refusedOnce = {
   checks: "refuse the first candidate",
   calls: 2 * CALLS_OF_A_ROUND + CALLS_ONCE_PASSED,
   offers: [OFFER, CALLS_OF_A_ROUND + OFFER],
-  judgments: [CALLS_OF_A_ROUND, 2 * CALLS_OF_A_ROUND],
+  judgments: [1, 2].map((round) => round * CALLS_OF_A_ROUND - TRUNK_UNDER_JUDGED_COMMIT_ASKED),
   keptAt: 2 * CALLS_OF_A_ROUND + PASSED_FILES_KEPT,
 };
 
@@ -279,9 +280,12 @@ describe.each([passing, refusedOnce])(
         const diedAfter = (call: number | undefined) => death.atCall === call && death.moment === "after";
         const passWasNotKept = (round: number) =>
           round === rounds - 1 && death.atCall === keptAt && death.moment === "before";
-        const judgedAgain = (round: number) => diedAfter(judgments[round]) || passWasNotKept(round);
+        const judgedAgain = (round: number) =>
+          diedAfter(judgments[round]) ||
+          death.atCall === (round + 1) * CALLS_OF_A_ROUND ||
+          passWasNotKept(round);
         const offeredAgain = (round: number) =>
-          diedAfter(offers[round]) || death.atCall === judgments[round] || passWasNotKept(round);
+          diedAfter(offers[round]) || death.atCall === judgments[round] || judgedAgain(round);
         expect(world.candidates.offered).toEqual(
           candidates.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
         );

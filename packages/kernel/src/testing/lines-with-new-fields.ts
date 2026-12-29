@@ -10,7 +10,8 @@ export type NewField =
   | "partOfBoros"
   | "causeLiesIn"
   | "newVersionRuns"
-  | "newVersion";
+  | "newVersion"
+  | "trunkUnder";
 
 export type Line = Readonly<Record<string, unknown>>;
 
@@ -66,6 +67,7 @@ export const VALID: Readonly<Record<NewField, unknown>> = {
   causeLiesIn: { kind: "boros", part: { kind: "gate", name: "rules", paths: [] } },
   newVersionRuns: true,
   newVersion: { borosCommit: COMMIT, part: { kind: "gate", name: "rules", paths: [] } },
+  trunkUnder: COMMIT,
 };
 
 export const HOLDERS: readonly Holder[] = [
@@ -207,7 +209,7 @@ export const HOLDERS: readonly Holder[] = [
     read: "event",
     line: { type: "GatesPassed", purpose: "step" },
     inOutcome: false,
-    fields: ["commit", "gates", "remote"],
+    fields: ["commit", "gates", "remote", "trunkUnder"],
   },
   {
     name: "StreamRebased",
@@ -283,7 +285,7 @@ export const HOLDERS: readonly Holder[] = [
     read: "command",
     line: { type: "ReportGates", ask: 1, outcome: { kind: "passed" } },
     inOutcome: true,
-    fields: ["commit", "gates", "remote"],
+    fields: ["commit", "gates", "remote", "trunkUnder"],
   },
   {
     name: "the outcome rebased of ReportIntegration",

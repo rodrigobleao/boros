@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepFirstTextsThatFit } from "../text.ts";
+import { keepFirstTextsThatFit, splitIntoVisibleLines, withoutTerminalSequences } from "../text.ts";
 
 describe("the first texts that fit in a room", () => {
   it("are all of them when they fill it to the last character, with what is put between them", () => {
@@ -14,5 +14,45 @@ describe("the first texts that fit in a room", () => {
 
   it("are none of none", () => {
     expect(keepFirstTextsThatFit([], ", ", 0)).toEqual([]);
+  });
+});
+
+const ESC = "\u001b";
+
+describe("a text that was printed, as text that only shows", () => {
+  it.each([
+    { sent: "a colour", printed: `a${ESC}[31mb` },
+    { sent: "a colour of several numbers", printed: `a${ESC}[1;38:5:9mb` },
+    { sent: "a private mode", printed: `a${ESC}[?25lb` },
+    { sent: "a shape of the cursor, with a space inside", printed: `a${ESC}[4 qb` },
+    { sent: "a move that ends with a mark", printed: `a${ESC}[2~b` },
+    { sent: "a move that ends with an at sign", printed: `a${ESC}[3@b` },
+    { sent: "a title that ends with a bell", printed: `a${ESC}]0;owned\u0007b` },
+    { sent: "a link that ends with its own mark", printed: `a${ESC}]8;;https://x.test${ESC}\\b` },
+    { sent: "two sequences in a row", printed: `a${ESC}[1m${ESC}[31mb` },
+    { sent: "a bell and a mark that turns the line around", printed: "a\u0007\u202eb" },
+    { sent: "a control of one character", printed: "a\u009bb" },
+  ])("has $sent taken out, and nothing beside it", ({ printed }) => {
+    expect(withoutTerminalSequences(printed)).toBe("ab");
+    expect(splitIntoVisibleLines(printed)).toEqual(["ab"]);
+  });
+
+  it("loses what follows a title that is never ended, up to the next sequence", () => {
+    expect(withoutTerminalSequences(`a${ESC}]0;owned${ESC}[31mb`)).toBe("ab");
+    expect(withoutTerminalSequences(`a${ESC}]0;owned`)).toBe("a");
+  });
+
+  it("is told line by line, whatever ends a line, without the lines that show nothing", () => {
+    expect(splitIntoVisibleLines(`one\r\ntwo\rthree\n\n \u200b \n${ESC}[31m\nfour`)).toEqual([
+      "one",
+      "two",
+      "three",
+      "four",
+    ]);
+    expect(splitIntoVisibleLines("")).toEqual([]);
+  });
+
+  it("keeps a space where a tab stood between two words", () => {
+    expect(splitIntoVisibleLines("\tbooks\tand \u202e maps ")).toEqual(["books and maps"]);
   });
 });

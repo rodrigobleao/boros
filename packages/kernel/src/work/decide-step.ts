@@ -118,12 +118,17 @@ export function askedAgain(
 ): StreamEvent[] {
   if (refusal.certain === true) return [];
   if (state.doubts.length >= policy.gates.rerunsOnFailure) return [];
-  return [{ type: "GatesAskedAgain", purpose, gate: refusal.gate, detail: refusal.detail }];
+  const { gate, detail } = refusal;
+  return [{ type: "GatesAskedAgain", purpose, gate, detail, ...copyTrunkUnderWhenNamed(refusal) }];
+}
+
+export function copyTrunkUnderWhenNamed({ trunkUnder }: Pick<GateRefusal, "trunkUnder">) {
+  return trunkUnder === undefined ? {} : { trunkUnder };
 }
 
 export function gatesPassedAsReported(
   purpose: GatePurpose,
-  { commit, gates, remote }: Extract<GateOutcome, { readonly kind: "passed" }>,
+  { commit, gates, remote, trunkUnder }: Extract<GateOutcome, { readonly kind: "passed" }>,
 ): StreamEvent {
   return {
     type: "GatesPassed",
@@ -131,6 +136,7 @@ export function gatesPassedAsReported(
     ...(commit === undefined ? {} : { commit }),
     ...(gates === undefined ? {} : { gates }),
     ...(remote === undefined ? {} : { remote }),
+    ...copyTrunkUnderWhenNamed({ trunkUnder }),
   };
 }
 
@@ -154,7 +160,7 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
   const again = askedAgain(state, "step", command.outcome, policy);
   if (again.length > 0) return accept(again);
   return accept([
-    { type: "GatesFailed", purpose: "step", gate, detail },
+    { type: "GatesFailed", purpose: "step", gate, detail, ...copyTrunkUnderWhenNamed(command.outcome) },
     ...takeNextRung(state, policy, { kind: "gate_failed", gate, detail }),
   ]);
 }

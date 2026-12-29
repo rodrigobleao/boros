@@ -5,6 +5,7 @@ import { plan, policy } from "../../testing/arbitraries.ts";
 import { answers, apply, lastState, type Turn, walk } from "../../testing/walk.ts";
 import { StreamEventSchema } from "../events.ts";
 import { describeStepFailure, takeNextRung } from "../ladder.ts";
+import type { CommitId } from "../plan.ts";
 import type { Feedback } from "../run.ts";
 import type { StreamState } from "../state.ts";
 
@@ -43,6 +44,7 @@ type Broken = {
   readonly turn: Turn;
   readonly state: Reverifying;
   readonly feedback: Extract<Feedback, { kind: "broken_after_rebase" }>;
+  readonly trunkUnder: CommitId | undefined;
 };
 
 /** The turns of a walk in which the gates refused a stream put on top of the trunk, and the refusal counted. */
@@ -51,8 +53,8 @@ function brokenIn(turns: readonly Turn[]): Broken[] {
     const { before: state, command, events } = turn;
     if (state.status !== "reverifying" || command.type !== "ReportGates") return [];
     if (command.outcome.kind !== "failed" || events[0]?.type !== "GatesFailed") return [];
-    const { gate, detail } = command.outcome;
-    return [{ turn, state, feedback: { kind: "broken_after_rebase", gate, detail } }];
+    const { gate, detail, trunkUnder } = command.outcome;
+    return [{ turn, state, feedback: { kind: "broken_after_rebase", gate, detail }, trunkUnder }];
   });
 }
 
@@ -91,10 +93,10 @@ describe("a stream that its gates refuse once it was put on top of a trunk that 
   });
 
   it("climbs the ladder as a committed change, told that the trunk moved under the work", async () => {
-    await eachBroken(({ turn, state, feedback }, limits) => {
+    await eachBroken(({ turn, state, feedback, trunkUnder }, limits) => {
       const { gate, detail } = feedback;
       expect(turn.events).toEqual([
-        { type: "GatesFailed", purpose: "integration", gate, detail },
+        { type: "GatesFailed", purpose: "integration", gate, detail, trunkUnder },
         ...takeNextRung(state, limits, feedback),
       ]);
     });

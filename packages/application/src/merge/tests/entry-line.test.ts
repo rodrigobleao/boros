@@ -130,10 +130,12 @@ describe("the stream whose integration counts as under way", () => {
     const notBegun = (await pendingOf(app)).map(({ retryAt: _retryAt, ...pending }) => pending);
     const secondBegun = notBegun.map((each) => (each.stream === second ? begun(each) : each));
     const notice = pendingEffect("notice", { kind: "Announce", ending: "parked" });
+    const streamsBehind = (pending: readonly PendingEffect[]) =>
+      app.store.transaction((tx) => streamsBehindFirstInLine(tx, open, pending));
 
-    expect(streamsBehindFirstInLine(open, notBegun)).toEqual(new Set([second]));
-    expect(streamsBehindFirstInLine(open, secondBegun)).toEqual(new Set([first]));
-    expect(streamsBehindFirstInLine(open, [begun(notice), ...notBegun])).toEqual(new Set([second]));
+    expect(await streamsBehind(notBegun)).toEqual(new Set([second]));
+    expect(await streamsBehind(secondBegun)).toEqual(new Set([first]));
+    expect(await streamsBehind([begun(notice), ...notBegun])).toEqual(new Set([second]));
   });
 
   it.each([

@@ -14,6 +14,7 @@ import {
 import { CursorSchema, type PlacedEvent } from "../log/cursor.ts";
 import { UnreadableLog, whyNoEvent } from "../log/log.ts";
 import { Turns } from "../log/turns.ts";
+import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type {
   Awaitable,
   Origin,
@@ -25,9 +26,15 @@ import type {
 } from "../ports.ts";
 import type { QueueStop } from "../queue/queue-stop.ts";
 import { type Look, LookSchema } from "../reports/look.ts";
+import { keepChecksOnTrunkIn } from "./memory-checks-on-trunk.ts";
 import { keepQueueStopsIn } from "./memory-queue-stops.ts";
 
-type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number; retryAt?: Instant };
+type EffectRow = {
+  readonly pending: PendingEffect;
+  done: boolean;
+  failures: number;
+  retryAt?: Instant | undefined;
+};
 
 type Tables = {
   commands: Map<CommandId, RecordedCommand>;
@@ -39,6 +46,7 @@ type Tables = {
   looks: Look[];
   installation: InstallationRecord[];
   queueStops: readonly QueueStop[];
+  checksOnTrunk: readonly CheckOnTrunk[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -50,6 +58,7 @@ function copyOf(tables: Tables): Tables {
     looks: [...tables.looks],
     installation: [...tables.installation],
     queueStops: tables.queueStops,
+    checksOnTrunk: tables.checksOnTrunk,
   };
 }
 
@@ -189,6 +198,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     installationRecords: () => draft.installation.flatMap(readInstallationRecord),
     refusalOfUpdateTo: (tried) => readRefusalOfUpdateTo(tried, draft.installation),
     ...keepQueueStopsIn(draft),
+    ...keepChecksOnTrunkIn(draft),
   };
 }
 
@@ -205,6 +215,7 @@ export class MemoryStore implements WorkStore {
     looks: [],
     installation: [],
     queueStops: [],
+    checksOnTrunk: [],
   };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;

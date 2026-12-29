@@ -166,12 +166,18 @@ export const ChangeFailureSchema = GateFailureSchema.extend({
   writtenBySteps: WritingStepsSchema.optional(),
 });
 
+const JUDGED_ON_TRUNK = { trunkUnder: CommitIdSchema.optional() };
+
+export const RefusalInRoundSchema = ChangeFailureSchema.extend(JUDGED_ON_TRUNK);
+export const DoubtInRoundSchema = GateFailureSchema.extend(JUDGED_ON_TRUNK);
+
 export const MAX_PASSED_GATES = 100;
 
 export const GatePassSchema = z.object({
   commit: CommitIdSchema.optional(),
   gates: z.array(GateNameSchema).max(MAX_PASSED_GATES).optional(),
   remote: z.literal(true).optional(),
+  ...JUDGED_ON_TRUNK,
 });
 
 export const TimeWentToSchema = z.enum(["commands", "model", "not_known"]);

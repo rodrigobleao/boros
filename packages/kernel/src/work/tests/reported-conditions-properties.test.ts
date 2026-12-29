@@ -5,7 +5,7 @@ import { apply, type Turn, walk } from "../../testing/walk.ts";
 import type { StreamCommand } from "../commands.ts";
 import type { StreamEvent } from "../events.ts";
 
-const CONDITIONS = ["base", "commit", "gates", "remote", "onto"] as const;
+const CONDITIONS = ["base", "commit", "gates", "remote", "trunkUnder", "onto"] as const;
 
 const FIELDS_OF_EACH_EVENT = {
   RunSucceeded: ["base"],
@@ -16,10 +16,12 @@ const FIELDS_OF_EACH_EVENT = {
   RunBlockedOutside: ["base"],
   RunPostponed: ["base"],
   RequestCalledInvalid: ["base"],
-  "GatesPassed of a step": ["commit", "gates", "remote"],
-  "GatesPassed of a change": ["commit", "gates", "remote"],
-  "GatesPassed of an integration": ["commit", "gates", "remote"],
-  "GatesPassed of an entry": ["commit", "gates", "remote"],
+  "GatesPassed of a step": ["commit", "gates", "remote", "trunkUnder"],
+  "GatesPassed of a change": ["commit", "gates", "remote", "trunkUnder"],
+  "GatesPassed of an integration": ["commit", "gates", "remote", "trunkUnder"],
+  "GatesPassed of an entry": ["commit", "gates", "remote", "trunkUnder"],
+  GatesFailed: ["trunkUnder"],
+  GatesAskedAgain: ["trunkUnder"],
   StreamRebased: ["onto"],
 } as const;
 
@@ -55,6 +57,10 @@ function reportWithoutConditions(command: StreamCommand): StreamCommand {
   if (command.type === "ReportGates" && command.outcome.kind === "passed") {
     return { ...command, outcome: { kind: "passed" } };
   }
+  if (command.type === "ReportGates" && command.outcome.kind === "failed") {
+    const { trunkUnder: _, ...outcome } = command.outcome;
+    return { ...command, outcome };
+  }
   if (command.type === "ReportIntegration" && command.outcome.kind === "rebased") {
     return { ...command, outcome: { kind: "rebased", head: command.outcome.head } };
   }
@@ -71,6 +77,8 @@ function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_E
     case "RunBlockedOutside":
     case "RunPostponed":
     case "RequestCalledInvalid":
+    case "GatesFailed":
+    case "GatesAskedAgain":
     case "StreamRebased":
       return event.type;
     case "GatesPassed":
@@ -107,7 +115,7 @@ async function forEveryTurnOfTheWalks(judge: (turn: Turn) => void) {
   );
 }
 
-describe("the event of a run that ended, of gates that passed, or of a stream that was rebased", () => {
+describe("the event of a run that ended, of gates that passed or refused, or of a stream that was rebased", () => {
   it("holds exactly the conditions that its report said, and nothing for one that the report left out", async () => {
     await forEveryTurnOfTheWalks(({ command, events }) => {
       for (const event of events) {

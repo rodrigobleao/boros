@@ -55,8 +55,12 @@ export async function headOf(checkout: Bound): Promise<CommitId> {
   return CommitIdSchema.parse(await gitOutput(checkout.workTree, ["rev-parse", "HEAD"], checkout));
 }
 
-export async function commitWhereCheckoutLeftTrunk(checkout: Bound, trunk: string): Promise<CommitId> {
-  return CommitIdSchema.parse(await outputInside(checkout, ["merge-base", "HEAD", trunk]));
+export async function commitWhereCheckoutLeftTrunk(
+  checkout: Bound,
+  trunk: string,
+  commit = "HEAD",
+): Promise<CommitId> {
+  return CommitIdSchema.parse(await outputInside(checkout, ["merge-base", commit, trunk]));
 }
 
 /**

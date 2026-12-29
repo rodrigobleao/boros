@@ -1,6 +1,5 @@
-import { countWithNoun } from "@boros/application";
+import { countWithNoun, withoutTerminalSequences } from "@boros/application";
 import type { NamesOfParts, PartOfRequest } from "@boros/kernel";
-import { withoutTerminalSequences } from "../history/history.ts";
 
 export function describePartsOfDivided(parts: NamesOfParts): string {
   return withoutTerminalSequences(

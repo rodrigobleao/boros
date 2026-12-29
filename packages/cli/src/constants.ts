@@ -68,7 +68,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many
                           reached the trunk in the last day, and, while one cause stops the
-                          queue of the project, since when and why; then list the streams,
+                          queue of the project, since when and why, and, while a check refuses
+                          the trunk by itself, since when, what it reported and how many streams
+                          wait for it; then list the streams,
                           where each one is, what it consumed, what it spent beside its
                           forecast and the last answer of the analyst that read it once it
                           passed that
@@ -78,7 +80,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   summary [--days <n>] [--json]
                           list what boros did over the last days (one by default): the signals of
                           what a person should look at, what the daily readings found behind
-                          them, what reached the trunk, what stopped,
+                          them, what reached the trunk, the checks that refuse the trunk by
+                          itself, what stopped,
                           what ended above what its request lets into the trunk, what the
                           planners took for granted, what boros asked for by itself, which boros
                           runs, its starts and the updates of it that were refused, and what it

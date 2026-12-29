@@ -1,6 +1,12 @@
+import type { RunEnding } from "../agent/run-contract.ts";
 import type { LeftByWork } from "../agent/work.ts";
 import { RoundCutShort } from "../gates/gate-runner.ts";
 import type { Work } from "../ports.ts";
+
+export type WaysToEndRun = {
+  readonly say: (word: RunEnding) => void;
+  readonly kill: (gone: Error) => void;
+};
 
 export type LeftRunning = {
   readonly work: Work | undefined;

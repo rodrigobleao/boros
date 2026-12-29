@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "wish-list-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "wish-list",
+    "sequence": 13,
+    "causedBy": "wish-list-command-12",
+    "occurredAt": 1798000780000
+  },
+  "body": {
+    "type": "GatesAskedAgain",
+    "purpose": "change",
+    "gate": "verify",
+    "detail": "The check verify refused the work: 1 test of the wish list failed",
+    "trunkUnder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

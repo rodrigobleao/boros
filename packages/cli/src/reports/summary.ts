@@ -1,13 +1,15 @@
 import {
   countWithNoun,
+  describeRedTrunkToOwner,
   oneLine,
   type RefusedUpdate,
   type StartOfBoros,
   type WorkSummary,
+  withoutTerminalSequences,
 } from "@boros/application";
 import { MAX_SUMMARY_CHARS, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "../constants.ts";
-import { visibleLinesPrinted, withoutTerminalSequences } from "../history/history.ts";
+import { visibleLinesPrinted } from "../history/history.ts";
 import { earlierRunShown } from "../history/history-words.ts";
 import { costShown, looksShown, shortened, tokensShown } from "../shared/format.ts";
 import { describeRefusedMove } from "../updates/refused-update.ts";
@@ -117,6 +119,7 @@ export function summaryLines(found: WorkSummary): string[] {
     ...section("signals", "none", listLinesOfSignals(found)),
     ...section("daily readings", "none", listLinesOfReadings(found.readings)),
     ...section("reached the trunk", "nothing", merged),
+    ...found.checksThatRefuseTheTrunk.map(describeRedTrunkToOwner),
     ...section("stopped", "nothing", stopped),
     ...section("ended above what its request lets into the trunk", "nothing", above),
     ...section("divided into streams of their own, which is no failure", "nothing", divided),

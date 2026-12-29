@@ -1,5 +1,12 @@
-import { InstantSchema, linesOfStreamsReadyToEnter, type StreamId, type StreamWithLog } from "@boros/kernel";
+import {
+  type EntryLine,
+  InstantSchema,
+  linesOfStreamsReadyToEnter,
+  type StreamId,
+  type StreamWithLog,
+} from "@boros/kernel";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
+import { findStreamsAwayForTrunk } from "./check-on-trunk.ts";
 
 export type PositionInEntryLine = { readonly position: number; readonly streamsInLine: number };
 
@@ -29,19 +36,24 @@ export function hasIntegrationBegun(pending: PendingEffect): boolean {
   return isPartOfIntegration(pending) && pending.retryAt !== undefined;
 }
 
-function linesWithIntegrationsBegunFirst(
+async function readEntryLines(
+  tx: Pick<WorkTransaction, "checksOnTrunkOf">,
   streamsAsCreated: readonly StreamWithLog[],
   pending: readonly PendingEffect[],
-) {
+): Promise<EntryLine[]> {
+  const { waiting, returned } = await findStreamsAwayForTrunk(tx, pending);
+  const inLine = streamsAsCreated.filter(({ id }) => !waiting.has(id));
   const begun = pending.filter(hasIntegrationBegun).map(({ stream }) => stream);
-  return linesOfStreamsReadyToEnter(streamsAsCreated, new Set(begun));
+  return linesOfStreamsReadyToEnter(inLine, new Set(begun), returned);
 }
 
-export function streamsBehindFirstInLine(
+export async function streamsBehindFirstInLine(
+  tx: Pick<WorkTransaction, "checksOnTrunkOf">,
   open: readonly StreamWithLog[],
   pending: readonly PendingEffect[],
-): ReadonlySet<StreamId> {
-  return new Set(linesWithIntegrationsBegunFirst(open, pending).flatMap(({ behind }) => behind));
+): Promise<ReadonlySet<StreamId>> {
+  const lines = await readEntryLines(tx, open, pending);
+  return new Set(lines.flatMap(({ behind }) => behind));
 }
 
 export function waitsForTurnInLine(
@@ -55,9 +67,11 @@ export async function positionsInEntryLine(
   app: Pick<Application, "store">,
   streamsAsCreated: readonly StreamWithLog[],
 ): Promise<ReadonlyMap<StreamId, PositionInEntryLine>> {
-  const pending = await app.store.transaction((tx) => tx.pendingEffects());
+  const lines = await app.store.transaction(async (tx) =>
+    readEntryLines(tx, streamsAsCreated, await tx.pendingEffects()),
+  );
   return new Map(
-    linesWithIntegrationsBegunFirst(streamsAsCreated, pending).flatMap(({ first, behind }) => {
+    lines.flatMap(({ first, behind }) => {
       const inTurn = [first, ...behind];
       return inTurn.map((id, index) => [id, { position: index + 1, streamsInLine: inTurn.length }] as const);
     }),

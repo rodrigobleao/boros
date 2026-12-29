@@ -46,8 +46,17 @@ export {
   type OutcomeOfGateNotPassed,
   RoundCutShort,
 } from "./gates/gate-runner.ts";
+export {
+  describeRedTrunkAsFirstTold,
+  describeRedTrunkToOwner,
+  describeWaitForRedTrunk,
+  listRedTrunksOf,
+  MAX_REPORT_SHOWN_CHARS,
+  type RedTrunk,
+} from "./gates/red-trunk.ts";
 export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./gates/refusing-checks.ts";
 export {
+  type CheckOnTrunkKeeper,
   isCheckCoveredByCertainName,
   type RemoteChecks,
   type TrunkJudgement,
@@ -105,6 +114,7 @@ export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log/log
 export { saidBy, type Troubles } from "./log/troubles.ts";
 export { Turns } from "./log/turns.ts";
 export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./merge/change-record.ts";
+export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
 export type {
   AgentRuntime,
@@ -139,7 +149,6 @@ export {
   type ProjectConfig,
   ProjectConfigSchema,
 } from "./project/project.ts";
-export { writeInstantAsDate } from "./queue/own-work-for-stop.ts";
 export {
   isAnotherQueueStopStanding,
   isQueueStopStanding,
@@ -159,6 +168,7 @@ export {
   rehearseTrunk,
 } from "./queue/rehearsal.ts";
 export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./queue/rehearsal-finding.ts";
+export { listStandingQueueStops } from "./queue/tell-stopped-queues.ts";
 export { isGoOnOffered } from "./recovery/analyst-answer.ts";
 export { isStopOffered } from "./recovery/ladder-end-answer.ts";
 export { type IssueAnswer, IssueAnswerSchema } from "./reports/issue-answer.ts";
@@ -183,7 +193,6 @@ export {
   type Asked,
   type Asker,
   askForWork,
-  listStandingQueueStops,
   type Once,
   reportOn,
   type Shift,
@@ -220,4 +229,10 @@ export {
   MAX_PART_OF_KEY_CHARS,
   replaceLinesThatHoldKeys,
 } from "./shared/lines-that-hold-keys.ts";
-export { countWithNoun, oneLine } from "./shared/text.ts";
+export {
+  countWithNoun,
+  oneLine,
+  splitIntoVisibleLines,
+  withoutTerminalSequences,
+  writeInstantAsDate,
+} from "./shared/text.ts";

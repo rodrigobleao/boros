@@ -59,6 +59,7 @@ describe("a whole change that a check at the remote refuses for what the trunk g
         gate: "mutation",
         detail: REFUSED_BY_TEST,
         writtenBySteps: [0],
+        trunkUnder: app.world.memory.repository.lineOf(app.world.trunk).at(-2),
       },
     ]);
     expect(checks.judged).toHaveLength(2);

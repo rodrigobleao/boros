@@ -35,6 +35,24 @@ export function describeTrunkCommitUnder(name: string, make: MakeWorkspaces): vo
       expect(await workspaces.trunkCommitUnder(project, second)).toBe(await under.trunk());
     });
 
+    it("answers, for a candidate that was put on the newer trunk, that trunk and not the one under the workspace", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const start = await under.trunk();
+      const { path } = await workspaces.prepare(project, first);
+      await under.write(path, "model.txt", "a book\n");
+      const { commit } = await workspaces.candidate(project, first, roundOf(1));
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      const onNewer = await workspaces.onTrunk(project, first, commit);
+      const newer = await under.trunk();
+      await under.moveTrunk("README.md", "A shop, with better maps.\n");
+      await workspaces.trunkHead(project);
+
+      expect(await workspaces.trunkCommitUnder(project, first, onNewer)).toBe(newer);
+      expect(await workspaces.trunkCommitUnder(project, first, commit)).toBe(start);
+      expect(await workspaces.trunkCommitUnder(project, first)).toBe(start);
+    });
+
     it("answers a stream that was replanted the trunk it was put on, also once its work is sealed and the trunk moved again", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

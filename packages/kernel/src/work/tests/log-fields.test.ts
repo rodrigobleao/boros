@@ -26,6 +26,7 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "causeLiesIn",
   "newVersionRuns",
   "newVersion",
+  "trunkUnder",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -72,6 +73,7 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   base: NOT_COMMIT_IDS,
   commit: NOT_COMMIT_IDS,
   onto: NOT_COMMIT_IDS,
+  trunkUnder: NOT_COMMIT_IDS,
   corrects: NOT_STREAM_IDS,
   policyHash: NOT_POLICY_HASHES,
   borosCommit: NOT_COMMIT_IDS,

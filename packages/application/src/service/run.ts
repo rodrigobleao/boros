@@ -11,6 +11,7 @@ import {
   waitingForPlace,
 } from "@boros/kernel";
 import { passOverWaitGivenUp } from "../agent/closing.ts";
+import { tellRedTrunks } from "../gates/red-trunk.ts";
 import {
   DISK_LOOK_AGAIN_MS,
   type DiskReading,
@@ -76,7 +77,7 @@ async function readWhatMayGoOn(tx: WorkTransaction, open: readonly OpenStream[],
   const pending = await tx.pendingEffects();
   const isQueueStopped = await readStoppedQueues(tx, [...open, ...pending]);
   const held = findWhatStoppedQueuesHold(isQueueStopped, open, pending, underWay);
-  const behind = streamsBehindFirstInLine(open, pending);
+  const behind = await streamsBehindFirstInLine(tx, open, pending);
   return {
     isQueueStopped,
     behind,
@@ -243,6 +244,7 @@ export async function runUntilIdle(
     const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, underWay));
     const rehearsalDue = await rehearsals.findRehearsalDue(disk);
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
+    await tellRedTrunks(app);
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = carryOutUnlessClosing(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);

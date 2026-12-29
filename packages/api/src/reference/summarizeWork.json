@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/summary",
   "operation": {
     "operationId": "summarizeWork",
-    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, and what it consumed.",
+    "summary": "Lists what boros did over the last days: what reached the trunk, the checks that refuse the trunk by itself now and the streams that wait for it, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, and what it consumed.",
     "parameters": [
       {
         "name": "project",
@@ -144,6 +144,47 @@
                       }
                     },
                     "required": ["stream", "commit", "trunk", "at"],
+                    "additionalProperties": false
+                  }
+                },
+                "checksThatRefuseTheTrunk": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "project": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                      },
+                      "commit": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "gate": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "since": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "streams": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                        }
+                      },
+                      "detail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["project", "commit", "gate", "since", "streams", "detail"],
                     "additionalProperties": false
                   }
                 },
@@ -1878,6 +1919,7 @@
               "required": [
                 "window",
                 "merged",
+                "checksThatRefuseTheTrunk",
                 "stopped",
                 "aboveAutonomy",
                 "divided",

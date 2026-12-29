@@ -1,4 +1,4 @@
-import type { Answer, CommitId, Effect, GateOutcome, StreamId } from "@boros/kernel";
+import type { Answer, CommitId, Effect, EffectId, GateOutcome, StreamId } from "@boros/kernel";
 import {
   GateNameSchema,
   MAX_GATE_DETAIL_CHARS,
@@ -18,6 +18,13 @@ import type { EndingOfRound } from "./gate-runner.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
 import { isFirstWaitForSealedCommit, lastSealedCommit } from "./sealed-commit.ts";
+import {
+  describeRedTrunk,
+  findRedTrunkUnderRefusal,
+  goOnWaitingForTrunk,
+  nameRoundAfterWaits,
+  type WaitForTrunk,
+} from "./wait-for-trunk.ts";
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 export const MARK_OF_CUT_START = "[the start of the output is not shown]\n";
@@ -110,7 +117,7 @@ function namingWhatPassed(
   judged: { readonly commit: CommitId; readonly remote?: true },
 ): GateOutcome {
   if (outcome.kind !== "passed") return outcome;
-  return { kind: "passed", ...judged, gates: namesOfHeldGates(project) };
+  return { ...outcome, ...judged, gates: namesOfHeldGates(project) };
 }
 
 type RoundEffect = Extract<Effect, { kind: "RunGates" | "AwaitChecks" }>;
@@ -163,16 +170,20 @@ export async function carryOutGates(
 
 type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: CommitId };
 
+type RoundOfRemoteChecks = {
+  readonly history: readonly StoredEvent[];
+  readonly renewedAs: EffectId | undefined;
+};
+
 async function chooseCandidateForRemoteChecks(
   app: Pick<Application, "workspaces">,
   project: ProjectConfig,
   { stream, id }: PendingEffect,
-  history: readonly StoredEvent[],
+  { history, renewedAs }: RoundOfRemoteChecks,
 ): Promise<CommitsForRemoteChecks> {
-  const judgedHere = isStreamJustResumed(history)
-    ? undefined
-    : await app.workspaces.keptCandidate(project, stream);
-  const candidate = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, id));
+  const isJudgedAnew = renewedAs !== undefined || isStreamJustResumed(history);
+  const judgedHere = isJudgedAnew ? undefined : await app.workspaces.keptCandidate(project, stream);
+  const candidate = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, renewedAs ?? id));
   return { judged: candidate, sent: candidate };
 }
 
@@ -180,14 +191,15 @@ async function chooseSealedChangeForRemoteChecks(
   app: Pick<Application, "workspaces">,
   project: ProjectConfig,
   { stream, id }: PendingEffect,
-  history: readonly StoredEvent[],
+  { history, renewedAs }: RoundOfRemoteChecks,
 ): Promise<CommitsForRemoteChecks> {
   const sealed = lastSealedCommit(history);
   if (sealed === undefined) throw new Error(`No step of the stream ${stream} is sealed.`);
-  if (isFirstWaitForSealedCommit(history, sealed)) return { judged: sealed, sent: sealed };
+  if (renewedAs === undefined && isFirstWaitForSealedCommit(history, sealed))
+    return { judged: sealed, sent: sealed };
   // why: files that were written in the workspace after the seal are in no commit that enters the trunk; held by "holds the sealed files alone, and is another one each time, whatever was written in the workspace since"
   await app.workspaces.prepare(project, stream);
-  return { judged: sealed, sent: await app.workspaces.renewCandidate(project, stream, id) };
+  return { judged: sealed, sent: await app.workspaces.renewCandidate(project, stream, renewedAs ?? id) };
 }
 
 export async function nameStepsThatWroteRefusedLines(
@@ -217,24 +229,36 @@ export async function carryOutChecks(
   project: ProjectConfig,
   pending: PendingEffect,
   { purpose }: Pick<RoundEffect, "purpose">,
-): Promise<Answer> {
+): Promise<Answer | WaitForTrunk> {
   if (!project.checks) {
     return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfHeldGates(project) } };
   }
   const { stream } = pending;
-  const history = await app.store.transaction((tx) => tx.eventsOf(stream));
+  const { history, checks } = await app.store.transaction(async (tx) => ({
+    history: await tx.eventsOf(stream),
+    checks: await tx.checksOnTrunkOf(pending.origin),
+  }));
+  const waitedFor = checks.find(({ waiting }) => waiting.includes(pending.id));
+  if (waitedFor) return goOnWaitingForTrunk(app, project, waitedFor);
+  const renewedAs = nameRoundAfterWaits(app, pending, checks);
   const chooseCommits =
     purpose === "change" ? chooseSealedChangeForRemoteChecks : chooseCandidateForRemoteChecks;
-  const { judged, sent } = await chooseCommits(app, project, pending, history);
+  const { judged, sent } = await chooseCommits(app, project, pending, { history, renewedAs });
   const sentOnTrunk = await app.workspaces.onTrunk(project, stream, sent);
   const there = await remotelyChecked(app, project, stream, sentOnTrunk);
   const isWholeChangeRefused = there.kind === "failed" && purpose !== "step";
   const answered = isWholeChangeRefused
     ? await nameStepsThatWroteRefusedLines(app, project, stream, { judged: sentOnTrunk, history }, there)
     : there;
-  const outcome = namingWhatPassed(answered, project, { commit: judged, remote: true });
-  return {
-    type: "ReportGates",
-    outcome: cutDetailToReportLength(outcome, MAX_REMOTE_REFUSAL_DETAIL_CHARS),
-  };
+  const refused = { sent, judged: sentOnTrunk, history };
+  const trunk =
+    answered.kind === "failed"
+      ? await findRedTrunkUnderRefusal(app, project, pending, { refusal: answered, ...refused })
+      : undefined;
+  if (trunk?.kind === "waits") return trunk.wait;
+  const named = namingWhatPassed(answered, project, { commit: judged, remote: true });
+  const toldOfTrunk = trunk?.kind === "red_before_stream" ? `\n${describeRedTrunk(trunk.red)}` : "";
+  const outcome = cutDetailToReportLength(named, MAX_REMOTE_REFUSAL_DETAIL_CHARS - toldOfTrunk.length);
+  if (outcome.kind !== "failed") return { type: "ReportGates", outcome };
+  return { type: "ReportGates", outcome: { ...outcome, detail: `${outcome.detail}${toldOfTrunk}` } };
 }

@@ -1,0 +1,10 @@
+{
+  "type": "ReportGates",
+  "ask": 6,
+  "outcome": {
+    "kind": "passed",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "remote": true,
+    "trunkUnder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

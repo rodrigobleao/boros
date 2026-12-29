@@ -70,4 +70,37 @@ export function describeOnTrunk(name: string, make: MakeWorkspaces): void {
       expect((await workspaces.changes(project, first, sealed)).paths).toEqual(["model.txt"]);
     });
   });
+
+  describe(`${name}, offering the trunk to the checks by itself`, () => {
+    it("makes a commit on top of the trunk with its files, the same one for the same round and another for another", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await workspaces.prepare(project, first);
+      const trunk = await workspaces.trunkHead(project);
+      const offered = await workspaces.offerTrunk(project, trunk, roundOf(1));
+
+      expect(offered).not.toBe(trunk);
+      expect(await workspaces.offerTrunk(project, trunk, roundOf(1))).toBe(offered);
+      expect(await workspaces.offerTrunk(project, trunk, roundOf(2))).not.toBe(offered);
+      expect(await workspaces.trunkCommitUnder(project, first, offered)).toBe(trunk);
+      expect((await workspaces.changes(project, first, offered)).paths).toEqual([]);
+      for (const [path, content] of Object.entries(STARTING_FILES))
+        expect(await workspaces.trunkFile(project, path, offered)).toBe(content);
+    });
+
+    it("leaves the trunk where it is, and what a stream offers", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const { path } = await workspaces.prepare(project, first);
+      await under.write(path, "model.txt", "a book\n");
+      const { commit } = await workspaces.candidate(project, first, roundOf(1));
+      await workspaces.offer(project, first, commit);
+      const trunk = await workspaces.trunkHead(project);
+      await workspaces.offerTrunk(project, trunk, roundOf(2));
+
+      expect(await workspaces.trunkHead(project)).toBe(trunk);
+      expect(await under.trunk()).toBe(trunk);
+      expect(await under.offered(first)).toBe(commit);
+    });
+  });
 }

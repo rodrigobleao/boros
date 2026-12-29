@@ -1,11 +1,12 @@
 import { type Instant, InstantSchema, MS_PER_MINUTE, type Policy } from "@boros/kernel";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
+import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { writeInstantAsDate } from "./own-work-for-stop.ts";
+import { writeInstantAsDate } from "../shared/text.ts";
 import { isQueueStopStanding, type QueueStop } from "./queue-stop.ts";
 import { writeNoticeOfQueueStop } from "./queue-stop-notice.ts";
-import { describeFailureToRecord, originOfProject } from "./rehearse-stopped-queue.ts";
+import { describeFailureToRecord } from "./rehearse-stopped-queue.ts";
 
 type QueueOfProject = { readonly project: ProjectConfig; readonly stop: QueueStop | undefined };
 
@@ -13,7 +14,7 @@ type StopToTell = { readonly project: ProjectConfig; readonly stop: QueueStop; r
 
 type KeptOfNotice = Pick<QueueStop, "ownerToldAt"> | Pick<QueueStop, "lastNoticeNotTakenAt">;
 
-export async function readQueuesOfProjects(
+async function readQueuesOfProjects(
   { projects }: Pick<Application, "projects">,
   tx: Pick<WorkTransaction, "queueStopsOf">,
 ): Promise<QueueOfProject[]> {
@@ -23,6 +24,13 @@ export async function readQueuesOfProjects(
     queues.push({ project, stop: stops.find(isQueueStopStanding) });
   }
   return queues;
+}
+
+export function listStandingQueueStops(app: Pick<Application, "store" | "projects">): Promise<QueueStop[]> {
+  return app.store.transaction(async (tx) => {
+    const queues = await readQueuesOfProjects(app, tx);
+    return queues.flatMap(({ stop }) => stop ?? []);
+  });
 }
 
 function noticeDueAt({ since, lastNoticeNotTakenAt }: QueueStop, { revisit }: Policy): Instant {

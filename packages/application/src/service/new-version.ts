@@ -9,8 +9,8 @@ import { type CommandResult, handleCommand, systemCommandMeta } from "../log/han
 import { logOf } from "../log/log.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, Origin } from "../ports.ts";
+import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { originOfProject } from "../queue/rehearse-stopped-queue.ts";
 
 const TROUBLE_SUBJECT_OF_CODE_OF_BOROS = "the code of this boros";
 

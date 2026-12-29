@@ -50,6 +50,7 @@ export function describeKeptCandidates(name: string, make: MakeWorkspaces): void
       expect(renewed).not.toBe(taken.commit);
       expect(await workspaces.renewCandidate(project, first, roundOf(2))).toBe(renewed);
       expect(await workspaces.renewCandidate(project, first, roundOf(3))).not.toBe(renewed);
+      expect(await workspaces.renewCandidate(project, first, roundOf(2))).toBe(renewed);
       const folder = await workspaces.export(project, first, renewed);
       expect(await under.read(folder, "model.txt")).toBe("a book\n");
       expect(await under.read(folder, "late.txt")).toBeUndefined();

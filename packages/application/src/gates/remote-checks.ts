@@ -1,6 +1,7 @@
-import type { CommitId, GateOutcome, Place, StreamId } from "@boros/kernel";
+import type { CommitId, EffectId, GateOutcome, Place, StreamId } from "@boros/kernel";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
-import type { Application } from "../ports.ts";
+import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
+import type { Application, Awaitable, Origin } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
 export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
@@ -13,6 +14,15 @@ export interface RemoteChecks {
   judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement>;
 }
 
+export interface TrunkOfferer {
+  offerTrunk(project: ProjectConfig, trunk: CommitId, round: EffectId): Promise<CommitId>;
+}
+
+export interface CheckOnTrunkKeeper {
+  keepCheckOnTrunk(check: CheckOnTrunk): Awaitable<void>;
+  checksOnTrunkOf(origin: Origin): Awaitable<CheckOnTrunk[]>;
+}
+
 export async function remotelyChecked(
   app: Pick<Application, "workspaces" | "checks">,
   project: ProjectConfig,
@@ -22,13 +32,21 @@ export async function remotelyChecked(
   if (await app.workspaces.hasFilesPassedByRemoteChecks(project, stream, judged)) return { kind: "passed" };
   await app.workspaces.offer(project, stream, judged);
   const outcome = await app.checks.judge(project, judged);
+  if (outcome.kind === "could_not_run") return outcome;
+  const trunkUnder = await app.workspaces.trunkCommitUnder(project, stream, judged);
   if (outcome.kind === "passed") {
     await app.workspaces.keepFilesPassedByRemoteChecks(project, stream, judged);
+    return { ...outcome, trunkUnder };
   }
-  if (outcome.kind !== "failed" || outcome.certain !== undefined) return outcome;
-  const { gate } = outcome;
-  const isCertain = project.checks?.certain.some((name) => isCheckCoveredByCertainName(gate, name));
-  return isCertain ? { ...outcome, certain: true } : outcome;
+  const isCertain = outcome.certain === undefined && isCertainCheck(project, outcome.gate);
+  return { ...outcome, ...(isCertain ? { certain: true } : {}), trunkUnder };
+}
+
+export function isCertainCheck(
+  { checks }: Pick<ProjectConfig, "checks">,
+  checkName: string,
+): boolean | undefined {
+  return checks?.certain.some((name) => isCheckCoveredByCertainName(checkName, name));
 }
 
 export function isCheckCoveredByCertainName(checkName: string, certainName: string): boolean {

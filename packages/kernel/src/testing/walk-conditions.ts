@@ -61,6 +61,10 @@ export function baseReportedAt(turn: number, commit: CommitId) {
   return turn % 3 === 0 ? {} : { base: commit };
 }
 
+function trunkUnderAt(turn: number, commit: CommitId) {
+  return turn % 11 < 4 ? {} : { trunkUnder: commit };
+}
+
 function passedAt(turn: number, commit: CommitId): GateOutcome {
   const gates = [undefined, [], ["types", "tests"]][turn % 3];
   return {
@@ -68,6 +72,7 @@ function passedAt(turn: number, commit: CommitId): GateOutcome {
     ...(turn % 5 < 2 ? {} : { commit }),
     ...(gates === undefined ? {} : { gates }),
     ...(turn % 7 < 3 ? {} : { remote: true }),
+    ...trunkUnderAt(turn, commit),
   };
 }
 
@@ -103,8 +108,9 @@ export function diagnosedAt(turn: number): DiagnosisOutcome {
   return { kind: "diagnosed", ...DIAGNOSIS, ...partOfBorosNamedAt(turn) };
 }
 
-function refusedAt(turn: number): GateOutcome {
-  return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` };
+function refusedAt(turn: number, commit: CommitId): GateOutcome {
+  const detail = `1 test failed at turn ${turn}`;
+  return { kind: "failed", gate: "tests", detail, ...trunkUnderAt(turn, commit) };
 }
 
 function couldNotRunAt(turn: number): GateOutcome {
@@ -117,7 +123,7 @@ export function gatesReportsAt(
   commit: CommitId,
   awaits: "gates" | "checks",
 ): StreamCommand[] {
-  const ofTheRound = [passedAt(turn, commit), refusedAt(turn), couldNotRunAt(turn)].map(
+  const ofTheRound = [passedAt(turn, commit), refusedAt(turn, commit), couldNotRunAt(turn)].map(
     (outcome) => ({ type: "ReportGates", ask, outcome }) as const,
   );
   return awaits === "checks" ? ofTheRound : [...ofTheRound, { type: "ReportLocalGatesPassed", ask }];

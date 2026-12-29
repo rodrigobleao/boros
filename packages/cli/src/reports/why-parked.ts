@@ -1,5 +1,4 @@
-import { oneLine } from "@boros/application";
-import { withoutTerminalSequences } from "../history/history.ts";
+import { oneLine, withoutTerminalSequences } from "@boros/application";
 
 const IT_REPORTED = " It reported: ";
 

@@ -17,6 +17,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { gateRefusalBehindPark } from "../gates/gate-refusal-behind-park.ts";
+import { type RedTrunk, RedTrunkSchema } from "../gates/red-trunk.ts";
 import {
   EMPTY_INSTALLATION_SUMMARY,
   InstallationSummarySchema,
@@ -73,6 +74,7 @@ export const WorkSummarySchema = z.object({
       at: InstantSchema,
     }),
   ),
+  checksThatRefuseTheTrunk: z.array(RedTrunkSchema).default([]),
   /** The streams that are parked now and stopped inside the window, but for the ones of the next list. */
   stopped: z.array(
     z.object({
@@ -289,6 +291,7 @@ export function summaryOf(
   until: Instant,
   recorded = NO_RECORDED_LOOKS,
   installationRecords = NO_INSTALLATION_RECORDS,
+  checksThatRefuseTheTrunk: RedTrunk[] = [],
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
@@ -301,6 +304,7 @@ export function summaryOf(
   return {
     window: { since, until },
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
+    checksThatRefuseTheTrunk,
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),
     aboveAutonomy: parked.flatMap(({ aboveAutonomy }) => aboveAutonomy ?? []).sort(byTime),
     divided: histories.flatMap((history) => listDivisionsInWindow(history, inWindow)).sort(byTime),

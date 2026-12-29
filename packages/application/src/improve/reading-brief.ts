@@ -1,8 +1,8 @@
 import { clipTo } from "../agent/ask-runtime.ts";
-import { writeInstantAsDate } from "../queue/own-work-for-stop.ts";
 import type { Days, Signal, SignalsLeftOut } from "../reports/signal.ts";
 import type { StreamsTold } from "../rounds/streams-told.ts";
 import { describeHowToReadTrunk } from "../rounds/trunk-told.ts";
+import { writeInstantAsDate } from "../shared/text.ts";
 import { MAX_FINDINGS_OF_READING } from "./reading-answer.ts";
 import { describeHistories, type HistoriesTold } from "./reading-histories.ts";
 

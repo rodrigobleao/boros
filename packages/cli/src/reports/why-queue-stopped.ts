@@ -1,6 +1,5 @@
-import { type QueueStop, writeInstantAsDate } from "@boros/application";
+import { type QueueStop, splitIntoVisibleLines, writeInstantAsDate } from "@boros/application";
 import { MAX_STATUS_DETAIL_CHARS } from "../constants.ts";
-import { splitIntoVisibleLines } from "../history/history.ts";
 import { shortened } from "../shared/format.ts";
 
 function joinVisibleLines(text: string): string {

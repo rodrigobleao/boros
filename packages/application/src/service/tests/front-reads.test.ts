@@ -2,6 +2,7 @@ import { ActorIdSchema, MS_PER_DAY, NO_USAGE, StreamIdSchema } from "@boros/kern
 import { describe, expect, it } from "vitest";
 import type { Application } from "../../ports.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
+import { listStandingQueueStops } from "../../queue/tell-stopped-queues.ts";
 import { handClock } from "../../testing/clocks.ts";
 import { directoryOf, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
@@ -11,7 +12,6 @@ import { lookAt } from "../../testing/stored.ts";
 import {
   type Asker,
   askForWork,
-  listStandingQueueStops,
   reportOn,
   streamOf,
   streamsOf,

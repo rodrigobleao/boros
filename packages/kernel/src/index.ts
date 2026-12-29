@@ -73,6 +73,7 @@ export {
   isSameSharedCause,
   type SharedCause,
 } from "./scheduling/shared-cause.ts";
+export { isTrunkSuspected, type RemoteRefusal } from "./scheduling/suspected-trunk.ts";
 export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {
   type ActorId,

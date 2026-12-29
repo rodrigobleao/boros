@@ -152,7 +152,7 @@ describe("the signals of a summary, as a person reads them", () => {
 
   it("are named first among what the usage text says of the command", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "summary [--days <n>] [--json] list what boros did over the last days (one by default): the signals of what a person should look at, what the daily readings found behind them, what reached the trunk, what stopped, what ended above what its request lets into the trunk, what the planners took for granted, what boros asked for by itself, which boros runs, its starts and the updates of it that were refused, and what it consumed history <stream>",
+      "summary [--days <n>] [--json] list what boros did over the last days (one by default): the signals of what a person should look at, what the daily readings found behind them, what reached the trunk, the checks that refuse the trunk by itself, what stopped, what ended above what its request lets into the trunk, what the planners took for granted, what boros asked for by itself, which boros runs, its starts and the updates of it that were refused, and what it consumed history <stream>",
     );
   });
 });

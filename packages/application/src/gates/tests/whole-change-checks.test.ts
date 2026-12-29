@@ -67,6 +67,7 @@ async function roundsPassed(app: TestApplication) {
 const orderOf = ({ world }: TestApplication) =>
   world.log.flatMap((line) => /^(gates|commit|offer|review|merge)/.exec(line)?.[0] ?? []);
 
+const onTrunk = { trunkUnder: FakeWorld.commit(0) };
 const passedHere = { type: "GatesPassed", purpose: "step", gates: ["tests"] };
 const passedWhole = { type: "GatesPassed", purpose: "change", gates: ["tests"], remote: true };
 
@@ -91,7 +92,6 @@ describe("a stream of three steps whose project names checks at its remote", () 
   it("has the forge asked once, about the commit of its last seal, before the review, and no step says that the remote passed", async () => {
     const checks = new ChecksWithTrunkReadApart();
     const app = await deliver(threeSteps, checks);
-
     const step = ["gates", "commit"];
     expect(orderOf(app)).toEqual([...step, ...step, ...step, "offer", "review", "merge"]);
     const sealed = (await commitsSealed(app)).at(-1);
@@ -100,7 +100,7 @@ describe("a stream of three steps whose project names checks at its remote", () 
     const candidates = app.world.candidates.taken.map(({ commit }) => commit);
     expect(await roundsPassed(app)).toStrictEqual([
       ...candidates.map((commit) => ({ ...passedHere, commit })),
-      { ...passedWhole, commit: sealed },
+      { ...passedWhole, ...onTrunk, commit: sealed },
     ]);
   });
 
@@ -113,7 +113,7 @@ describe("a stream of three steps whose project names checks at its remote", () 
     const candidates = app.world.candidates.taken.map(({ commit }) => commit);
     expect(checks.judged).toEqual(candidates);
     expect(await roundsPassed(app)).toStrictEqual([
-      ...candidates.map((commit) => ({ ...passedHere, commit, remote: true })),
+      ...candidates.map((commit) => ({ ...passedHere, ...onTrunk, commit, remote: true })),
       { ...passedWhole, commit: (await commitsSealed(app)).at(-1) },
     ]);
   });
@@ -167,6 +167,7 @@ describe("a committed change that goes back to a run", () => {
     expect(orderOf(app)).toEqual([...beforeItsReview, "gates", "commit", "offer", "review", "merge"]);
     expect(checks.judged).toEqual((await commitsSealed(app)).slice(1));
     expect(await eventsOf(app)).toContainEqual({
+      ...onTrunk,
       type: "GatesFailed",
       purpose: "change",
       gate: "mutation",
@@ -199,7 +200,7 @@ describe("the commit that the remote is asked about when it is asked again about
     const { repository } = world.memory;
     for (const commit of renewed) expect(repository.filesOf(commit)).toEqual(repository.filesOf(world.trunk));
     expect(repository.filesOf(world.trunk).has("late.txt")).toBe(false);
-    expect((await roundsPassed(app)).at(-1)).toStrictEqual({ ...passedWhole, commit: sealed });
+    expect((await roundsPassed(app)).at(-1)).toStrictEqual({ ...passedWhole, ...onTrunk, commit: sealed });
     expect(world.rounds).toHaveLength(2);
   });
 

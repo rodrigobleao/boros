@@ -1,11 +1,4 @@
-import {
-  type Instant,
-  isCancelledOrToldToStop,
-  isSameSharedCause,
-  type StreamId,
-  StreamIdSchema,
-} from "@boros/kernel";
-import { z } from "zod";
+import { isCancelledOrToldToStop, isSameSharedCause, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
@@ -13,7 +6,7 @@ import { readStreamBehindName } from "../log/named-streams.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { commandOf } from "../requests/request.ts";
-import { fitNameOfStream, OWN_STREAM_PREFIX, oneLine } from "../shared/text.ts";
+import { fitNameOfStream, OWN_STREAM_PREFIX, oneLine, writeInstantAsDate } from "../shared/text.ts";
 import type { QueueStop } from "./queue-stop.ts";
 
 type Opener = Pick<Application, "clock" | "ids" | "policy" | "projects" | "startConditions">;
@@ -30,10 +23,6 @@ function quoteFirstLines({ firstLines }: QueueStop): string[] {
     .filter((line) => line !== "")
     .map((line) => clipTo(line, MAX_QUOTED_LINE_CHARS));
   return lines.length === 0 ? [SAID_NOTHING] : lines;
-}
-
-export function writeInstantAsDate(instant: Instant): string {
-  return z.coerce.date().parse(instant).toISOString();
 }
 
 function writeIntentForStop({ gate, project, since }: QueueStop, quoted: readonly string[]): string {

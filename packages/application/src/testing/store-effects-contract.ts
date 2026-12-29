@@ -96,6 +96,19 @@ export function describeEffectsInStore(
       await store.close();
     });
 
+    it("has no instant for the next try of an effect once it is taken away, also after a process starts again", async () => {
+      const first = await open();
+      const [freed, other] = [effect("effect-1", "stream-a"), effect("effect-2", "stream-b")];
+      await first.transaction((tx) => tx.enqueue([freed, other]));
+      for (const { id } of [freed, other]) await first.transaction((tx) => tx.postponeEffect(id, LATER));
+      await first.transaction((tx) => tx.postponeEffect(freed.id));
+      await first.transaction((tx) => tx.postponeEffect(freed.id));
+      const store = await again(first);
+      const kept = await store.transaction((tx) => tx.pendingEffects());
+      expect(kept).toStrictEqual([freed, { ...other, retryAt: LATER }]);
+      await store.close();
+    });
+
     it("keeps a completed effect completed when it is postponed, as a process that died in between does", async () => {
       const store = await open();
       const pending = effect("effect-1", "stream-a");

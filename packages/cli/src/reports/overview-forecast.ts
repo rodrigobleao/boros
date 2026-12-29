@@ -1,7 +1,6 @@
-import { oneLine, type StoredEvent } from "@boros/application";
+import { oneLine, type StoredEvent, withoutTerminalSequences } from "@boros/application";
 import { ABSENT, evolve, type StreamState } from "@boros/kernel";
 import { MAX_STATUS_DETAIL_CHARS } from "../constants.ts";
-import { withoutTerminalSequences } from "../history/history.ts";
 import { costShown, shortened } from "../shared/format.ts";
 
 type StreamWithPlan = Extract<StreamState, { readonly plan: unknown }>;

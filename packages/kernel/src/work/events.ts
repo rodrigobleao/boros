@@ -24,13 +24,14 @@ import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { requestFields } from "./request-fields.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
-  ChangeFailureSchema,
   DiagnosisSchema,
+  DoubtInRoundSchema,
   FeedbackSchema,
   FindingsSchema,
   GateFailureSchema,
   GatePassSchema,
   HoldSchema,
+  RefusalInRoundSchema,
   RouteSchema,
   RunUsageSchema,
   SessionRefSchema,
@@ -148,12 +149,12 @@ export const stepEventSchemas = [
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
   z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema, ...GatePassSchema.shape }),
-  z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...ChangeFailureSchema.shape }),
+  z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...RefusalInRoundSchema.shape }),
   /**
    * The gates refused the work, and that does not count yet: they are asked again on the same work.
    * A check that fails now and then is not the work being wrong.
    */
-  z.object({ type: z.literal("GatesAskedAgain"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
+  z.object({ type: z.literal("GatesAskedAgain"), purpose: GatePurposeSchema, ...DoubtInRoundSchema.shape }),
   z.object({ type: z.literal("GatesCouldNotRun"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
   z.object({
     type: z.literal("StepRetryGranted"),

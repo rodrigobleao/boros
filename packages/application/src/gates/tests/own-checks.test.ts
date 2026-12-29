@@ -109,6 +109,7 @@ describe("the gates of a step whose candidate adds a key", () => {
       outcome: {
         kind: "passed",
         commit: "0000000000000000000000000000000000000001",
+        trunkUnder: "0000000000000000000000000000000000000000",
         gates: ["tests"],
         remote: true,
       },
