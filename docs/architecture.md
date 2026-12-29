@@ -1399,6 +1399,7 @@ There are four kinds, in this order, and each signal says how many streams it is
   A session shorter than `MS_PER_SECOND` is judged as one that took that long.
 
 - `refused_test_file`: the path of one test file in what the gates printed when they refused, or were asked again, in `FEWEST_STREAMS_REFUSED` streams or more, the most streams first.
+  A file that the mutation gate names only as left out, because it fails with the code as it is or because it was not run there, does not count.
 
 A cause is the reason of the park with the first words of its detail, cut at `MAX_CAUSE_CHARS`, and it is one when those words are the same but for ids, commits, addresses and numbers, as `evenOutIdsAndNumbers` of the kernel evens them out.
 A summary holds `MAX_SIGNALS_OF_A_KIND` signals of a kind at most, and `signalsLeftOut` says, by kind, how many more there were.

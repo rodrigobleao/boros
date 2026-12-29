@@ -1,6 +1,7 @@
 import type { StreamId } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
 import { type Days, nameFirstStreams, type SignalOfKind } from "./signal.ts";
+import { dropTestsLeftOutByMutation } from "./tests-left-out-by-mutation.ts";
 
 export const FEWEST_STREAMS_REFUSED = 3;
 
@@ -11,7 +12,8 @@ const WORD_OF_PATH_CHARACTERS = /[^\s"'`<>|*,;:=()]+/g;
 const NAME_OF_TEST_FILE = /[^/]\.(?:test|spec)\.[^/]+$/;
 
 function listTestFilesNamedIn(printed: string): string[] {
-  const words = printed.replace(COLOR_CODE, "").match(WORD_OF_PATH_CHARACTERS) ?? [];
+  const told = dropTestsLeftOutByMutation(printed.replace(COLOR_CODE, ""));
+  const words = told.match(WORD_OF_PATH_CHARACTERS) ?? [];
   return words.map((word) => word.replace(/\.+$/, "")).filter((word) => NAME_OF_TEST_FILE.test(word));
 }
 

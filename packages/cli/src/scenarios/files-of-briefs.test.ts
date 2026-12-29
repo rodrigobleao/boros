@@ -23,6 +23,12 @@ const MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG = [
   nameWords("KEY_KINDS", "packages/kernel/src/keys/formats.ts"),
   nameWords("PATTERN_OF_KEY_KIND", "packages/kernel/src/keys/formats.ts"),
 ];
+const WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED = [
+  "HEADINGS_ABOVE_NAMES",
+  "START_OF_CLOSING_SENTENCE",
+  "WORDS_BETWEEN_COUNT_AND_NAMES",
+  "findPlaceOfLeftOutNames",
+].map((name) => nameWords(name, inApplication("reports/tests-left-out-by-mutation")));
 const JUDGING_OF_THE_ANSWER_OF_THE_READER = {
   path: inApplication("improve/reading-findings"),
   name: "judgeReadingAnswer",
@@ -74,6 +80,7 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     reachedAndToldToNoAgent: [
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+      ...WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED,
     ],
     toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
   },
