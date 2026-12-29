@@ -74,11 +74,12 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
   summary [--days <n>] [--json]
-                          list what boros did over the last days (one by default): what reached
-                          the trunk, what stopped, what ended above what its request lets into
-                          the trunk, what the planners took for granted, what boros asked for by
-                          itself, which boros runs, its starts and the updates of it that were
-                          refused, and what it consumed
+                          list what boros did over the last days (one by default): the signals of
+                          what a person should look at, what reached the trunk, what stopped,
+                          what ended above what its request lets into the trunk, what the
+                          planners took for granted, what boros asked for by itself, which boros
+                          runs, its starts and the updates of it that were refused, and what it
+                          consumed
   history <stream>        show what happened to one stream, event by event: who asked for it,
                           runs, gates, tier, reviews, why it was parked, and what each session
                           consumed

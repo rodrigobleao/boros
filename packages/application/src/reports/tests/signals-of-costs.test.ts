@@ -140,7 +140,8 @@ describe("the usual cost of a session a minute", () => {
 
   it("counts no session whose cost was lost, and no event that is not the end of one", () => {
     expect(withOneMore(SINCE - 1, ran(0, MS_PER_MINUTE, { notKnown: true }))).toEqual([]);
-    for (const body of [opened, planned(), parked("It stopped.")]) {
+    const plannedByNoSession = { ...planned(), usage: undefined };
+    for (const body of [opened, planned(), plannedByNoSession, parked("It stopped.")]) {
       expect(withOneMore(SINCE - 1, body)).toEqual([]);
     }
   });

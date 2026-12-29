@@ -1355,8 +1355,10 @@ It lists the streams that were divided inside the window, each with its intent, 
 What the planner of a divided stream took for granted is told once, under that stream, though each part carries it for its reviewer; what a later planner of one part took for granted is told under that part.
 
 The summary holds the signals of its days: the few things that a person should look at.
-A program reads them from the log each time, in `packages/application/src/reports/signals.ts`: no model is asked, nothing is stored, and the same log and the same days give the same signals.
-There are four kinds, in this order, and each signal says how many streams it is about and names five of them at most.
+A program finds them in the log each time, in `packages/application/src/reports/signals.ts`: no model is asked, nothing is stored, and the same log and the same days give the same signals.
+They start no work and send no notice: they are only shown, to whoever asks for the summary.
+`boros summary` prints them right after its first line, one line for each, and then how many of each kind were left out; `--json` and the API give them as they are, in `signals` and `signalsLeftOut`.
+There are four kinds, in this order, and each signal says how many streams it is about and names `MAX_STREAMS_NAMED` of them at most.
 
 - `waited_for_person`: the hours that parked streams waited until a person, and not boros, took them up or let them in, one signal for each cause, the most hours first.
   Only the time inside the days counts, also of a park that came before them.
@@ -1366,14 +1368,14 @@ There are four kinds, in this order, and each signal says how many streams it is
   A stream parked behind another is counted under what had parked the first stream of its chain by then, which the event of its park names, and is never a signal of its own.
   A park as `cancelled` or `needs_authorization` is no trouble, so it is not told here.
 
-- `costly_session`: a session that cost a dollar or more, and more than five times as much a minute as the median session of the seven days before, the dearest first.
-  That median leaves out the sessions of less than thirty seconds and those whose cost was lost, and with fewer than twenty left there is no such signal.
-  A session of less than a second is judged as one of a second.
+- `costly_session`: a session that cost at least `LEAST_COST_TOLD_MICRO_USD`, and a minute of which cost more than `TIMES_THE_USUAL_COST` times that of the median session of the `DAYS_OF_THE_USUAL_COST` days before those of the summary, the dearest first.
+  That median leaves out the sessions shorter than `SHORTEST_USUAL_SESSION_MS` and those whose cost was lost, and with fewer than `FEWEST_USUAL_SESSIONS` left there is no such signal.
+  A session shorter than `MS_PER_SECOND` is judged as one that took that long.
 
-- `refused_test_file`: the path of one test file in what the gates printed when they refused, or were asked again, in three streams or more, the most streams first.
+- `refused_test_file`: the path of one test file in what the gates printed when they refused, or were asked again, in `FEWEST_STREAMS_REFUSED` streams or more, the most streams first.
 
-A cause is the reason of the park with the first words of its detail, and it is one when those words are the same but for ids, commits, addresses and numbers, as `evenOutIdsAndNumbers` of the kernel evens them out.
-A summary holds five signals of a kind at most, and `signalsLeftOut` says, by kind, how many more there were.
+A cause is the reason of the park with the first words of its detail, cut at `MAX_CAUSE_CHARS`, and it is one when those words are the same but for ids, commits, addresses and numbers, as `evenOutIdsAndNumbers` of the kernel evens them out.
+A summary holds `MAX_SIGNALS_OF_A_KIND` signals of a kind at most, and `signalsLeftOut` says, by kind, how many more there were.
 
 ## A pull request as the record of a change
 

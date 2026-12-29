@@ -1,4 +1,4 @@
-import { reportOn, summaryOver } from "@boros/application";
+import { reportOn, summaryOver, WorkSummarySchema } from "@boros/application";
 import { RuntimeNameSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { type Call, ENDED_WELL, SHOP, said, useCommandLineBench } from "../../testing/command-line-bench.ts";
@@ -120,6 +120,26 @@ describe("boros summary", () => {
     expect(bench.calls).toStrictEqual(
       bench.callsAroundApplication(["summaryOver", bench.app, SHOP, 7], ...said(JSON.stringify(summary))),
     );
+  });
+
+  it("says the signals as they are with --json, also what a gate printed to command a terminal", async () => {
+    const bench = benchOfTest();
+    const signals = [
+      {
+        kind: "refused_test_file",
+        streams: { count: 3, named: ["a", "b", "c"] },
+        path: "\u001b[2Ja.test.ts",
+      },
+    ];
+    const signalsLeftOut = [{ kind: "refused_test_file", count: 1 }];
+    const summary = WorkSummarySchema.parse({
+      ...(await summaryOver(bench.app, SHOP, 1)),
+      signals,
+      signalsLeftOut,
+    });
+    await bench.carryOut(["summary", "--json", ...bench.ofShop], { summaryOver: async () => summary });
+    const [line] = bench.calls.filter(isLineOfOutput);
+    expect(JSON.parse(String(line?.[1]))).toMatchObject({ signals, signalsLeftOut });
   });
 });
 

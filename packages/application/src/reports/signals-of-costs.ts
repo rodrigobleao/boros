@@ -34,13 +34,11 @@ function listSessionsOfKnownCost(history: readonly StoredEvent[]): Session[] {
   });
 }
 
-function findUsualCostBefore(sessions: readonly Session[], since: Instant): number | undefined {
+function listUsualCostsBefore(sessions: readonly Session[], since: Instant): number[] {
   const from = since - DAYS_OF_THE_USUAL_COST * MS_PER_DAY;
-  const usual = sessions.filter(
-    ({ at, durationMs }) => at >= from && at < since && durationMs >= SHORTEST_USUAL_SESSION_MS,
-  );
-  if (usual.length < FEWEST_USUAL_SESSIONS) return undefined;
-  return medianOf(usual.map(({ microUsdPerMinute }) => microUsdPerMinute));
+  return sessions
+    .filter(({ at, durationMs }) => at >= from && at < since && durationMs >= SHORTEST_USUAL_SESSION_MS)
+    .map(({ microUsdPerMinute }) => microUsdPerMinute);
 }
 
 export function findCostlySessions(
@@ -48,8 +46,9 @@ export function findCostlySessions(
   { since, until }: Days,
 ): SignalOfKind<"costly_session">[] {
   const sessions = histories.flatMap(listSessionsOfKnownCost);
-  const usual = findUsualCostBefore(sessions, since);
-  if (usual === undefined) return [];
+  const usualCosts = listUsualCostsBefore(sessions, since);
+  const usual = medianOf(usualCosts);
+  if (usual === undefined || usualCosts.length < FEWEST_USUAL_SESSIONS) return [];
   return sessions
     .filter(({ at }) => at >= since && at <= until)
     .filter(({ costMicroUsd }) => costMicroUsd >= LEAST_COST_TOLD_MICRO_USD)
