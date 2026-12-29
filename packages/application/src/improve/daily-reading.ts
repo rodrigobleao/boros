@@ -31,7 +31,7 @@ const NOTHING_WENT_WRONG: DailyReading = { problems: [] };
 
 type ReaderOfProjects = Pick<
   Application,
-  "store" | "clock" | "policy" | "runtime" | "skills" | "isolation" | "disk"
+  "store" | "clock" | "policy" | "runtime" | "skills" | "isolation" | "disk" | "troubles"
 >;
 
 type Histories = readonly (readonly StoredEvent[])[];

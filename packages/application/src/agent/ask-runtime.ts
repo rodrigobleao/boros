@@ -4,6 +4,7 @@ import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { oneLine } from "../shared/text.ts";
+import { tellWhetherModelIsMissing } from "./missing-model.ts";
 import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
 
 /**
@@ -145,10 +146,11 @@ export function findReportOfEarlierRun(
 }
 
 export async function startRunAndTellOpening(
-  app: Pick<Application, "runtime" | "troubles">,
+  app: Pick<Application, "policy" | "runtime" | "troubles">,
   asked: RunRequest,
 ): Promise<RunReport> {
   const report = await app.runtime.start(asked);
   tellOpening(app, asked.route.runtime, report.ending);
+  tellWhetherModelIsMissing(app, asked.route, report.ending);
   return report;
 }

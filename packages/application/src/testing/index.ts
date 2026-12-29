@@ -53,6 +53,7 @@ export {
   fromOwner,
   historyOf,
   oneStep,
+  open,
   plan,
   statusOf,
   stream,

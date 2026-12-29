@@ -143,6 +143,17 @@ describe("a run that its runtime put off", () => {
   it("holds the whole runtime when it names no model", () => {
     expect(RunEndingSchema.parse({ kind: "postponed", why: "Out of quota." })).not.toHaveProperty("model");
   });
+
+  it("carries that the model is missing, which nothing but true says", () => {
+    const missing = {
+      kind: "postponed",
+      why: "It does not exist.",
+      model: "claude-opus-4-1",
+      modelMissing: true,
+    };
+    expect(RunEndingSchema.parse(missing)).toStrictEqual(missing);
+    expect(RunEndingSchema.safeParse({ ...missing, modelMissing: false }).success).toBe(false);
+  });
 });
 
 describe("what a runtime says of a run that did not answer", () => {

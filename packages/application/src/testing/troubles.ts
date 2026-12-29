@@ -1,3 +1,4 @@
+import { TROUBLE_SUBJECT_OF_A_MODEL } from "../agent/missing-model.ts";
 import { TROUBLE_SUBJECT_OF_THE_DISK } from "../installation/disk.ts";
 import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../installation/processes-left.ts";
 import type { Troubles } from "../log/troubles.ts";
@@ -23,11 +24,13 @@ export class RecordedTroubles implements Troubles {
   readonly ofDisk: Telling[] = [];
   readonly ofQueues: Telling[] = [];
   readonly ofProcessesLeft: Telling[] = [];
+  readonly ofModels: Telling[] = [];
 
   private tellingsOfKind(about: string): Telling[] {
     if (about === TROUBLE_SUBJECT_OF_THE_DISK) return this.ofDisk;
     if (TROUBLES_OF_QUEUE.test(about)) return this.ofQueues;
     if (about.startsWith(TROUBLE_SUBJECT_OF_PROCESSES_LEFT)) return this.ofProcessesLeft;
+    if (about.startsWith(TROUBLE_SUBJECT_OF_A_MODEL)) return this.ofModels;
     return about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told;
   }
 

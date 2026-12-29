@@ -55,7 +55,7 @@ const NO_ANSWER = "The proposer ended without the proposals that were asked.";
 type Own = { readonly opened: StoredEvent; readonly history: readonly StoredEvent[] };
 type Proposer = Pick<
   Application,
-  "store" | "clock" | "ids" | "policy" | "runtime" | "skills" | "isolation" | "disk"
+  "store" | "clock" | "ids" | "policy" | "runtime" | "skills" | "isolation" | "disk" | "troubles"
 >;
 
 function leaveOutPartsOfDivided(own: readonly Own[]): readonly Own[] {

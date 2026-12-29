@@ -186,6 +186,7 @@ export const RunEndingSchema = z.discriminatedUnion("kind", [
     until: InstantSchema.optional(),
     unopened: z.literal(true).optional(),
     model: RouteSchema.unwrap().shape.model,
+    modelMissing: z.literal(true).optional(),
   }),
 ]);
 export type RunEnding = z.infer<typeof RunEndingSchema>;

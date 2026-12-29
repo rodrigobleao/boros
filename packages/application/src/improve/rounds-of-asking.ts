@@ -8,6 +8,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { isolationFor, limitsOf } from "../agent/ask-runtime.ts";
+import { tellWhetherModelIsMissing } from "../agent/missing-model.ts";
 import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { PROPOSING } from "../agent/work.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
@@ -21,7 +22,10 @@ const MAX_ROUND_RUNS = 2;
 // why: that run says whether the other route is held too, and takes the place of none; held by "takes one run more than a proposer of one route, and never another"
 const RUNS_ON_OTHER_ROUTE = 1;
 
-export type AskerInRounds = Pick<Application, "store" | "clock" | "policy" | "runtime" | "isolation">;
+export type AskerInRounds = Pick<
+  Application,
+  "store" | "clock" | "policy" | "runtime" | "isolation" | "troubles"
+>;
 
 export type QuestionOfRound = {
   readonly round: string;
@@ -106,6 +110,7 @@ export async function askInRounds(
     const earlier = await app.runtime.resume(run);
     const request = buildRequestOfRound(app, project, question, run, attempt, asking.route);
     const report = earlier ?? (await app.runtime.start(request));
+    if (earlier === undefined) tellWhetherModelIsMissing(app, asking.route, report.ending);
     const ran = { run, report };
     if (report.ending.kind === "answered") return ran;
     const next = askingAfterUnansweredRun(asking, report.ending, whileHeld);

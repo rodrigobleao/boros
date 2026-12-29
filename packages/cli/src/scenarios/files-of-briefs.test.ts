@@ -14,6 +14,13 @@ const TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ = [
   nameWords("UnreadableLog", inApplication("log/log")),
   nameWords("aboutTheLogOf", inApplication("log/log")),
 ];
+const TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN = [
+  nameWords("TROUBLE_SUBJECT_OF_A_MODEL", inApplication("agent/missing-model")),
+  nameWords("describeMissingModel", inApplication("agent/missing-model")),
+  nameWords("nameEntryOfPolicyFile", inApplication("agent/missing-model")),
+  nameWords("nameModelOfRoute", inApplication("agent/missing-model")),
+  nameWords("EffectTriesSchema", "packages/kernel/src/policy/policy.ts"),
+];
 const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),
   nameWords("planOf", inApplication("planning/carry-out-planning")),
@@ -113,7 +120,7 @@ describe("the files that write each brief", () => {
       const leftOut = words.filter(({ path }) => !files.includes(path));
       expect(files).toContain(askedBy);
       expect([...new Set(leftOut.map(({ name, path }) => nameWords(name, path)))].sort()).toEqual(
-        [...reachedAndToldToNoAgent].sort(),
+        [...TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN, ...reachedAndToldToNoAgent].sort(),
       );
     },
   );

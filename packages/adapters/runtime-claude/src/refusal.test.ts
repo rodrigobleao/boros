@@ -64,7 +64,9 @@ describe("the words of a refusal", () => {
   it("tell an error about the account or the service from an error about the work", () => {
     expect(cannotTakeWork("rate_limit")).toBe("Claude is out of quota.");
     expect(cannotTakeWork("invalid_request")).toBeUndefined();
-    expect(cannotTakeWork("model_not_found")).toBeUndefined();
+    expect(cannotTakeWork("model_not_found")).toBe(
+      "The model that Claude Code uses for a route that names none does not exist, or the account of Claude may not use it.",
+    );
     expect(cannotTakeWork(undefined)).toBeUndefined();
   });
 });

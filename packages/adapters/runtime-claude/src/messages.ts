@@ -41,6 +41,7 @@ export const RateLimitSchema = z.object({
 /** What the agent said, or what Claude Code said in its place when the request to the model failed. */
 export const AssistantSchema = z.object({
   type: z.literal("assistant"),
+  parent_tool_use_id: z.string().nullish(),
   error: z.string().optional(),
   message: z.object({
     model: RunUsageSchema.unwrap().shape.model.catch(undefined),

@@ -11,7 +11,14 @@ import { CommandsTimed } from "./commands-timed.ts";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { FetchesSeen } from "./fetches-seen.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
-import { cannotTakeWork, isQuotaRefusal, isServedOnExtraUsage, modelRefused } from "./refusal.ts";
+import {
+  cannotTakeWork,
+  isModelNotFound,
+  isQuotaRefusal,
+  isServedOnExtraUsage,
+  modelRefused,
+  refuseForMissingModel,
+} from "./refusal.ts";
 import { chargeRunOfSession } from "./session-charge.ts";
 import { type SessionRef, writeSessionRef } from "./session-ref.ts";
 
@@ -27,7 +34,12 @@ const NOT_A_MODEL = "<synthetic>";
 const OUT_OF_QUOTA = "Claude is out of quota.";
 
 /** `model` is the one model that is held, when the refusal named the model of the run. */
-type Refusal = { readonly why: string; readonly until?: Instant; readonly model?: string };
+type Refusal = {
+  readonly why: string;
+  readonly until?: Instant;
+  readonly model?: string;
+  readonly modelMissing?: true;
+};
 
 /** What a session consumed so far, as its last result says, in the units of boros. */
 function totalsOf(result: Result): RunUsage {
@@ -149,10 +161,16 @@ export class RunObserver {
 
   /** A message in the voice of the agent. When the request to the model failed, it says why. */
   private heard(said: ReturnType<typeof AssistantSchema.parse>): void {
+    const isFromSubagent = typeof said.parent_tool_use_id === "string";
+    if (isModelNotFound(said.error)) {
+      if (!isFromSubagent) this.refusal = refuseForMissingModel(this.model);
+      return;
+    }
     const why = cannotTakeWork(said.error);
     if (why !== undefined) this.refuse(why);
     const inPlaceOfTheAgent = said.error !== undefined || said.message.model === NOT_A_MODEL;
     if (!inPlaceOfTheAgent) this.modelThatAnswered = said.message.model ?? this.modelThatAnswered;
+    if (!inPlaceOfTheAgent && !isFromSubagent) this.refusal = this.refusalButForMissingModel();
     const texts = said.message.content.map((block) => block.text ?? "");
     const refused = texts.find(isQuotaRefusal);
     if (inPlaceOfTheAgent && refused !== undefined) this.refuse(OUT_OF_QUOTA, this.heldBy(refused));
@@ -164,9 +182,13 @@ export class RunObserver {
     return model === undefined ? {} : { model };
   }
 
+  private refusalButForMissingModel(): Refusal | undefined {
+    return this.refusal?.modelMissing === true ? undefined : this.refusal;
+  }
+
   /** Keeps the instant that an earlier notice gave, which a later message without one would lose. */
   private refuse(why: string, held: { readonly model?: string } = {}): void {
-    this.refusal = { ...this.refusal, why, ...held };
+    this.refusal = { ...this.refusalButForMissingModel(), why, ...held };
   }
 
   private postponed(refusal: Refusal): RunEnding {

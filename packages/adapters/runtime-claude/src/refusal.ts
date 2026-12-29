@@ -1,3 +1,5 @@
+import type { SDKAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
+
 /**
  * How Claude Code says that it cannot take work now. Boros reads this here and nowhere else, so
  * that nothing outside this adapter depends on the wording of a vendor.
@@ -22,6 +24,16 @@ const WINDOW_OF_TIME = /^(?:\d+-(?:minute|hour|day|week)s?|hourly|daily|weekly|m
  */
 const FAILED_COMPACTION = /^prompt is too long\s*[·:\u2013-]\s*automatic compaction failed:\s*/i;
 
+type ErrorOfRequest = NonNullable<SDKAssistantMessage["error"]>;
+
+const MODEL_NOT_FOUND = "model_not_found" satisfies ErrorOfRequest;
+
+const MODEL_WITHOUT_A_NAME = "that Claude Code uses for a route that names none";
+
+function sayModelIsMissing(name: string): string {
+  return `The model ${name} does not exist, or the account of Claude may not use it.`;
+}
+
 /**
  * The errors of a request to the model that are not about the work. The step is not at fault, so
  * the run is put off and no attempt is spent.
@@ -36,7 +48,8 @@ const NOT_ABOUT_THE_WORK: Readonly<Record<string, string>> = {
   verification_required: "The account of Claude asks for verification.",
   billing_error: "The account of Claude has a billing problem.",
   cloud_credential_error: "The cloud credentials that Claude Code uses are not valid.",
-};
+  [MODEL_NOT_FOUND]: sayModelIsMissing(MODEL_WITHOUT_A_NAME),
+} satisfies Readonly<Partial<Record<ErrorOfRequest, string>>>;
 
 const EXTRA_USAGE_SERVING_STATUSES: readonly string[] = ["allowed", "allowed_warning"];
 
@@ -97,6 +110,21 @@ export function modelRefused(text: string, requested: string | undefined): strin
   const named = modelNamedBy(text);
   if (named === undefined || requested === undefined) return undefined;
   return standsIn(partsOfModelName(named), partsOfModelName(requested)) ? requested : undefined;
+}
+
+export function isModelNotFound(error: string | undefined): boolean {
+  return error === MODEL_NOT_FOUND;
+}
+
+type RefusalForMissingModel = {
+  readonly why: string;
+  readonly model?: string;
+  readonly modelMissing: true;
+};
+
+export function refuseForMissingModel(requested: string | undefined): RefusalForMissingModel {
+  const why = sayModelIsMissing(requested ?? MODEL_WITHOUT_A_NAME);
+  return { why, ...(requested === undefined ? {} : { model: requested }), modelMissing: true };
 }
 
 /** Why a failed request means that Claude cannot take work now. Nothing when the failure is about the work. */

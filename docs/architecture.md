@@ -460,6 +460,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A stream that passed its forecast is started by the holds of the route of its analyst, and not by those of the route of its run.
    What the policy allows is a number of streams at work on this machine, and one that waits only for the checks at its remote is not counted.
    A runtime that refused for the limit of one model holds the routes to that model alone, and its other models still take work.
+   So does one that refused because the model does not exist or the account may not use it: that hold lasts the interval of the policy, and the next refusal renews it.
    A route of the policy may name in `whileHeld` the route to use while it is held: the work goes there, says which route it stands in for, and comes back once the hold ends.
    A role that names none waits, and one whose two routes are held waits for the first.
    A stream that waits for a route keeps its turn, and keeps no stream on a free route from starting.
@@ -834,6 +835,8 @@ Some things go wrong and stop no work:
 
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
+A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
+That one is over only when a run on that model was answered, so a hold that ends and is renewed does not say it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
 That is said too of a run that `boros stop` ended, by the next boros to carry it out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.

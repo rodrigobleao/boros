@@ -83,6 +83,24 @@ export const QUOTA_REFUSAL = "You've hit your 5-hour limit · resets 4:50pm (Ame
 /** The refusal of a plan that holds one model while its other models still take work. */
 export const MODEL_REFUSAL = "You've hit your Opus limit · resets 4:50pm (America/Fortaleza)";
 
+const WORDS_OF_MISSING_MODEL =
+  "There's an issue with the selected model (claude-opus-4-1). It may not exist or you may not have access to it.";
+
+export const missingModel = assistant(WORDS_OF_MISSING_MODEL, "model_not_found", "<synthetic>");
+
+export const endedOnMissingModel = result({
+  is_error: true,
+  result: WORDS_OF_MISSING_MODEL,
+  structured_output: undefined,
+  num_turns: 1,
+  total_cost_usd: 0,
+  modelUsage: {},
+});
+
+export function fromSubagent(message: ReturnType<typeof assistant>) {
+  return { ...message, parent_tool_use_id: "toolu_01" };
+}
+
 export function toolCall(id: string, name: string, input: Record<string, unknown>) {
   return {
     type: "assistant",
