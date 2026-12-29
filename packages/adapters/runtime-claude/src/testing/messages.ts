@@ -29,6 +29,7 @@ type ResultParts = {
   result?: string;
   errors?: string[];
   structured_output?: unknown;
+  terminal_reason?: unknown;
   total_cost_usd?: number;
   num_turns?: number;
   modelUsage?: Record<string, unknown>;
@@ -96,6 +97,20 @@ export const endedOnMissingModel = result({
   total_cost_usd: 0,
   modelUsage: {},
 });
+
+export const WORDS_OF_INVALID_REQUEST = "API Error: 400 messages.1: text content blocks must be non-empty";
+
+export const invalidRequest = (words = WORDS_OF_INVALID_REQUEST) =>
+  assistant(words, "invalid_request", "<synthetic>");
+
+export const endedInError = (words = WORDS_OF_INVALID_REQUEST, terminalReason?: unknown) =>
+  result({
+    is_error: true,
+    result: words,
+    structured_output: undefined,
+    num_turns: 1,
+    ...(terminalReason === undefined ? {} : { terminal_reason: terminalReason }),
+  });
 
 export function fromSubagent(message: ReturnType<typeof assistant>) {
   return { ...message, parent_tool_use_id: "toolu_01" };

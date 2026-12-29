@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cannotTakeWork, isQuotaRefusal, modelNamedBy, modelRefused } from "./refusal.ts";
+import {
+  cannotTakeWork,
+  isInvalidRequest,
+  isQuotaRefusal,
+  isRequestTooLong,
+  modelNamedBy,
+  modelRefused,
+} from "./refusal.ts";
 import { MODEL_REFUSAL, QUOTA_REFUSAL } from "./testing/messages.ts";
 
 const WEEKLY_REFUSAL = "You’ve hit your weekly limit · resets 9pm (America/Fortaleza)";
@@ -63,10 +70,27 @@ describe("the words of a refusal", () => {
 
   it("tell an error about the account or the service from an error about the work", () => {
     expect(cannotTakeWork("rate_limit")).toBe("Claude is out of quota.");
-    expect(cannotTakeWork("invalid_request")).toBeUndefined();
+    expect(cannotTakeWork("max_output_tokens")).toBeUndefined();
     expect(cannotTakeWork("model_not_found")).toBe(
       "The model that Claude Code uses for a route that names none does not exist, or the account of Claude may not use it.",
     );
     expect(cannotTakeWork(undefined)).toBeUndefined();
+  });
+
+  it("tell a request that Claude calls invalid from every other error", () => {
+    expect(isInvalidRequest("invalid_request")).toBe(true);
+    for (const error of ["max_output_tokens", "model_not_found", "rate_limit", undefined]) {
+      expect(isInvalidRequest(error)).toBe(false);
+    }
+  });
+
+  it("say that a request is too long only where the session gave no reason for its end", () => {
+    const tooLong = "Prompt is too long";
+    const invalid = "messages.1: text content blocks must be non-empty";
+    expect(isRequestTooLong(undefined, tooLong)).toBe(true);
+    expect(isRequestTooLong(undefined, invalid)).toBe(false);
+    expect(isRequestTooLong(undefined, "")).toBe(false);
+    expect(isRequestTooLong("prompt_too_long", invalid)).toBe(true);
+    expect(isRequestTooLong("api_error", tooLong)).toBe(false);
   });
 });

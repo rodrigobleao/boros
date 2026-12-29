@@ -58,6 +58,7 @@ export const ResultSchema = z.object({
   result: z.string().optional(),
   errors: z.array(z.string()).catch([]),
   structured_output: z.unknown().optional(),
+  terminal_reason: z.string().optional().catch(undefined),
   total_cost_usd: count,
   num_turns: count,
   modelUsage: z.record(z.string(), ModelUsageSchema).catch({}),

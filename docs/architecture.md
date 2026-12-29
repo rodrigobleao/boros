@@ -538,6 +538,7 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    A second one of the same step parks the stream as `vendor_refused_request`, with the words of the vendor, whichever sessions of the step the two came from and whatever ended between them.
    A stream with no plan yet counts its planning in the same way, and the review of the change counts with the last step.
    The count starts over at the next step, at a new plan and when the stream is taken up again.
+   A request that is too long for the model is judged as the work, since its length comes from what the work put in the context, and one that is invalid for any other reason is not.
    A round of gates that is reported as one that could not run says nothing about the work, so it is no refusal and takes no rung: it spends no attempt, is not asked again at once, and parks the stream as `could_not_run`, with the name of the gate and the beginning of what was reported.
    "What a round of gates judges" says which ends of a gate are that.
    The stream keeps all it had, also the refusals in doubt, and taken up again it asks for the gates of the same work, or of the same rebased commit, with no run in between.

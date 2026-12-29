@@ -1,4 +1,4 @@
-import type { SDKAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKAssistantMessage, TerminalReason } from "@anthropic-ai/claude-agent-sdk";
 
 /**
  * How Claude Code says that it cannot take work now. Boros reads this here and nowhere else, so
@@ -27,6 +27,17 @@ const FAILED_COMPACTION = /^prompt is too long\s*[·:\u2013-]\s*automatic compac
 type ErrorOfRequest = NonNullable<SDKAssistantMessage["error"]>;
 
 const MODEL_NOT_FOUND = "model_not_found" satisfies ErrorOfRequest;
+
+const INVALID_REQUEST = "invalid_request" satisfies ErrorOfRequest;
+
+const END_REASONS_OF_FULL_CONTEXT: readonly string[] = [
+  "prompt_too_long",
+  "blocking_limit",
+  "rapid_refill_breaker",
+] satisfies readonly TerminalReason[];
+
+const WORDS_OF_REQUEST_TOO_LONG =
+  /prompt is too long|request_too_large|request too large|too many total text bytes/i;
 
 const MODEL_WITHOUT_A_NAME = "that Claude Code uses for a route that names none";
 
@@ -127,7 +138,15 @@ export function refuseForMissingModel(requested: string | undefined): RefusalFor
   return { why, ...(requested === undefined ? {} : { model: requested }), modelMissing: true };
 }
 
-/** Why a failed request means that Claude cannot take work now. Nothing when the failure is about the work. */
+export function isInvalidRequest(error: string | undefined): boolean {
+  return error === INVALID_REQUEST;
+}
+
+export function isRequestTooLong(endReason: string | undefined, said: string): boolean {
+  if (endReason !== undefined) return END_REASONS_OF_FULL_CONTEXT.includes(endReason);
+  return WORDS_OF_REQUEST_TOO_LONG.test(said);
+}
+
 export function cannotTakeWork(error: string | undefined): string | undefined {
   return error === undefined ? undefined : NOT_ABOUT_THE_WORK[error];
 }

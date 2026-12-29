@@ -13,8 +13,10 @@ import { FetchesSeen } from "./fetches-seen.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
 import {
   cannotTakeWork,
+  isInvalidRequest,
   isModelNotFound,
   isQuotaRefusal,
+  isRequestTooLong,
   isServedOnExtraUsage,
   modelRefused,
   refuseForMissingModel,
@@ -32,6 +34,10 @@ const NOT_A_MODEL = "<synthetic>";
 
 /** Why a refusal is for quota. */
 const OUT_OF_QUOTA = "Claude is out of quota.";
+
+const INVALID_WITHOUT_DETAIL = "Claude called the request invalid and gave no detail.";
+
+type Said = ReturnType<typeof AssistantSchema.parse>;
 
 /** `model` is the one model that is held, when the refusal named the model of the run. */
 type Refusal = {
@@ -60,8 +66,7 @@ function textOf(result: Result): string {
   return [result.result ?? "", ...result.errors].join(" ").trim();
 }
 
-/** How a turn that did not end well failed, in words for whoever reads why a stream is parked. */
-function failureOf(result: Result, limits: RunLimits): string {
+function describeLimitThatStoppedRun(result: Result, limits: RunLimits): string | undefined {
   switch (result.subtype) {
     case "error_max_budget_usd":
       return `The run reached its cost limit of $${limits.costUsd.toFixed(CENT_DIGITS)} and was stopped.`;
@@ -70,7 +75,7 @@ function failureOf(result: Result, limits: RunLimits): string {
     case "error_max_structured_output_retries":
       return "The agent did not give its answer in the form that was asked.";
     default:
-      return `Claude Code stopped with an error: ${textOf(result) || "it gave no detail."}`;
+      return undefined;
   }
 }
 
@@ -88,6 +93,7 @@ export class RunObserver {
   private readonly commands = new CommandsTimed();
   private session: string | undefined;
   private refusal: Refusal | undefined;
+  private wordsOfInvalidRequest: string | undefined;
   private result: Result | undefined;
   private modelThatAnswered: string | undefined;
   private breakage: string | undefined;
@@ -160,8 +166,9 @@ export class RunObserver {
   }
 
   /** A message in the voice of the agent. When the request to the model failed, it says why. */
-  private heard(said: ReturnType<typeof AssistantSchema.parse>): void {
+  private heard(said: Said): void {
     const isFromSubagent = typeof said.parent_tool_use_id === "string";
+    if (!isFromSubagent) this.followInvalidRequest(said);
     if (isModelNotFound(said.error)) {
       if (!isFromSubagent) this.refusal = refuseForMissingModel(this.model);
       return;
@@ -174,6 +181,18 @@ export class RunObserver {
     const texts = said.message.content.map((block) => block.text ?? "");
     const refused = texts.find(isQuotaRefusal);
     if (inPlaceOfTheAgent && refused !== undefined) this.refuse(OUT_OF_QUOTA, this.heldBy(refused));
+  }
+
+  private followInvalidRequest({ error, message }: Said): void {
+    if (isInvalidRequest(error)) {
+      this.wordsOfInvalidRequest = message.content
+        .map(({ text }) => text)
+        .join(" ")
+        .trim();
+      return;
+    }
+    const wentOn = error !== undefined || message.model !== NOT_A_MODEL;
+    if (wentOn) this.wordsOfInvalidRequest = undefined;
   }
 
   /** The model that a refusal in these words holds, when they name the model of the run. */
@@ -205,13 +224,31 @@ export class RunObserver {
     return { kind: "postponed", why, unopened: true };
   }
 
+  private endingOfInvalidRequest(result?: Result): RunEnding | undefined {
+    if (this.wordsOfInvalidRequest === undefined) return undefined;
+    const said = this.wordsOfInvalidRequest || (result === undefined ? "" : textOf(result));
+    if (isRequestTooLong(result?.terminal_reason, said)) return undefined;
+    const why = replaceLinesThatHoldKeys(said || INVALID_WITHOUT_DETAIL).slice(0, MAX_ENDING_CHARS);
+    return { kind: "invalid_request", why };
+  }
+
+  private endingWithoutResult(): RunEnding {
+    if (this.refusal) return this.postponed(this.refusal);
+    if (!this.spoke && !this.stopped) return this.unopened();
+    const why = `Claude Code ended without a result. ${this.breakage ?? ""}`.trim();
+    return this.endingOfInvalidRequest() ?? { kind: "failed", why };
+  }
+
+  private endingOfErrorNotRefused(result: Result): RunEnding {
+    const limit = describeLimitThatStoppedRun(result, this.limits);
+    if (limit !== undefined) return { kind: "failed", why: limit };
+    const why = `Claude Code stopped with an error: ${textOf(result) || "it gave no detail."}`;
+    return this.endingOfInvalidRequest(result) ?? { kind: "failed", why };
+  }
+
   private ending(): RunEnding {
     const { result } = this;
-    if (!result) {
-      if (this.refusal) return this.postponed(this.refusal);
-      if (!this.spoke && !this.stopped) return this.unopened();
-      return { kind: "failed", why: `Claude Code ended without a result. ${this.breakage ?? ""}`.trim() };
-    }
+    if (!result) return this.endingWithoutResult();
     const endedWell = result.subtype === "success" && !result.is_error;
     if (endedWell) {
       // What the answer means is not for the runtime to say: it hands it on as the agent gave it.
@@ -224,7 +261,7 @@ export class RunObserver {
     const spoken = isQuotaRefusal(text) ? { why: OUT_OF_QUOTA, ...this.heldBy(text) } : undefined;
     const refusal = this.refusal ?? spoken;
     if (refusal) return this.postponed({ ...spoken, ...refusal });
-    return { kind: "failed", why: failureOf(result, this.limits) };
+    return this.endingOfErrorNotRefused(result);
   }
 
   /** The report of the run, once the session is over. */

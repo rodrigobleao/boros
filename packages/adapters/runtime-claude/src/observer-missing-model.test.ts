@@ -118,15 +118,3 @@ describe("a model that does not exist, which the session got past", () => {
     });
   });
 });
-
-describe("a request that Claude calls invalid", () => {
-  it("fails the run, as an error of the work", () => {
-    const words = "API Error: 400 messages.1.content is empty.";
-    const invalid = assistant(words, "invalid_request", "<synthetic>");
-    const ended = result({ is_error: true, result: words, structured_output: undefined });
-    expect(endingOn([invalid, ended])).toStrictEqual({
-      kind: "failed",
-      why: `Claude Code stopped with an error: ${words}`,
-    });
-  });
-});
