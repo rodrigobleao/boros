@@ -62,6 +62,7 @@ export type Progress = {
   /** What the runs of the stream cost so far, in millionths of a dollar. */
   readonly spentMicroUsd: number;
   readonly forecast: Forecast | undefined;
+  readonly orderedToGoOn: boolean;
   readonly movement: Movement;
   /** The session that the last run of this step left, when the runtime keeps sessions. */
   readonly session: string | undefined;
@@ -100,10 +101,11 @@ export type Progress = {
 } & Asked &
   Aside;
 
-export function forecastPassedBy(
-  { spentMicroUsd, forecast: ownForecast }: Progress,
+export function forecastThatHoldsNextRun(
+  { spentMicroUsd, forecast: ownForecast, orderedToGoOn }: Progress,
   policy: Policy,
 ): Forecast | undefined {
+  if (orderedToGoOn) return undefined;
   const forecast = ownForecast ?? forecastOfPolicy(policy);
   return spentMicroUsd > forecast.costMicroUsd ? forecast : undefined;
 }
@@ -114,7 +116,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside, forecast } =
     state;
-  const { movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
+  const { orderedToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
   return {
     intent,
     plan,
@@ -123,6 +125,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     attempt,
     spentMicroUsd,
     forecast,
+    orderedToGoOn,
     movement,
     session,
     feedback,

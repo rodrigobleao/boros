@@ -32,7 +32,7 @@ import {
 } from "../testing/telling.ts";
 import { askOf, instantAt, usageAt } from "../testing/walk.ts";
 
-const LIMITS = policyWithForecastOfOneDollar();
+const LIMITS = policyWithForecastOfOneDollar({ maxAttemptsPerStep: 3 });
 const REASON = "What is left costs more than it is worth.";
 const SPENT_WITH_ANALYST = SPENT_PAST_FORECAST_MICRO_USD + usageAt(1).costMicroUsd;
 const SAID_END = { type: "AnalystSaidEnd", why: REASON, usage: usageAt(1) };
@@ -68,16 +68,21 @@ describe("an analyst that ends its stream", () => {
   it.each([
     ["taken up by its owner", [resume]],
     ["cancelled once it was parked, and then taken up", [cancel, resume]],
-  ])("has it asked again before any run when the stream is %s", (_what, words) => {
+  ])("has one run start, and is asked again only after it, when the stream is %s", (_what, words) => {
     const takenUp = told(LIMITS, analyzing(LIMITS), saidEnd, ...words);
-    expect(takenUp.events).toEqual([{ type: "StreamResumed" }]);
+    expect(takenUp.events).toEqual([{ type: "StreamResumed", orderedToGoOn: true }]);
     expect(takenUp.after).toEqual({
       ...readyAfterSpending(LIMITS, SPENT_PAST_FORECAST_MICRO_USD),
       spentMicroUsd: SPENT_WITH_ANALYST,
+      orderedToGoOn: true,
       ask: askOf(analyzing(LIMITS)),
     });
     const started = told(LIMITS, takenUp.after, start);
     expect(started.events).toEqual([
+      { type: "RunStarted", step: 0, attempt: 2, route: { runtime: "scripted" } },
+    ]);
+    const asked = told(LIMITS, started.after, gaveUp, start);
+    expect(asked.events).toEqual([
       {
         type: "AnalystAsked",
         spentMicroUsd: SPENT_WITH_ANALYST,
@@ -85,7 +90,7 @@ describe("an analyst that ends its stream", () => {
         route: ANALYST_ROUTE,
       },
     ]);
-    expect(effectsOfTurn(started)).toMatchObject([
+    expect(effectsOfTurn(asked)).toMatchObject([
       { kind: "AnalyzeSpending", spentMicroUsd: SPENT_WITH_ANALYST },
     ]);
   });
@@ -95,7 +100,12 @@ describe("an analyst that ends its stream", () => {
     expect(ready).toMatchObject({ status: "ready", hold: { until: instantAt(90) }, session: "kept" });
     const asked = told(LIMITS, ready, start).after;
     const takenUp = told(LIMITS, asked, saidEnd, resume).after;
-    expect(takenUp).toEqual({ ...ready, spentMicroUsd: SPENT_WITH_ANALYST, ask: askOf(asked) });
+    expect(takenUp).toEqual({
+      ...ready,
+      spentMicroUsd: SPENT_WITH_ANALYST,
+      orderedToGoOn: true,
+      ask: askOf(asked),
+    });
   });
 });
 

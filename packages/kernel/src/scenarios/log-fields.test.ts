@@ -26,6 +26,7 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "causeLiesIn",
   "newVersionRuns",
   "newVersion",
+  "orderedToGoOn",
   "trunkUnder",
 ]);
 
@@ -82,6 +83,7 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   remote: [false, "true", 1, null],
   newVersionRuns: [false, "true", 1, null],
   newVersion: NOT_NEW_VERSIONS,
+  orderedToGoOn: [false, "true", 1, null],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };
 

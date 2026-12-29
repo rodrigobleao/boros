@@ -287,6 +287,7 @@ export const steeringEventSchemas = [
     type: z.literal("StreamResumed"),
     repair: z.literal(true).optional(),
     newVersion: NewVersionSchema.optional(),
+    orderedToGoOn: z.literal(true).optional(),
   }),
   /**
    * Whoever answers for the work let this commit into the trunk afterwards: its tier is above what

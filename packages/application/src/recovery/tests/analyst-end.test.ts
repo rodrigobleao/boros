@@ -66,9 +66,18 @@ describe("a stream that its analyst ends", () => {
     expect(usageOf(await historyOf(app, stream)).costMicroUsd).toBe(spentMicroUsd);
   });
 
-  it("is not taken up by boros, and is read by its analyst before any run once its owner takes it up", async () => {
+  it("is not taken up by boros, and once its owner takes it up has one run under the limits of any run, and is read by its analyst before the next", async () => {
     const replan = { answer: "replan", why: "The model alone is worth what it costs." };
-    const { app, clock } = await streamWhoseAnalystAnswers([END, replan]);
+    const threeAttempts = PolicySchema.parse({ ...POLICY_WITH_ANALYST, maxAttemptsPerStep: 3 });
+    const { app, clock } = await streamWhoseAnalystAnswers([END, replan], threeAttempts);
+    let isReplanned = false;
+    app.world.onReplan = () => {
+      isReplanned = true;
+      return { steps: [{ title: "Add half of it", instructions: "Create half of it." }], assumptions: [] };
+    };
+    app.world.onRun = () =>
+      isReplanned ? { kind: "succeeded", summary: "done" } : { kind: "failed", why: "it does not build" };
+    app.world.usage = { ...app.world.usage, costMicroUsd: COST_OF_RUN_PAST_FORECAST_MICRO_USD };
     await runUntilIdle(app);
     expect(await nextWake(app)).toBeUndefined();
     clock.advance(10 * POLICY_WITH_ANALYST.revisit.afterMinutes * MS_PER_MINUTE);
@@ -77,14 +86,17 @@ describe("a stream that its analyst ends", () => {
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "ended_by_analyst" });
 
     await tell(app, stream, { type: "ResumeStream" });
-    app.world.onRun = () => ({ kind: "succeeded", summary: "done" });
     await runUntilIdle(app);
-    expect(app.world.log.slice(0, 5)).toEqual([
+    expect(app.world.log.slice(0, 6)).toEqual([
       ...RUN_THEN_ANALYST,
+      "run stream-1 step 0 attempt 2",
       "analyze stream-1",
       "replan stream-1",
       "run stream-1 step 0 attempt 1",
     ]);
+    const { runUsd, runMinutes } = threeAttempts.budget;
+    const ordered = app.world.requests.filter(({ purpose }) => purpose === "implement").at(2);
+    expect(ordered?.limits).toEqual({ costUsd: runUsd, timeoutMs: runMinutes * MS_PER_MINUTE });
     expect(requestsToAnalyst(app.world)[1]?.answer).toEqual(ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED);
     expect((await statusOf(app, stream)).status).toBe("merged");
   });

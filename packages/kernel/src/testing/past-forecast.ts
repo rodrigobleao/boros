@@ -11,6 +11,9 @@ import {
   passed,
   planned,
   ran,
+  rejected,
+  reviewing,
+  saidEnd,
   saidReplan,
   sealed,
   start,
@@ -73,3 +76,22 @@ export function analyzingAtSecondStep(limits: PolicyAndMergedStreams): StreamSta
 export function replanningForAnalyst(limits: PolicyAndMergedStreams): StreamState {
   return told(limits, analyzingAtSecondStep(limits), saidReplan).after;
 }
+
+function endedWithStepLeft(limits: PolicyAndMergedStreams): StreamState {
+  return told(limits, analyzingAtSecondStep(limits), saidEnd).after;
+}
+
+function endedWithEveryStepSealed(limits: PolicyAndMergedStreams): StreamState {
+  const failedPastForecast = costingMicroUsd(gaveUp, SPENT_PAST_FORECAST_MICRO_USD);
+  return told(limits, reviewing(limits), rejected, start, failedPastForecast, start, saidEnd).after;
+}
+
+export const STREAMS_ENDED_BY_ANALYST = [
+  { left: "a step left", ended: endedWithStepLeft, allSealed: false, place: { step: 1, attempt: 2 } },
+  {
+    left: "every step sealed",
+    ended: endedWithEveryStepSealed,
+    allSealed: true,
+    place: { step: 0, attempt: 2 },
+  },
+] as const;

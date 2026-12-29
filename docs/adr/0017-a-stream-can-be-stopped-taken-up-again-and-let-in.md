@@ -23,7 +23,7 @@ started a moment after. And whoever lets a risky change in has to know which com
   was found, a run that was stopped midway goes on from what it left, and anything else is asked for again
   as it was. What the policy gives a step is given anew only when the stream had used it up. What the
   stream spent stays spent, and keeps no stream from being taken up: past its forecast, its analyst
-  reads the work before the next run.
+  reads the work before the next run, or after it when that analyst had ended the stream.
 - **Whatever a stream asked before it stopped never counts later.** When it waits again, it waits under a
   new number, and a report of the old one answers nothing.
 - **Cancelling parks the stream and gives up what it waited for in one transaction**, so nothing carries

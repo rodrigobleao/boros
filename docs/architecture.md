@@ -562,6 +562,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a route that takes work: the planning of a stream that has no plan, or the next step of one that has.
    A stream that passed its forecast is started by the holds of the route of its analyst, and not by those of the route of its run.
+   One that its owner had go on after its analyst ended it is started by the holds of the route of that run, as any other run is, while that order stands.
    What the policy allows is a number of streams at work on this machine, and one that waits only for the checks at its remote is not counted.
    A runtime that refused for the limit of one model holds the routes to that model alone, and its other models still take work.
    So does one that refused because the model does not exist or the account may not use it: that hold lasts the interval of the policy, and the next refusal renews it.
@@ -726,7 +727,7 @@ A review does the same.
 Once one of them was put off, it holds no place until the instant its hold ends, from which its work is due.
 A cancel parks its stream at once and ends its work, with no last word to wait for, and also after that instant, when its agent may have started, since the rules of a stream read no clock.
 What that agent consumed is then on no record, and does not count in what the stream spent.
-No amount in the policy parks a stream, closes a rung or keeps a stream from being taken up again: what it spent holds only its next run, once it is past its forecast, until its analyst has read the work.
+No amount in the policy parks a stream, closes a rung or keeps a stream from being taken up again: what it spent holds only its next run, once it is past its forecast, until its analyst has read the work or, when that analyst ended it, until its owner takes it up.
 A run that goes on after its time limit is such a run too.
 The event of a plan, and the one of a new plan of what is left, also says what the whole stream is forecast to cost, from what the merged streams of its project cost or, while there is none, from the budget of a stream in the policy.
 That budget, `budget.streamUsd`, is only that forecast, and its default leaves room for a long plan with repairs, readings and a rescue.
@@ -735,6 +736,7 @@ Taking a parked stream up again gives it every rung anew when its work was refus
 Logs hold streams that an older boros parked as `budget_exhausted`, a reason that no new event gives: taken up again, such a stream has every rung anew too, and its analyst reads it first when it passed its forecast.
 
 A stream that is ready for a run and has spent more than its forecast starts its analyst instead of the run, whatever brought it there: a first run, a retry, a rescue, the next step, a new plan, or being taken up again.
+One run is the exception: the one that its owner orders by taking up a stream that its analyst ended, as told below.
 Spending exactly the forecast starts the run.
 No person is asked, and nothing but a run is held: the gates, the assessment, the review and the way into the trunk go on.
 The analyst is a session on the route of `routes.diagnose`, or on that of whoever plans when the policy names no `diagnose`, and the stream is `analyzing` meanwhile.
@@ -789,8 +791,16 @@ It is no rung: `replan.times` does not refuse it, and a step that fails later st
 When no new plan comes, the stream is parked as `planning_failed`, with why, and taken up again it asks the planner again.
 When it ends, the log says so as `AnalystSaidEnd`, with the reason and what the session consumed, and the stream is parked at once as `ended_by_analyst`, with that sentence, which is what its owner reads.
 Its branch and its folder are kept as those of any parked stream, and boros does not take it up again by itself.
-Taken up by its owner, it is ready as it was before the analyst was asked, and since its spending is still past its forecast the analyst is asked again before any run.
-Nothing moved since that end, so it may then have the rest planned again or end the stream once more, and not let it go on.
+Taken up by its owner, also when it was cancelled after that end, it is ready as it was before the analyst was asked, and that word is an order to go on, which stands above the answer of the analyst.
+`StreamResumed` says that order in `orderedToGoOn`, and says it after no other park.
+While it stands, the next run starts at the step and attempt the stream was at, and the analyst is not asked before it, whether a step is left or every step is sealed.
+The decision and the scheduler read that from one function, `forecastThatHoldsNextRun`, in `packages/kernel/src/state/progress.ts`.
+The order is good for one run, and is used up by the run that ends with a word on the work: it succeeded, gave up, left only work out of its reach or passed its time limit.
+A run that spends no attempt leaves it standing, since the owner got no run from it: one that its runtime put off, that ended without a turn, whose setup could not run, that something outside its folder blocked, whose request was called invalid, or that a cancel or an effect that failed stopped midway.
+A park and a resume in between leave it standing too.
+That run has the limits of any run, what it costs counts in what the stream spent, and the order changes no forecast.
+Once the order is used up, the analyst is asked again wherever a stream past its forecast has it asked, and may let the work go on only when something moved since that end.
+A log written before says no order, and its stream has its analyst asked again before any run.
 An analyst that ends without an answer that can be used is asked again and told why, `maxAttemptsPerStep` times in all, and then the stream is parked as `effect_failed`, from which boros takes it up again by itself, with those tries anew.
 What the analyst consumed counts in what the stream spent however it ended.
 The line of a stream in `boros status` shows what it spent beside its forecast, also once it merged, and the last answer of its analyst with the reason, all read from the events of that stream.
@@ -1019,7 +1029,7 @@ That transaction also asks one piece of work of boros itself for what stopped th
 While the store holds a stop of the queue of a project that is not over, no stream of that project starts a step, and no `ExecuteRun` or `RunGates` of it is carried out, whatever its purpose, since a run is preceded by the setup of its workspace.
 A stream that waits for one of these stays as it is: that wait writes nothing in its log, parks nothing, counts no failure and spends no attempt and no revisit, and the stream takes no place, so other projects, and the plans of its own, work in the places there are.
 What reaches neither the setup nor the gates goes on: a planning, a diagnosis, a new plan, an analyst that was asked, a review, a seal, an integration, the wait for the checks at the remote and a notice.
-A stream that is ready and past its forecast waits as any that is ready does, and its analyst is asked once the stop is over.
+A stream that is ready and past its forecast waits as any that is ready does, and its analyst is asked, or the run that its owner ordered starts, once the stop is over.
 What this boros already has under way is left to end, holds its place until then, and its report is taken.
 A stream that was told to stop is not held: its effect is carried out, with no wait for a place, since only the last word of its work ends it, and work that was told to stop never starts.
 The streams parked as `could_not_run` are not taken up by the clock while the stop stands, and those parked for another reason are.
@@ -1246,7 +1256,7 @@ The work loop does that with `rehearseTrunk`, in `packages/application/src/queue
   What went wrong is told as a trouble, with no word of what a command printed.
 - When it passes, one transaction ends the stop and takes up again, by a `ResumeStream` of the system, every stream of the project that this cause parked and that is still parked for it, however many revisits it already used.
   The record of the stop names those streams.
-  What a stream spent keeps none from it: one past its forecast has its analyst asked before its next run, as any other.
+  What a stream spent keeps none from it: one past its forecast has its analyst asked before its next run, as any other, unless an order of its owner to go on still stands.
   A stream parked for another cause or another reason stays parked and is not named.
   A project that names no setup and no gate any more goes on in the same way, since it has nothing to rehearse.
 - A stream that such a rehearsal took up, and that stopped for the same cause again with no progress since, is not taken up this way again: the trunk passes and the stream does not, so the cause is in its work.
@@ -1860,6 +1870,7 @@ There are three orders, on the command line and in the API.
   The event that takes it up says so, because a log written before sent such a stream back to its gates, and is still read that way.
   A stream that was cancelled once it was parked goes on as it would have without the cancel.
   Whatever it spent, it is taken up under the same policy, and past its forecast its analyst reads it before its next run.
+  Only a stream that its analyst ended has one run first: taking it up is an order to go on, and its analyst reads it after that run.
 
 - **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its request lets in.
   It may name that commit, by its id or by a beginning of it of at least seven characters, which is compared with that commit only.

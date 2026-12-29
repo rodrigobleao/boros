@@ -7,6 +7,7 @@ import type { Policy } from "../policy/policy.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { tellWhereOrderStands } from "../testing/order-to-go-on.ts";
 import { plannedBeforeForecasts } from "../testing/past-forecast.ts";
 import { apply, askOf, instantAt, type Turn, usageAt, walk, walkFrom } from "../testing/walk.ts";
 
@@ -51,13 +52,17 @@ async function walkNewAndOlderLogs(judge: (turns: readonly Turn[], limits: Polic
   );
 }
 
-function startsIn(turns: readonly Turn[]) {
-  return turns.flatMap(({ before, events }) =>
-    events.flatMap((event) => {
-      const isStart = event.type === "RunStarted" || event.type === "AnalystAsked";
-      return isStart && before.status === "ready" ? [{ ready: before, event }] : [];
-    }),
-  );
+function startsIn(turns: readonly Turn[], limits: Policy) {
+  return tellWhereOrderStands(turns).flatMap(({ turn: { before, events }, isOrderStanding }) => {
+    if (before.status !== "ready") return [];
+    const { spentMicroUsd, forecast } = before;
+    const mostMicroUsd = forecast?.costMicroUsd ?? limits.budget.streamUsd * MICRO_USD_PER_USD;
+    const isPast = spentMicroUsd > mostMicroUsd;
+    const measuredAgainst = forecast === undefined ? "no forecast" : "a forecast";
+    return events
+      .filter(({ type }) => type === "RunStarted" || type === "AnalystAsked")
+      .map(({ type }) => ({ type, isPast, isOrderStanding, measuredAgainst }));
+  });
 }
 
 describe("the money of a stream", () => {
@@ -84,16 +89,17 @@ describe("the money of a stream", () => {
     });
   });
 
-  it("starts no run past the forecast of the stream, which is the budget of the policy when its log has none", async () => {
+  it("starts no run past the forecast of the stream, which is the budget of the policy when its log has none, but the one its owner ordered after its analyst ended it", async () => {
     const started = new Set<string>();
+    let orderedPastForecast = 0;
     await walkNewAndOlderLogs((turns, limits) => {
-      for (const { ready, event } of startsIn(turns)) {
-        const { spentMicroUsd, forecast } = ready;
-        const mostMicroUsd = forecast?.costMicroUsd ?? limits.budget.streamUsd * MICRO_USD_PER_USD;
-        expect(event.type).toBe(spentMicroUsd > mostMicroUsd ? "AnalystAsked" : "RunStarted");
-        started.add(`${event.type}, ${forecast === undefined ? "no forecast" : "a forecast"}`);
+      for (const { type, isPast, isOrderStanding, measuredAgainst } of startsIn(turns, limits)) {
+        expect(type).toBe(isPast && !isOrderStanding ? "AnalystAsked" : "RunStarted");
+        started.add(`${type}, ${measuredAgainst}`);
+        if (isPast && isOrderStanding) orderedPastForecast += 1;
       }
     });
+    expect(orderedPastForecast).toBeGreaterThan(0);
     expect([...started].sort()).toEqual([
       "AnalystAsked, a forecast",
       "AnalystAsked, no forecast",

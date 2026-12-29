@@ -166,6 +166,7 @@ describe("what the ladder writes down", () => {
       attempt: 1,
       spentMicroUsd: 0,
       forecast: FORECAST_OF_TEST_POLICY,
+      orderedToGoOn: false,
       movement: {
         moved: { steps: [], findings: [], checks: [] },
         movedSinceAnyAnalyst: { steps: [], findings: [], checks: [], refusals: [] },

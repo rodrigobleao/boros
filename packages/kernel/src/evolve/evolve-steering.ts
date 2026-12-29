@@ -93,7 +93,9 @@ export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">
   return from(state, "parked", event, (parked) => {
     if (needsAuthorization(parked)) return inconsistent(parked, event);
     const at = forgetInvalidRequest(parked.at);
-    return withoutNamedPartOfBoros(resumeParkedStream({ ...parked, at }, event.repair === true));
+    const takenUp = withoutNamedPartOfBoros(resumeParkedStream({ ...parked, at }, event.repair === true));
+    if (event.orderedToGoOn === undefined) return takenUp;
+    return takenUp.status === "ready" ? { ...takenUp, orderedToGoOn: true } : inconsistent(parked, event);
   });
 }
 

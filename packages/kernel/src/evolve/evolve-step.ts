@@ -38,6 +38,7 @@ export function afterRun(progress: Progress, event: RunEnded & MayNamePartOfBoro
   return {
     ...progressWithoutStatusFields(progress),
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
+    orderedToGoOn: event.type === "RunPostponed" && progress.orderedToGoOn,
     session: event.session ?? progress.session,
     runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
     faultOutside: event.type === "RunPostponed" ? progress.faultOutside : undefined,

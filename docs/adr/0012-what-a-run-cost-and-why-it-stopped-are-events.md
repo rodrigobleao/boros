@@ -23,8 +23,9 @@ some paths and not in others.
 - There is one rule about low quota: none. boros works until a runtime refuses, and waits for exactly
   what the runtime said. When it said nothing, it asks again after an interval set in policy.
 - What a stream may spend before its work is looked at is a rule of the kernel: when a run would be
-  needed and the stream has spent more than its forecast, an analyst reads the work first. No fixed
-  amount parks a stream, and `budget.streamUsd` is only its forecast while none of its project merged.
+  needed and the stream has spent more than its forecast, an analyst reads the work first, but for the
+  one run that the owner orders after that analyst ended the work. No fixed amount parks a stream, and
+  `budget.streamUsd` is only its forecast while none of its project merged.
 - Which runtime and model carry out a run is a route in policy, recorded in the event that starts the
   run.
 

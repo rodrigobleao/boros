@@ -13,6 +13,7 @@ import {
   isUnfinished,
   needsAuthorization,
   type StreamState,
+  stoppedFor,
 } from "../state/state.ts";
 
 /**
@@ -81,11 +82,13 @@ export function onResume(state: StreamState, command: CommandOf<"ResumeStream">,
   const newVersion = command.newVersionRuns ? newVersionThatMayTakeUp(state, policy) : undefined;
   if (command.newVersionRuns && newVersion === undefined) return reject(state, "unexpected_command");
   const repair = repairedOnTop(state);
+  const orderedToGoOn = stoppedFor(state) === "ended_by_analyst";
   return accept([
     {
       type: "StreamResumed",
       ...(repair ? { repair } : {}),
       ...(newVersion === undefined ? {} : { newVersion }),
+      ...(orderedToGoOn ? { orderedToGoOn } : {}),
     },
   ]);
 }

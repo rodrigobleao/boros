@@ -7,7 +7,8 @@ import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import { storedEffect, storedEvent } from "../state/stored.ts";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { start, told } from "../testing/telling.ts";
 import { walk } from "../testing/walk.ts";
 
 declare global {
@@ -180,6 +181,19 @@ describe("the kept log", () => {
         refusals: [],
       },
     });
+  });
+
+  it("has the analyst of a stream that it ended asked before any run, when the older log that took it up says no order", () => {
+    const kept = readKeptStream(
+      KEPT_STREAMS["../testing/kept-log/streams/ended-by-its-analyst-and-taken-up.jsonl"],
+    ).map(({ body }) => body);
+    const takenUp = kept.findIndex(({ type }) => type === "StreamResumed");
+    const ready = kept.slice(0, takenUp + 1).reduce(evolve, ABSENT);
+    expect(ready).toMatchObject({ status: "ready", allSealed: true });
+    const { spentMicroUsd, forecast } = Object(kept[takenUp + 1]);
+    expect(told(TEST_POLICY, ready, start).events).toMatchObject([
+      { type: "AnalystAsked", spentMicroUsd, forecast },
+    ]);
   });
 
   it("holds no path of a machine and no address of mail", () => {

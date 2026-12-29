@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "order-export-event-45",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "order-export",
+    "sequence": 45,
+    "causedBy": "order-export-command-40",
+    "occurredAt": 1766709300000
+  },
+  "body": {
+    "type": "StreamResumed",
+    "orderedToGoOn": true
+  }
+}

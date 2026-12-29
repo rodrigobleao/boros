@@ -3,7 +3,7 @@ import { analystRoutingOf, planRoutingOf, type Routing, runRoutingOf } from "../
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import { type Holds, holdsFrom, startOn } from "../state/held.ts";
-import { forecastPassedBy } from "../state/progress.ts";
+import { forecastThatHoldsNextRun } from "../state/progress.ts";
 import { type Hold, type StreamState, type StreamStatus, wantsPlace } from "../state/state.ts";
 import { type NamedStream, waitOf } from "./after.ts";
 
@@ -30,8 +30,8 @@ function holdsKnownBy(state: StreamState): Hold[] {
 function nextRoutingOf(state: StreamState, policy: Policy): Routing | undefined {
   if (state.status === "queued") return planRoutingOf(policy);
   if (state.status !== "ready") return undefined;
-  const isPastForecast = forecastPassedBy(state, policy) !== undefined;
-  return isPastForecast ? analystRoutingOf(policy) : runRoutingOf(policy, state);
+  const isHeldByForecast = forecastThatHoldsNextRun(state, policy) !== undefined;
+  return isHeldByForecast ? analystRoutingOf(policy) : runRoutingOf(policy, state);
 }
 
 /**

@@ -20,7 +20,7 @@ import type { StreamEvent } from "../state/events.ts";
 import type { Start } from "../state/held.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import { hasAnythingMoved } from "../state/movement.ts";
-import { forecastPassedBy } from "../state/progress.ts";
+import { forecastThatHoldsNextRun } from "../state/progress.ts";
 import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, StreamState } from "../state/state.ts";
 import { saidWithoutNewPlan } from "./decide-ladder.ts";
 
@@ -47,7 +47,7 @@ type OutcomeOf<Kind extends AnalysisOutcome["kind"]> = Extract<AnalysisOutcome, 
 type WhyAndUsage = { readonly why: string; readonly usage: RunUsage };
 
 export function askAnalystPastForecast(ready: StateIn<"ready">, start: Start, policy: Policy): StreamEvent[] {
-  const forecast = forecastPassedBy(ready, policy);
+  const forecast = forecastThatHoldsNextRun(ready, policy);
   if (forecast === undefined) return [];
   return [{ type: "AnalystAsked", spentMicroUsd: ready.spentMicroUsd, forecast, ...start }];
 }
