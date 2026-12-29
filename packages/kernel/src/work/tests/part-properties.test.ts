@@ -4,8 +4,10 @@ import { carryingEveryPlanWhole, choices, plan, policy, streamId } from "../../t
 import { effectsOfTurn } from "../../testing/telling.ts";
 import { type Turn, walk } from "../../testing/walk.ts";
 import type { StreamCommand } from "../commands.ts";
+import type { StreamEvent } from "../events.ts";
 import { MAX_PARTS_OF_REQUEST, type PartOfRequest, PartOfRequestSchema } from "../part.ts";
 import { MAX_STEPS } from "../plan.ts";
+import type { Feedback } from "../run.ts";
 import type { StreamState } from "../state.ts";
 
 const part = fc
@@ -23,7 +25,19 @@ const part = fc
 
 const walkOfPart = fc.tuple(plan, policy, choices, part);
 
-const SAME_WALKS_EVERY_TIME = { numRuns: 300, seed: 1 };
+const SAME_WALKS_EVERY_TIME = { numRuns: 1_000, seed: 1 };
+
+const END_OF_REFUSED_NEW_PLAN_AFTER: Record<Feedback["kind"], StreamEvent["type"]> = {
+  run_failed: "AnalystAskedAtLadderEnd",
+  past_limit: "AnalystAskedAtLadderEnd",
+  gate_failed: "AnalystAskedAtLadderEnd",
+  conflict: "AnalystAskedAtLadderEnd",
+  change_refused: "AnalystAskedAtLadderEnd",
+  out_of_reach: "StreamParked",
+  review_rejected: "StreamParked",
+  broken_after_rebase: "StreamParked",
+  asked_by_analyst: "StreamParked",
+};
 
 const openedAs = (own: PartOfRequest) => (command: StreamCommand) =>
   command.type === "PlanStream" ? { ...command, part: own } : command;
@@ -76,7 +90,7 @@ describe("a stream opened as a part, whatever is asked of it and in whatever ord
     );
   });
 
-  it("takes a new plan exactly when it is within the limit and fits the stream, and is parked by any other", async () => {
+  it("takes a new plan exactly when it is within the limit and fits the stream, and when one is refused asks its analyst about a failure that ends the attempts, or is parked after any other", async () => {
     await fc.assert(
       fc.property(walkOfPart, ([steps, limits, picks, own]) => {
         const turns = walk(steps, limits, picks, true, openedAs(own));
@@ -86,14 +100,16 @@ describe("a stream opened as a part, whatever is asked of it and in whatever ord
           const isWithinLimit = newSteps.length <= maxStepsPerStream;
           const isTaken = isWithinLimit && before.step + newSteps.length <= MAX_STEPS;
           expect(events.map(({ type }) => type)).toEqual(
-            isTaken ? ["StreamReplanned"] : ["ReplanningFailed", "StreamParked"],
+            isTaken
+              ? ["StreamReplanned"]
+              : ["ReplanningFailed", END_OF_REFUSED_NEW_PLAN_AFTER[before.failure.kind]],
           );
         }
       }),
     );
   });
 
-  it("is walked through its runs, its reviews, a new plan, a park, a resume and the trunk", async () => {
+  it("is walked through its runs, its reviews, a new plan, both ends of a refused one, a park, a resume and the trunk", async () => {
     const turns = (await fc.sample(walkOfPart, SAME_WALKS_EVERY_TIME)).flatMap(
       ([steps, limits, picks, own]) => {
         const walked = walk(steps, limits, picks, true, openedAs(own));
@@ -108,6 +124,11 @@ describe("a stream opened as a part, whatever is asked of it and in whatever ord
     expect([...events]).toEqual(expect.arrayContaining(["StreamReplanned", "StreamResumed"]));
     const isOverLimit = ({ policy: { maxStepsPerStream = MAX_STEPS }, newSteps }: NewPlanReported) =>
       newSteps.length > maxStepsPerStream;
-    expect(new Set(newPlansReportedIn(turns).map(isOverLimit))).toEqual(new Set([true, false]));
+    const newPlans = newPlansReportedIn(turns);
+    expect(new Set(newPlans.map(isOverLimit))).toEqual(new Set([true, false]));
+    const refused = newPlans.filter((newPlan) => newPlan.events[0]?.type === "ReplanningFailed");
+    expect(new Set(refused.map((newPlan) => newPlan.events.at(-1)?.type))).toEqual(
+      new Set(["AnalystAskedAtLadderEnd", "StreamParked"]),
+    );
   });
 });
