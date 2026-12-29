@@ -218,6 +218,9 @@ trunk in one session.
   too when the service is started with another policy file, which it then does not judge; `--` when no
   service is installed, since a `boros serve` started by hand is not seen from there: its own look,
   `GET /v1/checkup`, says it).
+  When the gates or the runs are held in the sandbox, it runs six small commands there and says whether node
+  and git work in it and whether it refuses to read the home, to write outside the workspace or to the
+  repository, and to open a connection.
   It changes nothing and spends nothing. Each line starts with `ok`, `WARN` (boros can work, but something
   is past a limit or is a set-up to choose knowingly), `WRONG` or `--` (a part the project does not ask
   for, the disk when the policy sets its floor to 0, or a data folder, a database or a backup that is not
@@ -231,7 +234,7 @@ trunk in one session.
 - **A rehearsal of the gates.** `boros doctor --project <project.json> --rehearse` makes the same look, and
   then runs the setup and the held gates of each project on its trunk, as those of a stream are. The trunk
   passed its gates to become the trunk, so a command that does not pass there speaks of the installation,
-  and the look alone does not see it: it only asks whether the machine has what the sandbox needs. The
+  and the look alone does not see it: it proves the sandbox and runs no command of a project. The
   rehearsal takes minutes and spends no model. It stops at the first command of a project that does not
   pass, and names it with its exit code and its first lines. It works beside a `boros serve`. It is the one
   exception to "a look changes nothing": before it makes the workspace it reads the remote, as the start of

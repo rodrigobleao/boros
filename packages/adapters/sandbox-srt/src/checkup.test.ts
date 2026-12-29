@@ -1,7 +1,8 @@
-import { type Installed, IsolationSchema, ProjectConfigSchema } from "@boros/application";
+import { type Installed, type Isolation, IsolationSchema, ProjectConfigSchema } from "@boros/application";
 import { TEST_POLICY } from "@boros/application/testing";
 import { describe, expect, it } from "vitest";
 import { SandboxCheckup, type SandboxNeeds } from "./checkup.ts";
+import type { SandboxLook } from "./sandbox-look.ts";
 
 const PROJECT = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository: "/shop.git" });
 const CONTAINED = ProjectConfigSchema.parse({ ...PROJECT, container: { image: "node:24" } });
@@ -34,11 +35,47 @@ function system(needs: SandboxNeeds) {
   };
 }
 
+const AS_IT_SHOULD_BE = { kind: "as-it-should-be" } as const;
+const ALL_PROVEN: SandboxLook = {
+  probe: {
+    kind: "made",
+    works: { node: AS_IT_SHOULD_BE, git: AS_IT_SHOULD_BE },
+    fences: {
+      "read-home": AS_IT_SHOULD_BE,
+      "write-outside": AS_IT_SHOULD_BE,
+      "write-repository": AS_IT_SHOULD_BE,
+      connect: AS_IT_SHOULD_BE,
+    },
+  },
+  notCleared: [],
+};
+
+function lookThatFindsAllProven() {
+  const askedWith: Isolation[] = [];
+  return {
+    askedWith,
+    look: async (isolation: Isolation) => {
+      askedWith.push(isolation);
+      return ALL_PROVEN;
+    },
+  };
+}
+
 const look = (installed: Installed, needs: SandboxNeeds = HAS_ALL) =>
-  new SandboxCheckup(["claude"], system(needs).needs).examine(installed);
+  new SandboxCheckup(["claude"], system(needs).needs, lookThatFindsAllProven().look).examine(installed);
 
 const NEVER = "Without it a run is refused and a gate fails: neither goes on unfenced.";
-const WORKS = { name: "sandbox", status: "ok", seen: `This system has what the sandbox needs. ${NEVER}` };
+const WORKS = {
+  name: "sandbox",
+  status: "ok",
+  seen: `The sandbox was tried and holds: node and git work in it, and it refuses reading the home, writing outside the workspace or to the repository, and opening a connection. ${NEVER}`,
+};
+const NOT_KNOWN = {
+  name: "sandbox",
+  status: "wrong",
+  seen: "The sandbox is not proven: the policy could not be read, so what the sandbox has to let through and to refuse here is not known.",
+  advice: "Correct the policy file, then look again.",
+};
 const NOT_ASKED = {
   name: "sandbox",
   status: "absent",
@@ -50,7 +87,7 @@ describe("a look at the sandbox", () => {
     expect(new SandboxCheckup([]).about).toBe("sandbox");
   });
 
-  it("is ok when the system has what the sandbox needs and a route names a runtime that it fences", async () => {
+  it("is ok when the sandbox is proven and a route names a runtime that it fences", async () => {
     expect(await look({ projects: [PROJECT], policy: policyWith("claude"), isolation: OPEN })).toEqual([
       WORKS,
     ]);
@@ -88,9 +125,20 @@ describe("a look at the sandbox", () => {
     expect(await look({ ...installed, projects: [] })).toEqual([NOT_ASKED]);
   });
 
-  it("is absent when no route is fenced and the gates run open, and the system is not even asked", async () => {
+  it("proves the sandbox with the isolation of the installation, once", async () => {
+    const isolation = IsolationSchema.parse({ readablePaths: ["/opt/tools"], localPorts: true });
+    const { askedWith, look: lookOnce } = lookThatFindsAllProven();
+    const part = new SandboxCheckup(["claude"], system(HAS_ALL).needs, lookOnce);
+    expect(await part.examine({ projects: [PROJECT], policy: policyWith("claude"), isolation })).toEqual([
+      WORKS,
+    ]);
+    expect(askedWith).toEqual([isolation]);
+  });
+
+  it("is absent when no route is fenced and the gates run open, and neither the system nor the sandbox is asked", async () => {
     const lacking = system({ errors: ["bubblewrap (bwrap) not installed"], warnings: [] });
-    const part = new SandboxCheckup(["claude"], lacking.needs);
+    const { askedWith, look: neverAsked } = lookThatFindsAllProven();
+    const part = new SandboxCheckup(["claude"], lacking.needs, neverAsked);
     const found = await part.examine({
       projects: [PROJECT],
       policy: policyWith("scripted"),
@@ -98,6 +146,7 @@ describe("a look at the sandbox", () => {
     });
     expect(found).toEqual([NOT_ASKED]);
     expect(lacking.asked.times).toBe(0);
+    expect(askedWith).toEqual([]);
   });
 
   it("is absent when every project runs its gates in a container", async () => {
@@ -115,9 +164,19 @@ describe("a look at the sandbox", () => {
   });
 
   it("takes a policy that could not be read for one that asks for the sandbox", async () => {
-    expect(await look({ projects: [PROJECT] })).toEqual([WORKS]);
-    expect(await look({ projects: [PROJECT], policy: policyWith("scripted") })).toEqual([WORKS]);
     expect(await look({ projects: [PROJECT], isolation: OPEN })).toEqual([WORKS]);
+  });
+
+  it("is wrong, and tries nothing, when it is not known how the policy sets the sandbox up", async () => {
+    for (const installed of [
+      { projects: [PROJECT] },
+      { projects: [PROJECT], policy: policyWith("scripted") },
+    ]) {
+      const { askedWith, look: neverAsked } = lookThatFindsAllProven();
+      const part = new SandboxCheckup(["claude"], system(HAS_ALL).needs, neverAsked);
+      expect(await part.examine(installed)).toEqual([NOT_KNOWN]);
+      expect(askedWith).toEqual([]);
+    }
   });
 
   it("is wrong when the system lacks what the sandbox needs, says what, and that nothing goes on unfenced", async () => {
@@ -125,29 +184,33 @@ describe("a look at the sandbox", () => {
       errors: ["bubblewrap (bwrap) not installed", "socat not installed"],
       warnings: ["no seccomp"],
     };
-    expect(await look({ projects: [PROJECT], policy: policyWith("claude"), isolation: HELD }, needs)).toEqual(
-      [
-        {
-          name: "sandbox",
-          status: "wrong",
-          seen: `This system cannot run the sandbox. ${NEVER}`,
-          said: "bubblewrap (bwrap) not installed; socat not installed",
-          advice:
-            "Install what is named as missing: on Linux that is bubblewrap, socat and ripgrep. On a machine that is isolated as a whole the gates may run open, with `gates: open` under `isolation` in the policy file. The runs of an agent need the sandbox all the same.",
-        },
-      ],
-    );
+    const { askedWith, look: neverAsked } = lookThatFindsAllProven();
+    const part = new SandboxCheckup(["claude"], system(needs).needs, neverAsked);
+    expect(
+      await part.examine({ projects: [PROJECT], policy: policyWith("claude"), isolation: HELD }),
+    ).toEqual([
+      {
+        name: "sandbox",
+        status: "wrong",
+        seen: `This system cannot run the sandbox. ${NEVER}`,
+        said: "bubblewrap (bwrap) not installed; socat not installed",
+        advice:
+          "Install what is named as missing: on Linux that is bubblewrap, socat and ripgrep. On a machine that is isolated as a whole the gates may run open, with `gates: open` under `isolation` in the policy file. The runs of an agent need the sandbox all the same.",
+      },
+    ]);
+    expect(askedWith).toEqual([]);
   });
 
   it("is ok with what the sandbox does less well on this system, and says it to the command line", async () => {
     const needs = { errors: [], warnings: ["seccomp not available", "bubblewrap is old"] };
-    expect(await look({ projects: [PROJECT] }, needs)).toEqual([
+    expect(await look({ projects: [PROJECT], isolation: HELD }, needs)).toEqual([
       { ...WORKS, said: "seccomp not available; bubblewrap is old" },
     ]);
   });
 
   it("asks the Sandbox Runtime itself when it is given no other way, which answers for this system", async () => {
-    const [found] = await new SandboxCheckup(["claude"]).examine({ projects: [PROJECT] });
+    const part = new SandboxCheckup(["claude"], undefined, lookThatFindsAllProven().look);
+    const [found] = await part.examine({ projects: [PROJECT], isolation: HELD });
     expect(found?.name).toBe("sandbox");
     expect(["ok", "wrong"]).toContain(found?.status);
   });

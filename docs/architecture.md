@@ -1808,8 +1808,18 @@ A path that lies in a denied one is not opened, and a denied path inside an open
 Outside the home a gate reads whatever is not denied.
 With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
-Whether this machine can hold a gate in the sandbox is found out by holding two commands there as a gate is held, node and a git that lists the tracked files: the answer is no when either does not end with 0, or when what they need cannot be made, as on a machine with no git.
-They run in a closed home made for the question, with a workspace, a folder for each job and a repository apart from each other in it: the workspace is always opened, so one folder in the place of all of them would hide what is still closed.
+Whether this machine can hold a gate in the sandbox is found out by one probe, `probeSandbox` in `packages/adapters/sandbox-srt/src/sandbox-probe.ts`, which holds six commands there as a gate is held, all at the same time.
+Two have to work: node prints a word made for the probe, and git lists the tracked file of a worktree whose repository is outside the workspace.
+Ending with 0 is not enough for them: what was expected has to be in the output of their job.
+Four have to be refused: reading a file of the home that nothing opens, writing outside the workspace, writing to the repository, and connecting to a listener that the probe opens on the loopback of this machine.
+Whether one of the four got through is judged by its effect outside the sandbox, which is the word of the file in the output, the written file that is there or the word that the listener received, and never by an exit code or an error alone.
+The systems refuse in different ways: macOS answers EPERM, while on Linux a closed home is an empty folder, where a read says ENOENT and a write may end with 0 and touch nothing of the machine.
+A try with no effect counts as refused only when its command said first that it had started: in a sandbox so tight that node does not start, all four would otherwise look well fenced.
+One that never started, ran out of time or left no result is told as that, neither refused nor open.
+A fence that the isolation itself opens where the probe stands is not tried, and is told as opened by the policy.
+A probe that could not be made says why, as on a machine with no git, where nothing can listen, or where the policy denies reading the place of the probe.
+`sandboxWorks` answers yes only when all six are as they should be.
+The six run in a closed home made for the question, with a workspace, a folder for each job and a repository apart from each other in it: the workspace is always opened, so one folder in the place of all of them would hide what is still closed.
 One function, `makeWorkspacesAndGates` in `packages/cli/src/commands/compose.ts`, makes the workspaces and the gates of a data folder with the isolation that holds them.
 It opens no database, makes no folder and starts nothing, so a part of boros that may not open the database can still hold a gate exactly as one of a stream is held.
 
@@ -1899,7 +1909,8 @@ One that says it was taken later than now, as when the clock of the machine was 
 
 While it serves, boros also follows its own trunk when the file of a project says `selfUpdate`: every minute it compares the commit of that trunk with the one it runs, which it read once as it started.
 A new commit is prepared in a copy beside the folder of boros, which has the name of that folder and `.next`: git clones and checks it out, `pnpm` installs it with the lockfile frozen, and its own `boros doctor` looks at this installation, given the data folder, the project files, the policy file and the address that `serve` was given.
-That look runs no gate, so when it passes the copy rehearses them: its own `boros doctor --rehearse --json` runs the setup and the local gates on the trunk, given the same flags but the project file of the followed project alone.
+That look proves the sandbox, under the isolation of this installation, and a copy whose doctor cannot is refused there.
+It runs no gate, so when it passes the copy rehearses them: its own `boros doctor --rehearse --json` runs the setup and the local gates on the trunk, given the same flags but the project file of the followed project alone.
 Both run in the folder that `serve` was started in, so a relative path, also the one of a repository inside a project file, means the same to them and to `serve`.
 Each of those programs has a time limit, which is an hour for the rehearsal, and the folder that boros runs from is not touched while a commit is prepared.
 The rehearsal passed when its program ended with 0 and its answer holds the finding of the rehearsal of that project as `ok`, or as `absent` when the project names no command; the exit status alone is not enough, since a doctor that only warns ends with 0 too.
@@ -1990,9 +2001,10 @@ A part stands behind a port of one method, `Examinable`, which each adapter impl
 The command line implements it for what only it knows, and wires the parts in `packages/cli/src/doctor/doctor-parts.ts`.
 A part that fails is itself a finding, and keeps no other from looking.
 
-A look changes nothing, spends nothing and asks nobody.
+A look changes nothing of the installation, spends nothing and asks nobody.
 It makes no data folder, opens no database the way the store does, fetches nothing into a repository, and writes nothing at a remote or at GitHub.
-What cannot be known without writing or spending is said as not known.
+The look at the sandbox writes in a folder of its own, which it removes: what it proves is said below.
+What cannot be known without spending or changing something is said as not known.
 `boros doctor --rehearse` is the one exception, and what follows the table says what it does.
 
 | What is looked at             | By                                 | How                                                           |
@@ -2005,7 +2017,7 @@ What cannot be known without writing or spending is said as not known.
 | The database                  | `store-sqlite`                     | Its version and `quick_check`, from a file left as it lies    |
 | The backups of the database   | The command line                   | When the newest was taken, as the list of each backup says    |
 | The runtime of each route     | The command line, `runtime-claude` | It exists by that name, and someone is signed in to it        |
-| The sandbox                   | `sandbox-srt`                      | The system has what it needs, when anything is held in it     |
+| The sandbox                   | `sandbox-srt`                      | Six commands run in it, when anything is held in it           |
 | The container of the gates    | `container-docker`                 | Docker answers and holds the image, when a project names one  |
 | GitHub                        | `issues-github`                    | Readings with the secret, and what GitHub tells of its rights |
 | The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
@@ -2018,7 +2030,24 @@ The command line also reads the project files and the policy file that it is giv
 It then looks at everything that does not need that file.
 The API has no such finding: a boros that serves read its files when it started.
 
-A look runs no gate, and of the sandbox it only asks whether the machine has what that needs, so it may say `ok` of an installation where no gate can run.
+Of the sandbox a look proves what boros needs of it, by the probe that "What a run may touch" tells of, under the isolation of the installation: node starts and prints and git lists the files of a worktree, and reading the home, writing outside the workspace, writing to the repository and opening a connection are refused.
+
+- It is `ok` only when all six were proven.
+  A command that should work and was refused is `wrong`, and so is one that should be refused and got through, which is said as an open fence.
+  A command of which nothing could be told, a probe that could not be made and a policy that could not be read are `wrong` too: the sandbox is then not proven, and why is said.
+- A fence that the policy opens where the probe stands is not tried: it is `warn`, with the key of the policy that opens it.
+- Each of these is a finding of its own that names every command it is of, so several may bear the name of the sandbox.
+- Nothing is run or made when nothing is held in the sandbox, or when the system lacks a program that the sandbox needs.
+- The home that is closed is one made for the probe, and not the one of the user.
+- The probe works in a new folder under the temporary folder of the system, `boros-sandbox-look-` and then the process, a digest of when that process started and six characters, which its owner alone may read.
+  It takes no lock and touches no repository of a project, so a look can go beside a boros that works and beside another look.
+  The folder is removed when the look ends, also when the probe fails; one that cannot be cleared is a warning of its own.
+- A look that is killed leaves that folder, and commands that end by themselves at their time limit of 30 seconds.
+  The next look that uses the sandbox ends what is left of those commands and removes the folder.
+  The name says from the first moment whose folder it is, so the folder of a look whose process still lives is never touched, nor one of another user or with a name that no look gives.
+  It is given the name of the look that clears it before anything in it is ended, so of two looks that find it only one clears it.
+
+A look runs no command of a project, neither its setup nor its gates, which only `--rehearse` does, so it may say `ok` of an installation where a gate cannot run.
 `boros doctor --rehearse` looks as ever and then rehearses the gates, as "Rehearsing the gates on the trunk" says: it runs the setup and the gates of each project on its trunk, held as those of a stream are.
 
 - It takes minutes and spends no model.

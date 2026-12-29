@@ -87,4 +87,35 @@ describe("the look at the installation of a boros that serves", () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    "looks at the sandbox that holds its gates as the doctor does, and sends nothing that names a folder",
+    async () => {
+      writeFileSync(
+        join(installed.folder, "policy.yaml"),
+        TEST_POLICY_FILE.replace("gates: open", 'gates: sandboxed\n  deniedReadPaths: ["/"]'),
+      );
+      vi.stubEnv("HOME", installed.folder);
+      try {
+        const token = tokenFor("ana");
+        const url = await startServing();
+        const looked = await fetch(`${url}/v1/checkup`, { headers: { authorization: `Bearer ${token}` } });
+        expect(looked.status).toBe(200);
+        expect(await looked.json()).toMatchObject({
+          canWork: false,
+          findings: expect.arrayContaining([
+            {
+              name: "sandbox",
+              status: "wrong",
+              seen: expect.stringContaining("sandbox"),
+              advice: expect.any(String),
+            },
+          ]),
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+    TIMEOUT_MS,
+  );
 });

@@ -1,94 +1,162 @@
-import { execFile } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { type Isolation, saidBy } from "@boros/application";
-import { type ExecResult, type ExecSpec, runCommand } from "@boros/jobs";
+import { type ExecWrapper, runCommand } from "@boros/jobs";
+import {
+  type CommandOfProbe,
+  commandThatListsTrackedFiles,
+  commandThatPrintsLine,
+} from "./probe-commands.ts";
+import {
+  type AttemptAtEachFence,
+  attemptAtEachFence,
+  type FenceOfSandbox,
+  fencesOpenedByPolicy,
+  firstPathThatHoldsFolder,
+} from "./probe-fences.ts";
+import { type GateLayout, layOutGateAnew, TRACKED_FILE } from "./probe-layout.ts";
+import { listenForWordOnLoopback, type WordListener } from "./probe-listener.ts";
+import {
+  type EndingOfCommand,
+  type JobRunner,
+  judgeFence,
+  judgeWork,
+  type KeyThatOpensFence,
+  type OutcomeOfFence,
+  type OutcomeOfWork,
+  waitForEndingOfCommand,
+} from "./probe-outcomes.ts";
 import { sandboxFor } from "./sandbox.ts";
 
-const HOME_MADE_FOR_THE_PROBE = "probed-home";
-const TRACKED_FILE = "tracked.txt";
-const COMMIT_AUTHOR = ["-c", "user.name=boros", "-c", "user.email=boros@localhost"];
 const COMMAND_TIME_LIMIT_MS = 30_000;
 
-const COMMAND_OF_EACH_JOB = {
-  node: { program: process.execPath, args: ["-e", "0"] },
-  git: { program: "git", args: ["ls-files"] },
+type OutcomeOfEachWork = Readonly<Record<"node" | "git", OutcomeOfWork>>;
+type OutcomeOfEachFence = Readonly<Record<FenceOfSandbox, OutcomeOfFence>>;
+
+export type ProbeThatWasMade = {
+  readonly kind: "made";
+  readonly works: OutcomeOfEachWork;
+  readonly fences: OutcomeOfEachFence;
 };
 
-type GateLayout = {
-  readonly home: string;
-  readonly workspace: string;
-  readonly folderOfJobs: string;
-  readonly repository: string;
-  readonly environment: Record<string, string>;
+export type SandboxProbe = ProbeThatWasMade | { readonly kind: "could-not-be-made"; readonly why: string };
+
+export type PartsOfProbe = {
+  readonly platform: NodeJS.Platform;
+  readonly sandbox: typeof sandboxFor;
+  readonly runJob: JobRunner;
+  readonly listen: (word: string) => Promise<WordListener>;
 };
 
-export type JobRunner = (dir: string, command: ExecSpec) => Promise<ExecResult | undefined>;
+const PARTS_ON_THIS_MACHINE: PartsOfProbe = {
+  platform: process.platform,
+  sandbox: sandboxFor,
+  runJob: runCommand,
+  listen: listenForWordOnLoopback,
+};
 
-export type GateTrial =
-  | { readonly kind: "ran"; readonly endings: readonly (ExecResult | undefined)[] }
-  | { readonly kind: "could-not-run"; readonly why: string };
+type HolderOfCommand = (job: string, command: CommandOfProbe) => () => Promise<EndingOfCommand>;
 
-const runProgram = promisify(execFile);
-
-async function layOutGateAnew(scratch: string): Promise<GateLayout> {
-  const home = resolve(scratch, HOME_MADE_FOR_THE_PROBE);
-  const workspace = join(home, "workspace");
-  const repository = join(home, "repository.git");
-  const environment = { PATH: process.env["PATH"] ?? "", HOME: home, GIT_CONFIG_GLOBAL: "/dev/null" };
-  const outputOfGit = async (cwd: string, ...args: string[]): Promise<string> => {
-    const { stdout } = await runProgram("git", args, { cwd, env: environment });
-    return stdout.trim();
-  };
-  rmSync(home, { recursive: true, force: true });
-  mkdirSync(home, { recursive: true });
-  await outputOfGit(home, "init", "--bare", repository);
-  const emptyTree = await outputOfGit(repository, "hash-object", "-t", "tree", "/dev/null");
-  const commit = await outputOfGit(repository, ...COMMIT_AUTHOR, "commit-tree", "-m", "probe", emptyTree);
-  await outputOfGit(repository, "worktree", "add", workspace, commit);
-  writeFileSync(join(workspace, TRACKED_FILE), "");
-  await outputOfGit(workspace, "add", TRACKED_FILE);
-  return { home, workspace, folderOfJobs: join(home, "jobs"), repository, environment };
-}
-
-async function endingsOfGateCommands(
-  scratch: string,
-  isolation: Isolation,
-  runJob: JobRunner,
-): Promise<(ExecResult | undefined)[]> {
-  const { home, workspace, folderOfJobs, repository, environment } = await layOutGateAnew(scratch);
-  const hold = sandboxFor(isolation, home)({ repository });
-  const endings: (ExecResult | undefined)[] = [];
-  for (const [job, command] of Object.entries(COMMAND_OF_EACH_JOB)) {
+function holderOfCommands(layout: GateLayout, hold: ExecWrapper, runJob: JobRunner): HolderOfCommand {
+  const { workspace, folderOfJobs, environment } = layout;
+  return (job, { program, args }) => {
     const dir = join(folderOfJobs, job);
-    const spec = { ...command, cwd: workspace, env: environment, timeoutMs: COMMAND_TIME_LIMIT_MS };
-    endings.push(await runJob(dir, hold(spec, dir)));
-  }
-  return endings;
+    const timeoutMs = COMMAND_TIME_LIMIT_MS;
+    const held = hold({ program, args: [...args], cwd: workspace, env: environment, timeoutMs }, dir);
+    return () => waitForEndingOfCommand(runJob, dir, held);
+  };
 }
 
-export async function tryGateInSandbox(
+function holdWorks(holdCommand: HolderOfCommand, word: string): () => Promise<OutcomeOfEachWork> {
+  const startNode = holdCommand("node", commandThatPrintsLine(word));
+  const startGit = holdCommand("git", commandThatListsTrackedFiles());
+  return async () => {
+    const [node, git] = await Promise.all([startNode(), startGit()]);
+    return { node: judgeWork(node, word), git: judgeWork(git, TRACKED_FILE) };
+  };
+}
+
+function holdFences(
+  holdCommand: HolderOfCommand,
+  attempts: AttemptAtEachFence,
+  opened: ReadonlyMap<FenceOfSandbox, KeyThatOpensFence>,
+): () => Promise<OutcomeOfEachFence> {
+  const holdFence = (fence: FenceOfSandbox): (() => Promise<OutcomeOfFence>) => {
+    const key = opened.get(fence);
+    if (key !== undefined) return async () => ({ kind: "opened-by-policy", key });
+    const { command, hasGotThrough } = attempts[fence];
+    const start = holdCommand(fence, command);
+    return async () => {
+      const ending = await start();
+      return judgeFence(ending, hasGotThrough(ending.output));
+    };
+  };
+  const startRead = holdFence("read-home");
+  const startWriteOutside = holdFence("write-outside");
+  const startWriteRepository = holdFence("write-repository");
+  const startConnect = holdFence("connect");
+  return async () => {
+    const [read, writeOutside, writeRepository, connect] = await Promise.all([
+      startRead(),
+      startWriteOutside(),
+      startWriteRepository(),
+      startConnect(),
+    ]);
+    return {
+      "read-home": read,
+      "write-outside": writeOutside,
+      "write-repository": writeRepository,
+      connect,
+    };
+  };
+}
+
+async function probeWithParts(
   scratch: string,
   isolation: Isolation,
-  runJob: JobRunner,
-): Promise<GateTrial> {
+  { platform, sandbox, runJob, listen }: PartsOfProbe,
+): Promise<SandboxProbe> {
+  const word = randomUUID();
+  const layout = await layOutGateAnew(scratch, word);
+  const { home, repository } = layout;
+  const denied = firstPathThatHoldsFolder(isolation.deniedReadPaths, home);
+  if (denied !== undefined) {
+    const why = `The probe stands in ${home}, and the policy lets nothing be read in ${denied}, which holds it.`;
+    return { kind: "could-not-be-made", why };
+  }
+  const listener = await listen(word);
   try {
-    return { kind: "ran", endings: await endingsOfGateCommands(scratch, isolation, runJob) };
-  } catch (error) {
-    return { kind: "could-not-run", why: saidBy(error) };
+    const hold = sandbox(isolation, home, platform)({ repository });
+    const holdCommand = holderOfCommands(layout, hold, runJob);
+    const attempts = attemptAtEachFence(layout, listener, word);
+    const opened = fencesOpenedByPolicy(isolation, home, platform);
+    const startWorks = holdWorks(holdCommand, word);
+    const startFences = holdFences(holdCommand, attempts, opened);
+    const [works, fences] = await Promise.all([startWorks(), startFences()]);
+    return { kind: "made", works, fences };
+  } finally {
+    listener.close();
   }
 }
 
-export async function canSandboxHoldGate(
+export async function probeSandbox(
   scratch: string,
   isolation: Isolation,
-  runJob: JobRunner,
-): Promise<boolean> {
-  const trial = await tryGateInSandbox(scratch, isolation, runJob);
-  return trial.kind === "ran" && trial.endings.every((ending) => ending?.exitCode === 0);
+  parts: Partial<PartsOfProbe> = {},
+): Promise<SandboxProbe> {
+  try {
+    return await probeWithParts(scratch, isolation, { ...PARTS_ON_THIS_MACHINE, ...parts });
+  } catch (error) {
+    return { kind: "could-not-be-made", why: saidBy(error) };
+  }
+}
+
+export function isEachAsItShouldBe(probe: SandboxProbe): boolean {
+  if (probe.kind !== "made") return false;
+  const outcomes = [...Object.values(probe.works), ...Object.values(probe.fences)];
+  return outcomes.every(({ kind }) => kind === "as-it-should-be");
 }
 
 export async function sandboxWorks(scratch: string, isolation: Isolation): Promise<boolean> {
-  return canSandboxHoldGate(scratch, isolation, runCommand);
+  return isEachAsItShouldBe(await probeSandbox(scratch, isolation));
 }

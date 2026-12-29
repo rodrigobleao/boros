@@ -1,4 +1,11 @@
-import type { Examinable, Finding, Installed } from "@boros/application";
+import type { Examinable, Finding, Installed, Isolation } from "@boros/application";
+import {
+  ABOUT_SANDBOX,
+  addWarningsOfSystem,
+  findingsOfSandboxLook,
+  NEVER_UNFENCED,
+} from "./look-findings.ts";
+import { lookAtSandbox, type SandboxLook } from "./sandbox-look.ts";
 
 /** What the Sandbox Runtime says of this system: what it lacks to hold a command, and what it does less well. */
 export type SandboxNeeds = { readonly errors: readonly string[]; readonly warnings: readonly string[] };
@@ -12,22 +19,25 @@ async function needsOfThisSystem(): Promise<SandboxNeeds> {
   return SandboxManager.checkDependencies();
 }
 
-/** What is true of the work when the sandbox is missing, said with both answers: it is the question a person has. */
-const NEVER_UNFENCED = "Without it a run is refused and a gate fails: neither goes on unfenced.";
-
 /**
  * The sandbox that holds the shell of an agent and the commands of the gates: whether this system
  * can run it, and whether anything here is held in it. `fenced` names the runtimes whose runs are
  * held in the sandbox and refused without it.
  */
 export class SandboxCheckup implements Examinable {
-  readonly about = "sandbox";
+  readonly about = ABOUT_SANDBOX;
   private readonly fenced: readonly string[];
   private readonly needs: () => Promise<SandboxNeeds>;
+  private readonly look: (isolation: Isolation) => Promise<SandboxLook>;
 
-  constructor(fenced: readonly string[], needs: () => Promise<SandboxNeeds> = needsOfThisSystem) {
+  constructor(
+    fenced: readonly string[],
+    needs: () => Promise<SandboxNeeds> = needsOfThisSystem,
+    look: (isolation: Isolation) => Promise<SandboxLook> = lookAtSandbox,
+  ) {
     this.fenced = fenced;
     this.needs = needs;
+    this.look = look;
   }
 
   /**
@@ -66,9 +76,8 @@ export class SandboxCheckup implements Examinable {
         },
       ];
     }
-    const seen = `This system has what the sandbox needs. ${NEVER_UNFENCED}`;
-    return [
-      { name: this.about, status: "ok", seen, ...(warnings.length > 0 ? { said: warnings.join("; ") } : {}) },
-    ];
+    const { isolation } = installed;
+    const look = isolation === undefined ? undefined : await this.look(isolation);
+    return addWarningsOfSystem(findingsOfSandboxLook(look), warnings);
   }
 }
