@@ -22,6 +22,7 @@ import {
 } from "../testing/installation.ts";
 import { openUpdateBench, type UpdateBench } from "../testing/update-bench.ts";
 import { commitOf } from "../updates/commit.ts";
+import { readTrialOfUpdate } from "../updates/update-trial.ts";
 
 const TIMEOUT_MS = 60_000;
 const LOOK_EVERY_MS = 100;
@@ -92,6 +93,7 @@ function composeBorosThatStarts(): Application {
     routes: { implement: { runtime: "scripted" } },
     isolation: { gates: "open" },
     effectTries: { firstPauseSeconds: 2 },
+    updateTrial: { proveWithinMinutes: 20, maxEndsBeforeProof: 4 },
   });
   const others = [libraryWithHeldGate];
   const boros = compose({ dataDir: join(bench.root, "data"), project: bench.project, others, settings });
@@ -164,6 +166,16 @@ describe("a boros that serves and follows its own trunk", () => {
       expect(readFileSync(join(previous, "said.txt"), "utf8")).toBe("old\n");
       expect(readFileSync(join(runtime.folder, "said.txt"), "utf8")).toBe("new\n");
       expect(existsSync(bench.copy)).toBe(false);
+      expect(readTrialOfUpdate(join(bench.root, "data"))).toEqual({
+        kind: "open",
+        trial: {
+          folder: runtime.folder,
+          left: running,
+          taken: tried,
+          limits: { proveWithinMinutes: 20, maxEndsBeforeProof: 4 },
+          timesStarted: 0,
+        },
+      });
 
       app = composeBorosThatStarts();
       const second = await serveFollowingTrunk();

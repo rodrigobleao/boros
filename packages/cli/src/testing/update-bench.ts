@@ -17,15 +17,27 @@ import {
   ProjectConfigSchema,
   type WorkStore,
 } from "@boros/application";
-import { handClock, RecordedTroubles, TEST_PROJECT, testApplication } from "@boros/application/testing";
-import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import {
+  handClock,
+  RecordedTroubles,
+  TEST_POLICY,
+  TEST_PROJECT,
+  testApplication,
+} from "@boros/application/testing";
+import { type CommitId, CommitIdSchema, type Policy, PolicySchema } from "@boros/kernel";
 import { createRepository, pushedElsewhere } from "@boros/workspace-git/testing";
+import { DATA_FOLDER_MODE } from "../installation/folders.ts";
 import { commitOf } from "../updates/commit.ts";
 import { type FollowedTrunk, type RuntimeOfBoros, SelfUpdates } from "../updates/self-updates.ts";
 import { writeShellProgram } from "./programs.ts";
 import { PASSED } from "./trunk-rehearsals.ts";
 
 const LONGER_THAN_ANY_TEST_MS = 600_000;
+
+const POLICY_WITH_LIMITS_OF_ITS_OWN = PolicySchema.parse({
+  ...TEST_POLICY,
+  updateTrial: { proveWithinMinutes: 7, maxEndsBeforeProof: 1 },
+});
 
 export function scriptThatAnswersFindings(...findings: readonly object[]): string {
   return `cat <<'ANSWER'\n${JSON.stringify({ canWork: true, findings })}\nANSWER`;
@@ -45,6 +57,8 @@ export type FakePrograms = {
 
 export type UpdateBench = {
   readonly root: string;
+  readonly dataDir: string;
+  readonly policy: Policy;
   readonly repository: string;
   readonly project: ProjectConfig;
   readonly running: CommitId;
@@ -79,7 +93,10 @@ export async function openUpdateBench(): Promise<UpdateBench> {
   const running = CommitIdSchema.parse(commitOf(folder));
   const project = ProjectConfigSchema.parse({ ...TEST_PROJECT, repository });
   const troubles = new RecordedTroubles();
-  const app = testApplication({ troubles, clock: handClock() });
+  const policy = POLICY_WITH_LIMITS_OF_ITS_OWN;
+  const app = testApplication({ troubles, clock: handClock(), policy });
+  const dataDir = join(root, "data");
+  mkdirSync(dataDir, { mode: DATA_FOLDER_MODE });
 
   const programs = join(root, "programs");
   const calls = join(root, "calls");
@@ -113,13 +130,15 @@ export async function openUpdateBench(): Promise<UpdateBench> {
   const updates: UpdateBench["updates"] = (followed = {}, limits = {}) =>
     new SelfUpdates(
       app,
-      { project, running, doctorFlags: [], rehearsalFlags: [], ...followed },
+      { project, running, dataDir, doctorFlags: [], rehearsalFlags: [], ...followed },
       { ...runtime, timeoutsMs: { ...runtime.timeoutsMs, ...limits } },
     );
   const copy = join(root, "boros.next");
 
   return {
     root,
+    dataDir,
+    policy,
     repository,
     project,
     running,

@@ -40,9 +40,9 @@ function rehearseWithFinding(finding: object): void {
 }
 
 function startBorosTelling(troubles: Application["troubles"]): SelfUpdates {
-  const { store, project, running, runtime } = bench;
-  const followed = { project, running, doctorFlags: [], rehearsalFlags: [] };
-  return new SelfUpdates({ store, clock: handClock(), troubles }, followed, runtime);
+  const { store, policy, project, running, dataDir, runtime } = bench;
+  const followed = { project, running, dataDir, doctorFlags: [], rehearsalFlags: [] };
+  return new SelfUpdates({ store, clock: handClock(), troubles, policy }, followed, runtime);
 }
 
 async function lookUntilToldAllWell(troubles: RecordedTroubles, times: number): Promise<void> {

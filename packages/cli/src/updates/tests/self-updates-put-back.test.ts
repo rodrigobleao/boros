@@ -4,6 +4,7 @@ import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openUpdateBench, putFileAt, type UpdateBench } from "../../testing/update-bench.ts";
 import { commitOf } from "../commit.ts";
+import { readTrialOfUpdate } from "../update-trial.ts";
 
 const NOW = InstantSchema.parse(1_000);
 
@@ -13,6 +14,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...fs,
     renameSync: (from: string, to: string) => {
+      if (to.endsWith("update-trial.json")) return fs.renameSync(from, to);
       renames.made += 1;
       if (renames.made === renames.failing) throw new Error(renames.why);
       fs.renameSync(from, to);
@@ -54,6 +56,7 @@ describe("a taking whose rename fails", () => {
     expect(bench.filesOfRuntime()).toEqual(before);
     expect(existsSync(previous)).toBe(false);
     expect(commitOf(bench.runtime.folder)).toBe(running);
+    expect(readTrialOfUpdate(bench.dataDir)).toEqual({ kind: "none" });
     expect(await bench.records()).toEqual([
       { kind: "runtimeMoved", left: running, taken: tried, at: NOW },
       { kind: "updateRefused", running, tried, stage: "take", said: renames.why, at: NOW },
@@ -80,6 +83,7 @@ describe("a taking whose rename fails", () => {
     expect(bench.filesOfRuntime()).toEqual(before);
     expect(readFileSync(join(previous, "packages", "left.txt"), "utf8")).toBe("older");
     expect(existsSync(discarded)).toBe(false);
+    expect(readTrialOfUpdate(bench.dataDir)).toEqual({ kind: "none" });
     expect(await bench.records()).toMatchObject([
       { kind: "runtimeMoved" },
       { stage: "take", said: renames.why },

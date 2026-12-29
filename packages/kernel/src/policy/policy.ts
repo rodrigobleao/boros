@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_STEPS } from "../work/plan.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { RouteSchema } from "../work/run.ts";
+import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
@@ -340,6 +341,7 @@ export const PolicySchema = z
     workspaces: WorkspacesSchema.default(WorkspacesSchema.parse({})),
     disk: DiskSchema.default(DiskSchema.parse({})),
     backup: BackupSchema.default(BackupSchema.parse({})),
+    updateTrial: UpdateTrialSchema.default(UpdateTrialSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;

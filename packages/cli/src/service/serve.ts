@@ -147,7 +147,8 @@ export async function serve(
   });
   const shelvings = new Shelvings(app);
   const door = Promise.withResolvers<Serving>();
-  const following = followedTrunk && followTrunkWhileServing(app, start.commit, followedTrunk);
+  const runtimeServed = { running: start.commit, dataDir };
+  const following = followedTrunk && followTrunkWhileServing(app, runtimeServed, followedTrunk);
   const restartToRunTakenCopy = async ({ whyBorosEnds }: TakenUpdate): Promise<undefined> => {
     const { close } = await door.promise;
     watching.ending.say(whyBorosEnds);

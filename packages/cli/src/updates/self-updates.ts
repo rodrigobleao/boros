@@ -22,6 +22,7 @@ import { atAPace, type Paced } from "../shared/readings.ts";
 import { describeTroubleOfRefusedMove, type StageOfCommitGivenUp } from "./refused-update.ts";
 import { commandLineOfVersionIn, renameFoldersOrPutThemBack, versionsKeptBeside } from "./runtime-folders.ts";
 import { findRefusalOfRehearsal } from "./update-rehearsal.ts";
+import { closeTrialOfUpdate, openTrialOfUpdate } from "./update-trial.ts";
 
 export const FOLLOWED_TRUNK_LOOK_EVERY_MS = MS_PER_MINUTE;
 
@@ -61,14 +62,17 @@ export const RUNTIME_OF_THIS_BOROS: RuntimeOfBoros = {
   },
 };
 
-export type FollowedTrunk = {
+type AppThatUpdatesItself = Pick<Application, "store" | "clock" | "troubles" | "policy">;
+
+type RuntimeServed = { readonly running: CommitId | undefined; readonly dataDir: string };
+
+export type FollowedTrunk = RuntimeServed & {
   readonly project: ProjectConfig;
-  readonly running: CommitId | undefined;
   readonly doctorFlags: readonly string[];
   readonly rehearsalFlags: readonly string[];
 };
 
-export type TrunkFollowedWhileServing = Omit<FollowedTrunk, "running"> & {
+export type TrunkFollowedWhileServing = Omit<FollowedTrunk, keyof RuntimeServed> & {
   readonly runtime: RuntimeOfBoros;
   readonly everyMs: number;
 };
@@ -80,7 +84,7 @@ export type TakenUpdate = { readonly whyBorosEnds: string };
 type StageCommand = Omit<LimitedCommand, "timeoutMs" | "stop"> & { readonly stage: UpdateStage };
 
 export class SelfUpdates {
-  private readonly app: Pick<Application, "store" | "clock" | "troubles">;
+  private readonly app: AppThatUpdatesItself;
   private followed: FollowedTrunk;
   private readonly runtime: RuntimeOfBoros;
   private readonly copy: string;
@@ -90,7 +94,7 @@ export class SelfUpdates {
   private ready: TriedUpdate | undefined;
 
   constructor(
-    app: Pick<Application, "store" | "clock" | "troubles">,
+    app: AppThatUpdatesItself,
     followed: FollowedTrunk,
     runtime: RuntimeOfBoros = RUNTIME_OF_THIS_BOROS,
   ) {
@@ -157,12 +161,16 @@ export class SelfUpdates {
     await recordMoveOfRuntime(this.app, { left, taken, at: this.app.clock.now() });
     // why: a look goes on beside the taking and may leave another copy there while the record is written; held by "is left when a look finds the trunk elsewhere while the move is recorded: %s"
     if (this.ready?.tried !== taken) return undefined;
+    const { dataDir } = this.followed;
+    const limits = this.app.policy.updateTrial;
+    openTrialOfUpdate(dataDir, { folder: this.runtime.folder, left, taken, limits });
     const refusal = this.swapRuntimeForReadyCopy();
     if (refusal === undefined) {
       this.followed = { ...this.followed, running: update.tried };
       return { whyBorosEnds: this.describeEndAfterTaking(update) };
     }
     this.ready = undefined;
+    closeTrialOfUpdate(dataDir);
     await this.refuseUpdate(update, "take", { printed: refusal, kept: "end" });
     return undefined;
   }
@@ -259,11 +267,11 @@ export type TrunkFollowing = {
 };
 
 export function followTrunkWhileServing(
-  app: Pick<Application, "store" | "clock" | "troubles">,
-  running: CommitId | undefined,
+  app: AppThatUpdatesItself,
+  served: RuntimeServed,
   { runtime, everyMs, ...followed }: TrunkFollowedWhileServing,
 ): TrunkFollowing {
-  const updates = new SelfUpdates(app, { ...followed, running }, runtime);
+  const updates = new SelfUpdates(app, { ...followed, ...served }, runtime);
   return { updates, startLooks: (onReadyCopy) => updates.every(everyMs, onReadyCopy) };
 }
 

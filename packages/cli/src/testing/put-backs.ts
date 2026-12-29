@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { handClock } from "@boros/application/testing";
 import type { CommitId } from "@boros/kernel";
@@ -28,9 +28,7 @@ export type PutBackBench = {
 };
 
 export function preparePutBackIn(bench: UpdateBench): PutBackBench {
-  const { root, runtime, store } = bench;
-  const dataDir = join(root, "data");
-  mkdirSync(dataDir, { mode: 0o700 });
+  const { root, dataDir, runtime, store } = bench;
   const given = {
     dataDir,
     projectFiles: [join(root, "shop.json")],

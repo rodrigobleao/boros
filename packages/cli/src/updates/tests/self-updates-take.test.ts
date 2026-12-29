@@ -32,11 +32,11 @@ beforeEach(async () => {
 afterEach(() => bench.remove());
 
 function followTrunkOfBench(): TrunkFollowing {
-  const { store, troubles, project, runtime, running } = bench;
-  const app = { store, troubles, clock: { now: () => NOW } };
+  const { store, troubles, policy, project, runtime, running, dataDir } = bench;
+  const app = { store, troubles, policy, clock: { now: () => NOW } };
   const flags = { doctorFlags: [], rehearsalFlags: [] };
   const followed = { project, ...flags, runtime, everyMs: FOLLOWED_TRUNK_LOOK_EVERY_MS };
-  return followTrunkWhileServing(app, running, followed);
+  return followTrunkWhileServing(app, { running, dataDir }, followed);
 }
 
 function lookWith(updates: SelfUpdates): Promise<void> {

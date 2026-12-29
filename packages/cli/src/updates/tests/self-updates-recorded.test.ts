@@ -23,7 +23,7 @@ beforeEach(async () => {
 afterEach(() => bench.remove());
 
 function startBorosWithStoreUnderTest(): SelfUpdates {
-  const { store, troubles, project, running, runtime } = bench;
+  const { store, troubles, policy, project, running, dataDir, runtime } = bench;
   const storeUnderTest: WorkStore = {
     close: () => store.close(),
     transaction: (work) =>
@@ -38,8 +38,9 @@ function startBorosWithStoreUnderTest(): SelfUpdates {
           return answer;
         }),
   };
-  const app = { store: storeUnderTest, troubles, clock: handClock() };
-  return new SelfUpdates(app, { project, running, doctorFlags: [], rehearsalFlags: [] }, runtime);
+  const app = { store: storeUnderTest, troubles, policy, clock: handClock() };
+  const followed = { project, running, dataDir, doctorFlags: [], rehearsalFlags: [] };
+  return new SelfUpdates(app, followed, runtime);
 }
 
 function lookOnceWith(updates: SelfUpdates): Promise<void> {

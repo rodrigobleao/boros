@@ -54,9 +54,9 @@ describe("the runtime of this boros", () => {
   });
 
   it("is the one that is followed when no other is given", async () => {
-    const { store, troubles, project } = bench;
-    const app = { store, troubles, clock: { now: () => NOW } };
-    const updates = new SelfUpdates(app, { project, running: undefined, ...NO_FLAGS });
+    const { store, troubles, policy, project, dataDir } = bench;
+    const app = { store, troubles, policy, clock: { now: () => NOW } };
+    const updates = new SelfUpdates(app, { project, running: undefined, dataDir, ...NO_FLAGS });
 
     const refusal = new Error(describeUnknownCommitOfRuntime(RUNTIME_OF_THIS_BOROS.folder));
     await expect(updates.lookAtFollowedTrunk(new AbortController().signal)).rejects.toThrow(refusal);
@@ -248,12 +248,13 @@ describe("the looks at the followed trunk at a pace", () => {
 
   it("tell at each look, and at no other moment, that the commit that runs is not known", async () => {
     await bench.commitToTrunk("new\n");
-    const { store, troubles, project, runtime } = bench;
-    const app = { store, troubles, clock: { now: () => NOW } };
+    const { store, troubles, policy, project, dataDir, runtime } = bench;
+    const app = { store, troubles, policy, clock: { now: () => NOW } };
     const followed = { project, ...NO_FLAGS, runtime, everyMs: 1_000 };
     const trouble = { about: SUBJECT, wrong: [describeUnknownCommitOfRuntime(runtime.folder)] };
     vi.useFakeTimers();
-    const looks = followTrunkWhileServing(app, undefined, followed).startLooks(() => {});
+    const served = { running: undefined, dataDir };
+    const looks = followTrunkWhileServing(app, served, followed).startLooks(() => {});
     await vi.advanceTimersByTimeAsync(999);
     expect(troubles.told).toEqual([trouble]);
 

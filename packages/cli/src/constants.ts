@@ -15,6 +15,7 @@ export const EVIDENCE_FOLDER = "evidence";
 export const RUNS_FOLDER = "runs";
 export const LOCK_FILE = "run.lock";
 export const REHEARSAL_LOCK_FILE = "rehearsal.lock";
+export const UPDATE_TRIAL_FILE = "update-trial.json";
 
 /** Where `boros serve` keeps the backups of the database that it takes by itself, in the data folder. */
 export const BACKUPS_FOLDER = "backups";

@@ -159,7 +159,7 @@ The rows are the order of the folders, from the top.
 | 2    | `doctor`       | What `boros doctor` looks at: the machine, the disk, the backups, the runtimes and the service          |
 | 3    | `reports`      | What the owner reads: the overview, the summary, the lines of the report, the quota, why work stopped   |
 | 3    | `service`      | `boros serve`, what it does by itself while it serves, and the service that the system keeps running    |
-| 4    | `updates`      | The version of boros at work: its commit, the update from its own trunk, its rehearsal, the put-back    |
+| 4    | `updates`      | The version of boros at work: its commit, the update from its trunk, rehearsal and trial, the put-back  |
 | 5    | `backups`      | The backup, its restore and its rehearsal, and the backups that a serving boros takes each day          |
 | 5    | `history`      | The history of a stream: the line of each kind of event, and the words that the lines share             |
 | 6    | `installation` | What an installation stands on: its folders, lock, settings, runtimes and issues, and how it is stopped |
@@ -1907,13 +1907,23 @@ The renames come only once that record is in the store: a boros killed at any mo
 So a record may be of a move that did not happen, since boros died before the renames or one of them failed: whoever reads it compares the commit it says was taken with the one that the folder of boros is at.
 Trying again records again, and each move is a record of its own.
 A look at the trunk may go on while the record is written: when it leaves no copy of that same commit ready, nothing is renamed.
-After the record, taking it only renames: a previous version kept by an earlier update is set aside, under the name of the folder of boros and `.discarded`, the folder of boros takes its own name and `.previous`, and the copy takes the name of the folder.
+Then the trial of the new version is opened: it is written, before the first rename, in the file `update-trial.json` of the data folder, so that no version just taken can run in the folder of boros without its trial.
+It holds that folder, the commit that is left, the one that is taken, the two limits of `updateTrial` as the policy gave them at that moment, and how many times that version was started, which is none.
+It has room for two facts that come later: how the last start ended, with the last of what it printed, and the verdict that the version is to be given up, with why.
+The two limits are `proveWithinMinutes`, the minutes that a version just taken has to prove itself after a start, fifteen unless the policy says otherwise and from one to a day, and `maxEndsBeforeProof`, how many times its process may end before it did, two unless the policy says otherwise and from none to ten.
+The trial is a file and not a record of the store, since the new version may have changed the store, and it holds the limits so that whoever judges that version has no policy file to read.
+Nothing reads it yet: no version is judged, whatever the two limits say.
+The file is replaced whole, so a boros killed as it writes leaves the old content or the new one, and there is at most one trial, since a new one takes the place of an old one.
+A file that does not read as a trial is told apart from one that is not there.
+When the trial cannot be written nothing is renamed, the failure is told as a trouble of the work, and the copy stays ready, as when the record cannot be written.
+One that a boros left as it died before the renames does no harm, since a reader compares the commit it says was taken with the one that the folder of boros is at, as with the record.
+After the record and the trial, taking it only renames: a previous version kept by an earlier update is set aside, under the name of the folder of boros and `.discarded`, the folder of boros takes its own name and `.previous`, and the copy takes the name of the folder.
 So a boros whose data folder, access file, policy file, project file or repository is in its own folder refuses at start to follow its trunk: an update would take them away with the version it replaces.
-The taking deletes nothing, also when it fails, since deleting a whole checkout takes many seconds, for which the work would wait.
+The taking deletes no checkout, also when it fails, since deleting one takes many seconds, for which the work would wait.
 What was set aside is deleted by the next look at the trunk, the first one of the boros that starts, and a look that finds no commit to try deletes the copy that is left.
 Then boros says on its error output, which is the log of the service, which commit it took and where the version it had is kept, serving closes and the process ends with `EXIT_TO_RUN_TAKEN_UPDATE`, 5; launchd, which keeps the service alive, starts boros again from the same path, which now holds the new commit, and that boros records its start with its version and commit.
 The end of the process is the `ending` of the watch of the passes, the one place where `serve` ends itself.
-When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the commit is recorded as refused at the stage `take` with what the system said, after the record of the move that did not happen, boros goes on serving, and the next look deletes the copy.
+When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the trial is closed, which deletes its file, and the commit is recorded as refused at the stage `take` with what the system said, after the record of the move that did not happen, boros goes on serving, and the next look deletes the copy.
 Nothing goes back to the previous version by itself: its folder is there for the owner, who goes back to it with `boros put-back`.
 That command puts the folder of boros that it runs from back at the commit that the last recorded move left.
 What it does is one function, `goBackToPreviousVersion`, which is handed the folder of boros, the stage of the refusal and what was wrong, and answers whether it went back, so that whoever else goes back does it with the same steps; today only the command calls it.

@@ -29,6 +29,7 @@ describe("the policy", () => {
       workspaces: { shelveAfterDays: 3 },
       disk: { floorGigabytes: 5 },
       backup: { keepCount: 7 },
+      updateTrial: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });

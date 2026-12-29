@@ -20,7 +20,7 @@ type FindingOfDoctor = z.infer<typeof AnswerOfDoctorSchema>["findings"][number];
 
 type AnswerOfDoctor = { readonly findings: readonly FindingOfDoctor[]; readonly printedAfter: string };
 
-function parseJsonOrKeepText(line: string): unknown {
+export function parseJsonOrKeepText(line: string): unknown {
   try {
     return JSON.parse(line);
   } catch {
