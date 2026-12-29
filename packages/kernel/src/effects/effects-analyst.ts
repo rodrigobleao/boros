@@ -14,6 +14,7 @@ import { GoOnAtLadderEndSchema, judgeGoOnAtLadderEnd } from "../retry/ladder-end
 import { InstantSchema } from "../shared/instant.ts";
 import type { StateIn } from "../state/evolution.ts";
 import { MovedSchema, MovedSinceAnyAnalystSchema } from "../state/movement.ts";
+import { groundsToGoOnPastForecast } from "../state/progress.ts";
 import type { Wanted } from "./effects.ts";
 
 const askedOfAnyAnalyst = {
@@ -35,6 +36,7 @@ export const AnalyzeSpendingSchema = z.object({
   spentMicroUsd: z.number().int().nonnegative(),
   forecast: ForecastSchema,
   moved: MovedSchema.optional(),
+  afterOrderedRun: z.literal(true).optional(),
 });
 
 export const AnalyzeLadderEndSchema = z.object({
@@ -61,14 +63,13 @@ function askAboutStepAtWork({ step, attempt, plan, intent, route, refused, hold 
 
 export function analysisOf(after: StateIn<"analyzing">): Wanted[] {
   const asked = askAboutStepAtWork(after);
-  const { movement } = after;
   if (after.question === "ladder_end") {
     const goOn = judgeGoOnAtLadderEnd(after);
-    const { failure } = after;
+    const { failure, movement } = after;
     const moved = movement.movedSinceAnyAnalyst;
     return asked.map((step) => ({ kind: "AnalyzeLadderEnd", ...step, feedback: failure, moved, goOn }));
   }
   const { spentMicroUsd, forecast } = after;
-  const { moved } = movement;
-  return asked.map((step) => ({ kind: "AnalyzeSpending", ...step, spentMicroUsd, forecast, moved }));
+  const spending = { spentMicroUsd, forecast, ...groundsToGoOnPastForecast(after) };
+  return asked.map((step) => ({ kind: "AnalyzeSpending", ...step, ...spending }));
 }

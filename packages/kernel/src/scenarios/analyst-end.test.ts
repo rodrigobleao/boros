@@ -74,7 +74,7 @@ describe("an analyst that ends its stream", () => {
     expect(takenUp.after).toEqual({
       ...readyAfterSpending(LIMITS, SPENT_PAST_FORECAST_MICRO_USD),
       spentMicroUsd: SPENT_WITH_ANALYST,
-      orderedToGoOn: true,
+      orderToGoOn: "stands",
       ask: askOf(analyzing(LIMITS)),
     });
     const started = told(LIMITS, takenUp.after, start);
@@ -103,7 +103,7 @@ describe("an analyst that ends its stream", () => {
     expect(takenUp).toEqual({
       ...ready,
       spentMicroUsd: SPENT_WITH_ANALYST,
-      orderedToGoOn: true,
+      orderToGoOn: "stands",
       ask: askOf(asked),
     });
   });

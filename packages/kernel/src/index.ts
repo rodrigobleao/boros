@@ -235,6 +235,7 @@ export {
 export { unreadable } from "./state/evolution.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./state/held.ts";
 export { hasAnythingMoved, type Moved } from "./state/movement.ts";
+export { canGoOnPastForecast } from "./state/progress.ts";
 export { type NamedLine, readLinesNamedInRefusal } from "./state/refused-lines.ts";
 export {
   ABSENT,

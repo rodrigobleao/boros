@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Plan } from "../../plan/plan.ts";
 import type { Policy } from "../../policy/policy.ts";
 import { choices, plan, policy } from "../../testing/arbitraries.ts";
+import { hasOrderedRunEnded } from "../../testing/order-to-go-on.ts";
 import { effectsOfTurn } from "../../testing/telling.ts";
 import { FINDING, type Turn, walk } from "../../testing/walk.ts";
 import type { StreamCommand } from "../commands.ts";
@@ -119,11 +120,15 @@ function isAnswerAtLadderEnd(log: readonly StreamEvent[], place: number): boolea
   return question?.type === "AnalystAskedAtLadderEnd";
 }
 
-function namesMovedInLog(log: readonly StreamEvent[], answersTaken = ANSWERS_PAST_FORECAST) {
-  const since = log.findLastIndex(({ type }, place) => {
+function placeOfLastAnswerTaken(log: readonly StreamEvent[], answersTaken = ANSWERS_PAST_FORECAST): number {
+  return log.findLastIndex(({ type }, place) => {
     const isOfOtherAccount = answersTaken === ANSWERS_PAST_FORECAST && isAnswerAtLadderEnd(log, place);
     return answersTaken.has(type) && !(type === "AnalystSaidReplan" && isOfOtherAccount);
   });
+}
+
+function namesMovedInLog(log: readonly StreamEvent[], answersTaken = ANSWERS_PAST_FORECAST) {
+  const since = placeOfLastAnswerTaken(log, answersTaken);
   const after = (all: readonly Named[]) => all.filter(({ at }) => at > since).map(({ name }) => name);
   return {
     steps: after(stepsSealedForTheFirstTime(log)).sort(),
@@ -169,8 +174,27 @@ function* answersToGoOn(turns: readonly Turn[]) {
     const { before, command, events } = turn;
     const [first] = events;
     if (before.status !== "analyzing" || command.type !== "ReportAnalysis" || first === undefined) continue;
-    if (command.outcome.kind === "go_on") yield { became: first.type, moved: namesMovedInLog(log) };
+    const { outcome, usage } = command;
+    if (outcome.kind !== "go_on" || before.question !== "past_forecast") continue;
+    yield {
+      became: first.type,
+      hasMoved: !isNothing(namesMovedInLog(log)),
+      isAfterOrderedRun: hasOrderedRunEnded(log.slice(placeOfLastAnswerTaken(log) + 1)),
+      isForecastHighEnough: outcome.forecastMicroUsd > before.spentMicroUsd + usage.costMicroUsd,
+      left: before.allSealed ? "every step sealed" : "a step left",
+    };
   }
+}
+
+type AnswerToGoOn = ReturnType<typeof answersToGoOn> extends Iterable<infer Answer> ? Answer : never;
+
+function tellWhyTakenOrRefused(answer: AnswerToGoOn): string {
+  const { hasMoved, isAfterOrderedRun, isForecastHighEnough, left } = answer;
+  if (!isForecastHighEnough) {
+    return isAfterOrderedRun ? "refused for its forecast, after an ordered run" : "refused for its forecast";
+  }
+  if (hasMoved) return "taken as something moved";
+  return isAfterOrderedRun ? `taken after an ordered run, ${left}` : "refused as nothing moved";
 }
 
 const WALKS_READ_AT_EVERY_TURN = 300;
@@ -219,15 +243,20 @@ describe("what moved, whatever a stream is told and in whatever order", () => {
     expect(accountsApart).toBeGreaterThan(0);
   });
 
-  it("is never nothing for a stream that goes on, and a go on with nothing moved is refused", () => {
-    const whenNothingMoved = new Set<string>();
-    const whenSomethingMoved = new Set<string>();
-    for (const turns of drawnWalks) {
-      for (const { became, moved } of answersToGoOn(turns)) {
-        (isNothing(moved) ? whenNothingMoved : whenSomethingMoved).add(became);
-      }
+  it("lets a go on past the forecast be taken, with a forecast above what was spent, exactly when something moved or the question is the first one after a run that the owner ordered", () => {
+    const seen = new Set<string>();
+    for (const answer of drawnWalks.flatMap((turns) => [...answersToGoOn(turns)])) {
+      const why = tellWhyTakenOrRefused(answer);
+      expect(answer.became).toBe(why.startsWith("taken") ? "AnalystSaidGoOn" : "AnalystFailed");
+      seen.add(why);
     }
-    expect([...whenNothingMoved]).toEqual(["AnalystFailed"]);
-    expect([...whenSomethingMoved].sort()).toEqual(["AnalystFailed", "AnalystSaidGoOn"]);
+    expect([...seen].sort()).toEqual([
+      "refused as nothing moved",
+      "refused for its forecast",
+      "refused for its forecast, after an ordered run",
+      "taken after an ordered run, a step left",
+      "taken after an ordered run, every step sealed",
+      "taken as something moved",
+    ]);
   });
 });

@@ -1,0 +1,26 @@
+{
+  "kind": "AnalyzeSpending",
+  "step": 0,
+  "attempt": 2,
+  "title": "Round each discount",
+  "instructions": "Round a discount to the cent before it is taken off.",
+  "intent": "Round the discounts of the shop to the cent.",
+  "steps": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-c"
+  },
+  "spentMicroUsd": 1496000,
+  "forecast": {
+    "costMicroUsd": 1150000,
+    "basis": "like_streams",
+    "streams": 5
+  },
+  "moved": {
+    "steps": [],
+    "findings": [],
+    "checks": []
+  },
+  "afterOrderedRun": true,
+  "ask": 14
+}

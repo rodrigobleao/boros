@@ -58,6 +58,13 @@ describe("the effect that asks an analyst", () => {
     expect(isRead(NOTHING_MOVED)).toBe(true);
   });
 
+  it("is read with and without the word that it comes after a run that the owner ordered, which is only ever true", () => {
+    const readWith = (afterOrderedRun: unknown) => EffectSchema.safeParse({ ...effect, afterOrderedRun });
+    expect(effect).not.toHaveProperty("afterOrderedRun");
+    expect(readWith(true).data).toEqual({ ...effect, afterOrderedRun: true });
+    expect([false, "true", 1, null].filter((wrong) => readWith(wrong).success)).toEqual([]);
+  });
+
   it.each([
     ["a step with no place", { steps: [{ title: "Add the file" }] }],
     ["a step before the first", { steps: [{ ...FIRST_STEP, step: -1 }] }],

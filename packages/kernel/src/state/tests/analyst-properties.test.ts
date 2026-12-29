@@ -128,11 +128,13 @@ describe("a stream that is told to start, whatever was asked of it before", () =
     expect([...seen].sort()).toEqual(["AnalystAsked", "RunStarted"]);
   });
 
-  it("comes back from its analyst as it was, the hold of its run too, but for what it spent, its forecast, its ask, what moved and the routes that its analyst left", () => {
+  it("comes back from its analyst as it was, the hold of its run too, but for what it spent, its forecast, its ask, what moved, the order of its owner that was carried out and the routes that its analyst left", () => {
     let cameBack = 0;
     for (const turns of drawnWalks) {
       for (const { left, refusedAndMoved, returned } of returnsFromAnalyst(turns)) {
-        expect(withoutWhatAnAnalystMayChange(returned)).toEqual(withoutWhatAnAnalystMayChange(left));
+        expect(withoutWhatAnAnalystMayChange(returned)).toEqual(
+          withoutWhatAnAnalystMayChange({ ...left, orderToGoOn: "none" }),
+        );
         const known = [...left.otherHolds, ...refusedAndMoved];
         expect(known.filter((hold) => !isHoldKnownIn(returned.otherHolds, hold))).toEqual([]);
         expect(returned.otherHolds.filter((hold) => !isHoldKnownIn(known, hold))).toEqual([]);
@@ -164,7 +166,7 @@ describe("a stream that is told to start, whatever was asked of it before", () =
             ...left,
             letIn: undefined,
             partOfBoros: undefined,
-            orderedToGoOn: true,
+            orderToGoOn: "stands",
           }),
         );
         const { step, attempt } = left;

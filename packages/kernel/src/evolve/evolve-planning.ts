@@ -50,7 +50,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     attempt: FIRST_ATTEMPT,
     spentMicroUsd: planned.spentMicroUsd + (event.usage?.costMicroUsd ?? 0),
     forecast: event.forecast,
-    orderedToGoOn: false,
+    orderToGoOn: "none",
     movement: MOVEMENT_OF_NEW_PLAN,
     session: undefined,
     feedback: undefined,

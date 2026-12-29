@@ -752,9 +752,11 @@ A step that changed nothing leaves no commit, and no file is told of it; a repai
 When the rounds do not all fit in the brief, the oldest are left out and the brief says how many.
 It is told by name what moved in the stream since the last answer of an analyst that was taken, or since the stream was planned when there was none.
 When nothing moved, only the last two are offered to it, so that a stream that goes in circles is not paid for again and again.
-When it goes on, the stream is ready as it was, but for its forecast, for what it spent, for what moved, which starts over, and for the holds of the routes that its analyst left, and the analyst is asked again when the new forecast is passed too.
-A go on when nothing moved is refused as an answer that cannot be read is, also from an agent that answers what it was not offered.
+The first question past the forecast after a run that its owner ordered, as told below, is the exception: all three are offered then, also when nothing moved, and it is told that an analyst ended the work before and that its owner had it go on since.
+When it goes on, the stream is ready as it was, but for its forecast, for what it spent, for what moved, which starts over, for what such a run left to its analyst, which is used up, and for the holds of the routes that its analyst left, and the analyst is asked again when the new forecast is passed too.
+A go on when nothing moved, at any question but that one, is refused as an answer that cannot be read is, also from an agent that answers what it was not offered.
 So are any of the three without a reason, a new forecast that is not above what the stream has spent, this session included, and a new plan when every step is sealed, since nothing is left to plan.
+One rule says whether a go on may be answered, `canGoOnPastForecast` in `packages/kernel/src/state/progress.ts`: the decision takes or refuses the answer by it, and what is offered and told is chosen by it.
 
 Three things count as moved for that analyst, and a fourth, the last below, only in a second account that is kept beside.
 All are read from the events of that stream alone, so a log written before boros kept them says them too:
@@ -799,7 +801,12 @@ The order is good for one run, and is used up by the run that ends with a word o
 A run that spends no attempt leaves it standing, since the owner got no run from it: one that its runtime put off, that ended without a turn, whose setup could not run, that something outside its folder blocked, whose request was called invalid, or that a cancel or an effect that failed stopped midway.
 A park and a resume in between leave it standing too.
 That run has the limits of any run, what it costs counts in what the stream spent, and the order changes no forecast.
-Once the order is used up, the analyst is asked again wherever a stream past its forecast has it asked, and may let the work go on only when something moved since that end.
+Once the order is used up, the analyst is asked again wherever a stream past its forecast has it asked, and at the first such question it may let the work go on also when nothing moved since that end: a run may do what was missing without sealing a step, closing a finding or turning a gate.
+The effect `AnalyzeSpending` says that it is that question in `afterOrderedRun`, and the sentence that its brief holds is written from it.
+The offer is of the whole question, so it stands after an answer that failed, was refused or was put off, and after a park and a resume.
+The first answer past the forecast that is taken uses it up, whichever of the three it is, and the next question follows the rule of any other: a go on only when something moved.
+When that answer is an end, a resume by the owner is a new order.
+An answer at the end of the ladder leaves the offer for the next question past the forecast, as it leaves what moved.
 A log written before says no order, and its stream has its analyst asked again before any run.
 An analyst that ends without an answer that can be used is asked again and told why, `maxAttemptsPerStep` times in all, and then the stream is parked as `effect_failed`, from which boros takes it up again by itself, with those tries anew.
 What the analyst consumed counts in what the stream spent however it ended.

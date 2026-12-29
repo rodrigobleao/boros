@@ -6,7 +6,7 @@ import type { Outside } from "../plan/step-paths.ts";
 import { type Forecast, forecastOfPolicy } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
 import type { Instant } from "../shared/instant.ts";
-import type { Movement } from "./movement.ts";
+import { hasAnythingMoved, type Moved, type Movement } from "./movement.ts";
 
 /**
  * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
@@ -48,6 +48,8 @@ export type Hold = {
  */
 export type Aside = { readonly otherHolds: readonly Hold[] };
 
+export type OrderToGoOn = "none" | "stands" | "carried_out";
+
 /** Where a stream is in its plan, and what its runs left behind so far. */
 export type Progress = {
   readonly intent: string;
@@ -62,7 +64,7 @@ export type Progress = {
   /** What the runs of the stream cost so far, in millionths of a dollar. */
   readonly spentMicroUsd: number;
   readonly forecast: Forecast | undefined;
-  readonly orderedToGoOn: boolean;
+  readonly orderToGoOn: OrderToGoOn;
   readonly movement: Movement;
   /** The session that the last run of this step left, when the runtime keeps sessions. */
   readonly session: string | undefined;
@@ -102,12 +104,23 @@ export type Progress = {
   Aside;
 
 export function forecastThatHoldsNextRun(
-  { spentMicroUsd, forecast: ownForecast, orderedToGoOn }: Progress,
+  { spentMicroUsd, forecast: ownForecast, orderToGoOn }: Progress,
   policy: Policy,
 ): Forecast | undefined {
-  if (orderedToGoOn) return undefined;
+  if (orderToGoOn === "stands") return undefined;
   const forecast = ownForecast ?? forecastOfPolicy(policy);
   return spentMicroUsd > forecast.costMicroUsd ? forecast : undefined;
+}
+
+type GroundsToGoOn = { readonly moved: Moved; readonly afterOrderedRun?: true | undefined };
+
+export function groundsToGoOnPastForecast({ movement, orderToGoOn }: Progress): GroundsToGoOn {
+  const { moved } = movement;
+  return orderToGoOn === "carried_out" ? { moved, afterOrderedRun: true } : { moved };
+}
+
+export function canGoOnPastForecast({ moved, afterOrderedRun }: GroundsToGoOn): boolean {
+  return afterOrderedRun === true || hasAnythingMoved(moved);
 }
 
 /** The progress of a stream, without what belongs to one status only. */
@@ -116,7 +129,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside, forecast } =
     state;
-  const { orderedToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
+  const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
   return {
     intent,
     plan,
@@ -125,7 +138,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     attempt,
     spentMicroUsd,
     forecast,
-    orderedToGoOn,
+    orderToGoOn,
     movement,
     session,
     feedback,

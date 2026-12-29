@@ -12,7 +12,8 @@ import type {
   Postponed,
   StreamCommand,
 } from "../state/commands.ts";
-import { hasAnythingMoved, hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
+import { hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
+import { canGoOnPastForecast, groundsToGoOnPastForecast } from "../state/progress.ts";
 import type { AnalyzingAtLadderEnd, AnalyzingPastForecast } from "../state/state.ts";
 import {
   CLASHING_WITH_TRUNK,
@@ -180,15 +181,15 @@ function outcomesPastForecast(
   usage: RunUsage,
   postponed: Postponed,
 ): AnalysisOutcome[] {
-  const { spentMicroUsd, movement, allSealed } = state;
+  const { spentMicroUsd, allSealed } = state;
   const spent = spentMicroUsd + usage.costMicroUsd;
   const forecastMicroUsd = spent + LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD;
   const goOn = { kind: "go_on", forecastMicroUsd, why: "Only the tests are left." } as const;
   const end = { kind: "end", why: "What is left costs more than it is worth." } as const;
   const replan = { kind: "replan", why: "Each step left builds what the first one built." } as const;
-  const hasMoved = hasAnythingMoved(movement.moved);
-  const movesOn = hasMoved ? goOn : allSealed ? end : replan;
-  const bringsNoNewPlan = hasMoved ? goOn : end;
+  const canGoOn = canGoOnPastForecast(groundsToGoOnPastForecast(state));
+  const movesOn = canGoOn ? goOn : allSealed ? end : replan;
+  const bringsNoNewPlan = canGoOn ? goOn : end;
   return [
     movesOn,
     bringsNoNewPlan,

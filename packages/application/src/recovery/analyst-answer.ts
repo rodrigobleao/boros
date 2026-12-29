@@ -1,4 +1,4 @@
-import { type Effect, hasAnythingMoved, MAX_SUMMARY_CHARS } from "@boros/kernel";
+import { canGoOnPastForecast, type Effect, MAX_SUMMARY_CHARS } from "@boros/kernel";
 import { z } from "zod";
 
 export const ReasonSchema = z.string().trim().min(1);
@@ -51,8 +51,9 @@ export const ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED = {
 
 export function canAnalystGoOn({
   moved,
-}: Pick<Extract<Effect, { kind: "AnalyzeSpending" }>, "moved">): boolean {
-  return moved === undefined || hasAnythingMoved(moved);
+  afterOrderedRun,
+}: Pick<Extract<Effect, { kind: "AnalyzeSpending" }>, "moved" | "afterOrderedRun">): boolean {
+  return moved === undefined || canGoOnPastForecast({ moved, afterOrderedRun });
 }
 
 const OfferedAnswersSchema = z.object({

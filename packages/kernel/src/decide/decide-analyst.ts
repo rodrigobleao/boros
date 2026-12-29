@@ -19,8 +19,11 @@ import {
 import type { StreamEvent } from "../state/events.ts";
 import type { Start } from "../state/held.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
-import { hasAnythingMoved } from "../state/movement.ts";
-import { forecastThatHoldsNextRun } from "../state/progress.ts";
+import {
+  canGoOnPastForecast,
+  forecastThatHoldsNextRun,
+  groundsToGoOnPastForecast,
+} from "../state/progress.ts";
 import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, StreamState } from "../state/state.ts";
 import { saidWithoutNewPlan } from "./decide-ladder.ts";
 
@@ -79,7 +82,7 @@ function goOnOrRefuse(
   usage: RunUsage,
   policy: Held,
 ): Decision {
-  if (!hasAnythingMoved(state.movement.moved)) {
+  if (!canGoOnPastForecast(groundsToGoOnPastForecast(state))) {
     return askAnalystAgainOrPark(state, { why: NOTHING_MOVED, usage }, policy);
   }
   const spent = state.spentMicroUsd + usage.costMicroUsd;

@@ -16,7 +16,7 @@ import {
 } from "../../testing/past-forecast.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell, twoSteps } from "../../testing/requests.ts";
 import { zodSays } from "../../testing/zod-says.ts";
-import { ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED, AnalystAnswerSchema } from "../analyst-answer.ts";
+import { ANALYST_JSON_SCHEMA, AnalystAnswerSchema } from "../analyst-answer.ts";
 
 const REASON = "The shop keeps no price to export.";
 const END = { answer: "end", why: REASON };
@@ -97,7 +97,7 @@ describe("a stream that its analyst ends", () => {
     const { runUsd, runMinutes } = threeAttempts.budget;
     const ordered = app.world.requests.filter(({ purpose }) => purpose === "implement").at(2);
     expect(ordered?.limits).toEqual({ costUsd: runUsd, timeoutMs: runMinutes * MS_PER_MINUTE });
-    expect(requestsToAnalyst(app.world)[1]?.answer).toEqual(ANALYST_JSON_SCHEMA_WHEN_NOTHING_MOVED);
+    expect(requestsToAnalyst(app.world)[1]?.answer).toEqual(ANALYST_JSON_SCHEMA);
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 

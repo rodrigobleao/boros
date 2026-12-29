@@ -36,6 +36,9 @@ const MOVED = {
   checks: ["types", "tests"],
 };
 
+const NOTHING_MOVED_TOLD =
+  "Nothing moved since the last answer of an analyst that was taken, or since the work was planned when there was none: no step was done, no finding of a review was closed, and no check that refused the work passes now.";
+
 const BEFORE_THE_ANSWER = [
   FRAME_TOLD_TO_ANALYST,
   "The goal of the whole work:\nLet readers search the catalogue by author.",
@@ -83,8 +86,7 @@ describe("what an analyst is told", () => {
   });
 
   it("is that nothing moved, when nothing did, and offers no go on", () => {
-    const told =
-      "Nothing moved since the last answer of an analyst that was taken, or since the work was planned when there was none: no step was done, no finding of a review was closed, and no check that refused the work passes now. So the work may not go on as it is planned.";
+    const told = `${NOTHING_MOVED_TOLD} So the work may not go on as it is planned.`;
     expect(analystBriefOf({ ...asked, moved: NOTHING })).toBe(
       [
         ...BEFORE_THE_ANSWER,
@@ -92,6 +94,18 @@ describe("what an analyst is told", () => {
         "Answer `replan` or `end`.",
         ...HOW_TO_ANSWER_TOLD_TO_ANALYST.slice(2),
       ].join("\n\n"),
+    );
+  });
+
+  it("is also, after a run that its owner ordered, that an analyst ended the work and its owner had it go on, with every answer offered, whether something moved or not", () => {
+    const ordered = "An analyst ended this work before, and its owner had it go on since.";
+    const afterRun = { ...asked, afterOrderedRun: true } as const;
+    expect(analystBriefOf({ ...afterRun, moved: NOTHING })).toBe(
+      [...BEFORE_THE_ANSWER, ordered, NOTHING_MOVED_TOLD, ...HOW_TO_ANSWER_TOLD_TO_ANALYST].join("\n\n"),
+    );
+    const moved = { ...NOTHING, checks: ["tests"] };
+    expect(analystBriefOf({ ...afterRun, moved })).toBe(
+      analystBriefOf({ ...asked, moved }).replace("What moved since", `${ordered}\n\nWhat moved since`),
     );
   });
 

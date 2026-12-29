@@ -1,8 +1,8 @@
 import { resumeParkedStream } from "../retry/resume.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { afterPutOff, type EventOf, from, inconsistent, isIn, whereLadderEnded } from "../state/evolution.ts";
-import { type Movement, startMovementOver, startMovementOverAtLadderEnd } from "../state/movement.ts";
-import { progressWithoutStatusFields } from "../state/progress.ts";
+import { startMovementOver, startMovementOverAtLadderEnd } from "../state/movement.ts";
+import { type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
 import {
   type AnalyzingAtLadderEnd,
@@ -77,6 +77,12 @@ function afterAnalystAskedAtLadderEnd(
   };
 }
 
+type WhatAnswerStartsOver = Pick<Progress, "movement" | "orderToGoOn">;
+
+function startOverOnceAnsweredPastForecast({ movement }: Progress): WhatAnswerStartsOver {
+  return { movement: startMovementOver(movement), orderToGoOn: "none" };
+}
+
 function afterAnsweredPastForecast(state: StreamState, event: AnsweredPastForecast): StreamState {
   if (!isIn(state, "analyzing") || state.question !== "past_forecast") return inconsistent(state, event);
   return {
@@ -84,7 +90,7 @@ function afterAnsweredPastForecast(state: StreamState, event: AnsweredPastForeca
     status: "ready",
     spentMicroUsd: state.spentMicroUsd + event.usage.costMicroUsd,
     hold: state.holdOfRun,
-    movement: startMovementOver(state.movement),
+    ...startOverOnceAnsweredPastForecast(state),
     ...(event.type === "AnalystSaidGoOn" ? { forecast: event.forecast } : {}),
   };
 }
@@ -101,10 +107,12 @@ function afterAnsweredAtLadderEnd(state: StreamState, event: AnsweredAtLadderEnd
   return resumeParkedStream({ reason: "attempts_exhausted", at });
 }
 
-function movementOnceReplanSaid(analyzing: AnalyzingPastForecast | AnalyzingAtLadderEnd): Movement {
+function startOverOnceReplanSaid(
+  analyzing: AnalyzingPastForecast | AnalyzingAtLadderEnd,
+): WhatAnswerStartsOver | Pick<Progress, "movement"> {
   return analyzing.question === "past_forecast"
-    ? startMovementOver(analyzing.movement)
-    : startMovementOverAtLadderEnd(analyzing.movement);
+    ? startOverOnceAnsweredPastForecast(analyzing)
+    : { movement: startMovementOverAtLadderEnd(analyzing.movement) };
 }
 
 function afterAnsweredEitherQuestion(state: StreamState, event: AnsweredEitherQuestion): StreamState {
@@ -116,7 +124,7 @@ function afterAnsweredEitherQuestion(state: StreamState, event: AnsweredEitherQu
           ...analyzing,
           spentMicroUsd,
           faultOutside: undefined,
-          movement: movementOnceReplanSaid(analyzing),
+          ...startOverOnceReplanSaid(analyzing),
         };
       case "AnalystFailed":
         return {

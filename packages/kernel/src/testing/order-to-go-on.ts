@@ -13,6 +13,11 @@ export function isOrderToGoOnGiven({ before, events }: Turn): boolean {
   return before.reason === "ended_by_analyst" || before.cancelledFrom === "ended_by_analyst";
 }
 
+export function hasOrderedRunEnded(events: readonly StreamEvent[]): boolean {
+  const order = events.findIndex((event) => event.type === "StreamResumed" && event.orderedToGoOn === true);
+  return order !== -1 && events.slice(order).some(({ type }) => ENDS_OF_RUN_THAT_USE_UP_ORDER.has(type));
+}
+
 export type TurnBesideOrder = { readonly turn: Turn; readonly isOrderStanding: boolean };
 
 export function tellWhereOrderStands(turns: readonly Turn[]): TurnBesideOrder[] {

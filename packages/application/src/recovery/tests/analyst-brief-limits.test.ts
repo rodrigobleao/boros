@@ -24,7 +24,7 @@ import {
   POLICY_WITH_ANALYST,
   requestsToAnalyst,
 } from "../../testing/past-forecast.ts";
-import { plan, stream } from "../../testing/requests.ts";
+import { plan, stream, tell } from "../../testing/requests.ts";
 
 const RUNS_OF_EACH_STEP = 3;
 const RUNS_OF_ALL_STEPS = MAX_STEPS * RUNS_OF_EACH_STEP;
@@ -81,18 +81,33 @@ async function askAnalystAtEveryLimit() {
   world.onAnalyze = () => {
     asked += 1;
     costOfNextRun(world, 0);
-    return asked === 1 ? { kind: "failed", why: WHY_NO_ANSWER } : { answer: "end", why: "It is too much." };
+    const isLastTryBeforeEnd = asked === 2 || asked === 4;
+    return isLastTryBeforeEnd
+      ? { answer: "end", why: "It is too much." }
+      : { kind: "failed", why: WHY_NO_ANSWER };
   };
   await plan(app, stream, fullPlanOf(MAX_STEPS), "plan-full", INTENT);
   await runUntilIdle(app);
   expect(asked).toBe(2);
-  return requestsToAnalyst(world).at(-1);
+
+  world.onRun = () => {
+    costOfNextRun(world, COST_OF_A_RUN_MICRO_USD);
+    return { kind: "failed", why: SUMMARY };
+  };
+  await tell(app, stream, { type: "ResumeStream" });
+  await runUntilIdle(app);
+  expect(asked).toBe(4);
+  const [, longest, , afterOrderedRun] = requestsToAnalyst(world);
+  if (longest === undefined || afterOrderedRun === undefined) throw new Error("No analyst was asked.");
+  return { longest, afterOrderedRun };
 }
 
+const askedAtEveryLimit = await askAnalystAtEveryLimit();
+
 describe("the largest brief of an analyst", () => {
-  it("parses as a run request with the longest plan and the longest history there can be", async () => {
-    const request = await askAnalystAtEveryLimit();
-    const opening = request?.brief.opening ?? "";
+  it("parses as a run request with the longest plan and the longest history there can be", () => {
+    const { longest: request } = askedAtEveryLimit;
+    const { opening } = request.brief;
     const newestRound = RUNS_OF_ALL_STEPS + 4;
     const parts = [
       INTENT,
@@ -115,5 +130,18 @@ describe("the largest brief of an analyst", () => {
     expect(opening.length).toBeGreaterThan(100_000);
     expect(RunRequestSchema.safeParse(request).error).toBeUndefined();
     expect(RunRequestSchema.safeParse(request).data).toEqual(request);
+  });
+
+  it("parses too with the words that tell of a run that its owner ordered", () => {
+    const { longest, afterOrderedRun } = askedAtEveryLimit;
+    const told =
+      "\n\nAn analyst ended this work before, and its owner had it go on since.\n\nNothing moved since";
+    const { opening } = afterOrderedRun.brief;
+    expect(opening).toContain(told);
+    expect(opening).toContain(`gave no answer that could be used: ${WHY_NO_ANSWER}`);
+    expect(opening).toContain(" left out, for the newest to fit.\n\n");
+    expect(RunRequestSchema.safeParse(afterOrderedRun).data).toEqual(afterOrderedRun);
+    const longestWithWords = { ...longest, brief: { opening: `${longest.brief.opening}${told}` } };
+    expect(RunRequestSchema.safeParse(longestWithWords).data).toEqual(longestWithWords);
   });
 });

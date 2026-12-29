@@ -12,7 +12,7 @@ import type { Round } from "./rounds.ts";
 
 export type AnalystBriefInput = Pick<
   Extract<Effect, { kind: "AnalyzeSpending" }>,
-  "intent" | "step" | "spentMicroUsd" | "forecast" | "moved" | "refused"
+  "intent" | "step" | "spentMicroUsd" | "forecast" | "moved" | "afterOrderedRun" | "refused"
 > & { readonly work: AnalyzedWork };
 
 export const MAX_STEP_AT_WORK_CHARS = 12_000;
@@ -39,7 +39,11 @@ const MAX_TOLD_OF_EACH_KIND = 20;
 export const SINCE_LAST_ANSWER =
   "since the last answer of an analyst that was taken, or since the work was planned when there was none";
 
-const NOTHING_MOVED = `Nothing moved ${SINCE_LAST_ANSWER}: no step was done, no finding of a review was closed, and no check that refused the work passes now. So the work may not go on as it is planned.`;
+const NOTHING_MOVED = `Nothing moved ${SINCE_LAST_ANSWER}: no step was done, no finding of a review was closed, and no check that refused the work passes now.`;
+
+const NO_GO_ON = "So the work may not go on as it is planned.";
+
+const ENDED_BEFORE_AND_HAD_GO_ON = "An analyst ended this work before, and its owner had it go on since.";
 
 const HOW_TO_GO_ON = [
   "Answer `go_on`, `replan` or `end`.",
@@ -147,9 +151,15 @@ export function listWhatMoved({ steps, findings, checks }: Moved): string[] {
   ];
 }
 
-function describeWhatMoved(moved: Moved | undefined): string[] {
+function describeOrderOfOwner({ afterOrderedRun }: AnalystBriefInput): string[] {
+  return afterOrderedRun ? [ENDED_BEFORE_AND_HAD_GO_ON] : [];
+}
+
+function describeWhatMoved(input: AnalystBriefInput): string[] {
+  const { moved } = input;
   if (moved === undefined) return [];
-  return [hasAnythingMoved(moved) ? listWhatMoved(moved).join("\n") : NOTHING_MOVED];
+  if (hasAnythingMoved(moved)) return [listWhatMoved(moved).join("\n")];
+  return [canAnalystGoOn(input) ? NOTHING_MOVED : `${NOTHING_MOVED} ${NO_GO_ON}`];
 }
 
 export function describeAnswerNotTaken(refused: string | undefined): string[] {
@@ -166,7 +176,8 @@ export function analystBriefOf(input: AnalystBriefInput): string {
     describeRounds(work.rounds),
     describeWhatIsLeft(input),
     describeSpending(input),
-    ...describeWhatMoved(input.moved),
+    ...describeOrderOfOwner(input),
+    ...describeWhatMoved(input),
     ...describeAnswerNotTaken(refused),
     ...(canAnalystGoOn(input) ? HOW_TO_GO_ON : ["Answer `replan` or `end`."]),
     ...HOW_TO_REPLAN_OR_END,

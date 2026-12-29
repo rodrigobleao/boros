@@ -2,7 +2,7 @@ import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "../plan/part
 import type { StepFailure } from "../plan/run.ts";
 import { type EventOf, from } from "../state/evolution.ts";
 import { type Movement, movementAfterSeal, rememberRefusalOfStep } from "../state/movement.ts";
-import { type Progress, progressWithoutStatusFields } from "../state/progress.ts";
+import { type OrderToGoOn, type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
 import type { StreamState } from "../state/state.ts";
 
@@ -34,11 +34,15 @@ export function rememberClashWithTrunk(
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPastLimit" | "RunPostponed">;
 
+function orderOnceRunEnded({ orderToGoOn }: Progress, { type }: RunEnded): OrderToGoOn {
+  return orderToGoOn === "stands" && type !== "RunPostponed" ? "carried_out" : orderToGoOn;
+}
+
 export function afterRun(progress: Progress, event: RunEnded & MayNamePartOfBoros): Progress {
   return {
     ...progressWithoutStatusFields(progress),
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
-    orderedToGoOn: event.type === "RunPostponed" && progress.orderedToGoOn,
+    orderToGoOn: orderOnceRunEnded(progress, event),
     session: event.session ?? progress.session,
     runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
     faultOutside: event.type === "RunPostponed" ? progress.faultOutside : undefined,
