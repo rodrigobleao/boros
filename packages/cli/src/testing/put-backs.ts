@@ -5,7 +5,12 @@ import type { CommitId } from "@boros/kernel";
 import { LOCK_FILE } from "../constants.ts";
 import type { InstallationNamed } from "../installation/installation-flags.ts";
 import type { Holder } from "../installation/instance-lock.ts";
-import { putRuntimeBack } from "../updates/put-back.ts";
+import {
+  type EndOfGoingBack,
+  type GoingBack,
+  goBackToPreviousVersion,
+  putRuntimeBack,
+} from "../updates/put-back.ts";
 import type { RuntimeOfBoros } from "../updates/self-updates.ts";
 import { readEverythingIn } from "./everything-in.ts";
 import type { UpdateBench } from "./update-bench.ts";
@@ -17,6 +22,7 @@ export type PutBackBench = {
   readonly said: string[];
   moveRuntime(content: string, running?: CommitId): Promise<CommitId>;
   putBack(limits?: Partial<RuntimeOfBoros["timeoutsMs"]>): Promise<number>;
+  goBack(refusal: GoingBack["refusal"]): Promise<EndOfGoingBack>;
   bothVersions(): object;
   writeLockOf(holder: Holder): void;
 };
@@ -32,7 +38,11 @@ export function preparePutBackIn(bench: UpdateBench): PutBackBench {
     listen: "127.0.0.1:8787",
   };
   const previous = `${runtime.folder}.previous`;
+  const app = { store, clock: handClock() };
   const said: string[] = [];
+  const say = (line: string) => {
+    said.push(line);
+  };
   return {
     given,
     previous,
@@ -48,11 +58,9 @@ export function preparePutBackIn(bench: UpdateBench): PutBackBench {
     },
     putBack: (limits = {}) => {
       const timeoutsMs = { ...runtime.timeoutsMs, ...limits };
-      return putRuntimeBack({ store, clock: handClock() }, given, (line) => said.push(line), {
-        ...runtime,
-        timeoutsMs,
-      });
+      return putRuntimeBack(app, given, say, { ...runtime, timeoutsMs });
     },
+    goBack: (refusal) => goBackToPreviousVersion(app, { given, runtime, refusal }, say),
     bothVersions: () => ({ runtime: readEverythingIn(runtime.folder), previous: readEverythingIn(previous) }),
     writeLockOf: (holder) => writeFileSync(join(dataDir, LOCK_FILE), JSON.stringify(holder)),
   };

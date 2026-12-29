@@ -82,7 +82,7 @@ export function describeInstallationRecords(
       await store.close();
     });
 
-    it.each(["take", "install", "doctor", "rehearsal", "putBack"] as const)(
+    it.each(["take", "install", "doctor", "rehearsal", "putBack", "trial"] as const)(
       "gives back a commit that was refused at the stage %s, as it was given",
       async (stage) => {
         const store = await open();

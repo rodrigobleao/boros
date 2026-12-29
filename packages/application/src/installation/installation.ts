@@ -5,7 +5,7 @@ import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 
 export const MAX_UPDATE_OUTPUT_CHARS = 2_000;
 
-const UPDATE_STAGES = ["take", "install", "doctor", "rehearsal", "putBack"] as const;
+const UPDATE_STAGES = ["take", "install", "doctor", "rehearsal", "putBack", "trial"] as const;
 
 const StartOfBorosSchema = z
   .object({

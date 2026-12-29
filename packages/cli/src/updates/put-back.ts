@@ -1,5 +1,11 @@
 import { rm } from "node:fs/promises";
-import { type Application, type MoveOfRuntime, recordRefusedUpdate, saidBy } from "@boros/application";
+import {
+  type Application,
+  type MoveOfRuntime,
+  type PrintedByUpdate,
+  recordRefusedUpdate,
+  saidBy,
+} from "@boros/application";
 import { type CommitId, failedWith } from "@boros/kernel";
 import { EXIT_OK } from "../constants.ts";
 import { visibleLinesPrinted } from "../history/history.ts";
@@ -9,15 +15,23 @@ import { type Holder, workingIn } from "../installation/instance-lock.ts";
 import { killUnlessEndedInTime } from "../installation/stop.ts";
 import { runProgramWithinTimeLimit } from "../shared/limited-command.ts";
 import { commitOf } from "./commit.ts";
+import type { StageOfCommitGivenUp } from "./refused-update.ts";
 import { commandLineOfVersionIn, renameFoldersOrPutThemBack, versionsKeptBeside } from "./runtime-folders.ts";
 import { RUNTIME_OF_THIS_BOROS, type RuntimeOfBoros } from "./self-updates.ts";
 import { findLastAnswerOfDoctor } from "./update-rehearsal.ts";
 
 const GONE_CODE = "ESRCH";
 
-function refuseToPutBack(why: string): never {
-  throw new Error(`nothing was put back: ${why}`);
-}
+export type GoingBack = {
+  readonly given: InstallationNamed;
+  readonly runtime: RuntimeOfBoros;
+  readonly refusal: PrintedByUpdate & { readonly stage: StageOfCommitGivenUp };
+};
+
+export type EndOfGoingBack =
+  | { readonly kind: "wentBack" }
+  | { readonly kind: "nothingMoved"; readonly why: string }
+  | { readonly kind: "wentBackWithBorosUnended"; readonly why: string };
 
 async function readLastMoveOfRuntime({
   store,
@@ -26,22 +40,24 @@ async function readLastMoveOfRuntime({
   return records.findLast((record) => record.kind === "runtimeMoved");
 }
 
-function refuseUnlessFolderIsAt(folder: string, commit: CommitId, whatMoveDid: "put" | "kept"): void {
+function describeFolderAtAnotherCommit(
+  folder: string,
+  commit: CommitId,
+  whatMoveDid: "put" | "kept",
+): string | undefined {
   const found = commitOf(folder);
-  if (found === commit) return;
+  if (found === commit) return undefined;
   const there = found === undefined ? "no commit that git can read" : `commit ${shortCommitShown(found)}`;
-  refuseToPutBack(
-    `the last recorded move ${whatMoveDid} commit ${shortCommitShown(commit)} in ${folder}, where there is ${there} now`,
-  );
+  return `the last recorded move ${whatMoveDid} commit ${shortCommitShown(commit)} in ${folder}, where there is ${there} now`;
 }
 
-function refuseUnlessMoveStillHolds({ left, taken }: MoveOfRuntime, folder: string): void {
+function findWhyMoveNoLongerHolds({ left, taken }: MoveOfRuntime, folder: string): string | undefined {
   if (commitOf(folder) === left)
-    refuseToPutBack(
-      `${folder} is at commit ${shortCommitShown(left)} already, the one that the last recorded move left`,
-    );
-  refuseUnlessFolderIsAt(folder, taken, "put");
-  refuseUnlessFolderIsAt(versionsKeptBeside(folder).previous, left, "kept");
+    return `${folder} is at commit ${shortCommitShown(left)} already, the one that the last recorded move left`;
+  return (
+    describeFolderAtAnotherCommit(folder, taken, "put") ??
+    describeFolderAtAnotherCommit(versionsKeptBeside(folder).previous, left, "kept")
+  );
 }
 
 function describeWhatDoctorFoundWrong(output: string): string {
@@ -55,11 +71,11 @@ function describeWhatDoctorFoundWrong(output: string): string {
   return visibleLinesPrinted(wrong.length === 0 ? output : wrong.join("\n")).join("\n");
 }
 
-async function refuseUnlessPreviousVersionCanWork(
+async function findWhyPreviousVersionCannotWork(
   { left }: MoveOfRuntime,
   given: InstallationNamed,
   { folder, node, timeoutsMs }: RuntimeOfBoros,
-): Promise<void> {
+): Promise<string | undefined> {
   const { previous } = versionsKeptBeside(folder);
   const { succeeded, output } = await runProgramWithinTimeLimit({
     program: node,
@@ -67,10 +83,8 @@ async function refuseUnlessPreviousVersionCanWork(
     timeoutMs: timeoutsMs.doctor,
     stop: new AbortController().signal,
   });
-  if (succeeded) return;
-  refuseToPutBack(
-    `the doctor of the previous version, commit ${shortCommitShown(left)} in ${previous}, did not say that it can work here:\n${describeWhatDoctorFoundWrong(output)}`,
-  );
+  if (succeeded) return undefined;
+  return `the doctor of the previous version, commit ${shortCommitShown(left)} in ${previous}, did not say that it can work here:\n${describeWhatDoctorFoundWrong(output)}`;
 }
 
 function waitForEndOfBoros(told: Holder, dataDir: string): Promise<void> {
@@ -80,25 +94,67 @@ function waitForEndOfBoros(told: Holder, dataDir: string): Promise<void> {
   });
 }
 
-async function endBorosAtWork(told: Holder, dataDir: string, givenUp: CommitId): Promise<void> {
+async function endBorosAtWork(told: Holder, dataDir: string, givenUp: CommitId): Promise<EndOfGoingBack> {
   try {
     process.kill(told.pid, "SIGTERM");
     await waitForEndOfBoros(told, dataDir);
   } catch (failure) {
-    if (failedWith(failure, GONE_CODE)) return;
-    throw new Error(
-      `the previous version was put back, but the boros at work, process ${told.pid}, was not seen to end: ${saidBy(failure)}; it runs commit ${shortCommitShown(givenUp)} until it ends, so end it by hand`,
-    );
+    if (failedWith(failure, GONE_CODE)) return { kind: "wentBack" };
+    const why = `the previous version was put back, but the boros at work, process ${told.pid}, was not seen to end: ${saidBy(failure)}; it runs commit ${shortCommitShown(givenUp)} until it ends, so end it by hand`;
+    return { kind: "wentBackWithBorosUnended", why };
   }
+  return { kind: "wentBack" };
 }
 
-function renamePreviousVersionIntoPlace(folder: string): void {
+function renamePreviousVersionIntoPlace(folder: string): string | undefined {
   const { previous, discarded } = versionsKeptBeside(folder);
   const failure = renameFoldersOrPutThemBack([
     { from: folder, to: discarded },
     { from: previous, to: folder },
   ]);
-  if (failure !== undefined) refuseToPutBack(`${failure}; once that is mended, put-back can be asked again`);
+  return failure === undefined ? undefined : `${failure}; once that is mended, put-back can be asked again`;
+}
+
+function sayWhichCommitRunsNow(
+  { left, taken }: MoveOfRuntime,
+  folder: string,
+  say: (line: string) => void,
+): void {
+  say(`commit ${shortCommitShown(left)} runs from now on, in ${folder}`);
+  say(
+    `commit ${shortCommitShown(taken)} was given up: it is not tried again, while a newer commit of the trunk is`,
+  );
+  say(
+    "the service starts boros again by itself: a boros that was started by hand has to be started again by hand",
+  );
+}
+
+export async function goBackToPreviousVersion(
+  app: Pick<Application, "store" | "clock">,
+  { given, runtime, refusal }: GoingBack,
+  say: (line: string) => void,
+): Promise<EndOfGoingBack> {
+  const { folder } = runtime;
+  const move = await readLastMoveOfRuntime(app);
+  if (move === undefined) {
+    const why = `no move of boros to a new commit is recorded in ${given.dataDir}`;
+    return { kind: "nothingMoved", why };
+  }
+  const { left, taken } = move;
+  const whyNotPossible =
+    findWhyMoveNoLongerHolds(move, folder) ?? (await findWhyPreviousVersionCannotWork(move, given, runtime));
+  if (whyNotPossible !== undefined) return { kind: "nothingMoved", why: whyNotPossible };
+  await rm(versionsKeptBeside(folder).discarded, { recursive: true, force: true });
+  // why: the boros at work goes on beside that doctor and may take a newer commit meanwhile; held by "is refused when the runtime moved while the doctor of the previous version looked"
+  const whyNoLonger = findWhyMoveNoLongerHolds(move, folder);
+  if (whyNoLonger !== undefined) return { kind: "nothingMoved", why: whyNoLonger };
+  await recordRefusedUpdate(app, { running: left, tried: taken, ...refusal, at: app.clock.now() });
+  // why: a boros found only after the renames may be the one that the service started from the restored folder; held by "leaves alone a boros that starts right after the renames, when none worked before them"
+  const worker = await workingIn(given.dataDir);
+  const whyNotRenamed = renamePreviousVersionIntoPlace(folder);
+  if (whyNotRenamed !== undefined) return { kind: "nothingMoved", why: whyNotRenamed };
+  sayWhichCommitRunsNow(move, folder, say);
+  return worker === undefined ? { kind: "wentBack" } : endBorosAtWork(worker, given.dataDir, taken);
 }
 
 export async function putRuntimeBack(
@@ -107,28 +163,14 @@ export async function putRuntimeBack(
   say: (line: string) => void,
   runtime: RuntimeOfBoros = RUNTIME_OF_THIS_BOROS,
 ): Promise<number> {
-  const { folder } = runtime;
-  const move = await readLastMoveOfRuntime(app);
-  if (move === undefined)
-    return refuseToPutBack(`no move of boros to a new commit is recorded in ${given.dataDir}`);
-  const { left, taken } = move;
-  refuseUnlessMoveStillHolds(move, folder);
-  await refuseUnlessPreviousVersionCanWork(move, given, runtime);
-  await rm(versionsKeptBeside(folder).discarded, { recursive: true, force: true });
-  // why: the boros at work goes on beside that doctor and may take a newer commit meanwhile; held by "is refused when the runtime moved while the doctor of the previous version looked"
-  refuseUnlessMoveStillHolds(move, folder);
-  const refusal = { running: left, tried: taken, stage: "putBack", printed: "", kept: "end" } as const;
-  await recordRefusedUpdate(app, { ...refusal, at: app.clock.now() });
-  // why: a boros found only after the renames may be the one that the service started from the restored folder; held by "leaves alone a boros that starts right after the renames, when none worked before them"
-  const worker = await workingIn(given.dataDir);
-  renamePreviousVersionIntoPlace(folder);
-  say(`commit ${shortCommitShown(left)} runs from now on, in ${folder}`);
-  say(
-    `commit ${shortCommitShown(taken)} was given up: it is not tried again, while a newer commit of the trunk is`,
-  );
-  say(
-    "the service starts boros again by itself: a boros that was started by hand has to be started again by hand",
-  );
-  if (worker !== undefined) await endBorosAtWork(worker, given.dataDir, taken);
-  return EXIT_OK;
+  const refusal = { stage: "putBack", printed: "", kept: "end" } as const;
+  const end = await goBackToPreviousVersion(app, { given, runtime, refusal }, say);
+  switch (end.kind) {
+    case "wentBack":
+      return EXIT_OK;
+    case "nothingMoved":
+      throw new Error(`nothing was put back: ${end.why}`);
+    case "wentBackWithBorosUnended":
+      throw new Error(end.why);
+  }
 }

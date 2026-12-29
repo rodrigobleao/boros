@@ -37,3 +37,16 @@ it("a summary shows a commit that was given up with boros put-back, and which on
     "  2026-12-21T00:00:00.000Z  commit bbbbbbbbbb was given up with boros put-back, to run aaaaaaaaaa again.",
   ]);
 });
+
+it("a summary shows a commit that was taken and did not prove itself, with what was wrong, and which one runs again", () => {
+  const refusal =
+    "  2026-12-21T00:00:00.000Z  commit bbbbbbbbbb was taken and did not prove itself, and aaaaaaaaaa runs again.";
+
+  expect(
+    showUpdateRefusedAt(
+      "trial",
+      "It ended 3 times before it proved itself.\n\u001b[31mno such module\u001b[39m",
+    ),
+  ).toEqual([`${refusal} It said:`, "    It ended 3 times before it proved itself.", "    no such module"]);
+  expect(showUpdateRefusedAt("trial", "")).toEqual([`${refusal} It said nothing.`]);
+});

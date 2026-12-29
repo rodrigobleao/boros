@@ -19,7 +19,7 @@ import {
   runProgramWithinTimeLimit,
 } from "../shared/limited-command.ts";
 import { atAPace, type Paced } from "../shared/readings.ts";
-import { describeTroubleOfRefusedMove } from "./refused-update.ts";
+import { describeTroubleOfRefusedMove, type StageOfCommitGivenUp } from "./refused-update.ts";
 import { commandLineOfVersionIn, renameFoldersOrPutThemBack, versionsKeptBeside } from "./runtime-folders.ts";
 import { findRefusalOfRehearsal } from "./update-rehearsal.ts";
 
@@ -38,7 +38,7 @@ const CODES_OF_A_COPY_WITH_NO_MARK = ["ENOENT", "ENOTDIR", "EISDIR"];
 const TROUBLE_SUBJECT_OF_FOLLOWED_TRUNK = "the trunk that this boros follows";
 const TROUBLE_SUBJECT_OF_REFUSED_COMMITS = "the commits that this boros refused to move to";
 
-type UpdateStage = Exclude<RefusedUpdate["stage"], "putBack">;
+type UpdateStage = Exclude<RefusedUpdate["stage"], StageOfCommitGivenUp>;
 
 export type RuntimeOfBoros = {
   readonly folder: string;

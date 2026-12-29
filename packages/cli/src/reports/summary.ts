@@ -67,7 +67,8 @@ function showRefusedUpdate({ at, said, ...move }: RefusedUpdate): string[] {
   if (move.stage === "putBack") return [`${refusal}.`];
   const lines = visibleLinesPrinted(said);
   if (lines.length === 0) return [`${refusal}. It said nothing.`];
-  return [`${refusal}. ${move.stage === "rehearsal" ? "It said" : "The last it said"}:`, ...lines];
+  const opening = move.stage === "rehearsal" || move.stage === "trial" ? "It said" : "The last it said";
+  return [`${refusal}. ${opening}:`, ...lines];
 }
 
 function showInstallation({ running, starts, refusedUpdates }: WorkSummary["installation"]): string[] {

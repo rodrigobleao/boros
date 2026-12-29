@@ -1835,6 +1835,7 @@ A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
 Another is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.
 Of what was said the last lines are kept, of a rehearsal that found what was wrong the start, and of a commit that the owner gave up with `boros put-back` nothing, since no program refused it.
+One more stage, `trial`, is for a version that was taken and did not prove itself, and what was wrong with it is kept as what was said; no part of boros refuses a commit at that stage yet.
 The summary shows the starts and the refusals, and no event, notice or issue holds any of the three.
 It leaves the moves out, since the starts already show which commit ran from when.
 The third is each stop of the queue of a project, in a table of its own, `queue_stops`: the command that could not run, its first lines, the two streams whose failures made the stop, and since when it stands.
@@ -1915,6 +1916,7 @@ The end of the process is the `ending` of the watch of the passes, the one place
 When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the commit is recorded as refused at the stage `take` with what the system said, after the record of the move that did not happen, boros goes on serving, and the next look deletes the copy.
 Nothing goes back to the previous version by itself: its folder is there for the owner, who goes back to it with `boros put-back`.
 That command puts the folder of boros that it runs from back at the commit that the last recorded move left.
+What it does is one function, `goBackToPreviousVersion`, which is handed the folder of boros, the stage of the refusal and what was wrong, and answers whether it went back, so that whoever else goes back does it with the same steps; today only the command calls it.
 It moves nothing, says why and fails when no move is recorded, when that folder is not at the commit that the move took, as when it is back at the one that it left already, or when the previous version is missing or not at the commit that it left.
 It fails too when the doctor of the previous version, which is the code in the folder of that version, does not say that it can work here, and it prints what that doctor found wrong.
 An older boros refuses a database that a newer one brought up to date, and the service would start it over and over.

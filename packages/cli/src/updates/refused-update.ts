@@ -3,12 +3,14 @@ import { visibleLinesPrinted } from "../history/history.ts";
 import { shortCommitShown } from "../history/history-words.ts";
 import { MAX_TROUBLE_CHARS } from "../shared/troubles.ts";
 
+export type StageOfCommitGivenUp = Extract<RefusedUpdate["stage"], "putBack" | "trial">;
+
 const REFUSAL_OF_EACH_STAGE = {
   take: "could not be taken into a copy of the code",
   install: "could not be installed",
   doctor: "was refused by its doctor",
   rehearsal: "was refused by its rehearsal of the gates",
-} as const satisfies Readonly<Record<Exclude<RefusedUpdate["stage"], "putBack">, string>>;
+} as const satisfies Readonly<Record<Exclude<RefusedUpdate["stage"], StageOfCommitGivenUp>, string>>;
 
 type RefusedMove = Pick<RefusedUpdate, "tried" | "running" | "stage">;
 
@@ -16,6 +18,8 @@ export function describeRefusedMove({ tried, running, stage }: RefusedMove): str
   const commit = `commit ${shortCommitShown(tried)}`;
   if (stage === "putBack")
     return `${commit} was given up with boros put-back, to run ${shortCommitShown(running)} again`;
+  if (stage === "trial")
+    return `${commit} was taken and did not prove itself, and ${shortCommitShown(running)} runs again`;
   return `${commit} ${REFUSAL_OF_EACH_STAGE[stage]}, and ${shortCommitShown(running)} went on running`;
 }
 
