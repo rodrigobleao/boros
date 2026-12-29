@@ -15,6 +15,8 @@ export type PackageInFolders = Readonly<{
   pathOfThisList: string;
 }>;
 
+export type PackageWithTestsInFolders = Pick<PackageInFolders, "rule" | "source">;
+
 const FOLDER_OF_SCENARIOS = "scenarios";
 const FOLDER_OF_TEST_SUPPORT = "testing";
 const INNER_FOLDER_OF_TESTS = "tests";
@@ -62,14 +64,28 @@ function isSourceHeldToTheOrder(file: PlacedFile): boolean {
   );
 }
 
-function isDataOfTestBeside(file: PlacedFile, filesOfCode: readonly TextOfFile[]): boolean {
+function isDataOfTestBeside(pathOfData: string, filesOfCode: readonly TextOfFile[]): boolean {
   return (
-    !isSourcePath(file.path) &&
+    !isSourcePath(pathOfData) &&
     filesOfCode.some(
       ({ path, text }) =>
-        isPathOfTest(path) && posix.dirname(path) === posix.dirname(file.path) && text.includes(file.name),
+        isPathOfTest(path) &&
+        posix.dirname(path) === posix.dirname(pathOfData) &&
+        text.includes(posix.basename(pathOfData)),
     )
   );
+}
+
+function fileAmongTestsFindings(rule: string, path: string, filesOfCode: readonly TextOfFile[]): Finding[] {
+  if (isPathOfTest(path) || isDataOfTestBeside(path, filesOfCode)) return [];
+  return [
+    {
+      rule,
+      where: path,
+      problem: "It is among tests, and it is neither a test nor data that a test beside it names.",
+      fix: `Move code that helps tests to ${FOLDER_OF_TEST_SUPPORT}, any other code to the folder of its subject, and data beside the test that reads it. Delete data that no test reads.`,
+    },
+  ];
 }
 
 function looseFileFindings({ home, path, name }: PlacedFile): Finding[] {
@@ -90,8 +106,7 @@ function placeInFolderFindings(
   filesOfCode: readonly TextOfFile[],
 ): Finding[] {
   const { rule, source } = file.home;
-  const isTest = isPathOfTest(file.path);
-  if (isTest && !isWhereTestsLive(file)) {
+  if (isPathOfTest(file.path) && !isWhereTestsLive(file)) {
     return [
       {
         rule,
@@ -112,15 +127,7 @@ function placeInFolderFindings(
       },
     ];
   }
-  if (isTest || !isWhereTestsLive(file) || isDataOfTestBeside(file, filesOfCode)) return [];
-  return [
-    {
-      rule,
-      where: file.path,
-      problem: "It is among tests, and it is neither a test nor data that a test beside it names.",
-      fix: `Move code that helps tests to ${FOLDER_OF_TEST_SUPPORT}, any other code to the folder of its subject, and data beside the test that reads it. Delete data that no test reads.`,
-    },
-  ];
+  return isWhereTestsLive(file) ? fileAmongTestsFindings(rule, file.path, filesOfCode) : [];
 }
 
 function placeFindings(file: PlacedFile, filesOfCode: readonly TextOfFile[]): Finding[] {
@@ -195,5 +202,40 @@ export function packageFolderFindings(
         .filter((anImport) => anImport.path === source.path)
         .flatMap((anImport) => importOrderFindings(source, anImport)),
     ),
+  ];
+}
+
+function folderForTestsBesideSubject(path: string): string {
+  const [folderOfSubject = ""] = `${posix.dirname(path)}/`.split(`/${INNER_FOLDER_OF_TESTS}/`);
+  return posix.join(folderOfSubject, INNER_FOLDER_OF_TESTS);
+}
+
+function placeOfTestFindings(rule: string, path: string, filesOfCode: readonly TextOfFile[]): Finding[] {
+  const folderForTests = folderForTestsBesideSubject(path);
+  if (!isPathOfTest(path)) {
+    return path.startsWith(`${folderForTests}/`) ? fileAmongTestsFindings(rule, path, filesOfCode) : [];
+  }
+  if (posix.dirname(path) === folderForTests) return [];
+  return [
+    {
+      rule,
+      where: path,
+      problem: `It is a test, and it is neither in ${FOLDER_OF_TEST_SUPPORT} nor directly in the folder ${INNER_FOLDER_OF_TESTS} of what it tests.`,
+      fix: `Move it to ${folderForTests}.`,
+    },
+  ];
+}
+
+export function testFolderFindings(
+  { rule, source }: PackageWithTestsInFolders,
+  repositoryPaths: readonly string[],
+  filesOfCode: readonly TextOfFile[],
+): Finding[] {
+  const paths = repositoryPaths.filter((path) => path.startsWith(source));
+  return [
+    ...checkMatchedNothingFindings(rule, `${source}**`, paths),
+    ...paths
+      .filter((path) => !path.startsWith(`${source}${FOLDER_OF_TEST_SUPPORT}/`))
+      .flatMap((path) => placeOfTestFindings(rule, path, filesOfCode)),
   ];
 }

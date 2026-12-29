@@ -1,6 +1,7 @@
 import { applicationFolderFindings } from "./checks/application-folders.ts";
 import { commandLineFolderFindings } from "./checks/command-line-folders.ts";
 import { importsOfSourceFile } from "./checks/imports.ts";
+import { kernelTestFolderFindings } from "./checks/kernel-test-folders.ts";
 import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
 import { isManifestOfAPackage, packageEdgeFindings } from "./checks/package-edges.ts";
 import {
@@ -40,6 +41,7 @@ function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {
         ...packageEdgeFindings(manifests, imports),
         ...applicationFolderFindings(repository.paths, sourceFiles, imports),
         ...commandLineFolderFindings(repository.paths, sourceFiles, imports),
+        ...kernelTestFolderFindings(repository.paths, sourceFiles),
       ];
     }),
   ];

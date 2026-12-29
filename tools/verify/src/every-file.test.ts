@@ -18,11 +18,16 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "tools/plan.txt": "# The plan for 1.0\n",
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "packages/kernel/src/parse.ts": 'import { z } from "zod";\nimport { parse } from "yaml";\n',
+  "packages/kernel/src/work/state.ts": 'import "../scheduling/open.ts";\n',
+  "packages/kernel/src/scheduling/open.ts": 'import "../work/state.ts";\n',
+  "packages/kernel/src/work/tests/state.test.ts": 'import "./states.json";\n',
+  "packages/kernel/src/work/tests/states.json": "[]",
+  "packages/kernel/src/work/tests/unread.json": "[]",
   "packages/application/src/gates/gate.ts": 'import "../planning/plan.ts";\n',
   "packages/cli/src/history/history.ts": 'import "../service/serve.ts";\n',
   "packages/kernel/src/marked.ts": "// unobservable: the reason names no kind\nrun();\n",
   "packages/kernel/src/typed.ts": "// unobservable: types: one\na();\n// unobservable: types: two\nb();\n",
-  "packages/kernel/src/marked.test.ts": "// unobservable: a test is never tried\nrun();\n",
+  "packages/kernel/src/tests/marked.test.ts": "// unobservable: a test is never tried\nrun();\n",
   "packages/kernel/src/marked.mts": "// unobservable: the gate reads no such file\nrun();\n",
 };
 
@@ -35,7 +40,7 @@ for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
 }
 
 describe("the rules that hold for every file of a repository", () => {
-  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, an import against the order of the folders of its package, a loose file, and a document named after 1.0", () => {
+  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, an import against the order of the folders of its package, a loose file, a test of the kernel beside what it tests, data among the tests of the kernel that no test reads, and a document named after 1.0", () => {
     const findings = everyFileFindings({ root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) });
 
     expect(findings.map((finding) => `${finding.rule} at ${finding.where}`)).toEqual([
@@ -47,11 +52,23 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/application-folder at packages/application/src/gates/gate.ts:1",
       "boros/command-line-folder at packages/cli/src/main.mts",
       "boros/command-line-folder at packages/cli/src/history/history.ts:1",
+      "boros/kernel-test-folder at packages/kernel/src/ids.test.ts",
+      "boros/kernel-test-folder at packages/kernel/src/work/tests/unread.json",
       "boros/unobservable-kind at packages/kernel/src/marked.ts:1",
       "boros/unobservable-count at packages/kernel",
       "boros/release-name at docs/release-1.0.md",
       "boros/release-name at docs/plan.md:1",
     ]);
+  });
+
+  it("let the source files of two folders of the kernel import from each other, though the folders of the other two packages have an order", () => {
+    const findings = everyFileFindings({ root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) });
+    const placesRefused = findings.map(({ where }) => where);
+
+    expect(placesRefused).toContain("packages/application/src/gates/gate.ts:1");
+    expect(placesRefused.filter((place) => /kernel\/src\/(work|scheduling)\/\w+\.ts/.test(place))).toEqual(
+      [],
+    );
   });
 
   it("are refused when the repository has no file of code and no package, since the checks would have read nothing", () => {
@@ -81,6 +98,13 @@ describe("the rules that hold for every file of a repository", () => {
         where: "packages/cli/src/**",
         problem:
           "The check boros/command-line-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/kernel/src/**",
+        problem:
+          "The check boros/kernel-test-folder found no file to read, so it would pass having read nothing.",
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
     ]);

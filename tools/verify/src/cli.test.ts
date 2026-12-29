@@ -53,7 +53,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/cli/src/constants.ts": "export const five = 5;\n",
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "pnpm-workspace.yaml": "minimumReleaseAge: 1440\nallowBuilds: {}\n",
-  "packages/kernel/src/ids.test.ts":
+  "packages/kernel/src/tests/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };
 
@@ -117,14 +117,14 @@ describe("the command of the repository rules", () => {
 
     expect(rules.stdout).toBe("Repository rules: 1 broken.\n");
     expect(rules.stderr).toBe(
-      "packages/kernel/src/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n  fix: Make the code pass the check. To show that one type is not accepted where another is expected, use expectTypeOf from vitest, which the type check reads. When the check is wrong, change the check in a change of its own.\n\n",
+      "packages/kernel/src/tests/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n  fix: Make the code pass the check. To show that one type is not accepted where another is expected, use expectTypeOf from vitest, which the type check reads. When the check is wrong, change the check in a change of its own.\n\n",
     );
     expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
   });
 
   it("says that the rules hold when nothing breaks them", () => {
     const repositoryRoot = makeFixtureRepository();
-    rmSync(join(repositoryRoot, "packages/kernel/src/ids.test.ts"));
+    rmSync(join(repositoryRoot, "packages/kernel/src/tests/ids.test.ts"));
 
     const rules = runRulesIn(repositoryRoot, "");
 

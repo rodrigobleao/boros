@@ -176,6 +176,8 @@ A folder of a row keeps its tests, and the data they read, in `tests` inside it,
 `pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
 One check does that for both, `tools/verify/src/checks/package-folders.ts`.
 The list and the order it is given are at the top of `tools/verify/src/checks/application-folders.ts` for the application and of `tools/verify/src/checks/command-line-folders.ts` for the command line.
+The same check holds that each test of `packages/kernel/src`, but for those in `testing`, is in `tests` directly inside the folder of what it tests, where only tests and the data they read may be.
+It says nothing of the source files of the kernel, which is one piece whose files import from each other across its folders.
 
 ## Who may ask
 
