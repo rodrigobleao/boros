@@ -18,6 +18,7 @@ import { describeInstallationRecords } from "./store-installation-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
 import { describeOpenTroubles } from "./store-open-troubles-contract.ts";
+import { describeOrdersToHoldBack } from "./store-orders-to-hold-back-contract.ts";
 import { describeQueueStops } from "./store-queue-stops-contract.ts";
 import { describeUnreadable } from "./store-unreadable-contract.ts";
 
@@ -99,6 +100,7 @@ export function describeWorkStore(
     describeQueueStops,
     describeChecksOnTrunk,
     describeOpenTroubles,
+    describeOrdersToHoldBack,
   ])
     part(name, open, again);
 

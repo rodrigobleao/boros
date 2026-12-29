@@ -179,6 +179,21 @@ create table open_troubles (
 ) strict;
 `;
 
+export const THE_ORDERS_TO_HOLD_BACK = `
+create table orders_to_hold_back (
+  position integer primary key autoincrement,
+  id text not null unique,
+  organization text not null,
+  project text not null,
+  since integer not null check (since >= 0),
+  owner_told_at integer check (owner_told_at >= 0),
+  lifted_at integer check (lifted_at >= 0),
+  body text not null
+) strict;
+create unique index one_standing_order_of_each_scope
+  on orders_to_hold_back (organization, project) where lifted_at is null;
+`;
+
 /**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
@@ -197,6 +212,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_QUEUE_STOPS,
   THE_CHECKS_ON_TRUNKS,
   THE_OPEN_TROUBLES,
+  THE_ORDERS_TO_HOLD_BACK,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

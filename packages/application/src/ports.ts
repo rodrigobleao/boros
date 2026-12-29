@@ -33,6 +33,7 @@ import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
 import type { ReaderOfTrunk } from "./merge/reader-of-trunk.ts";
+import type { OrderToHoldBackKeeper } from "./orders/order-to-hold-back.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopKeeper } from "./queue/queue-stop.ts";
 import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
@@ -106,7 +107,8 @@ export interface WorkTransaction
   extends InstallationRecordKeeper,
     QueueStopKeeper,
     CheckOnTrunkKeeper,
-    OpenTroubleKeeper {
+    OpenTroubleKeeper,
+    OrderToHoldBackKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**

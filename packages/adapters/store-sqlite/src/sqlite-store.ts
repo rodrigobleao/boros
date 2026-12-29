@@ -8,6 +8,7 @@ import {
   isAnotherQueueStopStanding,
   isQueueStopStanding,
   type Look,
+  type OrderToHoldBackKeeper,
   type Origin,
   type PendingEffect,
   type PlacedEvent,
@@ -32,6 +33,7 @@ import { z } from "zod";
 import { keepChecksOnTrunksIn } from "./checks-on-trunks.ts";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
+import { keepOrdersToHoldBackIn } from "./orders-to-hold-back.ts";
 import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING, SCHEMA_VERSION } from "./schema.ts";
 
@@ -41,7 +43,7 @@ const VersionRowSchema = z.object({ user_version: z.number() });
 
 class SqliteTransaction
   extends OpenTroublesInDatabase
-  implements Omit<WorkTransaction, keyof CheckOnTrunkKeeper>
+  implements Omit<WorkTransaction, keyof (CheckOnTrunkKeeper & OrderToHoldBackKeeper)>
 {
   hasCommand(id: CommandId): boolean {
     return this.db.prepare("select 1 from commands where id = ?").get(id) !== undefined;
@@ -287,9 +289,8 @@ export class SqliteStore implements WorkStore {
     return this.turns.take(async () => {
       this.db.exec("begin immediate");
       try {
-        const value = await work(
-          Object.assign(new SqliteTransaction(this.db), keepChecksOnTrunksIn(this.db)),
-        );
+        const besideTheLog = { ...keepChecksOnTrunksIn(this.db), ...keepOrdersToHoldBackIn(this.db) };
+        const value = await work(Object.assign(new SqliteTransaction(this.db), besideTheLog));
         this.db.exec("commit");
         return value;
       } catch (error) {

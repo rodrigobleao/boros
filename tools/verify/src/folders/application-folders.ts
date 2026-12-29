@@ -17,6 +17,7 @@ const APPLICATION_IN_FOLDERS: PackageInFolders = {
     ["gates"],
     ["briefs", "installation", "merge", "requests"],
     ["agent"],
+    ["orders"],
     ["log", "project", "shared"],
   ],
   filesThatMayBeLoose: ["index.ts", "ports.ts", "platform.d.ts"],

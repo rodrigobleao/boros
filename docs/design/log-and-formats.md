@@ -158,6 +158,7 @@ What belongs to no stream, and the files a person writes:
   The stops of the queue of a project (`#2303`) have a table of their own, `queue_stops`: such a record is found by its project and replaced while the stop stands, and a row of `installation_records` is of no project and is never replaced.
   What a check at the remote said of the trunk by itself (`#1821`) has its own too, `checks_on_trunks`, for the same reason: it is found by its project, the commit of the trunk and the check, and replaced by the next answer.
   The troubles that are open (`#1851`) have one too, `open_troubles`: its rows are replaced by what they are about, and a boros that starts drops them all.
+  The orders to drain and to pause have one too, `orders_to_hold_back`: a row is of a project or of the whole installation, what was ordered is in its body, its instants are in columns, and it is kept once it was lifted.
 - **One name, `corrects`, for two things.**
   The field names the stream that a request corrects, and `boros interview --corrects <id>` names an earlier answer of an interview (`docs/design/interview.md`).
   Meanwhile both stay; which is renamed is the owner's, and the field is one-way once an event holds it.

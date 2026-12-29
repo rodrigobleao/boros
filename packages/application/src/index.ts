@@ -138,6 +138,20 @@ export { Turns } from "./log/turns.ts";
 export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./merge/change-record.ts";
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
+export {
+  type AnswerToLift,
+  type AnswerToOrder,
+  giveOrderToHoldBack,
+  liftOrderToHoldBack,
+} from "./orders/give-order.ts";
+export {
+  OrderIdSchema,
+  type OrderToHoldBack,
+  type OrderToHoldBackKeeper,
+  readOrderToHoldBack,
+  type ScopeOfOrder,
+} from "./orders/order-to-hold-back.ts";
+export { readWhatHoldsBackProject, type WhatHoldsBackProject } from "./orders/what-holds-back.ts";
 export type {
   AgentRuntime,
   Application,

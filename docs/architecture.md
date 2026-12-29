@@ -165,9 +165,10 @@ The rows are the order of the folders, from the top.
 | 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
 | 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
 | 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
-| 8    | `log`          | The log of a stream: commands into events, its history, the names of streams, the troubles        |
-| 8    | `project`      | The project file: its schema and its defaults                                                     |
-| 8    | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
+| 8    | `orders`       | The orders to drain and to pause: what is kept, who gives and lifts one, what holds for a project |
+| 9    | `log`          | The log of a stream: commands into events, its history, the names of streams, the troubles        |
+| 9    | `project`      | The project file: its schema and its defaults                                                     |
+| 9    | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
 | none | `scenarios`    | Tests that drive several subjects together                                                        |
 | none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                           |
 
@@ -2088,7 +2089,7 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps five more things beside the log, which the log does not say.
+It keeps six more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -2111,6 +2112,16 @@ The fourth is what a check at the remote said of a commit of the trunk by itself
 It holds whether the check passed there or refused it, how many times it was asked, the effects that wait for it, those that came back from it, what the owner was told of it while it lasts and, of a refusal, when it was found, when the check was last asked and the end of what it printed.
 A record is replaced by the next answer about the same commit and check, and one that cannot be read is left out, so the check is asked about that commit again.
 The fifth is the troubles that are open, as "What goes wrong and stops no work" says.
+The sixth is the orders to drain and to pause, in a table of their own, `orders_to_hold_back`, by the folder `orders` of the application.
+Each has its scope, which is one project of an organization or the whole installation, its kind, `drain` or `pause`, the streams that a drain names, since when it stands, when its owner was told and when it was lifted.
+At most one order stands for each scope, and the table itself refuses a second one.
+The same order given again, with the same names in any order, changes nothing, and another takes the place of the one that stood, which is then lifted at the instant from which the new one stands.
+A drain that names something that is no stream of its scope is refused with each such name, and nothing is recorded.
+A lifted order is kept, so that whoever reads the orders later can tell that a pause came and went meanwhile.
+The orders of two scopes are apart, and so are an order and a stopped queue: giving or lifting one neither reads nor changes the other.
+What holds for a project is a pause when its own order or the one of the installation is one, and else each drain of the two, so a stream passes two drains only when both name it.
+An order that cannot be read holds as a pause and can be lifted, since leaving it out would start what the owner held back; its scope and its instants are in columns of their own, so they are known of it too.
+Nothing obeys an order yet, and no command gives one.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

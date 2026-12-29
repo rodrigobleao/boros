@@ -12,6 +12,7 @@ const ROWS_FROM_THE_TOP = [
   ["gates"],
   ["briefs", "installation", "merge", "requests"],
   ["agent"],
+  ["orders"],
   ["log", "project", "shared"],
 ];
 const PLACED_FOLDERS = ROWS_FROM_THE_TOP.flatMap((row, height) => row.map((folder) => ({ folder, height })));
