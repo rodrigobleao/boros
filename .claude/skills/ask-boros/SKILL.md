@@ -12,7 +12,7 @@ the reviewer reads the change against your words. So the request is the whole co
 
 ### What the request holds
 
-One paragraph, at most `MAX_INTENT_CHARS` (2,000 characters, `packages/kernel/src/work/plan.ts`):
+One paragraph, at most `MAX_INTENT_CHARS` (2,000 characters, `packages/kernel/src/plan/plan.ts`):
 
 - **What is wrong or missing, and what shows it.** A fact, a command and what it prints, a line of a log.
 - **What must be true when the work is done, one sentence for each thing.** Work is most often sent back for
@@ -55,6 +55,6 @@ skill collection, and the reviews and climbs of the ladder in `docs/measurements
 
 - An intent over its length: the schema of a request, `MAX_INTENT_CHARS`.
 - A plan of more steps or assumptions than its limits: `MAX_STEPS`, `MAX_ASSUMPTIONS` in
-  `packages/kernel/src/work/plan.ts`.
+  `packages/kernel/src/plan/plan.ts`.
 
 Nothing else of a request is held by a program: it is free text.

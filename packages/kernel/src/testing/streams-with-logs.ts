@@ -2,8 +2,8 @@ import type { Policy } from "../policy/policy.ts";
 import type { StreamWithLog } from "../scheduling/entry-line.ts";
 import { OrganizationIdSchema, ProjectIdSchema, StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
-import type { StreamCommand } from "../work/commands.ts";
-import { ABSENT } from "../work/state.ts";
+import type { StreamCommand } from "../state/commands.ts";
+import { ABSENT } from "../state/state.ts";
 import { addressed } from "./telling.ts";
 import { apply } from "./walk.ts";
 

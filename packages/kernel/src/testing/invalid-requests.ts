@@ -1,5 +1,5 @@
 import type { Policy } from "../policy/policy.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import { ABSENT, type StreamState } from "../state/state.ts";
 import { atSecondStep, DIAGNOSER_ROUTE, LADDER_ENDS, LADDER_LIMITS, policyOfLadder } from "./ladder-end.ts";
 import { analyzingAtSecondStep, policyWithForecastOfOneDollar } from "./past-forecast.ts";
 import { gaveUp, planned, reviewing, type SessionReport, start, told } from "./telling.ts";

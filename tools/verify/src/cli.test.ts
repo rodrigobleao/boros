@@ -48,12 +48,13 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   ),
   "lint-rules/README.md": `${TEXT_OF_THE_LINT_RULES_README.match(ROW_OF_A_LINT_RULE)?.join("\n")}\n`,
   ...TEXT_OF_EACH_LINT_RULE_FILE,
-  "packages/kernel/src/commented.ts": "// a comment in code that was not swept\nexport const three = 3;\n",
+  "packages/kernel/src/shared/commented.ts":
+    "// a comment in code that was not swept\nexport const three = 3;\n",
   "packages/application/src/index.ts": "export const four = 4;\n",
   "packages/cli/src/constants.ts": "export const five = 5;\n",
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "pnpm-workspace.yaml": "minimumReleaseAge: 1440\nallowBuilds: {}\n",
-  "packages/kernel/src/tests/ids.test.ts":
+  "packages/kernel/src/shared/tests/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };
 
@@ -117,14 +118,14 @@ describe("the command of the repository rules", () => {
 
     expect(rules.stdout).toBe("Repository rules: 1 broken.\n");
     expect(rules.stderr).toBe(
-      "packages/kernel/src/tests/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n  fix: Make the code pass the check. To show that one type is not accepted where another is expected, use expectTypeOf from vitest, which the type check reads. When the check is wrong, change the check in a change of its own.\n\n",
+      "packages/kernel/src/shared/tests/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n  fix: Make the code pass the check. To show that one type is not accepted where another is expected, use expectTypeOf from vitest, which the type check reads. When the check is wrong, change the check in a change of its own.\n\n",
     );
     expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
   });
 
   it("says that the rules hold when nothing breaks them", () => {
     const repositoryRoot = makeFixtureRepository();
-    rmSync(join(repositoryRoot, "packages/kernel/src/tests/ids.test.ts"));
+    rmSync(join(repositoryRoot, "packages/kernel/src/shared/tests/ids.test.ts"));
 
     const rules = runRulesIn(repositoryRoot, "");
 
@@ -208,7 +209,7 @@ describe("the command of the repository rules", () => {
   });
 
   it("holds the lines that the patch of the change adds outside swept code, and says why", () => {
-    const touched = "packages/kernel/src/commented.ts";
+    const touched = "packages/kernel/src/shared/commented.ts";
     const patch = `diff --git a/${touched} b/${touched}\n--- a/${touched}\n+++ b/${touched}\n@@ -0,0 +1 @@\n+// a comment in code that was not swept\n`;
 
     const rules = runRulesIn(fixture, patch);
@@ -224,30 +225,32 @@ describe("the command of the repository rules", () => {
     const repositoryRoot = makeFixtureRepository();
     commitAsTheTrunk(repositoryRoot);
     writeFileSync(
-      join(repositoryRoot, "packages/kernel/src/commented.ts"),
+      join(repositoryRoot, "packages/kernel/src/shared/commented.ts"),
       "// a comment in code that was not swept\nexport const three = 3;\nexport function get(): void {}\n",
     );
 
     const rules = runRulesIn(repositoryRoot);
 
     expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
-    expect(rules.stderr).toContain("packages/kernel/src/commented.ts:3  boros/function-name-says-nothing\n");
+    expect(rules.stderr).toContain(
+      "packages/kernel/src/shared/commented.ts:3  boros/function-name-says-nothing\n",
+    );
     expect(rules.stderr).not.toContain("boros/no-comment");
   });
 
   it("holds a file to the rule of names and no comments as if it were enrolled, when asked", () => {
     const rules = spawnSync(
       process.execPath,
-      [COMMAND_OF_THE_RULES, "--as-if-swept", "packages/kernel/src/commented.ts"],
+      [COMMAND_OF_THE_RULES, "--as-if-swept", "packages/kernel/src/shared/commented.ts"],
       { cwd: fixture, encoding: "utf8" },
     );
 
     expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
-    expect(rules.stderr).toContain("packages/kernel/src/commented.ts:1  boros/no-comment\n");
+    expect(rules.stderr).toContain("packages/kernel/src/shared/commented.ts:1  boros/no-comment\n");
     expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
   });
 
-  it.each([[["--as-if-swept"]], [["--swept", "packages/kernel/src/commented.ts"]]])(
+  it.each([[["--as-if-swept"]], [["--swept", "packages/kernel/src/shared/commented.ts"]]])(
     "is refused with its usage when its arguments are %j",
     (commandArguments) => {
       const rules = spawnSync(process.execPath, [COMMAND_OF_THE_RULES, ...commandArguments], {

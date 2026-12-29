@@ -1,8 +1,8 @@
+import type { PartOfBoros } from "../plan/part-of-boros.ts";
+import type { CommitId } from "../plan/plan.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
-import type { PartOfBoros } from "../work/part-of-boros.ts";
-import type { CommitId } from "../work/plan.ts";
-import type { StreamState } from "../work/state.ts";
+import type { StreamState } from "../state/state.ts";
 import { TEST_POLICY } from "./arbitraries.ts";
 import { changed, passed, rejected, saidStop, sealed, told } from "./telling.ts";
 import { FINDING } from "./walk-examples.ts";

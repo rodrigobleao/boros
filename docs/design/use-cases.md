@@ -40,7 +40,7 @@ askAgent<Outcome>(app: Asking, project: ProjectConfig, pending: PendingEffect, a
 ```
 
 - It holds the one switch over how a session ended, which four files write today (`carry-out-run.ts:20-35`, `carry-out-planning.ts:62-74`, `carry-out-review.ts:72-85`, `carry-out-diagnosis.ts:33-42`): `failed` and `postponed` are the same for all, and `read` is what differs.
-- `Outcome` is the outcome of the kernel that the caller reports, of a run, a review, a planning or a diagnosis (`packages/kernel/src/work/commands.ts:27`, `:62`, `:74`, `:85`); each has `failed` and `postponed`.
+- `Outcome` is the outcome of the kernel that the caller reports, of a run, a review, a planning or a diagnosis (`packages/kernel/src/state/commands.ts:27`, `:62`, `:74`, `:85`); each has `failed` and `postponed`.
 - `reportOf` (`ask-runtime.ts:116-127`) is private to it; `limitsOf`, `isolationFor` and `waitUntil` stay as they are.
 - Its callers are the five use cases of a session: a run, a planning, a new plan, a diagnosis, a review; each still makes its own `Answer`, and does afterwards to the workspace what it does today.
 - The session of a daily reading (`rounds-of-asking.ts`) is not a caller: it answers no effect, names its runs by round and tries a round again by itself; it shares the one function that makes a `RunRequest` from what differs.

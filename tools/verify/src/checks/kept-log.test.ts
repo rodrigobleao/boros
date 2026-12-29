@@ -27,7 +27,7 @@ const EVERY_KIND_RECORDED = [
 const RECORDED_LINE = `${KEPT_LOG_DIR}/events/StreamOpened.intent-only.json`;
 
 const FIX_OF_A_TOUCHED_LINE =
-  "Put the file back as it was. If the reader no longer takes it, mend the reader in packages/kernel/src/work/stored.ts, never the line, and record a new shape in a new file beside it.";
+  "Put the file back as it was. If the reader no longer takes it, mend the reader in packages/kernel/src/state/stored.ts, never the line, and record a new shape in a new file beside it.";
 
 function patchThatEdits(path: string, removedRow = '-  "intent": "Sell books."'): string {
   return `diff --git a/${path} b/${path}\nindex 1111111..2222222 100644\n--- a/${path}\n+++ b/${path}\n@@ -3 +3 @@\n${removedRow}\n+  "intent": "Sell more books."\n`;

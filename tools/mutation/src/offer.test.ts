@@ -25,13 +25,13 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("the code that is tried", () => {
   it("is the sources of the packages and of the tools, however deep", () => {
-    expect(isTried("packages/kernel/src/work/risk.ts")).toBe(true);
+    expect(isTried("packages/kernel/src/plan/risk.ts")).toBe(true);
     expect(isTried("packages/adapters/workspace-git/src/patch.ts")).toBe(true);
     expect(isTried("tools/mutation/src/cli.ts")).toBe(true);
   });
 
   it("is not the tests, what only they use, the declarations of types, or the checks run by hand", () => {
-    expect(isTried("packages/kernel/src/work/tests/risk.test.ts")).toBe(false);
+    expect(isTried("packages/kernel/src/plan/tests/risk.test.ts")).toBe(false);
     expect(isTried("packages/kernel/src/testing/walk.ts")).toBe(false);
     expect(isTried("tools/mutation/src/testing/shop.ts")).toBe(false);
     expect(isTried("packages/cli/src/fixtures/sample.ts")).toBe(false);

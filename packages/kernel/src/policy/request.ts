@@ -1,6 +1,6 @@
-import type { StreamNames } from "../work/names-of-parts.ts";
-import type { CommitId } from "../work/plan.ts";
-import type { Tier } from "../work/risk.ts";
+import type { StreamNames } from "../plan/names-of-parts.ts";
+import type { CommitId } from "../plan/plan.ts";
+import type { Tier } from "../plan/risk.ts";
 import type { MergedStream, PolicyAndMergedStreams } from "./forecast.ts";
 import { policyOfOwnWork } from "./own-work.ts";
 import type { Policy } from "./policy.ts";

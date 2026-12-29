@@ -1,16 +1,16 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { PlanSchema } from "../../plan/plan.ts";
+import { NO_USAGE, type Route } from "../../plan/run.ts";
 import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import { analystRoutingOf, runRoutingOf } from "../../policy/routing.ts";
 import { StreamIdSchema } from "../../shared/ids.ts";
 import { type Instant, InstantSchema } from "../../shared/instant.ts";
+import type { StreamEvent } from "../../state/events.ts";
+import { holdsFrom } from "../../state/held.ts";
+import { ABSENT, type Hold, type StreamState } from "../../state/state.ts";
 import { plan, policy, route } from "../../testing/arbitraries.ts";
 import { apply, lastState, walk } from "../../testing/walk.ts";
-import type { StreamEvent } from "../../work/events.ts";
-import { holdsFrom } from "../../work/held.ts";
-import { PlanSchema } from "../../work/plan.ts";
-import { NO_USAGE, type Route } from "../../work/run.ts";
-import { ABSENT, type Hold, type StreamState } from "../../work/state.ts";
 import {
   heldUntil,
   holdsInForce,

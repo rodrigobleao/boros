@@ -1,7 +1,7 @@
+import type { Plan } from "../plan/plan.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import type { Instant } from "../shared/instant.ts";
-import type { Plan } from "../work/plan.ts";
-import { isAtWork, type StreamState } from "../work/state.ts";
+import { isAtWork, type StreamState } from "../state/state.ts";
 import { policy } from "./arbitraries.ts";
 import { answers, apply, walk } from "./walk.ts";
 

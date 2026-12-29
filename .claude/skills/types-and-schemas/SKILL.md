@@ -37,7 +37,7 @@ side.
 
 ### A closed list has one owner
 
-The sets of statuses in `packages/kernel/src/work/state.ts` and the reasons of `resume.ts` are kept by hand
+The sets of statuses in `packages/kernel/src/state/state.ts` and the reasons of `resume.ts` are kept by hand
 beside the union they select from, so a new status compiles without being placed in any of them. A
 `Record<Kind, boolean>` does not compile until the new member is classified.
 

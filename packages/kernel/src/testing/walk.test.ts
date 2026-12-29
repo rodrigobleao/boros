@@ -1,10 +1,10 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { EndingShortOfTrunkSchema } from "../work/commands.ts";
-import { type StreamEvent, StreamEventSchema } from "../work/events.ts";
-import { unreadable } from "../work/evolution.ts";
-import type { Route } from "../work/run.ts";
-import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../work/state.ts";
+import type { Route } from "../plan/run.ts";
+import { EndingShortOfTrunkSchema } from "../state/commands.ts";
+import { type StreamEvent, StreamEventSchema } from "../state/events.ts";
+import { unreadable } from "../state/evolution.ts";
+import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../state/state.ts";
 import { plan, policy, TEST_POLICY } from "./arbitraries.ts";
 import { cancelled, planned } from "./telling.ts";
 import { answers, commitNumber, walk } from "./walk.ts";

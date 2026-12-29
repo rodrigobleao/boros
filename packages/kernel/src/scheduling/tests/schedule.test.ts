@@ -1,5 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { PlanSchema } from "../../plan/plan.ts";
+import { NO_USAGE, type Route } from "../../plan/run.ts";
 import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import {
   analystRoutingOf,
@@ -10,11 +12,9 @@ import {
 } from "../../policy/routing.ts";
 import { StreamIdSchema } from "../../shared/ids.ts";
 import { type Instant, InstantSchema } from "../../shared/instant.ts";
+import { ABSENT, type Hold, type StreamState, wantsPlace } from "../../state/state.ts";
 import { hold, plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { apply, askOf, instantAt, lastState, walk } from "../../testing/walk.ts";
-import { PlanSchema } from "../../work/plan.ts";
-import { NO_USAGE, type Route } from "../../work/run.ts";
-import { ABSENT, type Hold, type StreamState, wantsPlace } from "../../work/state.ts";
 import { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "../schedule.ts";
 
 /** Streams in states that a real stream can reach, in the order they were created. */

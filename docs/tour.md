@@ -6,15 +6,15 @@ and [the decision records](adr) have the reasons.
 
 ## 1. The rules of a stream are three pure functions
 
-Open [`decide.ts`](../packages/kernel/src/work/decide.ts),
-[`evolve.ts`](../packages/kernel/src/work/evolve.ts) and
-[`effects.ts`](../packages/kernel/src/work/effects.ts), and look for `decide`, `evolve` and `effectsOf`.
+Open [`decide.ts`](../packages/kernel/src/decide/decide.ts),
+[`evolve.ts`](../packages/kernel/src/evolve/evolve.ts) and
+[`effects.ts`](../packages/kernel/src/effects/effects.ts), and look for `decide`, `evolve` and `effectsOf`.
 
 - `decide` takes the state of a stream, a command and the policy, and answers the events that happen or a
   rejection. `evolve` applies one event to the state, and `effectsOf` says what an event asks of the
   outside world, as data.
 - None of the three reads a clock, a file or a random number, and the linter refuses a kernel that tries.
-  The state is a union told apart by `status`, in [`state.ts`](../packages/kernel/src/work/state.ts), and
+  The state is a union told apart by `status`, in [`state.ts`](../packages/kernel/src/state/state.ts), and
   the switch of `applied`, which `evolve` reaches, has no default: a new kind of event does not compile
   until it is handled.
 
@@ -45,8 +45,8 @@ Open [`workspaces-contract.ts`](../packages/application/src/testing/workspaces-c
 
 ## 4. What comes after a failure is one function
 
-Open [`ladder.ts`](../packages/kernel/src/work/ladder.ts), then
-[`ladder-properties.test.ts`](../packages/kernel/src/work/tests/ladder-properties.test.ts).
+Open [`ladder.ts`](../packages/kernel/src/retry/ladder.ts), then
+[`ladder-properties.test.ts`](../packages/kernel/src/retry/tests/ladder-properties.test.ts).
 
 - `nextRung` is the whole order, in one short function: the same hands again, a diagnosis, the rescue,
   each contender, a new plan, the park. A review that finds a step of the plan wrongly asked goes

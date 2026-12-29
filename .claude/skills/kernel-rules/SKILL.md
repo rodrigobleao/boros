@@ -11,7 +11,7 @@ description: How to add or change a rule of the kernel - a state, a command, an 
 - The state of a stream is folded from events and stored nowhere: change its shape freely. An event is
   kept for ever: `.claude/skills/log-and-formats/SKILL.md`.
 - No `default` in a switch over a state, an event, a command or an effect, so the compiler names every
-  place a new member must be decided. It cannot name two: `ASKS` in `packages/kernel/src/work/evolve.ts`,
+  place a new member must be decided. It cannot name two: `ASKS` in `packages/kernel/src/evolve/evolve.ts`,
   when the stream now waits for something new, and the walk in `packages/kernel/src/testing/walk.ts`,
   where a command that is never chosen is reached by no property.
 - Code outside the kernel never probes a state (`"hold" in state` in `packages/application/src/service/run.ts`):
@@ -32,15 +32,24 @@ is permanent: every log that exists is read by this program for ever. `StreamRes
 and `evolve` worked out from the reason of the park where the stream goes, so changing that rule would have
 changed how every old log reads. `docs/design/log-and-formats.md` gives the event the fact instead.
 
+### Put a new file in the folder of its subject
+
+What a request asks for and what a run answers is in `plan`, what a stream is and what happened to it in
+`state`, what comes after a failure in `retry`, the answer to a command in `decide`, the state after an event
+in `evolve`, what is asked of the outside in `effects`, and what looks at several streams in `scheduling`.
+"The folders of the kernel" in `docs/architecture.md` has every folder and the order: a file imports only from
+its own folder and from the rows below. A test goes into `tests` inside the folder of what it tests, or into
+`scenarios` when it walks through several.
+
 ### Work in this order
 
-1. **The event**, in `work/events.ts`, with a limit for every text, as a named constant with its unit. A new
+1. **The event**, in `state/events.ts`, with a limit for every text, as a named constant with its unit. A new
    field is optional. Its recorded line goes under `packages/kernel/src/testing/kept-log`.
-2. **The state**, in `work/state.ts`: a variant with a `status`, holding only what the next decision needs.
+2. **The state**, in `state/state.ts`: a variant with a `status`, holding only what the next decision needs.
    Every state that waits says what ends the wait.
-3. **`evolve` and `decide`**: a `case` for each member. A refusal is a reason from `work/decision.ts`, not a
+3. **`evolve` and `decide`**: a `case` for each member. A refusal is a reason from `state/decision.ts`, not a
    thrown error.
-4. **The effect**, in `work/effects*.ts`: what the stream now asks of the outside, as data. Then
+4. **The effect**, in `effects/effects*.ts`: what the stream now asks of the outside, as data. Then
    `scheduling/open.ts`: is a stream in the new state one that boros may still do something for?
 5. **`ASKS`**, when the stream waits for something new after the event. A report counts only for the ask the
    stream waits on, so a state that waits for something new gets a new number. Without it,
@@ -78,6 +87,8 @@ architecture of this repository, checked against `walk.ts`, `evolve.ts` and `eff
 ## What the checks hold
 
 - An import other than `zod` and the kernel's own files: `boros/kernel-boundary`.
+- A loose file, a folder not in the list, an import against the order of the folders, a folder over its limit
+  or a test out of its place: `boros/kernel-folder`.
 - The clock, the environment, timers, logging or I/O: `boros/kernel-purity`.
 - `Math.random()`: `boros/no-ambient-randomness`.
 - A switch without `default` that misses a member, in a function with a declared return type:

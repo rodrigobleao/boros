@@ -46,7 +46,7 @@ that says a thing is safe is not a check.
 - Who asks: the actor of the envelope, `packages/kernel/src/envelope`. The front takes an actor that is
   never `system` (`packages/application/src/service/front.ts`), and a request made by boros for itself is held
   tighter (`docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md`).
-- What a change may touch before it waits: the tiers and the judges of `packages/kernel/src/work/risk.ts`.
+- What a change may touch before it waits: the tiers and the judges of `packages/kernel/src/plan/risk.ts`.
   A change that rewrites what judges it is not judged by what it rewrote (record 0018).
 - The tokens of the API, `packages/api/src/access.ts`, and of the forge,
   `packages/adapters/issues-github/src/token.ts`.
@@ -84,7 +84,7 @@ the same. The guide that followed a link: a lesson of the version before, found 
   `boros/threat-model-proof`, in `threat-model-proofs.test.ts`.
 - A guide that is a link, read as no guide: `packages/adapters/runtime-claude/src/guide.test.ts`.
 - A path the approver must refuse: `packages/adapters/runtime-claude/src/approver.test.ts`.
-- A change that touches its judges or the tiers is raised to the reviewed tier: `packages/kernel/src/work/risk.ts`.
+- A change that touches its judges or the tiers is raised to the reviewed tier: `packages/kernel/src/plan/risk.ts`.
 - A workflow that leaks a secret, takes outside text into a command, or is not pinned: `boros/workflow-secrets`,
   `boros/workflow-outside-text`, `boros/workflow-pin`, `boros/workflow-permissions`.
 - A dependency not pinned, from another registry, or too new: `boros/dependencies-exact`,

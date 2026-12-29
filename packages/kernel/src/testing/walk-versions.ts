@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
+import type { PartOfBoros } from "../plan/part-of-boros.ts";
+import type { CommitId, Plan } from "../plan/plan.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import type { StreamCommand } from "../work/commands.ts";
-import type { PartOfBoros } from "../work/part-of-boros.ts";
-import type { CommitId, Plan } from "../work/plan.ts";
+import type { StreamCommand } from "../state/commands.ts";
 import { policy } from "./arbitraries.ts";
 import { BRIEF, GATE, policyUnderCommit, RULE } from "./naming-parts.ts";
 import { planned, resumeForNewVersion } from "./telling.ts";

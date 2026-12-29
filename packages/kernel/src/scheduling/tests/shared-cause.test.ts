@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { NO_USAGE } from "../../plan/run.ts";
+import { StreamEventSchema } from "../../state/events.ts";
 import {
   EVERY_FAILURE,
   gatesCouldNotRun,
@@ -7,8 +9,6 @@ import {
   logOfProject,
   setupCouldNotRun,
 } from "../../testing/logs-of-project.ts";
-import { StreamEventSchema } from "../../work/events.ts";
-import { NO_USAGE } from "../../work/run.ts";
 import {
   type FailuresToRead,
   FIRST_LINES_COMPARED,

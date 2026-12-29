@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import type { StreamId } from "../../shared/ids.ts";
+import { unreadable } from "../../state/evolution.ts";
 import { TEST_POLICY } from "../../testing/arbitraries.ts";
 import {
   originNamed,
@@ -28,7 +29,6 @@ import {
   start,
 } from "../../testing/telling.ts";
 import { commitNumber } from "../../testing/walk.ts";
-import { unreadable } from "../../work/evolution.ts";
 import { linesOfStreamsReadyToEnter, type StreamWithLog } from "../entry-line.ts";
 
 const ONLY_TEXT_ENTERS_BY_ITSELF = PolicySchema.parse({ ...TEST_POLICY, risk: { autonomy: "T0" } });

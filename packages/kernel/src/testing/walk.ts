@@ -1,14 +1,14 @@
+import { decide } from "../decide/decide.ts";
+import { evolve } from "../evolve/evolve.ts";
+import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../plan/plan.ts";
+import { NO_USAGE, type RunUsage } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
 import { holdsInForce } from "../scheduling/schedule.ts";
 import { InstantSchema } from "../shared/instant.ts";
-import type { StreamCommand } from "../work/commands.ts";
-import { decide } from "../work/decide.ts";
-import type { StreamEvent } from "../work/events.ts";
-import { evolve } from "../work/evolve.ts";
-import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
-import { NO_USAGE, type RunUsage } from "../work/run.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
-import { FIRST_READING } from "../work/trunk.ts";
+import type { StreamCommand } from "../state/commands.ts";
+import type { StreamEvent } from "../state/events.ts";
+import { ABSENT, type StreamState } from "../state/state.ts";
+import { FIRST_READING } from "../state/trunk.ts";
 import { processesEndedAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   analysesAt,

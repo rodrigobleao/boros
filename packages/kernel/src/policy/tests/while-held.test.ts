@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RouteSchema } from "../../work/run.ts";
+import { RouteSchema } from "../../plan/run.ts";
 import { PolicySchema } from "../policy.ts";
 import {
   analystRoutingOf,

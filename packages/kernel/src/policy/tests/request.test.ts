@@ -1,12 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { assess, type Change, isAtLeast, type Tier, TierSchema } from "../../plan/risk.ts";
 import { StreamIdSchema } from "../../shared/ids.ts";
+import type { StreamEvent } from "../../state/events.ts";
+import type { StreamState } from "../../state/state.ts";
 import { plan, policy, startConditions, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { approved, letsIn, reviewing, told } from "../../testing/telling.ts";
 import { CHANGES, walk } from "../../testing/walk.ts";
-import type { StreamEvent } from "../../work/events.ts";
-import { assess, type Change, isAtLeast, type Tier, TierSchema } from "../../work/risk.ts";
-import type { StreamState } from "../../work/state.ts";
 import { policyOfOwnWork } from "../own-work.ts";
 import { type Policy, PolicySchema } from "../policy.ts";
 import { policyOfStream } from "../request.ts";

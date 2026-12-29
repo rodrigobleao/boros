@@ -182,7 +182,7 @@ describe("what a file of a package imports", () => {
         ...imports(
           "packages/kernel/src/ids.ts",
           "./ids.ts",
-          "../work/risk.ts",
+          "../plan/risk.ts",
           "node:path",
           "zod",
           "@boros/kernel",

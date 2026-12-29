@@ -2,12 +2,12 @@ import type { Policy } from "../policy/policy.ts";
 import { analystRoutingOf, planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
-import { type Holds, holdsFrom, startOn } from "../work/held.ts";
-import { forecastPassedBy } from "../work/progress.ts";
-import { type Hold, type StreamState, type StreamStatus, wantsPlace } from "../work/state.ts";
+import { type Holds, holdsFrom, startOn } from "../state/held.ts";
+import { forecastPassedBy } from "../state/progress.ts";
+import { type Hold, type StreamState, type StreamStatus, wantsPlace } from "../state/state.ts";
 import { type NamedStream, waitOf } from "./after.ts";
 
-export { type Holds, heldUntil, type RuntimeHolds } from "../work/held.ts";
+export { type Holds, heldUntil, type RuntimeHolds } from "../state/held.ts";
 
 export type StreamSnapshot = {
   readonly id: StreamId;

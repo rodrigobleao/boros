@@ -67,7 +67,7 @@ See `packages/kernel/src/envelope`.
 
 The log of an installation is kept for ever, so every shape of event, command and effect that some boros wrote stays readable.
 The kept log in `packages/kernel/src/testing/kept-log` holds one file for each such shape and whole streams with the status each ended in, all of their values made up, and a test of the kernel replays them.
-A stored event or effect passes through `packages/kernel/src/work/stored.ts` before its schema: it is the one place where an older shape becomes today's, and a shape that stops reading is mended there, never in the kept log.
+A stored event or effect passes through `packages/kernel/src/state/stored.ts` before its schema: it is the one place where an older shape becomes today's, and a shape that stops reading is mended there, never in the kept log.
 `pnpm rules` refuses a change that edits, moves or removes a file of the kept log, compared with where the change left the trunk or with the patch that boros hands to the gates of a stream, and refuses a kind of event, command or effect that has no file there, or that has an optional field at its top level that none of its files holds.
 
 ## Where each kind of rule lives
@@ -121,6 +121,27 @@ Code carries no other comment but the kinds a program reads, which `.claude/skil
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
 | `tools/mutation`                     | Later   | Wrong changes made on purpose to the lines of a change               |
 
+## The folders of the kernel
+
+Each file of `packages/kernel/src` is in the folder of its subject, and only `index.ts` is loose.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder       | What lives there                                                                                           |
+| ---- | ------------ | ---------------------------------------------------------------------------------------------------------- |
+| 1    | `effects`    | What an event makes the stream ask of the outside, as data: runs, gates, reviews, the analyst              |
+| 1    | `scheduling` | What is decided over several streams: which may start, the line into the trunk, a shared cause, a revisit  |
+| 2    | `decide`     | The answer to a command: the events that it records, or why it is refused                                  |
+| 2    | `evolve`     | The state after an event, and no rule                                                                      |
+| 3    | `retry`      | What comes after a failure: the ladder of tries, its end, and where a stream that is taken up again goes   |
+| 4    | `state`      | What a stream is and what happened to it: its states, commands and events, and the reader of stored ones   |
+| 5    | `policy`     | What the owner may tune, and what follows from it: the policy of a stream, its forecast, its routes        |
+| 6    | `plan`       | What is asked and what came of it: the plan, its parts and paths, the risk of a change, what a run answers |
+| 7    | `envelope`   | Who asked, and what every command and event carries                                                        |
+| 7    | `keys`       | The check that finds a key in the lines that a patch adds                                                  |
+| 8    | `shared`     | Ids, instants, units and other values that every rule uses                                                 |
+| none | `scenarios`  | Tests that walk a stream through several folders                                                           |
+| none | `testing`    | The walk, the generators, the kept log, and what else helps tests                                          |
+
 ## The folders of the application
 
 Each file of `packages/application/src` is in the folder of its subject, and only `index.ts`, `ports.ts` and `platform.d.ts` are loose.
@@ -169,17 +190,16 @@ The rows are the order of the folders, from the top.
 | none | `scenarios`    | Tests that drive the whole of boros, several subjects together                                          |
 | none | `testing`      | The installations, programs and benches that tests start, and what else helps tests                     |
 
-## What both packages keep in their folders
+## What the three packages keep in their folders
 
-A source file in a folder imports only from its own folder, from folders of a row further down, and from one loose file: `ports.ts` in the application, `constants.ts` in the command line.
+A source file in a folder imports only from its own folder, from folders of a row further down, and from one loose file: `ports.ts` in the application, `constants.ts` in the command line, and none in the kernel.
 So two folders of one row never import from each other, and no folder imports `index.ts`, `main.ts` or `runner-main.ts`.
 A test, `testing`, `index.ts`, `ports.ts`, `main.ts` and `runner-main.ts` may import from any folder.
 A folder of a row keeps its tests, and the data they read, in `tests` inside it, and has no other folder inside.
 `pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
-One check does that for both, `tools/verify/src/checks/package-folders.ts`.
-The list and the order it is given are at the top of `tools/verify/src/checks/application-folders.ts` for the application and of `tools/verify/src/checks/command-line-folders.ts` for the command line.
-The same check holds that each test of `packages/kernel/src`, but for those in `testing`, is in `tests` directly inside the folder of what it tests, where only tests and the data they read may be.
-It says nothing of the source files of the kernel, which is one piece whose files import from each other across its folders.
+One check does that for the three, `tools/verify/src/checks/package-folders.ts`.
+The list and the order it is given are at the top of `tools/verify/src/checks/kernel-folders.ts` for the kernel, of `tools/verify/src/checks/application-folders.ts` for the application and of `tools/verify/src/checks/command-line-folders.ts` for the command line.
+A folder may have twenty source files, and `shared` five in the application and in the command line, and nine in the kernel, whose ids, instants and units every rule uses.
 
 ## Who may ask
 
@@ -676,7 +696,7 @@ All are read from the events of that stream alone, so a log written before boros
   A gate that refused the work in the last round before the trunk says so only when that round passes, and no other round says so in its place.
   A refusal that did not count, because the gates were asked again, is none.
 - Only in the second account: a refusal of a gate, or a clash with the trunk, that is the same as no earlier refusal of the step the work is at.
-  `readWhatRefusalIsAbout`, in `packages/kernel/src/work/refusal.ts`, says what a refusal is about: who refused, which is a gate by its name, a clash with the trunk, or a run that gave up or passed its limit, and the lines it names.
+  `readWhatRefusalIsAbout`, in `packages/kernel/src/state/refusal.ts`, says what a refusal is about: who refused, which is a gate by its name, a clash with the trunk, or a run that gave up or passed its limit, and the lines it names.
   Those of a gate are the places it prints as `path:line`, without the times and the addresses that look like one, those of a clash are its named files, and a run names none.
   Two refusals are the same when who refused and the lines are, in whatever order they are printed, and two that name no line only at the same step of the plan.
   So the first refusal of a step is no movement, nor is a return to lines refused before, nor a run that gave up or passed its limit, nor a refusal that did not count.
@@ -705,7 +725,7 @@ The line of a stream in `boros status` shows what it spent beside its forecast, 
 In the rest it is a session as a diagnosis is.
 
 That analyst has a second question, about a step that used every rung of the ladder.
-The rule is one: where `parkReasonOf`, in `packages/kernel/src/work/ladder.ts`, says that a failure parks its stream as `attempts_exhausted`, that question is asked instead.
+The rule is one: where `parkReasonOf`, in `packages/kernel/src/retry/ladder.ts`, says that a failure parks its stream as `attempts_exhausted`, that question is asked instead.
 So it is asked after a run that gave up, `run_failed`, a run that passed its time limit, `past_limit`, gates that refused the step, `gate_failed`, checks that refused the whole change once it was committed, also in its last round before the trunk, `change_refused`, and a clash of such a change with the trunk, `conflict`.
 A stream is parked as `attempts_exhausted` only once that analyst said stop, or when no answer of it could be had.
 The question is the same from wherever the ladder ends: after the run or the refusal itself, after a diagnosis that leaves no rung, and after a new plan that the ladder asked for and that did not come, where the log says `ReplanningFailed` first.
@@ -732,7 +752,7 @@ It has three answers, each with the reason in one sentence:
   The question and all that comes of it try nothing, so what a gate printed in the refusal that the ladder ended on is still shown after that sentence.
 
 The effect `AnalyzeLadderEnd` asks for its session, beside `AnalyzeSpending`, which asks for the one past the forecast, and under a new ask again after an answer that failed or was put off and after a resume.
-It holds the step, the failure that the ladder ended on, what moved by the second account, why the last answer was refused, and whether to go on may be answered: the one rule that takes or refuses that answer says it, `judgeGoOnAtLadderEnd` in `packages/kernel/src/work/ladder-end-go-on.ts`.
+It holds the step, the failure that the ladder ended on, what moved by the second account, why the last answer was refused, and whether to go on may be answered: the one rule that takes or refuses that answer says it, `judgeGoOnAtLadderEnd` in `packages/kernel/src/retry/ladder-end-go-on.ts`.
 The session is of the same kind as the one past the forecast: it reads the folder and writes nothing, under the same limits, and waits for the disk and for its runtime as that one does.
 It is told that the step used every try and that the work stops for a person unless it says otherwise, and nothing of a forecast: the plan with the state of each step, the rounds, the failure that stands now, what moved by name with the refusals of other lines, or that nothing did, and what each answer does.
 Its work is read from the log up to the question, from every state that a ladder ends in, and a clash with the trunk, which has no event of its own, from the question itself.

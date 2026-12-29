@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { type CommitId, CommitIdSchema } from "../../plan/plan.ts";
 import { StreamIdSchema } from "../../shared/ids.ts";
 import { type HappenedToStream, happenedTo, logOfProject } from "../../testing/logs-of-project.ts";
-import { type CommitId, CommitIdSchema } from "../../work/plan.ts";
 import { isTrunkSuspected } from "../suspected-trunk.ts";
 
 const TRUNK = CommitIdSchema.parse("a".repeat(40));

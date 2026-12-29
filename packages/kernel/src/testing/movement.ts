@@ -1,4 +1,4 @@
-import type { StreamState } from "../work/state.ts";
+import type { StreamState } from "../state/state.ts";
 import { costingMicroUsd, policyWithForecastOfOneDollar } from "./past-forecast.ts";
 import {
   changed,

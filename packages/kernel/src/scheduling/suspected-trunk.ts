@@ -1,7 +1,7 @@
 import type { EventMeta } from "../envelope/event.ts";
+import type { CommitId } from "../plan/plan.ts";
 import type { StreamId } from "../shared/ids.ts";
-import type { StreamEvent } from "../work/events.ts";
-import type { CommitId } from "../work/plan.ts";
+import type { StreamEvent } from "../state/events.ts";
 
 type EventOfStream = {
   readonly body: StreamEvent;

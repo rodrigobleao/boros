@@ -15,11 +15,11 @@ const stepText = (name: string) => `packages/cli/skills/${name}.md`;
 const inApplication = (...names: readonly string[]) =>
   names.map((name) => `packages/application/src/${name}.ts`);
 
-const inKernel = (name: string) => `packages/kernel/src/work/${name}.ts`;
+const inKernel = (name: string) => `packages/kernel/src/${name}.ts`;
 
 const ASK_FOR_PART_OF_BOROS = [
   ...inApplication("agent/part-of-boros-answer", "agent/files-of-briefs"),
-  inKernel("part-of-boros"),
+  inKernel("plan/part-of-boros"),
 ];
 
 const TELL_EARLIER_TRIES = inApplication(
@@ -45,7 +45,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
         "briefs/design-notes",
       ),
       ...inApplication("briefs/findings-told", "agent/run-contract"),
-      inKernel("run"),
+      inKernel("plan/run"),
       ...ASK_FOR_PART_OF_BOROS,
       ...inApplication("agent/ask-runtime"),
     ],
@@ -88,7 +88,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
         "briefs/run-times-told",
         "planning/plan-answer",
       ),
-      inKernel("plan"),
+      inKernel("plan/plan"),
       ...inApplication("shared/text", "agent/ask-runtime"),
     ],
   ],
@@ -110,7 +110,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
         "briefs/diagnosis-told",
         "planning/plan-answer",
       ),
-      inKernel("plan"),
+      inKernel("plan/plan"),
       ...inApplication("shared/text"),
       ...TELL_EARLIER_TRIES,
     ],
@@ -125,7 +125,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
         "briefs/brief",
         "recovery/diagnosis-answer",
       ),
-      inKernel("run"),
+      inKernel("plan/run"),
       ...ASK_FOR_PART_OF_BOROS,
       ...TELL_EARLIER_TRIES,
     ],
@@ -141,9 +141,9 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
         "recovery/rounds",
       ),
       ...inApplication("recovery/replan-brief", "recovery/diagnose-brief", "shared/text"),
-      inKernel("decide-analyst"),
-      inKernel("decision"),
-      inKernel("plan"),
+      inKernel("decide/decide-analyst"),
+      inKernel("state/decision"),
+      inKernel("plan/plan"),
       ...TELL_EARLIER_TRIES,
     ],
   ],
@@ -158,7 +158,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
       ...inApplication("recovery/analyst-brief", "recovery/rounds", "recovery/diagnose-brief"),
       ...inApplication("briefs/failures-told", "briefs/past-limit-told", "log/who-ran"),
       ...inApplication("shared/text", "agent/ask-runtime"),
-      inKernel("decision"),
+      inKernel("state/decision"),
     ],
   ],
   [
@@ -168,7 +168,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
       ...inApplication("issues/issues-reading", "rounds/rounds-of-asking", "issues/issues-brief"),
       ...inApplication("issues/issues-counts", "issues/issues-answer", "rounds/trunk-told"),
       ...inApplication("rounds/streams-told", "reports/issue-answer"),
-      inKernel("plan"),
+      inKernel("plan/plan"),
       ...inApplication("shared/text", "agent/ask-runtime"),
     ],
   ],
@@ -224,9 +224,9 @@ describe("a brief that is named as the part of boros at fault", () => {
       "packages/application/src/agent/files-of-briefs.ts",
       "review",
     ],
-    ["the file of the kinds that its answer may name", inKernel("part-of-boros"), "review"],
-    ["the file of a limit that it tells", inKernel("plan"), "plan"],
-    ["a file of the kernel", inKernel("decide-analyst"), "analyze"],
+    ["the file of the kinds that its answer may name", inKernel("plan/part-of-boros"), "review"],
+    ["the file of a limit that it tells", inKernel("plan/plan"), "plan"],
+    ["a file of the kernel", inKernel("decide/decide-analyst"), "analyze"],
     [
       "its file, written from the folder itself",
       "./packages/application/src/recovery/replan-brief.ts",

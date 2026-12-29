@@ -30,7 +30,7 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 - The run that reads the code gets no web tool, and its shell reaches no host but those of the owner's list, as today (`constants.ts:7`, `options.ts:166-170`).
 - Research opens no host in the isolation: `isolation.allowedDomains` stays the owner's list, and every other run and every gate reach what they reached before.
 - From the code to the web go questions only: as many as the cap allows, 200 characters each, on one line, each kept on record with the answer.
-- From the web to the code go findings only, as data: a `claim` (300 characters), an `address` (`http` or `https`, as `PlaceSchema` takes one, `packages/kernel/src/work/place.ts:15-20`) and a `quote` (300 characters); over the cap, the first are kept.
+- From the web to the code go findings only, as data: a `claim` (300 characters), an `address` (`http` or `https`, as `PlaceSchema` takes one, `packages/kernel/src/plan/place.ts:15-20`) and a `quote` (300 characters); over the cap, the first are kept.
 - Findings are handed over under a line that says they are data, in the form of `printedBy` of `#2104` (`docs/design/agent-texts.md`), with what a person cannot see taken out by `harmless` of `text.ts` (`docs/design/exits.md`).
 - Whatever a page says, a research run can only answer: boros reads its typed answer and what the runtime saw it fetch, and nothing else of it.
 

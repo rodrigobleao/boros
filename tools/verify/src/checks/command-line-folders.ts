@@ -3,6 +3,8 @@ import type { TextOfFile } from "./doc-paths.ts";
 import type { ImportOfFile } from "./imports.ts";
 import { type PackageInFolders, packageFolderFindings } from "./package-folders.ts";
 
+const MAX_SOURCE_FILES_IN_SHARED = 5;
+
 const COMMAND_LINE_IN_FOLDERS: PackageInFolders = {
   rule: "boros/command-line-folder",
   name: "the command line",
@@ -17,6 +19,7 @@ const COMMAND_LINE_IN_FOLDERS: PackageInFolders = {
   ],
   filesThatMayBeLoose: ["main.ts", "runner-main.ts", "constants.ts"],
   looseFilesThatAnyFolderMayImport: ["constants.ts"],
+  maxSourceFilesInShared: MAX_SOURCE_FILES_IN_SHARED,
   pathOfThisList: "tools/verify/src/checks/command-line-folders.ts",
 };
 

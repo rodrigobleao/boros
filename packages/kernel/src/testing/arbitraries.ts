@@ -2,6 +2,14 @@ import * as fc from "fast-check";
 import type { Actor } from "../envelope/actor.ts";
 import type { CommandMeta } from "../envelope/command.ts";
 import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
+import { PlaceSchema } from "../plan/place.ts";
+import {
+  CommitIdSchema,
+  MAX_INSTRUCTIONS_CHARS,
+  MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
+  MAX_STEPS,
+  PlanSchema,
+} from "../plan/plan.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import {
@@ -13,15 +21,7 @@ import {
   StreamIdSchema,
 } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
-import { PlaceSchema } from "../work/place.ts";
-import {
-  CommitIdSchema,
-  MAX_INSTRUCTIONS_CHARS,
-  MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
-  MAX_STEPS,
-  PlanSchema,
-} from "../work/plan.ts";
-import type { Hold } from "../work/state.ts";
+import type { Hold } from "../state/state.ts";
 import { CHANGES } from "./walk.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */

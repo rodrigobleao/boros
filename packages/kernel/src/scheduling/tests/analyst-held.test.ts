@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { Route } from "../../plan/run.ts";
 import type { PolicyAndMergedStreams } from "../../policy/forecast.ts";
 import { StreamIdSchema } from "../../shared/ids.ts";
+import type { Hold, StreamState } from "../../state/state.ts";
 import {
   ANALYST_ROUTE,
   atSecondStepAfter,
@@ -13,8 +15,6 @@ import {
 } from "../../testing/past-forecast.ts";
 import { gaveUp, ONE_STEP, planned, saidGoOn, start, told } from "../../testing/telling.ts";
 import { instantAt } from "../../testing/walk.ts";
-import type { Route } from "../../work/run.ts";
-import type { Hold, StreamState } from "../../work/state.ts";
 import { holdsInForce, nextRelease, type StreamSnapshot, selectStartable } from "../schedule.ts";
 
 const WRITER = { runtime: "writer" };

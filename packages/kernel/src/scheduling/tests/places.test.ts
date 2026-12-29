@@ -1,9 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { StreamIdSchema } from "../../shared/ids.ts";
+import { ABSENT, type StreamState } from "../../state/state.ts";
 import { plan, policy } from "../../testing/arbitraries.ts";
 import { apply, instantAt, walk } from "../../testing/walk.ts";
-import { ABSENT, type StreamState } from "../../work/state.ts";
 import { selectStartable } from "../schedule.ts";
 
 /** Later than any hold of a walk, so that no runtime keeps a stream from starting. */

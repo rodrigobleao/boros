@@ -10,7 +10,7 @@ description: How to change a shape that must stay readable for ever - an event, 
   optional field, absent from old events. A fact that changes what the stream does next is a new kind:
   `RunRefused`, not `RunFailed` with a flag. A field whose meaning changes is a new field.
 - Never edit, move or remove a file under `packages/kernel/src/testing/kept-log`. Mend the reader in
-  `packages/kernel/src/work/stored.ts`, and record the new shape in a new file.
+  `packages/kernel/src/state/stored.ts`, and record the new shape in a new file.
 - An event holds facts as data: the tier, the numbers, what was decided. A sentence is written where it is
   shown, from those facts.
 - Search the kernel and `docs/glossary.md` before you name a field: `refused` and `corrects` already mean
@@ -93,7 +93,7 @@ examples: record 0002, `docs/design/log-and-formats.md`, `docs/design/store.md`,
 
 - A recorded line of the kept log edited, moved or removed: `boros/kept-log`.
 - A kind of event, command or effect with no recorded line: `boros/kept-log`, and "holds a recorded line of
-  every kind of event, command and effect" in `packages/kernel/src/work/tests/kept-log.test.ts`.
+  every kind of event, command and effect" in `packages/kernel/src/scenarios/kept-log.test.ts`.
 - A schema that no longer reads a recorded line, or loses one of its fields: "reads every recorded event,
   envelope and body, as the kind its name says, with none of its fields lost", in the same file.
 - A kept stream that no longer ends in its status: "replays every whole stream, one stream in order, to the
@@ -107,7 +107,7 @@ examples: record 0002, `docs/design/log-and-formats.md`, `docs/design/store.md`,
 - A project file whose written shape changed:
   `packages/application/src/project/tests/project.golden.test.ts`.
 - A change that takes a line from a `kept-log` folder is raised to the reviewed tier:
-  `packages/kernel/src/work/risk.ts`.
+  `packages/kernel/src/plan/risk.ts`.
 
 Not held by any program: whether a new field should be a new event, what an event holds, that a released
 migration stays as it was, the policy file and the answers of the API (their reference files are planned).

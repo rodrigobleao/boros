@@ -1,5 +1,5 @@
-import type { Tier } from "../work/risk.ts";
-import { isAtLeast } from "../work/risk.ts";
+import type { Tier } from "../plan/risk.ts";
+import { isAtLeast } from "../plan/risk.ts";
 import type { Policy } from "./policy.ts";
 
 /** Every tier is at least this one, so a review that starts here reads every change. */

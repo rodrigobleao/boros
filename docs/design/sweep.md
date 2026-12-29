@@ -16,7 +16,7 @@ A package is swept after every unit that names a file of it, but for those that 
 - `#2101` the two files of an enrolment take one block for each prefix. T3, by hand. After the scripted runtime.
 - `#1829` the checks, the lint rules and the settings of the test runner. T3, by hand. After `#2025` and `#2101`.
 - `#1829` the mutation tool. T3, by hand. After `#2098`, `#2099`, `#2101`, `#1931` and `#2084`.
-- `#1829` the kernel: the reasons of `src/work` and of the rest (two units, T3), then two parts (T3 each). After `#2081`.
+- `#1829` the kernel: the reasons of its first part and of the rest (two units, T3), then two parts (T3 each). After `#2081`.
 - `#1829` the application: the reasons of the use cases and texts and of the readings (two units, T2), then three parts (T3 each). After `#2082`.
 - `#1829` the Claude adapter: its reasons (T3), then its sweep (T3).
 - `#1829` the API: its reasons (T1), then its sweep (T3).
@@ -57,7 +57,7 @@ Enrolment:
 
 The parts, where a file belongs to a part by how its name starts, a test file too:
 
-- The kernel: first `packages/kernel/src/work/`; then every other file, and this part enrols `packages/kernel/`.
+- The kernel: first the folders `plan`, `state`, `retry`, `decide`, `evolve`, `effects` and `scenarios` of `packages/kernel/src/`, which were one folder before; then every other file, and this part enrols `packages/kernel/`.
 - The application, third part: `candidate`, `checkup`, `cursor`, `front`, `index`, `log`, `ports`, `project`, `review-brief`, `run`, `troubles`, `turns`, `vendor-runtime`, and the folder `testing/`.
   These declare every name that the store, git, Claude, sandbox and container adapters import; since the line of 2026-12-24 the first three wait for the owner only in their fenced files.
   This part enrols `packages/application/`.

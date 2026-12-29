@@ -1,6 +1,6 @@
-import type { StreamEvent } from "../work/events.ts";
-import type { ParkReason } from "../work/plan.ts";
-import { stoppedFor } from "../work/state.ts";
+import type { ParkReason } from "../plan/plan.ts";
+import type { StreamEvent } from "../state/events.ts";
+import { stoppedFor } from "../state/state.ts";
 import type { Turn } from "./walk.ts";
 
 const USED_UP: readonly ParkReason[] = [

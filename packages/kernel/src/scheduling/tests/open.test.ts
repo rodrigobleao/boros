@@ -1,10 +1,10 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { type ParkReason, ParkReasonSchema, PlanSchema } from "../../plan/plan.ts";
 import { type StreamId, StreamIdSchema } from "../../shared/ids.ts";
+import { ABSENT, isInFlight, type StreamState } from "../../state/state.ts";
 import { hold, plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { apply, instantAt, lastState, walk } from "../../testing/walk.ts";
-import { type ParkReason, ParkReasonSchema, PlanSchema } from "../../work/plan.ts";
-import { ABSENT, isInFlight, type StreamState } from "../../work/state.ts";
 import { isOpen } from "../open.ts";
 import { revisitAt } from "../revisit.ts";
 import { holdsInForce, nextRelease, placesHeld, type StreamSnapshot, selectStartable } from "../schedule.ts";

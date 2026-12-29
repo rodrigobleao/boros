@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { MAX_STEPS } from "../work/plan.ts";
-import { RiskSchema, TierSchema } from "../work/risk.ts";
-import { RouteSchema } from "../work/run.ts";
+import { MAX_STEPS } from "../plan/plan.ts";
+import { RiskSchema, TierSchema } from "../plan/risk.ts";
+import { RouteSchema } from "../plan/run.ts";
 import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 

@@ -1,13 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Actor } from "../../envelope/actor.ts";
+import { type ParkReason, ParkReasonSchema } from "../../plan/plan.ts";
 import { ActorIdSchema } from "../../shared/ids.ts";
 import { InstantSchema } from "../../shared/instant.ts";
 import { MS_PER_MINUTE } from "../../shared/units.ts";
 import { actor, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { RULE } from "../../testing/naming-parts.ts";
 import { commitNumber } from "../../testing/walk.ts";
-import { type ParkReason, ParkReasonSchema } from "../../work/plan.ts";
 import { eventsSinceProgress, type Happened, revisitAt, revisitsSinceProgress } from "../revisit.ts";
 
 const at = InstantSchema.parse(5_000);

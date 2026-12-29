@@ -1,3 +1,6 @@
+import type { PartOfBoros } from "../plan/part-of-boros.ts";
+import type { CommitId, Plan } from "../plan/plan.ts";
+import { type Finding, NO_USAGE, type RunUsage } from "../plan/run.ts";
 import type { MergedStream, PolicyAndMergedStreams } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
@@ -8,12 +11,9 @@ import type {
   GateOutcome,
   Postponed,
   StreamCommand,
-} from "../work/commands.ts";
-import { hasAnythingMoved, hasAnythingMovedSinceAnyAnalyst } from "../work/movement.ts";
-import type { PartOfBoros } from "../work/part-of-boros.ts";
-import type { CommitId, Plan } from "../work/plan.ts";
-import { type Finding, NO_USAGE, type RunUsage } from "../work/run.ts";
-import type { AnalyzingAtLadderEnd, AnalyzingPastForecast } from "../work/state.ts";
+} from "../state/commands.ts";
+import { hasAnythingMoved, hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
+import type { AnalyzingAtLadderEnd, AnalyzingPastForecast } from "../state/state.ts";
 import {
   CLASHING_WITH_TRUNK,
   DIAGNOSIS,

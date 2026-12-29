@@ -1,6 +1,6 @@
 import type { EventMeta } from "../envelope/event.ts";
 import type { StreamId } from "../shared/ids.ts";
-import type { StreamEvent } from "../work/events.ts";
+import type { StreamEvent } from "../state/events.ts";
 
 export const FIRST_LINES_COMPARED = 5;
 

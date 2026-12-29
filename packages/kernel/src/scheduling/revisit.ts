@@ -1,10 +1,10 @@
 import type { Actor } from "../envelope/actor.ts";
+import type { NewVersion } from "../plan/part-of-boros.ts";
+import type { ParkReason } from "../plan/plan.ts";
 import type { Policy } from "../policy/policy.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
 import { MS_PER_MINUTE } from "../shared/units.ts";
-import type { StreamEvent } from "../work/events.ts";
-import type { NewVersion } from "../work/part-of-boros.ts";
-import type { ParkReason } from "../work/plan.ts";
+import type { StreamEvent } from "../state/events.ts";
 
 const PASSING: ReadonlySet<ParkReason> = new Set([
   "effect_failed",

@@ -1,9 +1,9 @@
+import { evolve } from "../evolve/evolve.ts";
+import type { Plan } from "../plan/plan.ts";
 import type { Forecast, PolicyAndMergedStreams } from "../policy/forecast.ts";
 import { PolicySchema } from "../policy/policy.ts";
-import { StreamEventSchema } from "../work/events.ts";
-import { evolve } from "../work/evolve.ts";
-import type { Plan } from "../work/plan.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import { StreamEventSchema } from "../state/events.ts";
+import { ABSENT, type StreamState } from "../state/state.ts";
 import { TEST_POLICY } from "./arbitraries.ts";
 import {
   gaveUp,

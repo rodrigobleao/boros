@@ -9,7 +9,7 @@ description: How to write a test here that the mutation gate accepts and that fa
 - `pnpm mutation` makes one wrong change at a time to each line you changed, and wants a test of the same
   package to fail for each. It never changes a number or swaps two arguments: those are yours.
 - Give each limit a case just below it, on it and just above it, written from the named constant and not
-  from its number (`packages/kernel/src/work/tests/limits.test.ts`). Give each constraint of a schema an input
+  from its number (`packages/kernel/src/scenarios/limits.test.ts`). Give each constraint of a schema an input
   past it: `.int()` and `.min(1)` in `effects.ts` once went untested.
 - Type the expected value by hand. `ladder-properties.test.ts` imports `failureOf` from the code it judges,
   so a wrong helper passes on both sides.
@@ -98,7 +98,7 @@ with your lines is said in your report, not mended. A fix carries a test seen fa
 ### Claim only what you ran
 
 Inside a sandbox, run the tests of the files you changed and the tests you wrote, one file at a time, as
-`pnpm exec vitest run packages/kernel/src/work/tests/risk.test.ts`. Say which files ran and what they printed.
+`pnpm exec vitest run packages/kernel/src/plan/tests/risk.test.ts`. Say which files ran and what they printed.
 The mutation check is the forge's to run: a run uses it only after it refused, for the files it named, and
 otherwise says that it did not run it.
 
@@ -125,4 +125,4 @@ taken: measured as costlier, with less accurate reports.
 - `it.skip`, `xit`: `noSkippedTests`.
 - A `// why:` line that names a test under `skipIf` or `runIf`: `boros/why-line-test`.
 - `pnpm verify` and `pnpm test` inside a run end at once: `tools/verify/src/outside-a-run.ts`.
-- A change that takes lines from a test is raised to the reviewed tier: `packages/kernel/src/work/risk.ts`.
+- A change that takes lines from a test is raised to the reviewed tier: `packages/kernel/src/plan/risk.ts`.

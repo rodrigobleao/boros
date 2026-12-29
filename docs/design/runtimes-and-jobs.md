@@ -28,7 +28,7 @@ In the order a release by readiness reaches them.
 
 ## The shape when it is done
 
-What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them, but for `model` and `commandsMs`:
+What a run consumed, `RunUsageSchema` (`packages/kernel/src/plan/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them, but for `model` and `commandsMs`:
 
 - `notKnown: true`: the four token counts, the cost and the turns are not known; they are written as zero and nobody reads them, and `durationMs` is still what boros measured.
 - `longestSilenceMs`: the longest time with no message while no tool call was open; `toolOpenAtEnd`: whether one was open when the run ended.
@@ -45,9 +45,9 @@ What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), wh
 
 Why a run failed:
 
-- `RunFailed` (`packages/kernel/src/work/events.ts:78`) gains an optional `cause`; an event without one reads as today, and `why` stays the sentence for people.
+- `RunFailed` (`packages/kernel/src/state/events.ts:78`) gains an optional `cause`; an event without one reads as today, and `why` stays the sentence for people.
 - The closed set is declared in the kernel's `run.ts`: `blocked`, `wrong_form`, `no_answer`, `cost_limit`, `time_limit`, `stopped`, `runtime_failed`.
-- The ending `failed` of a runtime (`packages/application/src/agent/run-contract.ts:168`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
+- The ending `failed` of a runtime (`packages/application/src/agent/run-contract.ts:168`) and the outcome `failed` of the kernel (`packages/kernel/src/state/commands.ts:29`) carry the same optional `cause`.
 - In the trunk today only that ending carries it, declared in `run-contract.ts` with `time_limit` as its one value (`#2314`): the process runtime sets it when the time limit ended the run, whether or not the vendor runtime answered in time, and not on a run that was told to stop; `#2036` adds the others.
 - The application sets `blocked` and `wrong_form` (`carry-out-run.ts:24-28`); the Claude adapter sets `wrong_form`, `no_answer`, `cost_limit` and `runtime_failed` (`observer.ts:61-72`, `:164`, `:171`); the process runtime sets `time_limit`, `stopped` and `runtime_failed` (`run-as-job.ts:9-28`).
 - What the vendor says of why a turn ended is read into `why`, and into a cause only through a table of the adapter: no word of a vendor leaves it.

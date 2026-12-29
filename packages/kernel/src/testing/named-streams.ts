@@ -1,10 +1,10 @@
 import * as fc from "fast-check";
+import { MAX_AFTER_STREAMS, type ParkReason, ParkReasonSchema } from "../plan/plan.ts";
 import type { NamedStream } from "../scheduling/after.ts";
 import { revisitAt } from "../scheduling/revisit.ts";
 import type { StreamSnapshot } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
-import { MAX_AFTER_STREAMS, type ParkReason, ParkReasonSchema } from "../work/plan.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import { ABSENT, type StreamState } from "../state/state.ts";
 import { plan, policy, TEST_POLICY } from "./arbitraries.ts";
 import { approved, ONE_STEP, planned, reviewing, told } from "./telling.ts";
 import { apply, instantAt, lastState, walk } from "./walk.ts";

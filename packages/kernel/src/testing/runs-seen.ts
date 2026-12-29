@@ -1,6 +1,6 @@
+import type { Plan } from "../plan/plan.ts";
+import type { Route } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
-import type { Plan } from "../work/plan.ts";
-import type { Route } from "../work/run.ts";
 import { carryingEveryPlanWhole } from "./arbitraries.ts";
 import { effectsOfTurn } from "./telling.ts";
 import { type Turn, walk } from "./walk.ts";

@@ -1,6 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { NamesOfPartsSchema } from "../../plan/part.ts";
 import { StreamIdSchema } from "../../shared/ids.ts";
+import { ABSENT, type StreamState } from "../../state/state.ts";
 import { policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import {
   MERGED as merged,
@@ -14,8 +16,6 @@ import {
 } from "../../testing/named-streams.ts";
 import { cancel, cancelled, start, told } from "../../testing/telling.ts";
 import { instantAt } from "../../testing/walk.ts";
-import { NamesOfPartsSchema } from "../../work/part.ts";
-import { ABSENT, type StreamState } from "../../work/state.ts";
 import { findLastPartOfDivided, type NamedStream, waitOf } from "../after.ts";
 import { type StreamSnapshot, selectStartable } from "../schedule.ts";
 

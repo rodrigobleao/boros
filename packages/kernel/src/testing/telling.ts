@@ -1,10 +1,10 @@
+import { type Effect, effectsAfter } from "../effects/effects.ts";
+import { type CommitId, type Plan, PlanSchema } from "../plan/plan.ts";
+import type { Change } from "../plan/risk.ts";
+import { NO_USAGE } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
-import { type StreamCommand, StreamCommandSchema } from "../work/commands.ts";
-import { type Effect, effectsAfter } from "../work/effects.ts";
-import { type CommitId, type Plan, PlanSchema } from "../work/plan.ts";
-import type { Change } from "../work/risk.ts";
-import { NO_USAGE } from "../work/run.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import { type StreamCommand, StreamCommandSchema } from "../state/commands.ts";
+import { ABSENT, type StreamState } from "../state/state.ts";
 import { TEST_POLICY } from "./arbitraries.ts";
 import { apply, askOf, CHANGES, commitNumber, DIAGNOSIS, FINDING, type Turn, usageAt } from "./walk.ts";
 

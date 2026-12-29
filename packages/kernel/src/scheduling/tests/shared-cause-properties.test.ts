@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { NO_USAGE } from "../../plan/run.ts";
 import { streamId } from "../../testing/arbitraries.ts";
 import {
   EVERY_FAILURE,
@@ -9,7 +10,6 @@ import {
   logOfProject,
   setupCouldNotRun,
 } from "../../testing/logs-of-project.ts";
-import { NO_USAGE } from "../../work/run.ts";
 import {
   type EventInLogOfProject,
   type FailuresToRead,

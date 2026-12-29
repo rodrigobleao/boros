@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_STEPS } from "../../work/plan.ts";
+import { MAX_STEPS } from "../../plan/plan.ts";
 import { PolicySchema } from "../policy.ts";
 import { interviewerOf, proposerOf, reviewerOf, routeOf } from "../routing.ts";
 

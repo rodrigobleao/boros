@@ -1,7 +1,7 @@
+import type { ParkReason } from "../plan/plan.ts";
 import type { StreamId } from "../shared/ids.ts";
-import type { EndingShortOfTrunk } from "../work/commands.ts";
-import type { ParkReason } from "../work/plan.ts";
-import { isUnfinished, type StreamState } from "../work/state.ts";
+import type { EndingShortOfTrunk } from "../state/commands.ts";
+import { isUnfinished, type StreamState } from "../state/state.ts";
 
 export type NamedStream = {
   readonly id: StreamId;

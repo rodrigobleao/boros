@@ -39,7 +39,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 **The record** (`#2106`).
 
 - The events that say how a run ended, `RunSucceeded`, `RunFailed`, `RunPostponed` and `RunRefused` once `#2036` is in, gain one optional field, `texts`: the names given, two at most.
-- It goes in `ranFields` (`packages/kernel/src/work/events.ts:29-34`), and `ReportRun` carries it there (`commands.ts:135-141`, beside it).
+- It goes in `ranFields` (`packages/kernel/src/state/events.ts:29-34`), and `ReportRun` carries it there (`commands.ts:135-141`, beside it).
 - `RunStarted` does not say it: the kernel starts a run before the application knows what the stream changed.
 - One of those events with no `texts` is a run that was given none, and every event already written reads so.
 - The report gains one group of numbers, `texts`, in `packages/application/src/reports/report-texts.ts` (planned), a file beside `report-ladder.ts` as `docs/design/operation.md` lays the report out: for each name, with it and without it, the steps sealed and how many at the first run, and the streams reviewed and how many approved at the first reading.
@@ -58,7 +58,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 
 - A kit is a folder, `packages/cli/kits/<kit>/` (planned), of templates; boros runs nothing that is in it.
 - A template has the name that its file has in the project.
-- So a template of a guide, or of the settings of a checker, is a judge in the repository of boros too, in whatever folder (`packages/kernel/src/shared/glob.ts:4`, `packages/kernel/src/work/risk.ts:107-151`), and a unit that adds or changes one is at least of the tier the policy sets for judges.
+- So a template of a guide, or of the settings of a checker, is a judge in the repository of boros too, in whatever folder (`packages/kernel/src/shared/glob.ts:4`, `packages/kernel/src/plan/risk.ts:107-151`), and a unit that adds or changes one is at least of the tier the policy sets for judges.
 - The folder is kept out of the linter of boros by one line of `biome.json`, as `lint-rules/fixtures` is (`biome.json:9`); the test runner, the type checker and the workspace of packages read nothing there (`vitest.config.ts:12`, `packages/cli/tsconfig.json:6`, `pnpm-workspace.yaml:2`).
 - A kit is put in a project by a request, as the first stream of work there, so that it passes the gates like any change; boros copies nothing into a project by itself.
 - The first kit is the starter set for a TypeScript repository: one command that formats, lints, checks types and tests, passing on the code as it is, and a guide written from a template; the report of its stream lists each rule it had to turn off.

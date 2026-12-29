@@ -1,6 +1,6 @@
 import type { EventInLogOfProject, FailuresToRead } from "../scheduling/shared-cause.ts";
 import { type StreamId, StreamIdSchema } from "../shared/ids.ts";
-import { type StreamEvent, StreamEventSchema } from "../work/events.ts";
+import { type StreamEvent, StreamEventSchema } from "../state/events.ts";
 
 export type HappenedToStream = { readonly stream: StreamId; readonly body: StreamEvent };
 

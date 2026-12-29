@@ -69,7 +69,7 @@ only under "What the checks hold". A text that a step never needs has no entry i
 ### These files are judges
 
 `packages/cli/skills/**`, `.claude/**` and `AGENTS.md` are in the default list of judges of
-`packages/kernel/src/work/risk.ts`: a change to them is raised to the reviewed tier, and in a stream that
+`packages/kernel/src/plan/risk.ts`: a change to them is raised to the reviewed tier, and in a stream that
 boros opened for itself, to the highest.
 
 ### Where this comes from
@@ -87,7 +87,7 @@ model's choice was not opened in 56 percent of cases: Vercel's measurement, the 
   `packages/application/src/agent/run-contract.ts`.
 - The length of `AGENTS.md`: `boros/agent-guide-size`.
 - A path or a script named in a document that is not there: `boros/doc-path`, `boros/doc-script`.
-- A change to a step text, a skill or the guide is raised to the reviewed tier: `packages/kernel/src/work/risk.ts`.
+- A change to a step text, a skill or the guide is raised to the reviewed tier: `packages/kernel/src/plan/risk.ts`.
 
 Not held by any program: whether a sentence is said twice, agrees with a schema's description, or was needed.
 The reviewer reads those.

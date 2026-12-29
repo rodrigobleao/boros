@@ -1,7 +1,7 @@
+import type { Place } from "../plan/place.ts";
 import { EffectIdSchema } from "../shared/ids.ts";
-import type { StreamCommand } from "../work/commands.ts";
-import type { Place } from "../work/place.ts";
-import type { StreamState } from "../work/state.ts";
+import type { StreamCommand } from "../state/commands.ts";
+import type { StreamState } from "../state/state.ts";
 
 const RECORD_PLACES_A_WALK_KNOWS = 2;
 

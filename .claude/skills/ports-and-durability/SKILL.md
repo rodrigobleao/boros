@@ -114,7 +114,7 @@ transactions.
 - An adapter that answers differently when asked again: the cases of its port's suite.
 - A use case that loses work or does it twice when the process dies at a call: its test of `mortal`, whose
   count of calls fails when a call is added.
-- A report taken twice, late, or for another ask: the properties of `packages/kernel/src/work/tests/stream.test.ts`.
+- A report taken twice, late, or for another ask: the properties of `packages/kernel/src/scenarios/stream.test.ts`.
 - Stray work left by a dead boros: `packages/application/src/agent/tests/strays.test.ts`.
 - The application reaching the world but through a port: `boros/application-boundary`,
   `boros/application-purity`.

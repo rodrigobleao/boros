@@ -1,8 +1,10 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import type { Plan } from "../../plan/plan.ts";
 import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import { type StreamId, StreamIdSchema } from "../../shared/ids.ts";
 import { type Instant, InstantSchema } from "../../shared/instant.ts";
+import { ABSENT, holdWaitedOutBy, isAtWork, type StreamState, wantsPlace } from "../../state/state.ts";
 import { plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { heldWorkThatWalksReach, policyThatClimbsAtOnceToANewPlan } from "../../testing/held-work.ts";
 import {
@@ -17,8 +19,6 @@ import {
   told,
 } from "../../testing/telling.ts";
 import { answers, apply, instantAt } from "../../testing/walk.ts";
-import type { Plan } from "../../work/plan.ts";
-import { ABSENT, holdWaitedOutBy, isAtWork, type StreamState, wantsPlace } from "../../work/state.ts";
 import {
   holdsInForce,
   placesHeld,

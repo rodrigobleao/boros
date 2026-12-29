@@ -102,7 +102,7 @@ flowchart TD
   rehearses the trunk from time to time, and when that passes it goes on by itself and takes up the streams
   that the cause had parked. Meanwhile `boros status` says, right after its counts, that the queue is stopped,
   since when, which command could not run and what it printed first.
-- The boxes follow [the statuses of a stream](packages/kernel/src/work/state.ts), and
+- The boxes follow [the statuses of a stream](packages/kernel/src/state/state.ts), and
   [the architecture map](docs/architecture.md) has the rest.
 
 ## What it did, measured

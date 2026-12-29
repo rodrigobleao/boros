@@ -1,4 +1,4 @@
-import type { Route } from "../work/run.ts";
+import type { Route } from "../plan/run.ts";
 import { type Policy, type PolicyRoute, PolicySchema } from "./policy.ts";
 
 /** Who does each kind of work under a policy, and who does it while that route is held. */

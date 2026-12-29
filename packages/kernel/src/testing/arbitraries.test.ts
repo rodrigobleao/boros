@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "../plan/plan.ts";
+import { assess, type Change, type Risk, type Tier, TierSchema } from "../plan/risk.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "../work/plan.ts";
-import { assess, type Change, type Risk, type Tier, TierSchema } from "../work/risk.ts";
 import { instructionLengthsOfWordyPlan, letInPolicy, policy, TEST_POLICY } from "./arbitraries.ts";
 import { atItsLimits } from "./limits.ts";
 import { NAMED_CHANGES } from "./telling.ts";

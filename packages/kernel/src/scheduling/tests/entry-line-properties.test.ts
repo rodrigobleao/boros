@@ -1,6 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Policy } from "../../policy/policy.ts";
+import type { StreamCommand } from "../../state/commands.ts";
+import type { StreamState } from "../../state/state.ts";
 import { policy } from "../../testing/arbitraries.ts";
 import {
   applyCommandAt,
@@ -12,8 +14,6 @@ import {
 import { passed, ran, sealed, start } from "../../testing/telling.ts";
 import { answers, askOf, steering } from "../../testing/walk.ts";
 import { SOME_PLAN } from "../../testing/walk-examples.ts";
-import type { StreamCommand } from "../../work/commands.ts";
-import type { StreamState } from "../../work/state.ts";
 import { type EntryLine, linesOfStreamsReadyToEnter } from "../entry-line.ts";
 
 const ORIGINS = [originNamed("acme", "shop"), originNamed("acme", "site"), originNamed("other", "shop")];

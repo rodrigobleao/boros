@@ -1,6 +1,6 @@
-import type { PartOfBoros } from "../work/part-of-boros.ts";
-import type { Plan } from "../work/plan.ts";
-import type { Change } from "../work/risk.ts";
+import type { PartOfBoros } from "../plan/part-of-boros.ts";
+import type { Plan } from "../plan/plan.ts";
+import type { Change } from "../plan/risk.ts";
 
 /** What the streams of a walk change, and what the agents asked about them answer. */
 

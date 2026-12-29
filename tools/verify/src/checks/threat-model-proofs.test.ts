@@ -4,7 +4,7 @@ import { THREAT_MODEL_PATH, threatModelProofFindings } from "./threat-model-proo
 const GIVEN = {
   paths: [
     "packages/adapters/runtime-claude/src/smoke.ts",
-    "packages/kernel/src/work/tests/risk.test.ts",
+    "packages/kernel/src/plan/tests/risk.test.ts",
     "tools/mutation/src/cli.ts",
     "pnpm-workspace.yaml",
   ],

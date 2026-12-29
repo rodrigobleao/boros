@@ -1,10 +1,10 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { assess, isAtLeast } from "../../plan/risk.ts";
+import type { StreamEvent } from "../../state/events.ts";
 import { plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { approved, letsIn, reviewing, told } from "../../testing/telling.ts";
 import { CHANGES, walk } from "../../testing/walk.ts";
-import type { StreamEvent } from "../../work/events.ts";
-import { assess, isAtLeast } from "../../work/risk.ts";
 import { policyOfOwnWork } from "../own-work.ts";
 import { PolicySchema } from "../policy.ts";
 

@@ -12,10 +12,9 @@ export type PackageInFolders = Readonly<{
   rowsOfFoldersFromTheTop: readonly (readonly string[])[];
   filesThatMayBeLoose: readonly string[];
   looseFilesThatAnyFolderMayImport: readonly string[];
+  maxSourceFilesInShared: number;
   pathOfThisList: string;
 }>;
-
-export type PackageWithTestsInFolders = Pick<PackageInFolders, "rule" | "source">;
 
 const FOLDER_OF_SCENARIOS = "scenarios";
 const FOLDER_OF_TEST_SUPPORT = "testing";
@@ -23,7 +22,6 @@ const INNER_FOLDER_OF_TESTS = "tests";
 const ENDING_OF_A_TEST = ".test.ts";
 
 const FOLDER_FOR_WHAT_HAS_NO_SUBJECT = "shared";
-const MAX_SOURCE_FILES_IN_SHARED = 5;
 const MAX_SOURCE_FILES_IN_A_FOLDER = 20;
 
 type PlacedFile = Readonly<{
@@ -151,7 +149,7 @@ function folderSizeFindings(home: PackageInFolders, sources: readonly PlacedFile
   return home.rowsOfFoldersFromTheTop.flat().flatMap((folder) => {
     const names = sources.filter((source) => source.folder === folder).map((source) => source.name);
     const limit =
-      folder === FOLDER_FOR_WHAT_HAS_NO_SUBJECT ? MAX_SOURCE_FILES_IN_SHARED : MAX_SOURCE_FILES_IN_A_FOLDER;
+      folder === FOLDER_FOR_WHAT_HAS_NO_SUBJECT ? home.maxSourceFilesInShared : MAX_SOURCE_FILES_IN_A_FOLDER;
     if (names.length <= limit) return [];
     return [
       {
@@ -202,40 +200,5 @@ export function packageFolderFindings(
         .filter((anImport) => anImport.path === source.path)
         .flatMap((anImport) => importOrderFindings(source, anImport)),
     ),
-  ];
-}
-
-function folderForTestsBesideSubject(path: string): string {
-  const [folderOfSubject = ""] = `${posix.dirname(path)}/`.split(`/${INNER_FOLDER_OF_TESTS}/`);
-  return posix.join(folderOfSubject, INNER_FOLDER_OF_TESTS);
-}
-
-function placeOfTestFindings(rule: string, path: string, filesOfCode: readonly TextOfFile[]): Finding[] {
-  const folderForTests = folderForTestsBesideSubject(path);
-  if (!isPathOfTest(path)) {
-    return path.startsWith(`${folderForTests}/`) ? fileAmongTestsFindings(rule, path, filesOfCode) : [];
-  }
-  if (posix.dirname(path) === folderForTests) return [];
-  return [
-    {
-      rule,
-      where: path,
-      problem: `It is a test, and it is neither in ${FOLDER_OF_TEST_SUPPORT} nor directly in the folder ${INNER_FOLDER_OF_TESTS} of what it tests.`,
-      fix: `Move it to ${folderForTests}.`,
-    },
-  ];
-}
-
-export function testFolderFindings(
-  { rule, source }: PackageWithTestsInFolders,
-  repositoryPaths: readonly string[],
-  filesOfCode: readonly TextOfFile[],
-): Finding[] {
-  const paths = repositoryPaths.filter((path) => path.startsWith(source));
-  return [
-    ...checkMatchedNothingFindings(rule, `${source}**`, paths),
-    ...paths
-      .filter((path) => !path.startsWith(`${source}${FOLDER_OF_TEST_SUPPORT}/`))
-      .flatMap((path) => placeOfTestFindings(rule, path, filesOfCode)),
   ];
 }

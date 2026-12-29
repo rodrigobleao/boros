@@ -1,13 +1,13 @@
+import { saidWithoutNewPlan } from "../decide/decide-ladder.ts";
+import { evolve } from "../evolve/evolve.ts";
+import type { CauseLiesIn } from "../plan/part-of-boros.ts";
+import type { AttemptsExhaustedFailure } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
 import { PolicySchema } from "../policy/policy.ts";
-import { saidWithoutNewPlan } from "../work/decide-ladder.ts";
-import type { StreamEvent } from "../work/events.ts";
-import { evolve } from "../work/evolve.ts";
-import { describeStepFailure } from "../work/ladder.ts";
-import type { Movement } from "../work/movement.ts";
-import type { CauseLiesIn } from "../work/part-of-boros.ts";
-import type { AttemptsExhaustedFailure } from "../work/run.ts";
-import type { StreamState } from "../work/state.ts";
+import { describeStepFailure } from "../retry/ladder.ts";
+import type { StreamEvent } from "../state/events.ts";
+import type { Movement } from "../state/movement.ts";
+import type { StreamState } from "../state/state.ts";
 import {
   changed,
   clashed,

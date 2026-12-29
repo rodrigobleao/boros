@@ -1,8 +1,8 @@
 import type { EventMeta } from "../envelope/event.ts";
+import { evolve } from "../evolve/evolve.ts";
 import type { StreamId } from "../shared/ids.ts";
-import type { StreamEvent } from "../work/events.ts";
-import { evolve } from "../work/evolve.ts";
-import { ABSENT, type StreamState } from "../work/state.ts";
+import type { StreamEvent } from "../state/events.ts";
+import { ABSENT, type StreamState } from "../state/state.ts";
 import type { StreamSnapshot } from "./schedule.ts";
 
 type HappenedInProject = {

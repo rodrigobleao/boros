@@ -1,22 +1,11 @@
-import { EffectIdSchema, ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
-import { type Clashing, MAX_NAMED_CLASHING_PATHS } from "../work/clashing-paths.ts";
-import type {
-  AnalysisOutcome,
-  DiagnosisOutcome,
-  GateOutcome,
-  IntegrationOutcome,
-  PlanningOutcome,
-  ReviewOutcome,
-  RunOutcome,
-  StreamCommand,
-} from "../work/commands.ts";
+import { type Clashing, MAX_NAMED_CLASHING_PATHS } from "../plan/clashing-paths.ts";
 import {
   MAX_PART_OF_BOROS_NAME_CHARS,
   MAX_PART_OF_BOROS_PATH_CHARS,
   MAX_PART_OF_BOROS_PATHS,
   type PartOfBoros,
-} from "../work/part-of-boros.ts";
-import { MAX_WEB_ADDRESS_CHARS, type Place } from "../work/place.ts";
+} from "../plan/part-of-boros.ts";
+import { MAX_WEB_ADDRESS_CHARS, type Place } from "../plan/place.ts";
 import {
   MAX_ASSUMPTIONS,
   MAX_EVIDENCE_LINES,
@@ -27,8 +16,8 @@ import {
   MAX_TITLE_CHARS,
   type Plan,
   PlanSchema,
-} from "../work/plan.ts";
-import { type Change, MAX_CHANGED_PATH_CHARS, MAX_NAMED_JUDGES } from "../work/risk.ts";
+} from "../plan/plan.ts";
+import { type Change, MAX_CHANGED_PATH_CHARS, MAX_NAMED_JUDGES } from "../plan/risk.ts";
 import {
   type Finding,
   type GateFailure,
@@ -41,9 +30,20 @@ import {
   MAX_PASSED_GATES,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_SESSION_CHARS,
-} from "../work/run.ts";
-import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../work/step-paths.ts";
-import type { TrunkOutcome } from "../work/trunk.ts";
+} from "../plan/run.ts";
+import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../plan/step-paths.ts";
+import { EffectIdSchema, ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
+import type {
+  AnalysisOutcome,
+  DiagnosisOutcome,
+  GateOutcome,
+  IntegrationOutcome,
+  PlanningOutcome,
+  ReviewOutcome,
+  RunOutcome,
+  StreamCommand,
+} from "../state/commands.ts";
+import type { TrunkOutcome } from "../state/trunk.ts";
 
 /**
  * Commands whose every text is as long as its field holds, and whose lists are as long as theirs
