@@ -8,6 +8,7 @@ import {
   SHARD_NUMBERS,
   STEP_OF_THE_ROUND,
   STEP_THAT_COUNTS,
+  STEP_THAT_KEEPS_THE_ANSWER,
   STEP_THAT_KEEPS_THE_PART,
   STEP_THAT_PREPARES,
   STEPS_AFTER_THE_COUNT,
@@ -15,6 +16,7 @@ import {
   STEPS_BEFORE_THE_COUNT,
   STEPS_FROM_COUNT_TO_PREPARATION,
   STEPS_OF_THE_JUDGE,
+  STEPS_THAT_FOLLOW_THE_DECISION,
   STEPS_THAT_LOOK_FOR_PARTS,
 } from "./testing/mutation-shards.ts";
 import { jobNamed, jobs, REPOSITORY_ROOT, type StepOfVerifyWorkflow } from "./testing/verify-workflow.ts";
@@ -27,6 +29,7 @@ const PULL_OF_THE_TEST_IMAGE = "docker pull busybox";
 
 const [DECIDE, LOOK] = STEPS_THAT_LOOK_FOR_PARTS;
 if (DECIDE === undefined || LOOK === undefined) throw new Error("A shard looks for no part.");
+const [FOLLOW] = STEPS_THAT_FOLLOW_THE_DECISION;
 
 function scriptThatPullsTestImage(steps: readonly StepOfVerifyWorkflow[]): string | undefined {
   return steps.find(({ run }) => run?.includes(PULL_OF_THE_TEST_IMAGE))?.run;
@@ -92,7 +95,7 @@ describe("the steps of a shard of the mutation gate", () => {
     expect(MIN_SHARDS_NEEDED).toBe(MIN_SHARDS_NEEDED_OF_THE_TOOL);
   });
 
-  it("then install, pull, prepare, keep the part, look for the parts, try, and leave what was found", () => {
+  it("then install, pull, prepare, keep the part, look, keep the answer, follow, try, and leave what was found", () => {
     const [install, pull, ...others] = STEPS_FROM_COUNT_TO_PREPARATION;
 
     expect(others).toEqual([]);
@@ -104,6 +107,8 @@ describe("the steps of a shard of the mutation gate", () => {
       STEP_THAT_PREPARES,
       STEP_THAT_KEEPS_THE_PART,
       ...STEPS_THAT_LOOK_FOR_PARTS,
+      STEP_THAT_KEEPS_THE_ANSWER,
+      ...STEPS_THAT_FOLLOW_THE_DECISION,
       STEP_OF_THE_ROUND,
       ...STEPS_AFTER_THE_ROUND,
     ]);
@@ -119,7 +124,7 @@ describe("the steps of a shard of the mutation gate", () => {
   });
 
   it("prepare and try the change of the round, in as many parts and shards as are needed", () => {
-    expect(STEP_THAT_PREPARES.run).toBe(
+    expect(STEP_THAT_PREPARES.run?.split("\n")[0]).toBe(
       `${CALL_OF_THE_TOOL} --prepare "$SHARD/$NEEDED_SHARDS" --prepared "$RUNNER_TEMP/own-part"`,
     );
     expect(STEP_OF_THE_ROUND.run).toContain(
@@ -140,18 +145,30 @@ describe("the steps of a shard of the mutation gate", () => {
     });
   });
 
+  it("keep the answer under one name in every shard and attempt, and never replace the one that is kept", () => {
+    expect(STEP_THAT_KEEPS_THE_ANSWER.uses).toBe(STEP_THAT_KEEPS_THE_PART.uses);
+    expect(STEP_THAT_KEEPS_THE_ANSWER.if).not.toContain("run_attempt");
+    expect(STEP_THAT_KEEPS_THE_ANSWER.with).toEqual({
+      name: "mutation-parts-or-hash",
+      path: `${pasted("runner.temp")}/own-answer/split`,
+      "if-no-files-found": "ignore",
+      overwrite: false,
+      "retention-days": 1,
+    });
+  });
+
   it("know the part by the name that the tool gives its file", () => {
     const writesThePart = readFileSync(join(REPOSITORY_ROOT, "tools/mutation/src/prepare-part.ts"), "utf8");
 
     expect(writesThePart).toContain(`part-\${part.index}-of-\${part.count}.json`);
   });
 
-  it("look for the parts with the pinned action that brings the results, in one folder and with no token", () => {
+  it("look for the parts and the decision with the pinned action that brings the results, in one folder and with no token", () => {
     const [bringsResults] = STEPS_OF_THE_JUDGE;
 
     expect(LOOK.uses).toBe(bringsResults?.uses);
     expect(LOOK.with).toEqual({
-      pattern: "mutation-part-*",
+      pattern: "mutation-part*",
       path: `${pasted("runner.temp")}/parts`,
       "merge-multiple": true,
     });
@@ -168,8 +185,24 @@ describe("the steps of a shard of the mutation gate", () => {
     expect(DECIDE.env).toEqual({ SHARD: pasted("matrix.shard") });
   });
 
+  it("follow the decision before each new look for it and after the last one", () => {
+    const { length } = STEPS_THAT_FOLLOW_THE_DECISION;
+
+    expect(length % 2).toBe(1);
+    expect(STEPS_THAT_FOLLOW_THE_DECISION).toEqual(
+      Array.from({ length }, (_, place) => (place % 2 === 0 ? FOLLOW : LOOK)),
+    );
+  });
+
   it("cannot fail the shard between the image and the round, nor go on without a limit", () => {
-    for (const step of [STEP_THAT_PREPARES, STEP_THAT_KEEPS_THE_PART, ...STEPS_THAT_LOOK_FOR_PARTS]) {
+    const { length } = STEPS_FROM_COUNT_TO_PREPARATION;
+    const stepsBeforeTheRound = STEPS_AFTER_THE_COUNT.slice(
+      length,
+      STEPS_AFTER_THE_COUNT.indexOf(STEP_OF_THE_ROUND),
+    );
+
+    expect(stepsBeforeTheRound).toContain(STEP_THAT_KEEPS_THE_ANSWER);
+    for (const step of stepsBeforeTheRound) {
       expect(step["continue-on-error"]).toBe(true);
       expect(step["timeout-minutes"]).toBeLessThanOrEqual(20);
     }

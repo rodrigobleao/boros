@@ -1352,7 +1352,12 @@ The mutation gate starts 16 shards, and uses as many of them as the change needs
 Each shard first counts the wrong changes of the whole change, before the full install, and from that count alone takes how many shards are needed: one for each 80, rounded up, at least 2 and at most 16.
 A shard whose number is above that says that it is not needed and passes at once, and one that cannot learn the number tries nothing and says that it could tell nothing about the change.
 The needed shards prepare a large change together, and no job counts or prepares for them: GitHub lists a job that waits for another only once that one ended, and until then every listed check could have passed while no shard was listed.
-Each needed shard runs its part of the test files on the code as it is, uploads what it saw, looks for the parts of the others for about ten minutes, and prepares by itself when one is missing.
+Each needed shard runs its part of the test files on the code as it is, uploads what it saw, and looks for the parts of the others for about ten minutes.
+A run of the workflow has one decision about the split of the wrong changes, the joined parts or the hash, since shards that split them differently leave some that nobody tries.
+A shard answers `parts` when it holds every part, and `hash` when its time to look is over or it could write no part of its own; the first answer is kept as the artifact `mutation-parts-or-hash`, and nothing replaces it.
+Every shard then follows what is kept and not its own answer: with `hash` it gives the tool no part, though it holds them all, and with `parts` it fetches those it lacks.
+Each look for parts looks for the decision too, so a shard that finds it waits for parts no longer, and a repeated attempt follows the decision of the first one.
+A shard that can neither keep a decision nor read one goes by its own answer, and a small change, which is not prepared in parts, waits for nothing and keeps no decision.
 Every needed shard prints the name of its split of the wrong changes, and the job `mutation` passes only when all 16 shards passed and name the same count and the same number of needed shards, and all the needed ones name the same split.
 Counts, numbers or splits that differ mean that some wrong changes may have been tried in no shard, though every shard passed: the job then says what is wrong with which shard and that it could tell nothing about the change, unless a shard refused it.
 A shard that left nothing is one of these also when its number is above the needed one, since nobody knows what it counted.

@@ -9,6 +9,7 @@ const COUNT_OF_A_SHARD = "--needed-of ";
 const ROUND_OF_A_SHARD = "--shard ";
 const PREPARATION_OF_A_SHARD = "--prepare ";
 const DOWNLOAD_ACTION_PREFIX = "actions/download-artifact@";
+const UPLOAD_ACTION_PREFIX = "actions/upload-artifact@";
 const FILE_OF_VARIABLES = "variables";
 const FILE_OF_PAUSES = "pauses";
 
@@ -25,6 +26,9 @@ export const SHARD_NUMBERS = Array.from({ length: MUTATION_SHARDS }, (_, place) 
 const stepsOfShard = jobNamed("mutation-shard").steps;
 const placeOfCount = stepsOfShard.findIndex((step) => step.run?.includes(COUNT_OF_A_SHARD));
 const placeOfPreparation = stepsOfShard.findIndex((step) => step.run?.includes(PREPARATION_OF_A_SHARD));
+const placeOfAnswer = stepsOfShard.findIndex(
+  ({ uses }, place) => place > placeOfPreparation + 1 && uses?.startsWith(UPLOAD_ACTION_PREFIX),
+);
 const placeOfRound = stepsOfShard.findIndex((step) => step.run?.includes(ROUND_OF_A_SHARD));
 
 function stepAt(steps: readonly StepOfVerifyWorkflow[], place: number): StepOfVerifyWorkflow {
@@ -39,7 +43,9 @@ export const STEPS_AFTER_THE_COUNT = stepsOfShard.slice(placeOfCount + 1);
 export const STEPS_FROM_COUNT_TO_PREPARATION = stepsOfShard.slice(placeOfCount + 1, placeOfPreparation);
 export const STEP_THAT_PREPARES = stepAt(stepsOfShard, placeOfPreparation);
 export const STEP_THAT_KEEPS_THE_PART = stepAt(stepsOfShard, placeOfPreparation + 1);
-export const STEPS_THAT_LOOK_FOR_PARTS = stepsOfShard.slice(placeOfPreparation + 2, placeOfRound);
+export const STEPS_THAT_LOOK_FOR_PARTS = stepsOfShard.slice(placeOfPreparation + 2, placeOfAnswer);
+export const STEP_THAT_KEEPS_THE_ANSWER = stepAt(stepsOfShard, placeOfAnswer);
+export const STEPS_THAT_FOLLOW_THE_DECISION = stepsOfShard.slice(placeOfAnswer + 1, placeOfRound);
 export const STEP_OF_THE_ROUND = stepAt(stepsOfShard, placeOfRound);
 export const STEPS_AFTER_THE_ROUND = stepsOfShard.slice(placeOfRound + 1);
 export const STEPS_OF_THE_JUDGE = jobNamed("mutation").steps;

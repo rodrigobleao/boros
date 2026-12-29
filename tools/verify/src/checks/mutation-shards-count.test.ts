@@ -10,9 +10,12 @@ import {
   removeFoldersOfScripts,
   runStepInFolder,
   STEP_THAT_COUNTS,
+  STEP_THAT_KEEPS_THE_ANSWER,
   STEP_THAT_KEEPS_THE_PART,
   STEPS_AFTER_THE_COUNT,
   STEPS_AFTER_THE_ROUND,
+  STEPS_THAT_FOLLOW_THE_DECISION,
+  STEPS_THAT_LOOK_FOR_PARTS,
 } from "./testing/mutation-shards.ts";
 import { doesStepRun } from "./testing/workflow-conditions.ts";
 
@@ -163,12 +166,27 @@ describe("the steps of a shard after its count", () => {
     expect(stepsRunAfterCount(looking)).toEqual(STEPS_AFTER_THE_COUNT);
   });
 
-  it("neither decide nor look once told to look no more, and the round starts all the same", () => {
+  it("neither decide to look nor look once told to look no more, and then keep an answer and follow the decision", () => {
     const counted = countInShard(3, linesOfToolFor(161));
     const run = stepsRunAfterCount({ ...counted, variables: { ...counted.variables, LOOK_FOR_PARTS: "no" } });
+    const [follow] = STEPS_THAT_FOLLOW_THE_DECISION;
 
-    expect(run.filter(({ run: script }) => script?.includes("LOOK_FOR_PARTS"))).toEqual([]);
-    expect(run.filter(isDownloadOfArtifacts)).toEqual([]);
+    expect(run.filter((step) => STEPS_THAT_LOOK_FOR_PARTS.includes(step))).toEqual([]);
+    expect(run).toContain(STEP_THAT_KEEPS_THE_ANSWER);
+    expect(run).toContain(follow);
+  });
+
+  it("neither look, nor keep an answer, nor follow one once the split is known, and the round starts", () => {
+    const counted = countInShard(3, linesOfToolFor(161));
+    const known = { SPLIT: "hash", LOOK_FOR_PARTS: "no" };
+    const run = stepsRunAfterCount({ ...counted, variables: { ...counted.variables, ...known } });
+    const stepsAboutTheSplit = [
+      ...STEPS_THAT_LOOK_FOR_PARTS,
+      STEP_THAT_KEEPS_THE_ANSWER,
+      ...STEPS_THAT_FOLLOW_THE_DECISION,
+    ];
+
+    expect(run.filter((step) => stepsAboutTheSplit.includes(step))).toEqual([]);
     expect(run.at(-2)?.run).toContain('--shard "$SHARD/$NEEDED_SHARDS"');
   });
 

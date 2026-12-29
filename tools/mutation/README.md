@@ -251,20 +251,29 @@ of what the tool itself needs:
    every shard gets the same `--since`, and from here on the same `--most` when there is one: parts made for
    other wrong changes are refused.
 4. When a part was written, it uploads the file `part-2-of-3.json`, under a name that only this shard uses.
-   For a small change none is written, so nothing is uploaded and nothing is waited for.
-5. When it wrote a part, it looks for the three parts and brings them into another folder, which holds nothing
-   else. It looks at once, then after pauses that grow, and stops when all are there or the time for it is
-   over: ten minutes in the pipeline of boros.
-6. It tries its wrong changes: `--since origin/main --shard 2/3 --prepared <the folder of all parts>`. It keeps
-   what this call prints and how it ended, for the job below.
+   For a small change none is written, so nothing is uploaded and nothing is waited for: the shard goes on
+   with step 7, and keeps no decision.
+5. It looks for the three parts and for the decision of the run, which the next step keeps, and brings them
+   into another folder. That folder holds no other `.json`: the file of the decision is named `split`. It looks
+   at once, then after pauses that grow, and stops when the decision or all parts are there or the time for it
+   is over: ten minutes in the pipeline of boros. A shard that could write no part looks only once.
+6. When it found no decision, it comes to an answer: `parts` when it holds all three, and `hash` when it does
+   not. It uploads the answer under one name, the same for every shard, in a way that is refused when the name
+   is taken. Then it reads what is kept under that name, whoever kept it, and follows it.
+7. It tries its wrong changes: `--since origin/main --shard 2/3 --prepared <the folder of all parts>`. When the
+   decision is `hash`, that folder holds no part. It keeps what this call prints and how it ended, for the job
+   below.
 
-Steps 3 to 5 only save time, so none of them may fail the shard or go on without a limit, and step 6 runs
-whatever became of them.
+Steps 3 to 6 may not fail the shard or go on without a limit, and step 7 runs whatever became of them.
 
-**When a part is missing**, since a machine was slow or its preparation failed, a shard stops looking, says in
-step 6 which part it lacks, prepares by itself and takes its wrong changes by the hash. When all needed
-shards lack it, all name the split `hash`, and the round counts as any other. When it came in time for some of
-them only, their splits differ, and the round does not count.
+**The first shard that comes to an answer decides the split for all.** Shards that start far apart come to
+different answers: the time of one is over before the last part is there, and a later one finds them all. With
+the decision `hash`, a shard takes its wrong changes by the hash though it holds every part. With the decision
+`parts`, one that lacks some brings them again before it tries anything: they are all there, since the shard
+that decided held them. A shard that finds the decision waits for parts no longer, and one that is run again
+finds the decision of the first attempt and follows it. An upload that has not ended cannot be read yet, so a
+shard looks a few times, with short pauses. When it can neither keep a decision nor read one, it goes by its
+own answer: the splits may differ then, and the round does not count.
 
 **A last job looks at all sixteen shards**, needed or not. It waits for them, and passes only when each one
 ended with 0, all of them name the same count of wrong changes and the same number of needed shards, and every
@@ -274,9 +283,9 @@ differs, when a needed shard names no split, or when a shard reached no verdict 
 not judged: start the round again. A shard that left nothing counts also when it seems not to be needed, since
 nobody knows what it counted.
 
-**A part that was uploaded is never replaced**, and a shard that is run again uploads none. The times in a new
-part would be others, and so would the split, while the other shards ended with the first one. With the parts
-as they were, it finds what they found and splits as they did.
+**A part that was uploaded is never replaced**, and neither is the decision. A shard that is run again uploads
+no part. The times in a new part would be others, and so would the split, while the other shards ended with the
+first one. With the parts and the decision as they were, it finds what they found and splits as they did.
 
 **Do not count or make the parts in a job that the shards wait for** when something reads the checks listed so
 far, as boros does. GitHub lists a job that waits for another only once that one ended. Between the two, every

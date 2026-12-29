@@ -271,7 +271,10 @@ jobs:
   # for what boros offers of a stream: the trunk holds what already passed it. Each shard first counts
   # the wrong changes of the whole change, and with them the shards that are needed. The wrong changes are
   # split among those, on as many machines at once, and every wrong change is tried in one of them when all
-  # of them name the same split, which the job `mutation` looks at. The list of the matrix counts to
+  # of them name the same split, which the job `mutation` looks at. A large change is split by the joined
+  # parts of its preparation or by the hash, and the run has one decision about that: the first shard that
+  # comes to an answer keeps it as the artifact `mutation-parts-or-hash`, which nothing replaces, and every
+  # shard follows what is kept there, in a repeated attempt too. The list of the matrix counts to
   # MUTATION_SHARDS.
   mutation-shard:
     if: startsWith(github.ref, 'refs/heads/boros/checks/')
@@ -341,7 +344,12 @@ jobs:
         timeout-minutes: 20
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm mutation --since origin/main --most 3000 --prepare "$SHARD/$NEEDED_SHARDS" --prepared "$RUNNER_TEMP/own-part"
+        run: |
+          pnpm mutation --since origin/main --most 3000 --prepare "$SHARD/$NEEDED_SHARDS" --prepared "$RUNNER_TEMP/own-part"
+          if ! [ -e "$RUNNER_TEMP/own-part/part-$SHARD-of-$NEEDED_SHARDS.json" ]; then
+            echo "The change is not prepared in parts, so every shard splits it by the hash and waits for nothing."
+            echo "SPLIT=hash" >> "$GITHUB_ENV"
+          fi
       - name: Keep the part for all needed shards, only in the first attempt of the run
         if: env.SHARD_IS_NEEDED == 'yes' && github.run_attempt == '1'
         continue-on-error: true
@@ -353,16 +361,20 @@ jobs:
           if-no-files-found: ignore
           overwrite: false
           retention-days: 1
+      # A look brings the parts and the decision of the run, whose file is no `.json`, so that the tool takes
+      # it for no part. Every shard looks once before it may keep an answer, also one that has no part.
       - &decide-to-look-for-parts
         name: Decide whether to look for the parts of all needed shards, and wait before a new look
-        if: env.SHARD_IS_NEEDED == 'yes' && env.LOOK_FOR_PARTS != 'no'
+        if: env.SHARD_IS_NEEDED == 'yes' && env.SPLIT == '' && env.LOOK_FOR_PARTS != 'no'
         continue-on-error: true
         timeout-minutes: 5
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          if ! [ -e "$RUNNER_TEMP/own-part/part-$SHARD-of-$NEEDED_SHARDS.json" ]; then
-            echo "This shard wrote no part, so it looks for none."
+          mkdir -p "$RUNNER_TEMP/own-answer"
+          kept=$(cat "$RUNNER_TEMP/parts/split" 2>/dev/null || true)
+          if [ "$kept" = parts ] || [ "$kept" = hash ]; then
+            echo "The run keeps a decision, so this shard looks for parts no longer."
             echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -374,13 +386,21 @@ jobs:
           done
           if [ -z "$missing" ]; then
             echo "All the $NEEDED_SHARDS parts are here."
+            echo parts > "$RUNNER_TEMP/own-answer/split"
             echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
             exit 0
           fi
           pauses=(0 20 40 60 80 100 120 140)
           taken=${PAUSES_TAKEN:-0}
+          if [ "$taken" -gt 0 ] && ! [ -e "$RUNNER_TEMP/own-part/part-$SHARD-of-$NEEDED_SHARDS.json" ]; then
+            echo "This shard wrote no part, so it waits for none."
+            echo hash > "$RUNNER_TEMP/own-answer/split"
+            echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
+            exit 0
+          fi
           if [ "$taken" -ge "${#pauses[@]}" ]; then
             echo "The time to look is over, and these of the $NEEDED_SHARDS parts are not here:$missing."
+            echo hash > "$RUNNER_TEMP/own-answer/split"
             echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -389,13 +409,13 @@ jobs:
           echo "LOOK_FOR_PARTS=yes" >> "$GITHUB_ENV"
           echo "PAUSES_TAKEN=$((taken + 1))" >> "$GITHUB_ENV"
       - &look-for-parts
-        name: Look for the parts of all needed shards
+        name: Look for the parts of all needed shards, and for the decision of the run
         if: env.SHARD_IS_NEEDED == 'yes' && env.LOOK_FOR_PARTS == 'yes'
         continue-on-error: true
         timeout-minutes: 2
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: mutation-part-*
+          pattern: mutation-part*
           path: ${{ runner.temp }}/parts
           merge-multiple: true
       - *decide-to-look-for-parts
@@ -413,6 +433,67 @@ jobs:
       - *decide-to-look-for-parts
       - *look-for-parts
       - *decide-to-look-for-parts
+      # The upload is refused when the name is taken, so the first answer is the decision. A refused upload
+      # fails no shard: the steps after it read what is kept, whoever kept it, and look a few times, since
+      # the upload of another shard may not have ended. When nothing can be read, the shard goes by its own
+      # answer, and the job `mutation` compares the splits.
+      - name: Keep the answer of this shard as the decision of the run, unless one is kept
+        if: env.SHARD_IS_NEEDED == 'yes' && env.SPLIT == ''
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-parts-or-hash
+          path: ${{ runner.temp }}/own-answer/split
+          if-no-files-found: ignore
+          overwrite: false
+          retention-days: 1
+      - &follow-the-decision
+        name: Follow the decision of the run, and wait before a new look when it or a part is not here
+        if: env.SHARD_IS_NEEDED == 'yes' && env.SPLIT == ''
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          kept=$(cat "$RUNNER_TEMP/parts/split" 2>/dev/null || true)
+          lacking=""
+          if [ "$kept" != parts ] && [ "$kept" != hash ]; then
+            kept=""
+            lacking=" the decision"
+          fi
+          if [ "$kept" = parts ]; then
+            for part in $(seq 1 "$NEEDED_SHARDS"); do
+              if ! jq --exit-status .index "$RUNNER_TEMP/parts/part-$part-of-$NEEDED_SHARDS.json" > /dev/null 2>&1; then
+                lacking="$lacking part $part"
+              fi
+            done
+          fi
+          pauses=(0 5 10 20)
+          taken=${PAUSES_AFTER_ANSWER:-0}
+          if [ -n "$lacking" ] && [ "$taken" -lt "${#pauses[@]}" ]; then
+            echo "Not here yet:$lacking. The next look is in ${pauses[taken]} s."
+            sleep "${pauses[taken]}"
+            echo "LOOK_FOR_PARTS=yes" >> "$GITHUB_ENV"
+            echo "PAUSES_AFTER_ANSWER=$((taken + 1))" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ -n "$kept" ]; then
+            split=$kept
+            echo "This shard follows the decision that the run keeps: $split."
+          else
+            split=$(cat "$RUNNER_TEMP/own-answer/split" 2>/dev/null || echo hash)
+            echo "No decision of the run can be read, so this shard goes by its own answer: $split."
+          fi
+          if [ "$split" = hash ]; then rm -rf "$RUNNER_TEMP/parts"; fi
+          echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
+          echo "SPLIT=$split" >> "$GITHUB_ENV"
+      - *look-for-parts
+      - *follow-the-decision
+      - *look-for-parts
+      - *follow-the-decision
+      - *look-for-parts
+      - *follow-the-decision
+      - *look-for-parts
+      - *follow-the-decision
       # A large change is tried at up to this many places, not at the few hundred of a quick round: a
       # change that large is where a gap hides. The limit counts over the whole change, before it is
       # split, so a change too large for it is refused in every needed shard. When the tool reaches no
