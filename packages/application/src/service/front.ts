@@ -31,6 +31,7 @@ import { summaryOf, type WorkSummary } from "../reports/summary.ts";
 import { openStreamOfRequest, type RequestResult } from "../requests/open-request.ts";
 import { type AskedOutside, commandOf, type Resting } from "../requests/request.ts";
 import { startOfLastDays } from "../shared/last-days.ts";
+import { letWorkUnderWayEndAfter, TROUBLE_SUBJECT_OF_THE_WORK } from "./end-of-work.ts";
 import { takeUpStreamsAfterNewVersion } from "./new-version.ts";
 import { nextWake, type Passes, runUntilIdle, type WakeTimers } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
@@ -306,9 +307,6 @@ export type Shift = WakeTimers & {
   readonly passes?: Passes;
 };
 
-/** What the troubles of the work are about: the working of this boros, whatever the stream. */
-const THE_WORK = "the work";
-
 /** The first of the instants that are given, or nothing when none is. */
 function earliest(...instants: (Instant | undefined)[]): number | undefined {
   const given = instants.filter((instant) => instant !== undefined);
@@ -319,17 +317,19 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
   await endStraysAndWhatWorkLeft(app);
   await takeUpStreamsAfterNewVersion(app);
   await shift.before();
-  for (;;) {
-    shift.passes?.began();
-    let round: Round;
-    try {
-      round = await lookOnce(app, shift);
-    } finally {
-      shift.passes?.ended();
+  await letWorkUnderWayEndAfter(app, shift.passes, async () => {
+    while (!app.closing?.hasBegun()) {
+      shift.passes?.began();
+      let round: Round;
+      try {
+        round = await lookOnce(app, shift);
+      } finally {
+        shift.passes?.ended();
+      }
+      if (round.settled) shift.passes?.idle();
+      if (!(await shift.wait(round.waitMs))) return;
     }
-    if (round.settled) shift.passes?.idle();
-    if (!(await shift.wait(round.waitMs))) return;
-  }
+  });
 }
 
 /** What one look at the work found: how long to wait, and whether its work ended well, with nothing left under way. */
@@ -349,6 +349,7 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   // and only then does the entry point get its idle moment.
   const work = runUntilIdle(app, shift.asked, shift.passes, shift.startWakeTimer);
   const idle = work.then(() => {
+    if (app.closing?.hasBegun()) return undefined;
     settled = true;
     return shift.whenIdle?.();
   });
@@ -357,6 +358,6 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   const seen = await work.catch(() => readDisk(app));
   const wake = earliest(await nextWake(app, since, seen).catch(keepFailureOrRethrow), again);
   // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
-  app.troubles.tell(THE_WORK, wrong);
+  app.troubles.tell(TROUBLE_SUBJECT_OF_THE_WORK, wrong);
   return { waitMs: wake === undefined ? undefined : Math.max(0, wake - app.clock.now()), settled };
 }

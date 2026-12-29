@@ -119,6 +119,7 @@ describe("a boros that serves", () => {
     };
     const open = await serve(testApplication({ store: sticking }), dataDir, access, "127.0.0.1:0");
     serving = open;
+    await waitOnTheClockUntil(() => open.passes().lastIdleAt !== undefined);
     state.stuck = true;
     const unanswered = ask("books").then(
       () => "answered",

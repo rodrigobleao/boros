@@ -7,6 +7,7 @@ import {
   type GateOfRound,
   type GateRequest,
   type GateRunner,
+  type IsWaitGivenUp,
   type LeftByWork,
   PATCH_VARIABLE,
   RoundCutShort,
@@ -30,7 +31,7 @@ import {
   stopMarkOf,
 } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
-import { endEveryGateOfRound } from "./end-gates-of-round.ts";
+import { endEveryGateOfRound, refuseToStartOnceGivenUp } from "./end-gates-of-round.ts";
 import {
   explainTemporaryFoldersNotRemoved,
   nameTemporaryFoldersOfRound,
@@ -53,6 +54,7 @@ import {
 } from "./gate-folder.ts";
 import { endOfOutput } from "./gate-output.ts";
 import { didProbePrintItsWord, PROBE } from "./gate-probe.ts";
+import { variablesOfBorosNamed } from "./gate-variables.ts";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
@@ -63,14 +65,6 @@ const NO_GLOBAL_GIT_CONFIG = { GIT_CONFIG_GLOBAL: "/dev/null" };
 
 const GATE_DEPTH = 3;
 const GATE_DEPTH_IN_ITS_ROUND = 1;
-
-function variablesOfBorosNamed(names: readonly string[]): Record<string, string> {
-  const entries = names.flatMap((name) => {
-    const value = process.env[name];
-    return value === undefined ? [] : [[name, value]];
-  });
-  return Object.fromEntries(entries);
-}
 
 /**
  * Where a command of the round finds the change of the stream, when the round has one. It is said
@@ -220,7 +214,7 @@ export class CommandGates implements GateRunner {
     return result;
   }
 
-  async runRound(request: GateRequest): Promise<EndingOfRound> {
+  async runRound(request: GateRequest, isGivenUp?: IsWaitGivenUp): Promise<EndingOfRound> {
     refuseUnheldGateInContainer(request);
     const folder = this.folderOf(request.ref);
     const hold = await this.holdFor(request);
@@ -239,6 +233,7 @@ export class CommandGates implements GateRunner {
       const [program, ...args] = gate.command;
       if (program === undefined)
         return { kind: "failed", gate: gate.name, detail: "The gate has no command.", indexInRound };
+      refuseToStartOnceGivenUp(gate, isGivenUp);
       const command = { program, args, timeoutMs: gate.timeoutMs };
       const result = await this.runGateOfRound({ request, gate, dir, command, hold });
       if (didGatePass(result)) continue;
@@ -255,7 +250,10 @@ export class CommandGates implements GateRunner {
     return didGatePass(result) && didProbePrintItsWord(await endOfOutput(join(dir, OUTPUT_FILE)));
   }
 
-  async evidenceOfFailedGate(request: GateRequest): Promise<GateEvidence | undefined> {
+  async evidenceOfFailedGate(
+    request: GateRequest,
+    isGivenUp?: IsWaitGivenUp,
+  ): Promise<GateEvidence | undefined> {
     const folder = this.folderOf(request.ref);
     const failed = findFailedGate(folder, request);
     if (!failed) return undefined;
@@ -264,7 +262,10 @@ export class CommandGates implements GateRunner {
     return gatherEvidence(failed, join(folder, name, OUTPUT_FILE), {
       isHeld: !gate.unheld && (isInContainer || this.options.wrap !== undefined),
       isInContainer,
-      doesProbeWork: () => this.doesProbeWork(request, gate, join(folder, nameFolderOfProbe(name))),
+      doesProbeWork: async () => {
+        refuseToStartOnceGivenUp(gate, isGivenUp);
+        return this.doesProbeWork(request, gate, join(folder, nameFolderOfProbe(name)));
+      },
     });
   }
 

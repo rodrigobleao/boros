@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path/posix";
 
 const SOURCES_OF_APPLICATION = "packages/application/src";
-const HANDS_ON_WHAT_OTHERS_ASK = `${SOURCES_OF_APPLICATION}/agent/ask-runtime.ts`;
+const HAND_ON_WHAT_OTHERS_ASK = [
+  `${SOURCES_OF_APPLICATION}/agent/ask-runtime.ts`,
+  `${SOURCES_OF_APPLICATION}/agent/closing.ts`,
+];
 const WORK_NAMED = /\bpurpose: "(\w+)"/g;
 const ASKS_AN_AGENT =
   /\bruntime\.start\(|^import \{[^}]*\b(?:reportOf|startRunAndTellOpening)\b[^}]*\} from "(?:\.|\.\.\/agent)\/ask-runtime\.ts";$/m;
@@ -19,7 +22,7 @@ export function listAsksOfAgents(root: string, isWorkOfAgent: (work: string) => 
   const names = readdirSync(join(root, SOURCES_OF_APPLICATION), { recursive: true, encoding: "utf8" });
   const paths = names.filter(isSourceOfApplication).map((name) => join(SOURCES_OF_APPLICATION, name));
   return paths.sort().flatMap((path): AskOfAgent[] => {
-    if (path === HANDS_ON_WHAT_OTHERS_ASK) return [];
+    if (HAND_ON_WHAT_OTHERS_ASK.includes(path)) return [];
     const source = readFileSync(join(root, path), "utf8");
     const named = [...source.matchAll(WORK_NAMED)].map(([, work = ""]) => work).filter(isWorkOfAgent);
     if (named.length > 0) return named.map((work) => [work, path]);

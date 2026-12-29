@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type GateOfRound, type GateRequest, PATCH_VARIABLE } from "../ports.ts";
+import type { GateOfRound } from "../gates/gate-runner.ts";
+import { type GateRequest, PATCH_VARIABLE } from "../ports.ts";
 import { ContainerSchema, type GateSpec } from "../project/project.ts";
 import { type MakeGates, roundNamed } from "./gates-under-test.ts";
 

@@ -13,6 +13,7 @@ import {
   type StreamCommand,
   type TrunkOutcome,
 } from "@boros/kernel";
+import { WaitGivenUp } from "../agent/closing.ts";
 import { areEntryGatesDue, carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "../gates/carry-out-gates.ts";
 import { type CommandResult, handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
@@ -132,6 +133,7 @@ async function judgeTrunkAtCommit(
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {
+    if (error instanceof WaitGivenUp) throw error;
     return { kind: "unread", why: keepBeginningOfFailure(saidBy(error)) };
   }
 }
@@ -205,6 +207,7 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
   try {
     return { kind: "done", answer: await perform(app, pending) };
   } catch (error) {
+    if (error instanceof WaitGivenUp) throw error;
     return { kind: "failed", why: saidBy(error) };
   }
 }
@@ -233,6 +236,7 @@ function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, wh
 
 function takeUpEffectIfStillWanted(app: Application, pending: PendingEffect): Promise<boolean> {
   return app.store.transaction(async (tx) => {
+    if (app.closing?.hasBegun()) throw new WaitGivenUp();
     // why: a report may stop the queue after the pass read this effect and before this moment; held by "is not carried out when the queue stopped after it was read, and is once the stop is over"
     if (await isHeldByStoppedQueue(tx, pending)) return false;
     await recordThatIntegrationBegan(tx, pending);

@@ -1,6 +1,6 @@
 import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { GateOfRound } from "../ports.ts";
+import type { GateOfRound } from "../gates/gate-runner.ts";
 import type { GateSpec } from "../project/project.ts";
 import { LIMIT_MS, LIMIT_WITH_TIME_TO_PRINT_MS, type MakeGates, roundNamed } from "./gates-under-test.ts";
 

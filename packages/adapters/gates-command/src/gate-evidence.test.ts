@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ContainerSchema, type GateRequest, GateSpecSchema } from "@boros/application";
+import { ContainerSchema, type GateRequest, GateSpecSchema, RoundCutShort } from "@boros/application";
 import type { ExecSpec, ExecWrapper } from "@boros/jobs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommandGates } from "./command-gates.ts";
@@ -36,6 +36,17 @@ function foldersOfRound(gates: CommandGates, request: GateRequest): string[] {
 }
 
 describe("a gate that ran and failed", () => {
+  it("is not told, and starts no probe, once whoever asked gave the wait up", async () => {
+    const gates = gatesHeldBy(heldByShell(AS_IT_IS));
+    const request = roundOfGates(folder, [gateOfNode("process.exitCode = 3")]);
+    expect(await gates.runRound(request, () => false)).toMatchObject({ gate: "tests" });
+
+    await expect(gates.evidenceOfFailedGate(request, () => true)).rejects.toThrow(
+      new RoundCutShort("Nobody waits for the round any more, so the gate tests is not started."),
+    );
+    expect(foldersOfRound(gates, request)).toEqual(["1-tests"]);
+  });
+
   it("is told with its exit code and its first lines, not its last, once a probe held the same way worked", async () => {
     const script = 'for (let n = 1; n <= 500; n++) console.log("line " + n); process.exitCode = 3';
     const gates = gatesHeldBy(heldByShell(AS_IT_IS));

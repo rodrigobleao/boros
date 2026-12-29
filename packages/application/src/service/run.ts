@@ -10,6 +10,7 @@ import {
   selectStartable,
   waitingForPlace,
 } from "@boros/kernel";
+import { passOverWaitGivenUp } from "../agent/closing.ts";
 import {
   DISK_LOOK_AGAIN_MS,
   type DiskReading,
@@ -94,6 +95,7 @@ export function startReadyStreams(
   underWay: StreamsUnderWay = NOTHING_UNDER_WAY,
 ): Promise<number> {
   return app.store.transaction(async (tx) => {
+    if (app.closing?.hasBegun()) return 0;
     const open = await parkOrResumeStreamsNamingOthers(app, tx, await openIn(tx, app.troubles));
     if (seen.kind === "short") return 0;
     const at = app.clock.now();
@@ -150,6 +152,7 @@ function revisitsOf(
 
 export function revisitStopped(app: Application): Promise<void> {
   return app.store.transaction(async (tx) => {
+    if (app.closing?.hasBegun()) return;
     const now = app.clock.now();
     const open = await openIn(tx, app.troubles);
     for (const { id, origin, at } of revisitsOf(app, open, await readStoppedQueues(tx, open))) {
@@ -189,6 +192,12 @@ export type WakeTimers = { readonly startWakeTimer?: (ms: number) => WakeTimer }
 /** What is asked from outside when nobody says: nothing, ever. A new promise each time, so none gathers waiters. */
 const never = () => new Promise<never>(() => {});
 
+function carryOutUnlessClosing(app: Application, pending: PendingEffect): Promise<void> {
+  return dispatch(app, pending)
+    .then(() => tellWhatEffectLeftRunning(app, pending))
+    .catch(passOverWaitGivenUp);
+}
+
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
  *
@@ -224,7 +233,7 @@ export async function runUntilIdle(
     ...rehearsals.listUnderWay(),
     ...notices.listUnderWay(),
   ];
-  for (;;) {
+  while (!app.closing?.hasBegun()) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
     // why: work that ends while the store is read leaves its stream with more to do; held by "is followed by what it left to do, though that reading saw nothing left"
@@ -238,10 +247,9 @@ export async function runUntilIdle(
     const rehearsalDue = await rehearsals.findRehearsalDue(disk);
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
-      const carried = dispatch(app, pending)
-        .then(() => tellWhatEffectLeftRunning(app, pending))
-        .finally(() => underWay.delete(pending.stream));
+      const carried = carryOutUnlessClosing(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
+      app.closing?.keepWorkUntilItEnds(carried);
     }
     rehearsals.startRehearsalOf(rehearsalDue);
     notices.startNotices(noticesDue);
@@ -260,6 +268,7 @@ export async function runUntilIdle(
       passes.began();
     }
   }
+  return ROOM;
 }
 
 function firstEffectOfEachStream(pending: readonly PendingEffect[]): PendingEffect[] {

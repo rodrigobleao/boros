@@ -179,7 +179,24 @@ function describeForgetting(name: string, make: MakeGates): void {
   });
 }
 
+function describeGivingUp(name: string, make: MakeGates): void {
+  describe(`${name}, of a round that whoever asked for it gave up`, () => {
+    it("starts no other gate, says that it was cut short, and goes on from there when it is asked again", async () => {
+      const under = await make();
+      const asked = roundNamed("given-up", under, [under.passing("lint"), under.passing("tests")]);
+      const answers = [false];
+      const isGivenUp = () => answers.shift() ?? true;
+      await expect(under.gates.runRound(asked, isGivenUp)).rejects.toBeInstanceOf(RoundCutShort);
+      expect([await under.ran("lint"), await under.ran("tests")]).toEqual([1, 0]);
+
+      expect(await under.gates.runRound(asked)).toEqual({ kind: "passed" });
+      expect([await under.ran("lint"), await under.ran("tests")]).toEqual([1, 1]);
+    });
+  });
+}
+
 export function describeEvidenceOfGates(name: string, make: MakeGates): void {
   describeEvidence(name, make);
   describeForgetting(name, make);
+  describeGivingUp(name, make);
 }

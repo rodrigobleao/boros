@@ -237,6 +237,9 @@ describe("the files that ask an agent for work", () => {
   ])("are also those that go to %s and do not name the kind", (_what, name, line) => {
     writeSources({
       "agent/ask-runtime.ts": ["const report = await app.runtime.start(asked);"],
+      "agent/closing.ts": [
+        "const start = (request) => closing.waitUntilClosing(() => runtime.start(request));",
+      ],
       [name]: [line],
       "runs/words.ts": ['import { clip } from "../agent/ask-runtime.ts";'],
     });

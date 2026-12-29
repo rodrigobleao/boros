@@ -141,7 +141,7 @@ The rows are the order of the folders, from the top.
 | 6    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
 | 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
 | 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
-| 7    | `agent`        | How any agent is asked: the contract of a run, its isolation, its fetches and its times           |
+| 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
 | 8    | `log`          | The log of a stream: commands into events, its history, the names of streams, the troubles        |
 | 8    | `project`      | The project file: its schema and its defaults                                                     |
 | 8    | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
@@ -252,6 +252,7 @@ It does four things, and each rule below is written there once.
   The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
   A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended, something new came or the next wake came, and it ends when the work waits, on the effects under way or for the next wake.
   Runs and gates are jobs that no pass waits for, so a pass waits only for the store, for the system to say how much of the disk is free and, in the idle moment, for local git calls.
+  The last pass, as boros closes, waits for the short effects under way too.
   The entry point may be told when each pass begins and ends, and when nothing is left to do, which is never said after work that failed: an effect may still be going.
 
 Work that is asked while other work is under way does not wait for it.
@@ -821,7 +822,7 @@ Some things go wrong and stop no work:
 
 - a stream whose log holds an event that cannot be read
 
-- a failure of the work of a boros that serves
+- a failure of the work of a boros that serves, which is about the working of that boros, whatever the stream
 
 - a branch of a remote that the owner moved back behind a commit that boros knew it to hold, which the trunk of boros follows
 
@@ -1027,7 +1028,7 @@ A round can be forgotten, by the operation `forgetRound`: what is under way of i
 The temporary folders that its unheld gates left in the one of the machine go before that, since the folder of the round is the only record of their names, and one that cannot be taken away fails the forgetting and leaves that record.
 The same round asked for again then runs its gates anew.
 Of the rounds of a stream, boros forgets by itself only the last one before the trunk, each time that it is carried out.
-A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
+A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, or that whoever asked for it waits for no more, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
 
 What a gate printed is recorded with each line that holds a key of a known format replaced by a mark that names its kind, such as `[a key: npm token]`.
 The same is done, before anything is cut, to what a setup or a check at the remote printed and to what an agent said: the summary of a run, why it did not end well, the findings of a review and of a daily reading, and the words of a diagnosis, an analyst and a planner.
@@ -2084,9 +2085,10 @@ The service of macOS then starts it again, and the next boros finds what was und
 `GET /v1/service` says the same while boros lives, in `lastPassEndedMsAgo`: how long ago the last pass ended, left out until one has.
 A number that keeps growing says that the work stopped making passes, even while the API answers.
 
-Closing a boros that serves waits for the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk that are under way, so nothing asks the projects, the inbox or the store for them after it.
+Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
+The wait for a run, a round of gates or the checks at the remote is given up at once, since those outlive boros: nothing is recorded of it, no failure, no attempt and no trouble, and the next boros finds them and goes on from there.
 The work is watched until then, so a boros that is stuck as it closes ends too.
-It waits for no run of a stream: a run is a job that outlives boros, goes on in its own processes, and the next boros finds it again.
+`boros run` that is told to stop, and a boros that takes a new version, close the same way.
 
 The tests hold boros to this, with nothing kept in step by hand.
 `mortal`, in the testing support of the application, lets the process die before and after every call of every port, and a new process go on over the same store and the same world, once what the dead one had asked for has ended.

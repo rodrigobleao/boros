@@ -25,6 +25,7 @@ export class Wakes {
   /** Says that the work is over: whoever waits is told to stop, now and from now on. */
   close(): void {
     this.closed = true;
+    this.news.resolve();
     this.settle();
   }
 

@@ -128,6 +128,7 @@ export class NoticesOfStopsBesideWork {
   }
 
   startNotices(due: readonly StopToTell[]): void {
+    if (this.app.closing?.hasBegun()) return;
     for (const each of due) {
       const { id } = each.stop;
       const telling = tellOwnerOfStop(this.app, each).then(({ isRecorded }) => {
@@ -136,6 +137,7 @@ export class NoticesOfStopsBesideWork {
         this.underWay.delete(id);
       });
       this.underWay.set(id, telling);
+      this.app.closing?.keepWorkUntilItEnds(telling);
     }
   }
 }
