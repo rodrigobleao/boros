@@ -1,5 +1,6 @@
 import { reportOn, summaryOver, WorkSummarySchema } from "@boros/application";
-import { RuntimeNameSchema } from "@boros/kernel";
+import { finding } from "@boros/application/testing";
+import { MAX_SUMMARY_CHARS, RuntimeNameSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { type Call, ENDED_WELL, SHOP, said, useCommandLineBench } from "../../testing/command-line-bench.ts";
 
@@ -140,6 +141,30 @@ describe("boros summary", () => {
     await bench.carryOut(["summary", "--json", ...bench.ofShop], { summaryOver: async () => summary });
     const [line] = bench.calls.filter(isLineOfOutput);
     expect(JSON.parse(String(line?.[1]))).toMatchObject({ signals, signalsLeftOut });
+  });
+
+  it("says the daily readings as they were recorded with --json, whole and with what the terminal is spared", async () => {
+    const bench = benchOfTest();
+    const signals = [
+      { kind: "refused_test_file", streams: { count: 1, named: ["books"] }, path: "a.test.ts" },
+    ];
+    const days = { since: 1_000, until: 2_000 };
+    const quote = `\u001b[2J${"The disk is full.\n".repeat(MAX_SUMMARY_CHARS)}`;
+    const readings = [
+      { kind: "quiet", ...days, known: 2 },
+      {
+        kind: "read",
+        ...days,
+        known: 1,
+        signals,
+        findings: [finding({ streams: ["books"], signals, quote })],
+        unexplained: signals,
+      },
+    ];
+    const summary = WorkSummarySchema.parse({ ...(await summaryOver(bench.app, SHOP, 1)), readings });
+    await bench.carryOut(["summary", "--json", ...bench.ofShop], { summaryOver: async () => summary });
+    const [line] = bench.calls.filter(isLineOfOutput);
+    expect(JSON.parse(String(line?.[1])).readings).toStrictEqual(readings);
   });
 });
 

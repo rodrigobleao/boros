@@ -1368,7 +1368,7 @@ On macOS it also fails when a test was skipped, since that test proved nothing: 
 On Linux a skipped test fails nothing, as in `pnpm test`, since a machine there may lack what the sandbox needs.
 It needs no git repository around it, and no variable but `PATH`, `HOME` and `TMPDIR`.
 
-The summary is made from the events inside its window, but for two things and for its signals, which are told below.
+The summary is made from the events inside its window and the looks recorded in it, but for two things and for its signals, which are told below.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
 It says of each entry how the trunk read after it, even when the reading came after its window: green, with the earlier run it stands on when the reading named one, red with the check that refused it, or not read, which is what it says of a trunk refused once and not answered yet, of a question that failed, and of a project without checks.
 It lists the streams that were divided inside the window, each with its intent, the names of its parts and when, and none of them among the ones that stopped.
@@ -1614,6 +1614,11 @@ A quiet reading had no run and is not counted.
 In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
 The facts stay in the log: they may quote a reviewer or name a folder of the machine.
 A line of the request that is one of its facts, as in the request for a stopped queue, is replaced there and in the notice of the stream by words that say it is kept in the log.
+
+The summary holds the daily readings that were recorded in its days, both ends included, each as it was recorded: the days it read, its signals and how many were known, its findings, and the signals it could not explain.
+`boros summary` prints them right after the signals, from `packages/cli/src/reports/summary-readings.ts`: one line for each reading with its counts, then each of its findings with the cause first, and each signal that was not explained.
+A quiet reading is that one line, which says that no agent was asked.
+What an agent or the log said is shown there without what commands a terminal, each text on one line and cut at `MAX_SUMMARY_CHARS`; `--json` and the API give it whole, in `readings`.
 
 `docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and what is not built.
 

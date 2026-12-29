@@ -1,7 +1,10 @@
-import { addUsage, InstantSchema, NO_USAGE } from "@boros/kernel";
+import { addUsage, InstantSchema, NO_USAGE, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { finding } from "../../testing/daily-readings.ts";
 import { failed, historyOfBodies, lookAt, planned } from "../../testing/stored.ts";
-import type { Reading } from "../reading.ts";
+import type { Look } from "../look.ts";
+import { FindingOfReadingSchema, type Reading } from "../reading.ts";
+import type { Signal } from "../signal.ts";
 import { summaryOf, WorkSummarySchema } from "../summary.ts";
 
 /** What a session of a stream consumed. */
@@ -105,5 +108,56 @@ describe("the daily readings in a summary", () => {
     const asked = { ...lookAt("propose-2-1", 6_000, LOOKED), reading: read };
     const summary = summaryOf(histories, SINCE, UNTIL, [quiet, asked]);
     expect(summary.looks).toEqual({ runs: 1, askedForWork: 0, usage: LOOKED });
+  });
+
+  const signal: Signal = {
+    kind: "refused_test_file",
+    streams: { count: 1, named: [StreamIdSchema.parse("books")] },
+    path: "src/books.test.ts",
+  };
+  const readingThatKnew = (known: number): Reading => ({
+    kind: "read",
+    ...days,
+    known,
+    signals: [signal],
+    findings: [
+      FindingOfReadingSchema.parse(finding({ streams: ["books"], signals: [signal], certainty: "guess" })),
+    ],
+    unexplained: [signal],
+  });
+  const quietReading: Reading = { kind: "quiet", ...days, known: 4 };
+  const lookThatRead = (recordedAt: number, reading: Reading): Look => ({
+    ...lookAt(`propose-${recordedAt}-1`, recordedAt, LOOKED),
+    reading,
+  });
+
+  it("are the ones recorded inside its days, both ends included, each as it was recorded", () => {
+    const { readings } = summaryOf(histories, SINCE, UNTIL, [
+      lookThatRead(4_999, readingThatKnew(1)),
+      lookThatRead(5_000, readingThatKnew(2)),
+      lookThatRead(7_000, quietReading),
+      lookThatRead(9_000, readingThatKnew(3)),
+      lookThatRead(9_001, readingThatKnew(5)),
+    ]);
+    expect(readings).toStrictEqual([readingThatKnew(2), quietReading, readingThatKnew(3)]);
+  });
+
+  it("get nothing from a look that was no reading", () => {
+    expect(summaryOf(histories, SINCE, UNTIL, looks).readings).toEqual([]);
+    const mixed = [...looks, lookThatRead(6_000, quietReading)];
+    expect(summaryOf(histories, SINCE, UNTIL, mixed).readings).toStrictEqual([quietReading]);
+  });
+
+  it("are read back whole from what the API answers", () => {
+    const summary = summaryOf(histories, SINCE, UNTIL, [
+      lookThatRead(6_000, readingThatKnew(2)),
+      lookThatRead(7_000, quietReading),
+    ]);
+    expect(summary.readings).toHaveLength(2);
+    expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary)))).toEqual(summary);
+  });
+
+  it("are none in a summary written before they were shown", () => {
+    expect(WorkSummarySchema.parse(written).readings).toEqual([]);
   });
 });

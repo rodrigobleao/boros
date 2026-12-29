@@ -53,7 +53,7 @@ function parseSummaryWithSignals(signals: unknown[], signalsLeftOut: unknown[] =
 
 function showSectionOfSignals(signals: unknown[], signalsLeftOut: unknown[] = []): string[] {
   const lines = summaryLines(parseSummaryWithSignals(signals, signalsLeftOut));
-  return lines.slice(1, lines.indexOf("reached the trunk: nothing"));
+  return lines.slice(1, lines.indexOf("daily readings: none"));
 }
 
 describe("the signals of a summary, as a person reads them", () => {
@@ -65,7 +65,7 @@ describe("the signals of a summary, as a person reads them", () => {
       "  3 streams parked 4 times as effect_failed, with 14 other streams parked behind: The push was refused.  (books, maps, pens)",
       "  $12.50 in 2m 5s, $6.00 a minute where the usual is $0.25: a session that ended at 2026-12-21T00:00:03.000Z  (books)",
       "  6 streams refused by gates that named one test file: packages/shop/src/books.test.ts  (a, b, c, d, e and 1 more)",
-      "reached the trunk: nothing",
+      "daily readings: none",
     ]);
   });
 
@@ -152,7 +152,7 @@ describe("the signals of a summary, as a person reads them", () => {
 
   it("are named first among what the usage text says of the command", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "summary [--days <n>] [--json] list what boros did over the last days (one by default): the signals of what a person should look at, what reached the trunk, what stopped, what ended above what its request lets into the trunk, what the planners took for granted, what boros asked for by itself, which boros runs, its starts and the updates of it that were refused, and what it consumed history <stream>",
+      "summary [--days <n>] [--json] list what boros did over the last days (one by default): the signals of what a person should look at, what the daily readings found behind them, what reached the trunk, what stopped, what ended above what its request lets into the trunk, what the planners took for granted, what boros asked for by itself, which boros runs, its starts and the updates of it that were refused, and what it consumed history <stream>",
     );
   });
 });

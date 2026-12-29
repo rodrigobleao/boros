@@ -10,7 +10,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import type { RunEnding } from "../agent/run-contract.ts";
-import { ReadingSchema } from "./reading.ts";
+import { type Reading, ReadingSchema } from "./reading.ts";
 
 /**
  * How a run of a look ended, by the kind of its ending. Every kind that a runtime may answer is
@@ -58,6 +58,10 @@ export type LooksCount = z.infer<typeof LooksCountSchema>;
 export const NO_LOOKS: LooksCount = { runs: 0, askedForWork: 0, usage: NO_USAGE };
 
 export const NO_RECORDED_LOOKS: readonly Look[] = [];
+
+export function listReadingsOfLooks(looks: readonly Look[]): Reading[] {
+  return looks.flatMap(({ reading }) => reading ?? []);
+}
 
 function hasAskedAnAgent({ reading }: Look): boolean {
   return reading?.kind !== "quiet";

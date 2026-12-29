@@ -17,7 +17,7 @@ const SUBJECT_OF_EACH_KIND: Readonly<Record<Signal["kind"], string>> = {
   refused_test_file: "test files that gates refused over",
 };
 
-function cutVisibleTextToLine(text: string): string {
+export function cutVisibleTextToLine(text: string): string {
   return shortened(withoutTerminalSequences(oneLine(text)), MAX_SUMMARY_CHARS);
 }
 
@@ -50,9 +50,13 @@ function describeWhatSignalFound(signal: Signal): string {
   }
 }
 
+export function describeSignalAndItsStreams(signal: Signal): string {
+  return `${describeWhatSignalFound(signal)}  ${listStreamsOfSignal(signal.streams)}`;
+}
+
 export function listLinesOfSignals({ signals, signalsLeftOut }: SignalsOfSummary): string[] {
   return [
-    ...signals.map((signal) => `${describeWhatSignalFound(signal)}  ${listStreamsOfSignal(signal.streams)}`),
+    ...signals.map(describeSignalAndItsStreams),
     ...signalsLeftOut.map(
       ({ kind, count }) => `${count} more left out, of the ${SUBJECT_OF_EACH_KIND[kind]}`,
     ),

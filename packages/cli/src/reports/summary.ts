@@ -11,6 +11,7 @@ import { visibleLinesPrinted, withoutTerminalSequences } from "../history/histor
 import { earlierRunShown } from "../history/history-words.ts";
 import { costShown, looksShown, shortened, tokensShown } from "../shared/format.ts";
 import { describeRefusedMove } from "../updates/refused-update.ts";
+import { listLinesOfReadings } from "./summary-readings.ts";
 import { listLinesOfSignals } from "./summary-signals.ts";
 import { showWhyParked } from "./why-parked.ts";
 
@@ -113,6 +114,7 @@ export function summaryLines(found: WorkSummary): string[] {
   return [
     `summary of ${instant(since)} to ${instant(until)}`,
     ...section("signals", "none", listLinesOfSignals(found)),
+    ...section("daily readings", "none", listLinesOfReadings(found.readings)),
     ...section("reached the trunk", "nothing", merged),
     ...section("stopped", "nothing", stopped),
     ...section("ended above what its request lets into the trunk", "nothing", above),

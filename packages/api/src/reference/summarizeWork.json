@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/summary",
   "operation": {
     "operationId": "summarizeWork",
-    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, and what it consumed.",
+    "summary": "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, and what it consumed.",
     "parameters": [
       {
         "name": "project",
@@ -865,6 +865,887 @@
                     "additionalProperties": false
                   }
                 },
+                "readings": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "quiet"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "until": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "known": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["kind", "since", "until", "known"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "read"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "until": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "known": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "signals": {
+                            "type": "array",
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "waited_for_person"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "attempts_exhausted",
+                                        "runs_without_turn",
+                                        "out_of_reach",
+                                        "could_not_run",
+                                        "blocked_outside",
+                                        "conflict",
+                                        "broken_after_rebase",
+                                        "effect_failed",
+                                        "budget_exhausted",
+                                        "ended_by_analyst",
+                                        "planning_failed",
+                                        "review_not_converging",
+                                        "review_failed",
+                                        "needs_authorization",
+                                        "cancelled",
+                                        "after_ended"
+                                      ]
+                                    },
+                                    "firstWords": {
+                                      "type": "string"
+                                    },
+                                    "waitedMs": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["kind", "streams", "reason", "firstWords", "waitedMs"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "parked_streams"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "attempts_exhausted",
+                                        "runs_without_turn",
+                                        "out_of_reach",
+                                        "could_not_run",
+                                        "blocked_outside",
+                                        "conflict",
+                                        "broken_after_rebase",
+                                        "effect_failed",
+                                        "budget_exhausted",
+                                        "ended_by_analyst",
+                                        "planning_failed",
+                                        "review_not_converging",
+                                        "review_failed",
+                                        "needs_authorization",
+                                        "cancelled",
+                                        "after_ended"
+                                      ]
+                                    },
+                                    "firstWords": {
+                                      "type": "string"
+                                    },
+                                    "times": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "parkedBehind": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "streams",
+                                    "reason",
+                                    "firstWords",
+                                    "times",
+                                    "parkedBehind"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "costly_session"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "costMicroUsd": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "durationMs": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "microUsdPerMinute": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "usualMicroUsdPerMinute": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "at": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "streams",
+                                    "costMicroUsd",
+                                    "durationMs",
+                                    "microUsdPerMinute",
+                                    "usualMicroUsdPerMinute",
+                                    "at"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "refused_test_file"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "streams", "path"],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "streams": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                  }
+                                },
+                                "signals": {
+                                  "type": "array",
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "waited_for_person"
+                                          },
+                                          "streams": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "named": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                }
+                                              }
+                                            },
+                                            "required": ["count", "named"],
+                                            "additionalProperties": false
+                                          },
+                                          "reason": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attempts_exhausted",
+                                              "runs_without_turn",
+                                              "out_of_reach",
+                                              "could_not_run",
+                                              "blocked_outside",
+                                              "conflict",
+                                              "broken_after_rebase",
+                                              "effect_failed",
+                                              "budget_exhausted",
+                                              "ended_by_analyst",
+                                              "planning_failed",
+                                              "review_not_converging",
+                                              "review_failed",
+                                              "needs_authorization",
+                                              "cancelled",
+                                              "after_ended"
+                                            ]
+                                          },
+                                          "firstWords": {
+                                            "type": "string"
+                                          },
+                                          "waitedMs": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": ["kind", "streams", "reason", "firstWords", "waitedMs"],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "parked_streams"
+                                          },
+                                          "streams": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "named": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                }
+                                              }
+                                            },
+                                            "required": ["count", "named"],
+                                            "additionalProperties": false
+                                          },
+                                          "reason": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attempts_exhausted",
+                                              "runs_without_turn",
+                                              "out_of_reach",
+                                              "could_not_run",
+                                              "blocked_outside",
+                                              "conflict",
+                                              "broken_after_rebase",
+                                              "effect_failed",
+                                              "budget_exhausted",
+                                              "ended_by_analyst",
+                                              "planning_failed",
+                                              "review_not_converging",
+                                              "review_failed",
+                                              "needs_authorization",
+                                              "cancelled",
+                                              "after_ended"
+                                            ]
+                                          },
+                                          "firstWords": {
+                                            "type": "string"
+                                          },
+                                          "times": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "parkedBehind": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "streams",
+                                          "reason",
+                                          "firstWords",
+                                          "times",
+                                          "parkedBehind"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "costly_session"
+                                          },
+                                          "streams": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "named": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                }
+                                              }
+                                            },
+                                            "required": ["count", "named"],
+                                            "additionalProperties": false
+                                          },
+                                          "costMicroUsd": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "durationMs": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "microUsdPerMinute": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "usualMicroUsdPerMinute": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "at": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "streams",
+                                          "costMicroUsd",
+                                          "durationMs",
+                                          "microUsdPerMinute",
+                                          "usualMicroUsdPerMinute",
+                                          "at"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "refused_test_file"
+                                          },
+                                          "streams": {
+                                            "type": "object",
+                                            "properties": {
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "named": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                }
+                                              }
+                                            },
+                                            "required": ["count", "named"],
+                                            "additionalProperties": false
+                                          },
+                                          "path": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["kind", "streams", "path"],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  }
+                                },
+                                "happened": {
+                                  "type": "string"
+                                },
+                                "quote": {
+                                  "type": "string"
+                                },
+                                "cause": {
+                                  "type": "string"
+                                },
+                                "certainty": {
+                                  "type": "string",
+                                  "enum": ["certain", "guess"]
+                                },
+                                "belongsTo": {
+                                  "type": "string",
+                                  "enum": ["request", "plan", "project_code", "boros", "outside"]
+                                },
+                                "mended": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "none"
+                                        }
+                                      },
+                                      "required": ["kind"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "stream"
+                                        },
+                                        "stream": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                        }
+                                      },
+                                      "required": ["kind", "stream"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "commit"
+                                        },
+                                        "commit": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["kind", "commit"],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                },
+                                "proposal": {
+                                  "type": "object",
+                                  "properties": {
+                                    "change": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "string",
+                                      "enum": ["small", "large"]
+                                    },
+                                    "number": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["change", "size", "number"],
+                                  "additionalProperties": false
+                                },
+                                "mayBeWrong": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "streams",
+                                "signals",
+                                "happened",
+                                "quote",
+                                "cause",
+                                "certainty",
+                                "belongsTo",
+                                "mended",
+                                "mayBeWrong"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "unexplained": {
+                            "type": "array",
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "waited_for_person"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "attempts_exhausted",
+                                        "runs_without_turn",
+                                        "out_of_reach",
+                                        "could_not_run",
+                                        "blocked_outside",
+                                        "conflict",
+                                        "broken_after_rebase",
+                                        "effect_failed",
+                                        "budget_exhausted",
+                                        "ended_by_analyst",
+                                        "planning_failed",
+                                        "review_not_converging",
+                                        "review_failed",
+                                        "needs_authorization",
+                                        "cancelled",
+                                        "after_ended"
+                                      ]
+                                    },
+                                    "firstWords": {
+                                      "type": "string"
+                                    },
+                                    "waitedMs": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["kind", "streams", "reason", "firstWords", "waitedMs"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "parked_streams"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "attempts_exhausted",
+                                        "runs_without_turn",
+                                        "out_of_reach",
+                                        "could_not_run",
+                                        "blocked_outside",
+                                        "conflict",
+                                        "broken_after_rebase",
+                                        "effect_failed",
+                                        "budget_exhausted",
+                                        "ended_by_analyst",
+                                        "planning_failed",
+                                        "review_not_converging",
+                                        "review_failed",
+                                        "needs_authorization",
+                                        "cancelled",
+                                        "after_ended"
+                                      ]
+                                    },
+                                    "firstWords": {
+                                      "type": "string"
+                                    },
+                                    "times": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "parkedBehind": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "streams",
+                                    "reason",
+                                    "firstWords",
+                                    "times",
+                                    "parkedBehind"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "costly_session"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "costMicroUsd": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "durationMs": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "microUsdPerMinute": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "usualMicroUsdPerMinute": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "at": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "streams",
+                                    "costMicroUsd",
+                                    "durationMs",
+                                    "microUsdPerMinute",
+                                    "usualMicroUsdPerMinute",
+                                    "at"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "refused_test_file"
+                                    },
+                                    "streams": {
+                                      "type": "object",
+                                      "properties": {
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "named": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "maxLength": 64,
+                                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                          }
+                                        }
+                                      },
+                                      "required": ["count", "named"],
+                                      "additionalProperties": false
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "streams", "path"],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "required": ["kind", "since", "until", "known", "signals", "findings", "unexplained"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
                 "consumed": {
                   "type": "object",
                   "properties": {
@@ -997,6 +1878,7 @@
                 "installation",
                 "signals",
                 "signalsLeftOut",
+                "readings",
                 "consumed"
               ],
               "additionalProperties": false

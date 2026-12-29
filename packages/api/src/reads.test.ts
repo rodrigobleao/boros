@@ -1,6 +1,12 @@
-import { type Quotas, ServiceSchema, WorkReportSchema, WorkSummarySchema } from "@boros/application";
-import { carryingAtMost, openOwn, TEST_PROJECT } from "@boros/application/testing";
-import { type Instant, InstantSchema, StreamIdSchema } from "@boros/kernel";
+import {
+  LookSchema,
+  type Quotas,
+  ServiceSchema,
+  WorkReportSchema,
+  WorkSummarySchema,
+} from "@boros/application";
+import { carryingAtMost, finding, openOwn, TEST_PROJECT } from "@boros/application/testing";
+import { type Instant, InstantSchema, NO_USAGE, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { BoardSchema } from "./handlers.ts";
@@ -214,6 +220,36 @@ describe("the streams of a project, as a board draws them", () => {
       detail: "Dropped.",
       stoppedAt: "ready",
     });
+  });
+});
+
+describe("the daily readings of the summary, as the API answers them", () => {
+  it("are whole and as they were recorded, with what a terminal is spared", async () => {
+    const signals = [
+      { kind: "refused_test_file", streams: { count: 1, named: ["books"] }, path: "a.test.ts" },
+    ];
+    const reading = {
+      kind: "read",
+      since: 1_000,
+      until: 2_000,
+      known: 1,
+      signals,
+      findings: [finding({ streams: ["books"], signals, quote: "\u001b[2JThe disk is full." })],
+      unexplained: signals,
+    };
+    const look = LookSchema.parse({
+      run: "propose-2000-1",
+      organization: TEST_PROJECT.organization,
+      project: TEST_PROJECT.id,
+      recordedAt: served.app.clock.now(),
+      usage: NO_USAGE,
+      ending: "answered",
+      opened: [],
+      reading,
+    });
+    await served.app.store.transaction((tx) => tx.recordLook(look));
+    const summary = await read(`${shop}/summary`, WorkSummarySchema);
+    expect(summary.readings).toEqual([reading]);
   });
 });
 

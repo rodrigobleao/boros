@@ -4,7 +4,7 @@ import { PROPOSING } from "../agent/work.ts";
 import { readDisk } from "../installation/disk.ts";
 import type { Application, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import type { Look } from "../reports/look.ts";
+import { type Look, listReadingsOfLooks } from "../reports/look.ts";
 import type { Reading } from "../reports/reading.ts";
 import type { Days, SignalsLeftOut } from "../reports/signal.ts";
 import { findSignalsOfDays } from "../reports/signals.ts";
@@ -45,8 +45,7 @@ type DaysToAskAbout = {
 
 async function readReadings(app: ReaderOfProjects, project: ProjectConfig): Promise<Reading[]> {
   const origin = { organization: project.organization, project: project.id };
-  const looks = await app.store.transaction((tx) => tx.looksOf(origin));
-  return looks.flatMap(({ reading }) => reading ?? []);
+  return listReadingsOfLooks(await app.store.transaction((tx) => tx.looksOf(origin)));
 }
 
 async function readHistoriesUpTo(

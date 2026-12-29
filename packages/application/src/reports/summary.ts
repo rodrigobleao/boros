@@ -32,7 +32,15 @@ import {
   stateOf,
 } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
-import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
+import {
+  type Look,
+  LooksCountSchema,
+  listReadingsOfLooks,
+  looksCounted,
+  NO_LOOKS,
+  NO_RECORDED_LOOKS,
+} from "./look.ts";
+import { ReadingSchema } from "./reading.ts";
 import { SignalSchema, SignalsLeftOutSchema } from "./signal.ts";
 import { findSignalsOfDays } from "./signals.ts";
 
@@ -120,6 +128,7 @@ export const WorkSummarySchema = z.object({
   installation: InstallationSummarySchema.default(EMPTY_INSTALLATION_SUMMARY),
   signals: z.array(SignalSchema).default([]),
   signalsLeftOut: z.array(SignalsLeftOutSchema).default([]),
+  readings: z.array(ReadingSchema).default([]),
   /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
@@ -283,7 +292,8 @@ export function summaryOf(
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
-  const looks = looksCounted(recorded, ({ recordedAt }) => recordedAt >= since && recordedAt <= until);
+  const isRecordedInWindow = ({ recordedAt }: Look) => recordedAt >= since && recordedAt <= until;
+  const looks = looksCounted(recorded, isRecordedInWindow);
   const consumed = [
     ...histories.map((history) => consumedIn(history, inWindow)),
     { usage: looks.usage, sessions: looks.runs },
@@ -300,6 +310,7 @@ export function summaryOf(
     looks,
     installation: summarizeInstallation(installationRecords, since, until),
     ...findSignalsOfDays(histories, { since, until }),
+    readings: listReadingsOfLooks(recorded.filter(isRecordedInWindow)),
     consumed: {
       usage: consumed.reduce((total, each) => addUsage(total, each.usage), NO_USAGE),
       sessions: consumed.reduce((total, each) => total + each.sessions, 0),
