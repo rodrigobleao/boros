@@ -1,4 +1,5 @@
 import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
+import { WaitGivenUp } from "../agent/closing.ts";
 import type { EffectRef } from "../agent/run-contract.ts";
 import { listHeldGates, requestGatesOnCandidate, requestSetupOfWorkspace } from "../gates/gate-request.ts";
 import {
@@ -154,6 +155,7 @@ async function explainCommandThatDidNotPass(
       ? { kind: "command_did_not_pass", part, evidence }
       : tellWithoutEvidence(NO_EVIDENCE_KEPT);
   } catch (failure) {
+    if (failure instanceof WaitGivenUp) throw failure;
     return tellWithoutEvidence(saidBy(failure));
   }
 }
@@ -169,6 +171,7 @@ async function rehearseRound(underWay: RehearsalUnderWay, request: GateRequest):
   try {
     ran = await endCommandWhenStopped(underWay, underWay.app.gates.runRound(request));
   } catch (failure) {
+    if (failure instanceof WaitGivenUp) throw failure;
     return explainRoundThatThrew(request, failure);
   }
   if (ran.kind === "ended") return ran.ending;

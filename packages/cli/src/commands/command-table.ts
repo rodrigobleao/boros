@@ -28,7 +28,7 @@ import {
   type status,
   type submit,
   type tell,
-  type work,
+  type workUntilToldToStop,
 } from "./commands.ts";
 import type { compose, withPartsOfServing } from "./compose.ts";
 import type { doctor } from "./doctor.ts";
@@ -91,7 +91,7 @@ export type PartsOfCommandLine = {
   readonly thisMachine: typeof thisMachine;
   readonly waitForSignalToStop: typeof waitForSignalToStop;
   readonly withPartsOfServing: typeof withPartsOfServing;
-  readonly work: typeof work;
+  readonly workUntilToldToStop: typeof workUntilToldToStop;
 };
 
 type SayLine = (line: string) => void;
@@ -197,7 +197,7 @@ const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
       return giveOrderToStream(handed, { type: "AuthorizeStream", head: head.value });
     },
     run: async ({ asked, opening, parts, say }) => {
-      await parts.work(opening.open(), asked.dataDir, asked.wait);
+      await parts.workUntilToldToStop(opening.open(), asked.dataDir, asked.wait, parts.waitForSignalToStop());
       return sayEachLine(say, await parts.overview(opening.open()));
     },
     async status({ project, opening, parts, say }) {

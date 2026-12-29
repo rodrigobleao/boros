@@ -1,4 +1,10 @@
-import { type Application, saidBy, takeDailyReading } from "@boros/application";
+import {
+  type Application,
+  type ProjectConfig,
+  saidBy,
+  takeDailyReading,
+  WaitGivenUp,
+} from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { atAPace, inTheProject, type Paced } from "../shared/readings.ts";
 
@@ -18,13 +24,21 @@ export class DailyReadings {
 
   async takeDueReadings(): Promise<number> {
     for (const project of this.app.projects.all()) {
-      const { problems } = await takeDailyReading(this.app, project).catch((failure: unknown) => ({
-        problems: [`The days were not read. ${saidBy(failure)}`],
-      }));
+      const problems = await this.listProblemsOfReading(project);
+      if (problems === "wait_given_up") return NO_STREAM_OPENED;
       const wrong = problems.map((problem) => inTheProject(project, problem));
       this.app.troubles.tell(`the daily reading of the project ${project.id}`, wrong);
     }
     return NO_STREAM_OPENED;
+  }
+
+  private async listProblemsOfReading(project: ProjectConfig): Promise<readonly string[] | "wait_given_up"> {
+    try {
+      return (await takeDailyReading(this.app, project)).problems;
+    } catch (failure) {
+      if (failure instanceof WaitGivenUp) return "wait_given_up";
+      return [`The days were not read. ${saidBy(failure)}`];
+    }
   }
 
   lookEvery(everyMs: number): Paced {

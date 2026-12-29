@@ -59,6 +59,10 @@ export type UnreadableLog = { readonly kind: "unreadable"; readonly why: string 
 
 export type LogOfCheck = LogReading | { readonly kind: "absent" } | UnreadableLog;
 
+export function hasLogOfTimeLimit(log: LogOfCheck): boolean {
+  return log.kind === "read" && log.ranOutOfTime;
+}
+
 const TIME_LIMIT_ERROR_NAME = "TimeoutError";
 
 export function sayWhyLogIsUnreadable(thrown: unknown, unlessOutOfTime: string): UnreadableLog {

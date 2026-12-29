@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   clipTo,
+  type IsWaitGivenUp,
   isCheckCoveredByCertainName,
   type ProjectConfig,
   type RemoteChecks,
@@ -24,7 +25,7 @@ import {
   sortFailedRunsByLog,
   tellFirstRunThatRefusedNothing,
 } from "./failed-runs.ts";
-import type { LogOfCheck } from "./log-tail.ts";
+import { hasLogOfTimeLimit, type LogOfCheck } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
 import {
   nameChecksNotEndedWell,
@@ -34,7 +35,8 @@ import {
   tellRefusingRun,
   whereOf,
 } from "./refusal-words.ts";
-import { attempt, type Reach } from "./rest.ts";
+import { askForRerunUnlessGivenUp } from "./rerun.ts";
+import type { Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 import { type AnsweringChecks, answeringChecksOfTrunk, fetchSuitesOfBranch } from "./trunk-checks.ts";
 
@@ -105,10 +107,6 @@ function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): R
   return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
 }
 
-function hasLogOfTimeLimit(log: LogOfCheck): boolean {
-  return log.kind === "read" && log.ranOutOfTime;
-}
-
 function isRunEndedForTime(run: Run, log: LogOfCheck, limitAnnotation?: string): boolean {
   if (run.conclusion === ENDED_FOR_TIME_CONCLUSION) return true;
   return NOT_JUDGED.has(run.conclusion) && (hasLogOfTimeLimit(log) || limitAnnotation !== undefined);
@@ -148,6 +146,7 @@ type Look = MomentsOfJudgement & {
   /** How long the judgement has waited. */
   readonly waitedMs: number;
   readonly trunkBranch: string | undefined;
+  readonly isGivenUp: IsWaitGivenUp | undefined;
   readonly firstEveryEndedMs: Map<number, number>;
 };
 
@@ -231,10 +230,8 @@ export class GitHubChecks implements RemoteChecks {
     const ran = every.filter((run) => run.name === first.name && run.conclusion !== "skipped").length;
     const told = `the check ${first.name} ended as ${first.conclusion}. Times it was run: ${ran}.${whereOf(first)}`;
     if (ran > asked.reruns) throw notJudged(commit, told);
-    // For GitHub Actions the check run is the job, under one number.
-    const again = await attempt(reach, "POST", `/repos/${asked.repository}/actions/jobs/${first.id}/rerun`);
-    if (again.kind === "refused")
-      throw notJudged(commit, `${told} It was not run again: ${again.failure.message}`);
+    const { refusedAs } = await askForRerunUnlessGivenUp(look, first.id);
+    if (refusedAs !== undefined) throw notJudged(commit, `${told} It was not run again: ${refusedAs}`);
     look.rerunAskedMs.set(first.id, look.nowMs);
     return undefined;
   }
@@ -284,18 +281,21 @@ export class GitHubChecks implements RemoteChecks {
     return this.settle(look, answering, dropped, { blind, unread });
   }
 
-  judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
-    return this.judgeChecksOf(project, commit);
+  judge(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<GateOutcome> {
+    return this.judgeChecksOf(project, commit, { trunkBranch: undefined, isGivenUp });
   }
 
-  judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {
-    return this.judgeChecksOf(project, commit, project.remote?.branch ?? project.trunk);
+  judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement> {
+    return this.judgeChecksOf(project, commit, {
+      trunkBranch: project.remote?.branch ?? project.trunk,
+      isGivenUp,
+    });
   }
 
   private async judgeChecksOf(
     project: ProjectConfig,
     commit: CommitId,
-    trunkBranch?: string,
+    question: Pick<Look, "trunkBranch" | "isGivenUp">,
   ): Promise<TrunkJudgement> {
     const asked = project.checks;
     if (asked === undefined) throw new Error(`The project ${project.id} names no checks at its remote.`);
@@ -310,7 +310,7 @@ export class GitHubChecks implements RemoteChecks {
       const reach = await this.reach(project);
       const nowMs = this.now();
       const waitedMs = nowMs - started;
-      const outcome = await this.look({ reach, asked, commit, ...kept, nowMs, waitedMs, trunkBranch });
+      const outcome = await this.look({ reach, asked, commit, ...kept, ...question, nowMs, waitedMs });
       if (outcome) return outcome;
       await this.pause(POLL_MS);
     }

@@ -7,6 +7,7 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
+import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { refuseUnheldGateInContainer } from "../gates/gate-request.ts";
 import type { EndingOfRound, GateRunner } from "../gates/gate-runner.ts";
@@ -98,7 +99,7 @@ export class FakeWorld
    * What a round answers: its gates in order through `onGate`, each run once for what it is asked,
    * unless a test scripts the whole round, which then answers every ask itself.
    */
-  onGates: OnRound = (request) => this.answered.walk(request, this.onGate);
+  onGates: OnRound = (request, isGivenUp) => this.answered.walk(request, this.onGate, isGivenUp);
   /** What the trunk answers a stream, when a test says so in place of the repository. */
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
   /** What shelving a workspace does first: nothing, unless a test makes it refuse, as where a git is at work. */
@@ -277,12 +278,12 @@ export class FakeWorld
     return this.onChange ? this.onChange(stream) : this.memory.repository.changeSince(head);
   }
 
-  async runRound(request: GateRequest): Promise<EndingOfRound> {
+  async runRound(request: GateRequest, isGivenUp?: IsWaitGivenUp): Promise<EndingOfRound> {
     refuseUnheldGateInContainer(request);
     refuseStoppedWork(this.stopped, { kind: "gates", ref: request.ref });
     this.log.push(`gates ${request.workspace.stream}`);
     this.rounds.push(request);
-    return this.answered.waitForScriptedRound(request, this.onGates(request));
+    return this.answered.waitForScriptedRound(request, this.onGates(request, isGivenUp));
   }
 
   evidenceOfFailedGate = async (request: GateRequest) => this.answered.evidenceOfFailedGate(request);

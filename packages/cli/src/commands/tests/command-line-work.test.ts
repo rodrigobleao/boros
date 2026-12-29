@@ -14,13 +14,16 @@ describe("boros run", () => {
     ["waits for a runtime that is out of quota with --wait", ["--wait"], true],
   ])("%s, and then says where each stream is", async (_what, more, wait) => {
     const bench = benchOfTest();
+    const toldToStop = Promise.resolve();
     const done = await bench.carryOut(["run", ...more, ...bench.ofShop], {
+      waitForSignalToStop: () => toldToStop,
       overview: async () => ["books  merged at 0123456789", "tea  planning"],
     });
     expect(done).toEqual(ENDED_WELL);
     expect(bench.calls).toStrictEqual(
       bench.callsAroundApplication(
-        ["work", bench.app, bench.dataDir, wait],
+        ["waitForSignalToStop"],
+        ["workUntilToldToStop", bench.app, bench.dataDir, wait, toldToStop],
         ["overview", bench.app],
         ...said("books  merged at 0123456789", "tea  planning"),
       ),

@@ -6,6 +6,7 @@ import {
   type Policy,
   type StreamId,
 } from "@boros/kernel";
+import { passOverWaitGivenUp, WaitGivenUp } from "../agent/closing.ts";
 import type { DiskReading } from "../installation/disk.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
@@ -129,6 +130,7 @@ async function tryRehearsal(app: Application, project: ProjectConfig): Promise<T
   try {
     return await rehearseTrunkInTurn(app, project);
   } catch (failure) {
+    if (failure instanceof WaitGivenUp) throw failure;
     return { kind: "threw", said: saidBy(failure) };
   }
 }
@@ -182,11 +184,14 @@ export class RehearsalsBesideWork {
   }
 
   startRehearsalOf(queue: StoppedQueue | undefined): void {
-    if (!queue) return;
-    this.underWay = rehearseStoppedQueue(this.app, queue).then(({ isRecorded }) => {
-      // why: a stop whose record cannot be written stays due, and its next rehearsal would follow with no pause; held by "is rehearsed once, and ends no work, when nothing of it can be recorded"
-      if (!isRecorded) this.stopsNotRecorded.add(queue.stop);
-      this.underWay = undefined;
-    });
+    if (!queue || this.app.closing?.hasBegun()) return;
+    this.underWay = rehearseStoppedQueue(this.app, queue)
+      .then(({ isRecorded }) => {
+        // why: a stop whose record cannot be written stays due, and its next rehearsal would follow with no pause; held by "is rehearsed once, and ends no work, when nothing of it can be recorded"
+        if (!isRecorded) this.stopsNotRecorded.add(queue.stop);
+        this.underWay = undefined;
+      })
+      .catch(passOverWaitGivenUp);
+    this.app.closing?.keepWorkUntilItEnds(this.underWay);
   }
 }

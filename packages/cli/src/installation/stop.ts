@@ -33,11 +33,23 @@ export async function killUnlessEndedInTime(told: Holder, isAtWork: () => Promis
   }
 }
 
+let wasToldToStop = false;
+
 export function waitForSignalToStop(): Promise<void> {
   return new Promise((resolve) => {
-    process.once("SIGTERM", resolve);
-    process.once("SIGINT", resolve);
+    const noteSignal = () => {
+      wasToldToStop = true;
+      resolve();
+    };
+    process.once("SIGTERM", noteSignal);
+    process.once("SIGINT", noteSignal);
   });
+}
+
+export function endProcessIfToldToStop(): void {
+  if (!wasToldToStop) return;
+  // why: a wait that was given up as boros closed goes on asking, and would keep the process until that work ends; held by "ends when it is told to stop while a gate goes on, and the next one finishes with that gate"
+  process.stderr.write("", () => process.stdout.write("", () => process.exit()));
 }
 
 export type Stopped = {

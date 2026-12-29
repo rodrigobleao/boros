@@ -1,13 +1,15 @@
 import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { EffectRef } from "../agent/run-contract.ts";
 import {
   cutToFirstLinesOfGate,
   type EndingOfRound,
   type GateEvidence,
+  type GateOfRound,
   type OutcomeOfGateNotPassed,
   RoundCutShort,
 } from "../gates/gate-runner.ts";
-import { type GateOfRound, type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
+import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import type { FakeProcessesLeft } from "./work-outside.ts";
@@ -27,7 +29,10 @@ export type OnGate = (
 
 export type ScriptedRound = GateOutcome | EndingOfRound;
 
-export type OnRound = (request: GateRequest) => ScriptedRound | Promise<ScriptedRound>;
+export type OnRound = (
+  request: GateRequest,
+  isGivenUp?: IsWaitGivenUp,
+) => ScriptedRound | Promise<ScriptedRound>;
 
 function placeRefusalOfScriptedRound({ gates }: GateRequest, scripted: ScriptedRound): EndingOfRound {
   if (scripted.kind === "passed" || "indexInRound" in scripted) return scripted;
@@ -149,7 +154,7 @@ export class RememberedGates {
   }
 
   /** The gates run one after the other, and the first that does not pass ends the round. */
-  walk(request: GateRequest, onGate: OnGate): EndingOfRound {
+  walk(request: GateRequest, onGate: OnGate, isGivenUp?: IsWaitGivenUp): EndingOfRound {
     const placed = request.gates.map((gate, index) => ({
       gate,
       place: placeOf(request, gate, index + 1),
@@ -157,6 +162,7 @@ export class RememberedGates {
     }));
     for (const { place, asked } of placed) if (this.kept.get(place)?.asked !== asked) this.kept.delete(place);
     for (const [indexInRound, { gate, place, asked }] of placed.entries()) {
+      if (isGivenUp?.()) throw new RoundCutShort(`Nobody waits for the gate ${gate.name}.`);
       const ended =
         this.kept.get(place)?.ended ?? onGate(gate, variablesSeenByGate(request, gate, place), request);
       this.kept.set(place, { asked, ended });

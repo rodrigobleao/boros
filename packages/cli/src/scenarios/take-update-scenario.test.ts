@@ -14,6 +14,7 @@ import { compose } from "../commands/compose.ts";
 import { VERSION } from "../constants.ts";
 import { type Serving, serve, USUAL_PACES } from "../service/serve.ts";
 import { waitOnTheClockUntil } from "../testing/clock-wait.ts";
+import { writeGateHeldUntilLetGo } from "../testing/held-gate.ts";
 import {
   installTestProject,
   requestOf,
@@ -59,19 +60,10 @@ beforeEach(async () => {
   exitCodes = [];
   said = [];
   previous = `${bench.runtime.folder}.previous`;
-  starts = join(bench.root, "starts-of-held-gate");
-  letGo = join(bench.root, "let-go");
-  const heldGate = join(bench.root, "held-gate.mjs");
-  writeFileSync(
-    heldGate,
-    [
-      'import { appendFileSync, existsSync } from "node:fs";',
-      'import { setTimeout as sleep } from "node:timers/promises";',
-      `appendFileSync(${JSON.stringify(starts)}, \`\${process.pid}\\n\`);`,
-      `while (existsSync(${JSON.stringify(starts)}) && !existsSync(${JSON.stringify(letGo)})) await sleep(10);`,
-    ].join("\n"),
-  );
-  const gates = [{ name: "held", command: [process.execPath, heldGate] }];
+  const held = writeGateHeldUntilLetGo(bench.root);
+  starts = held.starts;
+  letGo = held.letGo;
+  const { gates } = held;
   libraryWithHeldGate = ProjectConfigSchema.parse({ ...library.project, id: "library", gates });
   composed = [];
   app = composeBorosThatStarts();

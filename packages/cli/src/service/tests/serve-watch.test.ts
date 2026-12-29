@@ -2,7 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UnderWay, WorkStore } from "@boros/application";
-import { handClock, MemoryStore, TEST_POLICY, testApplication } from "@boros/application/testing";
+import {
+  handClock,
+  MemoryStore,
+  oneStep,
+  plan,
+  stream,
+  TEST_POLICY,
+  testApplication,
+} from "@boros/application/testing";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXIT_FAILED } from "../../constants.ts";
@@ -18,6 +26,7 @@ const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 2;
 
 let dataDir: string;
 let serving: Serving | undefined;
+let letPassEnd = () => {};
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), "boros-serve-watch-"));
   // Only the timer of the watch is the test's: the API and the readings keep the clock of the machine.
@@ -25,6 +34,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.useRealTimers();
+  letPassEnd();
+  letPassEnd = () => {};
   await serving?.close();
   serving = undefined;
   rmSync(dataDir, { recursive: true, force: true });
@@ -36,13 +47,15 @@ afterEach(async () => {
  */
 function stuckInTheFirstPass() {
   const stuck = Promise.withResolvers<void>();
+  const letGo = Promise.withResolvers<[]>();
+  letPassEnd = () => letGo.resolve([]);
   let asked = 0;
   const underWay: UnderWay = {
     list: async () => {
       asked += 1;
       if (asked === 1) return [];
       stuck.resolve();
-      return new Promise(() => {});
+      return letGo.promise;
     },
     stop: async () => {},
     endProcessesLeftByEndedWork: async () => [],
@@ -92,7 +105,7 @@ async function serving1Minute(ports: { store?: WorkStore; underWay?: UnderWay } 
     watching,
   );
   serving = open;
-  return { clock, lines, codes, open };
+  return { clock, lines, codes, open, app };
 }
 
 describe("a boros that serves, watching its work", () => {
@@ -120,13 +133,15 @@ describe("a boros that serves, watching its work", () => {
     await stuck;
     await waitOnTheClockUntil(() => open.passes().underWay !== undefined);
 
-    await open.close();
+    const closing = open.close();
+    letPassEnd();
+    await closing;
     serving = undefined;
+
+    expect(open.passes().underWay).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
     clock.advance(60 * MS_PER_MINUTE);
     vi.advanceTimersByTime(LOOK_EVERY_MS);
-
-    // The pass is still stuck: nothing is said because nothing watches it.
-    expect(open.passes().underWay).toBeDefined();
     expect(codes).toEqual([]);
   });
 
@@ -141,6 +156,32 @@ describe("a boros that serves, watching its work", () => {
     vi.advanceTimersByTime(LOOK_EVERY_MS);
     // Let go before anything is expected: what closes the boros after the test waits for the store too.
     letGo();
+    await closing;
+    serving = undefined;
+
+    expect(codes).toEqual([EXIT_FAILED]);
+  });
+
+  it("goes on watching a commit that is stuck as boros closes, though no pass waited for it before", async () => {
+    const { clock, codes, open, app } = await serving1Minute();
+    const committing = Promise.withResolvers<void>();
+    const letGo = Promise.withResolvers<void>();
+    const seal = app.world.seal.bind(app.world);
+    app.world.seal = async (...asked) => {
+      committing.resolve();
+      await letGo.promise;
+      return seal(...asked);
+    };
+    letPassEnd = letGo.resolve;
+    await plan(app, stream, oneStep);
+    await committing.promise;
+    await waitOnTheClockUntil(() => open.passes().underWay === undefined);
+
+    const closing = open.close();
+    await waitOnTheClockUntil(() => open.passes().underWay !== undefined);
+    clock.advance(MS_PER_MINUTE + 1);
+    vi.advanceTimersByTime(LOOK_EVERY_MS);
+    letGo.resolve();
     await closing;
     serving = undefined;
 

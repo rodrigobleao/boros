@@ -1,4 +1,10 @@
 export { clipTo } from "./agent/ask-runtime.ts";
+export {
+  Closing,
+  giveUpLongWaitsOnClosing,
+  type IsWaitGivenUp,
+  WaitGivenUp,
+} from "./agent/closing.ts";
 export { FILES_OF_EACH_BRIEF } from "./agent/files-of-briefs.ts";
 export {
   type EffectRef,
@@ -33,6 +39,7 @@ export {
   type EndingOfGate,
   type EndingOfRound,
   type GateEvidence,
+  type GateOfRound,
   type GateRunner,
   MAX_FIRST_LINES_OF_GATE,
   MAX_FIRST_LINES_OF_GATE_CHARS,
@@ -90,7 +97,6 @@ export type {
   CodeMap,
   CodeMapRequest,
   Disk,
-  GateOfRound,
   GateRequest,
   IdSource,
   MarkLeft,

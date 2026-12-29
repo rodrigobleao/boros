@@ -89,6 +89,34 @@ describe("a check that GitHub ended before it judged the work", () => {
     expect(changed()).toEqual([`POST ${rerunOf(7)}`, `POST ${rerunOf(8)}`]);
   });
 
+  it("is run again by the number of its check run, which is the number of its job in GitHub Actions too", async () => {
+    const opened = await stage.open();
+    const { checks, project, changed } = checksOf(
+      opened,
+      [[cancelled("verify", 7)]],
+      {},
+      { again: { 7: [[passed("verify", 8)]] } },
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({ kind: "passed" });
+    expect(changed()).toEqual([expect.stringMatching(/^POST .*\/actions\/jobs\/7\/rerun$/)]);
+  });
+
+  it("is not run again once whoever waits for the checks gave up, and the question fails", async () => {
+    const opened = await stage.open();
+    const { checks, project, changed } = checksOf(opened, [[cancelled("verify", 7)]]);
+
+    await expect(checks.judge(project, COMMIT, () => true)).rejects.toThrow(
+      new Error(
+        `${NOT_JUDGED} the check verify ended as cancelled. Times it was run: 1. ${SEEN(7)} It was not run again: nobody waits for it any more.`,
+      ),
+    );
+    await expect(checks.judgeTrunk(project, COMMIT, () => true)).rejects.toThrow(
+      "nobody waits for it any more.",
+    );
+    expect(changed()).toEqual([]);
+  });
+
   it("is counted from the runs that GitHub lists, so a boros that starts again asks for no run too many", async () => {
     const spent = await stage.open();
     const runs = [cancelled("verify", 9), cancelled("verify", 7), cancelled("verify", 8)];

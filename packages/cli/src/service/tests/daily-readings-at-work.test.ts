@@ -3,13 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   finding,
+  listTroubles,
   parkedStream,
   projectToRead,
   RecordedTroubles,
   TEST_PROJECT,
+  waitForEver,
 } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RequestSchema, submit, work } from "../../commands/commands.ts";
+import { RequestSchema, submit, work, workUntilToldToStop } from "../../commands/commands.ts";
 import { waitOnTheClockUntil } from "../../testing/clock-wait.ts";
 import { afterAPaceOf } from "../../testing/witness.ts";
 import { type Serving, serve } from "../serve.ts";
@@ -75,6 +77,22 @@ describe("boros run", () => {
     expect(app.world.requests[0]?.purpose).toBe("propose");
     expect(app.world.log).toContain("merge maps");
     expect(await looks()).toMatchObject(READ_ONCE);
+  });
+
+  it("ends with no trouble and works at nothing when it is told to stop while the reading goes on", async () => {
+    const { app, asked, looks } = await shopWithDayToRead();
+    app.world.onPropose = waitForEver;
+    await submit(app, TEST_PROJECT, request);
+    const told = Promise.withResolvers<void>();
+    const working = workUntilToldToStop(app, dataDir, false, told.promise);
+    await waitOnTheClockUntil(() => asked().length === 1);
+
+    told.resolve();
+    await working;
+
+    expect(listTroubles(app.troubles)).toEqual([]);
+    expect(await looks()).toEqual([]);
+    expect(app.world.requests).toHaveLength(1);
   });
 
   it("works all the same when the reading fails", async () => {

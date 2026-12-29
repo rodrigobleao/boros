@@ -1,4 +1,5 @@
 import type { CommitId, GateOutcome, Place, StreamId } from "@boros/kernel";
+import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
@@ -7,9 +8,9 @@ export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Place } | GateRefusal;
 
 export interface RemoteChecks {
-  judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome>;
+  judge(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<GateOutcome>;
 
-  judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement>;
+  judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement>;
 }
 
 export async function remotelyChecked(

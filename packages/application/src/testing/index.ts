@@ -11,6 +11,7 @@ export { describeRemoteChecks } from "./checks-contract.ts";
 export type { ChecksUnderTest } from "./checks-under-test.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";
 export { type HandClock, handClock, sequentialIds, tickingClock } from "./clocks.ts";
+export { listTroubles, waitForEver } from "./closing-boros.ts";
 export { type CodeMapUnderTest, describeCodeMap, type MakeCodeMap } from "./code-map-contract.ts";
 export { FakeCodeOfBoros } from "./code-of-boros.ts";
 export { type CodeOfBorosUnderTest, describeCodeOfBoros } from "./code-of-boros-contract.ts";

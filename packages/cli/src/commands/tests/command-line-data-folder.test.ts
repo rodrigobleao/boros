@@ -19,7 +19,7 @@ const COMMANDS_THAT_TAKE_DATA_FOLDER: [words: string[], expected: CallsThatTakeD
     ({ app }, dataDir) => [
       ["loadSettings", dataDir, undefined],
       ["compose", { dataDir, project: SHOP, others: [], settings: TOLD_SETTINGS, listen: "127.0.0.1:8787" }],
-      ["work", app, dataDir, false],
+      ["workUntilToldToStop", app, dataDir, false, expect.any(Promise)],
     ],
   ],
   [["stop"], (_bench, dataDir) => [["stopAll", dataDir]]],

@@ -17,10 +17,11 @@ import type {
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
+import type { Closing } from "./agent/closing.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./agent/run-contract.ts";
 import type { EnderOfProcessesLeft } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
-import type { GateRunner } from "./gates/gate-runner.ts";
+import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
 import type { RemoteChecks } from "./gates/remote-checks.ts";
 import type { Examinable } from "./installation/checkup.ts";
@@ -29,7 +30,7 @@ import type { InstallationRecordKeeper } from "./installation/installation.ts";
 import type { Cursor, PlacedEvent } from "./log/cursor.ts";
 import type { Troubles } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
-import type { Container, GateSpec, ProjectConfig, ProjectDirectory } from "./project/project.ts";
+import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopKeeper } from "./queue/queue-stop.ts";
 import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
 import type { RehearsalTurns } from "./queue/rehearsal.ts";
@@ -334,8 +335,6 @@ export type Skills = {
 
 export const PATCH_VARIABLE = "BOROS_PATCH";
 
-export type GateOfRound = GateSpec & { readonly unheld?: boolean; readonly judgesNoWork?: boolean };
-
 export type GateRequest = {
   /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */
   readonly ref: EffectRef;
@@ -434,4 +433,5 @@ export type Application = {
   readonly isolation: Isolation;
   /** The parts of the installation that can look at themselves, in the order their findings are told. */
   readonly parts: readonly Examinable[];
+  readonly closing?: Closing;
 };

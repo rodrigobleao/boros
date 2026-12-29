@@ -108,7 +108,7 @@ function dullAnswers(app: Application): PartsOfCommandLine {
     }),
     waitForSignalToStop: async () => undefined,
     withPartsOfServing: (served) => served,
-    work: async () => undefined,
+    workUntilToldToStop: async () => undefined,
   };
 }
 
@@ -151,7 +151,7 @@ function recordCallsOfParts(calls: Call[], parts: PartsOfCommandLine): PartsOfCo
     thisMachine: recorded("thisMachine", parts.thisMachine),
     waitForSignalToStop: recorded("waitForSignalToStop", parts.waitForSignalToStop),
     withPartsOfServing: recorded("withPartsOfServing", parts.withPartsOfServing),
-    work: recorded("work", parts.work),
+    workUntilToldToStop: recorded("workUntilToldToStop", parts.workUntilToldToStop),
   };
 }
 

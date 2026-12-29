@@ -2,7 +2,15 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { isIPv6 } from "node:net";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, type Clock, recordStartOfBoros, saidBy, workUntilTold } from "@boros/application";
+import {
+  type Application,
+  type Clock,
+  Closing,
+  giveUpLongWaitsOnClosing,
+  recordStartOfBoros,
+  saidBy,
+  workUntilTold,
+} from "@boros/application";
 import { InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "../backups/daily-backups.ts";
@@ -114,7 +122,7 @@ export function addressOf(listen: string): { readonly host: string; readonly por
 }
 
 export async function serve(
-  app: Application,
+  composed: Application,
   dataDir: string,
   access: AccessFile,
   listen: string,
@@ -127,6 +135,8 @@ export async function serve(
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
   const lock = await acquireInstanceLock(dataDir);
+  const closing = new Closing();
+  const app = giveUpLongWaitsOnClosing(composed, closing);
   const wakes = new Wakes();
   const watch = new Watch(app, watching);
   const start = { version: VERSION, commit: app.startConditions?.borosCommit, at: app.clock.now() };
@@ -152,10 +162,10 @@ export async function serve(
   const restartToRunTakenCopy = async ({ whyBorosEnds }: TakenUpdate): Promise<undefined> => {
     const { close } = await door.promise;
     watching.ending.say(whyBorosEnds);
-    await close();
-    watching.ending.end(EXIT_TO_RUN_TAKEN_UPDATE);
+    // why: closing waits for the work to end, and the work waits for this moment of it; held by "ends when it takes a new version, once its work ended and the lock is free"
+    void close().finally(() => watching.ending.end(EXIT_TO_RUN_TAKEN_UPDATE));
   };
-  const working = workUntilTold(app, {
+  const working: Promise<void> = workUntilTold(app, {
     // The door opens once what a boros that died left under way is ended, and before the work.
     before: async () => {
       await recordStartOfBoros(app, start);
@@ -176,18 +186,22 @@ export async function serve(
         url,
         passes: () => watch.passesSoFar(),
         close: async () => {
-          const ended = Promise.all([
+          closing.beginClosing();
+          const endings = [
+            working,
             readings.stop(),
             dailyReadings.stop(),
             logWatch.stop(),
             backups?.stop(),
             trunkLooks?.stop(),
-          ]);
+            new Promise((resolve) => server.close(resolve)),
+          ];
           wakes.close();
           server.closeAllConnections();
           try {
-            await Promise.all([ended, new Promise((resolve) => server.close(resolve))]);
+            await Promise.all(endings);
           } finally {
+            await Promise.allSettled(endings);
             // Last, since what closing waits for may be stuck too, and then only the watch ends the process.
             watch.stop();
             lock.release();

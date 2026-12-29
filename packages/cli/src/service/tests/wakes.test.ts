@@ -22,6 +22,13 @@ function watching(wait: Promise<boolean>): { answer: boolean | undefined } {
 const after = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 describe("the wait of a boros that serves", () => {
+  it("tells work under way to look at once when it is closed", async () => {
+    const wakes = new Wakes();
+    const asked = wakes.asked();
+    wakes.close();
+    await expect(asked).resolves.toBeUndefined();
+  });
+
   it("goes on until the time given is over, and then says to work again", async () => {
     const waited = watching(new Wakes().wait(500));
     await after(499);

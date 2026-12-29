@@ -41,9 +41,9 @@ describeGateRunner("the world in memory", () => {
     return behaviourOf(command, seen);
   };
   const walkRound = world.onGates;
-  world.onGates = (request) => {
+  world.onGates = (request, isGivenUp) => {
     const [first] = request.gates;
-    if (first?.command[0] !== "stay") return walkRound(request);
+    if (first?.command[0] !== "stay") return walkRound(request, isGivenUp);
     countRun(first.name);
     return new Promise(() => {});
   };

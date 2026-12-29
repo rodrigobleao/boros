@@ -1,13 +1,14 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Application,
   type Asked,
   type Asker,
   askForWork,
+  Closing,
   type CommandResult,
   changedNothing,
   countWithNoun,
   gateRefusalBehindPark,
+  giveUpLongWaitsOnClosing,
   listStandingQueueStops,
   type PositionInEntryLine,
   type ProjectConfig,
@@ -29,7 +30,6 @@ import {
   StepPathsSchema,
   type StreamId,
   type StreamState,
-  timerDelayMs,
   totalTokens,
 } from "@boros/kernel";
 import { ScriptSchema } from "@boros/runtime-scripted";
@@ -47,7 +47,7 @@ import {
 import { showWhyParked } from "../reports/why-parked.ts";
 import { describeStoppedQueueForStatus } from "../reports/why-queue-stopped.ts";
 import { DailyReadings } from "../service/daily-readings.ts";
-import { startWakeTimer } from "../service/wakes.ts";
+import { startWakeTimer, Wakes } from "../service/wakes.ts";
 import {
   costShown,
   durationShown,
@@ -108,7 +108,23 @@ export function tell(
  * whose runtime refused work is not left behind: boros sleeps until the runtime takes work again.
  */
 export async function work(app: Application, dataDir: string, wait = false): Promise<void> {
+  await workUntilToldToStop(app, dataDir, wait, new Promise(() => {}));
+}
+
+export async function workUntilToldToStop(
+  composed: Application,
+  dataDir: string,
+  wait: boolean,
+  toldToStop: Promise<unknown>,
+): Promise<void> {
   const lock = await acquireInstanceLock(dataDir);
+  const closing = new Closing();
+  const wakes = new Wakes();
+  const app = giveUpLongWaitsOnClosing(composed, closing);
+  void toldToStop.then(() => {
+    closing.beginClosing();
+    wakes.close();
+  });
   try {
     await workUntilTold(app, {
       before: async () => {
@@ -116,7 +132,7 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
         await new DailyReadings(app).takeDueReadings();
       },
       // The sleep answers that there is work again. With nothing to sleep for, the work is over.
-      wait: (ms) => wait && ms !== undefined && sleep(timerDelayMs(ms), true),
+      wait: (ms) => wait && ms !== undefined && wakes.wait(ms),
       startWakeTimer,
     });
   } finally {
