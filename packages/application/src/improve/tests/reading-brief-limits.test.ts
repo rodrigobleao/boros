@@ -16,6 +16,7 @@ import {
   DISK_FULL,
   finding,
   HOUR_MS,
+  parkedStream,
   projectToRead,
   SINCE_READ,
   UNTIL_READ,
@@ -170,6 +171,18 @@ describe("the room of each part of the brief of a daily reading", () => {
     expect(histories.length).toBeLessThanOrEqual(MAX_HISTORIES_CHARS);
     expect(histories.length + Math.max(first.length, second.length)).toBeGreaterThan(MAX_HISTORIES_CHARS);
     const lines = rest.split("\n").filter((line) => line.startsWith("- other-"));
+    const list = lines.join("\n");
+    expect(list.length).toBeLessThanOrEqual(MAX_LIST_OF_STREAMS_CHARS);
+    expect(list.length + (lines[0]?.length ?? 0) + 1).toBeGreaterThan(MAX_LIST_OF_STREAMS_CHARS);
+  });
+
+  it("counts the breaks between the lines of the list of streams in its length", async () => {
+    const intent = filled("Sell books. ", 80);
+    const asked = Array.from({ length: 500 }, (_, index) =>
+      historyToldBy(`asked-${index}`, [[UNTIL_READ - 500 + index, { ...opened, intent }]]),
+    );
+    const opening = await openingOver([parkedStream("books"), ...asked]);
+    const lines = opening.split("\n").filter((line) => line.startsWith("- asked-"));
     const list = lines.join("\n");
     expect(list.length).toBeLessThanOrEqual(MAX_LIST_OF_STREAMS_CHARS);
     expect(list.length + (lines[0]?.length ?? 0) + 1).toBeGreaterThan(MAX_LIST_OF_STREAMS_CHARS);

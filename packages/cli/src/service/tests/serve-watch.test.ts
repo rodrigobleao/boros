@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXIT_FAILED } from "../../constants.ts";
 import { READING_EVERY_MS } from "../../shared/readings.ts";
 import { waitOnTheClockUntil } from "../../testing/clock-wait.ts";
+import { DAILY_READING_LOOK_EVERY_MS } from "../daily-readings.ts";
 import { WATCHING_EVERY_MS } from "../log-watch.ts";
-import { PROPOSING_EVERY_MS } from "../proposals.ts";
 import { type Serving, serve } from "../serve.ts";
 import type { Ending } from "../watch.ts";
 
@@ -87,7 +87,7 @@ async function serving1Minute(ports: { store?: WorkStore; underWay?: UnderWay } 
     { tokens: [] },
     "127.0.0.1:0",
     READING_EVERY_MS,
-    PROPOSING_EVERY_MS,
+    DAILY_READING_LOOK_EVERY_MS,
     WATCHING_EVERY_MS,
     watching,
   );

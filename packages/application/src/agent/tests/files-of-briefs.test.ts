@@ -151,15 +151,13 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
     "propose",
     [
       stepText("propose"),
-      ...inApplication(
-        "improve/propose",
-        "improve/rounds-of-asking",
-        "improve/proposal",
-        "improve/trunk-told",
-        "improve/evidence",
-      ),
-      ...inApplication("improve/evidence-fact", "improve/evidence-ladder"),
-      ...inApplication("improve/evidence-long", "improve/evidence-room", "shared/text", "agent/ask-runtime"),
+      ...inApplication("improve/daily-reading", "improve/rounds-of-asking"),
+      ...inApplication("improve/reading-brief", "improve/reading-histories", "improve/reading-mends"),
+      ...inApplication("improve/reading-answer", "improve/trunk-told", "reports/signal", "reports/reading"),
+      ...inApplication("recovery/analyst-brief", "recovery/rounds", "recovery/diagnose-brief"),
+      ...inApplication("briefs/failures-told", "briefs/past-limit-told", "log/who-ran"),
+      ...inApplication("shared/text", "agent/ask-runtime"),
+      inKernel("decision"),
     ],
   ],
 ];

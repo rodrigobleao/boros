@@ -76,10 +76,11 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   summary [--days <n>] [--json]
                           list what boros did over the last days (one by default): the signals of
                           what a person should look at, what the daily readings found behind
-                          them, what reached the trunk, what stopped, what ended above what its
-                          request lets into the trunk, what the planners took for granted, what
-                          boros asked for by itself, which boros runs, its starts and the updates
-                          of it that were refused, and what it consumed
+                          them, what reached the trunk, what stopped,
+                          what ended above what its request lets into the trunk, what the
+                          planners took for granted, what boros asked for by itself, which boros
+                          runs, its starts and the updates of it that were refused, and what it
+                          consumed
   history <stream>        show what happened to one stream, event by event: who asked for it,
                           runs, gates, tier, reviews, why it was parked, and what each session
                           consumed
@@ -161,8 +162,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           a stream must pass there too
   pullRequests            a GitHub pull request for each stream, as the record of what
                           entered the trunk and why; nobody approves it
-  improve                 lets boros ask work of the project by itself, from what it
-                          measured: perDay requests in 24 hours, open under way at once
+  improve                 has an agent read once a day what went wrong in the project, at
+                          the hour at, by the clock of zone; boros summary shows what it
+                          found, and nothing is opened from it
   selfUpdate              true when the boros of this installation runs the code of this
                           project's trunk; at most one of the projects of serve may say it
 

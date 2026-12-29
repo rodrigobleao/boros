@@ -30,8 +30,8 @@ kept of why it was opened.
   highest tier, and that tier is never one that boros takes into the trunk by itself. The kernel
   makes that policy, and the application holds the stream to it by its first event.
 - **The look in which a model proposes is no stream.** It is one run that reads the repository and
-  writes nowhere. It is named after the day and the number of requests boros made of itself so
-  far, and is found again by that name.
+  writes nowhere. A look is named after the hour it reads to, and is found again by that name.
+- **Since the daily reading, a model proposes no stream any more:** the owner is shown what it found.
 
 ## Consequences
 

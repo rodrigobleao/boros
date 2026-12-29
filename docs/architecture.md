@@ -128,7 +128,7 @@ The rows are the order of the folders, from the top.
 
 | Row  | Folder         | What lives there                                                                                  |
 | ---- | -------------- | ------------------------------------------------------------------------------------------------- |
-| 1    | `improve`      | What boros asks of itself: evidence, proposals, the daily reading, shelving of parked workspaces  |
+| 1    | `improve`      | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
 | 2    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 4    | `planning`     | The run that plans a request: its brief, its answer and its use case                              |
@@ -513,7 +513,7 @@ Whatever reads the last event of a stream, or what followed another, leaves it o
 `boros history` says it in one line.
 
 The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
-Work of no stream, as a proposal or a rehearsal, has its processes ended and is told to nobody.
+Work of no stream, as a daily reading or a rehearsal, has its processes ended and is told to nobody.
 So has the work of a stream whose log cannot be read, and that stream is told at the first start of boros after its log is mended.
 
 ## A step that keeps failing
@@ -814,6 +814,8 @@ Some things go wrong and stop no work:
 
 - a place where work is asked that could not be read
 
+- a daily reading that could not be taken, and each finding of one that was dropped
+
 - a pull request that could not be opened
 
 - a stream whose log holds an event that cannot be read
@@ -842,7 +844,7 @@ It is not a log: what went well, and what boros is doing, are not said there.
 A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
 The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
-While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst or proposal starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
+While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst or daily reading starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
 Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out, and so is the wait for the checks at the remote.
 When the first of a line has its gates to run on top of the trunk, they wait for room, and the streams behind it wait with it.
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
@@ -1500,68 +1502,51 @@ One that would be a request but has an empty title is ignored too, and said once
 
 ## Work that boros asks of itself
 
-A project may let boros ask work of it by itself, with `improve` in its file.
-boros then looks at the work of the project when `boros run` starts and every hour while it serves, and asks for small changes that it carries out like any other request.
-A project that does not say so is never asked anything, but for the project of boros itself when a queue stops, as the last point below says.
+No model opens a stream.
+In a project whose file says `improve`, an agent reads once a day what went wrong and says what is behind it, and the owner decides what becomes of that.
+A project that does not say so is read by nobody.
+The one piece of work that boros asks by itself is for a queue that stopped, as the last point below says, and code writes it.
 
-- **What it looks at.**
-  A program reads the log of the project over the last seven days and writes what it finds as facts, one a line, kind by kind, what tells the most first:
-  - the streams that were parked, why, and how often
+- **When.**
+  `packages/cli/src/service/daily-readings.ts` looks for a reading that is due before `boros run` works, and when boros starts to serve and every `DAILY_READING_LOOK_EVERY_MS` after that.
+  A look that finds none due reads the looks that the store keeps of the project, and no log of a stream.
+  `at` in `improve` is the hour of the reading, by the clock of `zone`, a name as `America/Sao_Paulo`; left out, they are `DEFAULT_HOUR_OF_READING` and `DEFAULT_ZONE_OF_READING`.
+  An hour that the clock says twice on the day it goes back counts at its first, and one that it skips on the day it goes forward counts as the one of the day before.
+  `perDay` and `open`, which bounded what a model proposed, are still read and bind nothing.
 
-  - the gates that refused work, by name, in how many streams, and the first words of what each said the last time, with the ones that passed when asked again
+- **Which days.**
+  `packages/application/src/improve/daily-reading.ts` takes a reading up to the last time that this clock said this hour, whenever boros gets to it, so a boros that starts again the same day finds the same instant.
+  A reading is due when none is recorded with that end or a later one, and it begins where the last one ended, at the most `MOST_DAYS_READ` days earlier: a machine that was off reads once for all the days it missed.
+  The first of a project is of one day.
+  Its runs are named after its end, so one that a killed boros left is found again and not asked twice.
+  It takes from the log only what happened up to that end, so an answer that is found again is judged against the text that was given.
 
-  - what reviews found, by file
+- **Which signals.**
+  Those of the days, less the known ones.
+  A signal is known when a finding of a reading that ended in the `DAYS_A_CAUSE_STAYS_KNOWN` days before rested on the same cause: the same test file, or stops that the signals count as of one cause.
+  A costly session is never known.
+  When no signal is left no agent is asked, and a quiet reading is recorded, with how many were known.
 
-  - the streams handed to the rescue
-
-  - the streams that took more sessions than their steps ask for, with the minutes of their sessions and gates, and their wait in the queue apart when it was most of their time and a minute or more
-
-  - the runs that ended without their work, by what they said, but for those of a stream that was parked after them with their words, or by an analyst that stopped it when the ladder had ended on their words, which its park tells
-
-  - what boros asked for itself before
-
-  - the numbers of the report
-
-  - last, a few lines of what planners took for granted, only in streams that were then parked, sent back by a review or rescued
-
-  What the planner of a divided stream took for granted is told of that stream when it was one of its parts that was parked, sent back or rescued.
-  A run that was repeated is no fact by itself: it is told with the gate or the file that caused it.
-  Each kind has its share of the text, so the kind with the most facts does not crowd out the others, and a kind that does not use its share leaves it to the next.
-  Within a kind the most frequent or the most recent comes first.
-  No model writes any of it.
-  Each fact starts with its key, up to the mark, `»` with a space on each side: its kind and what it is about, such as the stream and the reason of a park, a gate or the file of a finding.
-  What moves between two looks at the same trouble, a count, the last words or where a stream is now, comes after the mark.
-  The same log gives the same text all through a day, and the text never passes its size.
-  Troubles are not among the facts: nothing keeps them.
-
-- **Who proposes.**
+- **Who reads.**
   One run, by the route `propose` of the policy, or whoever plans when none is named.
   It reads the repository of the project itself, where no file is checked out, and may write nowhere.
-  It answers with requests, or with none: a name, an intent in the words a request is written in, and the facts it rests on.
-  When nothing went wrong in the window, no run is made.
+  It is told the signals by number, the stops, the starts and the newest rounds of each stream that they name, and the streams in which something happened in those days or the `DAYS_LOOKED_AT_BEFORE` before, where a mend may be found.
+  Each part has a length of its own, a constant with a name, and what is left out is said in a line.
+  A run that ended without an answer records no reading, so the days stay due, and that end is asked about by `MAX_ROUND_RUNS` runs at most, but for one that goes to the route used while its own is held.
+  Nothing is asked while the disk is short.
 
-- **What code does with the answer.**
-  A proposal that quotes none of the facts is dropped, and so is one whose facts all found a stream of boros's own before.
-  A fact is known by its key, what it is about, so a count that grows makes no new fact.
-  So the key of a fact may not change, and the words after it may: a stream of boros's own keeps its facts word for word, and a key that changed would let the same request be made once more.
-  The others become streams named `improve-` and the name, opened together or not at all, by the system, each saying the facts it rests on.
-  A name that a stream already has is not opened again.
-  What was dropped is told as a trouble.
-
-- **The bounds are counts.**
-  `perDay` is the most requests that boros makes of itself in any 24 hours, and `open` is how many streams of its own may have work ahead at once: neither in the trunk nor parked.
-  A request that was divided is one request of the day, however many parts it has; the stream that was divided has no work ahead, and each of its parts does until it is over.
-  A stream opened for a stopped queue is opened whatever they say, and counts in both for the proposals after it.
-  A parked one holds no place, whatever it was parked for: a parked stream is over, and boros waits for nobody.
-  A look is named after its day and the number of requests boros made of itself so far, and its run is found again by that name: one that opened nothing is not taken again that day.
-  A run that ended without an answer is followed by one more, and never by a third.
-  When the proposer names a route to use while its own is held, a look that goes there may take one run more, and one whose two routes are held waits for the first of them, as any other work does.
-  Each run is recorded with what it consumed, whatever it came to, and an answer that was read once opens nothing when it is found again.
+- **What a program does with the answer.**
+  It keeps `MAX_FINDINGS_OF_READING` findings at most.
+  One that names no signal it was told, or whose quote is not in the history of a stream that its signals name, is dropped; a quote found only in the list of the other streams does not count.
+  A stream that it says mends the cause and that is not in that list counts as none, and a finding that something mends already loses its proposal.
+  The reading is recorded with its days, its signals, its findings and what it could not explain.
+  It opens no stream and no issue, and wakes no work.
+  A reading that fails stops neither those of the other projects nor the work, and is told as a trouble, as is each finding that was dropped.
 
 - **The fences.**
   A stream that boros opened for itself is read by the reviewer before the trunk, whatever its tier.
   A change of it that touches what decides how a change is checked, or what tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner lets it in.
-  Both hold whatever the policy says of other work, and a request of boros's own never names an `autonomy`: a proposal that tries has none.
+  Both hold whatever the policy says of other work, and a request of boros's own names no `autonomy`.
 
 - **What stopped a queue.**
   When one cause stops the queue of a project, boros asks one piece of work of itself for it, in the transaction that records the stop, by `packages/application/src/queue/own-work-for-stop.ts`.
@@ -1573,37 +1558,8 @@ A project that does not say so is never asked anything, but for the project of b
   A parked one stands too, since it may wait for its owner.
   One that was divided stands for as long as its last part does.
 
-### The daily reading
-
-The application can also read, once a day, what went wrong in a project, and say what is behind it: `packages/application/src/improve/daily-reading.ts`.
-Nothing calls it yet but its tests.
-A reading opens no stream and no issue.
-
-- **Which days.**
-  `at` in `improve` is the hour of the reading, `07:00` when the file does not say, by the clock of `zone`, a name as `America/Sao_Paulo`, `UTC` when the file does not say.
-  A reading ends at the last time that this clock said this hour, whenever boros gets to it, so a boros that starts again the same day finds the same instant.
-  An hour that the clock says twice on the day it goes back counts at its first, and one that it skips on the day it goes forward counts as the one of the day before.
-  A reading is due when none is recorded with that end or a later one, and it begins where the last one ended, at the most 7 days earlier: a machine that was off reads once for all the days it missed.
-  The first of a project is of one day.
-  It takes from the log only what happened up to its end, so a run found again after a crash is judged against the text it was given.
-
-- **Which signals.**
-  Those of the days, less the known ones.
-  A signal is known when a finding of a reading that ended in the 7 days before rested on the same cause: the same test file, or stops that the signals count as of one cause.
-  A costly session is never known.
-  When no signal is left no agent is asked, and a quiet reading is recorded, with how many were known.
-
-- **What the reader is told.**
-  The signals by number, the stops, the starts and the newest rounds of each stream that they name, and the streams in which something happened in those days or the two before, where a mend may be found.
-  Each part has a length of its own, a constant with a name, and what is left out is said in a line.
-  It runs as a proposal does: by the route of `propose`, only reading, with the second run and the other route that a proposal has, and with nothing asked while the disk is short.
-
-- **What is kept of its answer.**
-  Three findings at most.
-  One that names no signal it was told, or whose quote is not in the history of a stream that its signals name, is dropped and told as a trouble; a quote found only in the list of the other streams does not count.
-  A stream that it says mends the cause and that is not in that list counts as none, and a finding that something mends already loses its proposal.
-  The reading is recorded with its days, its signals, its findings and what it could not explain.
-  A run that ended without an answer records no reading, so the days stay due, and that end is asked about by two runs at most, but for one that goes to the other route.
+The look in which a model proposed streams is not in use: `packages/application/src/improve/propose.ts`, `proposal.ts` and the files beside them whose names start with `evidence` are called by their tests alone.
+They stay until the owner changes the text of `.claude/skills/agent-texts` that names two of them.
 
 ### What is shown of that work
 
@@ -2116,6 +2072,10 @@ It says on the error output which pass, since when and for how long.
 The service of macOS then starts it again, and the next boros finds what was under way in the log.
 `GET /v1/service` says the same while boros lives, in `lastPassEndedMsAgo`: how long ago the last pass ended, left out until one has.
 A number that keeps growing says that the work stopped making passes, even while the API answers.
+
+Closing a boros that serves waits for the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk that are under way, so nothing asks the projects, the inbox or the store for them after it.
+The work is watched until then, so a boros that is stuck as it closes ends too.
+It waits for no run of a stream: a run is a job that outlives boros, goes on in its own processes, and the next boros finds it again.
 
 The tests hold boros to this, with nothing kept in step by hand.
 `mortal`, in the testing support of the application, lets the process die before and after every call of every port, and a new process go on over the same store and the same world, once what the dead one had asked for has ended.

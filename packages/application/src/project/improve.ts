@@ -1,19 +1,10 @@
 import { z } from "zod";
 
 const MIN_PROPOSALS_PER_DAY = 1;
-
-/** One small change is what a person reads in a morning, and what the trunk takes without a clash. */
 const DEFAULT_PROPOSALS_PER_DAY = 1;
-
-/** More requests than this in a day is boros working for itself and no longer for its project. */
 const MAX_PROPOSALS_PER_DAY = 6;
-
 const MIN_OWN_STREAMS_OPEN = 1;
-
-/** A change that boros asked for is judged by what is measured after it, so one is under way at a time. */
 const DEFAULT_OWN_STREAMS_OPEN = 1;
-
-/** Past this the changes that boros asked for clash with each other more than they improve anything. */
 const MAX_OWN_STREAMS_OPEN = 4;
 
 const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -25,20 +16,15 @@ function refuseUnknownTimeZone(zone: string, context: z.core.$RefinementCtx<stri
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
   } catch {
-    context.addIssue({
-      code: "custom",
-      message: `No time zone is known by the name ${JSON.stringify(zone)}: write one as America/Sao_Paulo or UTC.`,
-    });
+    context.addIssue(
+      `No time zone is known by the name ${JSON.stringify(zone)}: write one as America/Sao_Paulo or UTC.`,
+    );
   }
 }
 
-/**
- * How much boros may ask of a project by itself. It is bounded by counting, and by nothing else:
- * `perDay` is the most requests it makes in any 24 hours, and `open` is how many of them may have
- * work ahead at once. While that many are neither in the trunk nor parked, it proposes nothing.
- */
 export const ImproveSchema = z
   .strictObject({
+    // why: a project file written before the daily reading says these two, and they bind nothing any more; held by "is read at the default hour when its file says only perDay and open, which bind nothing"
     perDay: z
       .number()
       .int()

@@ -12,6 +12,7 @@ const SAO_PAULO = "America/Sao_Paulo";
 const KOLKATA = "Asia/Kolkata";
 const NEW_YORK = "America/New_York";
 const ST_JOHNS = "America/St_Johns";
+const MOSCOW = "Europe/Moscow";
 
 describe("the last time that a clock said the hour of the reading", () => {
   it.each([
@@ -34,6 +35,10 @@ describe("the last time that a clock said the hour of the reading", () => {
     ["behind UTC by a part of an hour", ST_JOHNS, "2026-12-27T12:00:00Z", "2026-12-27T10:30:00.000Z"],
   ])("is by the clock of the zone: one %s", (_which, zone, now, came) => {
     expect(lastHour(now, "07:00", zone)).toBe(came);
+  });
+
+  it("is of the day that the zone had then, where the clock was further ahead of UTC than it is now", () => {
+    expect(lastHour("2012-06-30T20:00:00Z", "00:00", MOSCOW)).toBe("2012-06-30T20:00:00.000Z");
   });
 
   it("holds the minutes of the hour", () => {

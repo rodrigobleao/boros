@@ -43,7 +43,7 @@ The tests of the kernel (`#1999`).
 
 Reading the trunk (`#2000`).
 
-- It is for a project that names `checks`, and runs when boros starts and every hour, beside the look in which boros proposes (`packages/cli/src/service/proposals.ts`).
+- It is for a project that names `checks`, and runs when boros starts and every hour, beside the looks for a daily reading (`packages/cli/src/service/daily-readings.ts`).
 - It asks `standing` (`docs/design/forge.md`) of the commit of each `StreamMerged` of the last day, the newest first, and keeps nothing between two looks.
 - Red is red twice: the forge lists two runs of one check on that commit, and both refused.
 - The count is read at the forge, as `judge` already counts the runs of a check (`checks.ts:188`).

@@ -113,15 +113,17 @@ const NO_INTERVIEW_ANSWER = "The scripted runtime interviews only with an answer
 
 export const PROPOSALS_VARIABLE = "BOROS_SCRIPTED_PROPOSALS";
 
-function answerProposalsWrittenInProject(request: RunRequest): RunEnding {
+const NO_FINDING = { findings: [], unexplained: [] };
+
+function answerReadingWrittenInProject(request: RunRequest): RunEnding {
   const written = request.environment[PROPOSALS_VARIABLE];
-  if (written === undefined) return { kind: "answered", answer: { proposals: [] } };
+  if (written === undefined) return { kind: "answered", answer: NO_FINDING };
   try {
     return { kind: "answered", answer: JSON.parse(written) };
   } catch {
     return {
       kind: "failed",
-      why: `The scripted runtime proposes only what the variable ${PROPOSALS_VARIABLE} says in JSON.`,
+      why: `The scripted runtime reads the days only as the variable ${PROPOSALS_VARIABLE} says in JSON.`,
     };
   }
 }
@@ -197,7 +199,7 @@ async function outcomeOfRequestByPurpose(
     case "replan":
       return { ending: answerNewPlanHeldByIntent(request) };
     case "propose":
-      return { ending: answerProposalsWrittenInProject(request) };
+      return { ending: answerReadingWrittenInProject(request) };
     case "diagnose":
       return { ending: answerDiagnosisWithScriptedDiagnoser(request) };
     case "analyze":

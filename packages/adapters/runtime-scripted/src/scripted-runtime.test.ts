@@ -181,27 +181,28 @@ describe("the scripted runtime", () => {
     });
   });
 
-  it("proposes what the project wrote in its variable, nothing without it, and fails on what is no JSON", async () => {
+  it("answers a daily reading with what the project wrote in its variable, with no finding without it, and fails on what is no JSON", async () => {
     const asked = (environment: Record<string, string>) =>
       runtime.start(
         runRequest({
           path: workspace,
           purpose: "propose",
           access: "read",
-          instructions: "The facts.",
+          instructions: "The signals.",
           environment,
         }),
       );
-    const written = { proposals: [{ name: "fix-tests", intent: "{}", evidence: ["a fact"] }] };
+    const written = { findings: [{ signals: ["S1"], cause: "The disk is full." }], unexplained: ["S2"] };
 
     expect((await asked({ BOROS_SCRIPTED_PROPOSALS: JSON.stringify(written) })).ending).toEqual({
       kind: "answered",
       answer: written,
     });
-    expect((await asked({ OTHER: "{}" })).ending).toEqual({ kind: "answered", answer: { proposals: [] } });
+    const none = { findings: [], unexplained: [] };
+    expect((await asked({ OTHER: "{}" })).ending).toEqual({ kind: "answered", answer: none });
     expect((await asked({ BOROS_SCRIPTED_PROPOSALS: "fix the tests" })).ending).toEqual({
       kind: "failed",
-      why: "The scripted runtime proposes only what the variable BOROS_SCRIPTED_PROPOSALS says in JSON.",
+      why: "The scripted runtime reads the days only as the variable BOROS_SCRIPTED_PROPOSALS says in JSON.",
     });
     expect(PROPOSALS_VARIABLE).toBe("BOROS_SCRIPTED_PROPOSALS");
   });

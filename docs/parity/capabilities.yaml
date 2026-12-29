@@ -147,9 +147,9 @@ capabilities:
     capability: Lessons, sweeps, nightly grooming and detectors.
     status: reshaped
     becomes: >-
-      A loop that a project turns on: a program reads facts from its log, a model proposes requests that
-      must quote them, and two counts bound how many are opened and under way. A metric for each change
-      and an automatic revert are not built.
+      A reading that a project turns on, once a day: a program finds signals in its log, a model says
+      what is behind the new ones, with a quote that the program looks for, and the owner decides. Nothing
+      is opened from it. A metric for each change and an automatic revert are not built.
 
   - id: rescue
     capability: Rescue by a stronger model, a judge and a recovery ladder.

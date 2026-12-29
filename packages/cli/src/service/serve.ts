@@ -15,8 +15,8 @@ import {
   type TrunkFollowedWhileServing,
   takeReadyCopyOrElse,
 } from "../updates/self-updates.ts";
+import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "./daily-readings.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
-import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { Shelvings } from "./shelvings.ts";
 import { startWakeTimer, Wakes } from "./wakes.ts";
 import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts";
@@ -34,7 +34,7 @@ const MAX_PORT = 65_535;
 
 export const USUAL_PACES = [
   READING_EVERY_MS,
-  PROPOSING_EVERY_MS,
+  DAILY_READING_LOOK_EVERY_MS,
   WATCHING_EVERY_MS,
   SERVING_WATCH,
   BACKUP_LOOK_EVERY_MS,
@@ -113,29 +113,13 @@ export function addressOf(listen: string): { readonly host: string; readonly por
   return { host: host.replace(/^\[(.*)\]$/, "$1"), port };
 }
 
-/**
- * Serves the API and works, as the one boros of a data folder, until it is closed. What is asked of
- * the projects outside boros is read when it starts and then every `readingEveryMs`, and what
- * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. Where
- * the log ends is read every `watchingEveryMs`, so that what another process wrote to the store, such
- * as an order of the command line, wakes the work as a call of the API does. Its database, at
- * `<dataDir>/boros.db`, is backed up once a day into the folder of backups of the data folder, unless
- * the policy keeps no backup: whether one is due is looked at every `backupLookEveryMs`. The streams
- * that stopped for long give the folders of their workspaces back while nothing works. A pass of the
- * work that is under way for longer than the policy allows ends the process, so that the service
- * starts boros again. Closing ends once the reading, the look, the watch of the log and the backup
- * under way have ended, so nothing asks the projects, the inbox or the store for them after it. The
- * work is watched until then, so a boros that is stuck as it closes ends too. Closing does not wait
- * for a run under way: a run is a job that outlives boros, goes on in its own processes, and the next
- * boros finds it again.
- */
 export async function serve(
   app: Application,
   dataDir: string,
   access: AccessFile,
   listen: string,
   readingEveryMs: number = READING_EVERY_MS,
-  proposingEveryMs: number = PROPOSING_EVERY_MS,
+  dailyReadingLookEveryMs: number = DAILY_READING_LOOK_EVERY_MS,
   watchingEveryMs: number = WATCHING_EVERY_MS,
   watching: Watching = SERVING_WATCH,
   backupLookEveryMs: number = BACKUP_LOOK_EVERY_MS,
@@ -177,8 +161,7 @@ export async function serve(
       const url = await listening(server, host, port);
       // What is asked of the projects outside boros is read now and then, and wakes the work.
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
-      // So is the work of the projects, in which boros finds what to ask of them by itself.
-      const proposals = new Proposals(app).every(proposingEveryMs, () => wakes.wake());
+      const dailyReadings = new DailyReadings(app).lookEvery(dailyReadingLookEveryMs);
       // And what another process wrote to the store, which nothing else would tell this one.
       const logWatch = watchTheLog(app, watchingEveryMs, () => wakes.wake());
       // And the database is backed up when its daily backup is due.
@@ -194,7 +177,7 @@ export async function serve(
         close: async () => {
           const ended = Promise.all([
             readings.stop(),
-            proposals.stop(),
+            dailyReadings.stop(),
             logWatch.stop(),
             backups?.stop(),
             trunkLooks?.stop(),

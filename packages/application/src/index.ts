@@ -45,8 +45,8 @@ export {
   type RemoteChecks,
   type TrunkJudgement,
 } from "./gates/remote-checks.ts";
+export { takeDailyReading } from "./improve/daily-reading.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
-export { type Proposed, propose } from "./improve/propose.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";
 export {
   canWork,

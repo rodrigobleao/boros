@@ -85,6 +85,7 @@
     "packages/cli/src/scenarios/scenario.test.ts",
     "packages/cli/src/scenarios/self-update-scenario.test.ts",
     "packages/cli/src/updates/tests/self-updates-rehearsal-scenario.test.ts",
+    "packages/cli/src/service/tests/daily-readings-at-work.test.ts",
     "packages/cli/src/service/tests/serve-backups.test.ts",
     "packages/cli/src/service/tests/serve-checkup.test.ts",
     "packages/cli/src/service/tests/serve-idle.test.ts",

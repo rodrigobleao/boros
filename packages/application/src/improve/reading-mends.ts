@@ -22,6 +22,10 @@ function describeWhereStreamIs(history: History): string {
   return state.status === "merged" || state.status === "divided" ? state.status : "under way";
 }
 
+function tellFirstWordsOfRequest(request = ""): string {
+  return clipTo(oneLine(request), MAX_REQUEST_TOLD_CHARS);
+}
+
 type StreamHeardOf = { readonly stream: StreamId; readonly lastEventAt: number; readonly history: History };
 
 function listStreamsHeardOf(histories: readonly History[]): StreamHeardOf[] {
@@ -35,7 +39,7 @@ export function tellStreamsOfLately(histories: readonly History[], { since }: Da
     .filter(({ lastEventAt }) => lastEventAt >= since - DAYS_LOOKED_AT_BEFORE * MS_PER_DAY)
     .sort((one, other) => other.lastEventAt - one.lastEventAt);
   const lines = lately.map(({ stream, history }) => {
-    const request = clipTo(oneLine(intentOfRequest(history) ?? ""), MAX_REQUEST_TOLD_CHARS);
+    const request = tellFirstWordsOfRequest(intentOfRequest(history));
     return `- ${stream}, ${describeWhereStreamIs(history)}: ${request}`;
   });
   const fitting = keepFirstTextsThatFit(lines, "\n", MAX_LIST_OF_STREAMS_CHARS);

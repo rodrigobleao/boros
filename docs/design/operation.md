@@ -101,7 +101,7 @@ The command line and the card:
 
 - Telling the owner by itself when the answer turns to `warn` or `fail`.
 - A trouble that ended: `troubles-shown` was asked to keep the open ones, with when each was first and last told.
-- Troubles among the facts that the session of a proposal reads.
+- Troubles among what a daily reading is told.
 - Cutting or rotating the service log.
 
 ## Not settled

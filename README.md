@@ -289,12 +289,15 @@ trunk in one session.
   that it took it and how it ended, and closes it when the work is in the trunk.
 - **Pull requests.** `"pullRequests": { "repository": "acme/shop" }` opens one for each stream, as the
   record of what entered the trunk and why. Nobody approves it, and no stream waits for it.
-- **Work that boros asks of itself.** `"improve": { "perDay": 2, "open": 1 }` lets boros propose small
-  changes from what it measured in the log of the project, and carry them out like any request. Such a
-  change is always read by the reviewer, and one that touches what judges it enters only by its owner.
-  When one cause stops the queue of a project, boros asks one such change of the project that says
-  `selfUpdate`, with or without `improve`, so that what stopped it is mended. It tells the owner of the
-  stopped project once, at the address in `notices`, with what the command printed first.
+- **A daily reading.** `"improve": { "at": "07:00", "zone": "America/New_York" }` has boros read, once a
+  day at that hour, what went wrong in the project since the reading before. When something in it is new,
+  an agent looks for the cause, and `boros summary` shows three findings at most, each with its quote.
+  boros opens nothing from them: the owner decides.
+- **Work that boros asks of itself.** When one cause stops the queue of a project, boros asks one change
+  of the project that says `selfUpdate`, with or without `improve`, so that what stopped it is mended.
+  Such a change is always read by the reviewer, and one that touches what judges it enters only by its
+  owner. boros tells the owner of the stopped project once, at the address in `notices`, with what the
+  command printed first.
 - **The API and the service.** `boros serve` works on what it is asked and serves the HTTP API on
   `127.0.0.1:8787`, with its document at `/v1/openapi.json`. It listens only on this machine: `--listen`
   may name `localhost`, an address in 127.0.0.0/8 or `[::1]`, and anything else is refused at start. A

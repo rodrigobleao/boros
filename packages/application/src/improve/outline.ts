@@ -28,7 +28,6 @@ export const ProjectOutlineSchema = z.object({
   checks: AtForge.optional(),
   /** Present when each change of the project is recorded in a pull request. */
   pullRequests: AtForge.optional(),
-  /** Present when boros asks work of the project by itself: how much in a day, and how many at once. */
   improve: ImproveSchema.optional(),
   /** Whether the end of each stream of the project is told somewhere outside boros. */
   notices: z.boolean(),

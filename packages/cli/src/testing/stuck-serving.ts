@@ -2,8 +2,8 @@ import { AccessFileSchema } from "@boros/api";
 import type { WorkStore } from "@boros/application";
 import { handClock, MemoryStore, TEST_POLICY, testApplication } from "@boros/application/testing";
 import { MS_PER_MINUTE } from "@boros/kernel";
+import { DAILY_READING_LOOK_EVERY_MS } from "../service/daily-readings.ts";
 import { WATCHING_EVERY_MS } from "../service/log-watch.ts";
-import { PROPOSING_EVERY_MS } from "../service/proposals.ts";
 import { serve } from "../service/serve.ts";
 import { PROCESS_ENDING } from "../service/watch.ts";
 import { READING_EVERY_MS } from "../shared/readings.ts";
@@ -42,7 +42,7 @@ await serve(
   AccessFileSchema.parse({}),
   "127.0.0.1:0",
   READING_EVERY_MS,
-  PROPOSING_EVERY_MS,
+  DAILY_READING_LOOK_EVERY_MS,
   WATCHING_EVERY_MS,
   watching,
 );

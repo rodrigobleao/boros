@@ -17,15 +17,15 @@ function listSignalsExplainedLately(readings: readonly Reading[], { until }: Day
     .flatMap(({ signals }) => signals);
 }
 
-function isOnCauseOf(signal: Signal, explained: Signal, histories: Histories): boolean {
+function isCauseUnknown(signal: Signal, explained: readonly Signal[], histories: Histories): boolean {
   switch (signal.kind) {
     case "costly_session":
-      return false;
+      return true;
     case "refused_test_file":
-      return explained.kind === "refused_test_file" && explained.path === signal.path;
+      return !explained.some((one) => one.kind === "refused_test_file" && one.path === signal.path);
     case "waited_for_person":
     case "parked_streams":
-      return "reason" in explained && areSignalsOfOneCause(histories, signal, explained);
+      return !explained.some((one) => "reason" in one && areSignalsOfOneCause(histories, signal, one));
   }
 }
 
@@ -36,6 +36,6 @@ export function leaveOutKnownSignals(
   histories: Histories,
 ): SignalsToRead {
   const explained = listSignalsExplainedLately(readings, days);
-  const unread = signals.filter((signal) => !explained.some((one) => isOnCauseOf(signal, one, histories)));
+  const unread = signals.filter((signal) => isCauseUnknown(signal, explained, histories));
   return { unread, known: signals.length - unread.length };
 }

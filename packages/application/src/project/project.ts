@@ -277,11 +277,6 @@ export const ProjectConfigSchema = z
     pullRequests: z
       .strictObject({ repository: z.string().regex(GITHUB_REPOSITORY).max(MAX_REPOSITORY_CHARS) })
       .optional(),
-    /**
-     * Lets boros ask work of this project by itself: small changes that it proposes from what it
-     * measured in the work of the project, and carries out like any other request. Left out,
-     * boros never proposes anything for the project.
-     */
     improve: ImproveSchema.optional(),
     selfUpdate: z.boolean().optional(),
   })

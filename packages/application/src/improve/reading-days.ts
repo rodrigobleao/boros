@@ -5,13 +5,13 @@ import type { Days } from "../reports/signal.ts";
 
 export const MOST_DAYS_READ = 7;
 
-const OFFSET_FROM_UTC = /GMT([+-])(\d{2}):(\d{2})$/;
+const OFFSET_FROM_UTC = /GMT([+-])(\d{2}):(\d{2})/g;
 
 type HourOfReading = Pick<Improve, "at" | "zone">;
 
 function readOffsetOfZone(zone: string, instant: number): number {
   const format = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" });
-  const [, sign = "+", hours = 0, minutes = 0] = OFFSET_FROM_UTC.exec(format.format(instant)) ?? [];
+  const [[, sign = "", hours = 0, minutes = 0] = []] = format.format(instant).matchAll(OFFSET_FROM_UTC);
   const offsetMinutes = Number(hours) * MINUTES_PER_HOUR + Number(minutes);
   return Number(`${sign}1`) * offsetMinutes * MS_PER_MINUTE;
 }

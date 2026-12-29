@@ -7,16 +7,13 @@ import {
   type FakeEnding,
   FakeInbox,
   MemoryStore,
-  measured,
-  openOwn,
-  proposal,
   RecordedTroubles,
   TEST_PROJECT,
   type TestApplication,
   testApplication,
   waitingRequest,
 } from "@boros/application/testing";
-import { InstantSchema, StreamIdSchema } from "@boros/kernel";
+import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOCK } from "../../commands/compose.ts";
 import { LOCK_FILE } from "../../constants.ts";
@@ -175,29 +172,6 @@ describe("a boros that serves", () => {
     expect(closed).toBe(false);
     held.resolve();
     expect(await closing).toEqual(["asked-1"]);
-  });
-
-  it("works on what a later look asked of a project by itself, and looks no more once it is closed", async () => {
-    const parked = "parked: broken, attempts_exhausted » 1 time. The last time: No try of the step passed.";
-    const { app, asked } = await measured({ perDay: 6, open: 1 }, [proposal("one", [parked])]);
-    // A stream of its own has work ahead, so the first look asks nothing: the request comes when it is in the trunk.
-    await openOwn(app, StreamIdSchema.parse("improve-zero"), ["a fact"]);
-    const troubles = new RecordedTroubles();
-    const open = await serve({ ...app, troubles }, dataDir, access, "127.0.0.1:0", POLL_MS, POLL_MS);
-    serving = open;
-    await waitOnTheClockUntil(() => merged(app, "improve-one"));
-    expect(app.world.log.indexOf("merge improve-zero")).toBeLessThan(
-      app.world.log.indexOf("plan improve-one"),
-    );
-    expect(asked()).not.toEqual([]);
-
-    // Each look tells the troubles of what it proposed for the project, also when nothing went wrong.
-    const looks = () => troubles.told.filter(({ about }) => about.startsWith("what boros proposes")).length;
-    await open.close();
-    serving = undefined;
-    const looked = looks();
-    await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
-    expect(looks()).toBe(looked);
   });
 
   it("carries out what its API is asked while the run of another stream goes on", async () => {

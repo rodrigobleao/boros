@@ -101,12 +101,17 @@ export function judgeReadingAnswer(answer: ReadingAnswer, told: ToldToReader): J
   for (const each of answer.findings) {
     const said = JSON.stringify(clipTo(oneLine(each.happened), MAX_FINDING_NAMED_CHARS));
     const judgement = judgeFinding(each, told);
-    if (judgement.kind === "dropped") {
-      problems.push(`The finding ${said} was dropped: ${judgement.why}.`);
-    } else if (findings.length === MAX_FINDINGS_OF_READING) {
-      problems.push(`The finding ${said} was left out: a reading keeps ${MAX_FINDINGS_OF_READING} at most.`);
-    } else {
-      findings.push(judgement.finding);
+    switch (judgement.kind) {
+      case "dropped":
+        problems.push(`The finding ${said} was dropped: ${judgement.why}.`);
+        break;
+      case "holds":
+        if (findings.length < MAX_FINDINGS_OF_READING) findings.push(judgement.finding);
+        else
+          problems.push(
+            `The finding ${said} was left out: a reading keeps ${MAX_FINDINGS_OF_READING} at most.`,
+          );
+        break;
     }
   }
   return { findings, unexplained: pickSignals(told.signals, answer.unexplained), problems };

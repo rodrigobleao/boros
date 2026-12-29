@@ -46,7 +46,7 @@ import {
 } from "../reports/report-lines.ts";
 import { showWhyParked } from "../reports/why-parked.ts";
 import { describeStoppedQueueForStatus } from "../reports/why-queue-stopped.ts";
-import { Proposals } from "../service/proposals.ts";
+import { DailyReadings } from "../service/daily-readings.ts";
 import { startWakeTimer } from "../service/wakes.ts";
 import {
   costShown,
@@ -111,11 +111,9 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
   const lock = await acquireInstanceLock(dataDir);
   try {
     await workUntilTold(app, {
-      // What was asked of the projects outside boros is taken in before the work starts, and then
-      // what boros asks of them by itself.
       before: async () => {
         await new Readings(app).read();
-        await new Proposals(app).propose();
+        await new DailyReadings(app).takeDueReadings();
       },
       // The sleep answers that there is work again. With nothing to sleep for, the work is over.
       wait: (ms) => wait && ms !== undefined && sleep(timerDelayMs(ms), true),

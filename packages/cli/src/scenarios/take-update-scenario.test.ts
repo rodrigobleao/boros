@@ -27,7 +27,8 @@ const TIMEOUT_MS = 60_000;
 const LOOK_EVERY_MS = 100;
 const LISTEN = "127.0.0.1:0";
 const FLAGS = ["--project", "/shop.json", "--listen", "[::1]:80"];
-const [READING_EVERY_MS, PROPOSING_EVERY_MS, WATCHING_EVERY_MS, WATCHING, BACKUP_LOOK_EVERY_MS] = USUAL_PACES;
+const [READING_EVERY_MS, DAILY_READING_LOOK_EVERY_MS, WATCHING_EVERY_MS, WATCHING, BACKUP_LOOK_EVERY_MS] =
+  USUAL_PACES;
 
 const ana = mintToken("ana");
 const access = { tokens: [ana.entry] };
@@ -111,7 +112,7 @@ async function serveFollowingTrunk(application: Application = app): Promise<Serv
     access,
     LISTEN,
     READING_EVERY_MS,
-    PROPOSING_EVERY_MS,
+    DAILY_READING_LOOK_EVERY_MS,
     WATCHING_EVERY_MS,
     watching,
     BACKUP_LOOK_EVERY_MS,

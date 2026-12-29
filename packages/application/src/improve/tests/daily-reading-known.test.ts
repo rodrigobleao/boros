@@ -13,7 +13,7 @@ import {
   UNTIL_READ,
 } from "../../testing/daily-readings.ts";
 import { historyToldBy } from "../../testing/signals.ts";
-import { failed, opened, planned, refused } from "../../testing/stored.ts";
+import { failed, opened, parked, planned, refused } from "../../testing/stored.ts";
 import { DAYS_A_CAUSE_STAYS_KNOWN } from "../reading-signals.ts";
 
 type Findings = readonly unknown[];
@@ -104,6 +104,33 @@ describe("a signal of a cause that a reading of the days before found", () => {
     const { runs, last } = await readDayAndLaterOne([parkedStream("books")], [park]);
     expect(runs).toBe(2);
     expect(last).toMatchObject({ kind: "read", known: 0 });
+  });
+
+  it.each([
+    ["reason", DISK_FULL, "could_not_run"],
+    ["words", "The remote of the project is away.", "effect_failed"],
+  ])("is told apart from one of the same stream that has other %s", async (_what, detail, reason) => {
+    const parkedTwice = historyToldBy("maps", [
+      [UNTIL_READ + 1, opened],
+      [UNTIL_READ + 2, parked(DISK_FULL, "effect_failed"), "boros"],
+      [UNTIL_READ + 3, { type: "StreamResumed" }, "boros"],
+      [UNTIL_READ + 4, parked(detail, reason), "boros"],
+    ]);
+    const { last } = await readDayAndLaterOne([parkedStream("books")], [parkedTwice]);
+    expect(last).toMatchObject({ kind: "read", known: 1, signals: [{ reason, firstWords: detail }] });
+  });
+
+  it.each([
+    ["found then", ["books", "table"], ["maps"]],
+    ["that is new", ["books"], ["maps", "table"]],
+  ])("is known when a stream of the one %s was parked for what another says", async (_which, then, now) => {
+    const pushFailed = (name = "") => `The push of ${name} failed.`;
+    const { last } = await readDayAndLaterOne(
+      then.map((name) => parkedStream(name, undefined, pushFailed(then[0]))),
+      now.map((name) => laterPark(name, pushFailed(now[0]))),
+      [finding({ quote: pushFailed(then[0]) })],
+    );
+    expect(last).toMatchObject({ kind: "quiet", known: 1 });
   });
 
   it("is new when the reading before told of it and no finding rested on it", async () => {

@@ -18,16 +18,9 @@ const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),
   nameWords("planOf", inApplication("planning/carry-out-planning")),
 ];
-const WORDS_LOOKED_FOR_IN_A_PARK = [
-  nameWords("NO_NEW_PLAN", "packages/kernel/src/work/decide-ladder.ts"),
-  nameWords("saidWithoutNewPlan", "packages/kernel/src/work/decide-ladder.ts"),
-  nameWords("describeStepFailure", "packages/kernel/src/work/ladder.ts"),
-  nameWords("CONFLICT", "packages/kernel/src/work/ladder.ts"),
-  nameWords("STILL_FINDS", "packages/kernel/src/work/ladder.ts"),
-];
-const RECORDING_OF_THE_REQUEST_PROPOSED = {
-  path: inApplication("log/handle-command"),
-  name: "handleCommand",
+const JUDGING_OF_THE_ANSWER_OF_THE_READER = {
+  path: inApplication("improve/reading-findings"),
+  name: "judgeReadingAnswer",
 };
 
 type FollowedWork = {
@@ -56,9 +49,9 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
   },
   propose: {
     askedBy: inApplication("improve/rounds-of-asking"),
-    otherQuestionWrittenBy: inApplication("improve/propose"),
-    reachedAndToldToNoAgent: [...WORDS_LOOKED_FOR_IN_A_PARK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
-    toldToNoAgentWithAllBehind: [RECORDING_OF_THE_REQUEST_PROPOSED],
+    otherQuestionWrittenBy: inApplication("improve/daily-reading"),
+    reachedAndToldToNoAgent: TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+    toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
   },
 };
 
