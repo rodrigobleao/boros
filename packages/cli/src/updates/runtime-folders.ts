@@ -1,6 +1,8 @@
-import { renameSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { saidBy } from "@boros/application";
+import type { CommitId } from "@boros/kernel";
+import { commitOf } from "./commit.ts";
 
 type FolderRename = { readonly from: string; readonly to: string };
 
@@ -38,4 +40,9 @@ export function renameFoldersOrPutThemBack(renames: readonly FolderRename[]): st
     return why;
   }
   return undefined;
+}
+
+export function undoHalfOfGoingBack(folder: string, taken: CommitId): void {
+  const { discarded } = versionsKeptBeside(folder);
+  if (!existsSync(folder) && commitOf(discarded) === taken) renameSync(discarded, folder);
 }

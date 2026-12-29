@@ -122,6 +122,10 @@ export function makeWorkspacesAndGates(
   };
 }
 
+export function openStoreIn(dataDir: string): SqliteStore {
+  return new SqliteStore(join(dataDir, DATABASE_FILE));
+}
+
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
@@ -147,7 +151,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
   // The map of a project is made from the files that git tracks in a workspace: nothing that the project ignores.
   const codeMap = new BuiltinCodeMap((of, workspace) => workspaces.tracked(of, workspace.stream));
   return {
-    store: new SqliteStore(join(dataDir, DATABASE_FILE)),
+    store: openStoreIn(dataDir),
     clock: CLOCK,
     ids: IDS,
     policy,

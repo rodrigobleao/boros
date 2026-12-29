@@ -159,7 +159,7 @@ The rows are the order of the folders, from the top.
 | 2    | `doctor`       | What `boros doctor` looks at: the machine, the disk, the backups, the runtimes and the service          |
 | 3    | `reports`      | What the owner reads: the overview, the summary, the lines of the report, the quota, why work stopped   |
 | 3    | `service`      | `boros serve`, what it does by itself while it serves, and the service that the system keeps running    |
-| 4    | `updates`      | The version of boros at work: its commit, the update from its trunk, rehearsal and trial, the put-back  |
+| 4    | `updates`      | The version of boros at work: its commit, its update, rehearsal, trial and judge, and the put-back      |
 | 5    | `backups`      | The backup, its restore and its rehearsal, and the backups that a serving boros takes each day          |
 | 5    | `history`      | The history of a stream: the line of each kind of event, and the words that the lines share             |
 | 6    | `installation` | What an installation stands on: its folders, lock, settings, runtimes and issues, and how it is stopped |
@@ -1865,7 +1865,7 @@ A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
 Another is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.
 Of what was said the last lines are kept, of a rehearsal that found what was wrong the start, and of a commit that the owner gave up with `boros put-back` nothing, since no program refused it.
-One more stage, `trial`, is for a version that was taken and did not prove itself, and what was wrong with it is kept as what was said; no part of boros refuses a commit at that stage yet.
+One more stage, `trial`, is for a version that was taken and did not prove itself, and what was wrong with it is kept as what was said; only the judge of a version on trial, below, refuses a commit at that stage.
 The summary shows the starts and the refusals, and no event, notice or issue holds any of the three.
 It leaves the moves out, since the starts already show which commit ran from when.
 The third is each stop of the queue of a project, in a table of its own, `queue_stops`: the command that could not run, its first lines, the two streams whose failures made the stop, and since when it stands.
@@ -1943,7 +1943,7 @@ It holds that folder, the commit that is left, the one that is taken, the two li
 It has room for two facts that come later: how the last start ended, with the last of what it printed, and the verdict that the version is to be given up, with why.
 The two limits are `proveWithinMinutes`, the minutes that a version just taken has to prove itself after a start, fifteen unless the policy says otherwise and from one to a day, and `maxEndsBeforeProof`, how many times its process may end before it did, two unless the policy says otherwise and from none to ten.
 The trial is a file and not a record of the store, since the new version may have changed the store, and it holds the limits so that whoever judges that version has no policy file to read.
-Nothing reads it yet: no version is judged, whatever the two limits say.
+Only the judge of a version on trial, below, reads it, and since the service does not start that judge yet, no version is judged, whatever the two limits say.
 The file is replaced whole, so a boros killed as it writes leaves the old content or the new one, and there is at most one trial, since a new one takes the place of an old one.
 A file that does not read as a trial is told apart from one that is not there.
 When the trial cannot be written nothing is renamed, the failure is told as a trouble of the work, and the copy stays ready, as when the record cannot be written.
@@ -1957,7 +1957,7 @@ The end of the process is the `ending` of the watch of the passes, the one place
 When a rename fails, what was moved is put back, so the folder of boros holds the version it had and an earlier previous version is where it was; the trial is closed, which deletes its file, and the commit is recorded as refused at the stage `take` with what the system said, after the record of the move that did not happen, boros goes on serving, and the next look deletes the copy.
 Nothing goes back to the previous version by itself: its folder is there for the owner, who goes back to it with `boros put-back`.
 That command puts the folder of boros that it runs from back at the commit that the last recorded move left.
-What it does is one function, `goBackToPreviousVersion`, which is handed the folder of boros, the stage of the refusal and what was wrong, and answers whether it went back, so that whoever else goes back does it with the same steps; today only the command calls it.
+What it does is one function, `goBackToPreviousVersion`, which is handed the folder of boros, the stage of the refusal and what was wrong, and answers whether it went back, so that whoever else goes back does it with the same steps: the judge of a version on trial, below, is the other one that calls it.
 It moves nothing, says why and fails when no move is recorded, when that folder is not at the commit that the move took, as when it is back at the one that it left already, or when the previous version is missing or not at the commit that it left.
 It fails too when the doctor of the previous version, which is the code in the folder of that version, does not say that it can work here, and it prints what that doctor found wrong.
 An older boros refuses a database that a newer one brought up to date, and the service would start it over and over.
@@ -1972,6 +1972,32 @@ The boros that works in the data folder is told to end only after the renames, s
 Which boros that is was read before the renames, by its process and the instant it started, so the one that the service starts after it is neither told nor waited for.
 It is killed when it has not ended in the time that `boros stop` gives.
 Which commit runs from now on and which was given up is said right after the renames, before that boros is told: when it cannot be told or is not seen to end, the command fails, and says that the previous version was put back, which process still runs the commit given up, and that it has to be ended by hand.
+
+A version just taken is judged by the version that it replaced, since a broken version cannot judge or mend itself.
+The judge is a program of its own, `packages/cli/bin/boros-on-trial.mjs`, which is no command of `boros`; it is made to run from the folder of boros and `.previous`, so all that it decides with is code that worked before the update.
+The service does not start it yet, so nothing is judged today, and nothing goes back by itself.
+It is given the folder of boros and the flags of `serve`.
+It starts `serve` of that folder with them, as its child, passes on what that prints, hands it a signal to end as `SIGTERM`, and ends with its exit code, or with the one that a shell gives when a signal ended it.
+Once the version ended, the judge waits for its output to close for no longer than a second, since a process that the version left running may hold it open.
+Everything that the judge needs to go on is in the trial, since it may be killed at any point.
+Before it starts the version it counts the start there, and when the version ends it keeps there how it ended and the last that it printed, at most `MAX_LAST_PRINTED_CHARS` characters, with a mark in place of a line that holds a key.
+The version proved itself when three things hold in one look of one same start: the file `first-pass.json` names the child, `GET /healthz` answers at the address of `serve`, and the version's own `boros doctor --json`, given the flags of `serve`, ends with 0 with an answer that can be read and finds nothing wrong.
+It looks every ten seconds, from the cheapest of the three on, so the doctor runs only when the other two hold.
+The trial is then closed, and the judge only waits for the child from there on: a version that proved itself is never given up, whenever it ends.
+When `proveWithinMinutes` have passed since this start, the judge looks once more, at all three, before it gives the version up: a machine that slept past the limit gave the version no time.
+When the version ends before it proved itself, the judge ends too, for the service to start it again, and gives the version up when its starts are more than `maxEndsBeforeProof`.
+An end that a signal to the judge asked for takes its start back from the count; any other end counts, as when `boros stop` ends the version.
+Giving up writes the verdict in the trial first, with what was wrong: which of the three did not hold, with the findings of the doctor, or how the version ended and the last that it printed.
+Then the judge goes back with `goBackToPreviousVersion`, at the stage `trial`, closes the trial, says on its error output which commit was given up, which one runs again and what was wrong, and ends the child.
+The runs and the gates under way are not touched, and the next boros finds them again.
+When nothing can move, as when the previous version is missing or at another commit, when its doctor refuses, when it cannot open the store as the new version left it, or when a rename fails, the version on trial stays the one that runs; that is said once, with both reasons, and the trial is closed.
+A judge that starts and finds a verdict does not try the version again: it finishes going back, and then starts `serve` of the version that is in the folder.
+When it finds the folder at the commit that was left already, it only closes the trial and says so; when the one before it was killed between the two renames, it first gives the version given up its folder back, and goes back from there.
+The trial is closed right before the owner is told, so nothing is told twice, and of a judge that is killed between the two only the summary knows, as with a refusal.
+A trial of a commit that the folder is no longer at, with no verdict, is closed without a word, as after `boros put-back`; a folder whose commit cannot be read is judged on.
+The judge writes over no trial of another commit: the version on trial may itself take a newer one, which opens a new trial, and end with 5.
+When the trial cannot be read or written, the judge says so and leaves the file, and the version is served all the same without a judgement.
+Its rules are in `trial-judgement.ts` of `packages/cli/src/updates`, which is handed the looks, the child and the clock.
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
@@ -2150,7 +2176,7 @@ The file is replaced whole, and one that an earlier process left names that proc
 When it cannot be written, that is told as a trouble and stops no work, and the next pass that ends well tries again.
 It is for whoever judges from outside whether a version just taken works, with no token for `GET /v1/service`; `/healthz`, which every program of the machine may ask, says nothing of the passes.
 That judge may be an older boros than the one that writes the file, so its name and its text are a promise between versions, and `packages/cli/src/service/tests/first-pass.test.ts` holds both as written text.
-Nothing reads it yet.
+The judge of a version on trial reads it, as the paragraphs on the updates of boros say.
 
 Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
 The wait for a run, a round of gates or the checks at the remote is given up at once, since those outlive boros: nothing is recorded of it, no failure, no attempt and no trouble, and the next boros finds them and goes on from there.

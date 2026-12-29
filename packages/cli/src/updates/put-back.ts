@@ -60,7 +60,7 @@ function findWhyMoveNoLongerHolds({ left, taken }: MoveOfRuntime, folder: string
   );
 }
 
-function describeWhatDoctorFoundWrong(output: string): string {
+export function describeWhatDoctorFoundWrong(output: string): string {
   const findings = findLastAnswerOfDoctor(output)?.findings ?? [];
   const wrong = findings
     .filter(({ status }) => status === "wrong")

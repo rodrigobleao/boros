@@ -108,6 +108,7 @@
     "packages/cli/src/service/tests/stuck.test.ts",
     "packages/cli/src/reports/tests/summary-scenario.test.ts",
     "packages/cli/src/scenarios/take-update-scenario.test.ts",
+    "packages/cli/src/scenarios/trial-proof-scenario.test.ts",
     "packages/cli/src/commands/tests/trunk-rehearsals-sandbox-scenario.test.ts",
     "packages/cli/src/commands/tests/trunk-rehearsals-scenario.test.ts",
     "packages/cli/src/commands/tests/under-way.test.ts",

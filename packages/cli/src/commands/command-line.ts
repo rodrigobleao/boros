@@ -35,7 +35,7 @@ const OPTIONS_OF_COMMAND_LINE = {
   name: { type: "string" },
 } as const;
 
-function readInvocation(words: readonly string[]): Invocation {
+export function readInvocation(words: readonly string[]): Invocation {
   const { values, positionals } = parseArgs({
     args: words,
     allowPositionals: true,

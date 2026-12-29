@@ -1,7 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeWhole } from "@boros/jobs";
-import { CommitIdSchema, isAbsence } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, isAbsence } from "@boros/kernel";
 import { z } from "zod";
 import { UPDATE_TRIAL_FILE } from "../constants.ts";
 import { parseJsonOrKeepText } from "./update-rehearsal.ts";
@@ -64,4 +64,25 @@ export function readTrialOfUpdate(dataDir: string): TrialRead {
   }
   const read = TrialOfUpdateSchema.safeParse(parseJsonOrKeepText(found));
   return read.success ? { kind: "open", trial: read.data } : { kind: "unreadable", found };
+}
+
+function findOpenTrialOf(taken: CommitId, dataDir: string): TrialOfUpdate | undefined {
+  const read = readTrialOfUpdate(dataDir);
+  return read.kind === "open" && read.trial.taken === taken ? read.trial : undefined;
+}
+
+export function changeOpenTrialOf(
+  taken: CommitId,
+  dataDir: string,
+  change: (trial: TrialOfUpdate) => TrialOfUpdate,
+): TrialOfUpdate | undefined {
+  const trial = findOpenTrialOf(taken, dataDir);
+  if (trial === undefined) return undefined;
+  const changed = change(trial);
+  replaceTrialOfUpdate(dataDir, changed);
+  return changed;
+}
+
+export function closeOpenTrialOf(taken: CommitId, dataDir: string): void {
+  if (findOpenTrialOf(taken, dataDir) !== undefined) closeTrialOfUpdate(dataDir);
 }

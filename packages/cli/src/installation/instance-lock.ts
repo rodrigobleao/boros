@@ -54,10 +54,10 @@ function parsedJson(text: string): unknown {
 
 /** The boros that is working in a data folder right now, if there is one. */
 export async function workingIn(dataDir: string): Promise<Holder | undefined> {
-  return livingHolderOfLock(join(dataDir, LOCK_FILE));
+  return findLivingProcessNamedIn(join(dataDir, LOCK_FILE));
 }
 
-async function livingHolderOfLock(path: string): Promise<Holder | undefined> {
+export async function findLivingProcessNamedIn(path: string): Promise<Holder | undefined> {
   const holder = written(path);
   if (!holder) return undefined;
   return (await startOf(holder.pid)) === holder.startedAt ? holder : undefined;
@@ -90,7 +90,7 @@ async function takeLockUnlessHeld(path: string): Promise<LockAnswer> {
       return { status: "taken", holder: own, release: removeLockOnce(path) };
     } catch (error) {
       if (!failedWith(error, PRESENT_CODE)) throw error;
-      const holder = await livingHolderOfLock(path);
+      const holder = await findLivingProcessNamedIn(path);
       if (holder) return { status: "held", holder };
       rmSync(path, { force: true });
       await sleep(TAKEOVER_SETTLE_MS);
