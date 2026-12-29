@@ -13,8 +13,11 @@ export type PackageInFolders = Readonly<{
   filesThatMayBeLoose: readonly string[];
   looseFilesThatAnyFolderMayImport: readonly string[];
   maxSourceFilesInShared: number;
+  looseFilesHaveTests?: true;
   pathOfThisList: string;
 }>;
+
+export type PackageWithTestsInFolders = Pick<PackageInFolders, "rule" | "source">;
 
 const FOLDER_OF_SCENARIOS = "scenarios";
 const FOLDER_OF_TEST_SUPPORT = "testing";
@@ -34,6 +37,11 @@ type PlacedFile = Readonly<{
 
 function describeWayToAddFolder(home: PackageInFolders): string {
   return `A subject that has no folder gets one, with a place in the order at the top of ${home.pathOfThisList} and a line in the map of docs/architecture.md.`;
+}
+
+function describeFolderOfLooseFileTests(home: PackageInFolders): string {
+  if (!home.looseFilesHaveTests) return "";
+  return `The test of a file that may be loose goes into ${home.source}${INNER_FOLDER_OF_TESTS}. `;
 }
 
 function readPlaceOfFile(home: PackageInFolders, path: string): PlacedFile {
@@ -93,7 +101,7 @@ function looseFileFindings({ home, path, name }: PlacedFile): Finding[] {
       rule: home.rule,
       where: path,
       problem: `It is loose in ${home.source}, where only ${home.filesThatMayBeLoose.join(", ")} may be.`,
-      fix: `Move it into the folder of its subject, and a test into the folder ${INNER_FOLDER_OF_TESTS} inside that one. ${describeWayToAddFolder(home)}`,
+      fix: `Move it into the folder of its subject, and a test into the folder ${INNER_FOLDER_OF_TESTS} inside that one. ${describeFolderOfLooseFileTests(home)}${describeWayToAddFolder(home)}`,
     },
   ];
 }
@@ -132,6 +140,9 @@ function placeFindings(file: PlacedFile, filesOfCode: readonly TextOfFile[]): Fi
   const { home, folder } = file;
   if (folder === undefined) return looseFileFindings(file);
   if (folder === FOLDER_OF_TEST_SUPPORT) return [];
+  if (folder === INNER_FOLDER_OF_TESTS && home.looseFilesHaveTests) {
+    return placeOfTestFindings(home.rule, file.path, filesOfCode);
+  }
   if (folder === FOLDER_OF_SCENARIOS || rowOfFolder(home, folder) >= 0) {
     return placeInFolderFindings(file, folder, filesOfCode);
   }
@@ -200,5 +211,40 @@ export function packageFolderFindings(
         .filter((anImport) => anImport.path === source.path)
         .flatMap((anImport) => importOrderFindings(source, anImport)),
     ),
+  ];
+}
+
+function folderForTestsBesideSubject(path: string): string {
+  const [folderOfSubject = ""] = `${posix.dirname(path)}/`.split(`/${INNER_FOLDER_OF_TESTS}/`);
+  return posix.join(folderOfSubject, INNER_FOLDER_OF_TESTS);
+}
+
+function placeOfTestFindings(rule: string, path: string, filesOfCode: readonly TextOfFile[]): Finding[] {
+  const folderForTests = folderForTestsBesideSubject(path);
+  if (!isPathOfTest(path)) {
+    return path.startsWith(`${folderForTests}/`) ? fileAmongTestsFindings(rule, path, filesOfCode) : [];
+  }
+  if (posix.dirname(path) === folderForTests) return [];
+  return [
+    {
+      rule,
+      where: path,
+      problem: `It is a test, and it is neither in ${FOLDER_OF_TEST_SUPPORT} nor directly in the folder ${INNER_FOLDER_OF_TESTS} of what it tests.`,
+      fix: `Move it to ${folderForTests}.`,
+    },
+  ];
+}
+
+export function testFolderFindings(
+  { rule, source }: PackageWithTestsInFolders,
+  repositoryPaths: readonly string[],
+  filesOfCode: readonly TextOfFile[],
+): Finding[] {
+  const paths = repositoryPaths.filter((path) => path.startsWith(source));
+  return [
+    ...checkMatchedNothingFindings(rule, `${source}**`, paths),
+    ...paths
+      .filter((path) => !path.startsWith(`${source}${FOLDER_OF_TEST_SUPPORT}/`))
+      .flatMap((path) => placeOfTestFindings(rule, path, filesOfCode)),
   ];
 }

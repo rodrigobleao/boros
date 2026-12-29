@@ -1,7 +1,8 @@
 # The rules that gitleaks publishes, every one of them, read by the job `key-scan` of the workflow
 # `verify`. A test that needs a value shaped like a key builds it from parts, so that no line of the
 # repository matches. Each entry below lets one made-up value of a test through, in its own file and
-# nowhere else: the value and the file must both match.
+# nowhere else: the value and the file must both match. A file that moved is named by its old place too,
+# since the scanner reads every commit of the trunk when a push names no earlier one.
 
 [extend]
 useDefault = true
@@ -9,13 +10,13 @@ useDefault = true
 [[allowlists]]
 description = "the token that a program printed in the test of the checkup of the API"
 condition = "AND"
-paths = ['''^packages/api/src/checkup\.test\.ts$''']
+paths = ['''^packages/api/src/tests/checkup\.test\.ts$''', '''^packages/api/src/checkup\.test\.ts$''']
 regexes = ['''^ghp_a-secret-that-a-program-printed$''']
 
 [[allowlists]]
 description = "the passwords that a credential program prints in the test of the token of the forge"
 condition = "AND"
-paths = ['''^packages/adapters/issues-github/src/token\.test\.ts$''']
+paths = ['''^packages/adapters/issues-github/src/shared/tests/token\.test\.ts$''', '''^packages/adapters/issues-github/src/token\.test\.ts$''']
 regexes = ['''^abc\.DEF_123$''', '''^printed-before-failing$''']
 
 [[allowlists]]
@@ -27,5 +28,5 @@ regexes = ['''^the-secret-of-the-test$''']
 [[allowlists]]
 description = "the signing secret in the test of the checkup of notices"
 condition = "AND"
-paths = ['''^packages/adapters/notices-webhook/src/checkup\.test\.ts$''']
+paths = ['''^packages/adapters/notices-webhook/src/tests/checkup\.test\.ts$''', '''^packages/adapters/notices-webhook/src/checkup\.test\.ts$''']
 regexes = ['''^hunter2-of-the-test$''']

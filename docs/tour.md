@@ -36,7 +36,7 @@ dying at any call to the outside world".
 Open [`workspaces-contract.ts`](../packages/application/src/testing/workspaces-contract.ts).
 
 - It is one suite of tests that takes an implementation as its argument. Two files call it:
-  [`contract.test.ts`](../packages/adapters/workspace-git/src/contract.test.ts) with real git worktrees,
+  [`contract.test.ts`](../packages/adapters/workspace-git/src/scenarios/contract.test.ts) with real git worktrees,
   and [`memory-workspaces.test.ts`](../packages/application/src/testing/memory-workspaces.test.ts) with
   the world in memory that every test of a use case runs against.
 - So a use case that passes against the fake is not contradicted by git. The cases are the ones that a

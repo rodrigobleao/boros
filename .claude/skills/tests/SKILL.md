@@ -72,7 +72,7 @@ A rule of the kernel that holds whatever is asked and in whatever order is a pro
 ways a property says nothing: it computes the answer the way the code does, or its walks never reach the
 state it is about. A new state or command goes into the walk. A second statement of one rule that cannot be
 removed is held to the first over generated lives, as
-`packages/adapters/store-sqlite/src/open-streams-rule.test.ts` holds a statement of SQL to `isOpen`.
+`packages/adapters/store-sqlite/src/tests/open-streams-rule.test.ts` holds a statement of SQL to `isOpen`.
 
 ### Kill the process at every call of a use case
 

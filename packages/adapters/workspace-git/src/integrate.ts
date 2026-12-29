@@ -5,17 +5,17 @@ import {
   type IntegrationOutcome,
   type StreamId,
 } from "@boros/kernel";
-import { branchHead, isAncestor } from "./checkout.ts";
-import { type Bound, branchRef, git, gitOutput } from "./git.ts";
-import { offeredBranch } from "./offer.ts";
+import { branchHead, isAncestor } from "./candidate/checkout.ts";
+import { sealedNothing } from "./seal/seal.ts";
+import { type Bound, branchRef, git, gitOutput } from "./shared/git.ts";
+import { offeredBranch } from "./trunk/offer.ts";
 import {
   backOnBranch,
   findTrunkCommitUnderOwnRebase,
   mustBeOnBranch,
   type Retries,
   rebaseOn,
-} from "./rebase.ts";
-import { type Leftovers, release } from "./release.ts";
+} from "./trunk/rebase.ts";
 import {
   followRemoteOfProject,
   markRemoteBranchAt,
@@ -23,9 +23,9 @@ import {
   type Remote,
   type RemoteReading,
   withdraw,
-} from "./remote.ts";
-import { keptOf } from "./replant.ts";
-import { sealedNothing } from "./seal.ts";
+} from "./trunk/remote.ts";
+import { keptOf } from "./trunk/replant.ts";
+import { type Leftovers, release } from "./workspaces/release.ts";
 
 /** What taking a stream to the trunk needs to know. */
 export type Integration = {

@@ -1,3 +1,4 @@
+import { adapterFolderFindings } from "./checks/adapter-folders.ts";
 import { applicationFolderFindings } from "./checks/application-folders.ts";
 import { commandLineFolderFindings } from "./checks/command-line-folders.ts";
 import { importsOfSourceFile } from "./checks/imports.ts";
@@ -9,6 +10,7 @@ import {
   releaseNameInPathFindings,
   releaseNameInTitleFindings,
 } from "./checks/release-names.ts";
+import { smallPackageTestFolderFindings } from "./checks/small-package-test-folders.ts";
 import { suppressionFindings } from "./checks/suppressions.ts";
 import {
   type FileOfCode,
@@ -42,6 +44,8 @@ function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {
         ...applicationFolderFindings(repository.paths, sourceFiles, imports),
         ...commandLineFolderFindings(repository.paths, sourceFiles, imports),
         ...kernelFolderFindings(repository.paths, sourceFiles, imports),
+        ...adapterFolderFindings(repository.paths, sourceFiles, imports),
+        ...smallPackageTestFolderFindings(repository.paths, sourceFiles),
       ];
     }),
   ];

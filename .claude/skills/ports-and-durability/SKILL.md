@@ -37,7 +37,7 @@ Read the state there is, compare it with the goal, do only the difference:
 
 - a seal finds its own line in the message of the last commit, and a round finds its candidate by its name;
 - a comment of an issue carries a mark and is not written when one with that mark is there
-  (`packages/adapters/issues-github/src/comments.ts`), and a pull request is found by its branch.
+  (`packages/adapters/issues-github/src/issues/comments.ts`), and a pull request is found by its branch.
 
 Each is tested by asking twice, in the suite of its port.
 

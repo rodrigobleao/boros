@@ -26,7 +26,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 describe("the code that is tried", () => {
   it("is the sources of the packages and of the tools, however deep", () => {
     expect(isTried("packages/kernel/src/plan/risk.ts")).toBe(true);
-    expect(isTried("packages/adapters/workspace-git/src/patch.ts")).toBe(true);
+    expect(isTried("packages/adapters/workspace-git/src/reading/patch.ts")).toBe(true);
     expect(isTried("tools/mutation/src/cli.ts")).toBe(true);
   });
 

@@ -2,9 +2,9 @@ import type { ChangeRecord, ChangeRecords, ProjectConfig } from "@boros/applicat
 import type { Place } from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API, MAX_PAGES, PAGE_SIZE } from "./constants.ts";
-import { commandOf, issueOf } from "./names.ts";
-import { attempt, call, listOf, type Paging, type Reach } from "./rest.ts";
-import { tokenFrom } from "./token.ts";
+import { commandOf, issueOf } from "./shared/names.ts";
+import { attempt, call, listOf, type Paging, type Reach } from "./shared/rest.ts";
+import { tokenFrom } from "./shared/token.ts";
 
 /**
  * The status with which GitHub refuses what it was sent. For a closed pull request that is asked

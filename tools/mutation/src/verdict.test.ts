@@ -126,8 +126,8 @@ describe("lines that say no test can see them go wrong", () => {
 
 describe("test files that fail with the code as it is", () => {
   const failing = [
-    { kind: "failing" as const, file: "packages/api/src/api.test.ts", output: "listen EPERM" },
-    { kind: "failing" as const, file: "packages/api/src/steering.test.ts", output: "listen EPERM" },
+    { kind: "failing" as const, file: "packages/api/src/tests/api.test.ts", output: "listen EPERM" },
+    { kind: "failing" as const, file: "packages/api/src/tests/steering.test.ts", output: "listen EPERM" },
   ];
 
   it("are named first and again in the closing lines, since they could notice nothing", () => {
@@ -136,12 +136,12 @@ describe("test files that fail with the code as it is", () => {
     expect(reportOf(verdict)).toBe(
       [
         "These test files fail with the code as it is. They were left out, and can notice nothing:",
-        "packages/api/src/api.test.ts",
-        "packages/api/src/steering.test.ts",
+        "packages/api/src/tests/api.test.ts",
+        "packages/api/src/tests/steering.test.ts",
         "",
         "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
         SEED_GIVEN,
-        "2 test files fail with the code as it is, and could notice nothing: packages/api/src/api.test.ts, packages/api/src/steering.test.ts",
+        "2 test files fail with the code as it is, and could notice nothing: packages/api/src/tests/api.test.ts, packages/api/src/tests/steering.test.ts",
       ].join("\n"),
     );
   });
@@ -149,7 +149,7 @@ describe("test files that fail with the code as it is", () => {
   it("are said as one when there is one, and their names are cut when they are too many to read", () => {
     const one = verdictOf(found({ outcomes: noticed(1), failing: failing.slice(0, 1), lines: 1 }));
     expect(reportOf(one).split("\n").at(-1)).toBe(
-      "1 test file fails with the code as it is, and could notice nothing: packages/api/src/api.test.ts",
+      "1 test file fails with the code as it is, and could notice nothing: packages/api/src/tests/api.test.ts",
     );
     const many = Array.from({ length: 9 }, (_, index) => ({
       ...failing[0],

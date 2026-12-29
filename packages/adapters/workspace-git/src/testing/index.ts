@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { findGit, gitOutput } from "../git.ts";
+import { findGit, gitOutput } from "../shared/git.ts";
 
 /**
  * Creates a bare repository with one commit on `main` that holds the given files, the way boros

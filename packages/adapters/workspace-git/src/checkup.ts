@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import type { Examinable, Finding, Installed, ProjectConfig } from "@boros/application";
 import { MS_PER_SECOND } from "@boros/kernel";
-import { branchRef, type GitResult, git } from "./git.ts";
-import { credentialSettings, type Remote, reachOf, remoteOf } from "./remote.ts";
+import { branchRef, type GitResult, git } from "./shared/git.ts";
+import { credentialSettings, type Remote, reachOf, remoteOf } from "./trunk/remote.ts";
 
 /**
  * The oldest git that boros works with. A stream that the trunk left behind is put on top of it

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { gitOutput } from "../git.ts";
+import { gitOutput } from "../shared/git.ts";
 
 export const NOTHING_LEFT = { folders: [], exports: [], registrations: [], names: ["refs/heads/main"] };
 

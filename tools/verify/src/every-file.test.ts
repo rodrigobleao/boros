@@ -25,6 +25,13 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/kernel/src/state/tests/unread.json": "[]",
   "packages/application/src/gates/gate.ts": 'import "../planning/plan.ts";\n',
   "packages/cli/src/history/history.ts": 'import "../service/serve.ts";\n',
+  "packages/adapters/workspace-git/src/reading/patch.ts": 'import "../seal/seal.ts";\n',
+  "packages/adapters/issues-github/src/checks/checks.ts": 'import "../issues/visible.ts";\n',
+  "packages/adapters/notices-mail/src/mail.test.ts": "",
+  "packages/jobs/src/tests/stop.test.ts": 'import "./states.json";\n',
+  "packages/jobs/src/tests/states.json": "[]",
+  "packages/jobs/src/tests/unread.json": "[]",
+  "packages/api/src/feed.test.ts": "",
   "packages/kernel/src/shared/marked.ts": "// unobservable: the reason names no kind\nrun();\n",
   "packages/kernel/src/shared/typed.ts":
     "// unobservable: types: one\na();\n// unobservable: types: two\nb();\n",
@@ -41,7 +48,7 @@ for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
 }
 
 describe("the rules that hold for every file of a repository", () => {
-  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, an import against the order of the folders of its package, a loose file, a loose test of the kernel, data among the tests of the kernel that no test reads, and a document named after 1.0", () => {
+  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, an import against the order of the folders of its package, a loose file, a loose test of the kernel, a test of a small package beside what it tests, data among the tests of either that no test reads, and a document named after 1.0", () => {
     const findings = everyFileFindings({ root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) });
 
     expect(findings.map((finding) => `${finding.rule} at ${finding.where}`)).toEqual([
@@ -56,6 +63,11 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/kernel-folder at packages/kernel/src/ids.test.ts",
       "boros/kernel-folder at packages/kernel/src/state/tests/unread.json",
       "boros/kernel-folder at packages/kernel/src/state/state.ts:1",
+      "boros/adapter-folder at packages/adapters/workspace-git/src/reading/patch.ts:1",
+      "boros/adapter-folder at packages/adapters/issues-github/src/checks/checks.ts:1",
+      "boros/small-package-test-folder at packages/jobs/src/tests/unread.json",
+      "boros/small-package-test-folder at packages/api/src/feed.test.ts",
+      "boros/small-package-test-folder at packages/adapters/notices-mail/src/mail.test.ts",
       "boros/unobservable-kind at packages/kernel/src/shared/marked.ts:1",
       "boros/unobservable-count at packages/kernel",
       "boros/release-name at docs/release-1.0.md",
@@ -96,6 +108,34 @@ describe("the rules that hold for every file of a repository", () => {
         rule: "boros/check-matched-nothing",
         where: "packages/kernel/src/**",
         problem: "The check boros/kernel-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/adapters/workspace-git/src/**",
+        problem:
+          "The check boros/adapter-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/adapters/issues-github/src/**",
+        problem:
+          "The check boros/adapter-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/jobs/src/**",
+        problem:
+          "The check boros/small-package-test-folder found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/api/src/**",
+        problem:
+          "The check boros/small-package-test-folder found no file to read, so it would pass having read nothing.",
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
     ]);

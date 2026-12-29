@@ -1,0 +1,265 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { type ProjectConfig, subjectOfMomentaryTroubles, type Troubles } from "@boros/application";
+import { MS_PER_MINUTE } from "@boros/kernel";
+import { isAncestor } from "../candidate/checkout.ts";
+import { branchRef, type GitResult, git, gitOutput } from "../shared/git.ts";
+import type { Retries } from "./rebase.ts";
+
+/** Where a project is kept besides the repository of boros: the address, and the branch that is the trunk there. */
+export type Remote = {
+  readonly url: string;
+  readonly branch: string;
+  /** The program that hands git the secret of the address, when the address asks for one. */
+  readonly credentials: readonly string[] | undefined;
+};
+
+/** Reading from another machine, or writing to it, may take longer than any work on this one. */
+const REMOTE_TIMEOUT_MS = 10 * MS_PER_MINUTE;
+
+const SSH_CONNECT_TIMEOUT_SECONDS = 30;
+
+const SSH_KEEP_ALIVE_INTERVAL_SECONDS = 15;
+
+const SSH_KEEP_ALIVES_UNANSWERED_COUNT = 3;
+
+const HTTP_LOWEST_SPEED_BYTES_PER_SECOND = 1;
+
+const HTTP_LOW_SPEED_TIME_SECONDS = 60;
+
+export type RemoteLimits = {
+  readonly connectSeconds: number;
+  readonly keepAliveSeconds: number;
+  readonly keepAlivesUnanswered: number;
+  readonly lowestBytesPerSecond: number;
+  readonly lowSpeedSeconds: number;
+};
+
+export const REMOTE_LIMITS: RemoteLimits = {
+  connectSeconds: SSH_CONNECT_TIMEOUT_SECONDS,
+  keepAliveSeconds: SSH_KEEP_ALIVE_INTERVAL_SECONDS,
+  keepAlivesUnanswered: SSH_KEEP_ALIVES_UNANSWERED_COUNT,
+  lowestBytesPerSecond: HTTP_LOWEST_SPEED_BYTES_PER_SECOND,
+  lowSpeedSeconds: HTTP_LOW_SPEED_TIME_SECONDS,
+};
+
+// why: outside the branches, so that no stream and no command about branches takes the mark for one; held by "keeps what it read under a name of its own, which is no branch"
+const READ_PREFIX = "refs/boros/remote/";
+
+/**
+ * A network that fails for a moment is back in seconds, and two more tries tell that from a remote
+ * that will not answer.
+ */
+// unobservable: duration: a test would wait six seconds to see these waits, and every test brings its own
+export const REMOTE_RETRIES: Retries = { pausesMs: [1_000, 5_000], pause: (ms) => sleep(ms) };
+
+/** The remote of a project, when it has one. Its branch has the name of the trunk unless the project says another. */
+export function remoteOf(project: ProjectConfig): Remote | undefined {
+  const { remote, trunk } = project;
+  if (remote === undefined) return undefined;
+  return { url: remote.url, branch: remote.branch ?? trunk, credentials: remote.credentials };
+}
+
+/** A word as a shell reads it whole, whatever it holds. Git hands the program of the project to a shell. */
+function quoted(word: string): string {
+  return `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * The settings that say who hands git the secret of an address. The first one empties the list that
+ * the repository may hold, so the program of the project is the only one that is asked.
+ */
+export function credentialSettings(remote: Remote): string[] {
+  if (remote.credentials === undefined) return [];
+  const program = remote.credentials.map(quoted).join(" ");
+  return ["-c", "credential.helper=", "-c", `credential.helper=!${program}`];
+}
+
+/**
+ * What the programs that reach a remote need of the machine: the folder of its user, where the keys
+ * and the known hosts are, and the agent that holds the keys when there is one. SSH is told never
+ * to ask a person: a question that nobody answers would hold the stream until the time ran out.
+ */
+export function reachOf(
+  machine: Readonly<Record<string, string | undefined>>,
+  limits: RemoteLimits = REMOTE_LIMITS,
+): Record<string, string> {
+  const agent = machine["SSH_AUTH_SOCK"];
+  const ssh = [
+    "ssh -o BatchMode=yes",
+    `-o ConnectTimeout=${limits.connectSeconds}`,
+    `-o ServerAliveInterval=${limits.keepAliveSeconds}`,
+    `-o ServerAliveCountMax=${limits.keepAlivesUnanswered}`,
+  ];
+  return {
+    HOME: machine["HOME"] ?? "",
+    GIT_SSH_COMMAND: ssh.join(" "),
+    ...(agent === undefined ? {} : { SSH_AUTH_SOCK: agent }),
+  };
+}
+
+export function lowestSpeedVariables(limits: RemoteLimits = REMOTE_LIMITS): Record<string, string> {
+  return {
+    GIT_HTTP_LOW_SPEED_LIMIT: `${limits.lowestBytesPerSecond}`,
+    GIT_HTTP_LOW_SPEED_TIME: `${limits.lowSpeedSeconds}`,
+  };
+}
+
+/** Runs a git that works with the remote of a project. */
+function runGitReachingRemote(
+  repository: string,
+  remote: Remote,
+  args: readonly string[],
+  limits: RemoteLimits = REMOTE_LIMITS,
+): Promise<GitResult> {
+  const settings = credentialSettings(remote);
+  const reach = { ...reachOf(process.env, limits), ...lowestSpeedVariables(limits) };
+  // unobservable: duration: a test would wait ten minutes to see the longer time
+  return git(repository, [...settings, ...args], undefined, reach, REMOTE_TIMEOUT_MS);
+}
+
+// why: a network fails for a moment more often than for good, so a remote that does not answer is asked again; held by "is read at the try when it answers again, and no more is asked"
+async function readBranchOfRemote(
+  repository: string,
+  remote: Remote,
+  retries: Retries,
+  limits: RemoteLimits,
+): Promise<string> {
+  // why: a fetch that wrote the mark would lose how far the remote was known to be before the two are compared; held by "keeps the mark until the trunk is back, so the next read follows it back and sends nothing"
+  const kept = "FETCH_HEAD";
+  const wanted = branchRef(remote.branch);
+  let said = "";
+  // The first try waits for nothing. Each of the others comes after its wait.
+  for (const wait of [undefined, ...retries.pausesMs]) {
+    if (wait !== undefined) await retries.pause(wait);
+    // The two dashes: whatever the address looks like, git takes it for an address and no option.
+    const fetched = await runGitReachingRemote(
+      repository,
+      remote,
+      ["fetch", "--no-tags", "--", remote.url, wanted],
+      limits,
+    );
+    if (fetched.ok) return gitOutput(repository, ["rev-parse", kept]);
+    said = fetched.output;
+  }
+  throw new Error(`The branch ${remote.branch} of the remote could not be read. Git said: ${said}`);
+}
+
+type RemoteTroubles = { readonly troubles: Troubles | undefined; readonly project: string };
+
+export type RemoteReading = { readonly retries: Retries; readonly troubles: Troubles | undefined };
+
+export function markRemoteBranchAt(repository: string, trunk: string, commit: string): Promise<string> {
+  return gitOutput(repository, ["update-ref", `${READ_PREFIX}${trunk}`, commit]);
+}
+
+type MovedBack = {
+  readonly trunk: string;
+  readonly branch: string;
+  readonly was: string;
+  readonly theirs: string;
+};
+
+async function followRemoteBack(repository: string, back: MovedBack, told?: RemoteTroubles): Promise<void> {
+  const { trunk, branch, was, theirs } = back;
+  await gitOutput(repository, ["update-ref", branchRef(trunk), theirs]);
+  if (told?.troubles) {
+    const subject = subjectOfMomentaryTroubles(`the remote of the project ${told.project}`);
+    told.troubles.tell(subject, [
+      `The branch ${branch} of the remote was moved back, behind where boros knew it to be: the trunk ${trunk} of boros was at ${was} and follows it to ${theirs} now, and sends nothing there.`,
+    ]);
+  }
+  await markRemoteBranchAt(repository, trunk, theirs);
+}
+
+/**
+ * Takes a commit to the branch of the remote. The remote takes it only when the commit grew from
+ * what the branch holds, so nothing that someone else put there is ever lost.
+ */
+export function publish(repository: string, commit: string, remote: Remote): Promise<GitResult> {
+  const where = `${commit}:${branchRef(remote.branch)}`;
+  return runGitReachingRemote(repository, remote, [
+    "push",
+    // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
+    "--",
+    remote.url,
+    where,
+  ]);
+}
+
+/**
+ * Puts a commit on a branch of the remote whatever that branch holds: for a branch that is boros's
+ * own there, and never for a trunk.
+ */
+export function replace(repository: string, commit: string, remote: Remote): Promise<GitResult> {
+  const where = `+${commit}:${branchRef(remote.branch)}`;
+  return runGitReachingRemote(repository, remote, [
+    "push",
+    // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
+    "--",
+    remote.url,
+    where,
+  ]);
+}
+
+/** Takes a branch away from the remote. For a branch that is boros's own there, and never for a trunk. */
+export function withdraw(repository: string, remote: Remote): Promise<GitResult> {
+  return runGitReachingRemote(repository, remote, [
+    "push",
+    // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
+    "--",
+    remote.url,
+    `:${branchRef(remote.branch)}`,
+  ]);
+}
+
+/**
+ * Makes the trunk of boros what the branch of the remote holds now. The branch of the remote is the
+ * trunk of the project, and the one of boros is its copy: it moves when the remote is read, and
+ * when the remote took a commit of boros, and at no other time.
+ */
+export async function followRemote(
+  repository: string,
+  trunk: string,
+  remote: Remote,
+  retries: Retries = REMOTE_RETRIES,
+  limits: RemoteLimits = REMOTE_LIMITS,
+  told?: RemoteTroubles,
+): Promise<void> {
+  const theirs = await readBranchOfRemote(repository, remote, retries, limits);
+  const trunkRef = branchRef(trunk);
+  const found = await git(repository, ["rev-parse", trunkRef]);
+  const ours = found.ok ? found.output : "";
+  const known = await gitOutput(repository, [
+    "for-each-ref",
+    "--format=%(objectname)",
+    `${READ_PREFIX}${trunk}`,
+  ]);
+  if (known !== theirs && (await isAncestor(repository, theirs, known))) {
+    const was = ours === theirs ? known : ours;
+    await followRemoteBack(repository, { trunk, branch: remote.branch, was, theirs }, told);
+    return;
+  }
+  await markRemoteBranchAt(repository, trunk, theirs);
+  if (ours === "" || (await isAncestor(repository, ours, theirs))) {
+    await gitOutput(repository, ["update-ref", trunkRef, theirs]);
+    return;
+  }
+  if (!(await isAncestor(repository, theirs, ours))) {
+    throw new Error(
+      `The trunk ${trunk} of boros and the branch ${remote.branch} of the remote each hold what the other does not: ${ours} here and ${theirs} there.`,
+    );
+  }
+  const sent = await publish(repository, ours, remote);
+  if (!sent.ok)
+    throw new Error(`The remote did not take the trunk ${trunk} of boros. Git said: ${sent.output}`);
+  await markRemoteBranchAt(repository, trunk, ours);
+}
+
+export function followRemoteOfProject(
+  project: ProjectConfig,
+  remote: Remote,
+  reading: RemoteReading,
+): Promise<void> {
+  const told = { troubles: reading.troubles, project: project.id };
+  return followRemote(project.repository, project.trunk, remote, reading.retries, REMOTE_LIMITS, told);
+}

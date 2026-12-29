@@ -28,7 +28,7 @@ In the order a release by readiness reaches them.
 
 ## The shape when it is done
 
-The files of `src/`:
+The files of `src/`, each in the folder of its subject but for the loose ones:
 
 - `git-workspaces.ts` keeps `GitWorkspaces`, the class behind the port `Workspaces`: one method for each order, which finds the checkout and calls the module that does the work.
 - `stream-checkouts.ts`, new, holds what `git-workspaces.ts:87-182` holds today: where the folder of a stream is, the turns of a repository, making a repository and a workspace ready once, and `create`, `found`, `existing`, `opened`.

@@ -70,8 +70,8 @@ to do next": the guidelines for interfaces that analysis drew from published acc
 
 ## What the checks hold
 
-- What the document of the API says of each route and its problems: `packages/api/src/openapi.test.ts`.
-- A problem of the wrong shape: `packages/api/src/problems.test.ts`.
+- What the document of the API says of each route and its problems: `packages/api/src/tests/openapi.test.ts`.
+- A problem of the wrong shape: `packages/api/src/tests/problems.test.ts`.
 - The API importing an adapter, or a package outside its layer: `boros/package-edge`.
 - The lines of a status and of the history: `packages/cli/src/commands/tests/status.test.ts`,
   `packages/cli/src/history/tests/history.test.ts`.

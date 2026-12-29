@@ -1,7 +1,7 @@
 import { vi } from "vitest";
+import { LOG_TAIL_CHARS, type LogReading } from "../checks/log-tail.ts";
+import { fetchLogOfActionsJob } from "../checks/logs.ts";
 import { LINES_THAT_TELL_NOTHING } from "../constants.ts";
-import { LOG_TAIL_CHARS, type LogReading } from "../log-tail.ts";
-import { fetchLogOfActionsJob } from "../logs.ts";
 
 /** Where GitHub is for the tests of a log, which stub what answers there, and what a call needs. */
 export const API = "https://api.example";

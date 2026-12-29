@@ -79,11 +79,11 @@ Sessions, and the types of three readings:
 
 - No unit changes a sentence of a fact that boros gathers about its own work: the words are compared until `#1940` is in, and `#1995` comes after it.
 - `#1941` removes the copies of the application only; `some` and `counted` give the same text.
-- The copies of the command line and of the forge adapter are `#1942`'s; the three of the fenced adapters, and `oneLine` in `packages/adapters/workspace-git/src/seal-message.ts:23`, are `#1993`'s.
+- The copies of the command line and of the forge adapter are `#1942`'s; the three of the fenced adapters, and `oneLine` in `packages/adapters/workspace-git/src/seal/seal-message.ts:23`, are `#1993`'s.
 - `#1957` changes no behaviour and no port: its tests pass unchanged.
 - `#1959` also rewrites the reader of `packages/api/src/views.ts:132`, before `#1960` moves that file.
 - `#1958` comes after `#1943` has moved the sentences of the command line, and leaves them as they are.
-- `#1994` changes the types and one branch of `packages/adapters/issues-github/src/comments.ts`; the reference file of the summary records the two closed lists.
+- `#1994` changes the types and one branch of `packages/adapters/issues-github/src/issues/comments.ts`; the reference file of the summary records the two closed lists.
 - `#1995` removes the `default` arms of `evidence.ts:127` and `work.ts:42`; those of `evidence-ladder.ts:53` and `report-ladder.ts:116` are `#1953`'s.
 - `#1996` changes callers only; the two exports of the kernel are `#1962`'s.
 - A probe of a state by the name of a field is `#1961`'s, and the type `StateIn` of the kernel is `#1949`'s.

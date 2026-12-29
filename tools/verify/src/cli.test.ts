@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { PATCH_VARIABLE } from "./change-under-review.ts";
 import { KEPT_LOG_DIR } from "./constants.ts";
+import { SMALLEST_PACKAGES_HELD_BY_FOLDERS } from "./testing/smallest-packages.ts";
 
 const COMMAND_OF_THE_RULES = join(import.meta.dirname, "cli.ts");
 const ROOT_OF_THIS_REPOSITORY = join(import.meta.dirname, "..", "..", "..");
@@ -50,8 +51,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   ...TEXT_OF_EACH_LINT_RULE_FILE,
   "packages/kernel/src/shared/commented.ts":
     "// a comment in code that was not swept\nexport const three = 3;\n",
-  "packages/application/src/index.ts": "export const four = 4;\n",
-  "packages/cli/src/constants.ts": "export const five = 5;\n",
+  ...SMALLEST_PACKAGES_HELD_BY_FOLDERS,
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "pnpm-workspace.yaml": "minimumReleaseAge: 1440\nallowBuilds: {}\n",
   "packages/kernel/src/shared/tests/ids.test.ts":

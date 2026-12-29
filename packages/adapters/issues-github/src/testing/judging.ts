@@ -1,5 +1,5 @@
 import { CommitIdSchema, MS_PER_MINUTE } from "@boros/kernel";
-import { GitHubChecks } from "../checks.ts";
+import { GitHubChecks } from "../checks/checks.ts";
 import type { FakeAnswer } from "./fake-github.ts";
 import { REPOSITORY, type Stage, shopWith } from "./shop.ts";
 

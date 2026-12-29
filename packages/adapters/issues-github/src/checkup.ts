@@ -7,8 +7,8 @@ import {
 } from "@boros/application";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
-import { headersOf, type Reach } from "./rest.ts";
-import { tokenFrom } from "./token.ts";
+import { headersOf, type Reach } from "./shared/rest.ts";
+import { tokenFrom } from "./shared/token.ts";
 
 /** The status of an answer that holds what was asked for. */
 const ANSWERED = 200;

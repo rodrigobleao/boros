@@ -18,7 +18,7 @@ When the rest is in, the remote checks are not asked again about files of a stre
 
 ## The shape when it is done
 
-A file named without a folder is of the forge adapter, `packages/adapters/issues-github/src/`; `remote-checks.ts`, `project.ts` and `inbox.ts` are of the application, `on-trunk.ts` and `integrate.ts` of the git adapter, `decide-change.ts` of the kernel.
+A file named without a folder is of the forge adapter, in `packages/adapters/issues-github/src/` or one of its folders; `remote-checks.ts`, `project.ts` and `inbox.ts` are of the application, `on-trunk.ts` and `integrate.ts` of the git adapter, `decide-change.ts` of the kernel.
 
 The line, as the trunk has it.
 

@@ -190,16 +190,49 @@ The rows are the order of the folders, from the top.
 | none | `scenarios`    | Tests that drive the whole of boros, several subjects together                                          |
 | none | `testing`      | The installations, programs and benches that tests start, and what else helps tests                     |
 
-## What the three packages keep in their folders
+## The folders of workspace-git
 
-A source file in a folder imports only from its own folder, from folders of a row further down, and from one loose file: `ports.ts` in the application, `constants.ts` in the command line, and none in the kernel.
-So two folders of one row never import from each other, and no folder imports `index.ts`, `main.ts` or `runner-main.ts`.
-A test, `testing`, `index.ts`, `ports.ts`, `main.ts` and `runner-main.ts` may import from any folder.
+Each file of `packages/adapters/workspace-git/src` is in the folder of its subject, and only `index.ts`, `git-workspaces.ts`, `integrate.ts` and `checkup.ts` are loose.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder       | What lives there                                                                                      |
+| ---- | ------------ | ----------------------------------------------------------------------------------------------------- |
+| 1    | `workspaces` | The end of a stream's workspace: its release, its names, and the programs still at work in it         |
+| 2    | `seal`       | The commit of a step: the seal and its message, the paths it changed, the step behind each line       |
+| 2    | `trunk`      | The trunk and the remote: the reading of both, the rebase, the replanting and the offer               |
+| 3    | `candidate`  | What a checkout holds: the candidate the gates judge, its shelf, and the repositories inside it       |
+| 4    | `reading`    | What is read of the work: the changes, the patch, the export, the marks of a clash, the code of boros |
+| 5    | `shared`     | Small helpers of no subject: git itself, the turns of a repository, the removal of a folder           |
+| none | `scenarios`  | Tests that drive several subjects together                                                            |
+| none | `testing`    | The repositories that tests make, and what a stream left in them                                      |
+| none | `tests`      | The tests of the loose files                                                                          |
+
+## The folders of issues-github
+
+Each file of `packages/adapters/issues-github/src` is in the folder of its subject, and only `index.ts`, `pull-requests.ts`, `checkup.ts` and `constants.ts` are loose.
+The rows are the order of the folders, from the top.
+
+| Row  | Folder    | What lives there                                                                                  |
+| ---- | --------- | ------------------------------------------------------------------------------------------------- |
+| 1    | `checks`  | The checks of a commit at GitHub: their runs, times, logs and annotations, and what each refused  |
+| 1    | `issues`  | The issues: the open ones, the text of one that a person sees, and the comments that boros writes |
+| 2    | `shared`  | Small helpers of no subject: the calls of the API, the token, the names of streams and commands   |
+| none | `testing` | The GitHub that tests play, and what else helps tests                                             |
+| none | `tests`   | The tests of the loose files                                                                      |
+
+## What these packages keep in their folders
+
+A source file in a folder imports only from its own folder, from folders of a row further down, and from one loose file: `ports.ts` in the application, `constants.ts` in the command line and in `issues-github`, and none in the kernel and in `workspace-git`.
+So two folders of one row never import from each other, and no folder imports any other loose file.
+A test, `testing` and a loose file may import from any folder.
 A folder of a row keeps its tests, and the data they read, in `tests` inside it, and has no other folder inside.
+In the two adapters, `src/tests` keeps the tests of the loose files.
 `pnpm rules` holds the list of the folders, their order, where the tests are and how many source files a folder may have, and does not look inside `testing`.
-One check does that for the three, `tools/verify/src/checks/package-folders.ts`.
-The list and the order it is given are at the top of `tools/verify/src/checks/kernel-folders.ts` for the kernel, of `tools/verify/src/checks/application-folders.ts` for the application and of `tools/verify/src/checks/command-line-folders.ts` for the command line.
-A folder may have twenty source files, and `shared` five in the application and in the command line, and nine in the kernel, whose ids, instants and units every rule uses.
+One check does that for the five, `tools/verify/src/checks/package-folders.ts`.
+The list and the order it is given are at the top of `tools/verify/src/checks/kernel-folders.ts` for the kernel, of `tools/verify/src/checks/application-folders.ts` for the application, of `tools/verify/src/checks/command-line-folders.ts` for the command line and of `tools/verify/src/checks/adapter-folders.ts` for the two adapters.
+A folder may have twenty source files, and `shared` nine in the kernel, whose ids, instants and units every rule uses, and five in the four others.
+In `packages/jobs`, in `packages/api` and in every other adapter of `packages/adapters`, the same check holds only that each test, but for those in `testing`, is in `tests` directly inside the folder of what it tests, where only tests and the data they read may be.
+It finds those adapters by looking in `packages/adapters`, so a new one is held from its first file.
 
 ## Who may ask
 
@@ -294,7 +327,7 @@ A stream that is still over keeps its notice: one in the trunk that is told what
 
 Every path is under `/v1`, takes the token in the `Authorization` header, and answers JSON.
 The list of routes in `packages/api/src/routes.ts` is what the server answers from and what `/v1/openapi.json` describes, so the document says nothing that the server does not do.
-What the document says of each route, and of `Card` and `Problem`, the shapes that several routes answer, is held by a file of `packages/api/src/reference/`, which `packages/api/src/reference.test.ts` compares with it and writes again under `-u`.
+What the document says of each route, and of `Card` and `Problem`, the shapes that several routes answer, is held by a file of `packages/api/src/reference/`, which `packages/api/src/tests/reference.test.ts` compares with it and writes again under `-u`.
 The raw event of the log is the shape `StoredEvent` of the document, and no file holds it: it is the log's own shape, and it may gain fields.
 A handler reads and writes nothing by itself: it calls the front of the application.
 

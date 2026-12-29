@@ -76,18 +76,18 @@ the catch, then take the file out of `biome.json` and out of this list. `lint-ru
 file on it gives no bare answer any more, when it holds more files than it began with, and when the two
 lists differ. Still held off:
 
-- `packages/adapters/gates-command/src/contract.test.ts`
+- `packages/adapters/gates-command/src/tests/contract.test.ts`
 - `packages/adapters/issues-github/src/testing/fake-github.ts`
 - `packages/adapters/runtime-claude/src/guide.ts`
 - `packages/adapters/runtime-claude/src/testing/processes.ts`
-- `packages/adapters/runtime-process/src/process-runtime.test.ts`
+- `packages/adapters/runtime-process/src/tests/process-runtime.test.ts`
 - `packages/adapters/store-sqlite/src/rows.ts`
-- `packages/adapters/workspace-git/src/at-work.ts`
-- `packages/adapters/workspace-git/src/checkout.ts`
-- `packages/adapters/workspace-git/src/contract.test.ts`
-- `packages/adapters/workspace-git/src/git.ts`
-- `packages/adapters/workspace-git/src/marks.ts`
-- `packages/api/src/feed-ends.test.ts`
+- `packages/adapters/workspace-git/src/workspaces/at-work.ts`
+- `packages/adapters/workspace-git/src/candidate/checkout.ts`
+- `packages/adapters/workspace-git/src/scenarios/contract.test.ts`
+- `packages/adapters/workspace-git/src/shared/git.ts`
+- `packages/adapters/workspace-git/src/reading/marks.ts`
+- `packages/api/src/tests/feed-ends.test.ts`
 - `packages/cli/src/doctor/doctor-machine.ts`
 - `packages/cli/src/installation/instance-lock.ts`
 - `packages/cli/src/scenarios/kill.test.ts`

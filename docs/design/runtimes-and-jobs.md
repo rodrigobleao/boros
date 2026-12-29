@@ -70,7 +70,7 @@ The jobs:
 
 - `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/installation/stop.ts:8-10`).
 - Each caller keeps what is its own: the process runtime reads a stream and a run from the names, the gates adapter groups gates by round, `stop.ts` ends what it finds.
-- What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/at-work.ts:13`).
+- What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/workspaces/at-work.ts:13`).
 - Two things mark a process as started by a job, also when it left the group of the job: the mark that it carries, and the list that the leader of the job keeps.
   A process is known by its number and its start together, never by its number alone.
 - The mark is the random id that each start of a job writes in the file `spawned` of its folder.

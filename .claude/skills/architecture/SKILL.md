@@ -29,6 +29,9 @@ than twenty places. `docs/design/stream-state.md` takes them back into the kerne
 A new file of the kernel, of the application or of the command line goes into the folder of its subject, by the
 maps in the sections "The folders of the kernel", "The folders of the application" and "The folders of the
 command line" of `docs/architecture.md`.
+So does a new file of the two large adapters, by "The folders of workspace-git" and "The folders of issues-github".
+In any other adapter, and in `packages/jobs` and `packages/api`, a source file goes into `src`, beside the others,
+and its test into `src/tests`.
 
 ### Make a module deep: a small surface over much behaviour
 
@@ -36,7 +39,7 @@ Delete the module in your head. If its work would come back in each caller, it e
 `packages/application/src/log/turns.ts` is 15 lines, and without it both stores would need a queue with the same
 subtle line, that a failed turn does not stop the next. `packages/adapters/runtime-process/src/run-folder.ts`
 keeps both halves of one file format, written and read by two processes, in one place. If the callers would
-get no longer, the module only passes things through: `packages/adapters/workspace-git/src/tracked.ts` is one
+get no longer, the module only passes things through: `packages/adapters/workspace-git/src/reading/tracked.ts` is one
 call and a split, cut out because its neighbour was full. A file with one importer and a few lines is usually
 a function that lost its home.
 
@@ -88,8 +91,10 @@ second look at this code, which found the leaks and the exports above.
 - The kernel reads no clock, environment or randomness, and does not log: `boros/kernel-purity`.
 - The application imports the kernel, zod and its own files: `boros/application-boundary`,
   `boros/application-purity`.
-- The folders of the kernel, of the application and of the command line, their order and their size:
-  `boros/kernel-folder`, `boros/application-folder`, `boros/command-line-folder`.
+- The folders of the kernel, of the application, of the command line and of the two large adapters, their order
+  and their size: `boros/kernel-folder`, `boros/application-folder`, `boros/command-line-folder`,
+  `boros/adapter-folder`.
+- The place of the tests of the jobs, of the API and of every other adapter: `boros/small-package-test-folder`.
 - What each package declares and imports, a package in no layer, and code that is not a test importing a
   `testing` entry: `boros/package-edge`.
 - A relative import that climbs out of its package: `boros/package-boundary`.

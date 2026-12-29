@@ -49,7 +49,7 @@ that says a thing is safe is not a check.
 - What a change may touch before it waits: the tiers and the judges of `packages/kernel/src/plan/risk.ts`.
   A change that rewrites what judges it is not judged by what it rewrote (record 0018).
 - The tokens of the API, `packages/api/src/access.ts`, and of the forge,
-  `packages/adapters/issues-github/src/token.ts`.
+  `packages/adapters/issues-github/src/shared/token.ts`.
 - What enters from an issue, `intentOf` in `packages/application/src/service/inbox.ts`: never more than its page
   shows.
 
@@ -82,8 +82,8 @@ the same. The guide that followed a link: a lesson of the version before, found 
 
 - A proof of the threat model that names a file, a workflow or a job that is not there:
   `boros/threat-model-proof`, in `threat-model-proofs.test.ts`.
-- A guide that is a link, read as no guide: `packages/adapters/runtime-claude/src/guide.test.ts`.
-- A path the approver must refuse: `packages/adapters/runtime-claude/src/approver.test.ts`.
+- A guide that is a link, read as no guide: `packages/adapters/runtime-claude/src/tests/guide.test.ts`.
+- A path the approver must refuse: `packages/adapters/runtime-claude/src/tests/approver.test.ts`.
 - A change that touches its judges or the tiers is raised to the reviewed tier: `packages/kernel/src/plan/risk.ts`.
 - A workflow that leaks a secret, takes outside text into a command, or is not pinned: `boros/workflow-secrets`,
   `boros/workflow-outside-text`, `boros/workflow-pin`, `boros/workflow-permissions`.
