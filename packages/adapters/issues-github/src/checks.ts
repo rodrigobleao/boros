@@ -19,7 +19,12 @@ import {
   noteMomentFirstFound,
 } from "./check-times.ts";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
-import type { LogReading } from "./log-tail.ts";
+import {
+  type RunsThatRefusedNothing,
+  sortFailedRunsByLog,
+  tellFirstRunThatRefusedNothing,
+} from "./failed-runs.ts";
+import type { LogOfCheck } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
 import {
   nameChecksNotEndedWell,
@@ -100,9 +105,13 @@ function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): R
   return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
 }
 
-function isRunEndedForTime(run: Run, log: LogReading, limitAnnotation?: string): boolean {
+function hasLogOfTimeLimit(log: LogOfCheck): boolean {
+  return log.kind === "read" && log.ranOutOfTime;
+}
+
+function isRunEndedForTime(run: Run, log: LogOfCheck, limitAnnotation?: string): boolean {
   if (run.conclusion === ENDED_FOR_TIME_CONCLUSION) return true;
-  return NOT_JUDGED.has(run.conclusion) && (log.ranOutOfTime || limitAnnotation !== undefined);
+  return NOT_JUDGED.has(run.conclusion) && (hasLogOfTimeLimit(log) || limitAnnotation !== undefined);
 }
 
 function outcomeOfRefusingRuns(
@@ -196,16 +205,16 @@ export class GitHubChecks implements RemoteChecks {
     look: Look,
     { every, inUnendedRun, standsOn }: AnsweringChecks,
     dropped: readonly Run[],
-    blind: readonly Run[],
+    undecided: RunsThatRefusedNothing,
   ): Promise<TrunkJudgement | undefined> {
     const { reach, asked, commit } = look;
     for (const run of dropped) {
       const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
-      const isUnexplained = run.conclusion === CANCELLED_CONCLUSION && !log.ranOutOfTime;
+      const isUnexplained = run.conclusion === CANCELLED_CONCLUSION && !hasLogOfTimeLimit(log);
       const annotation = isUnexplained
         ? await fetchAnnotationNamingTimeLimit(reach, asked.repository, run.id)
         : undefined;
-      const beside = dropped.filter((each) => each !== run);
+      const beside = [...undecided.unread.map((each) => each.run), ...dropped.filter((each) => each !== run)];
       if (isRunEndedForTime(run, log, annotation))
         return outcomeOfRefusingRuns({ run, log }, [], nameChecksNotEndedWell(beside), annotation);
     }
@@ -215,13 +224,8 @@ export class GitHubChecks implements RemoteChecks {
       const told = `the workflow run of the check ${inUnendedRun.name} did not end in ${asked.startTimeoutMinutes} minutes.`;
       throw notJudged(commit, `${told}${whereOf(inUnendedRun)}`);
     }
-    const [unsure] = blind;
-    if (unsure) {
-      throw notJudged(
-        commit,
-        `the check ${unsure.name} ran and could tell nothing about the change.${whereOf(unsure)}`,
-      );
-    }
+    const whyNothingRefused = tellFirstRunThatRefusedNothing(undecided);
+    if (whyNothingRefused !== undefined) throw notJudged(commit, whyNothingRefused);
     const [first] = dropped;
     if (!first) return { kind: "passed", ...(standsOn === undefined ? {} : { standsOn }) };
     const ran = every.filter((run) => run.name === first.name && run.conclusion !== "skipped").length;
@@ -250,17 +254,11 @@ export class GitHubChecks implements RemoteChecks {
       unpassed.filter((run) => !dropped.includes(run)),
       look.asked.certain,
     );
-    // A check that failed and said it could tell nothing refuses nothing: the next one may.
-    const blind: Run[] = [];
-    const refusing: RunWithLog[] = [];
-    for (const run of failed) {
-      const log = await fetchLogOfActionsJob(reach, repository, run.id);
-      if (log.couldTellNothing) blind.push(run);
-      else refusing.push({ run, log });
-    }
+    const { refusing, blind, unread } = await sortFailedRunsByLog(reach, repository, failed);
+    const unreadRuns = unread.map(({ run }) => run);
     const [first, ...others] = refusing;
     if (first) {
-      const notEndedWell = nameChecksNotEndedWell([...blind, ...dropped]);
+      const notEndedWell = nameChecksNotEndedWell([...blind, ...unreadRuns, ...dropped]);
       return outcomeOfRefusingRuns(first, others, [
         ...notEndedWell,
         ...nameUnendedChecks(endless, timeoutMinutes),
@@ -273,7 +271,8 @@ export class GitHubChecks implements RemoteChecks {
     }
     const [slow] = endless;
     if (slow) {
-      const detail = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
+      const told = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
+      const detail = [told, ...nameChecksNotEndedWell(unreadRuns)].join("\n");
       return { kind: "failed", gate: gateOf(slow), detail };
     }
     const [unstarted] = neverStarted;
@@ -282,7 +281,7 @@ export class GitHubChecks implements RemoteChecks {
       throw notJudged(commit, `${told}${whereOf(unstarted)}`);
     }
     if (runs.length === 0) return undefined;
-    return this.settle(look, answering, dropped, blind);
+    return this.settle(look, answering, dropped, { blind, unread });
   }
 
   judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {

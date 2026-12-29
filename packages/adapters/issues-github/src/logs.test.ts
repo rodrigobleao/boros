@@ -1,60 +1,141 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NO_LOG } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
 import { API, encoded, REACH } from "./testing/log-reading.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("the log of a check, as GitHub hands it over", () => {
-  it("is nothing when GitHub points to no log, the log is not there, or nothing answers", async () => {
-    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
-    expect(await fetchLogOfActionsJob(REACH, "shop/books", 7)).toEqual(NO_LOG);
+const SIGNED = "https://logs.example/blob-7?sig=a-signature";
+const ADDRESS_OF_LOG = /logs\.example|blob-7|sig=|a-signature/;
 
-    vi.stubGlobal("fetch", async (address: unknown) =>
-      String(address).endsWith("/logs")
-        ? new Response(null, { status: 302, headers: { location: "/blob/7" } })
-        : new Response("a log that is not there", { status: 404 }),
-    );
-    expect(await fetchLogOfActionsJob(REACH, "shop/books", 7)).toEqual(NO_LOG);
+const pointing = (location = SIGNED, status = 302) => new Response(null, { status, headers: { location } });
 
-    vi.stubGlobal("fetch", async () => Promise.reject(new Error("no network")));
-    expect(await fetchLogOfActionsJob(REACH, "shop/books", 7)).toEqual(NO_LOG);
+type Answer = () => Response | Promise<Response>;
+
+function answerWith(first: Answer, atAddressOfLog: Answer = () => new Response("not asked for")): string[] {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (address: unknown) => {
+    asked.push(String(address));
+    return String(address).endsWith("/logs") ? first() : atAddressOfLog();
   });
+  return asked;
+}
 
-  it("is nothing when GitHub points to an address that is reached another way than the API is", async () => {
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", async (address: unknown) => {
-      asked.push(String(address));
-      return String(address).endsWith("/logs")
-        ? new Response(null, { status: 302, headers: { location: "http://logs.example/blob/7" } })
-        : new Response("##[error]a log that is served all the same\n", { status: 200 });
+const readLogOfJob = () => fetchLogOfActionsJob(REACH, "shop/books", 7);
+
+const breaking = (failure: Error) => () =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(encoded("a first line\n")),
+      pull: (controller) => controller.error(failure),
+    }),
+  );
+
+const failing = (failure: Error) => () => Promise.reject(failure);
+
+const LOST = new TypeError(`fetch failed: ${SIGNED}`);
+const OUT_OF_TIME = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+
+describe("the log of a check, as GitHub hands it over", () => {
+  it.each([301, 302, 303, 307, 308])("is read where GitHub points to with %i", async (status) => {
+    const asked = answerWith(
+      () => pointing(SIGNED, status),
+      () => new Response("3 tests failed\n"),
+    );
+    expect(await readLogOfJob()).toEqual({
+      kind: "read",
+      tail: "3 tests failed\n",
+      ranOutOfTime: false,
+      couldTellNothing: false,
     });
-    expect(await fetchLogOfActionsJob(REACH, "shop/books", 7)).toEqual(NO_LOG);
-    expect(asked).toEqual([`${API}/repos/shop/books/actions/jobs/7/logs`]);
+    expect(asked).toEqual([`${API}/repos/shop/books/actions/jobs/7/logs`, SIGNED]);
   });
 
   it("is an empty log when GitHub sends no body", async () => {
-    vi.stubGlobal("fetch", async (address: unknown) =>
-      String(address).endsWith("/logs")
-        ? new Response(null, { status: 302, headers: { location: "/blob/7" } })
-        : new Response(null, { status: 200 }),
-    );
-    expect(await fetchLogOfActionsJob(REACH, "shop/books", 7)).toEqual(NO_LOG);
+    answerWith(pointing, () => new Response(null));
+    expect(await readLogOfJob()).toEqual({
+      kind: "read",
+      tail: "",
+      ranOutOfTime: false,
+      couldTellNothing: false,
+    });
   });
 
-  it("fails when what is being read fails, as reading it whole did", async () => {
-    const broken = new Error("the connection was reset");
-    vi.stubGlobal("fetch", async (address: unknown) => {
-      if (String(address).endsWith("/logs"))
-        return new Response(null, { status: 302, headers: { location: "/blob/7" } });
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(encoded("a first line\n"));
-          controller.error(broken);
-        },
-      });
-      return new Response(body, { status: 200 });
-    });
-    await expect(fetchLogOfActionsJob(REACH, "shop/books", 7)).rejects.toBe(broken);
+  it.each([404, 410])(
+    "is absent when GitHub answers %i, at its API or where it points to",
+    async (status) => {
+      const gone = () => new Response("a log that is not there", { status });
+      answerWith(gone);
+      expect(await readLogOfJob()).toEqual({ kind: "absent" });
+
+      answerWith(pointing, gone);
+      expect(await readLogOfJob()).toEqual({ kind: "absent" });
+    },
+  );
+});
+
+describe("a log that could not be read", () => {
+  it.each<{ what: string; first: Answer; there?: Answer; why: string }>([
+    { what: "GitHub does not answer", first: failing(LOST), why: "GitHub gave no answer" },
+    {
+      what: "GitHub does not answer in time",
+      first: failing(OUT_OF_TIME),
+      why: "the time to read it ran out",
+    },
+    {
+      what: "GitHub fails",
+      first: () => new Response(SIGNED, { status: 502, headers: { location: SIGNED } }),
+      why: "GitHub answered 502",
+    },
+    {
+      what: "GitHub answers the call itself",
+      first: () => new Response("no log", { status: 200 }),
+      why: "GitHub answered 200",
+    },
+    {
+      what: "GitHub points nowhere",
+      first: () => new Response(null, { status: 302 }),
+      why: "GitHub pointed to no address that can be read",
+    },
+    {
+      what: "GitHub points to what is no address",
+      first: () => pointing("https://logs.example:blob-7"),
+      why: "GitHub pointed to no address that can be read",
+    },
+    {
+      what: "GitHub points to an address of another scheme",
+      first: () => pointing(SIGNED.replace("https:", "http:")),
+      why: "GitHub pointed to an address that is not reached the way its API is",
+    },
+    { what: "its download fails", first: pointing, there: failing(LOST), why: "its download failed" },
+    {
+      what: "its download does not start in time",
+      first: pointing,
+      there: failing(OUT_OF_TIME),
+      why: "the time to read it ran out",
+    },
+    {
+      what: "its download is refused",
+      first: pointing,
+      there: () => new Response(SIGNED, { status: 403 }),
+      why: "its download was answered with 403",
+    },
+    {
+      what: "its download breaks off in the middle",
+      first: pointing,
+      there: breaking(LOST),
+      why: "its download broke off in the middle",
+    },
+    {
+      what: "its download does not end in time",
+      first: pointing,
+      there: breaking(OUT_OF_TIME),
+      why: "the time to read it ran out",
+    },
+  ])("says so, and why, without its address, when $what", async ({ first, there, why }) => {
+    const asked = answerWith(first, there);
+    const log = await readLogOfJob();
+    expect(log).toEqual({ kind: "unreadable", why });
+    expect(JSON.stringify(log)).not.toMatch(ADDRESS_OF_LOG);
+    expect(asked).toHaveLength(there === undefined ? 1 : 2);
   });
 });

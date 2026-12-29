@@ -51,6 +51,16 @@ export function logAt(id: number, log: string): Record<string, FakeAnswer> {
   };
 }
 
+export const PARTS_OF_LOG_ADDRESS = /blob|sig=|a-signature/;
+
+export function logThatBreaksOffAt(id: number, start: string): Record<string, FakeAnswer> {
+  const address = `/blob/${id}?sig=a-signature`;
+  return {
+    [`/repos/${REPOSITORY}/actions/jobs/${id}/logs`]: { status: 302, headers: { location: address } },
+    [address]: { status: 200, body: start, breaksOff: true },
+  };
+}
+
 export const annotationsPathOf = (id: number) =>
   `/repos/${REPOSITORY}/check-runs/${id}/annotations?per_page=100`;
 

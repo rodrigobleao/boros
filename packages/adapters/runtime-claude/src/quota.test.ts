@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StartSession } from "./claude-runtime.ts";
 import { QUOTA_READ_LIMIT_MS } from "./constants.ts";
 import { ClaudeQuota, quotaFrom } from "./quota.ts";
-import { untilEnded } from "./testing/processes.ts";
+import { endGroupsLeft, refuseToEndGroup, untilEnded } from "./testing/processes.ts";
 import {
   answer,
   sessionThatAnswers,
   sessionThatAnswersWhenTold,
   sessionThatHangs,
   sessionWithAProgram,
+  type Usage,
 } from "./testing/sessions.ts";
 
 describe("the usage of a plan of Claude, in the shape of boros", () => {
@@ -145,6 +146,42 @@ describe("the program of a reading of the quota", () => {
     expect(running).toHaveLength(1);
     // A program left behind would make this wait for ever, and the time limit of the test tells it.
     await untilEnded(running);
+  });
+});
+
+describe("a reading of the quota whose program the system refuses to end", () => {
+  afterEach(endGroupsLeft);
+
+  const refusingToEnd = (usage: Usage) => {
+    const { startSession, programs } = sessionWithAProgram(usage);
+    let leader = 0;
+    const refused: StartSession = (params) => {
+      const session = startSession(params);
+      void programs().then(([pid = 0]) => {
+        leader = pid;
+      });
+      return Object.assign(session, { close: () => refuseToEndGroup(leader, "EINVAL") });
+    };
+    return { quota: new ClaudeQuota(refused), leaderNow: () => leader };
+  };
+
+  it("fails, and names the process group that may still be at work", async () => {
+    const { quota, leaderNow } = refusingToEnd("answers");
+    const failure: unknown = await quota.read().catch((thrown: unknown) => thrown);
+    expect(leaderNow()).toBeGreaterThan(0);
+    expect(failure).toEqual(
+      new Error(`The programs of the process group ${leaderNow()} could not be ended: kill EINVAL.`),
+    );
+  });
+
+  it("says first why the reading itself failed, when it failed too", async () => {
+    const { quota, leaderNow } = refusingToEnd("fails");
+    const failure: unknown = await quota.read().catch((thrown: unknown) => thrown);
+    expect(failure).toEqual(
+      new Error(
+        `Claude Code broke. The programs of the process group ${leaderNow()} could not be ended: kill EINVAL.`,
+      ),
+    );
   });
 });
 

@@ -28,7 +28,12 @@ export type FakeCall = {
 /** What the server answers when a test tells it to fail. `silence` is no answer at all. */
 export type FakeAnswer =
   | "silence"
-  | { readonly status: number; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>> };
+  | {
+      readonly status: number;
+      readonly body?: unknown;
+      readonly headers?: Readonly<Record<string, string>>;
+      readonly breaksOff?: boolean;
+    };
 
 const LISTED = /^\/repos\/([^/]+\/[^/]+)\/issues$/;
 const COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
@@ -146,7 +151,9 @@ export class FakeGitHub {
     if (answer === "silence") return;
     const scopes = this.scopes === null ? {} : { "x-oauth-scopes": this.scopes };
     response.writeHead(answer.status, { "content-type": "application/json", ...scopes, ...answer.headers });
-    response.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body ?? {}));
+    const sent = typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body ?? {});
+    if (answer.breaksOff) response.write(sent, () => response.destroy());
+    else response.end(sent);
   }
 
   private play(call: FakeCall): FakeAnswer {

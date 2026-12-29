@@ -19,6 +19,7 @@ export function wholly(log: string): LogReading {
   const last = lines.findLastIndex((line) => line.startsWith("##[error]"));
   const upTo = last < 0 ? text : `${lines.slice(0, last + 1).join("\n")}\n`;
   return {
+    kind: "read",
     tail: upTo.slice(-LOG_TAIL_CHARS),
     ranOutOfTime: lines.some(
       (line) => line.startsWith("##[error]") && line.includes("exceeded the maximum execution time"),
@@ -52,7 +53,9 @@ export function served(pieces: readonly Uint8Array[], location = "/blob/7"): voi
 /** The log as boros reads it, served in the given pieces. */
 export async function streamed(pieces: readonly Uint8Array[]): Promise<LogReading> {
   served(pieces);
-  return fetchLogOfActionsJob(REACH, "shop/books", 7);
+  const log = await fetchLogOfActionsJob(REACH, "shop/books", 7);
+  if (log.kind !== "read") throw new Error(`The log was not read: ${log.kind}.`);
+  return log;
 }
 
 export const encoded = (text: string) => new TextEncoder().encode(text);

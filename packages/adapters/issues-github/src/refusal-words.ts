@@ -1,8 +1,8 @@
 import type { RefusingCheck } from "@boros/application";
 import type { Run } from "./check-runs.ts";
-import type { LogReading } from "./log-tail.ts";
+import type { LogOfCheck } from "./log-tail.ts";
 
-export type RunWithLog = { readonly run: Run; readonly log: LogReading };
+export type RunWithLog = { readonly run: Run; readonly log: LogOfCheck };
 
 export function whereOf(run: Run): string {
   return run.html_url ? ` ${run.html_url}` : "";
@@ -10,8 +10,9 @@ export function whereOf(run: Run): string {
 
 export function tellRefusingRun({ run, log }: RunWithLog): RefusingCheck {
   const ended = `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}`;
-  const heading = log.tail === "" ? ended : `${ended}\nThe end of what it printed:`;
-  return { name: run.name, heading, printed: log.tail };
+  const printed = log.kind === "read" ? log.tail : "";
+  const heading = printed === "" ? ended : `${ended}\nThe end of what it printed:`;
+  return { name: run.name, heading, printed };
 }
 
 export function nameChecksNotEndedWell(runs: readonly Run[]): string[] {

@@ -156,27 +156,19 @@ describe("the checks that GitHub runs on a commit", () => {
   });
 
   it.each([
-    ["never answers", { [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: "silence" }],
     [
-      "is kept where nothing answers",
-      {
-        [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 302, headers: { location: "/blob/7" } },
-        "/blob/7": "silence",
-      },
+      "is not there for GitHub",
+      { [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 404, body: { message: "Not Found" } } },
+    ],
+    [
+      "was taken away by GitHub",
+      { [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 410, body: { message: "Gone" } } },
     ],
     [
       "is not where GitHub said",
       {
         [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 302, headers: { location: "/blob/7" } },
         "/blob/7": { status: 404, body: "nothing here" },
-      },
-    ],
-    [
-      "is said to be somewhere else again",
-      {
-        [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 302, headers: { location: "/blob/7" } },
-        "/blob/7": { status: 302, headers: { location: "/elsewhere" } },
-        "/elsewhere": { status: 200, body: "a log from somewhere else" },
       },
     ],
   ] as const)("refuse the work without a log when the log %s", async (_how, answers) => {
@@ -260,9 +252,11 @@ describe("the checks that GitHub runs on a commit", () => {
         headers: { location: "ftp://127.0.0.1/blob/7" },
       },
     });
-    const outcome = await checks.judge(project, COMMIT);
-    expect(outcome).toMatchObject({ kind: "failed", gate: "verify" });
-    expect(JSON.stringify(outcome)).not.toContain("printed");
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(
+      new Error(
+        `The checks at the remote did not judge the commit ${COMMIT}: the check verify ended as failure, and its log could not be read: GitHub pointed to an address that is not reached the way its API is. https://github.com/${REPOSITORY}/runs/7`,
+      ),
+    );
   });
 
   it("ask the program of the project for the secret, and say so when a project names no checks", async () => {

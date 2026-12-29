@@ -2,6 +2,7 @@ import { once } from "node:events";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import { vi } from "vitest";
 
 /**
  * A program that starts a child of its own, says the ids of both on its first line and never answers,
@@ -59,4 +60,23 @@ function isRunning(pid: number): boolean {
 /** Waits until none of the processes is running. It has no bound: the time limit of the test is it. */
 export async function untilEnded(pids: readonly number[]): Promise<void> {
   while (pids.some(isRunning)) await sleep(25);
+}
+
+const refusedGroups = new Map<number, string>();
+
+export function refuseToEndGroup(group: number, code: string): void {
+  refusedGroups.set(-group, code);
+  if (vi.isMockFunction(process.kill)) return;
+  const kill = process.kill.bind(process);
+  vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    const refusal = refusedGroups.get(pid);
+    if (refusal !== undefined) throw Object.assign(new Error(`kill ${refusal}`), { code: refusal });
+    return kill(pid, signal);
+  });
+}
+
+export function endGroupsLeft(): void {
+  vi.restoreAllMocks();
+  for (const group of refusedGroups.keys()) if (isRunning(group)) process.kill(group, "SIGKILL");
+  refusedGroups.clear();
 }

@@ -39,8 +39,8 @@ type LineBeingMatched = { readonly withReturn: string; matchedChars: number };
 /** How GitHub starts a line that says an error. The last one of a log ends the step that failed. */
 const ERROR_MARK = "##[error]";
 
-/** What is read of the log of a check. Nothing is read of a log that cannot be had. */
 export type LogReading = {
+  readonly kind: "read";
   /**
    * What the check printed up to the error that ended it, or all of it when no line says an error,
    * without instants and colours: its last `LOG_TAIL_CHARS` characters. After that line GitHub
@@ -54,7 +54,16 @@ export type LogReading = {
   readonly couldTellNothing: boolean;
 };
 
-export const NO_LOG: LogReading = { tail: "", ranOutOfTime: false, couldTellNothing: false };
+export type UnreadableLog = { readonly kind: "unreadable"; readonly why: string };
+
+export type LogOfCheck = LogReading | { readonly kind: "absent" } | UnreadableLog;
+
+const TIME_LIMIT_ERROR_NAME = "TimeoutError";
+
+export function sayWhyLogIsUnreadable(thrown: unknown, unlessOutOfTime: string): UnreadableLog {
+  const isOutOfTime = Reflect.get(Object(thrown), "name") === TIME_LIMIT_ERROR_NAME;
+  return { kind: "unreadable", why: isOutOfTime ? "the time to read it ran out" : unlessOutOfTime };
+}
 
 /** A text that is still being read, cut to its end once it is twice as long as what is kept of it. */
 function keepEndOfGrowingText(text: string): string {
@@ -116,7 +125,7 @@ export class LogCutter {
     this.said(this.stamp ?? this.style ?? "");
     this.lineEnd(false);
     const tail = this.atError ?? this.kept.slice(-LOG_TAIL_CHARS);
-    return { tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind };
+    return { kind: "read", tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind };
   }
 
   private stampFrom(text: string, position: number): number {
@@ -200,14 +209,18 @@ export class LogCutter {
 }
 
 /** Reads a log as it comes, as text of UTF-8 that a character may be split across two pieces of. */
-export async function readLog(body: ReadableStream<Uint8Array> | null): Promise<LogReading> {
+export async function readLog(body: ReadableStream<Uint8Array> | null): Promise<LogReading | UnreadableLog> {
   const cutter = new LogCutter();
   const decoder = new TextDecoder();
   const reader = body?.getReader();
-  for (;;) {
-    const read = await reader?.read();
-    if (read === undefined || read.done) break;
-    cutter.push(decoder.decode(read.value, { stream: true }));
+  try {
+    for (;;) {
+      const read = await reader?.read();
+      if (read === undefined || read.done) break;
+      cutter.push(decoder.decode(read.value, { stream: true }));
+    }
+  } catch (thrown) {
+    return sayWhyLogIsUnreadable(thrown, "its download broke off in the middle");
   }
   cutter.push(decoder.decode());
   return cutter.end();

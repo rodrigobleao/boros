@@ -80,6 +80,55 @@ describe("a look at GitHub that is refused", () => {
     );
   });
 
+  it.each([
+    {
+      of: "the repository",
+      refused: `/repos/${REPOSITORY}`,
+      calls: 1,
+      asked: `for the repository ${REPOSITORY} with the secret of the project`,
+    },
+    {
+      of: "its issues",
+      refused: `/repos/${REPOSITORY}/issues?per_page=1`,
+      calls: 2,
+      asked: `to read the issues of ${REPOSITORY}`,
+    },
+  ])(
+    "is wrong when the answer about $of is not JSON, says what it is and what to look at",
+    async ({ refused, calls, asked }) => {
+      const opened = await stage.open();
+      opened.github.answer = (call) =>
+        call.path === refused ? { status: 200, body: "<html>Sign in to this network</html>" } : undefined;
+      expect(await lookAt(opened, opened.project)).toEqual(
+        wrong(
+          `GitHub answered with something that is not JSON when asked ${asked}.`,
+          "Check that no proxy and no sign-in page of the network answers this machine in the place of GitHub, and run the check again.",
+        ),
+      );
+      expect(opened.github.calls).toHaveLength(calls);
+    },
+  );
+
+  it("is wrong by its status, and not by its body, when GitHub refuses with something that is not JSON", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => ({ status: 502, body: "<html>Bad gateway</html>" });
+    expect((await lookAt(opened, opened.project)).seen).toBe(
+      `GitHub answered 502 when asked for the repository ${REPOSITORY} with the secret of the project.`,
+    );
+  });
+
+  it.each([`/repos/${REPOSITORY}`, `/repos/${REPOSITORY}/issues?per_page=1`])(
+    "gave no answer when what GitHub sends for %s breaks off in the middle",
+    async (broken) => {
+      const opened = await stage.open();
+      opened.github.answer = (call) =>
+        call.path === broken ? { status: 200, body: '{ "full_name": ', breaksOff: true } : undefined;
+      expect((await lookAt(opened, opened.project)).seen).toBe(
+        "GitHub gave no answer when it was read with the secret of the project.",
+      );
+    },
+  );
+
   it("is wrong when the credential program hands over no secret, and repeats nothing it printed", async () => {
     const opened = await stage.open();
     const advice =

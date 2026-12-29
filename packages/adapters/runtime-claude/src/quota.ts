@@ -1,4 +1,5 @@
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { saidBy } from "@boros/application";
 import { type Instant, InstantSchema, MS_PER_SECOND } from "@boros/kernel";
 import { z } from "zod";
 import type { StartSession } from "./claude-runtime.ts";
@@ -116,12 +117,23 @@ export class ClaudeQuota {
   }
 
   private async readOnce(): Promise<QuotaReading> {
+    const groups = new ProcessGroups();
+    const [reading] = await Promise.allSettled([this.readInSession(groups)]);
+    const notEnded = await groups.end();
+    if (notEnded.length > 0) {
+      const failed = reading.status === "rejected" ? [saidBy(reading.reason)] : [];
+      throw new Error([...failed, ...notEnded].join(" "));
+    }
+    if (reading.status === "rejected") throw reading.reason;
+    return reading.value;
+  }
+
+  private async readInSession(groups: ProcessGroups): Promise<QuotaReading> {
     let finish: () => void = () => {};
     const done = new Promise<void>((resolve) => {
       finish = resolve;
     });
     const abort = new AbortController();
-    const groups = new ProcessGroups();
     const session = this.startSession({
       prompt: noMessage(done),
       options: {
@@ -141,13 +153,9 @@ export class ClaudeQuota {
       );
       return quotaFrom(await withinLimit(answered));
     } finally {
-      try {
-        finish();
-        session.close();
-        abort.abort();
-      } finally {
-        groups.end();
-      }
+      finish();
+      session.close();
+      abort.abort();
     }
   }
 }

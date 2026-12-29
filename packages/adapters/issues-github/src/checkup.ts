@@ -57,13 +57,20 @@ function askedBy(project: ProjectConfig): Asked[] {
   ];
 }
 
-type Answer = { readonly status: number; readonly scopes: string | null; readonly body: unknown };
+type UnusableBody = { readonly kind: "not-json" } | { readonly kind: "broken-off" };
 
-/**
- * One reading of GitHub: its status, the scopes it says, and what it sent, or nothing when GitHub
- * gave no answer. It goes where it was sent and nowhere else. Only the call that GitHub did not
- * answer is said as no answer: anything else that fails here is a failure of the look.
- */
+type BodyOfAnswer = { readonly kind: "json"; readonly json: unknown } | UnusableBody;
+
+type Answer = { readonly status: number; readonly scopes: string | null; readonly body: BodyOfAnswer };
+
+async function readBodyAsJson(response: Response): Promise<BodyOfAnswer> {
+  try {
+    return { kind: "json", json: await response.json() };
+  } catch (failure) {
+    return { kind: failure instanceof SyntaxError ? "not-json" : "broken-off" };
+  }
+}
+
 async function fetchApiAnswerForCheckup(reach: Reach, path: string): Promise<Answer | undefined> {
   const response = await fetch(`${reach.api}${path}`, {
     headers: headersOf(reach),
@@ -71,7 +78,7 @@ async function fetchApiAnswerForCheckup(reach: Reach, path: string): Promise<Ans
     signal: AbortSignal.timeout(reach.timeoutMs),
   }).catch(() => undefined);
   if (response === undefined) return undefined;
-  const body: unknown = await response.json().catch(() => undefined);
+  const body = await readBodyAsJson(response);
   return { status: response.status, scopes: response.headers.get(SCOPES_HEADER), body };
 }
 
@@ -85,6 +92,19 @@ const UNANSWERED: Judged = {
   wrong: "GitHub gave no answer when it was read with the secret of the project.",
   advice: "Check that this machine reaches GitHub, and run the check again.",
 };
+
+function judgeUnusableBody({ kind }: UnusableBody, asked: string): Judged {
+  switch (kind) {
+    case "broken-off":
+      return UNANSWERED;
+    case "not-json":
+      return {
+        wrong: `GitHub answered with something that is not JSON when asked ${asked}.`,
+        advice:
+          "Check that no proxy and no sign-in page of the network answers this machine in the place of GitHub, and run the check again.",
+      };
+  }
+}
 
 /**
  * Looks at one thing that a project asks of GitHub, by reading only: the repository answers with
@@ -102,6 +122,8 @@ async function judge(reach: Reach, asked: Asked): Promise<Judged> {
         "Check the name of the repository in the project file, and that the token which the program of `remote.credentials` hands over still works and may read that repository.",
     };
   }
+  if (there.body.kind !== "json")
+    return judgeUnusableBody(there.body, `for the repository ${repository} with the secret of the project`);
   const readable = await fetchApiAnswerForCheckup(reach, asked.reading);
   if (readable === undefined) return UNANSWERED;
   if (readable.status !== ANSWERED) {
@@ -110,6 +132,8 @@ async function judge(reach: Reach, asked: Asked): Promise<Judged> {
       advice: `Give the token the right to read the ${word} of that repository.`,
     };
   }
+  if (readable.body.kind !== "json")
+    return judgeUnusableBody(readable.body, `to read the ${word} of ${repository}`);
   const scopes = there.scopes?.split(",").map((scope) => scope.trim());
   if (asked.written && scopes !== undefined && !WRITING_SCOPES.some((scope) => scopes.includes(scope))) {
     return {
@@ -118,7 +142,7 @@ async function judge(reach: Reach, asked: Asked): Promise<Judged> {
         "Make a token with the scope `repo`, or `public_repo` when the repository is public, and let the program of `remote.credentials` hand it over.",
     };
   }
-  const role = RepositorySchema.safeParse(there.body).data?.permissions;
+  const role = RepositorySchema.safeParse(there.body.json).data?.permissions;
   if (role !== undefined && role.push !== true && !(asked.role === "triage" && role.triage === true)) {
     return {
       wrong: `The account of the secret may not ${asked.role === "push" ? "push to" : "triage"} ${repository}, which the ${word} of the project need.`,

@@ -57,6 +57,8 @@ export const INTERRUPT_GRACE_MS = 10 * MS_PER_SECOND;
  */
 export const QUOTA_READ_LIMIT_MS = 30 * MS_PER_SECOND;
 
+export const LEADER_END_GRACE_MS = MS_PER_SECOND;
+
 /** Claude Code reports the instant a limit resets in seconds. */
 export const MS_PER_RESET_UNIT = MS_PER_SECOND;
 

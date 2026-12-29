@@ -15,7 +15,7 @@ const FOLDER_OF_THE_CODE_OF_A_PACKAGE = "/src/";
 export const UNOBSERVABLE_LINES_ALLOWED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "packages/adapters/gates-command": { types: 1 },
   "packages/adapters/issues-github": { duration: 2, quiet: 1 },
-  "packages/adapters/runtime-claude": { duration: 1, types: 1 },
+  "packages/adapters/runtime-claude": { duration: 1 },
   "packages/adapters/workspace-git": { duration: 3, encoding: 2, fence: 14, types: 1 },
   "packages/api": { encoding: 1, types: 1 },
   "packages/application": { duration: 1, encoding: 1, fence: 1, types: 7 },

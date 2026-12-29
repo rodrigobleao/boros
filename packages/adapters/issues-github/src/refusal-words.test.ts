@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "./check-runs.ts";
-import { NO_LOG } from "./log-tail.ts";
 import {
   nameChecksNotEndedWell,
   nameOtherUnendedChecks,
@@ -31,7 +30,12 @@ describe("where a check is seen", () => {
 
 describe("a check that refused the work, as it is told", () => {
   it("is headed by its name, how it ended and where it is seen, above the end of what it printed", () => {
-    const log = { ...NO_LOG, tail: "3 tests failed\n" };
+    const log = {
+      kind: "read",
+      tail: "3 tests failed\n",
+      ranOutOfTime: false,
+      couldTellNothing: false,
+    } as const;
     expect(tellRefusingRun({ run: ranAs("verify", "failure", SEEN), log })).toEqual({
       name: "verify",
       heading: `The check verify at the remote ended as failure. ${SEEN}\nThe end of what it printed:`,
@@ -39,8 +43,12 @@ describe("a check that refused the work, as it is told", () => {
     });
   });
 
-  it("is its heading alone when nothing of what it printed could be had", () => {
-    expect(tellRefusingRun({ run: ranAs("audit", "timed_out"), log: NO_LOG })).toEqual({
+  it.each([
+    { kind: "absent" },
+    { kind: "unreadable", why: "GitHub gave no answer" },
+    { kind: "read", tail: "", ranOutOfTime: false, couldTellNothing: false },
+  ] as const)("is its heading alone when its log is $kind and holds nothing", (log) => {
+    expect(tellRefusingRun({ run: ranAs("audit", "timed_out"), log })).toEqual({
       name: "audit",
       heading: "The check audit at the remote ended as timed_out.",
       printed: "",

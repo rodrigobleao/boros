@@ -104,6 +104,13 @@ describe("a look at GitHub, for a project", () => {
     expect(await lookAt(opened, opened.project)).toEqual(ok(`${READS_ISSUES} ${NOT_TOLD}`));
   });
 
+  it("takes an answer about the repository in another shape for one that tells no role", async () => {
+    const opened = await stage.open();
+    opened.github.answer = (call) =>
+      call.path === `/repos/${REPOSITORY}` ? { status: 200, body: "[]" } : undefined;
+    expect(await lookAt(opened, opened.project)).toEqual(ok(`${READS_ISSUES} ${NOT_TOLD}`));
+  });
+
   it("says so when one of several things is not told, also when it is not the last", async () => {
     const opened = await stage.open();
     const project = shopWith(opened.helper.program, { pullRequests: { repository: "acme/site" } });

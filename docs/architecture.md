@@ -1177,7 +1177,7 @@ Once the last step is sealed, and before the change is assessed and reviewed, bo
 Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
 A refusal is answered only when every check listed for that commit has ended, or as soon as one of them is past its time, and then its last words name the checks that did not end in the time of the project, and apart from those any other that had not ended.
 Answered sooner, it would bring a push of the retry that cancels the checks still at work, and each round would show what one check found and hide the rest.
-When several checks refused, the refusal gives each of them in turn: which check it is, how it ended, where it is seen and the end of what it printed, or that without the end when its log cannot be had.
+When several checks refused, the refusal gives each of them in turn: which check it is, how it ended, where it is seen and the end of what it printed, or that without the end when the forge has no log of it.
 All of it fits in the 6,000 characters that the report of a refusal by these checks keeps, so the report does not cut it again.
 The report of a gate of this machine keeps 2,000, and so does that of anything that could not run.
 What the headings and the closing sentences leave of that room is shared alike by the ends, and what one does not use goes to the others, so a long end never pushes out a short one.
@@ -1271,7 +1271,18 @@ No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: a job of the mutation gate prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict or no count of what the change needs, or when its shards do not name the same count, the same number of needed shards and the same split, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and a check that did not end in the time of the project since its start.
 Annotations that cannot be read leave the job as one that did not judge.
-When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
+The log of a job that the forge ended, when it cannot be read, says no more than one that names no time limit: the annotations are asked, and the job is run again unless they name that limit.
+
+Reading the log of a check has one of three answers: what it says, that the forge has none, or that it could not be read, and why.
+The forge has none when it answers 404 or 410, at its API or at the address that it points to, and then the refusal stands without the end of the log.
+A log could not be read when nothing answered or the time for it ran out, when the forge answered with anything else than a redirect to an address reached the way its API is, or when the download failed or broke off in the middle.
+Such a log may have said that the check could tell nothing, so a check that failed and whose log could not be read refuses nothing by itself.
+When nothing else refused the work, the judgement fails and says which check it was and why its log could not be read, never the address of the log, which carries a signature.
+No attempt is spent, no job is run again, and the question is asked again after the pause of the policy: it takes the same commit to the forge, which starts nothing for it, and reads the same runs.
+When it fails as many times as the policy tries an effect, the stream stops with `effect_failed`, as above.
+
+When several checks did not pass, one that refused the work is named before one that the forge ended, that could tell nothing or whose log could not be read.
+Those are named after it, by how they ended.
 So the log of every check that failed is read before the answer, wherever the check comes in the order.
 A check may have several runs on one commit: a job that the forge ran again, or the same job in another workflow run.
 A run that refused the work refuses it whatever a later run of the same commit says, since an honest run again makes a new commit, and a check with such a run counts as ended.
@@ -1737,6 +1748,7 @@ The name that a route gives a runtime becomes an adapter in one file, `packages/
 
 Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/reports/quota.ts`, which the command line answers from `packages/cli/src/installation/runtimes.ts`.
 Only Claude has such a reading, and `boros quota` takes it from the adapter of Claude, through that same file.
+A reading ends the process group of the program it started, and fails, naming the group, when the system does not let it end one that is still there.
 That port has no contract suite.
 
 `docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md` have the reasons.
