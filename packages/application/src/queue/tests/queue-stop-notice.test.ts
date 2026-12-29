@@ -123,6 +123,7 @@ describe("the last event in which a run ended", () => {
     { type: "RunPastLimit", ...RAN, why: "These words.", timeWentTo: "model" },
     { type: "RunBlockedOutside", ...RAN, why: "These words." },
     { type: "RunPostponed", ...RAN, runtime: "claude", until: 9, why: "These words." },
+    { type: "RequestCalledInvalid", work: "run", ...RAN, why: "These words." },
   ])("gives its words when it is $type, whatever was tried after it", async (ended) => {
     const started = { type: "RunStarted", step: 0, attempt: 2, route: ROUTE };
     expect(await readLastRunOf([EARLIER, ended, started, SETUP_ABORTED])).toEqual({
@@ -131,8 +132,10 @@ describe("the last event in which a run ended", () => {
     });
   });
 
-  it("is none for a planning that failed, which is no run", async () => {
-    const failed = { type: "PlanningFailed", why: "The planner said nothing.", usage: NO_USAGE };
+  it.each([
+    { type: "PlanningFailed", why: "The planner said nothing.", usage: NO_USAGE },
+    { type: "RequestCalledInvalid", work: "planning", why: "No text.", usage: NO_USAGE },
+  ])("is none for a planning that gave no plan, which is no run: $type", async (failed) => {
     expect(await readLastRunOf([failed, SETUP_ABORTED])).toEqual({ kind: "none_started" });
   });
 });

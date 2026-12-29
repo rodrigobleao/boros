@@ -114,8 +114,16 @@ function gatesThatRefusedAndLastPassed(log: readonly StreamEvent[]): Named[] {
   );
 }
 
+function isAnswerAtLadderEnd(log: readonly StreamEvent[], place: number): boolean {
+  const question = log.slice(0, place).findLast(({ type }) => type.startsWith("AnalystAsked"));
+  return question?.type === "AnalystAskedAtLadderEnd";
+}
+
 function namesMovedInLog(log: readonly StreamEvent[], answersTaken = ANSWERS_PAST_FORECAST) {
-  const since = log.findLastIndex(({ type }) => answersTaken.has(type));
+  const since = log.findLastIndex(({ type }, place) => {
+    const isOfOtherAccount = answersTaken === ANSWERS_PAST_FORECAST && isAnswerAtLadderEnd(log, place);
+    return answersTaken.has(type) && !(type === "AnalystSaidReplan" && isOfOtherAccount);
+  });
   const after = (all: readonly Named[]) => all.filter(({ at }) => at > since).map(({ name }) => name);
   return {
     steps: after(stepsSealedForTheFirstTime(log)).sort(),

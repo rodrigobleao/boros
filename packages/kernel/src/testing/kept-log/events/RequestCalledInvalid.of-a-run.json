@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "wish-list-event-07",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "wish-list",
+    "sequence": 7,
+    "causedBy": "wish-list-command-07",
+    "occurredAt": 1767000420000
+  },
+  "body": {
+    "type": "RequestCalledInvalid",
+    "work": "run",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    },
+    "session": "session-w1",
+    "base": "1111111111111111111111111111111111111111",
+    "why": "The vendor called the request invalid: messages.3 holds a tool_use block with no tool_result block after it."
+  }
+}

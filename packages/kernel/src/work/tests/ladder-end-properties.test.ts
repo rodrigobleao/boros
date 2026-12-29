@@ -10,7 +10,7 @@ import type { AnalyzingAtLadderEnd, StreamState } from "../state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const picksOfAnswers = fc.array(fc.nat(), { minLength: 12, maxLength: 12 });
-const SAME_WALKS_EVERY_TIME = { numRuns: 10_000, seed: 1 };
+const SAME_WALKS_EVERY_TIME = { numRuns: 10_000, seed: 3 };
 const drawn = await fc.sample(
   fc.tuple(plan, policyWithLadderSoonAtItsEnd, choices, picksOfAnswers),
   SAME_WALKS_EVERY_TIME,

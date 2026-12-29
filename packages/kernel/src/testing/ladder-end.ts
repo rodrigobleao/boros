@@ -140,5 +140,5 @@ export function movementOf(state: StreamState): Movement {
 
 export function withoutWhatAnswerChanges(state: StreamState): object {
   const mayChange = { spentMicroUsd: undefined, ask: undefined, otherHolds: undefined, movement: undefined };
-  return { ...state, ...mayChange, partOfBoros: undefined };
+  return { ...state, ...mayChange, partOfBoros: undefined, wasRequestCalledInvalid: undefined };
 }

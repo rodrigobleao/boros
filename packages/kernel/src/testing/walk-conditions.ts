@@ -123,12 +123,23 @@ export function gatesReportsAt(
   return awaits === "checks" ? ofTheRound : [...ofTheRound, { type: "ReportLocalGatesPassed", ask }];
 }
 
+export const CALLED_INVALID = {
+  kind: "invalid_request",
+  why: "messages.3: tool_use ids were found without tool_result blocks",
+} as const;
+
 const LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD = 600_000;
 
-function outcomesAtLadderEnd(
-  { movement, allSealed }: AnalyzingAtLadderEnd,
+function sessionsNotTaken(
+  { standsInFor }: AnalyzingAtLadderEnd | AnalyzingPastForecast,
   postponed: Postponed,
 ): AnalysisOutcome[] {
+  const oftenEnoughToGoBackToItsOwnRoute = standsInFor === undefined ? [] : [postponed, postponed];
+  return [...oftenEnoughToGoBackToItsOwnRoute, postponed, CALLED_INVALID];
+}
+
+function outcomesAtLadderEnd(state: AnalyzingAtLadderEnd, postponed: Postponed): AnalysisOutcome[] {
+  const { movement, allSealed } = state;
   const goOn = { kind: "go_on_anew", why: "Each round was refused on other lines." } as const;
   const stop = { kind: "stop", why: "The same line is refused in every round." } as const;
   const replan = { kind: "replan", why: "The step asks for two things at once." } as const;
@@ -141,7 +152,7 @@ function outcomesAtLadderEnd(
     replan,
     { kind: "end", why: "What is left costs more than it is worth." },
     { kind: "failed", why: "the analyst gave no answer" },
-    postponed,
+    ...sessionsNotTaken(state, postponed),
   ];
 }
 
@@ -159,10 +170,11 @@ export function analysesAt(
 }
 
 function outcomesPastForecast(
-  { spentMicroUsd, movement, allSealed }: AnalyzingPastForecast,
+  state: AnalyzingPastForecast,
   usage: RunUsage,
   postponed: Postponed,
 ): AnalysisOutcome[] {
+  const { spentMicroUsd, movement, allSealed } = state;
   const spent = spentMicroUsd + usage.costMicroUsd;
   const forecastMicroUsd = spent + LEFT_TO_SPEND_BY_ANALYST_OF_WALK_MICRO_USD;
   const goOn = { kind: "go_on", forecastMicroUsd, why: "Only the tests are left." } as const;
@@ -179,7 +191,7 @@ function outcomesPastForecast(
     end,
     replan,
     { kind: "failed", why: "the analyst gave no answer" },
-    postponed,
+    ...sessionsNotTaken(state, postponed),
   ];
 }
 

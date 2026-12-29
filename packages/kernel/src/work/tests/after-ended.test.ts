@@ -226,6 +226,7 @@ describe("the end of a stream that another was to come after, whatever that othe
             ...before.at,
             record: undefined,
             partOfBoros: undefined,
+            wasRequestCalledInvalid: false,
           });
         }
       }),

@@ -82,6 +82,7 @@ function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afr
     intent,
     spentMicroUsd,
     failures: afresh ? 0 : at.failures,
+    wasRequestCalledInvalid: at.wasRequestCalledInvalid,
     ask,
     otherHolds,
     hold: undefined,

@@ -89,6 +89,22 @@ describe("the walks that a property draws", () => {
     expect(missed, "kinds of event that no walk produced").toEqual([]);
   });
 
+  it("have the vendor call the request of every kind of session invalid, and stop a stream for it", () => {
+    const events = drawnTurns.flatMap((turn) => turn.events);
+    const works = events.flatMap((event) => (event.type === "RequestCalledInvalid" ? [event.work] : []));
+    expect([...new Set(works)].sort()).toEqual([
+      "analysis",
+      "diagnosis",
+      "planning",
+      "replanning",
+      "review",
+      "run",
+    ]);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "StreamParked", reason: "vendor_refused_request" }),
+    );
+  });
+
   it("send a change back, to the same hands and to the rescue, for a repair that needs the trunk as it is now and for one that does not", () => {
     const sentBack = drawnTurns.flatMap(({ events }) =>
       events.flatMap((event) => {

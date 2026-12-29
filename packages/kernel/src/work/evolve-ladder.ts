@@ -112,6 +112,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     faultOutside: undefined,
     partOfBoros: undefined,
     runsWithoutTurnInARow: 0,
+    wasRequestCalledInvalid: false,
     rescued: false,
     diagnosis: undefined,
     contender: undefined,

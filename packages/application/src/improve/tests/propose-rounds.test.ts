@@ -51,20 +51,23 @@ describe("a look at a project", () => {
     expect(asked().map((request) => request.run.id)).toEqual([`propose-${DAY}-0-1`, `propose-${DAY}-1-1`]);
   });
 
-  it("is run once more when its run ended without an answer, and never a third time", async () => {
-    const { app, project, asked } = await none();
-    const why = `The agent gave up. ${"x".repeat(600)}`;
-    app.world.onPropose = () => ({ kind: "failed", why });
-    const failed = { opened: [], problems: [`No proposal was made. ${why.slice(0, 494)} [cut]`] };
+  it.each(["failed", "invalid_request"])(
+    "is run once more when its run ended without an answer, as %s, and never a third time",
+    async (kind) => {
+      const { app, project, asked } = await none();
+      const why = `The agent gave up. ${"x".repeat(600)}`;
+      app.world.onPropose = () => ({ kind, why });
+      const failed = { opened: [], problems: [`No proposal was made. ${why.slice(0, 494)} [cut]`] };
 
-    expect(await propose(app, project)).toEqual(failed);
-    expect(await propose(app, project)).toEqual(failed);
-    expect(await propose(app, project)).toEqual(failed);
-    expect(asked().map((request) => [request.run.id, request.attempt])).toEqual([
-      [`propose-${DAY}-0-1`, 1],
-      [`propose-${DAY}-0-2`, 2],
-    ]);
-  });
+      expect(await propose(app, project)).toEqual(failed);
+      expect(await propose(app, project)).toEqual(failed);
+      expect(await propose(app, project)).toEqual(failed);
+      expect(asked().map((request) => [request.run.id, request.attempt])).toEqual([
+        [`propose-${DAY}-0-1`, 1],
+        [`propose-${DAY}-0-2`, 2],
+      ]);
+    },
+  );
 
   it("takes the answer of the second run, when the first one gave none", async () => {
     const { app, project, asked } = await none();

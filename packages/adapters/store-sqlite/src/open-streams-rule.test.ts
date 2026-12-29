@@ -30,6 +30,7 @@ let databases = 0;
 const REASONS_NEWER_THAN_THE_CHANGE: ReadonlySet<ParkReason> = new Set([
   "runs_without_turn",
   "could_not_run",
+  "vendor_refused_request",
   "after_ended",
 ]);
 

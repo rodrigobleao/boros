@@ -50,8 +50,8 @@ export function towardsTheTrunk(
 }
 
 export function whereLadderEnded(analyzing: AnalyzingAtLadderEnd): WhereLadderEnds {
-  const { endedAt, spentMicroUsd, movement, ask, otherHolds } = analyzing;
-  return { ...endedAt, spentMicroUsd, movement, ask, otherHolds };
+  const { endedAt, spentMicroUsd, movement, ask, otherHolds, wasRequestCalledInvalid } = analyzing;
+  return { ...endedAt, spentMicroUsd, movement, ask, otherHolds, wasRequestCalledInvalid };
 }
 
 type PostponedEvent = EventOf<

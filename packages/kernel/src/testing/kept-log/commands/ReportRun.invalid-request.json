@@ -1,0 +1,19 @@
+{
+  "type": "ReportRun",
+  "ask": 2,
+  "outcome": {
+    "kind": "invalid_request",
+    "why": "The vendor called the request invalid: messages.3 holds a tool_use block with no tool_result block after it."
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  },
+  "session": "session-w1",
+  "base": "1111111111111111111111111111111111111111"
+}

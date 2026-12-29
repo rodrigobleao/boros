@@ -48,6 +48,7 @@ describe("a stream that is opened with an intent alone", () => {
       intent: "Sell books.",
       spentMicroUsd: 0,
       failures: 0,
+      wasRequestCalledInvalid: false,
       ask: 0,
       otherHolds: [],
       hold: undefined,

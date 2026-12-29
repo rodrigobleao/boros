@@ -82,6 +82,8 @@ export function planningOutcomeOf(
       return { kind: "failed", why: cutAgentWordsWithoutKeys(ending.why) };
     case "postponed":
       return postponedBy(app, ending);
+    case "invalid_request":
+      return { kind: "invalid_request", why: cutAgentWordsWithoutKeys(ending.why) };
   }
 }
 

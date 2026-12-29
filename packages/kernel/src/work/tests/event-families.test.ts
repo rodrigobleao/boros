@@ -33,6 +33,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "RunBlockedOutside",
     "SetupCouldNotRun",
     "RunPostponed",
+    "RequestCalledInvalid",
     "ChecksAwaited",
     "GatesPassed",
     "GatesFailed",

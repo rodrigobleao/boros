@@ -114,7 +114,11 @@ describe("a run that says that what stops it is outside its folder, whatever hap
       const again = apply(turn.after, { type: "ResumeStream" }, limits);
       expect(again.events).toEqual([{ type: "StreamResumed" }]);
       const { record: _record, ...ready } = { record: undefined, ...again.after };
-      expect(ready).toStrictEqual({ ...whereItStopped(turn.after), partOfBoros: undefined });
+      expect(ready).toStrictEqual({
+        ...whereItStopped(turn.after),
+        partOfBoros: undefined,
+        wasRequestCalledInvalid: false,
+      });
       const restarted = apply(again.after, { type: "StartWork" }, limits);
       const { step, attempt, feedback, startsClean } = running;
       expect(restarted.events).toMatchObject([{ type: "RunStarted", step, attempt }]);

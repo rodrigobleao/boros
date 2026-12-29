@@ -55,6 +55,7 @@ function hasRunLeftWork(body: Body): boolean {
     case "RunBlockedOutside":
       return true;
     case "RunPostponed":
+    case "RequestCalledInvalid":
     case "WorkStopped":
       return body.usage.turns > 0;
     default:

@@ -84,6 +84,7 @@ describe("the streams that are open", () => {
     "review_failed",
     "runs_without_turn",
     "could_not_run",
+    "vendor_refused_request",
   ] as const)(
     "include a stream that stopped for %s, whatever turns the policy has left: the owner may raise them",
     (reason) => {
@@ -101,7 +102,7 @@ describe("the streams that are open", () => {
     expect(left).toContain("after_ended");
     expect(left).toContain("blocked_outside");
     expect(left).toContain("ended_by_analyst");
-    expect(left).toHaveLength(ParkReasonSchema.options.length - 5);
+    expect(left).toHaveLength(ParkReasonSchema.options.length - 6);
     const leftToItsOwner = left.filter((reason) => reason !== "after_ended");
     expect(leftToItsOwner).toHaveLength(left.length - 1);
     for (const reason of leftToItsOwner) expect(isOpen(stoppedFor(reason))).toBe(false);

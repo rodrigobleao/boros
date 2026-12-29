@@ -527,6 +527,14 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
    A run that failed before its agent had a turn spends no attempt and is tried again in a new session, and `maxRunsWithoutTurn` of them in a row park the stream as `runs_without_turn`.
    A run whose runtime never opened is not one of them: it is put off and waits, as "What goes wrong and stops no work" says.
+   A request that the vendor of the model called invalid is not one of them either, and is no verdict on the work: the log says it as `RequestCalledInvalid`, with the session it was of, a planning, a run, a diagnosis, a new plan, an analyst or a review, and what the vendor said.
+   The first one puts that session off and it is asked again at once, on the same route and in a new session, since the old one may be what made the request invalid.
+   A run asked again so goes on in the folder as the last run left it, told that it was cut short.
+   It holds no runtime and no model, and a hold that the stream knew of is kept.
+   It spends no attempt, round of review, diagnosis, rescue, new plan or try of a session that only answers, and is not counted as a run without a turn, but what the session consumed counts in what the stream spent.
+   A second one of the same step parks the stream as `vendor_refused_request`, with the words of the vendor, whichever sessions of the step the two came from and whatever ended between them.
+   A stream with no plan yet counts its planning in the same way, and the review of the change counts with the last step.
+   The count starts over at the next step, at a new plan and when the stream is taken up again.
    A round of gates that is reported as one that could not run says nothing about the work, so it is no refusal and takes no rung: it spends no attempt, is not asked again at once, and parks the stream as `could_not_run`, with the name of the gate and the beginning of what was reported.
    "What a round of gates judges" says which ends of a gate are that.
    The stream keeps all it had, also the refusals in doubt, and taken up again it asks for the gates of the same work, or of the same rebased commit, with no run in between.
@@ -1631,7 +1639,7 @@ It then ends what jobs that are over left running, the ones it just ended includ
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
-A stream that stopped for one of these reasons, none of them in its work, is taken up again by boros itself: an effect that failed, a planning, a new plan that an analyst asked for or a review that gave no answer, runs that kept ending before their agent had a turn, gates or a setup that could not run.
+A stream that stopped for one of these reasons, none of them in its work, is taken up again by boros itself: an effect that failed, a planning, a new plan that an analyst asked for or a review that gave no answer, runs that kept ending before their agent had a turn, requests that the vendor called invalid, gates or a setup that could not run.
 Something outside failed, and it is usually back.
 boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
 While the queue of its project is stopped, a stream whose gates or setup could not run is not taken up by the clock, and the wait spends neither of the two.

@@ -85,6 +85,10 @@ function describeEndOfRun(body: Body): string | undefined {
       );
     case "RunPostponed":
       return describeCostAndEnd(body.usage, `it was put off by its runtime: ${body.why}`);
+    case "RequestCalledInvalid":
+      return body.work === "run"
+        ? describeCostAndEnd(body.usage, `it was put off because its request was called invalid: ${body.why}`)
+        : undefined;
     case "SetupCouldNotRun":
       return `It did not start: the setup command ${body.gate} could not run. What was said of it:\n${body.detail}`;
     case "WorkStopped":

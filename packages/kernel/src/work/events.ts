@@ -5,6 +5,7 @@ import { StreamIdSchema } from "../shared/ids.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { streamParkedSchema } from "./events-parked.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
+import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { NamesOfPartsSchema, PartOfRequestSchema } from "./part.ts";
 import { NewVersionSchema, partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
@@ -143,6 +144,7 @@ export const stepEventSchemas = [
     ...ranFields,
     ...heldFields,
   }),
+  requestCalledInvalidSchema,
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
   z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema, ...GatePassSchema.shape }),

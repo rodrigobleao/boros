@@ -72,6 +72,7 @@ export class FakeWorld
   readonly maps: CodeMapRequest[] = [];
   /** The map of a project, made from its folder in memory, unless a test says otherwise or makes it fail. */
   onMap: (request: CodeMapRequest) => string = (request) => this.memory.mapOf(request);
+  onSession: (request: RunRequest) => RunEnding | undefined = () => undefined;
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => DONE;
   /** What a reviewer answers, or how its run ends when it does not answer. */
   onReview: (request: RunRequest) => ReviewVerdict | Exclude<RunEnding, { kind: "answered" }> = () =>
@@ -226,6 +227,10 @@ export class FakeWorld
   processesEndedAfterWork = async (work: Work) => this.processesLeft.tellAfterWork(work);
 
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
+    return this.onSession(request) ?? this.endingByPurpose(request);
+  }
+
+  private endingByPurpose(request: RunRequest): RunEnding | Promise<RunEnding> {
     if (request.purpose === "plan") return this.planning(request);
     if (request.purpose === "propose") return this.answerWith(this.onPropose, request, request.run.id);
     if (request.purpose === "interview") return this.answerWith(this.onInterview, request, request.run.id);

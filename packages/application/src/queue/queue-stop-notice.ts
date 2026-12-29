@@ -32,6 +32,8 @@ function answerOfEndedRun({ body }: StoredEvent): string | undefined {
     case "RunBlockedOutside":
     case "RunPostponed":
       return body.why;
+    case "RequestCalledInvalid":
+      return body.work === "run" ? body.why : undefined;
     default:
       return undefined;
   }

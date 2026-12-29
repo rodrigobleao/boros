@@ -2,6 +2,7 @@ import { z } from "zod";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { ClashingSchema } from "./clashing-paths.ts";
+import { InvalidRequestSchema } from "./invalid-request.ts";
 import { PartOfRequestSchema } from "./part.ts";
 import { partNamedFields } from "./part-of-boros.ts";
 import { PlaceSchema } from "./place.ts";
@@ -55,6 +56,7 @@ const RunOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("out_of_reach"), why: SummarySchema }),
   z.object({ kind: z.literal("past_limit"), why: SummarySchema }),
   PostponedSchema,
+  InvalidRequestSchema,
   z.object({ kind: z.literal("setup_could_not_run"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("blocked_outside"), why: SummarySchema }),
 ]);
@@ -99,6 +101,7 @@ const ReviewOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rejected"), findings: FindingsSchema }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   PostponedSchema,
+  InvalidRequestSchema,
 ]);
 export type ReviewOutcome = z.infer<typeof ReviewOutcomeSchema>;
 
@@ -110,6 +113,7 @@ const PlanningOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("planned"), plan: PlanSchema, assumptions: AssumptionsSchema.default([]) }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   PostponedSchema,
+  InvalidRequestSchema,
 ]);
 export type PlanningOutcome = z.infer<typeof PlanningOutcomeSchema>;
 
@@ -121,6 +125,7 @@ const DiagnosisOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("diagnosed"), ...DiagnosisSchema.shape, ...partNamedFields }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   PostponedSchema,
+  InvalidRequestSchema,
 ]);
 export type DiagnosisOutcome = z.infer<typeof DiagnosisOutcomeSchema>;
 
@@ -136,6 +141,7 @@ const AnalysisOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("stop"), why: SummarySchema.min(1) }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
   PostponedSchema,
+  InvalidRequestSchema,
 ]);
 export type AnalysisOutcome = z.infer<typeof AnalysisOutcomeSchema>;
 

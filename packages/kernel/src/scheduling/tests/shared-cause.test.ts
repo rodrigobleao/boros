@@ -133,6 +133,11 @@ const RUNS = [
   { type: "RunPostponed", ...ran, runtime: "agent", until: 5_000, why: "out of quota" },
 ];
 
+const calledInvalid = (work: string) => ({ type: "RequestCalledInvalid", ...ran, work, why: "no text" });
+const SESSIONS_WITH_NO_SETUP = ["planning", "diagnosis", "replanning", "analysis", "review"].map(
+  calledInvalid,
+);
+
 const OF_NO_COMMAND = [
   { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "agent", model: "small" } },
   { type: "ChecksAwaited", purpose: "change" },
@@ -166,12 +171,15 @@ describe("what came between the last two failures of a project to run a command"
     },
   );
 
-  it.each(RUNS)("shows that a setup command ran, and not that a gate did, when it is $type", (run) => {
-    expect(causeIn(between(run, setupCouldNotRun))).toBeUndefined();
-    expect(causeIn(between(run), OF_THE_SETUP)).toBeUndefined();
-    expect(causeIn(between(run))).toEqual(sharedBy("books", "maps"));
-    expect(causeIn(between(run), { setupCommands: new Set(["fetch"]) })).toEqual(sharedBy("books", "maps"));
-  });
+  it.each([...RUNS, calledInvalid("run")])(
+    "shows that a setup command ran, and not that a gate did, when it is $type",
+    (run) => {
+      expect(causeIn(between(run, setupCouldNotRun))).toBeUndefined();
+      expect(causeIn(between(run), OF_THE_SETUP)).toBeUndefined();
+      expect(causeIn(between(run))).toEqual(sharedBy("books", "maps"));
+      expect(causeIn(between(run), { setupCommands: new Set(["fetch"]) })).toEqual(sharedBy("books", "maps"));
+    },
+  );
 
   it.each(PAIRS_OF_SAYERS.filter(({ one, other }) => one !== other))(
     "shows that a setup command ran when it is a run, also when the caller does not name it and only one failure tells it is one, first $one.by and then $other.by",
@@ -185,10 +193,13 @@ describe("what came between the last two failures of a project to run a command"
     },
   );
 
-  it.each(OF_NO_COMMAND)("shows nothing of the command when it is $type", (body) => {
-    expect(causeIn(between(body, setupCouldNotRun))).toEqual(sharedBy("books", "maps"));
-    expect(causeIn(between(body))).toEqual(sharedBy("books", "maps"));
-  });
+  it.each([...OF_NO_COMMAND, ...SESSIONS_WITH_NO_SETUP])(
+    "shows nothing of the command when it is $type",
+    (body) => {
+      expect(causeIn(between(body, setupCouldNotRun))).toEqual(sharedBy("books", "maps"));
+      expect(causeIn(between(body))).toEqual(sharedBy("books", "maps"));
+    },
+  );
 
   it("is not what came right before the earlier one or right after the later one", () => {
     const passed = happenedTo("notes", { type: "GatesPassed", purpose: "step" });

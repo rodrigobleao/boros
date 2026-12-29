@@ -1,4 +1,5 @@
 import { type EventOf, from, inconsistent, whereLadderEnded } from "./evolution.ts";
+import { forgetInvalidRequest } from "./invalid-request.ts";
 import type { ParkReason } from "./plan.ts";
 import { resumeParkedStream } from "./resume.ts";
 import {
@@ -89,11 +90,11 @@ export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped
  * lets in: no log may let a change in by taking its stream up again.
  */
 export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
-  return from(state, "parked", event, (parked) =>
-    needsAuthorization(parked)
-      ? inconsistent(parked, event)
-      : withoutNamedPartOfBoros(resumeParkedStream(parked, event.repair === true)),
-  );
+  return from(state, "parked", event, (parked) => {
+    if (needsAuthorization(parked)) return inconsistent(parked, event);
+    const at = forgetInvalidRequest(parked.at);
+    return withoutNamedPartOfBoros(resumeParkedStream({ ...parked, at }, event.repair === true));
+  });
 }
 
 /**

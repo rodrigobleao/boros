@@ -8,7 +8,7 @@ import { isInFlight, isUnfinished, wantsPlace } from "../state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const drawnWalks = (
-  await fc.sample(fc.tuple(plan, policyWithLadderSoonAtItsEnd, choices), { numRuns: 1_500, seed: 23 })
+  await fc.sample(fc.tuple(plan, policyWithLadderSoonAtItsEnd, choices), { numRuns: 1_500, seed: 24 })
 ).map(([steps, limits, picks]) => ({ limits, turns: walk(steps, limits, picks, true) }));
 const turnsProving = drawnWalks.flatMap(({ limits, turns }) =>
   turns.filter(({ after }) => after.status === "proving").map((turn) => ({ limits, turn })),

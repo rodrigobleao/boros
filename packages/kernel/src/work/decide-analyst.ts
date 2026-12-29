@@ -16,6 +16,7 @@ import {
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Start } from "./held.ts";
+import { putOffOrParkInvalidRequest } from "./invalid-request.ts";
 import { describeStepFailure, parkWithNoRungLeft } from "./ladder.ts";
 import { type GoOnAtLadderEnd, judgeGoOnAtLadderEnd } from "./ladder-end-go-on.ts";
 import { hasAnythingMoved } from "./movement.ts";
@@ -162,5 +163,7 @@ export function onAnalysisReport(
       const moved = movedBy({ asked: state.route, ...state }, analystRoutingOf(policy).whileHeld, held);
       return accept([{ type: "AnalystPostponed", ...held, ...moved, usage }]);
     }
+    case "invalid_request":
+      return accept(putOffOrParkInvalidRequest(state, outcome.why, { usage }));
   }
 }

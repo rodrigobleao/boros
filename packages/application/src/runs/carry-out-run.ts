@@ -67,6 +67,8 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
       };
     case "postponed":
       return postponedBy(app, ending);
+    case "invalid_request":
+      return { kind: "invalid_request", why: cutAgentWordsWithoutKeys(ending.why) };
   }
 }
 

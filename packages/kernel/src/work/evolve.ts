@@ -28,6 +28,7 @@ import {
   rememberClashWithTrunk,
   rememberRefusalOfRun,
 } from "./evolve-step.ts";
+import { afterRequestCalledInvalid } from "./invalid-request.ts";
 import { forgetRefusalsOfStep } from "./movement.ts";
 import { copyPartWhenGiven } from "./part.ts";
 import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "./part-of-boros.ts";
@@ -80,6 +81,7 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
       interrupted: false,
       diagnosis: undefined,
       startsClean: false,
+      wasRequestCalledInvalid: false,
       letIn: undefined,
       hold: undefined,
     };
@@ -209,6 +211,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         interrupted: true,
         hold: holdOf(event),
       }));
+    case "RequestCalledInvalid":
+      return afterRequestCalledInvalid(state, event);
     case "ChecksAwaited":
     case "GatesPassed":
     case "GatesFailed":
@@ -275,6 +279,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "PlanningStarted",
   "RunStarted",
   "RunSucceeded",
+  "RequestCalledInvalid",
   "ChecksAwaited",
   "GatesPassed",
   "GatesAskedAgain",

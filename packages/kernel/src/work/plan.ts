@@ -130,6 +130,7 @@ export const ParkReasonSchema = z.enum([
   "out_of_reach",
   "could_not_run",
   "blocked_outside",
+  "vendor_refused_request",
   "conflict",
   "broken_after_rebase",
   "effect_failed",

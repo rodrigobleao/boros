@@ -117,6 +117,21 @@ describe("a reading whose run ended without an answer", () => {
   });
 });
 
+describe("a daily reading whose request the vendor called invalid", () => {
+  it("is a failed run: it is run once more, and its look says that it failed", async () => {
+    const { app, read, asked, looks } = await projectToRead([parkedStream("books")]);
+    app.world.onPropose = ({ attempt }) =>
+      attempt === 1 ? { kind: "invalid_request", why: "A message has no text." } : ANSWER;
+    await read();
+    await read();
+    expect(asked()).toHaveLength(2);
+    expect((await looks()).map(({ ending, reading }) => [ending, reading?.kind])).toEqual([
+      ["failed", undefined],
+      ["answered", "read"],
+    ]);
+  });
+});
+
 describe("the process dying while the days of a project are read", () => {
   async function dieWhileReading(death: Death, answerOf: (attempt: number) => unknown) {
     const { app, clock, asked, looks } = await projectToRead([parkedStream("books")]);

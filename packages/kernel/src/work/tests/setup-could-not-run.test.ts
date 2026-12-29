@@ -112,6 +112,7 @@ describe("a setup that could not run before a run, whatever happened to the stre
         ...waiting,
         letIn: undefined,
         partOfBoros: undefined,
+        wasRequestCalledInvalid: false,
         ask: running.ask,
       });
       expect(effectsOfTurn(again)).toEqual([]);

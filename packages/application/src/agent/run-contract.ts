@@ -188,6 +188,7 @@ export const RunEndingSchema = z.discriminatedUnion("kind", [
     model: RouteSchema.unwrap().shape.model,
     modelMissing: z.literal(true).optional(),
   }),
+  z.object({ kind: z.literal("invalid_request"), why: EndingTextSchema }),
 ]);
 export type RunEnding = z.infer<typeof RunEndingSchema>;
 

@@ -43,6 +43,28 @@ describe("the conditions that a stream ran under, as its events hold them", () =
       { type: "RunPostponed", ...postponed, base: BASE },
       "run postponed, step 1, attempt 1, base 89abcdef01, claude until 2023-11-14T23:13:20.000Z: no quota  (consumed 2.0k tokens, $0.12, 1m 5s)",
     ],
+    ...[
+      ["run", "a run"],
+      ["diagnosis", "a diagnosis"],
+      ["replanning", "a new plan"],
+      ["analysis", "an analyst"],
+      ["review", "a review"],
+    ].map(([work, session]): [object, string] => [
+      { type: "RequestCalledInvalid", work, ...ran, why: "a message\nhas no text" },
+      `request of ${session} called invalid by the vendor, step 1, attempt 1: a message has no text  (consumed 2.0k tokens, $0.12, 1m 5s)`,
+    ]),
+    [
+      { type: "RequestCalledInvalid", work: "run", ...ran, why: "no text", base: BASE },
+      "request of a run called invalid by the vendor, step 1, attempt 1, base 89abcdef01: no text  (consumed 2.0k tokens, $0.12, 1m 5s)",
+    ],
+    [
+      { type: "RequestCalledInvalid", work: "planning", usage: USAGE, why: "no text" },
+      "request of a planning called invalid by the vendor: no text  (consumed 2.0k tokens, $0.12, 1m 5s)",
+    ],
+    ...[{ step: 0 }, { attempt: 1 }].map((halfOfPlace): [object, string] => [
+      { type: "RequestCalledInvalid", work: "run", ...halfOfPlace, usage: USAGE, why: "no text" },
+      "request of a run called invalid by the vendor: no text  (consumed 2.0k tokens, $0.12, 1m 5s)",
+    ]),
     [passed, "gates passed (step)"],
     [{ ...passed, commit: COMMIT }, "gates passed (step) at 0123456789"],
     [{ ...passed, gates }, "gates passed (step): types, tests"],

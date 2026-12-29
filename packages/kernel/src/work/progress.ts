@@ -85,6 +85,7 @@ export type Progress = {
   readonly startsClean: boolean;
   readonly replans: number;
   readonly runsWithoutTurnInARow: number;
+  readonly wasRequestCalledInvalid: boolean;
   readonly passedTimeLimit: boolean;
   readonly allSealed: boolean;
   readonly outsideOfSteps: readonly (Outside | undefined)[];
@@ -113,7 +114,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside, forecast } =
     state;
-  const { movement, passedTimeLimit, partOfBoros } = state;
+  const { movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
   return {
     intent,
     plan,
@@ -136,6 +137,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     startsClean,
     replans,
     runsWithoutTurnInARow,
+    wasRequestCalledInvalid,
     passedTimeLimit,
     allSealed,
     outsideOfSteps,

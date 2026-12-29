@@ -11,6 +11,7 @@ import {
   type StateIn,
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { putOffOrParkInvalidRequest } from "./invalid-request.ts";
 import { askAnalystOrParkStream, describeStepFailure, takeNextRung } from "./ladder.ts";
 import { copyPartOfBorosWhenNamed } from "./part-of-boros.ts";
 import { MAX_STEPS, MAX_SUMMARY_CHARS, type Plan } from "./plan.ts";
@@ -59,6 +60,8 @@ export function onDiagnosisReport(
       const moved = movedBy({ asked: state.route, ...state }, diagnoseRoutingOf(policy)?.whileHeld, held);
       return accept([{ type: "DiagnosisPostponed", step, ...held, ...moved, usage }]);
     }
+    case "invalid_request":
+      return accept(putOffOrParkInvalidRequest(state, outcome.why, { usage }));
   }
 }
 
@@ -115,5 +118,7 @@ export function onReplanReport(
       const moved = movedBy({ asked: state.route, ...state }, planRoutingOf(policy).whileHeld, held);
       return accept([{ type: "ReplanningPostponed", ...held, ...moved, usage }]);
     }
+    case "invalid_request":
+      return accept(putOffOrParkInvalidRequest(state, outcome.why, { usage }));
   }
 }

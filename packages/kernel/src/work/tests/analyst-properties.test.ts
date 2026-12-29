@@ -25,7 +25,7 @@ function withoutWhatAnAnalystMayChange(state: StreamState): object {
       ? { ...state.movement, moved: undefined, movedSinceAnyAnalyst: undefined }
       : undefined;
   const maySay = { spentMicroUsd: undefined, forecast: undefined, ask: undefined, otherHolds: undefined };
-  return { ...state, ...maySay, movement };
+  return { ...state, ...maySay, movement, wasRequestCalledInvalid: undefined };
 }
 
 function isHoldKnownIn(known: readonly Held[], { runtime, model, until }: Held): boolean {

@@ -186,6 +186,8 @@ describe("the sentence that closes the record of a parked stream", () => {
   const said: Record<ParkReason, string> = {
     attempts_exhausted: "the work on one of its steps failed as many times as it may.",
     runs_without_turn: "the runs of its agent kept ending before the agent had a turn.",
+    vendor_refused_request:
+      "the vendor of its agent refused the request of boros as invalid, twice at one step, which says nothing of the work.",
     out_of_reach: "the only work left in one of its steps is outside what a run may change.",
     could_not_run: "one of its gates, or a command of its setup, could not run, so its work was not judged.",
     blocked_outside:

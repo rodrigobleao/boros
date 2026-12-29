@@ -13,7 +13,7 @@ import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts"
 import { PROPOSING } from "../agent/work.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import type { Look } from "../reports/look.ts";
+import { endingOfLook, type Look } from "../reports/look.ts";
 import type { Reading } from "../reports/reading.ts";
 import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
 
@@ -58,7 +58,7 @@ export function recordRunOfLook(
     project: project.id,
     recordedAt: app.clock.now(),
     usage: report.usage,
-    ending: report.ending.kind,
+    ending: endingOfLook(report.ending),
     ...cameTo,
   };
   return tx.recordLook(look);

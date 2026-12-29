@@ -186,6 +186,7 @@ describe("what the ladder writes down", () => {
       startsClean: false,
       replans: 0,
       runsWithoutTurnInARow: 0,
+      wasRequestCalledInvalid: false,
       passedTimeLimit: false,
       allSealed: false,
       outsideOfSteps: [],

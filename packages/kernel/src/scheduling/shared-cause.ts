@@ -52,6 +52,11 @@ const RUNS_THAT_SHOW_THEIR_SETUP_RAN: ReadonlySet<StreamEvent["type"]> = new Set
   "RunPostponed",
 ]);
 
+function hasSetupRunBefore(body: StreamEvent): boolean {
+  if (body.type === "RequestCalledInvalid") return body.work === "run";
+  return RUNS_THAT_SHOW_THEIR_SETUP_RAN.has(body.type);
+}
+
 export function isCouldNotRun(body: StreamEvent): body is CouldNotRun {
   return body.type === "SetupCouldNotRun" || body.type === "GatesCouldNotRun";
 }
@@ -103,7 +108,7 @@ export function isFailureOfSharedCause({ body, meta }: EventOfStream, cause: Sha
 function isProofThatCommandRan(body: StreamEvent, isSetupCommand: boolean): boolean {
   if (body.type === "ChecksAwaited") return body.purpose !== "change";
   if (ROUNDS_THAT_SHOW_THEIR_COMMANDS_RAN.has(body.type)) return true;
-  return isSetupCommand && RUNS_THAT_SHOW_THEIR_SETUP_RAN.has(body.type);
+  return isSetupCommand && hasSetupRunBefore(body);
 }
 
 export function findCauseSharedByLastFailures(

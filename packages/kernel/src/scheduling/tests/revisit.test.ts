@@ -17,6 +17,7 @@ const PASSING = [
   "review_failed",
   "runs_without_turn",
   "could_not_run",
+  "vendor_refused_request",
 ] as const;
 const reasons = fc.constantFrom(...ParkReasonSchema.options);
 

@@ -45,11 +45,12 @@ describe("how long the runs of steps took, as the logs of their streams tell it"
     expect(measured(["RunWithoutTurn", 60_000], ["RunPostponed", 60_000]).runs).toBe(0);
   });
 
-  it("leaves out a setup that could not run, and every session that is no run of a step", () => {
+  it("leaves out a setup that could not run, a run whose request was called invalid, and every session that is no run of a step", () => {
     const usage = { ...endOfRun("RunFailed").usage, durationMs: LIMIT_MS };
     const history = historyOfBodies("other-sessions", [
       [SINCE, { type: "PlanningFailed", why: "No plan.", usage }],
       [SINCE, { type: "SetupCouldNotRun", step: 0, attempt: 1, gate: "install", detail: "no" }],
+      [SINCE, { type: "RequestCalledInvalid", work: "run", step: 0, attempt: 1, why: "No text.", usage }],
       [SINCE, refused("tests")],
       [SINCE, { type: "DiagnosisFailed", step: 0, why: "No cause.", usage }],
       [SINCE, { type: "ReplanningFailed", why: "No plan.", usage }],

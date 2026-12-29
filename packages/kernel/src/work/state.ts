@@ -31,6 +31,7 @@ export type Unplanned = {
   readonly spentMicroUsd: number;
   /** How many times its planning ended without a plan. */
   readonly failures: number;
+  readonly wasRequestCalledInvalid: boolean;
 } & Asked &
   Aside;
 

@@ -181,6 +181,18 @@ export const noPlan = {
   usage: usageAt(1),
 };
 
+export type SessionReport =
+  "ReportPlan" | "ReportRun" | "ReportDiagnosis" | "ReportAnalysis" | "ReportReview";
+export const calledInvalid = (
+  type: SessionReport,
+  why = "messages: text content blocks must be non-empty",
+) => ({
+  type,
+  ask: 0,
+  outcome: { kind: "invalid_request", why },
+  usage: usageAt(1),
+});
+
 /** The last word of work that was told to stop: it failed, and says what it consumed. */
 const stoppedWork = { outcome: { kind: "failed", why: "The run was stopped." }, usage: usageAt(2) };
 export const stoppedRun = { type: "ReportRun", ask: 0, ...stoppedWork, session: "stopped-session" };

@@ -69,6 +69,14 @@ describe("the refusal of a gate that a stream is parked for", () => {
     { type: "AnalystSaidGoOnAtLadderEnd", why: "One line is left.", usage: NO_USAGE },
     { type: "AnalystSaidReplan", why: "It is two steps.", usage: NO_USAGE },
     { type: "AnalystSaidStopAtLadderEnd", why: "No try would pass.", usage: NO_USAGE },
+    {
+      type: "RequestCalledInvalid",
+      work: "diagnosis",
+      step: 0,
+      attempt: 1,
+      why: "No text.",
+      usage: NO_USAGE,
+    },
   ])("is found past $type, which tries nothing", (between) => {
     expect(refusalBehindParkAfterPlanAnd(refusedByTests, between, parkedForTests)).toEqual(REFUSAL);
   });

@@ -32,6 +32,7 @@ describe("the walks that a property draws", () => {
       "failed: AnalystFailed",
       "go_on_anew: AnalystFailed",
       "go_on_anew: AnalystSaidGoOnAtLadderEnd",
+      "invalid_request: RequestCalledInvalid",
       "postponed: AnalystPostponed",
       "replan: AnalystFailed",
       "replan: AnalystSaidReplan",

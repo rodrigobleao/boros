@@ -61,6 +61,7 @@ The key check.
 - The detail of a stream parked for a refusal, unless its analyst stopped it, names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
   That of a stream whose gate could not run, or whose setup did not pass before a run, holds the beginning of what the command printed, with a key replaced as said above.
   That of a stream parked as `blocked_outside` holds the words of its run, which may quote what a command printed to it; the notice of that stream does not carry them.
+  That of a stream parked as `vendor_refused_request` holds what the vendor said of the request, with a key replaced as said above; the notice of that stream does not carry it either.
   That of a stream parked as `ended_by_analyst` holds the reason that its analyst gave, in the analyst's own words, and the notice of that stream does not carry it either.
   That of a stream parked as `attempts_exhausted` holds the reason of its analyst in the same way when that analyst was asked at the end of the ladder and said to stop, and the notice of that stream does not carry it either.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.

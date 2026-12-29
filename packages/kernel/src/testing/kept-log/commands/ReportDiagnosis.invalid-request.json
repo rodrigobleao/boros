@@ -1,0 +1,17 @@
+{
+  "type": "ReportDiagnosis",
+  "ask": 6,
+  "outcome": {
+    "kind": "invalid_request",
+    "why": "The vendor called the request invalid: messages.3 holds a tool_use block with no tool_result block after it."
+  },
+  "usage": {
+    "inputTokens": 0,
+    "cacheWriteTokens": 0,
+    "cacheReadTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "durationMs": 2100,
+    "turns": 0
+  }
+}

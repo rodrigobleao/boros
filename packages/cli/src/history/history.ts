@@ -4,11 +4,13 @@ import { analystSaidShown } from "./history-analyst.ts";
 import { autonomyShown } from "./history-autonomy.ts";
 import { consumptionShown } from "./history-consumption.ts";
 import { forecastShown } from "./history-forecast.ts";
+import { describeRequestCalledInvalid } from "./history-invalid-request.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
 import { describeProcessesEnded } from "./history-processes-ended.ts";
 import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
+import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepShown } from "./history-steps.ts";
 import {
   describeFailureBeforeRetry,
   earlierRunShown,
@@ -35,9 +37,6 @@ const TERMINAL_SEQUENCES = new RegExp(
 
 /** Characters that are not seen and may command a terminal or reorder a line: controls and format marks. */
 const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
-
-/** The step a person counts is one more than the index the kernel keeps. */
-const FIRST_STEP_NUMBER_OFFSET = 1;
 
 /** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
 export function withoutTerminalSequences(text: string): string {
@@ -85,16 +84,6 @@ function outputOf(event: StoredEvent["body"]): string[] {
     default:
       return [];
   }
-}
-
-function stepShown(step: number, attempt: number): string {
-  return `step ${step + FIRST_STEP_NUMBER_OFFSET}, attempt ${attempt}`;
-}
-
-type EndedRun = Pick<Extract<StoredEvent["body"], { type: "RunFailed" }>, "step" | "attempt" | "base">;
-
-function endedRunShown({ step, attempt, base }: EndedRun): string {
-  return `${stepShown(step, attempt)}${base === undefined ? "" : `, base ${shortCommitShown(base)}`}`;
 }
 
 function findingShown(finding: Finding): string {
@@ -184,6 +173,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `setup could not run, ${stepShown(event.step, event.attempt)}, command ${event.gate}`;
     case "RunPostponed":
       return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
+    case "RequestCalledInvalid":
+      return describeRequestCalledInvalid(event);
     case "ChecksAwaited":
     case "EntryGatesAwaited":
       return describeChecksThatAreNext(event);
@@ -273,6 +264,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "RunPastLimit":
     case "RunBlockedOutside":
     case "RunPostponed":
+    case "RequestCalledInvalid":
     case "StepDiagnosed":
     case "DiagnosisFailed":
     case "DiagnosisPostponed":

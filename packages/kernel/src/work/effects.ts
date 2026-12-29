@@ -257,6 +257,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "AnalystAskedAtLadderEnd":
     case "AnalystFailed":
     case "AnalystPostponed":
+    case "RequestCalledInvalid":
     case "EntryGatesAwaited":
       return asBefore(after);
     case "StepSealed":

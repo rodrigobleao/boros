@@ -68,6 +68,7 @@ const eventsThatEndASession = [
   { type: "RunPastLimit", step: 0, attempt: 1, why, timeWentTo: "model", usage: NO_USAGE },
   { type: "RunBlockedOutside", step: 0, attempt: 1, why, usage: NO_USAGE },
   { type: "RunPostponed", step: 0, attempt: 1, ...putOff },
+  { type: "RequestCalledInvalid", work: "review", step: 0, attempt: 1, why, usage: NO_USAGE },
   { type: "StepDiagnosed", step: 0, cause: "c", evidence: "e", advice: "a", usage: NO_USAGE },
   { type: "DiagnosisFailed", step: 0, why, usage: NO_USAGE },
   { type: "StreamReplanned", step: 0, steps, assumptions: [], usage: NO_USAGE },

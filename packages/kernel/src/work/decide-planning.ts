@@ -5,6 +5,7 @@ import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import { type CommandOf, type Decision, holdOfPostponedRoute, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { putOffOrParkInvalidRequest } from "./invalid-request.ts";
 import { chooseFreeNamesOfParts } from "./names-of-parts.ts";
 import type { Plan } from "./plan.ts";
 import type { StreamState } from "./state.ts";
@@ -62,5 +63,7 @@ export function onPlanReport(state: StreamState, command: CommandOf<"ReportPlan"
       return accept([{ type: "PlanningFailed", why: outcome.why, usage }, ...afterNoPlan(state, policy)]);
     case "postponed":
       return accept([{ type: "PlanningPostponed", ...holdOfPostponedRoute(state.route, outcome), usage }]);
+    case "invalid_request":
+      return accept(putOffOrParkInvalidRequest(state, outcome.why, { usage }));
   }
 }

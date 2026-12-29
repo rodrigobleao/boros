@@ -4,6 +4,7 @@ import { accept } from "../shared/result.ts";
 import type { GateOutcome, GateRefusal, GateThatCouldNotRun, SetupThatCouldNotRun } from "./commands.ts";
 import { type CommandOf, type Decision, holdOfPostponedRoute, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { putOffOrParkInvalidRequest } from "./invalid-request.ts";
 import { takeNextRung } from "./ladder.ts";
 import { copyPartOfBorosWhenNamed, partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { type GatePurpose, MAX_SUMMARY_CHARS } from "./plan.ts";
@@ -91,6 +92,8 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
       ]);
     case "postponed":
       return accept([{ type: "RunPostponed", ...ran, ...holdOfPostponedRoute(state.route, outcome) }]);
+    case "invalid_request":
+      return accept(putOffOrParkInvalidRequest(state, outcome.why, ran));
     case "setup_could_not_run":
       return accept(parkWhenSetupCouldNotRun(state, outcome));
     case "blocked_outside":

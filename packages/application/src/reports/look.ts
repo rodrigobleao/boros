@@ -12,15 +12,22 @@ import { z } from "zod";
 import type { RunEnding } from "../agent/run-contract.ts";
 import { type Reading, ReadingSchema } from "./reading.ts";
 
+const EndingOfLookSchema = z.enum(["answered", "failed", "postponed"]);
+
 /**
  * How a run of a look ended, by the kind of its ending. Every kind that a runtime may answer is
  * here, so a look is recorded however its run ended.
  */
-const ENDINGS = {
+const ENDING_OF_LOOK: Readonly<Record<RunEnding["kind"], z.infer<typeof EndingOfLookSchema>>> = {
   answered: "answered",
   failed: "failed",
   postponed: "postponed",
-} as const satisfies { readonly [Kind in RunEnding["kind"]]: Kind };
+  invalid_request: "failed",
+};
+
+export function endingOfLook({ kind }: RunEnding): z.infer<typeof EndingOfLookSchema> {
+  return ENDING_OF_LOOK[kind];
+}
 
 /**
  * One run of a look at a project, as the store keeps it apart from the streams: a look is no
@@ -35,7 +42,7 @@ export const LookSchema = z
     project: ProjectIdSchema,
     recordedAt: InstantSchema,
     usage: RunUsageSchema,
-    ending: z.enum(ENDINGS),
+    ending: EndingOfLookSchema,
     /** The streams that the look opened, none when it opened nothing. */
     opened: z.array(StreamIdSchema).readonly(),
     reading: ReadingSchema.optional(),

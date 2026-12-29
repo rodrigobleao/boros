@@ -13,6 +13,7 @@ import { processesEndedAt, recordAt, trunkReports } from "./asked-by-nothing.ts"
 import {
   analysesAt,
   baseReportedAt,
+  CALLED_INVALID,
   diagnosedAt,
   findingsAgainstPlanAt,
   findingsAgainstWorkAt,
@@ -90,7 +91,7 @@ function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
   return [
     { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
     { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
-    { ...told, outcome: postponedAt(turn) },
+    ...[postponedAt(turn), CALLED_INVALID].map((outcome) => ({ ...told, outcome })),
   ];
 }
 
@@ -128,6 +129,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         runWithoutTurnAt(ran, turn),
         ...runsStoppedOutsideAt(ran, turn),
         runPastLimitAt(ran, turn),
+        { ...ran, outcome: CALLED_INVALID, session: `session-${turn}` },
       ];
     }
     case "diagnosing": {
@@ -135,7 +137,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return [
         { ...told, outcome: diagnosedAt(turn) },
         { ...told, outcome: { kind: "failed", why: "the diagnosis gave no cause" } },
-        { ...told, outcome: postponedAt(turn) },
+        ...[postponedAt(turn), CALLED_INVALID].map((outcome) => ({ ...told, outcome })),
       ];
     }
     case "analyzing":
@@ -156,7 +158,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...reviewed, outcome: { kind: "approved" } },
         { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstWorkAt(turn) } },
         { ...reviewed, outcome: { kind: "failed", why: "the reviewer gave no verdict" } },
-        { ...reviewed, outcome: postponedAt(turn) },
+        ...[postponedAt(turn), CALLED_INVALID].map((outcome) => ({ ...reviewed, outcome })),
         { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstPlanAt(turn, state.plan) } },
       ];
     }

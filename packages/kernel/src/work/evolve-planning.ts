@@ -12,6 +12,7 @@ export function afterOpened(state: StreamState, event: EventOf<"StreamOpened">):
     intent: event.intent,
     spentMicroUsd: 0,
     failures: 0,
+    wasRequestCalledInvalid: false,
     ask: NOTHING_ASKED,
     otherHolds: [],
     hold: undefined,
@@ -28,6 +29,7 @@ export function afterPlanningStarted(state: StreamState, event: EventOf<"Plannin
     intent: queued.intent,
     spentMicroUsd: queued.spentMicroUsd,
     failures: queued.failures,
+    wasRequestCalledInvalid: queued.wasRequestCalledInvalid,
     ask: queued.ask,
     otherHolds: keptAtStart(queued, event.standsInFor),
     route: event.route,
@@ -62,6 +64,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     startsClean: false,
     replans: 0,
     runsWithoutTurnInARow: 0,
+    wasRequestCalledInvalid: false,
     passedTimeLimit: false,
     allSealed: false,
     outsideOfSteps: [],
@@ -82,13 +85,14 @@ export function afterNoPlanBackInQueue(
   state: StreamState,
   event: EventOf<"PlanningFailed" | "PlanningPostponed">,
 ): StreamState {
-  return from(state, "planning", event, ({ intent, spentMicroUsd, failures, ask, otherHolds }) => ({
+  return from(state, "planning", event, (planning) => ({
     status: "queued",
-    intent,
-    spentMicroUsd: spentMicroUsd + event.usage.costMicroUsd,
-    failures: event.type === "PlanningFailed" ? failures + 1 : failures,
-    ask,
-    otherHolds,
+    intent: planning.intent,
+    spentMicroUsd: planning.spentMicroUsd + event.usage.costMicroUsd,
+    failures: event.type === "PlanningFailed" ? planning.failures + 1 : planning.failures,
+    wasRequestCalledInvalid: planning.wasRequestCalledInvalid,
+    ask: planning.ask,
+    otherHolds: planning.otherHolds,
     hold: event.type === "PlanningPostponed" ? holdOf(event) : undefined,
   }));
 }

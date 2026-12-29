@@ -86,6 +86,7 @@ describe("the step that the work is at", () => {
 
 describe("the work of the last run", () => {
   const withNoTurn = { usage: NO_USAGE };
+  const calledInvalid = { ...failed, type: "RequestCalledInvalid", work: "run" };
   it.each([
     ["before any run", [], false],
     ["after one that failed", [run, failed, granted], true],
@@ -102,6 +103,12 @@ describe("the work of the last run", () => {
     ],
     ["after one that was put off halfway", [run, postponed], true],
     ["after one that was put off before its first turn", [run, { ...postponed, ...withNoTurn }], false],
+    ["after one whose request was called invalid halfway", [run, calledInvalid], true],
+    [
+      "after one whose request was called invalid before its first turn",
+      [run, { ...calledInvalid, ...withNoTurn }],
+      false,
+    ],
     ["after one that had no turn", [run, withoutTurn], false],
     ["after one that was cancelled halfway", [run, stopping, stopped, parkedFor("cancelled"), resumed], true],
     [

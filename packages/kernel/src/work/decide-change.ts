@@ -12,6 +12,7 @@ import {
   type StateIn,
 } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { putOffOrParkInvalidRequest } from "./invalid-request.ts";
 import { takeNextRung } from "./ladder.ts";
 import { partNamedByReportOrBefore } from "./part-of-boros.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
@@ -194,6 +195,8 @@ export function onReviewReport(
       const moved = movedBy({ asked: state.reviewer, ...state }, reviewRoutingOf(policy).whileHeld, held);
       return accept([{ type: "ReviewPostponed", round, ...held, ...moved, usage }]);
     }
+    case "invalid_request":
+      return accept(putOffOrParkInvalidRequest(state, outcome.why, { usage }));
   }
 }
 

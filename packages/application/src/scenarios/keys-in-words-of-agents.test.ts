@@ -123,6 +123,7 @@ const placeOfWhy = (
 
 const failed = (why: string) => ({ kind: "failed", why }) as const;
 const postponed = (why: string) => ({ kind: "postponed", why }) as const;
+const invalid = (why: string) => ({ kind: "invalid_request", why }) as const;
 
 describePlacesWithoutKeys("what an agent that works said", [
   placeOfWhy("its summary", "RunSucceeded", (summary) => workWithRun({ kind: "succeeded", summary })),
@@ -134,6 +135,16 @@ describePlacesWithoutKeys("what an agent that works said", [
     workWithRun({ ...failed(why), cause: "time_limit" }),
   ),
   placeOfWhy("why it was put off", "RunPostponed", (why) => workWithRun(postponed(why))),
+]);
+
+describePlacesWithoutKeys("what the vendor said of a request that it called invalid", [
+  placeOfWhy("of a run", "RequestCalledInvalid", (why) => workWithRun(invalid(why))),
+  placeOfWhy("of a review", "RequestCalledInvalid", (why) => workWithReview(invalid(why))),
+  placeOfWhy("of a diagnosis", "RequestCalledInvalid", (why) => workWithDiagnosis(invalid(why))),
+  placeOfWhy("of a planning", "RequestCalledInvalid", (why) => workWithPlan(invalid(why))),
+  placeOfWhy("of a new plan", "RequestCalledInvalid", (why) => workWithNewPlan(invalid(why))),
+  placeOfWhy("of an analyst", "RequestCalledInvalid", (why) => workWithAnalyst(invalid(why))),
+  placeOfWhy("in the reason of the stop", "StreamParked", (why) => workWithRun(invalid(why))),
 ]);
 
 describePlacesWithoutKeys("what an agent that reads said", [
