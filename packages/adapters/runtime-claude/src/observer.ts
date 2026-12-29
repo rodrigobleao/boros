@@ -6,7 +6,7 @@ import {
   type RunRequest,
   replaceLinesThatHoldKeys,
 } from "@boros/application";
-import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
+import { InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { CommandsTimed } from "./commands-timed.ts";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { FetchesSeen } from "./fetches-seen.ts";
@@ -21,6 +21,7 @@ import {
   modelRefused,
   refuseForMissingModel,
 } from "./refusal.ts";
+import { type Refusal, RefusalsMet } from "./refusals-met.ts";
 import { chargeRunOfSession } from "./session-charge.ts";
 import { type SessionRef, writeSessionRef } from "./session-ref.ts";
 
@@ -38,14 +39,6 @@ const OUT_OF_QUOTA = "Claude is out of quota.";
 const INVALID_WITHOUT_DETAIL = "Claude called the request invalid and gave no detail.";
 
 type Said = ReturnType<typeof AssistantSchema.parse>;
-
-/** `model` is the one model that is held, when the refusal named the model of the run. */
-type Refusal = {
-  readonly why: string;
-  readonly until?: Instant;
-  readonly model?: string;
-  readonly modelMissing?: true;
-};
 
 /** What a session consumed so far, as its last result says, in the units of boros. */
 function totalsOf(result: Result): RunUsage {
@@ -91,8 +84,8 @@ export class RunObserver {
   private readonly access: RunRequest["access"];
   private readonly fetches = new FetchesSeen();
   private readonly commands = new CommandsTimed();
+  private readonly refusals = new RefusalsMet();
   private session: string | undefined;
-  private refusal: Refusal | undefined;
   private wordsOfInvalidRequest: string | undefined;
   private result: Result | undefined;
   private modelThatAnswered: string | undefined;
@@ -135,7 +128,7 @@ export class RunObserver {
         resetsAt === undefined
           ? {}
           : { until: InstantSchema.parse(Math.round(resetsAt * MS_PER_RESET_UNIT)) };
-      this.refusal = { why: OUT_OF_QUOTA, ...until };
+      this.refusals.replaceEarlierRefusals({ why: OUT_OF_QUOTA, ...until });
     }
 
     const said = AssistantSchema.safeParse(message);
@@ -170,17 +163,18 @@ export class RunObserver {
     const isFromSubagent = typeof said.parent_tool_use_id === "string";
     if (!isFromSubagent) this.followInvalidRequest(said);
     if (isModelNotFound(said.error)) {
-      if (!isFromSubagent) this.refusal = refuseForMissingModel(this.model);
+      if (!isFromSubagent) this.refusals.replaceEarlierRefusals(refuseForMissingModel(this.model));
       return;
     }
     const why = cannotTakeWork(said.error);
-    if (why !== undefined) this.refuse(why);
+    if (why !== undefined) this.refusals.addToEarlierRefusals({ why });
     const inPlaceOfTheAgent = said.error !== undefined || said.message.model === NOT_A_MODEL;
     if (!inPlaceOfTheAgent) this.modelThatAnswered = said.message.model ?? this.modelThatAnswered;
-    if (!inPlaceOfTheAgent && !isFromSubagent) this.refusal = this.refusalButForMissingModel();
+    if (!inPlaceOfTheAgent && !isFromSubagent) this.refusals.noteThatAgentSpoke();
     const texts = said.message.content.map((block) => block.text ?? "");
     const refused = texts.find(isQuotaRefusal);
-    if (inPlaceOfTheAgent && refused !== undefined) this.refuse(OUT_OF_QUOTA, this.heldBy(refused));
+    if (inPlaceOfTheAgent && refused !== undefined)
+      this.refusals.addToEarlierRefusals({ why: OUT_OF_QUOTA, ...this.heldBy(refused) });
   }
 
   private followInvalidRequest({ error, message }: Said): void {
@@ -199,15 +193,6 @@ export class RunObserver {
   private heldBy(text: string): { readonly model?: string } {
     const model = modelRefused(text, this.model);
     return model === undefined ? {} : { model };
-  }
-
-  private refusalButForMissingModel(): Refusal | undefined {
-    return this.refusal?.modelMissing === true ? undefined : this.refusal;
-  }
-
-  /** Keeps the instant that an earlier notice gave, which a later message without one would lose. */
-  private refuse(why: string, held: { readonly model?: string } = {}): void {
-    this.refusal = { ...this.refusalButForMissingModel(), why, ...held };
   }
 
   private postponed(refusal: Refusal): RunEnding {
@@ -233,7 +218,8 @@ export class RunObserver {
   }
 
   private endingWithoutResult(): RunEnding {
-    if (this.refusal) return this.postponed(this.refusal);
+    const refusal = this.refusals.findRefusalThatCounts(this.stopped);
+    if (refusal) return this.postponed(refusal);
     if (!this.spoke && !this.stopped) return this.unopened();
     const why = `Claude Code ended without a result. ${this.breakage ?? ""}`.trim();
     return this.endingOfInvalidRequest() ?? { kind: "failed", why };
@@ -259,7 +245,7 @@ export class RunObserver {
     // A turn that did not end well after a refusal, or with the words of one, was refused.
     const text = textOf(result);
     const spoken = isQuotaRefusal(text) ? { why: OUT_OF_QUOTA, ...this.heldBy(text) } : undefined;
-    const refusal = this.refusal ?? spoken;
+    const refusal = this.refusals.findRefusalThatCounts(this.stopped) ?? spoken;
     if (refusal) return this.postponed({ ...spoken, ...refusal });
     return this.endingOfErrorNotRefused(result);
   }

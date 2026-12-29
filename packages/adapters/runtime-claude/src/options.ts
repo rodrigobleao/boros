@@ -165,6 +165,7 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
     permissionMode: "default",
     canUseTool: approverFor(parts.workingFolder, request.access),
     settings: {
+      autoContinueAtUsageLimit: false,
       permissions: {
         blockReadsOutsideWorkingDirectories: true,
         blockWritesOutsideWorkingDirectories: true,

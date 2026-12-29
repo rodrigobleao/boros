@@ -23,6 +23,11 @@ function cutShort(ending: RunEnding, report: RunReport | undefined): RunReport {
   return report ? { ...report, ending } : { ending, usage: { ...NO_USAGE, notKnown: true } };
 }
 
+function reportRunPastTimeLimit(request: RunRequest, report: RunReport | undefined): RunReport {
+  if (report?.ending.kind === "postponed") return report;
+  return cutShort(endingPastTimeLimit(request), report);
+}
+
 export async function runAsJob(
   dir: string,
   pick: (request: RunRequest) => VendorRuntime | Promise<VendorRuntime>,
@@ -41,5 +46,5 @@ export async function runAsJob(
     .catch(failedReportOfRuntimeError);
   const report = await Promise.race([carried, overdue]);
   if (job.stopped.aborted) return job.finish(cutShort(ENDING_OF_STOPPED_RUN, report));
-  return job.finish(pastLimit.aborted ? cutShort(endingPastTimeLimit(request), report) : report);
+  return job.finish(pastLimit.aborted ? reportRunPastTimeLimit(request, report) : report);
 }

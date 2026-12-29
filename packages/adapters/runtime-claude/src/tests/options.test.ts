@@ -86,6 +86,7 @@ describe("how Claude Code is started for a run", () => {
 
   it("keeps the file tools inside the working folder and away from what no run may read", () => {
     expect(options.settings).toEqual({
+      autoContinueAtUsageLimit: false,
       permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
     });
     expect(options.disallowedTools).toEqual([
@@ -251,6 +252,25 @@ describe("how Claude Code is started for a run that only reads, such as a review
     const asked = { signal: new AbortController().signal, toolUseID: "tool-1", requestId: "request-1" };
     const answer = await reading.canUseTool?.("Write", { file_path: "/data/workspaces/books/a.txt" }, asked);
     expect(answer).toMatchObject({ behavior: "deny", message: expect.stringContaining("only reads") });
+  });
+});
+
+describe("a usage limit met inside a session", () => {
+  const lean = { ...request.route, variant: "lean" };
+  const research = { ...request, purpose: "research" as const, access: "web" as const };
+
+  it.each([
+    ["writes", request],
+    ["only reads", { ...request, access: "read" as const }],
+    ["reaches the web", research],
+    ["writes in the lean variant", { ...request, route: lean }],
+    ["only reads in the lean variant", { ...request, access: "read" as const, route: lean }],
+    ["reaches the web in the lean variant", { ...research, route: lean }],
+  ])("is not waited out there by a run that %s, whose folder limits stay", (_run, asked) => {
+    expect(optionsFor(asked, parts).settings).toEqual({
+      autoContinueAtUsageLimit: false,
+      permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
+    });
   });
 });
 

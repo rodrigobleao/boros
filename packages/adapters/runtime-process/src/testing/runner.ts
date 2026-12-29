@@ -3,7 +3,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
-import { NO_USAGE } from "@boros/kernel";
+import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "../run-as-job.ts";
 
 const SLEEPER = ["-e", "setTimeout(() => {}, 60000)"];
@@ -17,7 +17,8 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
   }
   if (word === "slow") await sleep(1_500);
   if (word === "hang") await sleep(60_000);
-  if (word === "obey") await sleep(60_000, undefined, { signal: stop }).catch(() => undefined);
+  if (word === "obey" || word === "refused")
+    await sleep(60_000, undefined, { signal: stop }).catch(() => undefined);
   if (word === "crash") throw new Error("the vendor is down");
   if (word === "die") process.kill(process.pid, "SIGKILL");
 }
@@ -27,10 +28,23 @@ const REPORT_OF_UNSTARTED_PROGRAM: RunReport = {
   usage: NO_USAGE,
 };
 
+const REPORT_OF_REFUSED_WORK: RunReport = {
+  ending: {
+    kind: "postponed",
+    why: "The model is out of quota.",
+    until: InstantSchema.parse(1_800_000_000_000),
+    model: "model-a",
+    modelMissing: true,
+  },
+  usage: { ...NO_USAGE, outputTokens: 3, costMicroUsd: 500, turns: 2, model: "model-a" },
+  session: "session-2",
+};
+
 const runtime: VendorRuntime = {
   async start(request, stop): Promise<RunReport> {
     if (request.instructions === "unopened") return REPORT_OF_UNSTARTED_PROGRAM;
     for (const word of request.instructions.split(" ")) await behave(word, request, stop);
+    if (request.instructions.split(" ").includes("refused")) return REPORT_OF_REFUSED_WORK;
     const usage = { ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 };
     const answer = { status: "done", summary: request.instructions };
     return { ending: { kind: "answered", answer }, usage, session: "session-1" };

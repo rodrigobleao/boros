@@ -660,12 +660,12 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    Taken up again, the stream starts the same attempt, which goes on in the folder as that run left it and in its session.
    That run is told what stopped the one before, in its own words, and that the step was taken up since, and not that it was cut short, until a run of the step finishes.
    A run that answers `blocked`, because the work itself cannot be done, gave up, and climbs the ladder.
-   A run that passed its time limit is recorded as `RunPastLimit`, with all that a run that ended says, why, and where most of its time went: to `commands` when they took more than half of it, to the `model` when they did not, or `not_known` when its runtime measured no time in commands.
+   A run that passed its time limit, and that its runtime did not put off, is recorded as `RunPastLimit`, with all that a run that ended says, why, and where most of its time went: to `commands` when they took more than half of it, to the `model` when they did not, or `not_known` when its runtime measured no time in commands.
    When it went to commands and no earlier run of the step passed the limit, the step goes on once: the same attempt again, in the same folder and the same session, with no attempt spent.
    The run that goes on is told that the one before passed its time limit and was stopped, that most of its time went to commands and waiting and not to the work, to look at what is in the folder and go on from there, and to run only what tells it whether what it still changes is right.
    It is told not to run those commands again because the checks of the step are run for it after its run ends, or without that reason when no check runs on the step.
    It is not told that it gave up or that its work was refused, and when it was answering a review it is told the findings that the change still owes.
-   Only a run of a step is recorded so: a planning, a review, a diagnosis or a new plan that passes the limit failed, as any other that ends without its answer.
+   Only a run of a step is recorded so: a planning, a review, a diagnosis or a new plan that passes the limit, and that its runtime did not put off, failed, as any other that ends without its answer.
 
 2. `routes.diagnose` says why the step keeps failing.
    It reads the folder as the last attempt left it and may write nothing, and answers with a cause, what shows it and an advice.
@@ -2016,6 +2016,8 @@ No event says which notes a run was given: the brief kept in the folder of the r
   Claude Code sometimes goes on from the count of the run before the last, so the name that boros keeps for a session carries those older totals too, and a run whose totals are smaller than the last ones is charged only what is above the older ones.
   When such smaller totals are below the older ones in any field, or the older ones are not known, the count is taken to have started again and the run is charged all of it.
   A run that its time limit ended says so as the cause of its failure, beside the sentence for people, whether or not its runtime answered; one that was told to stop names no cause.
+  A run past its time limit whose runtime reports that it could not take the work is no failure: it is put off as that report says, with its reason, its instant, its model and what it consumed.
+  In a session that was told to stop, a refusal after which the agent spoke again does not count, since the session was served again after it.
   A runtime that cannot take work says so, and the stream waits for it without spending an attempt.
 
 - A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.
