@@ -15,7 +15,7 @@ type BodyOf<Type extends Body["type"]> = Extract<Body, { readonly type: Type }>;
 export type Round = { readonly title: string; readonly lines: readonly string[] };
 
 export type ToldBesideRounds = {
-  readonly pathsOfLastSeals: ReadonlyMap<StoredEvent, readonly string[]>;
+  readonly pathsOfLastSeals: ReadonlyMap<StoredEvent, readonly string[]> | "not_read";
   readonly standing: ReadonlySet<StoredEvent | undefined>;
 };
 
@@ -131,6 +131,7 @@ export function listFilesTold(paths: readonly string[], count: number): string[]
 
 function describeSeal(event: StoredEvent, commit: string, { pathsOfLastSeals }: ToldBesideRounds): string {
   const sealed = `The step was committed as ${commit}`;
+  if (pathsOfLastSeals === "not_read") return `${sealed}.`;
   const paths = pathsOfLastSeals.get(event);
   if (paths === undefined) return `${sealed}, and was repaired or planned again later.`;
   if (paths.length === 0) return `${sealed}. The branch shows no file that this step alone changed.`;

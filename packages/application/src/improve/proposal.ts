@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { describeHowToReadTrunk } from "./trunk-told.ts";
 
 /**
  * What a proposer answers: requests for work, or none. It is read leniently and fitted afterwards:
@@ -70,7 +71,7 @@ const FRAME =
  */
 export function proposeBriefOf(input: ProposeBriefInput): string {
   const { evidence, trunk, most, guidance } = input;
-  const code = `This folder is the repository of the project, with no file checked out. Read the code as the branch ${trunk} has it, through git: \`git ls-tree -r --name-only ${trunk}\` lists the files, \`git show ${trunk}:<path>\` prints one, and \`git grep -n <text> ${trunk}\` searches them all.`;
+  const code = describeHowToReadTrunk(trunk);
   const answer = `Answer with the requests that are worth making now, ${most} at most. None is a good answer.`;
   return [FRAME, code, evidence, guidance.trim(), answer].join("\n\n");
 }

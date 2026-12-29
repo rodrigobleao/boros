@@ -48,7 +48,7 @@ describe("the outline of a project", () => {
       issues: { repository: "acme/blog", label: "boros" },
       checks: { repository: "acme/blog-checks" },
       pullRequests: { repository: "acme/blog-records" },
-      improve: { perDay: 2, open: 3 },
+      improve: { perDay: 2, open: 3, at: "07:00", zone: "UTC" },
       notices: true,
     });
   });

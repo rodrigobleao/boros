@@ -1,27 +1,19 @@
 import {
   CommandIdSchema,
-  EffectIdSchema,
-  FIRST_ATTEMPT,
-  FIRST_STEP,
   type Instant,
   isOver,
   MAX_EVIDENCE_LINES,
   MS_PER_DAY,
-  proposeRoutingOf,
-  type Route,
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { clip, isolationFor, limitsOf, refusalOf } from "../agent/ask-runtime.ts";
-import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts";
-import { PROPOSING } from "../agent/work.ts";
+import { clip, refusalOf } from "../agent/ask-runtime.ts";
 import { readDisk } from "../installation/disk.ts";
 import { ownOpening, restingOn, stateOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
-import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
+import type { Application, StoredEvent } from "../ports.ts";
 import type { Improve } from "../project/improve.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import type { Look } from "../reports/look.ts";
 import { recordRequest, streamsOf } from "../service/front.ts";
 import { intentOf } from "../service/inbox.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, OWN_STREAM_PREFIX, oneLine } from "../shared/text.ts";
@@ -33,7 +25,12 @@ import {
   ProposalsAnswerSchema,
   proposeBriefOf,
 } from "./proposal.ts";
-import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
+import {
+  askInRounds,
+  type RunOfRound,
+  recordRunOfLook,
+  recordRunThatOpenedNothing,
+} from "./rounds-of-asking.ts";
 
 /**
  * The use case in which boros asks work of a project by itself. A program reads what was measured
@@ -50,16 +47,6 @@ export type Proposed = {
 };
 
 const NOTHING: Proposed = { opened: [], problems: [] };
-
-/**
- * How many runs a round may take: a second one when the first ended without an answer, as when
- * its runtime could not take the work, and never a third.
- */
-const MAX_ROUND_RUNS = 2;
-
-/** How many runs more a round may take once it goes to the route that the proposer names to use while its own is held. */
-// why: that run says whether the other route is held too, and takes the place of none; held by "takes one run more than a proposer of one route, and never another"
-const RUNS_ON_OTHER_ROUTE = 1;
 
 const NO_ANSWER = "The proposer ended without the proposals that were asked.";
 
@@ -80,78 +67,6 @@ function roomFor(bounds: Improve, own: readonly Own[], now: Instant): number {
   );
   const open = own.filter(({ history }) => !isOver(stateOf(history)));
   return Math.min(bounds.perDay - lately.length, bounds.open - open.length);
-}
-
-function runOf(project: ProjectConfig, round: string, attempt: number): EffectRef {
-  return {
-    stream: StreamIdSchema.parse(project.id),
-    id: EffectIdSchema.parse(`${PROPOSING}${round}-${attempt}`),
-  };
-}
-
-/** A run of a round, and the report it came to. */
-type Ran = { readonly run: EffectRef; readonly report: RunReport };
-
-/**
- * Records a run of a look with what it consumed and the streams it opened. A run that was recorded
- * already, as one found again, stays as it was recorded.
- */
-function recordLook(
-  app: Proposer,
-  tx: WorkTransaction,
-  project: ProjectConfig,
-  { run, report }: Ran,
-  opened: readonly StreamId[],
-) {
-  const look: Look = {
-    run: run.id,
-    organization: project.organization,
-    project: project.id,
-    recordedAt: app.clock.now(),
-    usage: report.usage,
-    ending: report.ending.kind,
-    opened,
-  };
-  return tx.recordLook(look);
-}
-
-/** Records a run of a look that opened nothing, in a transaction of its own. */
-function lookedAt(app: Proposer, project: ProjectConfig, ran: Ran): Promise<void> {
-  return app.store.transaction((tx) => recordLook(app, tx, project, ran, []));
-}
-
-/**
- * The report of the run of a round: the one that already happened, found again, or a new one. A
- * run that ended without an answer is followed by one more, and not before the route it is asked
- * of takes work again. A run that finds its route held is followed at once by one on the route that
- * the proposer names to use meanwhile, when it names one, and the round may then take one run more:
- * it has as many left as without it. When both are held, the round waits for the first of the two. The
- * run that is passed over is recorded then: it consumed what it consumed, and nothing records it later.
- */
-async function reportOf(
-  app: Proposer,
-  project: ProjectConfig,
-  round: string,
-  request: (run: EffectRef, attempt: number, route: Route) => RunRequest,
-): Promise<Ran> {
-  const { own, whileHeld } = proposeRoutingOf(app.policy);
-  let asking: Asking = { route: own, holds: [] };
-  let most = MAX_ROUND_RUNS;
-  for (let attempt = FIRST_ATTEMPT; ; attempt += 1) {
-    const run = runOf(project, round, attempt);
-    const earlier = await app.runtime.resume(run);
-    const report = earlier ?? (await app.runtime.start(request(run, attempt, asking.route)));
-    const ran = { run, report };
-    if (report.ending.kind === "answered") return ran;
-    const next = askingAfterUnansweredRun(asking, report.ending, whileHeld);
-    const toOther = next.moved?.standsInFor !== undefined;
-    if (toOther) most = MAX_ROUND_RUNS + RUNS_ON_OTHER_ROUTE;
-    const isHeld = next.until !== undefined && next.until > app.clock.now();
-    const later = isHeld || (earlier === undefined && !toOther);
-    if (attempt === most || later) return ran;
-    await lookedAt(app, project, ran);
-    asking = next.asking;
-  }
 }
 
 type Candidate = { readonly stream: StreamId; readonly intent: string; readonly evidence: string[] };
@@ -204,7 +119,7 @@ function factKeysOfOwnStreams(own: readonly Own[]): Set<string> {
 function open(
   app: Proposer,
   project: ProjectConfig,
-  ran: Ran,
+  ran: RunOfRound,
   candidates: readonly Candidate[],
   problems: string[],
 ): Promise<StreamId[]> {
@@ -224,37 +139,9 @@ function open(
       opened.push(candidate.stream);
     }
     if (taken) problems.push(`No proposal was opened: the answer of ${ran.run.id} was taken already.`);
-    await recordLook(app, tx, project, ran, opened);
+    await recordRunOfLook(app, tx, project, ran, { opened });
     return opened;
   });
-}
-
-/** The request of the run of a round. The proposer reads the repository of the project itself, and may write nowhere. */
-function requestOf(
-  app: Proposer,
-  project: ProjectConfig,
-  told: { readonly evidence: string; readonly most: number },
-  run: EffectRef,
-  attempt: number,
-  route: Route,
-): RunRequest {
-  const { evidence, most } = told;
-  const opening = proposeBriefOf({ evidence, trunk: project.trunk, most, guidance: app.skills.propose });
-  return {
-    run,
-    purpose: "propose",
-    workspace: { stream: run.stream, path: project.repository },
-    step: FIRST_STEP,
-    attempt,
-    route,
-    instructions: evidence,
-    brief: { opening },
-    limits: limitsOf(app),
-    isolation: isolationFor(app, project),
-    environment: project.environment,
-    access: "read",
-    answer: PROPOSALS_JSON_SCHEMA,
-  };
 }
 
 /**
@@ -280,18 +167,18 @@ export async function propose(app: Proposer, project: ProjectConfig): Promise<Pr
   // A proposal is a run too, and none starts while the disk is short: the next look finds the same work.
   if ((await readDisk(app)).kind === "short") return NOTHING;
   const round = `${Math.floor(now / MS_PER_DAY)}-${leaveOutPartsOfDivided(own).length}`;
-  const told = { evidence: evidence.text, most: room };
-  const ran = await reportOf(app, project, round, (run, attempt, route) =>
-    requestOf(app, project, told, run, attempt, route),
-  );
+  const told = { evidence: evidence.text, trunk: project.trunk, most: room, guidance: app.skills.propose };
+  const opening = proposeBriefOf(told);
+  const question = { round, instructions: evidence.text, opening, answer: PROPOSALS_JSON_SCHEMA };
+  const ran = await askInRounds(app, project, question);
   const { ending } = ran.report;
   if (ending.kind !== "answered") {
-    await lookedAt(app, project, ran);
+    await recordRunThatOpenedNothing(app, project, ran);
     return { opened: [], problems: [`No proposal was made. ${clip(ending.why)}`] };
   }
   const read = ProposalsAnswerSchema.safeParse(ending.answer);
   if (!read.success) {
-    await lookedAt(app, project, ran);
+    await recordRunThatOpenedNothing(app, project, ran);
     return { opened: [], problems: [refusalOf(NO_ANSWER, read.error)] };
   }
   const { fit, problems } = fitted(read.data.proposals, evidence.facts, factKeysOfOwnStreams(own));

@@ -106,7 +106,9 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string
   propose: [
     "packages/cli/skills/propose.md",
     "packages/application/src/improve/propose.ts",
+    "packages/application/src/improve/rounds-of-asking.ts",
     "packages/application/src/improve/proposal.ts",
+    "packages/application/src/improve/trunk-told.ts",
     "packages/application/src/improve/evidence.ts",
     "packages/application/src/improve/evidence-fact.ts",
     "packages/application/src/improve/evidence-ladder.ts",

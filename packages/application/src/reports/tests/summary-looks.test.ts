@@ -1,6 +1,7 @@
 import { addUsage, InstantSchema, NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { failed, historyOfBodies, lookAt, planned } from "../../testing/stored.ts";
+import type { Reading } from "../reading.ts";
 import { summaryOf, WorkSummarySchema } from "../summary.ts";
 
 /** What a session of a stream consumed. */
@@ -89,5 +90,20 @@ describe("the looks in the summary of a window", () => {
   it("is read back whole from what the API answers", () => {
     const summary = summaryOf(histories, SINCE, UNTIL, looks);
     expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary)))).toEqual(summary);
+  });
+});
+
+describe("the daily readings in a summary", () => {
+  const days = { since: SINCE, until: UNTIL, known: 1 };
+
+  it("count as a run when an agent was asked, and as none when the reading was quiet", () => {
+    const read: Reading = { kind: "read", ...days, signals: [], findings: [], unexplained: [] };
+    const quiet = {
+      ...lookAt("propose-1-quiet", 6_000, NO_USAGE),
+      reading: { kind: "quiet", ...days } as const,
+    };
+    const asked = { ...lookAt("propose-2-1", 6_000, LOOKED), reading: read };
+    const summary = summaryOf(histories, SINCE, UNTIL, [quiet, asked]);
+    expect(summary.looks).toEqual({ runs: 1, askedForWork: 0, usage: LOOKED });
   });
 });

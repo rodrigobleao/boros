@@ -9,6 +9,8 @@ import {
 import { describe, expect, it } from "vitest";
 import type { Awaitable, Origin, WorkStore } from "../ports.ts";
 import type { Look } from "../reports/look.ts";
+import type { Reading } from "../reports/reading.ts";
+import type { Signal } from "../reports/signal.ts";
 
 const acme = OrganizationIdSchema.parse("acme");
 const rival = OrganizationIdSchema.parse("rival");
@@ -28,6 +30,36 @@ function look(run: string, cost: number, originOverrides: Partial<Origin> = {}):
     opened: cost % 2 === 0 ? [] : [StreamIdSchema.parse(`improve-${run}`)],
   };
 }
+
+const daysRead = { since: InstantSchema.parse(1), until: InstantSchema.parse(2) };
+const books = StreamIdSchema.parse("books");
+const signalOfReading: Signal = {
+  kind: "refused_test_file",
+  streams: { count: 1, named: [books] },
+  path: "src/books.test.ts",
+};
+const QUIET_READING: Reading = { kind: "quiet", ...daysRead, known: 3 };
+const READING_WITH_A_FINDING: Reading = {
+  kind: "read",
+  ...daysRead,
+  known: 0,
+  signals: [signalOfReading],
+  findings: [
+    {
+      signals: [signalOfReading],
+      streams: [books],
+      happened: "The work stopped.",
+      quote: "The disk is full.",
+      cause: "Nobody empties the disk.",
+      certainty: "guess",
+      belongsTo: "outside",
+      mended: { kind: "none" },
+      proposal: { change: "The disk is emptied.", size: "small", number: "parks, to 0" },
+      mayBeWrong: "The disk may be too small.",
+    },
+  ],
+  unexplained: [signalOfReading],
+};
 
 const record = (store: WorkStore, ...looks: Look[]) =>
   store.transaction(async (tx) => {
@@ -70,6 +102,17 @@ export function describeLooks(
       expect(await looksIn(store, { organization: rival, project: shop })).toEqual([
         look("propose-30-0-1", 9, { organization: rival }),
       ]);
+      await store.close();
+    });
+
+    it("gives back whole what a daily reading said, and a look recorded before there was one", async () => {
+      const store = await open();
+      const quiet = { ...look("propose-31-quiet", 0), reading: QUIET_READING };
+      const read = { ...look("propose-32-1", 4), reading: READING_WITH_A_FINDING };
+      await record(store, look("propose-30-0-1", 2), quiet, read);
+      const looks = await looksIn(store);
+      expect(looks).toEqual([look("propose-30-0-1", 2), quiet, read]);
+      expect(looks[0]).not.toHaveProperty("reading");
       await store.close();
     });
 

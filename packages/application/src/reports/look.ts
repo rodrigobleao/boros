@@ -10,6 +10,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import type { RunEnding } from "../agent/run-contract.ts";
+import { ReadingSchema } from "./reading.ts";
 
 /**
  * How a run of a look ended, by the kind of its ending. Every kind that a runtime may answer is
@@ -37,6 +38,7 @@ export const LookSchema = z
     ending: z.enum(ENDINGS),
     /** The streams that the look opened, none when it opened nothing. */
     opened: z.array(StreamIdSchema).readonly(),
+    reading: ReadingSchema.optional(),
   })
   .readonly();
 export type Look = z.infer<typeof LookSchema>;
@@ -57,9 +59,13 @@ export const NO_LOOKS: LooksCount = { runs: 0, askedForWork: 0, usage: NO_USAGE 
 
 export const NO_RECORDED_LOOKS: readonly Look[] = [];
 
+function hasAskedAnAgent({ reading }: Look): boolean {
+  return reading?.kind !== "quiet";
+}
+
 /** The looks counted, of the ones that `inPeriod` takes. */
 export function looksCounted(looks: readonly Look[], inPeriod: (look: Look) => boolean): LooksCount {
-  const taken = looks.filter(inPeriod);
+  const taken = looks.filter(inPeriod).filter(hasAskedAnAgent);
   return {
     runs: taken.length,
     askedForWork: taken.filter((look) => look.opened.length > 0).length,

@@ -16,6 +16,22 @@ const DEFAULT_OWN_STREAMS_OPEN = 1;
 /** Past this the changes that boros asked for clash with each other more than they improve anything. */
 const MAX_OWN_STREAMS_OPEN = 4;
 
+const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const TIME_OF_DAY_RULE = "The hour of the daily reading is written HH:MM, on a day of 24 hours, as 07:00.";
+const DEFAULT_HOUR_OF_READING = "07:00";
+const DEFAULT_ZONE_OF_READING = "UTC";
+
+function refuseUnknownTimeZone(zone: string, context: z.core.$RefinementCtx<string>): void {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    context.addIssue({
+      code: "custom",
+      message: `No time zone is known by the name ${JSON.stringify(zone)}: write one as America/Sao_Paulo or UTC.`,
+    });
+  }
+}
+
 /**
  * How much boros may ask of a project by itself. It is bounded by counting, and by nothing else:
  * `perDay` is the most requests it makes in any 24 hours, and `open` is how many of them may have
@@ -35,6 +51,8 @@ export const ImproveSchema = z
       .min(MIN_OWN_STREAMS_OPEN)
       .max(MAX_OWN_STREAMS_OPEN)
       .default(DEFAULT_OWN_STREAMS_OPEN),
+    at: z.string().regex(TIME_OF_DAY, TIME_OF_DAY_RULE).default(DEFAULT_HOUR_OF_READING),
+    zone: z.string().superRefine(refuseUnknownTimeZone).default(DEFAULT_ZONE_OF_READING),
   })
   .readonly();
 export type Improve = z.infer<typeof ImproveSchema>;

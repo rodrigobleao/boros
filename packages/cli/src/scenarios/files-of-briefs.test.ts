@@ -55,7 +55,8 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     reachedAndToldToNoAgent: [],
   },
   propose: {
-    askedBy: inApplication("improve/propose"),
+    askedBy: inApplication("improve/rounds-of-asking"),
+    otherQuestionWrittenBy: inApplication("improve/propose"),
     reachedAndToldToNoAgent: [...WORDS_LOOKED_FOR_IN_A_PARK, ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ],
     toldToNoAgentWithAllBehind: [RECORDING_OF_THE_REQUEST_PROPOSED],
   },
@@ -81,8 +82,10 @@ describe("the files that write each brief", () => {
     "have among them the file that asks for it and every file whose words it may say: %s",
     (work, { askedBy, otherQuestionWrittenBy, reachedAndToldToNoAgent, toldToNoAgentWithAllBehind }) => {
       const files = listFilesOf(work);
-      const followed = [askedBy, ...(otherQuestionWrittenBy === undefined ? [] : [otherQuestionWrittenBy])];
-      const words = followed.flatMap((path) => findWordsBehind(REPOSITORY, path, toldToNoAgentWithAllBehind));
+      const words = [
+        ...(otherQuestionWrittenBy === undefined ? [] : findWordsBehind(REPOSITORY, askedBy)),
+        ...findWordsBehind(REPOSITORY, otherQuestionWrittenBy ?? askedBy, toldToNoAgentWithAllBehind),
+      ];
       const leftOut = words.filter(({ path }) => !files.includes(path));
       expect(files).toContain(askedBy);
       expect(leftOut.map(({ name, path }) => nameWords(name, path)).sort()).toEqual(

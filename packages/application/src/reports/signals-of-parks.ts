@@ -44,13 +44,38 @@ function groupParksByCause<Parked extends Park>(parks: readonly Parked[]): OfOne
   return causes;
 }
 
+function tellFirstWordsOfPark({ detail }: Park): string {
+  return clipTo(oneLine(detail), MAX_CAUSE_CHARS);
+}
+
 function describeCause(parks: OfOneCause<Park>) {
-  const [{ reason, detail }] = parks;
+  const [first] = parks;
   return {
     streams: nameFirstStreams(parks.map(({ stream }) => stream)),
-    reason,
-    firstWords: clipTo(oneLine(detail), MAX_CAUSE_CHARS),
+    reason: first.reason,
+    firstWords: tellFirstWordsOfPark(first),
   };
+}
+
+export type SignalOfPark = SignalOfKind<"waited_for_person" | "parked_streams">;
+
+function findParksToldBySignal(histories: readonly History[], signal: SignalOfPark): Park[] {
+  return histories
+    .flatMap(listParks)
+    .filter(({ stream, reason }) => signal.streams.named.includes(stream) && signal.reason === reason)
+    .filter((park) => tellFirstWordsOfPark(park) === signal.firstWords);
+}
+
+// why: the first words of a signal may be cut in the middle of a number, so the parks are compared and not the signals; held by "is known also when its words are longer than a signal tells and hold other numbers"
+export function areSignalsOfOneCause(
+  histories: readonly History[],
+  one: SignalOfPark,
+  other: SignalOfPark,
+): boolean {
+  const parksOfOther = findParksToldBySignal(histories, other);
+  return findParksToldBySignal(histories, one).some((park) =>
+    parksOfOther.some((another) => isOneCause(park, another)),
+  );
 }
 
 function isParkEndedByPerson({ body, meta }: StoredEvent): boolean {

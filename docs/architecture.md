@@ -128,7 +128,7 @@ The rows are the order of the folders, from the top.
 
 | Row  | Folder         | What lives there                                                                                  |
 | ---- | -------------- | ------------------------------------------------------------------------------------------------- |
-| 1    | `improve`      | What boros asks of itself: the evidence, the proposals, and the shelving of parked workspaces     |
+| 1    | `improve`      | What boros asks of itself: evidence, proposals, the daily reading, shelving of parked workspaces  |
 | 2    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 4    | `planning`     | The run that plans a request: its brief, its answer and its use case                              |
@@ -1573,9 +1573,44 @@ A project that does not say so is never asked anything, but for the project of b
   A parked one stands too, since it may wait for its owner.
   One that was divided stands for as long as its last part does.
 
+### The daily reading
+
+The application can also read, once a day, what went wrong in a project, and say what is behind it: `packages/application/src/improve/daily-reading.ts`.
+Nothing calls it yet but its tests.
+A reading opens no stream and no issue.
+
+- **Which days.**
+  `at` in `improve` is the hour of the reading, `07:00` when the file does not say, by the clock of `zone`, a name as `America/Sao_Paulo`, `UTC` when the file does not say.
+  A reading ends at the last time that this clock said this hour, whenever boros gets to it, so a boros that starts again the same day finds the same instant.
+  An hour that the clock says twice on the day it goes back counts at its first, and one that it skips on the day it goes forward counts as the one of the day before.
+  A reading is due when none is recorded with that end or a later one, and it begins where the last one ended, at the most 7 days earlier: a machine that was off reads once for all the days it missed.
+  The first of a project is of one day.
+  It takes from the log only what happened up to its end, so a run found again after a crash is judged against the text it was given.
+
+- **Which signals.**
+  Those of the days, less the known ones.
+  A signal is known when a finding of a reading that ended in the 7 days before rested on the same cause: the same test file, or stops that the signals count as of one cause.
+  A costly session is never known.
+  When no signal is left no agent is asked, and a quiet reading is recorded, with how many were known.
+
+- **What the reader is told.**
+  The signals by number, the stops, the starts and the newest rounds of each stream that they name, and the streams in which something happened in those days or the two before, where a mend may be found.
+  Each part has a length of its own, a constant with a name, and what is left out is said in a line.
+  It runs as a proposal does: by the route of `propose`, only reading, with the second run and the other route that a proposal has, and with nothing asked while the disk is short.
+
+- **What is kept of its answer.**
+  Three findings at most.
+  One that names no signal it was told, or whose quote is not in the history of a stream that its signals name, is dropped and told as a trouble; a quote found only in the list of the other streams does not count.
+  A stream that it says mends the cause and that is not in that list counts as none, and a finding that something mends already loses its proposal.
+  The reading is recorded with its days, its signals, its findings and what it could not explain.
+  A run that ended without an answer records no reading, so the days stay due, and that end is asked about by two runs at most, but for one that goes to the other route.
+
+### What is shown of that work
+
 `boros summary` lists what boros asked for itself, with the facts each request rests on and what became of it, a request that was divided once and without its parts, and `boros history` says who asked for a stream and who stopped it, took it up again or let it in: the owner, or boros when it took a parked stream up again by itself.
 When boros took it up because of its new version, that line says so, with the commit of that version and the kind and the name of the part of boros that had stopped the stream.
 The report and the summary count the looks of their days on a line of their own, with how many asked for work and what they consumed, and what they consumed is in the total of the period.
+A quiet reading had no run and is not counted.
 In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
 The facts stay in the log: they may quote a reviewer or name a folder of the machine.
 A line of the request that is one of its facts, as in the request for a stopped queue, is replaced there and in the notice of the stream by words that say it is kept in the log.
@@ -1825,7 +1860,8 @@ The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
 It keeps three more things beside the log, which the log does not say.
-One is each run of a look at a project, with what it consumed, how it ended and the streams it opened.
+One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
+A quiet reading is kept there too, under a name of its own, though it had no run.
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
 Another is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.

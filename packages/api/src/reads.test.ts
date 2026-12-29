@@ -50,7 +50,7 @@ describe("the projects of this boros", () => {
         issues: { repository: "acme/blog", label: "boros" },
         checks: { repository: "acme/blog" },
         pullRequests: { repository: "acme/blog" },
-        improve: { perDay: 1, open: 1 },
+        improve: { perDay: 1, open: 1, at: "07:00", zone: "UTC" },
         notices: true,
       },
     ]);

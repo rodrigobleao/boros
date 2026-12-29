@@ -326,6 +326,15 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4
+        },
+        "at": {
+          "default": "07:00",
+          "type": "string",
+          "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "zone": {
+          "default": "UTC",
+          "type": "string"
         }
       },
       "additionalProperties": false
