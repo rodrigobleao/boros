@@ -5,18 +5,14 @@ import {
   askForWork,
   Closing,
   type CommandResult,
-  changedNothing,
   countWithNoun,
   gateRefusalBehindPark,
   giveUpLongWaitsOnClosing,
   listRedTrunksOf,
-  listStandingQueueStops,
-  type PositionInEntryLine,
   type ProjectConfig,
   positionsInEntryLine,
   type Steering,
   type StoredEvent,
-  standingOf,
   streamsOf,
   tellStream,
   type WorkReport,
@@ -25,7 +21,6 @@ import {
 } from "@boros/application";
 import {
   ActorIdSchema,
-  HOURS_PER_DAY,
   type Hold,
   PlanSchema,
   StepPathsSchema,
@@ -35,20 +30,24 @@ import {
 } from "@boros/kernel";
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
-import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "../constants.ts";
+import { MAX_STATUS_DETAIL_CHARS, OWNER } from "../constants.ts";
 import { shortCommitShown } from "../history/history-words.ts";
-import { acquireInstanceLock } from "../installation/instance-lock.ts";
 import { describeForecastAndLastAnswer } from "../reports/overview-forecast.ts";
-import { describePartsOfDivided, describePlaceAsPart } from "../reports/overview-parts.ts";
-import { describeRedTrunksForStatus, describeWaitForTrunk } from "../reports/overview-red-trunk.ts";
+import {
+  describeMergedStream,
+  describePartsOfDivided,
+  describePlaceAsPart,
+  describePositionInEntryLine,
+} from "../reports/overview-parts.ts";
+import { describeWaitForTrunk } from "../reports/overview-red-trunk.ts";
 import {
   describeReworkInOneLine,
   describeShareOfFirstPlanGroup,
   reworkLines,
 } from "../reports/report-lines.ts";
 import { showWhyParked } from "../reports/why-parked.ts";
-import { describeStoppedQueueForStatus } from "../reports/why-queue-stopped.ts";
 import { DailyReadings } from "../service/daily-readings.ts";
+import { takeDataFolderToWork } from "../service/data-folder-at-work.ts";
 import { ReadingsInTurn } from "../service/readings-in-turn.ts";
 import { startWakeTimer, Wakes } from "../service/wakes.ts";
 import {
@@ -120,7 +119,7 @@ export async function workUntilToldToStop(
   wait: boolean,
   toldToStop: Promise<unknown>,
 ): Promise<void> {
-  const lock = await acquireInstanceLock(dataDir);
+  const dataFolder = await takeDataFolderToWork(composed, dataDir);
   const closing = new Closing();
   const wakes = new Wakes();
   const app = giveUpLongWaitsOnClosing(composed, closing);
@@ -139,7 +138,7 @@ export async function workUntilToldToStop(
       startWakeTimer,
     });
   } finally {
-    lock.release();
+    await dataFolder.giveBack();
   }
 }
 
@@ -147,9 +146,6 @@ function waiting(hold: Hold | undefined): string {
   if (!hold) return "";
   return `, waiting for ${hold.runtime} until ${new Date(hold.until).toISOString()}: ${hold.why}`;
 }
-
-/** What a merged stream whose change changes no file did: nothing, because the request already held. */
-const HELD_ALREADY = "the request already held, nothing was changed";
 
 const WHY_ANALYST_IS_ASKED = {
   past_forecast: "as it passed its forecast",
@@ -159,7 +155,7 @@ const WHY_ANALYST_IS_ASKED = {
 function describeState(state: StreamState, history: readonly StoredEvent[]): string {
   switch (state.status) {
     case "merged":
-      return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}${changedNothing(history) ? `: ${HELD_ALREADY}` : ""}`;
+      return describeMergedStream(state.commit, history);
     case "parked": {
       const why = showWhyParked(state.detail, gateRefusalBehindPark(history)?.detail);
       return `parked: ${state.reason}. ${shortened(why, MAX_STATUS_DETAIL_CHARS)}`;
@@ -195,10 +191,6 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
   }
 }
 
-function describePositionInEntryLine(found: PositionInEntryLine | undefined): string {
-  return found === undefined ? "" : `, ${found.position} of ${found.streamsInLine} in the line to the trunk`;
-}
-
 export async function overview(app: Application): Promise<string[]> {
   const lines: string[] = [];
   for (const project of app.projects.all()) {
@@ -216,16 +208,6 @@ export async function overview(app: Application): Promise<string[]> {
     }
   }
   return lines;
-}
-
-export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
-  const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
-  return [
-    `${underWay} under way, ${merged} merged in the last ${DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY} hours`,
-    ...(await listStandingQueueStops(app)).map(describeStoppedQueueForStatus),
-    ...(await describeRedTrunksForStatus(app)),
-    ...(await overview(app)),
-  ];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

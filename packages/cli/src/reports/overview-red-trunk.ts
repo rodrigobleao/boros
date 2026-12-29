@@ -1,17 +1,16 @@
 import {
   type Application,
-  describeRedTrunkToOwner,
   describeWaitForRedTrunk,
   listRedTrunksOf,
   type RedTrunk,
 } from "@boros/application";
 import type { StreamId, StreamState } from "@boros/kernel";
 
-export async function describeRedTrunksForStatus(
+export async function listRedTrunksOfEveryProject(
   app: Pick<Application, "store" | "projects">,
-): Promise<string[]> {
+): Promise<RedTrunk[]> {
   const redTrunks = await Promise.all(app.projects.all().map((project) => listRedTrunksOf(app, project)));
-  return redTrunks.flat().map(describeRedTrunkToOwner);
+  return redTrunks.flat();
 }
 
 export function describeWaitForTrunk(

@@ -59,5 +59,6 @@ describe("the end of the work", () => {
     });
 
     expect(troubles.told).toEqual([{ about: TROUBLE_SUBJECT_OF_THE_WORK, wrong: ["The store is gone."] }]);
+    expect(troubles.kindOfEachSubject.get(TROUBLE_SUBJECT_OF_THE_WORK)).toBe("lasting");
   });
 });

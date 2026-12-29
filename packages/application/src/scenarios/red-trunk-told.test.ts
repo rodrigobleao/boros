@@ -43,7 +43,7 @@ function openShopThatTells(parts = shopWhoseTrunkBreaks()) {
     const app = testApplication({ ...parts, troubles, ids: sequentialIds(`boros-${++started}`) });
     const tellings = (about = VERIFY) =>
       troubles.told.filter((telling) => telling.about === about).map(({ wrong }) => wrong);
-    return { app, tellings };
+    return { app, tellings, troubles };
   };
   return { ...parts, pace: parts.policy.revisit.afterMinutes * MS_PER_MINUTE, startBoros };
 }
@@ -75,7 +75,7 @@ describe("a trunk that a check refuses by itself, among the troubles", () => {
     { how: "the check passes on it", why: CHECK_PASSES },
   ])("is told once more when $how, and is told as well from then on", async ({ how, why }) => {
     const { world, checks, clock, pace, startBoros } = openShopThatTells();
-    const { app, tellings } = startBoros();
+    const { app, tellings, troubles } = startBoros();
     const { onChecks } = checks;
     let isGone = false;
     checks.onChecks = (commit) => (isGone ? { kind: "passed" } : onChecks(commit));
@@ -88,6 +88,7 @@ describe("a trunk that a check refuses by itself, among the troubles", () => {
     await workAfter({ app, clock }, pace);
     expect((await statusOf(app, prices)).status).toBe("merged");
     expect(withoutRepeats(tellings())).toEqual([[redAt(trunk, 1)], [overAt(trunk, why)], []]);
+    expect(troubles.kindOfEachSubject.get(VERIFY)).toBe("lasting");
   });
 
   it("is over when the streams that waited are cancelled, without a word that the trunk is mended", async () => {

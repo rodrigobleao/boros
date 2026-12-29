@@ -3,7 +3,7 @@ import { IsolationSchema } from "../agent/run-contract.ts";
 import type { RemoteChecks } from "../gates/remote-checks.ts";
 import type { Examinable } from "../installation/checkup.ts";
 import type { CodeOfBoros } from "../installation/code-of-boros.ts";
-import type { Troubles } from "../log/troubles.ts";
+import type { TroublesOfBoros } from "../log/troubles.ts";
 import type { ChangeRecords } from "../merge/change-record.ts";
 import type { Application, Clock, Disk, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -55,7 +55,7 @@ export function testApplication(parts: {
   openIssues?: OpenIssues;
   checks?: RemoteChecks;
   records?: ChangeRecords;
-  troubles?: Troubles;
+  troubles?: TroublesOfBoros;
   quotas?: Quotas;
   disk?: Disk;
   rehearsalTurns?: FakeRehearsalTurns;

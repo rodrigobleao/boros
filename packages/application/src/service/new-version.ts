@@ -7,7 +7,7 @@ import {
 } from "@boros/kernel";
 import { type CommandResult, handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, Origin } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -92,5 +92,5 @@ export async function takeUpStreamsAfterNewVersion(app: StartingBoros): Promise<
       await resumeStreamForNewVersion(app, each);
     }
   }
-  app.troubles.tell(TROUBLE_SUBJECT_OF_CODE_OF_BOROS, wrong);
+  app.troubles.tell(subjectThatEnded(TROUBLE_SUBJECT_OF_CODE_OF_BOROS), wrong);
 }

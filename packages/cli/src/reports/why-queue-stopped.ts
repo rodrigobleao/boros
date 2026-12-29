@@ -2,7 +2,7 @@ import { type QueueStop, splitIntoVisibleLines, writeInstantAsDate } from "@boro
 import { MAX_STATUS_DETAIL_CHARS } from "../constants.ts";
 import { shortened } from "../shared/format.ts";
 
-function joinVisibleLines(text: string): string {
+export function joinVisibleLines(text: string): string {
   return splitIntoVisibleLines(text).join(" ");
 }
 

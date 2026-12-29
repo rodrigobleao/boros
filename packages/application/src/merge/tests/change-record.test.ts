@@ -70,6 +70,7 @@ describe("the record of a change at the forge of its project", () => {
     ]);
     expect(records.asked[0]?.body).toContain("1. `Add the model`");
     expect(troubles.told).toEqual([{ about: ABOUT, wrong: [] }]);
+    expect(troubles.kindOfEachSubject.get(ABOUT)).toBe("ended");
   });
 
   it("is opened onto the branch that is the trunk at the remote, when the project names one", async () => {

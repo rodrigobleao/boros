@@ -216,6 +216,7 @@ describe("processes left by the work of an effect that could not be ended", () =
       { about, wrong },
       { about, wrong: [] },
     ]);
+    expect(troubles.kindOfEachSubject.get(about)).toBe("ended");
     expect((await statusOf(app, stream)).status).toBe("merged");
     const told = processesEndedIn(await historyOf(app, stream));
     expect(told).toEqual([{ type: "ProcessesEnded", work: "run", effect: id, count: 2 }]);

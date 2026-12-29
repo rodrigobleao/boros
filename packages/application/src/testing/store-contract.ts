@@ -17,6 +17,7 @@ import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
 import { describeInstallationRecords } from "./store-installation-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
+import { describeOpenTroubles } from "./store-open-troubles-contract.ts";
 import { describeQueueStops } from "./store-queue-stops-contract.ts";
 import { describeUnreadable } from "./store-unreadable-contract.ts";
 
@@ -97,6 +98,7 @@ export function describeWorkStore(
     describeInstallationRecords,
     describeQueueStops,
     describeChecksOnTrunk,
+    describeOpenTroubles,
   ])
     part(name, open, again);
 

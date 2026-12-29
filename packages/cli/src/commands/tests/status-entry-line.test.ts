@@ -14,7 +14,8 @@ import {
 import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { COMMIT, stored, USAGE } from "../../testing/stored-events.ts";
-import { overview, status } from "../commands.ts";
+import { overview } from "../commands.ts";
+import { listLinesOfProjectStatus } from "../status.ts";
 
 const ONE_SESSION = "(1 session, 1.1k tokens, $0.01, 0s)  $0.01 spent, forecast $50.00";
 const NOTHING_SPENT = "$0.00 spent, forecast $50.00";
@@ -92,7 +93,7 @@ describe("boros status, of the streams that are ready to enter the trunk", () =>
       await app.store.transaction((tx) => tx.append(events));
     }
     const consumed = "(1 session, 2.0k tokens, $0.12, 1m 5s)";
-    expect(await status(app, TEST_PROJECT)).toEqual([
+    expect(await listLinesOfProjectStatus(app, TEST_PROJECT)).toEqual([
       "2 under way, 0 merged in the last 24 hours",
       `books  integrating, 1 of 2 in the line to the trunk  ${consumed}`,
       `prices  integrating, 2 of 2 in the line to the trunk  ${consumed}`,

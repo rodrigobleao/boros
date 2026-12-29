@@ -19,7 +19,7 @@ import {
   runProgramWithinTimeLimit,
 } from "../shared/limited-command.ts";
 import { atAPace, type Paced } from "../shared/readings.ts";
-import { describeTroubleOfRefusedMove, type StageOfCommitGivenUp } from "./refused-update.ts";
+import { type StageOfCommitGivenUp, TellingOfRefusedCommits } from "./refused-update.ts";
 import { commandLineOfVersionIn, renameFoldersOrPutThemBack, versionsKeptBeside } from "./runtime-folders.ts";
 import { findRefusalOfRehearsal } from "./update-rehearsal.ts";
 import { closeTrialOfUpdate, openTrialOfUpdate } from "./update-trial.ts";
@@ -37,7 +37,6 @@ const REHEARSAL_TIME_TO_CLEAR_MS = EXIT_TIMEOUT_MS - MS_PER_SECOND;
 const CODES_OF_A_COPY_WITH_NO_MARK = ["ENOENT", "ENOTDIR", "EISDIR"];
 
 const TROUBLE_SUBJECT_OF_FOLLOWED_TRUNK = "the trunk that this boros follows";
-const TROUBLE_SUBJECT_OF_REFUSED_COMMITS = "the commits that this boros refused to move to";
 
 type UpdateStage = Exclude<RefusedUpdate["stage"], StageOfCommitGivenUp>;
 
@@ -91,6 +90,7 @@ export class SelfUpdates {
   private readonly markOfReadyCopy: string;
   private readonly previous: string;
   private readonly discarded: string;
+  private readonly refusedCommits: TellingOfRefusedCommits;
   private ready: TriedUpdate | undefined;
 
   constructor(
@@ -106,6 +106,7 @@ export class SelfUpdates {
     const { previous, discarded } = versionsKeptBeside(runtime.folder);
     this.previous = previous;
     this.discarded = discarded;
+    this.refusedCommits = new TellingOfRefusedCommits(app.troubles);
   }
 
   every(everyMs: number, onReadyCopy: () => void): Paced {
@@ -136,11 +137,16 @@ export class SelfUpdates {
     }
     await this.removeDiscardedVersion();
     const tried = CommitIdSchema.parse(await gitOutput(project.repository, ["rev-parse", trunkOf(project)]));
-    if (tried === running) return this.removeCopy();
+    if (tried === running) {
+      this.refusedCommits.tellNoCommitRefused();
+      return this.removeCopy();
+    }
     const refusal = await this.app.store.transaction((tx) => tx.refusalOfUpdateTo(tried));
-    if (refusal !== "none") {
+    if (refusal.kind !== "none") {
+      if (refusal.kind === "readable")
+        this.refusedCommits.tellRefusalRecordedBefore({ ...refusal.update, running });
       await this.removeCopy();
-      if (refusal === "readable") return;
+      if (refusal.kind === "readable") return;
       throw new Error(
         `The commit ${tried} of the trunk ${project.trunk} of the project ${project.id} was refused before, in a record that this boros cannot read: it is not tried again, and the summary does not show it.`,
       );
@@ -150,7 +156,7 @@ export class SelfUpdates {
       return this.refuseUpdate({ running, tried }, "take", { printed: why, kept: "end" });
     }
     if ((await this.readCommitOfReadyCopy()) !== tried) return this.prepareCopy({ running, tried }, stop);
-    this.ready = { running, tried };
+    this.keepCopyAsReady({ running, tried });
   }
 
   async takeReadyCopy(): Promise<TakenUpdate | undefined> {
@@ -203,10 +209,9 @@ export class SelfUpdates {
     stage: UpdateStage,
     printed: PrintedByUpdate,
   ): Promise<void> {
-    const { clock, troubles } = this.app;
-    await recordRefusedUpdate(this.app, { ...update, stage, ...printed, at: clock.now() });
-    const trouble = describeTroubleOfRefusedMove({ ...update, stage }, printed);
-    troubles.tell(TROUBLE_SUBJECT_OF_REFUSED_COMMITS, [trouble]);
+    const at = this.app.clock.now();
+    const refused = await recordRefusedUpdate(this.app, { ...update, stage, ...printed, at });
+    this.refusedCommits.tellRefusalJustRecorded(refused, printed);
   }
 
   private findRefusalAtStage(stage: UpdateStage, ended: EndOfLimitedCommand): PrintedByUpdate | undefined {
@@ -236,6 +241,11 @@ export class SelfUpdates {
       }
     }
     await writeFile(this.markOfReadyCopy, update.tried);
+    this.keepCopyAsReady(update);
+  }
+
+  private keepCopyAsReady(update: TriedUpdate): void {
+    this.refusedCommits.tellNoCommitRefused();
     this.ready = update;
   }
 

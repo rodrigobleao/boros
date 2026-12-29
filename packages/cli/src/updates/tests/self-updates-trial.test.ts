@@ -231,7 +231,7 @@ describe("a trial that cannot be written", () => {
     expect(existsSync(previous)).toBe(false);
     expect(readFileSync(bench.mark, "utf8")).toBe(tried);
     expect(await bench.records()).toMatchObject([{ kind: "runtimeMoved", taken: tried }]);
-    expect(bench.troubles.told).toEqual([]);
+    expect(bench.troubles.told.flatMap(({ wrong }) => wrong)).toEqual([]);
 
     rmSync(trialFile, { recursive: true });
     expect(await updates.takeReadyCopy()).toBeDefined();
@@ -243,6 +243,7 @@ describe("a trial that cannot be written", () => {
 describe("the work of a boros that serves", () => {
   it("is told of a trial that cannot be written, and goes on without the copy", async () => {
     const { updates } = await leaveCopyReady();
+    const toldBefore = bench.troubles.told.length;
     const following = { updates, startLooks: () => updates.every(1_000, () => {}) };
     const restart = vi.fn(async () => undefined);
     mkdirSync(trialFile);
@@ -259,7 +260,7 @@ describe("the work of a boros that serves", () => {
     });
 
     const trouble = { about: "the work", wrong: [expect.stringContaining("EISDIR")] };
-    expect(bench.troubles.told).toEqual([trouble, trouble]);
+    expect(bench.troubles.told.slice(toldBefore)).toEqual([trouble, trouble]);
     expect(restart).not.toHaveBeenCalled();
     expect(commitOf(bench.runtime.folder)).toBe(bench.running);
   });

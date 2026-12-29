@@ -13,7 +13,8 @@ import {
 import { InstantSchema, MS_PER_MINUTE, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { MAX_STATUS_DETAIL_CHARS } from "../../constants.ts";
-import { overview, status } from "../commands.ts";
+import { overview } from "../commands.ts";
+import { listLinesOfProjectStatus } from "../status.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
 const SINCE = InstantSchema.parse(1_700_000_000_000);
@@ -30,7 +31,7 @@ function applicationOf(...projects: ProjectConfig[]) {
 async function statusOfShopStoppedBy(firstLines: string, gate = "rules"): Promise<string[]> {
   const app = applicationOf(TEST_PROJECT);
   await stopQueue(app, TEST_PROJECT, { gate, firstLines, since: SINCE });
-  return status(app, TEST_PROJECT);
+  return listLinesOfProjectStatus(app, TEST_PROJECT);
 }
 
 describe("boros status, of a queue that one cause stopped", () => {
@@ -42,7 +43,7 @@ describe("boros status, of a queue that one cause stopped", () => {
     await stopQueue(app, TEST_PROJECT, { gate: "rules", firstLines, since: SINCE });
     const streams = await overview(app);
     expect(streams).toHaveLength(2);
-    expect(await status(app, TEST_PROJECT)).toEqual([
+    expect(await listLinesOfProjectStatus(app, TEST_PROJECT)).toEqual([
       "2 under way, 0 merged in the last 24 hours",
       `${STOPPED_SHOP} The command rules could not run. It reported: ended by a signal, with exit code 134 Aborted at listen`,
       ...streams,
@@ -54,11 +55,11 @@ describe("boros status, of a queue that one cause stopped", () => {
     await stopQueue(app, BLOG, { gate: "install", firstLines: "Aborted", since: SINCE });
     const ofBlog =
       "The queue of the project blog has been stopped since 2023-11-14T22:13:20.000Z. The command install could not run. It reported: Aborted";
-    expect(await status(app, TEST_PROJECT)).toEqual([NOTHING_DONE, ofBlog]);
-    expect(await status(app, BLOG)).toEqual([NOTHING_DONE, ofBlog]);
+    expect(await listLinesOfProjectStatus(app, TEST_PROJECT)).toEqual([NOTHING_DONE, ofBlog]);
+    expect(await listLinesOfProjectStatus(app, BLOG)).toEqual([NOTHING_DONE, ofBlog]);
 
     await stopQueue(app, TEST_PROJECT, { gate: "rules", firstLines: "Killed", since: SINCE });
-    expect(await status(app, BLOG)).toEqual([
+    expect(await listLinesOfProjectStatus(app, BLOG)).toEqual([
       NOTHING_DONE,
       `${STOPPED_SHOP} The command rules could not run. It reported: Killed`,
       ofBlog,
@@ -97,12 +98,12 @@ describe("boros status, of a queue that one cause stopped", () => {
   it("reads the store at each call, and prints what it did before the stop once that ended", async () => {
     const app = applicationOf(TEST_PROJECT);
     await plan(app, id("books"), oneStep);
-    const before = await status(app, TEST_PROJECT);
+    const before = await listLinesOfProjectStatus(app, TEST_PROJECT);
     expect(before).toEqual(["1 under way, 0 merged in the last 24 hours", ...(await overview(app))]);
     await stopQueue(app);
-    expect(await status(app, TEST_PROJECT)).toHaveLength(before.length + 1);
+    expect(await listLinesOfProjectStatus(app, TEST_PROJECT)).toHaveLength(before.length + 1);
     await endStopOfQueue(app);
-    expect(await status(app, TEST_PROJECT)).toEqual(before);
+    expect(await listLinesOfProjectStatus(app, TEST_PROJECT)).toEqual(before);
   });
 
   it("says to a process that does none of the work what stopped it, until a rehearsal passes", async () => {
@@ -114,7 +115,7 @@ describe("boros status, of a queue that one cause stopped", () => {
     await plan(working, id("books"), oneStep);
     await plan(working, id("maps"), oneStep);
     await runUntilIdle(working);
-    expect(await status(asking, TEST_PROJECT)).toEqual([
+    expect(await listLinesOfProjectStatus(asking, TEST_PROJECT)).toEqual([
       NOTHING_DONE,
       `${STOPPED_SHOP} The command tests could not run. It reported: Aborted`,
       expect.stringMatching(/^books {2}parked: could_not_run\. /),
@@ -124,7 +125,7 @@ describe("boros status, of a queue that one cause stopped", () => {
     working.world.onGates = () => ({ kind: "passed" });
     clock.advance(REHEARSAL_PACE_MS);
     await runUntilIdle(working);
-    expect(await status(asking, TEST_PROJECT)).toEqual([
+    expect(await listLinesOfProjectStatus(asking, TEST_PROJECT)).toEqual([
       "0 under way, 2 merged in the last 24 hours",
       expect.stringMatching(/^books {2}merged at /),
       expect.stringMatching(/^maps {2}merged at /),

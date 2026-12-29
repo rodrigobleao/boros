@@ -33,7 +33,7 @@ beforeEach(async () => {
   start = await commitAt(repository, "main");
 });
 
-const troubles: Troubles = { tell: (about, wrong) => told.push([about, wrong]) };
+const troubles: Troubles = { tell: ({ about }, wrong) => told.push([about, wrong]) };
 
 function readTelling(): Promise<void> {
   return followRemote(repository, "main", remote, AT_ONCE, REMOTE_LIMITS, { troubles, project: "shop" });
@@ -69,10 +69,7 @@ describe("a boros that died while it followed a remote back", () => {
     expect(await commitAt(repository, "main")).toBe(start);
     expect(await commitAt(repository, MARK)).toBe(start);
     expect(await commitAt(remote.url, "main")).toBe(start);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(theirs, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(theirs, start)]]]);
   });
 
   it("keeps the mark until the trunk is back, so the next read follows it back and sends nothing", async () => {
@@ -109,10 +106,7 @@ describe("a boros that died while it followed a remote back", () => {
     }
     expect(await commitAt(repository, MARK)).toBe(theirs);
     expect(await commitAt(repository, "main")).toBe(start);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(theirs, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(theirs, start)]]]);
   });
 
   it("names where the trunk was, when it was not where boros knew the remote to be", async () => {
@@ -124,9 +118,6 @@ describe("a boros that died while it followed a remote back", () => {
 
     await readTelling();
     expect(await commitAt(repository, "main")).toBe(start);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(between, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(between, start)]]]);
   });
 });

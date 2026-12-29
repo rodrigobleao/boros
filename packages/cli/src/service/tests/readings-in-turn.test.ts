@@ -109,11 +109,14 @@ describe("the daily reading and the reading of the issues of one project", () =>
       };
       const readings = readingsOf({ ...app, underWay: { ...app.underWay, list } });
       await readings[kind]();
-      expect(troubles.told).toEqual([{ about: kind === "daily" ? OF_DAYS : OF_ISSUES, wrong: [words] }]);
+      const about = kind === "daily" ? OF_DAYS : OF_ISSUES;
+      expect(troubles.told).toEqual([{ about, wrong: [words] }]);
       expect(runs()).toEqual([]);
       fails = false;
       await readings[kind]();
       expect(runs()).toHaveLength(1);
+      expect(troubles.told.slice(1)).toEqual([{ about, wrong: [] }]);
+      expect(troubles.kindOfEachSubject.get(about)).toBe("lasting");
     },
   );
 

@@ -1,7 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
+import {
+  type Application,
+  ProjectConfigSchema,
+  type RunRequest,
+  subjectThatMayWorkAgain,
+} from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
 import { StreamIdSchema } from "@boros/kernel";
 import { commitAt, createRemote, pushedElsewhere } from "@boros/workspace-git/testing";
@@ -211,7 +216,7 @@ describe("the issues of a project, once the adapters are put together", () => {
       expect(written).toEqual([`boros: ${words}\n`]);
 
       // The same troubles as the rest of boros: what the issues told is known there, and not said again.
-      app.troubles.tell("the issues of the project shop", [words]);
+      app.troubles.tell(subjectThatMayWorkAgain("the issues of the project shop"), [words]);
       expect(written).toHaveLength(1);
     } finally {
       await app.store.close();

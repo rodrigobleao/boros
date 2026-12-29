@@ -118,6 +118,7 @@ describe("a trunk that the forge does not judge", () => {
     expect(troubles.lastToldOf(about)).toEqual([
       `Whether ${about} refuses the commit ${world.trunk} by itself could not be told, so what was known of it stands: no check was started for it.`,
     ]);
+    expect(troubles.kindOfEachSubject.get(about)).toBe("ended");
 
     isAway = false;
     await askForWork(app, prices);

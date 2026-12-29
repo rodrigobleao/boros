@@ -1,12 +1,13 @@
 import { quotasOf, reportOn, streamOf, summaryOver, tellWhatIssuesCameTo } from "@boros/application";
 import { backup, rehearse, restore } from "./backups/backup.ts";
 import { carryOutCommandLine } from "./commands/command-line.ts";
-import { overview, status, submit, tell, workUntilToldToStop } from "./commands/commands.ts";
-import { CLOCK, compose, withPartsOfServing } from "./commands/compose.ts";
+import { overview, submit, tell, workUntilToldToStop } from "./commands/commands.ts";
+import { CLOCK, compose, listTroublesKeptIn, withPartsOfServing } from "./commands/compose.ts";
 import { doctor } from "./commands/doctor.ts";
 import { chooseTrunkFollowedWhileServing } from "./commands/followed-project.ts";
 import { initiate } from "./commands/init.ts";
 import { sayKeptCommit } from "./commands/orders.ts";
+import { listLinesOfProjectStatus } from "./commands/status.ts";
 import { makeDataFolder } from "./installation/folders.ts";
 import { loadSettings } from "./installation/settings.ts";
 import { endProcessIfToldToStop, stopAll, waitForSignalToStop } from "./installation/stop.ts";
@@ -30,6 +31,7 @@ process.exitCode = await carryOutCommandLine(
     compose,
     doctor,
     initiate,
+    listTroublesKeptIn,
     loadAccess,
     loadSettings,
     makeDataFolder,
@@ -42,7 +44,7 @@ process.exitCode = await carryOutCommandLine(
     sayKeptCommit,
     serve,
     service,
-    status,
+    status: listLinesOfProjectStatus,
     stopAll,
     streamOf,
     submit,

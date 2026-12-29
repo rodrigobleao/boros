@@ -1,14 +1,23 @@
-import { askForWork, ProjectConfigSchema, runUntilIdle, WorkRequestSchema } from "@boros/application";
+import {
+  askForWork,
+  ProjectConfigSchema,
+  runUntilIdle,
+  type SubjectOfTrouble,
+  subjectOfMomentaryTroubles,
+  subjectThatEnded,
+  subjectThatMayWorkAgain,
+  WorkRequestSchema,
+} from "@boros/application";
 import { FakeInbox, TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { ActorIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Readings } from "../readings.ts";
 import { TroublesSaidOnce } from "../troubles.ts";
 
-const MAP_OF_SHOP = "the map of the project shop";
-const MAP_OF_BLOG = "the map of the project blog";
-const noGit = `${MAP_OF_SHOP} could not be made, and its planner goes without one: no git`;
-const noDisk = `${MAP_OF_SHOP} could not be made, and its planner goes without one: no disk`;
+const MAP_OF_SHOP = subjectThatMayWorkAgain("the map of the project shop");
+const MAP_OF_BLOG = subjectThatMayWorkAgain("the map of the project blog");
+const noGit = `${MAP_OF_SHOP.about} could not be made, and its planner goes without one: no git`;
+const noDisk = `${MAP_OF_SHOP.about} could not be made, and its planner goes without one: no disk`;
 
 /** The troubles as they are said, and the words that were said, in order. */
 function listening(): { said: string[]; troubles: TroublesSaidOnce } {
@@ -67,6 +76,14 @@ describe("the troubles of boros, as they are said", () => {
     expect(said).toEqual([noGit, noDisk]);
   });
 
+  it("say a momentary trouble each time it is told, since each is over once it is said", () => {
+    const { said, troubles } = listening();
+    const api = subjectOfMomentaryTroubles("the API");
+    for (let request = 0; request < 2; request += 1) troubles.tell(api, ["There are no ids left."]);
+    for (let pass = 0; pass < 2; pass += 1) troubles.tell(MAP_OF_SHOP, [noGit]);
+    expect(said).toEqual(["There are no ids left.", "There are no ids left.", noGit]);
+  });
+
   it("say once what is told twice in one telling", () => {
     const { said, troubles } = listening();
     troubles.tell(MAP_OF_SHOP, [noGit, noGit]);
@@ -84,6 +101,27 @@ describe("the troubles of boros, as they are said", () => {
     troubles.tell(MAP_OF_SHOP, ["no git"]);
     troubles.tell(MAP_OF_BLOG, ["no git"]);
     expect(said).toEqual(["no git", "no git", "no git"]);
+  });
+
+  it("hand each telling on to whoever hears them, also one that is not said again, until it hears no more", () => {
+    const { said, troubles } = listening();
+    const heard: [SubjectOfTrouble, readonly string[]][] = [];
+    const stopHearing = troubles.hearEachTelling((subject, wrong) => heard.push([subject, wrong]));
+    const notice = subjectThatEnded("the effect effect-1");
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    troubles.tell(notice, ["The notice was given up."]);
+    troubles.tell(MAP_OF_SHOP, []);
+    stopHearing();
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+
+    expect(heard).toEqual([
+      [MAP_OF_SHOP, [noGit]],
+      [MAP_OF_SHOP, [noGit]],
+      [notice, ["The notice was given up."]],
+      [MAP_OF_SHOP, []],
+    ]);
+    expect(said).toEqual([noGit, "The notice was given up.", noGit]);
   });
 
   it("are said on the error output of boros, each as a line of its own, when told nowhere else to say them", () => {

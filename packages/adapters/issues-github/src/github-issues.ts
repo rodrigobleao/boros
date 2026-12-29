@@ -5,6 +5,7 @@ import {
   type ProjectConfig,
   type QueueStopNotice,
   saidBy,
+  subjectThatMayWorkAgain,
   type Troubles,
   type WaitingRequest,
 } from "@boros/application";
@@ -193,7 +194,8 @@ export class GitHubIssues implements Inbox, Notifier {
         askedIn: pageOf(issue),
       });
     }
-    this.troubles?.tell(`the issues of the project ${project.id}`, [...wrong.values()].flat());
+    const subject = subjectThatMayWorkAgain(`the issues of the project ${project.id}`);
+    this.troubles?.tell(subject, [...wrong.values()].flat());
     return [...requests.entries()].sort(([one], [other]) => one - other).map(([, request]) => request);
   }
 

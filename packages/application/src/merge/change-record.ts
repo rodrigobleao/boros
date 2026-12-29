@@ -10,7 +10,7 @@ import {
   type StreamState,
 } from "@boros/kernel";
 import { openingOf, stateOf } from "../log/history.ts";
-import { saidBy } from "../log/troubles.ts";
+import { type SubjectOfTrouble, saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { recordTextOf } from "./change-text.ts";
@@ -72,8 +72,8 @@ export function offeredBranchOf(stream: StreamId): string {
 }
 
 /** What the troubles of the record of a stream are told under, from its opening to its closing. */
-function aboutTheRecord(stream: StreamId): string {
-  return `the record of the stream ${stream} at the forge`;
+function subjectOfRecordAtForge(stream: StreamId): SubjectOfTrouble {
+  return subjectThatEnded(`the record of the stream ${stream} at the forge`);
 }
 
 /**
@@ -97,7 +97,7 @@ export async function recordChange(
 ): Promise<Place | undefined> {
   if (project.pullRequests === undefined) return undefined;
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));
-  const about = aboutTheRecord(stream);
+  const subject = subjectOfRecordAtForge(stream);
   try {
     await app.workspaces.offer(project, stream, verified);
     const answered = await app.records.open(project, {
@@ -110,7 +110,7 @@ export async function recordChange(
     });
     const seen = PlaceSchema.safeParse(answered);
     app.troubles.tell(
-      about,
+      subject,
       seen.success
         ? []
         : [
@@ -119,7 +119,7 @@ export async function recordChange(
     );
     return seen.data;
   } catch (failure) {
-    app.troubles.tell(about, [
+    app.troubles.tell(subject, [
       `The change of the stream ${stream} goes on to the trunk, and its record at the forge could not be opened or brought up to date. ${saidBy(failure)}`,
     ]);
     return undefined;
@@ -196,12 +196,12 @@ export async function closeRecord(
   if (project.pullRequests === undefined) return;
   const state = stateOf(history);
   if (state.status !== "parked" || !wasOffered(history)) return;
-  const about = aboutTheRecord(stream);
+  const subject = subjectOfRecordAtForge(stream);
   try {
     await app.records.close(project, offeredBranchOf(stream), closingOf(parkedFor(state)));
-    app.troubles.tell(about, []);
+    app.troubles.tell(subject, []);
   } catch (failure) {
-    app.troubles.tell(about, [
+    app.troubles.tell(subject, [
       `The stream ${stream} is parked, and its record at the forge could not be closed. ${saidBy(failure)}`,
     ]);
   }

@@ -101,6 +101,7 @@ describe("the temporary folder of a gate, when another acts on its name at the s
     await gates.stop(request.ref);
     const why = "The temporary folder of a gate that ended was not removed: The mode cannot be changed.";
     expect(troubles.told).toEqual([{ about: ABOUT_ROUND, wrong: [why] }]);
+    expect(troubles.kindOfEachSubject.get(ABOUT_ROUND)).toBe("ended");
     await expect(gates.forgetRound(request.ref)).rejects.toThrow("The mode cannot be changed.");
     expect(readdirSync(temporary)).toHaveLength(1);
   });

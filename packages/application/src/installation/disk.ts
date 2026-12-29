@@ -1,6 +1,6 @@
 import { BYTES_PER_GIGABYTE, isDiskShort, MS_PER_MINUTE } from "@boros/kernel";
 import { workOf } from "../agent/work.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, PendingEffect } from "../ports.ts";
 
 /** What the troubles of the disk are about: the volume of the data folder, whatever the stream. */
@@ -62,7 +62,7 @@ export async function lookAtDisk(
   app: Pick<Application, "disk" | "policy" | "troubles">,
 ): Promise<DiskReading> {
   const reading = await readDisk(app);
-  app.troubles.tell(TROUBLE_SUBJECT_OF_THE_DISK, troublesOf(reading, app));
+  app.troubles.tell(subjectThatMayWorkAgain(TROUBLE_SUBJECT_OF_THE_DISK), troublesOf(reading, app));
   return reading;
 }
 

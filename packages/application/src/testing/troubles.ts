@@ -1,12 +1,19 @@
 import { TROUBLE_SUBJECT_OF_A_MODEL } from "../agent/missing-model.ts";
 import { TROUBLE_SUBJECT_OF_THE_DISK } from "../installation/disk.ts";
 import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../installation/processes-left.ts";
-import type { Troubles } from "../log/troubles.ts";
+import {
+  HearersOfTroubles,
+  type HearTelling,
+  type SubjectOfTrouble,
+  type TroublesOfBoros,
+} from "../log/troubles.ts";
 
 /** How the troubles of a runtime are named, whichever runtime it is. */
 const RUNTIME_TROUBLES = "the runtime ";
 
 const TROUBLES_OF_QUEUE = /^(?:the notice of )?the queue of the project /;
+
+const TROUBLES_OF_LOGS = "the log of the stream ";
 
 type Telling = { readonly about: string; readonly wrong: readonly string[] };
 
@@ -15,7 +22,7 @@ type Telling = { readonly about: string; readonly wrong: readonly string[] };
  * started tells of its runtime, and every pass of the work tells of the disk, so those tellings are
  * kept apart: a case about anything else reads `told` and does not see them.
  */
-export class RecordedTroubles implements Troubles {
+export class RecordedTroubles implements TroublesOfBoros {
   /** Every telling about anything but a runtime or the disk. */
   readonly told: Telling[] = [];
   /** Every telling about a runtime. */
@@ -25,20 +32,32 @@ export class RecordedTroubles implements Troubles {
   readonly ofQueues: Telling[] = [];
   readonly ofProcessesLeft: Telling[] = [];
   readonly ofModels: Telling[] = [];
+  readonly ofLogsThatRead: Telling[] = [];
+  readonly kindOfEachSubject = new Map<string, SubjectOfTrouble["kind"]>();
+  private readonly everyTelling: Telling[] = [];
+  private readonly hearers = new HearersOfTroubles();
 
-  private tellingsOfKind(about: string): Telling[] {
+  private tellingsOfKind(about: string, isAllWell: boolean): Telling[] {
     if (about === TROUBLE_SUBJECT_OF_THE_DISK) return this.ofDisk;
     if (TROUBLES_OF_QUEUE.test(about)) return this.ofQueues;
     if (about.startsWith(TROUBLE_SUBJECT_OF_PROCESSES_LEFT)) return this.ofProcessesLeft;
     if (about.startsWith(TROUBLE_SUBJECT_OF_A_MODEL)) return this.ofModels;
+    if (isAllWell && about.startsWith(TROUBLES_OF_LOGS)) return this.ofLogsThatRead;
     return about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told;
   }
 
   lastToldOf(about: string): readonly string[] | undefined {
-    return this.tellingsOfKind(about).findLast((telling) => telling.about === about)?.wrong;
+    return this.everyTelling.findLast((telling) => telling.about === about)?.wrong;
   }
 
-  tell(about: string, wrong: readonly string[]): void {
-    this.tellingsOfKind(about).push({ about, wrong });
+  hearEachTelling(hear: HearTelling): () => void {
+    return this.hearers.addHearer(hear);
+  }
+
+  tell({ kind, about }: SubjectOfTrouble, wrong: readonly string[]): void {
+    this.kindOfEachSubject.set(about, kind);
+    this.everyTelling.push({ about, wrong });
+    this.tellingsOfKind(about, wrong.length === 0).push({ about, wrong });
+    this.hearers.passOnTelling({ kind, about }, wrong);
   }
 }

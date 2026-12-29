@@ -1,4 +1,10 @@
-import { type Application, type ProjectConfig, saidBy, WaitGivenUp } from "@boros/application";
+import {
+  type Application,
+  type ProjectConfig,
+  saidBy,
+  subjectThatMayWorkAgain,
+  WaitGivenUp,
+} from "@boros/application";
 import { inTheProject } from "../shared/readings.ts";
 
 type TakenReading = { readonly problems: readonly string[] };
@@ -56,7 +62,8 @@ export class ReadingsInTurn {
       if (taken === "wait_given_up") return;
       if (taken === undefined) continue;
       const wrong = taken.problems.map((problem) => inTheProject(project, problem));
-      this.app.troubles.tell(`${reading.subject} of the project ${project.id}`, wrong);
+      const subject = subjectThatMayWorkAgain(`${reading.subject} of the project ${project.id}`);
+      this.app.troubles.tell(subject, wrong);
     }
   }
 }

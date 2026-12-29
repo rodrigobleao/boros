@@ -14,6 +14,7 @@ import {
 } from "./command-table.ts";
 import { printUsageAndRefuse } from "./given.ts";
 import { Opening } from "./installed.ts";
+import { sayTroublesOfInstalledService } from "./service-troubles.ts";
 
 export type OutputsOfCommandLine = {
   readonly writeOutput: (text: string) => void;
@@ -67,6 +68,13 @@ function readProjectFile(path: string): ProjectConfig {
   return { ...project, repository: resolve(project.repository) };
 }
 
+function carryOutCommandOfService({ asked, parts }: HandedToCommand): number {
+  const machine = parts.thisMachine();
+  const code = parts.service(asked.argument, asked, machine);
+  if (asked.argument === "status") sayTroublesOfInstalledService(machine, parts.listTroublesKeptIn);
+  return code;
+}
+
 async function carryOutInvocation(
   handed: HandedToCommand,
   writeErrorOutput: OutputsOfCommandLine["writeErrorOutput"],
@@ -74,7 +82,7 @@ async function carryOutInvocation(
   const { asked, parts, say } = handed;
   const { command, dataDir, policyFile, listen } = asked;
   if (command === "token") return makeTokenForApi(handed);
-  if (command === "service") return parts.service(asked.argument, asked, parts.thisMachine());
+  if (command === "service") return carryOutCommandOfService(handed);
   if (command === "doctor") return await parts.doctor(asked, say);
   const projects = asked.projectFiles.map(readProjectFile);
   if (command === "restore") return await restoreBackupOfProjects(handed, projects);

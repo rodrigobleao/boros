@@ -9,7 +9,7 @@ import {
 } from "@boros/kernel";
 import { WaitGivenUp } from "../agent/closing.ts";
 import { START_OF_LOG } from "../log/cursor.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import {
   type CheckOnTrunk,
   findCheckNamed,
@@ -34,15 +34,16 @@ async function judgeTrunkAnew(
   timesAsked: number,
 ): Promise<GateOutcome | undefined> {
   const about = `the check ${gate} on the trunk of the project ${project.id}`;
+  const subject = subjectThatEnded(about);
   try {
     const round = EffectIdSchema.parse(app.ids.of(JSON.stringify([project.id, gate, timesAsked])));
     const offered = await app.workspaces.offerTrunk(project, trunk, round);
     const outcome = await app.checks.judge(project, offered);
-    app.troubles.tell(about, []);
+    app.troubles.tell(subject, []);
     return outcome;
   } catch (failure) {
     if (failure instanceof WaitGivenUp) throw failure;
-    app.troubles.tell(about, [
+    app.troubles.tell(subject, [
       `Whether ${about} refuses the commit ${trunk} by itself could not be told, so what was known of it stands: ${saidBy(failure)}`,
     ]);
     return undefined;

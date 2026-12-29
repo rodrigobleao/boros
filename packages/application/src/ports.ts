@@ -29,7 +29,8 @@ import type { Examinable } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationRecordKeeper } from "./installation/installation.ts";
 import type { Cursor, PlacedEvent } from "./log/cursor.ts";
-import type { Troubles } from "./log/troubles.ts";
+import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
+import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
 import type { ReaderOfTrunk } from "./merge/reader-of-trunk.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
@@ -101,7 +102,11 @@ export type RecordedCommand = {
 export type Awaitable<Value> = Value | Promise<Value>;
 
 /** What the application may do to the store inside one transaction. */
-export interface WorkTransaction extends InstallationRecordKeeper, QueueStopKeeper, CheckOnTrunkKeeper {
+export interface WorkTransaction
+  extends InstallationRecordKeeper,
+    QueueStopKeeper,
+    CheckOnTrunkKeeper,
+    OpenTroubleKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**
@@ -415,8 +420,7 @@ export type Application = {
   readonly checks: RemoteChecks;
   /** The record, at the forge of a project, of each change that enters its trunk. */
   readonly records: ChangeRecords;
-  /** Where boros says what went wrong and stopped no work. */
-  readonly troubles: Troubles;
+  readonly troubles: TroublesOfBoros;
   /** How much of the plan of each runtime is used. */
   readonly quotas: Quotas;
   /** How much room is left on the disk of the data folder. */

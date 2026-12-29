@@ -167,6 +167,7 @@ describe("a run that was lost", () => {
       ],
     };
     expect(troubles.told).toEqual([told, told]);
+    expect(troubles.kindOfEachSubject.get(told.about)).toBe("ended");
     expect(troubles.ofRuntimes).toEqual([]);
   });
 
@@ -179,7 +180,7 @@ describe("a run that was lost", () => {
     const report = await telling.start(request);
     expect(await telling.resume(request.run)).toEqual(report);
 
-    expect(troubles.told).toEqual([]);
+    expect(troubles.told.flatMap(({ wrong }) => wrong)).toEqual([]);
     expect(troubles.ofRuntimes).toEqual([]);
   });
 });

@@ -21,7 +21,7 @@ import { leaveOutProcessesEnded } from "../log/events-left-out.ts";
 import type { CommandResult } from "../log/handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "../log/history.ts";
 import { type Log, logOf } from "../log/log.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { Look } from "../reports/look.ts";
@@ -347,7 +347,7 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   const seen = await work.catch(() => readDisk(app));
   const wake = earliest(await nextWake(app, since, seen).catch(keepFailureOrRethrow), again);
   // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
-  app.troubles.tell(TROUBLE_SUBJECT_OF_THE_WORK, wrong);
+  app.troubles.tell(subjectThatMayWorkAgain(TROUBLE_SUBJECT_OF_THE_WORK), wrong);
   const waitMs = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
   return { waitMs, settled, end: nameEndOfPass(app, wrong) };
 }

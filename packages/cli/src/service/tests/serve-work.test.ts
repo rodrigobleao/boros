@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mintToken } from "@boros/api";
-import type { Troubles, WorkStore } from "@boros/application";
+import type { WorkStore } from "@boros/application";
 import {
   type FakeEnding,
   FakeInbox,
@@ -53,14 +53,11 @@ function ask(stream: string): Promise<Response> {
 }
 
 /** Troubles said as boros says them, on its error output, and written down as they were told. */
-function saidAndWritten(): { written: RecordedTroubles; troubles: Troubles } {
+function saidAndWritten(): { written: RecordedTroubles; troubles: TroublesSaidOnce } {
   const written = new RecordedTroubles();
-  const spoken = new TroublesSaidOnce();
-  const tell = (about: string, wrong: readonly string[]) => {
-    written.tell(about, wrong);
-    spoken.tell(about, wrong);
-  };
-  return { written, troubles: { tell } };
+  const troubles = new TroublesSaidOnce();
+  troubles.hearEachTelling((subject, wrong) => written.tell(subject, wrong));
+  return { written, troubles };
 }
 
 const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);
@@ -233,12 +230,8 @@ describe("a boros that serves", () => {
     expect(said).toEqual(["boros: There are no ids left.\n", "boros: There are no ids left.\n"]);
     // Each request that failed is a trouble of the API that is over as soon as it is answered.
     const failed = { about: "the API", wrong: ["There are no ids left."] };
-    expect(written.told.filter(({ about }) => about === "the API")).toEqual([
-      failed,
-      { about: "the API", wrong: [] },
-      failed,
-      { about: "the API", wrong: [] },
-    ]);
+    expect(written.told.filter(({ about }) => about === "the API")).toEqual([failed, failed]);
+    expect(written.kindOfEachSubject.get("the API")).toBe("momentary");
   });
 });
 
@@ -262,7 +255,11 @@ describe("a failure of the API of a boros that serves", () => {
 
     state.broken = true;
     expect((await ask("books")).status).toBe(500);
-    expect(said).toEqual(["boros: The store is gone.\n"]);
+    await waitOnTheClockUntil(() => said.length > 1);
+    expect(said).toEqual([
+      "boros: The store is gone.\n",
+      "boros: The store could not be told which troubles are open, so what it shows of them is behind. The store is gone.\n",
+    ]);
     state.broken = false;
     expect((await ask("books")).status).toBe(202);
     await waitOnTheClockUntil(() => merged(app, "books"));

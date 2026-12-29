@@ -6,7 +6,7 @@ import {
   InstantSchema,
   MS_PER_MINUTE,
 } from "@boros/kernel";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import {
   type CheckOnTrunk,
   isCheckNamed,
@@ -90,13 +90,14 @@ async function hasTrunkMovedFrom(
   trunk: CommitId,
 ): Promise<boolean> {
   const about = `the trunk of the project ${project.id} that streams wait for`;
+  const subject = subjectThatEnded(about);
   try {
     const head = await app.workspaces.trunkHead(project);
-    app.troubles.tell(about, []);
+    app.troubles.tell(subject, []);
     return head !== trunk;
   } catch (failure) {
     // why: a wait may last for days, and three readings of the remote that failed in that time would park the stream; held by "goes on waiting when the remote cannot be read, however often, and says so"
-    app.troubles.tell(about, [`${about} could not be read, and is read again: ${saidBy(failure)}`]);
+    app.troubles.tell(subject, [`${about} could not be read, and is read again: ${saidBy(failure)}`]);
     return false;
   }
 }

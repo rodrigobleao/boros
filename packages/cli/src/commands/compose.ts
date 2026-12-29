@@ -2,14 +2,16 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  Application,
-  Clock,
-  Isolation,
-  ProjectConfig,
-  Troubles,
-  UnderWay,
-  Work,
+import {
+  type Application,
+  type Clock,
+  type Isolation,
+  isTroubleStillShown,
+  type OpenTrouble,
+  type ProjectConfig,
+  type Troubles,
+  type UnderWay,
+  type Work,
 } from "@boros/application";
 import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
@@ -19,7 +21,7 @@ import { InstantSchema, type Policy, type StartConditions } from "@boros/kernel"
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
-import { SqliteStore } from "@boros/store-sqlite";
+import { readOpenTroublesWithoutWriting, SqliteStore } from "@boros/store-sqlite";
 import { CheckoutOfBoros, GitWorkspaces, type OtherBoros } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "../constants.ts";
 import { partsOf } from "../doctor/doctor-parts.ts";
@@ -185,4 +187,10 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
 
 export function withPartsOfServing(app: Application, dataDir: string, listen: string): Application {
   return { ...app, parts: partsOf(dataDir, listen, thisMachine(), process.env, true) };
+}
+
+export function listTroublesKeptIn(dataDir: string): OpenTrouble[] {
+  const now = CLOCK.now();
+  const kept = readOpenTroublesWithoutWriting(join(dataDir, DATABASE_FILE));
+  return kept.filter((trouble) => isTroubleStillShown(trouble, now));
 }

@@ -64,9 +64,10 @@ describe("a taking whose rename fails", () => {
     const trouble =
       `This boros was not updated: commit ${tried.slice(0, 10)} could not be taken into a copy of the code, ` +
       `and ${running.slice(0, 10)} went on running. The last it said: ${renames.why}`;
-    expect(bench.troubles.told).toEqual([
-      { about: "the commits that this boros refused to move to", wrong: [trouble] },
-    ]);
+    expect(bench.troubles.told.at(-1)).toEqual({
+      about: "the commits that this boros refused to move to",
+      wrong: [trouble],
+    });
   });
 
   it.each<[string, number]>([

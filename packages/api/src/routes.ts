@@ -48,7 +48,7 @@ export const ROUTES: readonly Route[] = [
     path: "/service",
     id: "describeService",
     summary:
-      "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, and the bounds of its policy.",
+      "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, the bounds of its policy, and the troubles that are open.",
     status: OK,
     answers: ServiceSchema,
     handle: describeService,

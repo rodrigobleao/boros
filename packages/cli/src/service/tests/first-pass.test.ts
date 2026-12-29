@@ -250,6 +250,7 @@ describe("a file of the first pass that cannot be written", () => {
         refused,
         { about: SUBJECT, wrong: [] },
       ]);
+      expect(troubles.kindOfEachSubject.get(SUBJECT)).toBe("lasting");
       expect(troubles.told.filter(({ about }) => about === "the work")).toEqual(
         Array.from({ length: 4 }, () => ({ about: "the work", wrong: [] })),
       );

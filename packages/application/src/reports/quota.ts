@@ -1,6 +1,6 @@
 import { InstantSchema, type Policy, RuntimeNameSchema } from "@boros/kernel";
 import { z } from "zod";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application } from "../ports.ts";
 
 /** How much of one limit of a plan is used, in the time that the limit counts. */
@@ -56,7 +56,7 @@ function runtimesOf({ routes }: Policy): RuntimeName[] {
 }
 
 /** What the trouble of a quota that could not be read is about. */
-const aboutQuotaOf = (name: RuntimeName) => `the quota of ${name}`;
+const subjectOfQuota = (name: RuntimeName) => subjectThatMayWorkAgain(`the quota of ${name}`);
 
 /**
  * The quota of every runtime that the policy gives work to. Reading it spends none of it. A
@@ -74,10 +74,10 @@ export async function quotasOf(
           ? { runtime: name, kind: "read", windows: [...windows] }
           : { runtime: name, kind: "unreadable" },
       );
-      app.troubles.tell(aboutQuotaOf(name), []);
+      app.troubles.tell(subjectOfQuota(name), []);
     } catch (failure) {
       found.push({ runtime: name, kind: "failed" });
-      app.troubles.tell(aboutQuotaOf(name), [`The quota of ${name} could not be read. ${saidBy(failure)}`]);
+      app.troubles.tell(subjectOfQuota(name), [`The quota of ${name} could not be read. ${saidBy(failure)}`]);
     }
   }
   return found;

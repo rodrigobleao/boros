@@ -190,7 +190,7 @@ describe("a boros that serves and is closed", () => {
     const tell = () => {
       if (state.isBroken) throw new Error("Nothing can be told.");
     };
-    const app = testApplication({ inbox, clock: CLOCK, troubles: { tell } });
+    const app = testApplication({ inbox, clock: CLOCK, troubles: { tell, hearEachTelling: () => () => {} } });
     app.world.onRun = waitForEver;
     const open = await serveBoros({ app });
     await waitOnTheClockUntil(() => inbox.acknowledgements.length === 1);

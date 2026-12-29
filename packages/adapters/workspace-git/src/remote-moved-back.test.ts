@@ -44,7 +44,7 @@ beforeEach(async () => {
     remote: { url: remote },
   });
   told = [];
-  const troubles: Troubles = { tell: (about, wrong) => told.push([about, wrong]) };
+  const troubles: Troubles = { tell: ({ about }, wrong) => told.push([about, wrong]) };
   workspaces = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, AT_ONCE, ENDING_WAITS, troubles);
   start = await commitAt(repository, "main");
 });
@@ -69,10 +69,7 @@ describe("a remote whose branch the owner moved back", () => {
     expect(await commitAt(project.repository, "main")).toBe(start);
     expect(await commitAt(remote, "main")).toBe(start);
     expect(existsSync(join(path, "model.txt"))).toBe(false);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(entered, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(entered, start)]]]);
   });
 
   it("is followed back after a plain read of a commit from elsewhere, and the candidate goes on that trunk", async () => {
@@ -85,10 +82,7 @@ describe("a remote whose branch the owner moved back", () => {
     expect(await workspaces.onTrunk(project, first, candidate)).toBe(candidate);
     expect(await commitAt(project.repository, "main")).toBe(start);
     expect(await commitAt(remote, "main")).toBe(start);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(theirs, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(theirs, start)]]]);
   });
 
   it("says nothing more and moves nothing at the next read, and says it again when it is moved back again", async () => {
@@ -98,7 +92,7 @@ describe("a remote whose branch the owner moved back", () => {
     await workspaces.prepare(project, second);
 
     await workspaces.prepare(project, third);
-    expect(told).toHaveLength(2);
+    expect(told).toHaveLength(1);
     expect(await commitAt(project.repository, "main")).toBe(start);
     expect(await commitAt(remote, "main")).toBe(start);
 
@@ -107,10 +101,7 @@ describe("a remote whose branch the owner moved back", () => {
     await workspaces.onTrunk(project, third, candidate);
     await ownerMovesRemoteBackTo(start);
     await workspaces.onTrunk(project, third, candidate);
-    expect(told.slice(2)).toEqual([
-      [SUBJECT, [saidOfMovedBack(theirs, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told.slice(1)).toEqual([[SUBJECT, [saidOfMovedBack(theirs, start)]]]);
   });
 
   it("is followed back by a stream that enters, which then enters on that trunk", async () => {
@@ -122,10 +113,7 @@ describe("a remote whose branch the owner moved back", () => {
     expect(await workspaces.integrate(project, second, waiting)).toEqual({ kind: "merged", commit: waiting });
     expect(await commitAt(remote, "main")).toBe(waiting);
     expect(await isAncestor(remote, entered, waiting)).toBe(false);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(entered, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(entered, start)]]]);
   });
 
   it("is followed back and said when the remote refuses a stream because it was moved back in the meantime", async () => {
@@ -144,10 +132,7 @@ describe("a remote whose branch the owner moved back", () => {
     }
     expect(await commitAt(project.repository, "main")).toBe(start);
     expect(await commitAt(remote, "main")).toBe(start);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(entered, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(entered, start)]]]);
   });
 
   it("is followed back without a place to say it", async () => {
@@ -183,9 +168,6 @@ describe("a stream that enters a remote", () => {
     await workspaces.prepare(project, second);
     expect(await commitAt(project.repository, "main")).toBe(start);
     expect(await commitAt(remote, "main")).toBe(start);
-    expect(told).toEqual([
-      [SUBJECT, [saidOfMovedBack(entered, start)]],
-      [SUBJECT, []],
-    ]);
+    expect(told).toEqual([[SUBJECT, [saidOfMovedBack(entered, start)]]]);
   });
 });

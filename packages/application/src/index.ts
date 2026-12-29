@@ -50,6 +50,7 @@ export {
   describeRedTrunkAsFirstTold,
   describeRedTrunkToOwner,
   describeWaitForRedTrunk,
+  leaveOutTroublesOfRedTrunks,
   listRedTrunksOf,
   MAX_REPORT_SHOWN_CHARS,
   type RedTrunk,
@@ -110,8 +111,29 @@ export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log
 export { leaveOutProcessesEnded } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
 export { changedNothing, openedAs, stateOf } from "./log/history.ts";
+export { type KeepingOfTroubles, keepOpenTroubles } from "./log/keep-open-troubles.ts";
 export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log/log.ts";
-export { saidBy, type Troubles } from "./log/troubles.ts";
+export {
+  isTroubleStillShown,
+  listTroublesToShow,
+  type OpenTrouble,
+  type OpenTroubleKeeper,
+  OpenTroubleSchema,
+  type WordsOfTrouble,
+} from "./log/open-troubles.ts";
+export {
+  cutTroubleToOneLine,
+  HearersOfTroubles,
+  type HearTelling,
+  MAX_TROUBLE_CHARS,
+  type SubjectOfTrouble,
+  saidBy,
+  subjectOfMomentaryTroubles,
+  subjectThatEnded,
+  subjectThatMayWorkAgain,
+  type Troubles,
+  type TroublesOfBoros,
+} from "./log/troubles.ts";
 export { Turns } from "./log/turns.ts";
 export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./merge/change-record.ts";
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
@@ -168,7 +190,7 @@ export {
   rehearseTrunk,
 } from "./queue/rehearsal.ts";
 export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./queue/rehearsal-finding.ts";
-export { listStandingQueueStops } from "./queue/tell-stopped-queues.ts";
+export { leaveOutTroublesOfStops, listStandingQueueStops } from "./queue/tell-stopped-queues.ts";
 export { isGoOnOffered } from "./recovery/analyst-answer.ts";
 export { isStopOffered } from "./recovery/ladder-end-answer.ts";
 export { type IssueAnswer, IssueAnswerSchema } from "./reports/issue-answer.ts";

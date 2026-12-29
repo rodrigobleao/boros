@@ -11,7 +11,7 @@ import type { DiskReading } from "../installation/disk.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -151,7 +151,7 @@ async function rehearseStoppedQueue(app: Application, queue: StoppedQueue): Prom
     ? []
     : await describeFailureToRecord(keepInstantOfRehearsalNotPassed(app, queue));
   app.troubles.tell(
-    `the rehearsal of the project ${id}`,
+    subjectThatMayWorkAgain(`the rehearsal of the project ${id}`),
     [...describeWhatWentWrong(rehearsal, queue.project), ...notEnded, ...notKept].map(
       (words) => `The queue of the project ${id} was stopped, so its trunk was to be rehearsed. ${words}`,
     ),

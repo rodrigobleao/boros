@@ -34,10 +34,10 @@ import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { endEveryGateOfRound, refuseToStartOnceGivenUp } from "./end-gates-of-round.ts";
 import {
   explainTemporaryFoldersNotRemoved,
-  nameTemporaryFoldersOfRound,
   removeTemporaryFolderOfGate,
   removeTemporaryFoldersLeftInRound,
   runInFoldersOfUnheldGate,
+  subjectOfTemporaryFoldersOfRound,
   TemporaryFolderRefused,
 } from "./folders-of-unheld-gate.ts";
 import { outcomeOfGateNotPassed } from "./gate-ending.ts";
@@ -284,7 +284,7 @@ export class CommandGates implements GateRunner {
    */
   async stop(ref: EffectRef): Promise<void> {
     const wrong = explainTemporaryFoldersNotRemoved(await endEveryGateOfRound(this.folderOf(ref)));
-    this.options.troubles?.tell(nameTemporaryFoldersOfRound(ref), wrong);
+    this.options.troubles?.tell(subjectOfTemporaryFoldersOfRound(ref), wrong);
   }
 
   /** The rounds that have a gate under way, whoever started them. */

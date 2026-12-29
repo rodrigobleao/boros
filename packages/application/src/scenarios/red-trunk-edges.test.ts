@@ -67,6 +67,7 @@ describe("the wait for a red trunk", () => {
     expect(troubles.lastToldOf(about)).toEqual([
       `${about} could not be read, and is read again: The remote is away.`,
     ]);
+    expect(troubles.kindOfEachSubject.get(about)).toBe("ended");
 
     world.trunkHead = trunkHead;
     world.memory.repository.land(BUILD, "works again\n");

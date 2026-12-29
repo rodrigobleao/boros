@@ -1,5 +1,6 @@
 import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE, type Postponed } from "@boros/kernel";
 import type { z } from "zod";
+import { subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
@@ -113,10 +114,10 @@ export function limitsOf(app: Pick<Application, "policy">): RunLimits {
  * system said comes from a program, over as many lines as it wrote: the trouble is one short line.
  */
 function tellOpening(app: Pick<Application, "troubles">, runtime: string, ending: RunEnding): void {
-  const about = `the runtime ${runtime}`;
+  const subject = subjectThatMayWorkAgain(`the runtime ${runtime}`);
   const unopened = ending.kind === "postponed" && ending.unopened === true;
   app.troubles.tell(
-    about,
+    subject,
     unopened
       ? [clip(`The runtime ${runtime} could not be opened, and its runs wait: ${oneLine(ending.why)}`)]
       : [],

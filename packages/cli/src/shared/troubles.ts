@@ -1,23 +1,12 @@
-import type { Troubles } from "@boros/application";
+import {
+  cutTroubleToOneLine,
+  HearersOfTroubles,
+  type HearTelling,
+  type SubjectOfTrouble,
+  type TroublesOfBoros,
+} from "@boros/application";
 
-/**
- * The longest trouble that is said. What a program answered can run to pages, and a trouble is one
- * line that a person reads at a glance: twice the summary of a run leaves the cause in it.
- */
-export const MAX_TROUBLE_CHARS = 1_000;
-
-/** What ends a trouble that was cut, so that whoever reads it knows there was more. */
-const CUT_MARK = " [cut]";
-
-/** A trouble as it is said: on one line, whatever the program it quotes wrote over several, and short. */
-function lineOf(words: string): string {
-  const line = words.replaceAll(/\s+/g, " ").trim();
-  if (line.length <= MAX_TROUBLE_CHARS) return line;
-  return `${line.slice(0, MAX_TROUBLE_CHARS - CUT_MARK.length)}${CUT_MARK}`;
-}
-
-/** Where boros says what went wrong and stopped no work: its error output, one line each time. */
-function onErrorOutput(words: string): void {
+export function sayOnErrorOutput(words: string): void {
   process.stderr.write(`boros: ${words}\n`);
 }
 
@@ -27,19 +16,26 @@ function onErrorOutput(words: string): void {
  * It is said again when it was over and came back. A trouble of one thing never hides another, of
  * that thing or of any other.
  */
-export class TroublesSaidOnce implements Troubles {
+export class TroublesSaidOnce implements TroublesOfBoros {
   private readonly say: (words: string) => void;
+  private readonly hearers = new HearersOfTroubles();
   /** What was wrong with each thing when it was last told. It was said, and is not said again while it lasts. */
   private readonly lasting = new Map<string, ReadonlySet<string>>();
 
-  constructor(say: (words: string) => void = onErrorOutput) {
+  constructor(say: (words: string) => void = sayOnErrorOutput) {
     this.say = say;
   }
 
-  tell(about: string, wrong: readonly string[]): void {
+  hearEachTelling(hear: HearTelling): () => void {
+    return this.hearers.addHearer(hear);
+  }
+
+  tell(subject: SubjectOfTrouble, wrong: readonly string[]): void {
+    const { about, kind } = subject;
     const before = this.lasting.get(about);
-    const now = new Set(wrong.map(lineOf));
+    const now = new Set(wrong.map(cutTroubleToOneLine));
     for (const words of now) if (!before?.has(words)) this.say(words);
-    this.lasting.set(about, now);
+    if (kind !== "momentary") this.lasting.set(about, now);
+    this.hearers.passOnTelling(subject, wrong);
   }
 }

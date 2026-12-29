@@ -257,7 +257,7 @@ describe("the workspaces of a data folder, with real git", () => {
     const remote = await createRemote(folder, repository);
     const project = ProjectConfigSchema.parse({ ...shop, repository, remote: { url: remote } });
     const told: [string, readonly string[]][] = [];
-    const troubles: Troubles = { tell: (about, wrong) => told.push([about, wrong]) };
+    const troubles: Troubles = { tell: ({ about }, wrong) => told.push([about, wrong]) };
     const { workspaces } = makeWorkspacesAndGates(
       { dataDir, projects: [project], isolationOfPolicy: isolationWritten(), troubles },
       MACHINE,
@@ -281,7 +281,6 @@ describe("the workspaces of a data folder, with real git", () => {
           `The branch main of the remote was moved back, behind where boros knew it to be: the trunk main of boros was at ${theirs} and follows it to ${start} now, and sends nothing there.`,
         ],
       ],
-      ["the remote of the project shop", []],
     ]);
   });
 });

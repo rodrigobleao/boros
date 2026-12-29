@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, rmSync, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type EffectRef, saidBy } from "@boros/application";
+import { type EffectRef, type SubjectOfTrouble, saidBy, subjectThatEnded } from "@boros/application";
 import { type ExecResult, type ExecSpec, foldersIn, isUnderWay, reapJob, runCommand } from "@boros/jobs";
 import { letOwnerRemoveFolder, OWNER_MAY_ALL_MODE } from "./gate-folder.ts";
 
@@ -48,8 +48,8 @@ export function removeTemporaryFolderOfGate(folderOfGate: string): void {
   rmSync(folder, { recursive: true, force: true });
 }
 
-export function nameTemporaryFoldersOfRound(round: EffectRef): string {
-  return `the temporary folders of the round ${round.id} of the stream ${round.stream}`;
+export function subjectOfTemporaryFoldersOfRound(round: EffectRef): SubjectOfTrouble {
+  return subjectThatEnded(`the temporary folders of the round ${round.id} of the stream ${round.stream}`);
 }
 
 export function explainTemporaryFoldersNotRemoved(foldersOfGates: readonly string[]): string[] {

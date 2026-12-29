@@ -48,7 +48,10 @@ export const InstallationRecordSchema = z.discriminatedUnion("kind", [
 ]);
 export type InstallationRecord = z.infer<typeof InstallationRecordSchema>;
 
-export type RefusalOfUpdateRead = "none" | "readable" | "unreadable";
+export type RefusalOfUpdateRead =
+  | { readonly kind: "none" }
+  | { readonly kind: "readable"; readonly update: RefusedUpdate }
+  | { readonly kind: "unreadable" };
 
 export interface InstallationRecordKeeper {
   recordInstallation(record: InstallationRecord): Awaitable<void>;
@@ -104,12 +107,14 @@ export function recordStartOfBoros(
   return app.store.transaction((tx) => tx.recordInstallation({ kind: "started", ...start }));
 }
 
-export function recordRefusedUpdate(
+export async function recordRefusedUpdate(
   app: Pick<Application, "store">,
   { printed, kept, ...update }: Omit<RefusedUpdate, "kind" | "said"> & PrintedByUpdate,
-): Promise<void> {
+): Promise<RefusedUpdate> {
   const said = CUT_OF_EACH_KEPT_PART[kept](replaceLinesThatHoldKeys(printed));
-  return app.store.transaction((tx) => tx.recordInstallation({ kind: "updateRefused", ...update, said }));
+  const refused: RefusedUpdate = { kind: "updateRefused", ...update, said };
+  await app.store.transaction((tx) => tx.recordInstallation(refused));
+  return refused;
 }
 
 export function recordMoveOfRuntime(

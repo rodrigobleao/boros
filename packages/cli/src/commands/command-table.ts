@@ -27,12 +27,11 @@ import {
   type overview,
   RequestSchema,
   reportLines,
-  type status,
   type submit,
   type tell,
   type workUntilToldToStop,
 } from "./commands.ts";
-import type { compose, withPartsOfServing } from "./compose.ts";
+import type { compose, listTroublesKeptIn, withPartsOfServing } from "./compose.ts";
 import type { doctor } from "./doctor.ts";
 import type { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import {
@@ -47,6 +46,7 @@ import type { initiate } from "./init.ts";
 import type { Opening } from "./installed.ts";
 import { type sayKeptCommit, sayResult } from "./orders.ts";
 import { overReportDays } from "./report-days.ts";
+import type { listLinesOfProjectStatus } from "./status.ts";
 
 export type Invocation = {
   readonly command: string | undefined;
@@ -73,6 +73,7 @@ export type PartsOfCommandLine = {
   readonly compose: typeof compose;
   readonly doctor: typeof doctor;
   readonly initiate: typeof initiate;
+  readonly listTroublesKeptIn: typeof listTroublesKeptIn;
   readonly loadAccess: typeof loadAccess;
   readonly loadSettings: typeof loadSettings;
   readonly makeDataFolder: typeof makeDataFolder;
@@ -85,7 +86,7 @@ export type PartsOfCommandLine = {
   readonly sayKeptCommit: typeof sayKeptCommit;
   readonly serve: typeof serve;
   readonly service: typeof service;
-  readonly status: typeof status;
+  readonly status: typeof listLinesOfProjectStatus;
   readonly stopAll: typeof stopAll;
   readonly streamOf: typeof streamOf;
   readonly submit: typeof submit;

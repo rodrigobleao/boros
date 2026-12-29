@@ -90,6 +90,23 @@ describe("going back from a version whose trial failed", () => {
     expect(existsSync(bench.copy)).toBe(false);
   });
 
+  it("is told by each look of the boros that runs again, with what was wrong from its start", async () => {
+    const taken = await putBacks.moveRuntime("new\n");
+    await putBacks.goBack(FAILED_TRIAL);
+    const toldBefore = bench.troubles.told.length;
+
+    await bench.look();
+    await bench.look();
+
+    const told = {
+      about: "the commits that this boros refused to move to",
+      wrong: [
+        `This boros was not updated: commit ${shortOf(taken)} was taken and did not prove itself, and ${shortOf(bench.running)} runs again. It said: It ended 3 times before it proved itself. no such module`,
+      ],
+    };
+    expect(bench.troubles.told.slice(toldBefore)).toEqual([told, told]);
+  });
+
   it.each([
     ["start", /^first\nx+$/],
     ["end", /^last$/],

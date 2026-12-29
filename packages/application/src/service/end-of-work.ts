@@ -1,4 +1,4 @@
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application } from "../ports.ts";
 import { nameEndOfPass } from "./end-of-pass.ts";
 import type { Passes } from "./run.ts";
@@ -18,7 +18,8 @@ export async function letWorkUnderWayEndAfter(
       passes?.began();
       const failures = await closing.listFailuresOnceWorkEnded();
       passes?.ended(nameEndOfPass({ closing }, failures));
-      if (failures.length > 0) troubles.tell(TROUBLE_SUBJECT_OF_THE_WORK, failures.map(saidBy));
+      const subject = subjectThatMayWorkAgain(TROUBLE_SUBJECT_OF_THE_WORK);
+      if (failures.length > 0) troubles.tell(subject, failures.map(saidBy));
     }
   }
 }

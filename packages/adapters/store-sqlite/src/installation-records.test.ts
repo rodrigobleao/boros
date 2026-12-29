@@ -96,7 +96,7 @@ describe("a row of the records of the installation that this program cannot read
     expect(await recordsIn(store)).toEqual([start]);
     await store.transaction((tx) => tx.recordInstallation(refusal));
     expect(await recordsIn(store)).toEqual([start]);
-    expect(await store.transaction((tx) => tx.refusalOfUpdateTo(TRIED))).toBe("unreadable");
+    expect(await store.transaction((tx) => tx.refusalOfUpdateTo(TRIED))).toEqual({ kind: "unreadable" });
     store.close();
   });
 });

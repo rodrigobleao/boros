@@ -48,4 +48,4 @@ kept of why it was opened.
   consumed, how it ended and the streams it opened, so that its cost is in the log too, and in
   the total of the report and of the summary.
 - Not built: a number that a change is meant to move, and its revert when the number does not
-  move. Troubles are kept nowhere, so they are not among the facts.
+  move. Troubles are in no log, only the open ones are kept, so they are not among the facts.

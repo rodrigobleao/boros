@@ -15,6 +15,7 @@ import {
   CODE_WITH_ALL_CHANGED,
   eventBodiesOf,
   installWithFirstVersion,
+  kindOfTroubleToldBy,
   letEveryRunNameRule,
   RULE_FILE,
   resumptionsOf,
@@ -213,6 +214,7 @@ describe("streams that parts of boros stopped, when one of them cannot be looked
         ],
       },
     ]);
+    expect(kindOfTroubleToldBy(after, ABOUT_THE_CODE)).toBe("ended");
     const taken = async (id: StreamId) => (await resumptionsOf(after, id)).length;
     expect([await taken(stream), await taken(other), await taken(third)]).toEqual([0, 1, 1]);
 

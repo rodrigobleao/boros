@@ -25,7 +25,7 @@ import { readRunTimesOfProject } from "../agent/run-times.ts";
 import { readCommentRuleOfTrunkGuide } from "../briefs/comment-rule.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
 import { listHeldGates } from "../gates/gate-request.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { oneLine } from "../shared/text.ts";
@@ -100,16 +100,17 @@ async function mapOf(
 ): Promise<string | undefined> {
   if (project.codeMap === undefined) return undefined;
   const about = `the map of the project ${project.id}`;
+  const subject = subjectThatMayWorkAgain(about);
   let map: string;
   try {
     map = (await app.codeMap.describe({ project, workspace, maxChars: MAX_MAP_CHARS })).trim();
   } catch (failure) {
-    app.troubles.tell(about, [
+    app.troubles.tell(subject, [
       `${about} could not be made, and its planner goes without one: ${saidBy(failure)}`,
     ]);
     return undefined;
   }
-  app.troubles.tell(about, []);
+  app.troubles.tell(subject, []);
   return map === "" ? undefined : clipTo(map, MAX_MAP_CHARS);
 }
 

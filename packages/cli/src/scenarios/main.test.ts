@@ -2,12 +2,13 @@ import { quotasOf, reportOn, streamOf, summaryOver, tellWhatIssuesCameTo } from 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { backup, rehearse, restore } from "../backups/backup.ts";
 import type { OutputsOfCommandLine } from "../commands/command-line.ts";
-import { overview, status, submit, tell, workUntilToldToStop } from "../commands/commands.ts";
-import { CLOCK, compose, withPartsOfServing } from "../commands/compose.ts";
+import { overview, submit, tell, workUntilToldToStop } from "../commands/commands.ts";
+import { CLOCK, compose, listTroublesKeptIn, withPartsOfServing } from "../commands/compose.ts";
 import { doctor } from "../commands/doctor.ts";
 import { chooseTrunkFollowedWhileServing } from "../commands/followed-project.ts";
 import { initiate } from "../commands/init.ts";
 import { sayKeptCommit } from "../commands/orders.ts";
+import { listLinesOfProjectStatus } from "../commands/status.ts";
 import { makeDataFolder } from "../installation/folders.ts";
 import { loadSettings } from "../installation/settings.ts";
 import { stopAll, waitForSignalToStop } from "../installation/stop.ts";
@@ -54,6 +55,7 @@ it("gives the command line the words, the outputs and every part of this machine
         compose,
         doctor,
         initiate,
+        listTroublesKeptIn,
         loadAccess,
         loadSettings,
         makeDataFolder,
@@ -66,7 +68,7 @@ it("gives the command line the words, the outputs and every part of this machine
         sayKeptCommit,
         serve,
         service,
-        status,
+        status: listLinesOfProjectStatus,
         stopAll,
         streamOf,
         submit,

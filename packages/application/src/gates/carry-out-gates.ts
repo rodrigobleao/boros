@@ -8,7 +8,7 @@ import {
 import { listLinesThatHoldMarks } from "../briefs/marks-told.ts";
 import { isStreamJustResumed } from "../log/history.ts";
 import { areStepsInOneCommit } from "../log/steps-in-one-commit.ts";
-import { saidBy } from "../log/troubles.ts";
+import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports.ts";
 import type { GateSpec, ProjectConfig } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
@@ -212,12 +212,13 @@ export async function nameStepsThatWroteRefusedLines(
   const lines = readLinesNamedInRefusal(refusal.detail);
   if (lines.length === 0 || areStepsInOneCommit(history)) return refusal;
   const about = `the steps behind a refusal of the stream ${stream}`;
+  const subject = subjectThatEnded(about);
   try {
     const writtenBySteps = await app.workspaces.stepsThatWroteLines(project, stream, judged, lines);
-    app.troubles.tell(about, []);
+    app.troubles.tell(subject, []);
     return writtenBySteps.length === 0 ? refusal : { ...refusal, writtenBySteps };
   } catch (failure) {
-    app.troubles.tell(about, [
+    app.troubles.tell(subject, [
       `${about} could not be looked up, and the refusal is told without them: ${saidBy(failure)}`,
     ]);
     return refusal;

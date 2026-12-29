@@ -121,6 +121,7 @@ describe("what this boros is", () => {
       merged: 2,
       mergedOverHours: 24,
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
+      troubles: [],
     });
     expect(service.at).toBeGreaterThan(service.servingSince);
   });

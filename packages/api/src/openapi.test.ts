@@ -227,7 +227,7 @@ describe("the document of the API", () => {
     const summaries = Object.fromEntries(ROUTES.map((route) => [route.id, route.summary]));
     expect(summaries).toMatchObject({
       describeService:
-        "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, and the bounds of its policy.",
+        "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, the bounds of its policy, and the troubles that are open.",
       readQuota:
         "Says how much of the plan of each runtime is used, without spending any of it. A runtime with no quota that boros can read says so.",
       listProjects:
@@ -265,6 +265,7 @@ describe("the document of the API", () => {
         "merged",
         "mergedOverHours",
         "policy",
+        "troubles",
       ]),
     );
     // How long ago the last pass ended is left out until one has, so it is described but not required.

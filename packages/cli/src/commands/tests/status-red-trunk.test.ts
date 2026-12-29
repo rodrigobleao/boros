@@ -1,4 +1,4 @@
-import { ProjectConfigSchema } from "@boros/application";
+import { keepOpenTroubles, ProjectConfigSchema, subjectThatMayWorkAgain } from "@boros/application";
 import {
   books,
   breakTrunk,
@@ -18,7 +18,9 @@ import {
 } from "@boros/application/testing";
 import { MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { overview, status } from "../commands.ts";
+import { TroublesSaidOnce } from "../../shared/troubles.ts";
+import { overview } from "../commands.ts";
+import { listLinesOfProjectStatus } from "../status.ts";
 
 const WAITS = "waiting for the trunk, which the check verify refuses by itself";
 const REPORTED = "The check verify refused the work: build.txt:1 the build does not start";
@@ -37,20 +39,20 @@ describe("boros status, of a trunk that a check refuses by itself", () => {
     breakTrunk(world);
     await workOnRequests(app, books, maps, prices);
     const waiting = [`books  ${WAITS}`, `maps  ${WAITS}`, `prices  ${WAITS}`];
-    const [counts, red, ...streams] = await status(app, project);
+    const [counts, red, ...streams] = await listLinesOfProjectStatus(app, project);
     expect([counts, red]).toEqual(["3 under way, 0 merged in the last 24 hours", redAt(world.trunk, 3)]);
     expect(streams).toEqual(await overview(app));
     expect(whereEachIs(streams)).toEqual(waiting);
 
     await stopQueue(app, project);
-    const stopped = await status(app, project);
+    const stopped = await listLinesOfProjectStatus(app, project);
     expect(stopped[1]).toMatch(/^The queue of the project shop has been stopped since /);
     expect(stopped[2]).toBe(red);
     await endStopOfQueue(app, project);
 
     world.memory.repository.land("build.txt", "works again\n");
     await workAfter({ app, clock }, MS_PER_MINUTE);
-    const mended = await status(testApplication(parts), project);
+    const mended = await listLinesOfProjectStatus(testApplication(parts), project);
     expect(mended.join("\n")).not.toMatch(/is red at|waiting for the trunk/);
     expect(mended[0]).toBe("0 under way, 3 merged in the last 24 hours");
   });
@@ -63,11 +65,33 @@ describe("boros status, of a trunk that a check refuses by itself", () => {
     await workOnRequests(testApplication(parts), books, maps);
     const judged = checks.judged.length;
     const again = { ...testApplication(parts), projects: directoryOf(blog, project) };
-    const [counts, ...lines] = await status(again, blog);
+    const [counts, ...lines] = await listLinesOfProjectStatus(again, blog);
     expect(counts).toBe("0 under way, 0 merged in the last 24 hours");
     expect(lines[0]).toBe(redAt(world.trunk, 2));
     expect(whereEachIs(lines.slice(1))).toEqual([`books  ${WAITS}`, `maps  ${WAITS}`]);
     expect(checks.judged).toHaveLength(judged);
+  });
+
+  it("counts its trouble with the open ones and lists it on its own line alone, beside the others that are open", async () => {
+    const parts = shopWhoseTrunkBreaks();
+    const { world, project } = parts;
+    const app = testApplication({ ...parts, troubles: new TroublesSaidOnce(() => {}) });
+    const keeping = await keepOpenTroubles(app, () => {});
+    breakTrunk(world);
+    await workOnRequests(app, books, maps, prices);
+    app.troubles.tell(subjectThatMayWorkAgain("the disk"), ["The disk is short."]);
+    await keeping.endAfterLastWrite();
+
+    const [counts, red, ...rest] = await listLinesOfProjectStatus(app, project);
+    expect([counts, red]).toEqual([
+      "3 under way, 0 merged in the last 24 hours, 2 open troubles",
+      redAt(world.trunk, 3),
+    ]);
+    expect(rest.slice(0, 3)).toEqual(await overview(app));
+    expect(rest.slice(3)).toEqual([
+      "open troubles, the oldest first:",
+      expect.stringMatching(/^ {2}since \S+: The disk is short\.$/),
+    ]);
   });
 
   it("says nothing of it when each refusal is of the change alone", async () => {
@@ -79,7 +103,9 @@ describe("boros status, of a trunk that a check refuses by itself", () => {
     checks.onChecks = (commit) =>
       world.trunkOffers.commits.includes(commit) ? { kind: "passed" } : refusalBy("verify");
     await workOnRequests(app, books, maps);
-    expect((await status(app, project)).join("\n")).not.toMatch(/is red at|waiting for the trunk/);
+    expect((await listLinesOfProjectStatus(app, project)).join("\n")).not.toMatch(
+      /is red at|waiting for the trunk/,
+    );
   });
 
   it("takes out of what the check reported all that commands a terminal", async () => {
@@ -89,7 +115,9 @@ describe("boros status, of a trunk that a check refuses by itself", () => {
       refusalBy("verify", "\u001b[31mFAIL\u001b[0m a.test.ts\r\n\tat\u202e the end\u0007");
     const app = testApplication(parts);
     await workOnRequests(app, books, maps);
-    expect((await status(app, project))[1]).toBe(redAt(world.trunk, 2, "FAIL a.test.ts at the end"));
+    expect((await listLinesOfProjectStatus(app, project))[1]).toBe(
+      redAt(world.trunk, 2, "FAIL a.test.ts at the end"),
+    );
   });
 
   it("says at which step a stream waits when the checks judge every step", async () => {

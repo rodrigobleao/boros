@@ -13,7 +13,8 @@ import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS } from "../../constants.ts";
 import { COMMIT, listed, USAGE } from "../../testing/stored-events.ts";
-import { overview, RequestSchema, status, submit } from "../commands.ts";
+import { overview, RequestSchema, submit } from "../commands.ts";
+import { listLinesOfProjectStatus } from "../status.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
 const DAY_MS = 86_400_000;
@@ -47,7 +48,7 @@ async function workOfTwoDays() {
 describe("boros status", () => {
   it("opens with the streams under way and those merged in the last day, then lists the streams", async () => {
     const app = await workOfTwoDays();
-    const lines = await status(app, TEST_PROJECT);
+    const lines = await listLinesOfProjectStatus(app, TEST_PROJECT);
     expect(lines[0]).toBe("1 under way, 2 merged in the last 24 hours");
     expect(lines.slice(1)).toEqual(await overview(app));
     expect(lines).toHaveLength(6);
@@ -57,14 +58,16 @@ describe("boros status", () => {
     const app = await workOfTwoDays();
     const found = await summaryOver(app, TEST_PROJECT, DEFAULT_SUMMARY_DAYS);
     expect(found.merged.map((each) => each.stream)).toEqual([id("edge"), id("recent")]);
-    expect((await status(app, TEST_PROJECT))[0]).toBe(
+    expect((await listLinesOfProjectStatus(app, TEST_PROJECT))[0]).toBe(
       `1 under way, ${found.merged.length} merged in the last 24 hours`,
     );
   });
 
   it("says zero of both, and lists nothing, when there is no stream", async () => {
     const app = testApplication({ clock: handClock(START_MS) });
-    expect(await status(app, TEST_PROJECT)).toEqual(["0 under way, 0 merged in the last 24 hours"]);
+    expect(await listLinesOfProjectStatus(app, TEST_PROJECT)).toEqual([
+      "0 under way, 0 merged in the last 24 hours",
+    ]);
   });
 
   it("counts the streams of its project alone, as the summary does, and lists every stream", async () => {
@@ -77,8 +80,8 @@ describe("boros status", () => {
     await runUntilIdle(app);
     await planOfBlog(app, "draft");
 
-    const ofShop = await status(app, TEST_PROJECT);
-    const ofBlog = await status(app, BLOG);
+    const ofShop = await listLinesOfProjectStatus(app, TEST_PROJECT);
+    const ofBlog = await listLinesOfProjectStatus(app, BLOG);
     expect(ofShop[0]).toBe("0 under way, 1 merged in the last 24 hours");
     expect(ofBlog[0]).toBe("1 under way, 1 merged in the last 24 hours");
     expect((await summaryOver(app, BLOG, DEFAULT_SUMMARY_DAYS)).merged).toHaveLength(1);

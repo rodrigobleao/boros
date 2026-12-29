@@ -6,6 +6,8 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import type { OpenTrouble } from "../log/open-troubles.ts";
+import { subjectThatMayWorkAgain } from "../log/troubles.ts";
 import { type CheckOnTrunk, isRedCheck, type ToldOfTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
@@ -104,6 +106,18 @@ function describeEndOfRedTrunk(check: CheckOnTrunk): string {
   return `The wait for the trunk of the project ${project}, red at ${trunk} for the check ${showOnOneLine(gate)}, is over: ${describeWhatEndedWait(check)}.`;
 }
 
+function nameTroubleOfRedTrunk({ project, gate }: Pick<CheckOnTrunk, "project" | "gate">): string {
+  return `the check ${gate} that refuses the trunk of the project ${project}`;
+}
+
+export function leaveOutTroublesOfRedTrunks(
+  troubles: readonly OpenTrouble[],
+  redTrunks: readonly RedTrunk[],
+): OpenTrouble[] {
+  const subjectsOfRedTrunks = new Set(redTrunks.map(nameTroubleOfRedTrunk));
+  return troubles.filter(({ about }) => !subjectsOfRedTrunks.has(about));
+}
+
 function chooseWhatToTell(check: CheckOnTrunk, pending: readonly PendingEffect[]): Telling | undefined {
   const { told } = check;
   const red = readRedTrunk(check, pending);
@@ -123,7 +137,7 @@ async function tellRedTrunksOf(
   pending: readonly PendingEffect[],
 ): Promise<void> {
   const checks = await tx.checksOnTrunkOf(originOfProject(project));
-  const wordsOfGates = new Map<string, string[]>();
+  const wordsOfGates = new Map<CheckOnTrunk["gate"], string[]>();
   for (const check of checks) {
     const telling = chooseWhatToTell(check, pending);
     const words = telling === undefined ? [] : [telling.words];
@@ -131,7 +145,7 @@ async function tellRedTrunksOf(
     if (telling && telling.told !== check.told) await tx.keepCheckOnTrunk({ ...check, told: telling.told });
   }
   for (const [gate, words] of wordsOfGates)
-    troubles.tell(`the check ${gate} that refuses the trunk of the project ${project.id}`, words);
+    troubles.tell(subjectThatMayWorkAgain(nameTroubleOfRedTrunk({ project: project.id, gate })), words);
 }
 
 export function tellRedTrunks(app: Pick<Application, "store" | "projects" | "troubles">): Promise<void> {

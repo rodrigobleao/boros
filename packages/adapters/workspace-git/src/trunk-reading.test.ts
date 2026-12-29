@@ -67,9 +67,9 @@ describe("the head of the trunk", () => {
     expect(made).toEqual([7, 9]);
   });
 
-  it("follows a remote that was moved back, and tells it as a trouble of the project", async () => {
+  it("follows a remote that was moved back, and tells it as a momentary trouble of the project", async () => {
     const told: string[] = [];
-    const troubles: Troubles = { tell: (subject, wrong) => told.push(subject, ...wrong) };
+    const troubles: Troubles = { tell: ({ kind, about }, wrong) => told.push(kind, about, ...wrong) };
     const telling = new GitWorkspaces(join(folder, "workspaces"), undefined, undefined, undefined, troubles);
     const theirs = await pushReadme("Another shop.\n");
     expect(await telling.trunkHead(project)).toBe(theirs);
@@ -78,9 +78,9 @@ describe("the head of the trunk", () => {
 
     expect(await telling.trunkHead(project)).toBe(start);
     expect(told).toEqual([
+      "momentary",
       "the remote of the project shop",
       `The branch main of the remote was moved back, behind where boros knew it to be: the trunk main of boros was at ${theirs} and follows it to ${start} now, and sends nothing there.`,
-      "the remote of the project shop",
     ]);
   });
 

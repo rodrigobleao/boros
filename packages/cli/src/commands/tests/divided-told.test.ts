@@ -13,7 +13,8 @@ import {
 import { describe, expect, it } from "vitest";
 import { summaryLines } from "../../reports/summary.ts";
 import { ENDED_WELL, useCommandLineBench } from "../../testing/command-line-bench.ts";
-import { overview, reportLines, status } from "../commands.ts";
+import { overview, reportLines } from "../commands.ts";
+import { listLinesOfProjectStatus } from "../status.ts";
 
 const benchOfTest = useCommandLineBench();
 
@@ -40,7 +41,7 @@ async function sectionOfDivided(app: TestApplication): Promise<string[]> {
 describe("boros status, of a request that was divided", () => {
   it("names its parts in order while they are under way, says of each which part it is, and counts only them", async () => {
     const { app, finish } = await divideWithFirstPartAtWork();
-    const lines = await status(app, TEST_PROJECT);
+    const lines = await listLinesOfProjectStatus(app, TEST_PROJECT);
     expect(lines).toHaveLength(5);
     expect(lines[0]).toBe("3 under way, 0 merged in the last 24 hours");
     expect(lines[1]?.startsWith(DIVIDED)).toBe(true);
@@ -53,7 +54,7 @@ describe("boros status, of a request that was divided", () => {
   it("still names them once they merged, with nothing under way", async () => {
     const { app, finish } = await divideWithFirstPartAtWork();
     await finish();
-    const lines = await status(app, TEST_PROJECT);
+    const lines = await listLinesOfProjectStatus(app, TEST_PROJECT);
     expect(lines).toHaveLength(5);
     expect(lines[0]).toBe("0 under way, 3 merged in the last 24 hours");
     expect(lines[1]?.startsWith(DIVIDED)).toBe(true);

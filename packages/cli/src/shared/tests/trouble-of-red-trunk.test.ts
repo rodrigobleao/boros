@@ -1,4 +1,4 @@
-import { describeRedTrunkAsFirstTold, MAX_REPORT_SHOWN_CHARS } from "@boros/application";
+import { describeRedTrunkAsFirstTold, MAX_REPORT_SHOWN_CHARS, MAX_TROUBLE_CHARS } from "@boros/application";
 import {
   books,
   breakTrunk,
@@ -20,7 +20,7 @@ import {
   ProjectIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { MAX_TROUBLE_CHARS, TroublesSaidOnce } from "../troubles.ts";
+import { TroublesSaidOnce } from "../troubles.ts";
 
 describe("a trunk that a check refuses by itself, as boros says it to its owner", () => {
   it("is said once with three streams that wait for it, and once more when a fourth has mended it", async () => {

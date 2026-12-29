@@ -27,6 +27,7 @@ import type {
 import type { QueueStop } from "../queue/queue-stop.ts";
 import { type Look, LookSchema } from "../reports/look.ts";
 import { keepChecksOnTrunkIn } from "./memory-checks-on-trunk.ts";
+import { keepOpenTroublesIn, type PlacedTrouble } from "./memory-open-troubles.ts";
 import { keepQueueStopsIn } from "./memory-queue-stops.ts";
 
 type EffectRow = {
@@ -47,6 +48,7 @@ type Tables = {
   installation: InstallationRecord[];
   queueStops: readonly QueueStop[];
   checksOnTrunk: readonly CheckOnTrunk[];
+  openTroubles: readonly PlacedTrouble[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -59,6 +61,7 @@ function copyOf(tables: Tables): Tables {
     installation: [...tables.installation],
     queueStops: tables.queueStops,
     checksOnTrunk: tables.checksOnTrunk,
+    openTroubles: tables.openTroubles,
   };
 }
 
@@ -111,8 +114,9 @@ function isRefusalOfSameCommit(known: InstallationRecord, record: InstallationRe
 
 function readRefusalOfUpdateTo(tried: CommitId, records: readonly InstallationRecord[]): RefusalOfUpdateRead {
   const refusal = records.find((record) => record.kind === "updateRefused" && record.tried === tried);
-  if (refusal === undefined) return "none";
-  return readInstallationRecord(refusal).length === 0 ? "unreadable" : "readable";
+  if (refusal === undefined) return { kind: "none" };
+  const [update] = readInstallationRecord(refusal);
+  return update?.kind === "updateRefused" ? { kind: "readable", update } : { kind: "unreadable" };
 }
 
 /** Whether a look is of one project. */
@@ -199,6 +203,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     refusalOfUpdateTo: (tried) => readRefusalOfUpdateTo(tried, draft.installation),
     ...keepQueueStopsIn(draft),
     ...keepChecksOnTrunkIn(draft),
+    ...keepOpenTroublesIn(draft),
   };
 }
 
@@ -216,6 +221,7 @@ export class MemoryStore implements WorkStore {
     installation: [],
     queueStops: [],
     checksOnTrunk: [],
+    openTroubles: [],
   };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;
