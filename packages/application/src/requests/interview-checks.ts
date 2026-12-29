@@ -1,13 +1,14 @@
 import { clipTo, type ProblemOfAnswer, refusalOf } from "../agent/ask-runtime.ts";
 import type { Fetch } from "../agent/run-fetches.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
+import type { InterviewPageSource, InterviewSource } from "./interview-answer.ts";
 import {
   type FittedInterviewAnswer,
-  type InterviewPoint,
   type InterviewUnit,
   MAX_TOLD_NAME_CHARS,
   NO_ANSWER,
 } from "./interview-fitting.ts";
+import { findProblemsOfImprovement } from "./interview-improvements.ts";
 
 type TextsByPath = ReadonlyMap<string, string>;
 
@@ -23,6 +24,8 @@ export type InterviewCheck =
       readonly kind: "passed";
       readonly answer: FittedInterviewAnswer;
       readonly pointsWithSourceNotFound: readonly string[];
+      readonly improvementsWithSourceNotFound: readonly string[];
+      readonly marketEntriesNotFound: number;
       readonly unitsWithManyPoints: readonly string[];
     }
   | { readonly kind: "refused"; readonly why: string };
@@ -32,11 +35,11 @@ type UnitsOfAnswer = {
   readonly streams: ReadonlySet<string>;
 };
 
-type SourceOfPoint = InterviewPoint["source"];
+type WorkOfAnswer = Pick<FittedInterviewAnswer, "behaviour" | "decided" | "units">;
 
-type SourceInProject = Extract<SourceOfPoint, { readonly kind: "code" | "rule" }>;
+type SourceInProject = Extract<InterviewSource, { readonly kind: "code" | "rule" }>;
 
-type SourceOnPage = Extract<SourceOfPoint, { readonly kind: "page" }>;
+type EntryWithSource = { readonly id: string; readonly source: InterviewSource };
 
 type WhatSourcesRestOn = { readonly files: TextsByPath; readonly fetches: readonly Fetch[] };
 
@@ -54,7 +57,7 @@ function namesOfUnitsHolding(id: string, units: readonly InterviewUnit[]): strin
   return units.filter(({ holds }) => holds.includes(id)).map(({ name }) => cutNameToTell(name));
 }
 
-function findStatementsNotHeldOnce({ behaviour, units }: FittedInterviewAnswer): ProblemOfAnswer[] {
+function findStatementsNotHeldOnce({ behaviour, units }: WorkOfAnswer): ProblemOfAnswer[] {
   return behaviour.flatMap(({ id }, index) => {
     const holders = namesOfUnitsHolding(id, units);
     if (holders.length === 1) return [];
@@ -67,11 +70,15 @@ function findStatementsNotHeldOnce({ behaviour, units }: FittedInterviewAnswer):
   });
 }
 
-function findPointsHeldByNoUnit({ decided, units }: FittedInterviewAnswer): ProblemOfAnswer[] {
+function findPointsHeldByNoUnit({ decided, units }: WorkOfAnswer): ProblemOfAnswer[] {
   return decided.flatMap(({ id }, index) => {
     if (namesOfUnitsHolding(id, units).length > 0) return [];
     return [{ path: ["decided", index], message: `the point ${id} is held by no unit` }];
   });
+}
+
+export function findWorkNotCoveredByUnits(work: WorkOfAnswer): ProblemOfAnswer[] {
+  return [...findStatementsNotHeldOnce(work), ...findPointsHeldByNoUnit(work)];
 }
 
 function findNamesThatCannotBeStreams(
@@ -159,7 +166,7 @@ function findLineOfSource({ path, quote }: SourceInProject, files: TextsByPath):
   return index + 1;
 }
 
-function isQuoteInAnsweredFetch({ address, quote }: SourceOnPage, fetches: readonly Fetch[]): boolean {
+function isQuoteInAnsweredFetch({ address, quote }: InterviewPageSource, fetches: readonly Fetch[]): boolean {
   if (quote.length < MIN_QUOTE_CHARS) return false;
   return fetches.some(
     (fetch) =>
@@ -168,9 +175,9 @@ function isQuoteInAnsweredFetch({ address, quote }: SourceOnPage, fetches: reado
 }
 
 function findSourceInFilesOrFetches(
-  source: SourceOfPoint,
+  source: InterviewSource,
   { files, fetches }: WhatSourcesRestOn,
-): SourceOfPoint | undefined {
+): InterviewSource | undefined {
   switch (source.kind) {
     case "judgment":
       return source;
@@ -184,18 +191,18 @@ function findSourceInFilesOrFetches(
   }
 }
 
-function turnSourcesNotFoundIntoJudgments(
-  decided: readonly InterviewPoint[],
+function turnSourcesNotFoundIntoJudgments<Entry extends EntryWithSource>(
+  entries: readonly Entry[],
   whatSourcesRestOn: WhatSourcesRestOn,
 ) {
-  const pointsWithSourceNotFound: string[] = [];
-  const points = decided.map((point): InterviewPoint => {
-    const found = findSourceInFilesOrFetches(point.source, whatSourcesRestOn);
-    if (found !== undefined) return { ...point, source: found };
-    pointsWithSourceNotFound.push(point.id);
-    return { ...point, source: { kind: "judgment" } };
+  const idsWithSourceNotFound: string[] = [];
+  const entriesWithRealSource = entries.map((entry): Entry => {
+    const found = findSourceInFilesOrFetches(entry.source, whatSourcesRestOn);
+    if (found !== undefined) return { ...entry, source: found };
+    idsWithSourceNotFound.push(entry.id);
+    return { ...entry, source: { kind: "judgment" } };
   });
-  return { points, pointsWithSourceNotFound };
+  return { entriesWithRealSource, idsWithSourceNotFound };
 }
 
 function namesOfUnitsWithManyPoints({ decided, units }: FittedInterviewAnswer): string[] {
@@ -212,8 +219,10 @@ export function checkInterviewAnswer({
 }: InterviewAnswerToCheck): InterviewCheck {
   const ofAnswer = { units: answer.units, streams: new Set(streams) };
   const problems = [
-    ...findStatementsNotHeldOnce(answer),
-    ...findPointsHeldByNoUnit(answer),
+    ...findWorkNotCoveredByUnits(answer),
+    ...answer.improvements.flatMap((improvement, index) =>
+      findProblemsOfImprovement(improvement, index, answer),
+    ),
     ...answer.units.flatMap((unit, index) => [
       ...findNamesThatCannotBeStreams(unit, index, ofAnswer),
       ...findEdgesToNothing(unit, index, ofAnswer),
@@ -221,14 +230,21 @@ export function checkInterviewAnswer({
     ...findCyclesOfAfter(ofAnswer),
   ];
   if (problems.length > 0) return { kind: "refused", why: refusalOf(NO_ANSWER, { issues: problems }) };
-  const { points, pointsWithSourceNotFound } = turnSourcesNotFoundIntoJudgments(answer.decided, {
-    files,
-    fetches,
-  });
+  const whatSourcesRestOn = { files, fetches };
+  const points = turnSourcesNotFoundIntoJudgments(answer.decided, whatSourcesRestOn);
+  const improvements = turnSourcesNotFoundIntoJudgments(answer.improvements, whatSourcesRestOn);
+  const market = answer.market.filter(({ source }) => isQuoteInAnsweredFetch(source, fetches));
   return {
     kind: "passed",
-    answer: { ...answer, decided: points },
-    pointsWithSourceNotFound,
+    answer: {
+      ...answer,
+      decided: points.entriesWithRealSource,
+      improvements: improvements.entriesWithRealSource,
+      market,
+    },
+    pointsWithSourceNotFound: points.idsWithSourceNotFound,
+    improvementsWithSourceNotFound: improvements.idsWithSourceNotFound,
+    marketEntriesNotFound: answer.market.length - market.length,
     unitsWithManyPoints: namesOfUnitsWithManyPoints(answer),
   };
 }

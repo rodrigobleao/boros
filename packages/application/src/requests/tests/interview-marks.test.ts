@@ -128,6 +128,8 @@ describe("a source that is not real", () => {
       kind: "passed",
       answer: { ...before, decided },
       pointsWithSourceNotFound: ["d2", "d4"],
+      improvementsWithSourceNotFound: [],
+      marketEntriesNotFound: 0,
       unitsWithManyPoints: [],
     });
   });

@@ -26,6 +26,8 @@ function expectPassed(given: GivenInterviewAnswer, streams: string[] = []) {
     kind: "passed",
     answer,
     pointsWithSourceNotFound: [],
+    improvementsWithSourceNotFound: [],
+    marketEntriesNotFound: 0,
     unitsWithManyPoints: [],
   });
 }
