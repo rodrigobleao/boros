@@ -1,6 +1,6 @@
 # Working in this repository
 
-boros is a thin, deterministic control plane over coding agents. This branch is version 0.5, a rewrite of the
+boros is a thin, deterministic control plane over coding agents. This branch is version 0.6, a rewrite of the
 prototype. This file is a map: the rules are enforced by `pnpm verify`, and each failure says how to fix it.
 
 ## Commands
@@ -107,7 +107,7 @@ All the tests run then too, at the forge, which has what they need, and what it 
 ## Git
 
 - The trunk is `main`. Version 0.4, the prototype that this code replaced, is kept on the branch `v0.4`.
-- Never create a tag `vX.Y.Z`: an installation of version 0.4 would install it. Use `v0.5.0-alpha.N`.
+- Never create a tag `vX.Y.Z`: an installation of version 0.4 would install it. Use `v0.6.0-alpha.N`.
 - Version 1.0 is declared only by the owner, by hand. Never name a release, a tag or a document 1.0.
 - Commits follow Conventional Commits: `feat(kernel): ...`, `fix(verify): ...`, `docs: ...`.
 

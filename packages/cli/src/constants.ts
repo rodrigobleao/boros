@@ -1,7 +1,7 @@
 import { MIN_COMMIT_PREFIX_CHARS } from "@boros/kernel";
 
 /** The version of this boros. A release takes its number from the tag it is built from. */
-export const VERSION = "0.5.0-alpha.0";
+export const VERSION = "0.6.0-alpha.1";
 
 /** The file that says who may call the API, in the data folder, unless another is named. */
 export const ACCESS_FILE = "access.yaml";

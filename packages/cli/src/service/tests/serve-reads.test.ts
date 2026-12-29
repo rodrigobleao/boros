@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 describe("a boros that serves", () => {
-  it("says the version and the commit of its code, and since when it serves", async () => {
+  it("says the version and the commit of its code, and since when it serves, and its document says that version", async () => {
     const clock = handClock(START_MS);
     const app = testApplication({ clock, startConditions: { borosCommit: COMMIT } });
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
@@ -47,11 +47,13 @@ describe("a boros that serves", () => {
 
     const answered = await fetch(`${serving.url}/v1/service`, { headers: authorized });
     expect(ServiceSchema.parse(await answered.json())).toMatchObject({
-      version: VERSION,
+      version: "0.6.0-alpha.1",
       commit: COMMIT,
       servingSince: START_MS,
       at: START_MS + 500,
     });
+    const document = await fetch(`${serving.url}/v1/openapi.json`);
+    expect(await document.json()).toMatchObject({ info: { title: "boros", version: "0.6.0-alpha.1" } });
   });
 
   it("says the commit that the start of a run recorded, and asks git for it once", async () => {

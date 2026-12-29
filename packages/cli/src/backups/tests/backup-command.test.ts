@@ -36,7 +36,7 @@ function boros(...args: string[]) {
 
 describe("boros backup, from the command line", () => {
   it(
-    "backs up the database with the repository of the project, at the time of the clock",
+    "backs up the database with the repository of the project, at the time of the clock, and says its version",
     () => {
       expect(boros("submit", "request.json", ...withProject).status).toBe(EXIT_OK);
       const asked = Date.now();
@@ -45,8 +45,13 @@ describe("boros backup, from the command line", () => {
       expect(made.status).toBe(EXIT_OK);
       expect(made.stdout).toMatch(/^backed up 1 streams and [0-9]+ events to /);
       const manifest = z
-        .object({ madeAt: z.iso.datetime(), repositories: z.array(z.object({ project: z.string() })) })
+        .object({
+          boros: z.string(),
+          madeAt: z.iso.datetime(),
+          repositories: z.array(z.object({ project: z.string() })),
+        })
         .parse(JSON.parse(readFileSync(join(installed.folder, "out", "backup.json"), "utf8")));
+      expect(manifest.boros).toBe("0.6.0-alpha.1");
       expect(Date.parse(manifest.madeAt)).toBeGreaterThanOrEqual(asked);
       expect(Date.parse(manifest.madeAt)).toBeLessThanOrEqual(Date.now());
       // The command bundles the repository of the project too, as the backups of serve do not.

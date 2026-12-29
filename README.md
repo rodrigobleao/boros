@@ -33,7 +33,7 @@ is left open](docs/threat-model.md); [the scope, the targets and what is still o
 
 ## Status
 
-This is version 0.5: a rewrite of the prototype, version 0.4, which is kept on the branch `v0.4`. To get
+This is version 0.6: a rewrite of the prototype, version 0.4, which is kept on the branch `v0.4`. To get
 this version, clone the repository: `git clone <the address of this repository> boros`. Version 1.0 is the
 release that the owner declares stable, by hand, and nothing here is named 1.0 before that.
 

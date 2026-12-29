@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { releaseNameInPathFindings, releaseNameInTitleFindings } from "../release-names.ts";
 
 const FIX =
-  "Name it after what it holds, or after a version that exists, such as 0.5.0-alpha.N. The owner names 1.0 when they declare it.";
+  "Name it after what it holds, or after a version that exists, such as 0.6.0-alpha.1. The owner names 1.0 when they declare it.";
 
 function refusedPaths(paths: readonly string[]): string[] {
   return paths.flatMap(releaseNameInPathFindings).map((finding) => finding.where);
