@@ -106,7 +106,8 @@ const answersOfEverySize: fc.Arbitrary<GivenInterviewAnswer> = fc
         3,
       ),
     }),
-  );
+  )
+  .map(givenInterviewAnswer);
 
 const answersWithAnIntentAroundItsLimit: fc.Arbitrary<GivenInterviewAnswer> = fc
   .record({ statements: fc.integer({ min: 1, max: 6 }), whyChars: fc.integer({ min: 192, max: 196 }) })
@@ -194,6 +195,7 @@ function fieldsToCut(answer: GivenInterviewAnswer): string[] {
 function answerExpectedOf(given: GivenInterviewAnswer) {
   const { understood, said = [], behaviour, decided, out = [], units, unsettled } = given;
   return {
+    ...given,
     understood: fitTo(understood, 500),
     said: said.slice(0, 10).map((text) => fitTo(text, 200)),
     behaviour: behaviour.map((text, n) => ({ id: `b${n + 1}`, statement: fitTo(text, 300) })),
