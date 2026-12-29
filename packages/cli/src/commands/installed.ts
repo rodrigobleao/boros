@@ -11,6 +11,7 @@ export const READ_OR_STEER_COMMANDS: ReadonlySet<string> = new Set([
   "report",
   "summary",
   "history",
+  "issues",
   "quota",
   "cancel",
   "resume",

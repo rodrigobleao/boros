@@ -48,7 +48,7 @@ What a program is told:
 
 - `--json` prints one line: the value that the front of the application answers for that reading, the same that the API answers.
 - So `history --json` prints event views and `status --json` prints the views of the streams, never an event in the log's own shape.
-- The commands that read are `status`, `report`, `summary`, `history`, `quota` and `doctor`; a test over the table refuses one without the flag.
+- The commands that read are `status`, `report`, `summary`, `history`, `issues`, `quota` and `doctor`; a test over the table refuses one without the flag.
 - Under `--json` an instant, a duration and an amount stay the numbers they are, and a reason stays its identifier.
 
 The forms, in `packages/cli/src/shared/format.ts`:

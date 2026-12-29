@@ -1,0 +1,118 @@
+import { type ProjectConfig, ProjectConfigSchema, type Work } from "@boros/application";
+import {
+  directoryOf,
+  issuesUnderReading,
+  parkedStream,
+  RecordedTroubles,
+  worthDoing,
+} from "@boros/application/testing";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { DailyReadings } from "../daily-readings.ts";
+import { IssueReadings } from "../issue-readings.ts";
+import { ReadingsInTurn } from "../readings-in-turn.ts";
+
+const BEFORE_THE_HOUR_READ = Date.parse("2026-12-28T06:00:00.000Z");
+const RUN_OF_ISSUES = /^propose-issues-/;
+const RUN_OF_DAYS = /^propose-\d+-1$/;
+const OF_DAYS = "the daily reading of the project shop";
+const OF_ISSUES = "the reading of the open issues of the project shop";
+
+async function shopWithBothReadingsDue(keys: { improve?: object | undefined } = { improve: {} }) {
+  const under = issuesUnderReading({ issues: 1 });
+  const project: ProjectConfig = ProjectConfigSchema.parse({ ...under.project, ...keys });
+  const troubles = new RecordedTroubles();
+  const app = { ...under.app, troubles, projects: directoryOf(project) };
+  await app.store.transaction((tx) => tx.append(parkedStream("books", BEFORE_THE_HOUR_READ)));
+  const answers = { issues: [{ number: 1, answer: worthDoing() }], findings: [], unexplained: [] };
+  app.world.onPropose = () => answers;
+  const runs = () => under.asked().map(({ run }) => run.id);
+  return { ...under, app, project, troubles, runs, answers };
+}
+
+function readingsOf(app: Awaited<ReturnType<typeof shopWithBothReadingsDue>>["app"]) {
+  const turns = new ReadingsInTurn(app);
+  const daily = new DailyReadings(app, turns);
+  const issues = new IssueReadings(app, turns);
+  return { daily: () => daily.takeDueReadings(), issues: () => issues.readDueIssues() };
+}
+
+const leftByDeadBoros = (id: string): Work => ({
+  kind: "run",
+  ref: { stream: StreamIdSchema.parse("shop"), id: EffectIdSchema.parse(id) },
+});
+
+describe("the daily reading and the reading of the issues of one project", () => {
+  it.each([
+    ["daily", "issues", RUN_OF_DAYS, RUN_OF_ISSUES, OF_ISSUES],
+    ["issues", "daily", RUN_OF_ISSUES, RUN_OF_DAYS, OF_DAYS],
+  ] as const)(
+    "go one at a time: while the %s one is under way the %s one does not start, tells nothing, and comes at a later look",
+    async (first, second, runOfFirst, runOfSecond, subjectOfSecond) => {
+      const { app, runs, troubles, answers } = await shopWithBothReadingsDue();
+      const readings = readingsOf(app);
+      const held = Promise.withResolvers<object>();
+      app.world.onPropose = () => held.promise;
+      const underWay = readings[first]();
+      await readings[second]();
+      await expect.poll(runs).toEqual([expect.stringMatching(runOfFirst)]);
+      await readings[second]();
+      expect(runs()).toHaveLength(1);
+      expect(troubles.told).toEqual([]);
+
+      app.world.onPropose = () => answers;
+      held.resolve(answers);
+      await underWay;
+      await readings[second]();
+      expect(runs()).toEqual([expect.stringMatching(runOfFirst), expect.stringMatching(runOfSecond)]);
+      expect(troubles.told.at(-1)).toEqual({ about: subjectOfSecond, wrong: [] });
+    },
+  );
+
+  it.each([
+    ["daily", "propose-issues-5-1", "propose-5-1"],
+    ["issues", "propose-5-1", "propose-issues-5-1"],
+  ] as const)(
+    "do not start while a run of the other, left by a boros that died, is under way: the %s one",
+    async (kind, runOfOther, ownRun) => {
+      const { app, runs } = await shopWithBothReadingsDue();
+      let left = [leftByDeadBoros(runOfOther)];
+      const underWay = { ...app.underWay, list: async () => left };
+      const readings = readingsOf({ ...app, underWay });
+      await readings[kind]();
+      expect(runs()).toEqual([]);
+      left = [leftByDeadBoros(ownRun)];
+      await readings[kind]();
+      expect(runs()).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["daily", "In the project shop: The days were not read. No list."],
+    ["issues", "In the project shop: The open issues were not read. No list."],
+  ] as const)(
+    "tell as a trouble that what is under way could not be listed, and are taken once it can: the %s one",
+    async (kind, words) => {
+      const { app, runs, troubles } = await shopWithBothReadingsDue();
+      let fails = true;
+      const list = async (): Promise<Work[]> => {
+        if (fails) throw new Error("No list.");
+        return [];
+      };
+      const readings = readingsOf({ ...app, underWay: { ...app.underWay, list } });
+      await readings[kind]();
+      expect(troubles.told).toEqual([{ about: kind === "daily" ? OF_DAYS : OF_ISSUES, wrong: [words] }]);
+      expect(runs()).toEqual([]);
+      fails = false;
+      await readings[kind]();
+      expect(runs()).toHaveLength(1);
+    },
+  );
+
+  it("ask what is under way for a project that has both alone", async () => {
+    const { app, runs } = await shopWithBothReadingsDue({ improve: undefined });
+    const list = () => Promise.reject(new Error("No list."));
+    await readingsOf({ ...app, underWay: { ...app.underWay, list } }).issues();
+    expect(runs()).toHaveLength(1);
+  });
+});

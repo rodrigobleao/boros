@@ -1,0 +1,366 @@
+{
+  "type": "object",
+  "properties": {
+    "issues": {
+      "type": "array",
+      "description": "One entry for each issue that you were given to read",
+      "items": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "description": "The number of the issue"
+          },
+          "answer": {
+            "description": "What you found of the issue, as one of these kinds",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["done"]
+                  },
+                  "commit": {
+                    "type": "string",
+                    "description": "The id of the commit of the trunk that did it"
+                  },
+                  "points": {
+                    "type": "array",
+                    "description": "Each thing that the issue asks, all of them, with what shows that it is there. Leave the proof out of one that nothing shows: the issue is then partly done",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "point": {
+                          "type": "string",
+                          "description": "One thing that the issue asks, in a sentence"
+                        },
+                        "proof": {
+                          "type": "object",
+                          "properties": {
+                            "file": {
+                              "type": "string",
+                              "description": "The path of the file, from the top of the repository"
+                            },
+                            "quote": {
+                              "type": "string",
+                              "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                            }
+                          },
+                          "required": ["file", "quote"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["point"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["kind", "commit", "points"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["partly_done"]
+                  },
+                  "commit": {
+                    "type": "string",
+                    "description": "The id of the commit of the trunk that did it"
+                  },
+                  "points": {
+                    "type": "array",
+                    "description": "Each thing that is there, with what shows it",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "point": {
+                          "type": "string",
+                          "description": "One thing that the issue asks, in a sentence"
+                        },
+                        "proof": {
+                          "type": "object",
+                          "properties": {
+                            "file": {
+                              "type": "string",
+                              "description": "The path of the file, from the top of the repository"
+                            },
+                            "quote": {
+                              "type": "string",
+                              "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                            }
+                          },
+                          "required": ["file", "quote"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["point", "proof"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "missing": {
+                    "type": "array",
+                    "description": "What is missing, one entry for each thing",
+                    "items": {
+                      "type": "string",
+                      "description": "One sentence"
+                    }
+                  }
+                },
+                "required": ["kind", "commit", "points", "missing"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["same_as"]
+                  },
+                  "issue": {
+                    "type": "integer",
+                    "description": "The number of the other open issue"
+                  },
+                  "adds": {
+                    "type": "string",
+                    "description": "What this issue adds to the other one. Leave it out when it adds nothing"
+                  }
+                },
+                "required": ["kind", "issue"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["out_of_date"]
+                  },
+                  "changed": {
+                    "type": "string",
+                    "description": "What changed since the issue was written"
+                  },
+                  "proof": {
+                    "description": "What shows the change: a file with a quote, or a commit of the trunk",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["file"]
+                          },
+                          "file": {
+                            "type": "string",
+                            "description": "The path of the file, from the top of the repository"
+                          },
+                          "quote": {
+                            "type": "string",
+                            "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                          }
+                        },
+                        "required": ["kind", "file", "quote"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["commit"]
+                          },
+                          "commit": {
+                            "type": "string",
+                            "description": "The id of the commit of the trunk"
+                          }
+                        },
+                        "required": ["kind", "commit"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": ["kind", "changed", "proof"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["too_large"]
+                  },
+                  "parts": {
+                    "type": "array",
+                    "description": "How to divide it: two parts at least, each of which can enter the trunk alone",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "description": "The title of the part"
+                        },
+                        "trueWhenDone": {
+                          "type": "string",
+                          "description": "What is true when the part is done"
+                        }
+                      },
+                      "required": ["title", "trueWhenDone"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["kind", "parts"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["needs_decision"]
+                  },
+                  "question": {
+                    "type": "string",
+                    "description": "What the owner has to decide"
+                  },
+                  "choices": {
+                    "type": "array",
+                    "description": "What can be chosen, two choices at least",
+                    "items": {
+                      "type": "string",
+                      "description": "One choice, and what follows from it"
+                    }
+                  },
+                  "wouldChoose": {
+                    "type": "string",
+                    "description": "What you would choose, and why"
+                  }
+                },
+                "required": ["kind", "question", "choices", "wouldChoose"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["worth_doing"]
+                  },
+                  "work": {
+                    "type": "string",
+                    "enum": ["defect", "improvement", "clean_up"]
+                  },
+                  "worth": {
+                    "type": "string",
+                    "description": "What it is worth, in one or two sentences"
+                  },
+                  "trouble": {
+                    "description": "How often the trouble that the issue is about showed in the log or in the history of the trunk",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["seen"]
+                          },
+                          "times": {
+                            "type": "integer",
+                            "description": "How many times it showed"
+                          },
+                          "where": {
+                            "type": "string",
+                            "description": "Where you saw it, and over how long"
+                          }
+                        },
+                        "required": ["kind", "times", "where"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["no_case"]
+                          },
+                          "costOfOneCase": {
+                            "type": "string",
+                            "description": "What one case would cost"
+                          }
+                        },
+                        "required": ["kind", "costOfOneCase"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "harm": {
+                    "type": "string",
+                    "description": "The harm of carrying it out as it is written. Leave it out when there is none"
+                  },
+                  "comesAfter": {
+                    "type": "array",
+                    "description": "The numbers of the open issues that have to be done first",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "files": {
+                    "type": "array",
+                    "description": "The files that the work would touch",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "description": "The path of the file, from the top of the repository"
+                        },
+                        "isNew": {
+                          "type": "boolean",
+                          "description": "Whether the work would make the file, which is not there yet"
+                        }
+                      },
+                      "required": ["path", "isNew"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "size": {
+                    "type": "string",
+                    "enum": ["small", "medium", "large"]
+                  },
+                  "request": {
+                    "type": "string",
+                    "description": "The issue written again as a request that boros can carry out, 2000 characters at most, ending with the reference to the issue, as Refs #12"
+                  }
+                },
+                "required": ["kind", "work", "worth", "trouble", "comesAfter", "files", "size", "request"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "suggestion": {
+            "type": "object",
+            "properties": {
+              "better": {
+                "type": "string",
+                "description": "A better way than the one that the issue asks for"
+              },
+              "why": {
+                "type": "string",
+                "description": "Why it is better"
+              }
+            },
+            "required": ["better", "why"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["number", "answer"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["issues"],
+  "additionalProperties": false
+}

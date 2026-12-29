@@ -5,6 +5,7 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
+import { z } from "zod";
 import { EXIT_USAGE, USAGE } from "../constants.ts";
 
 /**
@@ -33,6 +34,21 @@ export function streamGiven(written: string | undefined): Given<StreamId> {
 export function commitGiven(written: string): Given<string> {
   const parsed = CommitPrefixSchema.safeParse(written);
   return parsed.success ? { kind: "read", value: parsed.data } : { kind: "refused", why: COMMIT_RULE };
+}
+
+const IssueNumberGivenSchema = z
+  .string()
+  .regex(/^#?[1-9][0-9]{0,8}$/)
+  .transform((written) => Number(written.replace("#", "")));
+
+export function issueNumberGiven(written: string | undefined): Given<number> {
+  if (written === undefined) return { kind: "missing" };
+  const parsed = IssueNumberGivenSchema.safeParse(written);
+  if (parsed.success) return { kind: "read", value: parsed.data };
+  return {
+    kind: "refused",
+    why: `${JSON.stringify(written)} is not the number of an issue: issues takes a whole number, as in boros issues 12`,
+  };
 }
 
 /** Says how boros is used: the command does not exist, or something it needs was left out. */

@@ -9,12 +9,14 @@ import type { Application, Clock, Disk, IdSource, WorkStore } from "../ports.ts"
 import type { ProjectConfig } from "../project/project.ts";
 import type { Quotas } from "../reports/quota.ts";
 import type { Inbox } from "../service/inbox.ts";
+import type { OpenIssues } from "../service/open-issues.ts";
 import { FakeChecks } from "./checks.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
 import { FakeCodeOfBoros } from "./code-of-boros.ts";
 import { FakeDisk } from "./disk.ts";
 import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
+import { FakeOpenIssues } from "./open-issues.ts";
 import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 import { FakeRecords } from "./records.ts";
 import { FakeRehearsalTurns } from "./rehearsal-turns.ts";
@@ -29,6 +31,17 @@ export type TestApplication = Application & {
   readonly rehearsalTurns: FakeRehearsalTurns;
 };
 
+type PlacesOutside = Pick<Application, "inbox" | "openIssues" | "checks" | "records">;
+
+function fakePlacesOutside(given: Partial<PlacesOutside>): PlacesOutside {
+  return {
+    inbox: given.inbox ?? new FakeInbox(),
+    openIssues: given.openIssues ?? new FakeOpenIssues(),
+    checks: given.checks ?? new FakeChecks(),
+    records: given.records ?? new FakeRecords(),
+  };
+}
+
 /** An application over a store and a fake world, with a repeatable clock and repeatable ids. */
 export function testApplication(parts: {
   store?: WorkStore;
@@ -39,6 +52,7 @@ export function testApplication(parts: {
   clock?: Clock;
   project?: ProjectConfig;
   inbox?: Inbox;
+  openIssues?: OpenIssues;
   checks?: RemoteChecks;
   records?: ChangeRecords;
   troubles?: Troubles;
@@ -63,9 +77,7 @@ export function testApplication(parts: {
     underWay: world,
     notifier: world,
     codeMap: world,
-    inbox: parts.inbox ?? new FakeInbox(),
-    checks: parts.checks ?? new FakeChecks(),
-    records: parts.records ?? new FakeRecords(),
+    ...fakePlacesOutside(parts),
     troubles: parts.troubles ?? new RecordedTroubles(),
     // The runtime of these tests has no quota that anything reads, unless a test hands one in.
     quotas: parts.quotas ?? { read: async () => undefined },
@@ -77,6 +89,7 @@ export function testApplication(parts: {
       review: "Leave style to the linter.",
       propose: "Propose the smallest change.",
       diagnose: "Say the cause, and show it.",
+      issues: "Take each issue apart.",
     },
     isolation: IsolationSchema.parse({}),
     parts: [],

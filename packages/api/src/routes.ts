@@ -1,4 +1,5 @@
 import {
+  IssuesFoundSchema,
   ServiceSchema,
   type StoredEvent,
   WorkReportSchema,
@@ -22,7 +23,14 @@ import {
   submitWork,
   summarizeWork,
 } from "./handlers.ts";
-import { describeService, listProjects, ProjectsSchema, QuotaSchema, readQuota } from "./reads.ts";
+import {
+  describeService,
+  listIssuesFound,
+  listProjects,
+  ProjectsSchema,
+  QuotaSchema,
+  readQuota,
+} from "./reads.ts";
 import type { Route } from "./route.ts";
 import { AuthorizeSchema, authorizeStream, CancelSchema, cancelStream, resumeStream } from "./steering.ts";
 import { StreamViewSchema } from "./views.ts";
@@ -169,6 +177,16 @@ export const ROUTES: readonly Route[] = [
     status: OK,
     answers: WorkSummarySchema,
     handle: summarizeWork,
+  },
+  {
+    method: "GET",
+    path: "/projects/{project}/issues",
+    id: "listIssuesFound",
+    summary:
+      "Says what the readings of the open issues of a project found of each: done, partly done, the same as another, out of date, too large, waiting for a decision of the owner, worth doing or not known, with what shows it, whether the answer still stands, how many issues wait to be read and what the readings of the last days consumed. It asks the forge which issues are open, for a project whose file has them read. It starts no reading and changes no issue.",
+    status: OK,
+    answers: IssuesFoundSchema,
+    handle: listIssuesFound,
   },
   {
     method: "GET",

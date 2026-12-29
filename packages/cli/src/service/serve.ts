@@ -16,7 +16,9 @@ import {
   takeReadyCopyOrElse,
 } from "../updates/self-updates.ts";
 import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "./daily-readings.ts";
+import { ISSUES_LOOK_EVERY_MS, IssueReadings } from "./issue-readings.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
+import { ReadingsInTurn } from "./readings-in-turn.ts";
 import { Shelvings } from "./shelvings.ts";
 import { startWakeTimer, Wakes } from "./wakes.ts";
 import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts";
@@ -38,6 +40,7 @@ export const USUAL_PACES = [
   WATCHING_EVERY_MS,
   SERVING_WATCH,
   BACKUP_LOOK_EVERY_MS,
+  ISSUES_LOOK_EVERY_MS,
 ] as const;
 
 export function loadAccess(path: string): AccessFile {
@@ -123,6 +126,7 @@ export async function serve(
   watchingEveryMs: number = WATCHING_EVERY_MS,
   watching: Watching = SERVING_WATCH,
   backupLookEveryMs: number = BACKUP_LOOK_EVERY_MS,
+  issuesLookEveryMs: number = ISSUES_LOOK_EVERY_MS,
   followedTrunk?: TrunkFollowedWhileServing,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
@@ -161,7 +165,9 @@ export async function serve(
       const url = await listening(server, host, port);
       // What is asked of the projects outside boros is read now and then, and wakes the work.
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
-      const dailyReadings = new DailyReadings(app).lookEvery(dailyReadingLookEveryMs);
+      const turns = new ReadingsInTurn(app);
+      const dailyReadings = new DailyReadings(app, turns).lookEvery(dailyReadingLookEveryMs);
+      const issueReadings = new IssueReadings(app, turns).lookEvery(issuesLookEveryMs);
       // And what another process wrote to the store, which nothing else would tell this one.
       const logWatch = watchTheLog(app, watchingEveryMs, () => wakes.wake());
       // And the database is backed up when its daily backup is due.
@@ -178,6 +184,7 @@ export async function serve(
           const ended = Promise.all([
             readings.stop(),
             dailyReadings.stop(),
+            issueReadings.stop(),
             logWatch.stop(),
             backups?.stop(),
             trunkLooks?.stop(),

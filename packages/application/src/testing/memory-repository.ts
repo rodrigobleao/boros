@@ -26,6 +26,8 @@ const BEFORE_OURS = "<<<<<<< the trunk\n";
 const BETWEEN = "=======\n";
 const AFTER_THEIRS = ">>>>>>> the stream\n";
 
+const SHORTENED_COMMIT_ID = /^[0-9a-f]{7,40}$/;
+
 /** What a file says. One that is not there says nothing, like one that is empty. */
 export function said(files: Files, path: string): string {
   return files.get(path) ?? "";
@@ -111,6 +113,17 @@ export class MemoryRepository {
   /** Whether one commit has another among the commits it grew from, or is that commit. */
   isAncestor(ancestor: CommitId, descendant: CommitId): boolean {
     return this.known(descendant).line.includes(ancestor);
+  }
+
+  findCommitOnLine(named: string, tip: CommitId): CommitId | undefined {
+    if (!SHORTENED_COMMIT_ID.test(named)) return undefined;
+    const found = this.known(tip).line.filter((commit) => commit.startsWith(named));
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  listPathsChangedOnLine(since: CommitId, tip: CommitId): readonly string[] | undefined {
+    if (!this.isAncestor(since, tip)) return undefined;
+    return changeBetween(this.filesOf(since), this.filesOf(tip)).paths;
   }
 
   /** Where the line of a commit left the trunk: the newest commit that both grew from. */

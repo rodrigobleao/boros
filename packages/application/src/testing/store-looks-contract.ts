@@ -1,4 +1,5 @@
 import {
+  CommitIdSchema,
   EffectIdSchema,
   InstantSchema,
   NO_USAGE,
@@ -8,6 +9,7 @@ import {
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { Awaitable, Origin, WorkStore } from "../ports.ts";
+import type { IssuesReading } from "../reports/issue-answer.ts";
 import type { Look } from "../reports/look.ts";
 import type { Reading } from "../reports/reading.ts";
 import type { Signal } from "../reports/signal.ts";
@@ -59,6 +61,38 @@ const READING_WITH_A_FINDING: Reading = {
     },
   ],
   unexplained: [signalOfReading],
+};
+
+const issueAsked = {
+  number: 7,
+  title: "Sell books",
+  page: "https://github.com/acme/shop/issues/7",
+  changedAt: InstantSchema.parse(3),
+  digest: "the-digest-of-the-issue",
+};
+const commit = CommitIdSchema.parse("a".repeat(40));
+const ISSUES_ASKED: IssuesReading = { kind: "asked", round: "issues-1", commit, issues: [issueAsked] };
+const ISSUES_READ: IssuesReading = {
+  kind: "read",
+  round: "issues-1",
+  commit,
+  issues: [
+    {
+      ...issueAsked,
+      answer: { kind: "same_as", issue: 8, adds: "The price." },
+      suggestion: { better: "Sell maps.", why: "More people ask for them." },
+    },
+  ],
+};
+const ISSUES_PUT_OFF: IssuesReading = {
+  kind: "put_off",
+  round: "issues-2",
+  until: InstantSchema.parse(9),
+  why: "Out of quota.",
+};
+const ISSUES_UNCHANGED: IssuesReading = {
+  kind: "unchanged",
+  issues: [{ number: 7, changedAt: InstantSchema.parse(5) }],
 };
 
 const record = (store: WorkStore, ...looks: Look[]) =>
@@ -113,6 +147,17 @@ export function describeLooks(
       const looks = await looksIn(store);
       expect(looks).toEqual([look("propose-30-0-1", 2), quiet, read]);
       expect(looks[0]).not.toHaveProperty("reading");
+      await store.close();
+    });
+
+    it("gives back whole what was asked, found, put off and compared of the open issues", async () => {
+      const store = await open();
+      const issues = [ISSUES_ASKED, ISSUES_READ, ISSUES_PUT_OFF, ISSUES_UNCHANGED];
+      const recorded = issues.map((each, index) => ({ ...look(`propose-issues-${index}`, 4), issues: each }));
+      await record(store, look("propose-30-0-1", 2), ...recorded);
+      const [before, ...looks] = await looksIn(store);
+      expect(looks).toEqual(recorded);
+      expect(before?.issues).toBeUndefined();
       await store.close();
     });
 

@@ -18,7 +18,7 @@ const FILES_THAT_ASK_FOR_PART_OF_BOROS = [
   "packages/kernel/src/work/part-of-boros.ts",
 ];
 
-export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string[]>> = {
+export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief | "read_issues", readonly string[]>> = {
   review: [
     "packages/cli/skills/review.md",
     "packages/application/src/review/carry-out-review.ts",
@@ -106,12 +106,13 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string
   propose: [
     "packages/cli/skills/propose.md",
     "packages/application/src/improve/daily-reading.ts",
-    "packages/application/src/improve/rounds-of-asking.ts",
+    "packages/application/src/rounds/rounds-of-asking.ts",
     "packages/application/src/improve/reading-brief.ts",
     "packages/application/src/improve/reading-histories.ts",
     "packages/application/src/improve/reading-mends.ts",
     "packages/application/src/improve/reading-answer.ts",
-    "packages/application/src/improve/trunk-told.ts",
+    "packages/application/src/rounds/trunk-told.ts",
+    "packages/application/src/rounds/streams-told.ts",
     "packages/application/src/reports/signal.ts",
     "packages/application/src/reports/reading.ts",
     "packages/application/src/recovery/analyst-brief.ts",
@@ -123,5 +124,19 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief, readonly string
     "packages/application/src/shared/text.ts",
     "packages/application/src/agent/ask-runtime.ts",
     "packages/kernel/src/work/decision.ts",
+  ],
+  read_issues: [
+    "packages/cli/skills/issues.md",
+    "packages/application/src/issues/issues-reading.ts",
+    "packages/application/src/rounds/rounds-of-asking.ts",
+    "packages/application/src/issues/issues-brief.ts",
+    "packages/application/src/issues/issues-counts.ts",
+    "packages/application/src/issues/issues-answer.ts",
+    "packages/application/src/rounds/trunk-told.ts",
+    "packages/application/src/rounds/streams-told.ts",
+    "packages/application/src/reports/issue-answer.ts",
+    "packages/kernel/src/work/plan.ts",
+    "packages/application/src/shared/text.ts",
+    "packages/application/src/agent/ask-runtime.ts",
   ],
 };

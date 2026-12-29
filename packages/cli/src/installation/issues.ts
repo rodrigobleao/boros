@@ -1,5 +1,11 @@
 import { type Application, type Notifier, saidBy, type Troubles } from "@boros/application";
-import { GITHUB_API, GitHubChecks, GitHubIssues, GitHubPullRequests } from "@boros/issues-github";
+import {
+  GITHUB_API,
+  GitHubChecks,
+  GitHubIssues,
+  GitHubOpenIssues,
+  GitHubPullRequests,
+} from "@boros/issues-github";
 
 /**
  * The variable that names another address for the API of GitHub. It is for the tests of boros,
@@ -71,7 +77,7 @@ export function withGitHub(
   notifier: Notifier,
   troubles: Troubles,
   environment: Readonly<Record<string, string | undefined>> = process.env,
-): Pick<Application, "notifier" | "inbox" | "checks" | "records"> {
+): Pick<Application, "notifier" | "inbox" | "openIssues" | "checks" | "records"> {
   const api = apiFrom(environment);
   const issues = new GitHubIssues({ api, troubles });
   return {
@@ -80,6 +86,7 @@ export function withGitHub(
       { name: "the issues of GitHub", notifier: issues },
     ]),
     inbox: issues,
+    openIssues: new GitHubOpenIssues({ api }),
     checks: new GitHubChecks({ api }),
     records: new GitHubPullRequests({ api }),
   };

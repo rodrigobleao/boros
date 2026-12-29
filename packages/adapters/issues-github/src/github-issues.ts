@@ -28,7 +28,7 @@ import { visibleTextOf } from "./visible.ts";
  * An issue as GitHub lists it, down to what boros reads of it. A pull request is listed among the
  * issues, and says that it is one.
  */
-const IssueSchema = z.object({
+export const IssueSchema = z.object({
   number: z.number().int().positive(),
   state: z.string(),
   title: z.string(),
@@ -61,7 +61,28 @@ export type GitHubIssuesOptions = {
   readonly troubles?: Troubles;
 };
 
-type Ways = Required<Omit<GitHubIssuesOptions, "troubles">>;
+export type WaysToGitHub = Required<Omit<GitHubIssuesOptions, "troubles">>;
+
+export function chooseWaysToGitHub({
+  api = GITHUB_API,
+  timeoutMs = CALL_TIMEOUT_MS,
+  credentialTimeoutMs = CREDENTIAL_TIMEOUT_MS,
+  pageSize = PAGE_SIZE,
+  maxPages = MAX_PAGES,
+  machine = process.env,
+}: Omit<GitHubIssuesOptions, "troubles">): WaysToGitHub {
+  return { api, timeoutMs, credentialTimeoutMs, pageSize, maxPages, machine };
+}
+
+export async function reachIssuesOf(project: ProjectConfig, ways: WaysToGitHub): Promise<Reach & Paging> {
+  const program = project.remote?.credentials;
+  if (program === undefined) {
+    throw new Error(`The project ${project.id} names no program that hands over the secret of github.com.`);
+  }
+  const { machine, credentialTimeoutMs, ...rest } = ways;
+  const token = await tokenFrom(program, { machine, timeoutMs: credentialTimeoutMs });
+  return { ...rest, token };
+}
 
 /**
  * Whether an issue asks for work: it is open, it is no pull request, and it carries the label of
@@ -134,43 +155,21 @@ async function say(reach: Reach & Paging, place: string, mark: string, text: str
  * nothing.
  */
 export class GitHubIssues implements Inbox, Notifier {
-  private readonly ways: Ways;
+  private readonly ways: WaysToGitHub;
   private readonly troubles: Troubles | undefined;
   /** The issues that are known to say that they were taken. GitHub is not asked about them again. */
   private readonly told = new Set<string>();
 
-  constructor({
-    api = GITHUB_API,
-    timeoutMs = CALL_TIMEOUT_MS,
-    credentialTimeoutMs = CREDENTIAL_TIMEOUT_MS,
-    pageSize = PAGE_SIZE,
-    maxPages = MAX_PAGES,
-    machine = process.env,
-    troubles,
-  }: GitHubIssuesOptions = {}) {
-    this.ways = { api, timeoutMs, credentialTimeoutMs, pageSize, maxPages, machine };
+  constructor({ troubles, ...ways }: GitHubIssuesOptions = {}) {
+    this.ways = chooseWaysToGitHub(ways);
     this.troubles = troubles;
-  }
-
-  /**
-   * What the calls for a project need. The secret is asked of the program of the project each time
-   * it is needed, and kept nowhere.
-   */
-  private async reach(project: ProjectConfig): Promise<Reach & Paging> {
-    const program = project.remote?.credentials;
-    if (program === undefined) {
-      throw new Error(`The project ${project.id} names no program that hands over the secret of github.com.`);
-    }
-    const { machine, credentialTimeoutMs, ...rest } = this.ways;
-    const token = await tokenFrom(program, { machine, timeoutMs: credentialTimeoutMs });
-    return { ...rest, token };
   }
 
   async waiting(project: ProjectConfig): Promise<WaitingRequest[]> {
     const asked = project.issues;
     if (asked === undefined) return [];
     const { repository, label } = asked;
-    const reach = await this.reach(project);
+    const reach = await reachIssuesOf(project, this.ways);
     // The newest first, so that a list too long to read whole leaves out what was read before.
     const filters = { state: "open", labels: label, sort: "created", direction: "desc" };
     const listed = await listOf(reach, `/repos/${repository}/issues`, filters, IssuesSchema);
@@ -204,7 +203,12 @@ export class GitHubIssues implements Inbox, Notifier {
     if (asked === undefined || issue === undefined) return;
     const place = `/repos/${asked.repository}/issues/${issue}`;
     if (this.told.has(place)) return;
-    await say(await this.reach(project), place, TAKEN_MARK, takenComment(request.stream, request.autonomy));
+    await say(
+      await reachIssuesOf(project, this.ways),
+      place,
+      TAKEN_MARK,
+      takenComment(request.stream, request.autonomy),
+    );
     this.told.add(place);
   }
 
@@ -223,7 +227,7 @@ export class GitHubIssues implements Inbox, Notifier {
     if (notice.openedBy !== commandOf(asked.repository, issue)) return;
     const place = `/repos/${asked.repository}/issues/${issue}`;
     try {
-      const reach = await this.reach(project);
+      const reach = await reachIssuesOf(project, this.ways);
       await say(reach, place, markOf(notice), overComment(notice));
       if (notice.ending !== "merged") return;
       await call(reach, "PATCH", place, JSON.stringify({ state: "closed", state_reason: "completed" }));

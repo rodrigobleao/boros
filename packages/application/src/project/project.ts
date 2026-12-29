@@ -10,6 +10,7 @@ import { z } from "zod";
 import { GeneratedSchema } from "./generated.ts";
 import { ImproveSchema } from "./improve.ts";
 import { NoticesSchema, VARIABLE_NAME } from "./project-notices.ts";
+import { ReadIssuesSchema } from "./read-issues.ts";
 
 /** A gate is a command and its arguments. It is run as given, never through a shell. */
 const MAX_COMMAND_PARTS = 32;
@@ -235,6 +236,7 @@ export const ProjectConfigSchema = z
         repository: z.string().regex(GITHUB_REPOSITORY).max(MAX_REPOSITORY_CHARS),
         label: z.string().regex(ISSUE_LABEL).max(MAX_LABEL_CHARS),
         authors: z.array(z.string().regex(GITHUB_LOGIN).max(MAX_LOGIN_CHARS)).min(1).max(MAX_ISSUE_AUTHORS),
+        read: ReadIssuesSchema.optional(),
       })
       .optional(),
     /**

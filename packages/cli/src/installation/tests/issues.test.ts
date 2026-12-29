@@ -169,6 +169,40 @@ describe("the end of a stream, told in more than one place", () => {
 });
 
 describe("the issues of GitHub, put together", () => {
+  it("are listed with any label for whoever reads what is open", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "boros-issues-"));
+    try {
+      const helper = credentialProgram(folder, "a-secret");
+      const project = ProjectConfigSchema.parse({
+        ...TEST_PROJECT,
+        remote: { url: "https://github.com/acme/shop.git", credentials: helper.program },
+        issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
+      });
+      const issue = {
+        number: 7,
+        state: "open",
+        title: "Sell books",
+        user: { login: "ana" },
+        labels: [],
+        updated_at: "2026-12-28T09:00:00Z",
+      };
+      const asked: string[] = [];
+      vi.stubGlobal("fetch", async (address: string) => {
+        asked.push(address);
+        return new Response(JSON.stringify([issue]), { status: 200 });
+      });
+      const variables = { [GITHUB_API_VARIABLE]: "http://127.0.0.1:8080" };
+      const { openIssues } = withGitHub(listening(), { tell: () => {} }, variables);
+      const { issues } = await openIssues.listOpenIssues(project);
+      expect(issues.map(({ number }) => number)).toEqual([7]);
+      expect(asked).toEqual([
+        "http://127.0.0.1:8080/repos/acme/shop/issues?state=open&sort=created&direction=asc&per_page=100&page=1",
+      ]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it("tell an issue that they read wrong among the troubles that they are given", async () => {
     const folder = mkdtempSync(join(tmpdir(), "boros-issues-"));
     try {

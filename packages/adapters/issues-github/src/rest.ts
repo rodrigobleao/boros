@@ -126,6 +126,15 @@ export async function listOf<Item>(
   filters: Readonly<Record<string, string>>,
   schema: z.ZodType<Item[]>,
 ): Promise<Item[]> {
+  return (await readPagesOfList(reach, path, filters, schema)).items;
+}
+
+export async function readPagesOfList<Item>(
+  reach: Reach & Paging,
+  path: string,
+  filters: Readonly<Record<string, string>>,
+  schema: z.ZodType<Item[]>,
+): Promise<{ readonly items: Item[]; readonly isWhole: boolean }> {
   const all: Item[] = [];
   for (let page = 1; page <= reach.maxPages; page += 1) {
     const query = new URLSearchParams({ ...filters, per_page: String(reach.pageSize), page: String(page) });
@@ -133,7 +142,7 @@ export async function listOf<Item>(
     if (!read.success)
       throw new Error(`GitHub answered GET ${path} with something that is not the list it was asked for.`);
     all.push(...read.data);
-    if (read.data.length < reach.pageSize) break;
+    if (read.data.length < reach.pageSize) return { items: all, isWhole: true };
   }
-  return all;
+  return { items: all, isWhole: false };
 }

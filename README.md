@@ -287,6 +287,13 @@ trunk in one session.
 - **Issues.** `"issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }`: an issue
   with that label, opened by one of those people, becomes the stream `issue-<number>`. boros says there
   that it took it and how it ended, and closes it when the work is in the trunk.
+- **A reading of the open issues.** `"read": { "perDay": 40 }`, inside `issues`, has an agent of
+  `boros serve` read the open issues of those authors, whatever their label, up to that many a day, 40
+  when left out. `boros issues` shows which are done, partly done, repeated, out of date, too large,
+  waiting for a decision or worth doing, and `boros issues <number>` shows one whole: what shows it, and
+  the request written again. A program looks for each proof in the trunk. An issue is read again when its
+  text or the files behind its answer changed. boros closes, changes and starts nothing from it: the
+  owner decides.
 - **Pull requests.** `"pullRequests": { "repository": "acme/shop" }` opens one for each stream, as the
   record of what entered the trunk and why. Nobody approves it, and no stream waits for it.
 - **A daily reading.** `"improve": { "at": "07:00", "zone": "America/New_York" }` has boros read, once a

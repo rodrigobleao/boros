@@ -84,6 +84,13 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   history <stream>        show what happened to one stream, event by event: who asked for it,
                           runs, gates, tier, reviews, why it was parked, and what each session
                           consumed
+  issues [<number>] [--json]
+                          list what an agent found of the open issues of the project, when its file
+                          says read in its issues: how many are open and wait to be read, what the
+                          readings of the last 7 days consumed, and, by kind of answer, each issue
+                          that was read; with a number, the whole answer of that issue, with what
+                          shows it and the request written again; no issue is closed or changed
+                          and no stream is opened from it: the owner decides
   stop                    end the runs and the gates under way; the next run starts them again
   cancel <stream> [--why <text>]
                           stop one stream where it is, and end the work under way for it
@@ -157,7 +164,10 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           cause stopped the queue of the project
   codeMap                 a map of the project for whoever plans a request of it
   reviewNotes             sentences that every review of a change of the project is shown
-  issues                  the GitHub issues where work is asked, by label and by author
+  issues                  the GitHub issues where work is asked, by label and by author;
+                          with read there, an agent also reads the open ones of those
+                          authors, up to perDay a day (40 when left out), and boros issues
+                          shows which are still worth carrying out
   checks                  the checks that the workflows of a GitHub repository run, which
                           a stream must pass there too
   pullRequests            a GitHub pull request for each stream, as the record of what

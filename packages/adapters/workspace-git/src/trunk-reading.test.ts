@@ -99,6 +99,26 @@ describe("the head of the trunk", () => {
   });
 });
 
+describe("a commit that is named by the start of its id", () => {
+  it("is found on the trunk from seven characters on, and not under another name of git", async () => {
+    const named = (name: string) => workspaces.findCommitOnTrunk(alone, name, start);
+    expect(await named(start.slice(0, 7))).toBe(start);
+    expect(await named(start.slice(0, 12))).toBe(start);
+    for (const name of [start.slice(0, 6), `${start}0`, start.toUpperCase(), "main", "HEAD", "-h"]) {
+      expect(await named(name)).toBeUndefined();
+    }
+    const blob = await gitOutput(alone.repository, ["rev-parse", `${start}:README.md`]);
+    expect(await named(blob)).toBeUndefined();
+  });
+
+  it("is the commit that a tag names, when the id is the one of the tag", async () => {
+    await gitOutput(alone.repository, ["tag", "--annotate", "--message", "Sold.", "sold", start]);
+    const tag = await gitOutput(alone.repository, ["rev-parse", "sold"]);
+    expect(tag).not.toBe(start);
+    expect(await workspaces.findCommitOnTrunk(alone, tag, start)).toBe(start);
+  });
+});
+
 describe("a file as the trunk has it", () => {
   it("is read from the copy, which stays where it is until the head of the trunk is asked", async () => {
     const theirs = await pushReadme("Another shop.\n");

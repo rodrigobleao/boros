@@ -10,6 +10,7 @@ const READ_OR_STEER = [
   "report",
   "summary",
   "history",
+  "issues",
   "quota",
   "cancel",
   "resume",

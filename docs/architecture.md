@@ -129,8 +129,10 @@ The rows are the order of the folders, from the top.
 | Row  | Folder         | What lives there                                                                                  |
 | ---- | -------------- | ------------------------------------------------------------------------------------------------- |
 | 1    | `improve`      | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
+| 1    | `issues`       | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
+| 3    | `rounds`       | The runs of no stream, asked in rounds, and what each of them is told of the trunk and streams    |
 | 4    | `planning`     | The run that plans a request: its brief, its answer and its use case                              |
 | 4    | `queue`        | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
 | 4    | `reports`      | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
@@ -288,6 +290,7 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 | `GET /projects/{project}/streams/{stream}/events`         | Every event of a stream: all that `boros history` shows                  |
 | `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards          |
 | `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                  |
+| `GET /projects/{project}/issues`                          | What was found of each open issue: what `boros issues --json` prints     |
 
 - **What is shown of a project** is:
   - its name
@@ -817,6 +820,8 @@ Some things go wrong and stop no work:
 
 - a daily reading that could not be taken, and each finding of one that was dropped
 
+- a reading of the open issues that could not be taken, each answer of one that was dropped, and a list of issues longer than boros reads
+
 - a pull request that could not be opened
 
 - a stream whose log holds an event that cannot be read
@@ -847,7 +852,7 @@ It is not a log: what went well, and what boros is doing, are not said there.
 A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
 The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
-While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst or daily reading starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
+While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst, daily reading or reading of issues starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
 Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out, and so is the wait for the checks at the remote.
 When the first of a line has its gates to run on top of the trunk, they wait for room, and the streams behind it wait with it.
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
@@ -1030,7 +1035,7 @@ Of the rounds of a stream, boros forgets by itself only the last one before the 
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
 
 What a gate printed is recorded with each line that holds a key of a known format replaced by a mark that names its kind, such as `[a key: npm token]`.
-The same is done, before anything is cut, to what a setup or a check at the remote printed and to what an agent said: the summary of a run, why it did not end well, the findings of a review and of a daily reading, and the words of a diagnosis, an analyst and a planner.
+The same is done, before anything is cut, to what a setup or a check at the remote printed and to what an agent said: the summary of a run, why it did not end well, the findings of a review and of a daily reading, the answers about open issues, and the words of a diagnosis, an analyst and a planner.
 Words with no key are recorded as they came, and `docs/threat-model.md` says what is left.
 
 ## Rehearsing the gates on the trunk
@@ -1542,6 +1547,8 @@ The one piece of work that boros asks by itself is for a queue that stopped, as 
   Each part has a length of its own, a constant with a name, and what is left out is said in a line.
   A run that ended without an answer records no reading, so the days stay due, and that end is asked about by `MAX_ROUND_RUNS` runs at most, but for one that goes to the route used while its own is held.
   Nothing is asked while the disk is short.
+  Which route each run of a round goes by is read from the endings of the runs before it and from no clock (`packages/application/src/rounds/propose-route.ts`), so a process that finds the runs of a round again finds the same route for each.
+  A run that failed is asked again by the same route; one that its runtime put off is followed by one on the route, of the two of the proposer, whose hold ends first, and a proposer that names one route alone waits for that one.
 
 - **What a program does with the answer.**
   It keeps `MAX_FINDINGS_OF_READING` findings at most.
@@ -1585,6 +1592,59 @@ A quiet reading is that one line, which says that no agent was asked.
 What an agent or the log said is shown there without what commands a terminal, each text on one line and cut at `MAX_SUMMARY_CHARS`; `--json` and the API give it whole, in `readings`.
 
 `docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and what is not built.
+
+## Reading the open issues
+
+In a project whose file says `read` in its `issues`, an agent reads the open issues, some a day, and says which are still worth carrying out.
+Nothing outside is changed by it: no issue is closed, labelled, commented or opened, and no stream is opened.
+`packages/application/src/issues/issues-reading.ts` takes one run at each call, and one run goes at a time for a project.
+It answers what went wrong and each answer that was dropped, and its caller tells them as a trouble of its own.
+
+- **When it runs.**
+  `boros serve` looks every `ISSUES_LOOK_EVERY_MS` whether a project has issues to read, by `packages/cli/src/service/issue-readings.ts`, and `boros run` never does.
+  A look runs beside the work and holds no place of the policy, so no stream waits for it, and no command and no route starts one.
+  In a project that has both, the daily reading and this one go one at a time, by `packages/cli/src/service/readings-in-turn.ts`: a look that finds the other under way, also in a run left by a boros that died, starts nothing and tells nothing, and the next look asks again.
+
+- **What is listed.**
+  The port `OpenIssues` lists what is open with any label, where `Inbox` lists only what asks for work.
+  It gives the issues opened by one of `authors` and the comments of those alone, so the text of anyone else reaches no agent.
+  The comments are asked for the issues that are about to be read, and once for each time that an issue with an answer moved.
+  One that moved and says what it said, as after a comment of someone who is not in `authors`, is recorded by that look as `unchanged`, with its new instant of change, and no later look compares it until it moves again.
+  A list longer than the adapter reads is told as not whole, and the newest issues are the ones left out.
+
+- **Which are read.**
+  The ones with no answer come first, the oldest first, and then the ones whose answer is out of date, the one read longest ago first.
+  An answer is out of date at once when the title, the text, the labels or a comment that counts changed, which a digest kept with it tells.
+  It is out of date after `DAYS_BEFORE_READ_AGAIN` days when the trunk changed a file that it names as proof or as one to touch, and an answer `done` never is for that cause.
+  A run reads `MAX_ISSUES_OF_A_RUN` at most, and the issues read in the last 24 hours, counted from the log, are never more than `perDay`.
+
+- **What survives a kill.**
+  Before its run starts, a round records which issues it asks about, with their digests, and the commit of the trunk that is read.
+  So a boros that starts again finds the run by its name and judges its answer against that commit, wherever the trunk went since.
+
+- **What the agent is told.**
+  Each issue as one line of JSON, said to be data; the trunk at that commit; the other open issues by number and title; the streams that are open; and what the log counts in `DAYS_COUNTED_FOR_ISSUES` days.
+  It goes by the route and the limits of the daily reading, and waits while the disk is short.
+
+- **What a program does with the answer.**
+  A commit has to be on the trunk, a quote in its file at the commit that was read, an issue that is named has to be open and another one, and a file to touch has to be there or be said to be new.
+  An answer that fails one of these is recorded as `not_known` with the reason, and so is an issue that the agent said nothing of: it counts as read, and is read again after `DAYS_BEFORE_READ_AGAIN` days.
+  A `done` with a point that has no proof is recorded as `partly_done`.
+  A run that failed is asked once more, and then its issues are `not_known`; one that its runtime put off counts for no issue, and a new round asks once the wait is over.
+  A runtime that says until when it holds a run puts the round off at once, until the first of its models is free, and the forge is asked nothing meanwhile; one that says no instant is asked once more first.
+  The newest answer of an issue stands, and the earlier ones stay in the log.
+
+- **What is shown.**
+  `packages/application/src/issues/issues-found.ts` tells what was found, and `boros issues`, its `--json` and `GET /v1/projects/{project}/issues` all answer from it.
+  It asks the forge which issues are open, and leaves out an answer whose issue was closed since.
+  Each open issue has an answer that stands or waits to be read, and one that is `not_known` waits.
+  An answer stands by the same rule that chooses what is read, so the comments of an issue are asked for only when it moved since it was last read or compared, and the head of the trunk only when an answer is old enough to be read again.
+  It records nothing, so an issue that moved is compared at each request until a look of `boros serve` has compared it.
+  When the list cannot be read, every answer is shown and the output says so; when only what changed since cannot be read, no answer is said to stand.
+  A project whose file does not ask for the reading has the forge asked nothing.
+  What the readings consumed is counted over `DAYS_OF_READINGS_COUNTED` days, from every run that was asked.
+  `packages/cli/src/reports/issues-found.ts` prints it without what commands a terminal, each text cut to a line in the list and whole for one issue, and ends by saying that nothing was closed or sent and that the owner decides.
+  The digest that an answer is compared by is not shown.
 
 ## Stopping a stream, and taking it up again
 
@@ -1830,6 +1890,7 @@ It is a projection: nothing is in it that the log does not say, and a stream tha
 
 It keeps three more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
+What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
@@ -2082,7 +2143,7 @@ The service of macOS then starts it again, and the next boros finds what was und
 `GET /v1/service` says the same while boros lives, in `lastPassEndedMsAgo`: how long ago the last pass ended, left out until one has.
 A number that keeps growing says that the work stopped making passes, even while the API answers.
 
-Closing a boros that serves waits for the reading of the inbox, the look for a daily reading, the watch of the log, the backup and the look at its own trunk that are under way, so nothing asks the projects, the inbox or the store for them after it.
+Closing a boros that serves waits for the reading of the inbox, the look for a daily reading, the look for issues to read, the watch of the log, the backup and the look at its own trunk that are under way, so nothing asks the projects, the inbox or the store for them after it.
 The work is watched until then, so a boros that is stuck as it closes ends too.
 It waits for no run of a stream: a run is a job that outlives boros, goes on in its own processes, and the next boros finds it again.
 
@@ -2108,6 +2169,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the inbox: `describeInbox`
 
 - the notifier: `describeNotifier`
+
+- the open issues: `describeOpenIssues`
 
 - the turns to rehearse: `describeRehearsalTurns`
 

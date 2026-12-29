@@ -14,6 +14,12 @@ import { logOf } from "../log/log.ts";
 import type { Application, StoredEvent } from "../ports.ts";
 import type { Improve } from "../project/improve.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import {
+  askInRounds,
+  type RunOfRound,
+  recordRunOfLook,
+  recordRunThatOpenedNothing,
+} from "../rounds/rounds-of-asking.ts";
 import { recordRequest, streamsOf } from "../service/front.ts";
 import { intentOf } from "../service/inbox.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
@@ -26,12 +32,6 @@ import {
   ProposalsAnswerSchema,
   proposeBriefOf,
 } from "./proposal.ts";
-import {
-  askInRounds,
-  type RunOfRound,
-  recordRunOfLook,
-  recordRunThatOpenedNothing,
-} from "./rounds-of-asking.ts";
 
 /**
  * The use case in which boros asks work of a project by itself. A program reads what was measured

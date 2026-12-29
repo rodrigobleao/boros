@@ -76,6 +76,12 @@ describe("the usage text", () => {
     }
   });
 
+  it("says that issues lists what was found of the open issues or shows one whole, and changes nothing", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "consumed issues [<number>] [--json] list what an agent found of the open issues of the project, when its file says read in its issues: how many are open and wait to be read, what the readings of the last 7 days consumed, and, by kind of answer, each issue that was read; with a number, the whole answer of that issue, with what shows it and the request written again; no issue is closed or changed and no stream is opened from it: the owner decides stop ",
+    );
+  });
+
   it("says what put-back goes back to, what it ends and what a boros started by hand needs", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
       " put-back go back to the version of boros that its last update from its own trunk replaced, when the doctor of that version says that it can work here; the commit given up is not tried again, and a newer one is; the boros that works in the data folder is ended, for the service to start it again, and the runs and the gates under way go on; one that was started by hand has to be started again by hand; nothing goes back by itself backup <folder>",

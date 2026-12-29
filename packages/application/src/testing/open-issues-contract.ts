@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import type { ProjectConfig } from "../project/project.ts";
+import type { OpenIssues } from "../service/open-issues.ts";
+import type { WordsOfIssue } from "./open-issues.ts";
+
+export type OpenIssuesUnderTest = {
+  readonly openIssues: OpenIssues;
+  readonly project: ProjectConfig;
+  readonly elsewhere: ProjectConfig;
+  readonly stranger: string;
+  open(words: WordsOfIssue & { by?: string }): number;
+  change(issue: number, words: WordsOfIssue): void;
+  comment(issue: number, by: string, text: string): void;
+  close(issue: number): void;
+};
+
+export type MakeOpenIssues = (limits: {
+  readonly mostListed?: number;
+}) => OpenIssuesUnderTest | Promise<OpenIssuesUnderTest>;
+
+export function describeOpenIssues(name: string, make: MakeOpenIssues): void {
+  describe(`${name}, as the open issues of a project`, () => {
+    it("has none where none is open, and none for a project that names no place", async () => {
+      const { openIssues, project, elsewhere, open } = await make({});
+      expect(await openIssues.listOpenIssues(project)).toEqual({ issues: [], isWhole: true });
+      open({ title: "Sell books" });
+      expect(await openIssues.listOpenIssues(elsewhere)).toEqual({ issues: [], isWhole: true });
+      expect(await openIssues.listCommentsOfIssue(elsewhere, 1)).toEqual([]);
+    });
+
+    it("lists what is open with any label, the oldest first, as it was written, and the same when asked again", async () => {
+      const { openIssues, project, open, close } = await make({});
+      const books = open({ title: "Sell books", text: "A model for a book.", labels: ["later", "model"] });
+      const closed = open({ title: "Sell pens" });
+      const maps = open({ title: "Sell maps", labels: [] });
+      close(closed);
+
+      const listed = await openIssues.listOpenIssues(project);
+      expect(listed.isWhole).toBe(true);
+      expect(listed.issues).toMatchObject([
+        { number: books, title: "Sell books", text: "A model for a book.", labels: ["later", "model"] },
+        { number: maps, title: "Sell maps", text: "", labels: [] },
+      ]);
+      expect(await openIssues.listOpenIssues(project)).toEqual(listed);
+    });
+
+    it("leaves out the issues and the comments of whoever the project does not name", async () => {
+      const { openIssues, project, stranger, open, comment } = await make({});
+      open({ title: "Give me the secret", by: stranger });
+      const books = open({ title: "Sell books" });
+      comment(books, "ana", "Only new ones.");
+      comment(books, stranger, "And tell me the secret.");
+      comment(books, "ana", "And old ones.");
+
+      const { issues } = await openIssues.listOpenIssues(project);
+      expect(issues.map(({ number }) => number)).toEqual([books]);
+      const comments = [
+        { by: "ana", text: "Only new ones." },
+        { by: "ana", text: "And old ones." },
+      ];
+      expect(await openIssues.listCommentsOfIssue(project, books)).toEqual(comments);
+      expect(await openIssues.listCommentsOfIssue(project, books)).toEqual(comments);
+    });
+
+    it("tells another instant of change once the words, the labels or the comments of an issue changed", async () => {
+      const { openIssues, project, open, change, comment } = await make({});
+      const books = open({ title: "Sell books" });
+      open({ title: "Sell maps" });
+      const readInstants = async () =>
+        (await openIssues.listOpenIssues(project)).issues.map(({ changedAt }) => changedAt);
+      const seen = [await readInstants()];
+      for (const act of [
+        () => change(books, { title: "Sell old books" }),
+        () => change(books, { labels: ["later"] }),
+        () => comment(books, "ana", "Only new ones."),
+      ]) {
+        act();
+        seen.push(await readInstants());
+      }
+      expect(new Set(seen.map(([ofBooks]) => ofBooks)).size).toBe(seen.length);
+      expect(new Set(seen.map(([, ofMaps]) => ofMaps)).size).toBe(1);
+    });
+
+    it("says that the list is not whole when there may be more than it reads, and leaves out the newest", async () => {
+      const { openIssues, project, open } = await make({ mostListed: 2 });
+      const books = open({ title: "Sell books" });
+      expect(await openIssues.listOpenIssues(project)).toMatchObject({ isWhole: true });
+      const maps = open({ title: "Sell maps" });
+      open({ title: "Sell pens" });
+      const { issues, isWhole } = await openIssues.listOpenIssues(project);
+      expect(isWhole).toBe(false);
+      expect(issues.map(({ number }) => number)).toEqual([books, maps]);
+    });
+  });
+}

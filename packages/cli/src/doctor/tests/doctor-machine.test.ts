@@ -112,6 +112,7 @@ describe("a look at the files of boros itself", () => {
       "the skill review",
       "the skill propose",
       "the skill diagnose",
+      "the skill issues",
       "the entry of a run",
     ]);
   });

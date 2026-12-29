@@ -10,6 +10,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import type { RunEnding } from "../agent/run-contract.ts";
+import { IssuesReadingSchema } from "./issue-answer.ts";
 import { type Reading, ReadingSchema } from "./reading.ts";
 
 /**
@@ -39,6 +40,7 @@ export const LookSchema = z
     /** The streams that the look opened, none when it opened nothing. */
     opened: z.array(StreamIdSchema).readonly(),
     reading: ReadingSchema.optional(),
+    issues: IssuesReadingSchema.optional().catch(undefined),
   })
   .readonly();
 export type Look = z.infer<typeof LookSchema>;
@@ -63,8 +65,8 @@ export function listReadingsOfLooks(looks: readonly Look[]): Reading[] {
   return looks.flatMap(({ reading }) => reading ?? []);
 }
 
-function hasAskedAnAgent({ reading }: Look): boolean {
-  return reading?.kind !== "quiet";
+function hasAskedAnAgent({ reading, issues }: Look): boolean {
+  return reading?.kind !== "quiet" && issues?.kind !== "asked" && issues?.kind !== "unchanged";
 }
 
 /** The looks counted, of the ones that `inPeriod` takes. */

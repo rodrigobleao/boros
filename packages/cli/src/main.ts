@@ -1,4 +1,4 @@
-import { quotasOf, reportOn, streamOf, summaryOver } from "@boros/application";
+import { quotasOf, reportOn, streamOf, summaryOver, tellWhatIssuesCameTo } from "@boros/application";
 import { backup, rehearse, restore } from "./backups/backup.ts";
 import { carryOutCommandLine } from "./commands/command-line.ts";
 import { overview, status, submit, tell, work } from "./commands/commands.ts";
@@ -48,6 +48,7 @@ process.exitCode = await carryOutCommandLine(
     submit,
     summaryOver,
     tell,
+    tellWhatIssuesCameTo,
     thisMachine,
     waitForSignalToStop,
     withPartsOfServing,
