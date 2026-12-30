@@ -7,4 +7,5 @@ export const requestFields = {
   autonomy: TierSchema.optional(),
   corrects: StreamIdSchema.optional(),
   after: AfterSchema.optional(),
+  replaces: StreamIdSchema.optional(),
 };

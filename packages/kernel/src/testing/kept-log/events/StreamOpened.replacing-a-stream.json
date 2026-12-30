@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "orders-page-again-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "orders-page-again",
+    "sequence": 1,
+    "causedBy": "orders-page-again-command-01",
+    "occurredAt": 1767000000000
+  },
+  "body": {
+    "type": "StreamOpened",
+    "intent": "Add a page that lists the orders of the shop.",
+    "replaces": "orders-page"
+  }
+}

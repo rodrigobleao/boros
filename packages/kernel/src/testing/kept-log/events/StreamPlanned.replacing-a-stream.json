@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "id": "orders-page-anew-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "orders-page-anew",
+    "sequence": 1,
+    "causedBy": "orders-page-anew-command-01",
+    "occurredAt": 1767050000000
+  },
+  "body": {
+    "type": "StreamPlanned",
+    "intent": "Add a page that lists the orders of the shop.",
+    "plan": [
+      {
+        "title": "Add the list of orders",
+        "instructions": "Add a page that lists the orders of the shop, newest first."
+      }
+    ],
+    "replaces": "orders-page"
+  }
+}

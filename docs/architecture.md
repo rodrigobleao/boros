@@ -309,7 +309,8 @@ It does four things, and each rule below is written there once.
   A stream that was divided is followed there to its last part, and so through its parts to what the first of them waits on.
   When the one replaced is the last part of a divided stream, a stream that waits by the name of the divided one is told too, and its log says that this name was replaced.
   Each of these refusals has its own reason and its name, on the command line and in the API, and records nothing.
-  The first event of the new stream does not say what it replaces: the log of each stream that waited does.
+  The first event of the new stream says what it replaces, also when no stream waited on that one, and the log of each stream that waited says that the name was replaced.
+  A stream that boros plans says it on `StreamOpened` and not on its `StreamPlanned`, and no part of a divided stream says it.
   A request from the inbox, or one of boros's own, names none and replaces none.
   It gets its envelope and becomes a command there.
   With a key from whoever asks, the same request sent twice is one command to one stream.

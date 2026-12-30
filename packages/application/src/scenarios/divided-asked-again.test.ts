@@ -134,6 +134,20 @@ describe("a request that replaces a cancelled part", () => {
 });
 
 describe("a request that replaces a stream and is divided itself", () => {
+  it("says which one in its own first event, and none of its parts does", async () => {
+    const { app } = dividingApplication();
+    await plan(app, named, oneStep);
+    await tell(app, named, cancel);
+
+    expect((await askInParts(app, { replaces: named })).kind).toBe("accepted");
+    expect((await bodiesOf(app, shop))[0]).toMatchObject({ type: "StreamPlanned", replaces: named });
+    for (const part of [firstPart, secondPart]) {
+      const [opening] = await bodiesOf(app, part);
+      expect(opening).toMatchObject({ type: "StreamPlanned", part: { original: shop } });
+      expect(opening).not.toHaveProperty("replaces");
+    }
+  });
+
   it("has whoever waited on the one replaced wait on its last part", async () => {
     const app = testApplication({ policy: carryingAtMost(1) });
     await plan(app, named, oneStep);

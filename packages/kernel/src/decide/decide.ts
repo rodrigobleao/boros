@@ -5,6 +5,7 @@ import type { Tier } from "../plan/risk.ts";
 import { forecastStreamCost } from "../policy/forecast.ts";
 import type { Held } from "../policy/request.ts";
 import { analystRoutingOf, planRoutingOf } from "../policy/routing.ts";
+import type { StreamId } from "../shared/ids.ts";
 import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "../state/commands.ts";
 import { type CommandOf, type Decision, reject } from "../state/decision.ts";
@@ -65,6 +66,12 @@ function copyAfterWhenGiven({ after }: CommandOf<"OpenStream" | "PlanStream">): 
   return after === undefined ? {} : { after };
 }
 
+function copyReplacesWhenGiven({ replaces }: CommandOf<"OpenStream" | "PlanStream">): {
+  replaces?: StreamId;
+} {
+  return replaces === undefined ? {} : { replaces };
+}
+
 function copyAssumptionsWhenGiven({ assumptions }: CommandOf<"PlanStream">): { assumptions?: string[] } {
   return assumptions === undefined ? {} : { assumptions };
 }
@@ -81,6 +88,7 @@ function onPlanBrought(state: StreamState, command: CommandOf<"PlanStream">, pol
       ...copyEvidenceWhenGiven(command),
       ...autonomyOf(command),
       ...copyAfterWhenGiven(command),
+      ...copyReplacesWhenGiven(command),
       ...copyPartWhenGiven(command),
       forecast: forecastStreamCost(plan.length, policy),
     },
@@ -152,6 +160,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
           ...autonomyOf(command),
           ...askedInOf(command),
           ...copyAfterWhenGiven(command),
+          ...copyReplacesWhenGiven(command),
         },
         ...sayUrgencyOfRequest(command),
       ]);
