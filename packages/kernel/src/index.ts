@@ -174,6 +174,19 @@ export {
 } from "./scheduling/entry-line.ts";
 export { isOpen } from "./scheduling/open.ts";
 export {
+  type BoundsOfPlaces,
+  type ConditionsOfPlaces,
+  countOpenPlaces,
+  findWhatHoldsPlacesDown,
+  type KeptPlaces,
+  KeptPlacesSchema,
+  keepPlacesAfterReading,
+  type LimitsOfMachine,
+  type MachineReading,
+  MachineReadingSchema,
+  type WhatHoldsPlacesDown,
+} from "./scheduling/open-places.ts";
+export {
   eventsSinceProgress,
   type Happened,
   revisitAt,
