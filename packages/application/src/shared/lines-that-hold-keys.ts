@@ -1,4 +1,4 @@
-import { type KeyKind, kindsOfKeysInText } from "@boros/kernel";
+import { type KeyKind, kindsOfKeysInText, MAX_SUMMARY_CHARS } from "@boros/kernel";
 
 export const MAX_PART_OF_KEY_CHARS = 1_000;
 
@@ -39,4 +39,8 @@ export function dropPartOfKeyAtStart(cutText: string): string {
 
 export function dropPartOfKeyAtEnd(cutText: string): string {
   return cutText.replace(PART_OF_KEY_AT_END, "");
+}
+
+export function keepBeginningOfFailure(why: string): string {
+  return replaceLinesThatHoldKeys(why).slice(0, MAX_SUMMARY_CHARS);
 }

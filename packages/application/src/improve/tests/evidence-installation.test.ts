@@ -114,10 +114,10 @@ describe("what boros measured in a week of work like the one of a real installat
     );
     // The sessions of the fake runtime say they took no time: the minutes of work are rounds of gates, each counted from the event before it.
     expect(facts.filter((fact) => fact.startsWith("long: "))).toEqual([
-      "long: s07 » took 5 sessions and 3 minutes for 1 step after a wait of 42 minutes, and is merged",
-      "long: s08 » took 5 sessions and 0 minutes for 1 step after a wait of 48 minutes, and is merged",
-      "long: s09 » took 5 sessions and 6 minutes for 1 step after a wait of 54 minutes, and is parked",
-      "long: s10 » took 4 sessions and 3 minutes for 1 step after a wait of 63 minutes, and is merged",
+      "long: s07 » took 5 sessions and 3 minutes for 1 step after a wait of 39 minutes, and is merged",
+      "long: s08 » took 5 sessions and 0 minutes for 1 step after a wait of 51 minutes, and is merged",
+      "long: s09 » took 5 sessions and 3 minutes for 1 step after a wait of 54 minutes, and is parked",
+      "long: s10 » took 4 sessions and 0 minutes for 1 step after a wait of 66 minutes, and is merged",
     ]);
     // The first thing that the planner of each troubled stream took for granted, and then the second of the first two.
     expect(facts.slice(-6)).toEqual([

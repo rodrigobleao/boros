@@ -3,7 +3,6 @@ import {
   type Instant,
   InstantSchema,
   isInFlight,
-  nextRelease,
   revisitAt,
   type StreamId,
   selectStartable,
@@ -23,25 +22,26 @@ import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { originOf, stoppedOf } from "../log/history.ts";
 import { NoticesBesideWork } from "../log/notices-beside-work.ts";
 import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
-import { streamsBehindFirstInLine, waitsForTurnInLine } from "../merge/entry-line.ts";
-import { readStreamsHeldByOrders } from "../orders/streams-held-by-orders.ts";
+import { waitsForTurnInLine } from "../merge/entry-line.ts";
+import { readPausedProjects } from "../orders/pauses-of-project.ts";
 import {
   endTroublesAndReadDrainNotices,
   readNoticesOfDrainsAhead,
 } from "../orders/tell-drains-that-ended.ts";
-import type { Application, Origin, PendingEffect, WorkTransaction } from "../ports.ts";
+import type { Application, Origin, PendingEffect } from "../ports.ts";
 import { RehearsalsBesideWork, readRehearsalsAhead } from "../queue/rehearse-stopped-queue.ts";
 import {
-  findWhatStoppedQueuesHold,
   type IsQueueStopped,
   isRevisitHeldByStoppedQueue,
   readStoppedQueues,
   type StreamsUnderWay,
 } from "../queue/stopped-queue.ts";
 import { readNoticesOfStopsAhead, tellStopsAndReadNotices } from "../queue/tell-stopped-queues.ts";
-import { addNamedStreamsToSnapshots, parkOrResumeStreamsNamingOthers } from "../requests/after.ts";
+import { addNamedStreamsToSnapshots } from "../requests/after.ts";
 import { dispatch } from "./dispatch.ts";
 import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
+import { listNextReleasesForWork } from "./next-release.ts";
+import { NOTHING_UNDER_WAY, parkOrResumeStreamsNotPaused, readWhatMayGoOn } from "./what-may-go-on.ts";
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
@@ -62,22 +62,6 @@ function retriesIn(pending: readonly PendingEffect[], now: Instant): Instant[] {
   return retries.filter((at): at is Instant => at !== undefined && at > now);
 }
 
-const NOTHING_UNDER_WAY: StreamsUnderWay = new Set();
-
-async function readWhatMayGoOn(tx: WorkTransaction, open: readonly OpenStream[], underWay: StreamsUnderWay) {
-  const pending = await tx.pendingEffects();
-  const isQueueStopped = await readStoppedQueues(tx, [...open, ...pending]);
-  const held = findWhatStoppedQueuesHold(isQueueStopped, open, pending, underWay);
-  const behind = await streamsBehindFirstInLine(tx, open, pending);
-  const heldByOrders = await readStreamsHeldByOrders(tx, open);
-  return {
-    isQueueStopped,
-    behind,
-    takingNoPlace: new Set([...behind, ...held.streamsTakingNoPlace, ...heldByOrders]),
-    effects: pending.filter((each) => !held.effects.has(each)),
-  };
-}
-
 /**
  * Starts the next step of every stream the scheduler picks. Each one is told the holds that the
  * scheduler saw, so that it starts on the route that the scheduler found free: its own, or the one
@@ -90,7 +74,7 @@ export function startReadyStreams(
 ): Promise<number> {
   return app.store.transaction(async (tx) => {
     if (app.closing?.hasBegun()) return 0;
-    const open = await parkOrResumeStreamsNamingOthers(app, tx, await readOpenStreams(tx, app.troubles));
+    const open = await parkOrResumeStreamsNotPaused(app, tx);
     if (seen.kind === "short") return 0;
     const at = app.clock.now();
     const { takingNoPlace } = await readWhatMayGoOn(tx, open, underWay);
@@ -149,7 +133,9 @@ export function revisitStopped(app: Application): Promise<void> {
     if (app.closing?.hasBegun()) return;
     const now = app.clock.now();
     const open = await readOpenStreams(tx, app.troubles);
-    for (const { id, origin, at } of revisitsOf(app, open, await readStoppedQueues(tx, open))) {
+    const isPaused = await readPausedProjects(tx, open);
+    const goingOn = open.filter((stream) => !isPaused(stream));
+    for (const { id, origin, at } of revisitsOf(app, goingOn, await readStoppedQueues(tx, goingOn))) {
       if (at > now) continue;
       await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "ResumeStream" });
     }
@@ -309,7 +295,12 @@ export function nextWake(
   const short = seen.kind === "short";
   return app.store.transaction(async (tx) => {
     const open = await addNamedStreamsToSnapshots(tx, await readOpenStreams(tx), app.policy);
-    const { effects, behind, takingNoPlace, isQueueStopped } = await readWhatMayGoOn(tx, open, underWay);
+    const { effects, behind, takingNoPlace, isQueueStopped, isPaused } = await readWhatMayGoOn(
+      tx,
+      open,
+      underWay,
+    );
+    const goingOn = open.filter((stream) => !isPaused(stream));
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
     const startable = new Set(selectStartable(open, app.policy, now, takingNoPlace));
@@ -322,15 +313,15 @@ export function nextWake(
     const heldBack =
       startable.size > 0 || effects.some(waitsForRoom) || rehearsals.some((dueAt) => dueAt <= now);
     const disk = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
-    const released = nextRelease(open, since);
-    const revisits = revisitsOf(app, open, isQueueStopped).map(({ at }) => at);
+    const released = listNextReleasesForWork(app.policy, { open, goingOn, takingNoPlace }, since);
+    const revisits = revisitsOf(app, goingOn, isQueueStopped).map(({ at }) => at);
     const notices = [
       ...(await readNoticesOfStopsAhead(app, tx)),
       ...(await readNoticesOfDrainsAhead(app, tx)),
     ];
     const planned = [...revisits, ...rehearsals, ...notices].filter((instant) => instant > since);
     const retries = retriesIn(effects, since);
-    const instants = [...(released === undefined ? [] : [released]), ...retries, ...planned, ...disk];
+    const instants = [...released, ...retries, ...planned, ...disk];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });
 }
