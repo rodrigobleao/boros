@@ -38,6 +38,27 @@ export function describeTheWayIntoTheTrunk(name: string, make: MakeWorkspaces): 
       await under.moveTrunk("README.md", "A shop, with maps.\n");
       expect(await under.workspaces.changes(under.project, first, commit)).toEqual(change);
     });
+
+    it("counts the lines of a file that holds a NUL byte as those of any other: new, changed, grown or removed", async () => {
+      const under = await make({
+        "changed.bin": "10\u0000\n20\n30\n",
+        "grown.bin": "1\u0000\n",
+        "removed.bin": "a\u0000\nb\nc",
+      });
+      const { workspaces, project } = under;
+      const { path } = await workspaces.reopen(project, first);
+      await under.write(path, "changed.bin", "10\u0000\n25\n30\n40\n");
+      await under.write(path, "grown.bin", "1\u0000\n2\n");
+      await under.write(path, "new.bin", "a\nb\u0000\n");
+      await under.remove(path, "removed.bin");
+      const commit = await workspaces.seal(project, first, labelOf(1));
+
+      expect(await workspaces.changes(project, first, commit)).toEqual({
+        paths: ["changed.bin", "grown.bin", "new.bin", "removed.bin"],
+        lines: 9,
+        tookFrom: ["changed.bin", "removed.bin"],
+      });
+    });
   });
 
   describe(`${name}, taking a stream into the trunk`, () => {

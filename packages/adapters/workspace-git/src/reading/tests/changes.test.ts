@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
+import { assess, RiskSchema } from "@boros/kernel/testing";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
 import { gitOutput } from "../../shared/git.ts";
@@ -67,7 +68,7 @@ describe("what a stream changed", () => {
     expect(await workspaces.changes(project, first, head)).toEqual({ paths: [], lines: 0, tookFrom: [] });
   });
 
-  it("names a file that went, both names of one that was renamed, and one that is not text", async () => {
+  it("names a file that went, both names of one that was renamed, and one that git takes for binary", async () => {
     const { path } = await workspaces.prepare(project, first);
     rmSync(join(path, "prices.txt"));
     renameSync(join(path, "README.md"), join(path, "GUIDE.md"));
@@ -76,7 +77,7 @@ describe("what a stream changed", () => {
 
     const change = await workspaces.changes(project, first, head);
     expect([...change.paths].sort()).toEqual(["GUIDE.md", "README.md", "logo.bin", "prices.txt"]);
-    expect(change.lines).toBe(3);
+    expect(change.lines).toBe(4);
   });
 
   it("says which files it took something away from: lines that are gone, or the whole file", async () => {
@@ -97,7 +98,7 @@ describe("what a stream changed", () => {
     expect((await workspaces.changes(project, second, gone)).tookFrom).toEqual(["prices.txt"]);
   });
 
-  it("takes a file that is not text to have lost something when it was there before, and not when it is new", async () => {
+  it("says that a file that git takes for binary lost something when a line of it changed, and not when it is new", async () => {
     const { path } = await workspaces.prepare(project, first);
     writeFileSync(join(path, "logo.bin"), Buffer.from([0, 1, 2, 0, 255, 254]));
     const added = await workspaces.seal(project, first, label);
@@ -109,7 +110,7 @@ describe("what a stream changed", () => {
     const changed = await workspaces.seal(project, second, label);
     expect(await workspaces.changes(project, second, changed)).toEqual({
       paths: ["logo.bin"],
-      lines: 0,
+      lines: 2,
       tookFrom: ["logo.bin"],
     });
   });
@@ -123,6 +124,20 @@ describe("what a stream changed", () => {
 
     const change = await workspaces.changes(project, first, head);
     expect([...change.paths].sort()).toEqual([...names].sort());
+  });
+
+  it("names a file with a line break in its name whole, and it gets the tier of the folder it is in", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    mkdirSync(join(path, "infra"));
+    writeFileSync(join(path, "infra", "a\nb.txt"), "x\n");
+    const head = await workspaces.seal(project, first, label);
+
+    const change = await workspaces.changes(project, first, head);
+    expect(change).toStrictEqual({ paths: ["infra/a\nb.txt"], lines: 1, tookFrom: [] });
+    expect(assess(change, RiskSchema.parse({}))).toEqual({
+      tier: "T3",
+      because: "infra/a\nb.txt is T3.",
+    });
   });
 
   it("is still only its own work after the trunk moved, and after it was rebased onto it", async () => {

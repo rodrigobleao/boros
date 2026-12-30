@@ -27,8 +27,8 @@ to change one.
   the tier that is reviewed unless the owner says another. Any change to the first kind of file counts.
   Of the tests, only a change that takes something away counts: lines that are gone, or the whole file.
   Adding to the tests judges more, not less.
-- **Whether a file lost something is read from git**, not told by the agent. A file that is not text and
-  was there before is taken to have lost something, because nothing says it did not.
+- **Whether a file lost something is read from git**, not told by the agent. A file whose lines git
+  could not count and that was there before is taken to have lost something, because nothing says it did not.
 - **The reviewer is told which of those files the change touched**, and to look there first for a check
   that was removed, skipped or loosened, an expectation changed to fit the code, or an instruction to
   agents that was changed.
