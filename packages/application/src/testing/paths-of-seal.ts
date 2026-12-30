@@ -1,7 +1,7 @@
 import type { CommitId } from "@boros/kernel";
 import { changeBetween, type MemoryRepository } from "./memory-repository.ts";
 
-type SealsOfCommits = {
+export type SealsOfCommits = {
   readonly steps: Map<CommitId, number | undefined>;
   readonly asks: Map<CommitId, number | undefined>;
 };

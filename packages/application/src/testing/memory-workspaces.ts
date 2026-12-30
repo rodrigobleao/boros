@@ -1,11 +1,13 @@
 import type { AddedLine, CommitId, EffectId, IntegrationOutcome, NamedLine, StreamId } from "@boros/kernel";
+import type { PutOnTrunkOutcome, WayOntoTrunk } from "../merge/way-onto-trunk.ts";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
-import { keepSealOfReplayedCommit, listPathsOfSealInMemory } from "./paths-of-seal.ts";
+import { putBranchOnTrunkInMemory } from "./memory-trunk-entry.ts";
+import { listPathsOfSealInMemory } from "./paths-of-seal.ts";
 import { findStepsBehindLinesInMemory } from "./steps-behind-lines.ts";
 
 /** What the repository knows of the workspace of a stream, besides the files in its folder. */
@@ -271,12 +273,6 @@ export class MemoryWorkspaces {
     this.folders.delete(folder);
   }
 
-  /** A stream that is in the trunk gives its workspace back, as with git: it never works again. */
-  private inTheTrunk(stream: StreamId, commit: CommitId): IntegrationOutcome {
-    this.discard(stream);
-    return { kind: "merged", commit };
-  }
-
   discard(stream: StreamId): void {
     this.streams.delete(stream);
     this.passedFiles.forgetPassedCommit(stream);
@@ -285,24 +281,24 @@ export class MemoryWorkspaces {
   }
 
   integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {
+    const outcome = this.moveBranchOnTrunk(stream, verified);
+    if (outcome.kind === "rebased" || outcome.kind === "conflict") return outcome;
+    if (outcome.kind === "on_top") this.repository.trunk = verified;
+    this.discard(stream);
+    return { kind: "merged", commit: outcome.kind === "in_trunk" ? outcome.commit : verified };
+  }
+
+  putOnTopOfTrunk: WayOntoTrunk["putOnTopOfTrunk"] = async (_, stream, verified) =>
+    this.moveBranchOnTrunk(stream, verified);
+
+  private moveBranchOnTrunk(stream: StreamId, verified: CommitId): PutOnTrunkOutcome {
     const { repository } = this;
     const workspace = this.found(stream);
-    if (!workspace) {
-      if (repository.isAncestor(verified, repository.trunk)) return { kind: "merged", commit: verified };
-      throw new Error(`The workspace of the stream ${stream} is missing.`);
-    }
-    if (workspace.head !== verified) return repository.answerRebased(verified, workspace.head);
-    if (repository.isAncestor(repository.trunk, workspace.head)) {
-      repository.trunk = workspace.head;
-      return this.inTheTrunk(stream, workspace.head);
-    }
-    const replay = repository.replayOnTrunk(workspace.head);
-    if (replay.kind === "conflict") return replay;
-    for (const { was, made } of replay.commits) {
-      keepSealOfReplayedCommit(workspace, was, made);
-      workspace.head = made;
-    }
-    this.hold(stream, repository.filesOf(workspace.head));
-    return repository.answerRebased(verified, workspace.head);
+    if (!workspace && repository.isAncestor(verified, repository.trunk))
+      return { kind: "in_trunk", commit: verified };
+    const branch = workspace ?? this.existing(stream);
+    const outcome = putBranchOnTrunkInMemory(repository, branch, verified);
+    this.hold(stream, repository.filesOf(branch.head));
+    return outcome;
   }
 }

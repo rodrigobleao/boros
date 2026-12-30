@@ -6,6 +6,7 @@ import { describeDiscarding } from "./discarding-contract.ts";
 import { describeKeptCandidates } from "./kept-candidate-contract.ts";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
 import { describeFilesPassedByRemoteChecks } from "./passed-files-contract.ts";
+import { describePuttingOnTrunk } from "./put-on-trunk-contract.ts";
 import { describeRebasedOnto } from "./rebased-onto-contract.ts";
 import { describeIssueReferencesInMessage } from "./requested-lines-contract.ts";
 import { describeKeepingReviewed } from "./reviewed-contract.ts";
@@ -289,6 +290,7 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   describeShelving(name, make);
   describeDiscarding(name, make);
   describeTheWayIntoTheTrunk(name, make);
+  describePuttingOnTrunk(name, make);
   describeRebasedOnto(name, make);
   describeStreamHead(name, make);
   describePathsThatClash(name, make);

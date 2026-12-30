@@ -8,6 +8,7 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import type { ReaderOfTrunk } from "../merge/reader-of-trunk.ts";
+import type { RebasedStream } from "../merge/way-onto-trunk.ts";
 import { compareLinesOfTexts } from "./line-diff.ts";
 
 /** What each file of a folder or of a commit says, by its path. */
@@ -189,7 +190,7 @@ export class MemoryRepository {
     return sinceTrunk.map((commit) => this.firstMadeAs.get(commit) ?? commit).join(" ");
   }
 
-  answerRebased(verified: CommitId, head: CommitId): IntegrationOutcome {
+  answerRebased(verified: CommitId, head: CommitId): RebasedStream {
     const isReplayOfVerified =
       this.isKnown(verified) && this.nameWorkAsFirstMade(head) === this.nameWorkAsFirstMade(verified);
     return { kind: "rebased", head, ...(isReplayOfVerified ? { onto: this.forkOf(head) } : {}) };

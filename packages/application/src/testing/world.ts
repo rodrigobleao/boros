@@ -170,6 +170,7 @@ export class FakeWorld
   findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
   offerTrunk: Workspaces["offerTrunk"] = async (_, trunk, round) => this.trunkOffers.offerTrunk(trunk, round);
+  putOnTopOfTrunk = this.memory.putOnTopOfTrunk;
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);

@@ -1,4 +1,4 @@
-import type { ProjectConfig } from "@boros/application";
+import type { ClashWithTrunk, ProjectConfig, PutOnTrunkOutcome, RebasedStream } from "@boros/application";
 import {
   type CommitId,
   countAndNameClashingPaths,
@@ -22,6 +22,8 @@ import {
   publish,
   type Remote,
   type RemoteReading,
+  readRemoteAndSendNothing,
+  remoteOf,
   withdraw,
 } from "./trunk/remote.ts";
 import { keptOf } from "./trunk/replant.ts";
@@ -41,6 +43,18 @@ export type Integration = {
   readonly remoteReading: RemoteReading;
   readonly project: ProjectConfig;
 };
+
+export function bindIntegration(asked: Omit<Integration, "repository" | "trunk" | "remote">): Integration {
+  const { repository, trunk } = asked.project;
+  return { ...asked, repository, trunk, remote: remoteOf(asked.project) };
+}
+
+export type MoveOfStream<Outcome> = (integration: Integration) => Promise<Outcome>;
+
+type StandingAgainstTrunk =
+  | { readonly kind: "on_top"; readonly trunk: string; readonly checkout: Bound }
+  | { readonly kind: "left_behind"; readonly checkout: Bound }
+  | Extract<PutOnTrunkOutcome, { readonly kind: "rebased" | "in_trunk" }>;
 
 /** A stream that is in the trunk gives back what it worked in, and the answer is that it merged. */
 async function inTheTrunk(at: Integration, commit: CommitId): Promise<IntegrationOutcome> {
@@ -101,7 +115,7 @@ async function backToTheGates(
   integration: Integration,
   checkout: Bound,
   verified: CommitId,
-): Promise<IntegrationOutcome> {
+): Promise<RebasedStream> {
   await mustBeOnBranch(checkout, integration.leftovers.branch);
   const head = await branchHead(integration.repository, integration.leftovers.branch);
   const onto = await findTrunkCommitUnderOwnRebase(checkout, {
@@ -117,32 +131,71 @@ async function backToTheGates(
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
  * not in the trunk, the workspace was lost, and there is nothing to take there.
  */
-export async function integrateStream(at: Integration, verified: CommitId): Promise<IntegrationOutcome> {
-  const { repository, checkout } = at;
+async function judgeStreamAgainstTrunk(
+  integration: Integration,
+  verified: CommitId,
+  readRemote: typeof followRemoteOfProject,
+): Promise<StandingAgainstTrunk> {
+  const { repository, checkout } = integration;
   // The remote is read before the stream is judged against the trunk: what the owner or another
   // boros put there is then where a stream that was left behind goes, in one move and not two.
-  if (at.remote) await followRemoteOfProject(at.project, at.remote, at.remoteReading);
-  const trunk = await gitOutput(repository, ["rev-parse", branchRef(at.trunk)]);
+  if (integration.remote)
+    await readRemote(integration.project, integration.remote, integration.remoteReading);
+  const trunk = await gitOutput(repository, ["rev-parse", branchRef(integration.trunk)]);
   if (!checkout) {
-    if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);
-    throw new Error(`The workspace of the stream ${at.stream} is missing.`);
+    if (await isAncestor(repository, verified, trunk)) return { kind: "in_trunk", commit: verified };
+    throw new Error(`The workspace of the stream ${integration.stream} is missing.`);
   }
   // The folder is made right before anything reads or writes it. Nothing is decided by where it is:
   // a git that a dead boros left running may move it at any moment, and never the branch.
-  await backOnBranch(checkout, at.leftovers.branch);
-  const head = await branchHead(repository, at.leftovers.branch);
+  await backOnBranch(checkout, integration.leftovers.branch);
+  const head = await branchHead(repository, integration.leftovers.branch);
   if (await isAncestor(repository, head, trunk)) {
-    await mustHoldItsWork(at, head);
-    return inTheTrunk(at, head);
+    await mustHoldItsWork(integration, head);
+    return { kind: "in_trunk", commit: head };
   }
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
-  if (head !== verified) return backToTheGates(at, checkout, verified);
-  if ((await isAncestor(repository, trunk, head)) && (await advance(at, head, trunk))) {
-    return inTheTrunk(at, head);
-  }
-  const outcome = await rebaseOn(checkout, at.leftovers.branch, branchRef(at.trunk), at.retries);
-  if (outcome.kind === "rebased") return backToTheGates(at, checkout, verified);
+  if (head !== verified) return backToTheGates(integration, checkout, verified);
+  if (await isAncestor(repository, trunk, head)) return { kind: "on_top", trunk, checkout };
+  return { kind: "left_behind", checkout };
+}
+
+async function rebaseStreamOnTrunk(
+  integration: Integration,
+  checkout: Bound,
+  verified: CommitId,
+): Promise<RebasedStream | ClashWithTrunk> {
+  const outcome = await rebaseOn(
+    checkout,
+    integration.leftovers.branch,
+    branchRef(integration.trunk),
+    integration.retries,
+  );
+  if (outcome.kind === "rebased") return backToTheGates(integration, checkout, verified);
   const clashing = countAndNameClashingPaths(outcome.paths);
   return { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) };
+}
+
+export async function integrateStream(
+  integration: Integration,
+  verified: CommitId,
+): Promise<IntegrationOutcome> {
+  const standing = await judgeStreamAgainstTrunk(integration, verified, followRemoteOfProject);
+  if (standing.kind === "in_trunk") return inTheTrunk(integration, standing.commit);
+  if (standing.kind === "rebased") return standing;
+  if (standing.kind === "on_top" && (await advance(integration, verified, standing.trunk))) {
+    return inTheTrunk(integration, verified);
+  }
+  return rebaseStreamOnTrunk(integration, standing.checkout, verified);
+}
+
+export async function putStreamOnTopOfTrunk(
+  integration: Integration,
+  verified: CommitId,
+): Promise<PutOnTrunkOutcome> {
+  const standing = await judgeStreamAgainstTrunk(integration, verified, readRemoteAndSendNothing);
+  if (standing.kind === "on_top") return { kind: "on_top" };
+  if (standing.kind === "left_behind") return rebaseStreamOnTrunk(integration, standing.checkout, verified);
+  return standing;
 }

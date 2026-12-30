@@ -1,11 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
-import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { AddedLine, Change, CommitId, EffectId, StreamId } from "@boros/kernel";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
-import { integrateStream } from "./integrate.ts";
+import { bindIntegration, integrateStream, type MoveOfStream, putStreamOnTopOfTrunk } from "./integrate.ts";
 import { compareWithApprovedCommit } from "./reading/approved-change.ts";
 import { changeSince } from "./reading/changes.ts";
 import { exportOf, exportTree } from "./reading/export.ts";
@@ -285,11 +285,21 @@ export class GitWorkspaces implements Workspaces {
     return findStepsBehindLines({ project, branch: `${BRANCH_PREFIX}${stream}`, stream }, judged, lines);
   };
 
-  async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
+  private async moveInTurn<Outcome>(project: ProjectConfig, stream: StreamId, move: MoveOfStream<Outcome>) {
     // Before its turn: making the repository ready, and bringing a folder back, take turns of their own.
     await this.found(project, stream);
-    return this.inTurn(project.repository, () => this.integrateInTurn(project, stream, verified));
+    return this.inTurn(project.repository, async () => {
+      const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+      const leftovers = leftoversOf(this.workspacesDir, stream, `${BRANCH_PREFIX}${stream}`);
+      const { retries, remoteReading } = this;
+      return move(bindIntegration({ project, stream, checkout, leftovers, retries, remoteReading }));
+    });
   }
+
+  integrate: Workspaces["integrate"] = (project, stream, verified) =>
+    this.moveInTurn(project, stream, (integration) => integrateStream(integration, verified));
+  putOnTopOfTrunk: Workspaces["putOnTopOfTrunk"] = (project, stream, verified) =>
+    this.moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified));
 
   async shelve(project: ProjectConfig, stream: StreamId): Promise<void> {
     await this.repositoryReady(project);
@@ -305,15 +315,4 @@ export class GitWorkspaces implements Workspaces {
     const discardInTurn = () => discardStream(project.repository, left, this.readied, this.endingWaits);
     await this.inTurn(project.repository, discardInTurn);
   };
-
-  private async integrateInTurn(project: ProjectConfig, stream: StreamId, verified: CommitId) {
-    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
-    if (checkout) await this.workspaceReady(project, stream, checkout);
-    const leftovers = leftoversOf(this.workspacesDir, stream, `${BRANCH_PREFIX}${stream}`);
-    const { repository, trunk } = project;
-    const { retries, remoteReading } = this;
-    const remote = remoteOf(project);
-    const entry = { repository, trunk, project, stream, checkout, leftovers, retries, remote, remoteReading };
-    return integrateStream(entry, verified);
-  }
 }

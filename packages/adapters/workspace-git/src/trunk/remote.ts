@@ -244,6 +244,22 @@ export async function followRemote(
   limits: RemoteLimits = REMOTE_LIMITS,
   told?: RemoteTroubles,
 ): Promise<void> {
+  const ahead = await bringTrunkFromRemote(repository, trunk, remote, retries, limits, told);
+  if (ahead === undefined) return;
+  const sent = await publish(repository, ahead, remote);
+  if (!sent.ok)
+    throw new Error(`The remote did not take the trunk ${trunk} of boros. Git said: ${sent.output}`);
+  await markRemoteBranchAt(repository, trunk, ahead);
+}
+
+async function bringTrunkFromRemote(
+  repository: string,
+  trunk: string,
+  remote: Remote,
+  retries: Retries,
+  limits: RemoteLimits,
+  told: RemoteTroubles | undefined,
+): Promise<string | undefined> {
   const theirs = await readBranchOfRemote(repository, remote, retries, limits);
   const trunkRef = branchRef(trunk);
   const found = await git(repository, ["rev-parse", trunkRef]);
@@ -256,22 +272,19 @@ export async function followRemote(
   if (known !== theirs && (await isAncestor(repository, theirs, known))) {
     const was = ours === theirs ? known : ours;
     await followRemoteBack(repository, { trunk, branch: remote.branch, was, theirs }, told);
-    return;
+    return undefined;
   }
   await markRemoteBranchAt(repository, trunk, theirs);
   if (ours === "" || (await isAncestor(repository, ours, theirs))) {
     await gitOutput(repository, ["update-ref", trunkRef, theirs]);
-    return;
+    return undefined;
   }
   if (!(await isAncestor(repository, theirs, ours))) {
     throw new Error(
       `The trunk ${trunk} of boros and the branch ${remote.branch} of the remote each hold what the other does not: ${ours} here and ${theirs} there.`,
     );
   }
-  const sent = await publish(repository, ours, remote);
-  if (!sent.ok)
-    throw new Error(`The remote did not take the trunk ${trunk} of boros. Git said: ${sent.output}`);
-  await markRemoteBranchAt(repository, trunk, ours);
+  return ours;
 }
 
 export function followRemoteOfProject(
@@ -281,4 +294,14 @@ export function followRemoteOfProject(
 ): Promise<void> {
   const told = { troubles: reading.troubles, project: project.id };
   return followRemote(project.repository, project.trunk, remote, reading.retries, REMOTE_LIMITS, told);
+}
+
+export async function readRemoteAndSendNothing(
+  project: ProjectConfig,
+  remote: Remote,
+  reading: RemoteReading,
+): Promise<void> {
+  const told = { troubles: reading.troubles, project: project.id };
+  const { repository, trunk } = project;
+  await bringTrunkFromRemote(repository, trunk, remote, reading.retries, REMOTE_LIMITS, told);
 }

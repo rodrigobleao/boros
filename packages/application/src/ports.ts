@@ -32,7 +32,7 @@ import type { Cursor, PlacedEvent } from "./log/cursor.ts";
 import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
-import type { ReaderOfTrunk } from "./merge/reader-of-trunk.ts";
+import type { WayOntoTrunk } from "./merge/way-onto-trunk.ts";
 import type { DrainEndedNotice } from "./orders/drain-notice.ts";
 import type { OrderToHoldBackKeeper } from "./orders/order-to-hold-back.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
@@ -227,7 +227,7 @@ export type MarkLeft = {
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
  */
-export interface Workspaces extends ReaderOfChanges, ReaderOfTrunk, TrunkOfferer {
+export interface Workspaces extends ReaderOfChanges, WayOntoTrunk, TrunkOfferer {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void>;

@@ -1751,6 +1751,7 @@ A stream enters by a push that the remote takes only when the commit grew from w
 When someone else got there first, the stream goes on top of their work and back to the gates, as it does when the trunk moves here.
 boros keeps how far it knows the branch of the remote to have gone, moved when it reads the remote and when the remote takes a commit of boros.
 A trunk that is ahead of the remote is sent there, unless the remote is behind that point: then the owner moved the branch back, as to force out a bad commit, and the trunk of boros follows it back instead, which is told as a trouble once.
+Only `putOnTopOfTrunk` leaves such a trunk unsent: it judges the stream against the trunk that is here, and the next order that reads the remote sends it.
 The secret of the remote is handed to git by a program that the project names, and is written nowhere.
 A git that reaches the remote may use the protocol of its address and no other, and every other git of the adapter may use none.
 Record 0021 says why.
@@ -2651,6 +2652,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the store: `describeWorkStore`
 
 - the workspaces: `describeWorkspaces`
+  Its part `describePuttingOnTrunk` holds `putOnTopOfTrunk`, which reads the trunk from the remote and puts the branch of a stream on top of it without entering: the trunk stays where the remote has it, the workspace stays with the stream, and nothing is sent to the remote or withdrawn from it.
+  It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
 The repository in memory is simpler than git in one thing, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines.

@@ -1,0 +1,16 @@
+import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { ProjectConfig } from "../project/project.ts";
+import type { ReaderOfTrunk } from "./reader-of-trunk.ts";
+
+export type RebasedStream = Extract<IntegrationOutcome, { readonly kind: "rebased" }>;
+export type ClashWithTrunk = Extract<IntegrationOutcome, { readonly kind: "conflict" }>;
+
+export type PutOnTrunkOutcome =
+  | { readonly kind: "on_top" }
+  | RebasedStream
+  | ClashWithTrunk
+  | { readonly kind: "in_trunk"; readonly commit: CommitId };
+
+export interface WayOntoTrunk extends ReaderOfTrunk {
+  putOnTopOfTrunk(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<PutOnTrunkOutcome>;
+}
