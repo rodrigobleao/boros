@@ -1,3 +1,4 @@
+import { VARIABLE_OF_WRONG_CHANGES } from "@boros/kernel";
 import type { PlaceOfPart } from "../preparation/preparation-part.ts";
 import { partFromOption, type Shard, shardFromOption, startedShardsFromOption } from "./shard.ts";
 
@@ -6,19 +7,37 @@ export type PartToPrepare = { readonly part: PlaceOfPart; readonly folder: strin
 export type PreparedShard = { readonly shard: Shard; readonly folder: string };
 
 export type WorkAsked =
+  | { readonly kind: "try again" }
   | { readonly kind: "count the needed shards"; readonly startedShards: number }
   | ({ readonly kind: "prepare a part" } & PartToPrepare)
   | ({ readonly kind: "try with prepared parts" } & PreparedShard)
   | { readonly kind: "try"; readonly shard: Shard | undefined };
 
 type OptionsOfWork = {
+  readonly again?: boolean | undefined;
+  readonly since?: string | undefined;
+  readonly patch?: string | undefined;
   readonly shard?: string | undefined;
   readonly prepare?: string | undefined;
   readonly prepared?: string | undefined;
   readonly "needed-of"?: string | undefined;
 };
 
+const OPTIONS_THAT_NAME_OTHER_WORK = ["since", "patch", "shard", "prepare", "prepared", "needed-of"] as const;
+
+function refuseOtherWorkBesideAgain(options: OptionsOfWork): void {
+  const others = OPTIONS_THAT_NAME_OTHER_WORK.filter((name) => options[name] !== undefined);
+  if (others.length === 0) return;
+  throw new Error(
+    `--again tries only the wrong changes that the variable ${VARIABLE_OF_WRONG_CHANGES} names, so it does not go with ${others.map((name) => `--${name}`).join(", ")}.`,
+  );
+}
+
 export function workAskedByOptions(options: OptionsOfWork): WorkAsked {
+  if (options.again) {
+    refuseOtherWorkBesideAgain(options);
+    return { kind: "try again" };
+  }
   const shard = shardFromOption(options.shard);
   const part = partFromOption(options.prepare);
   const folder = options.prepared;

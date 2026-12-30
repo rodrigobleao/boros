@@ -205,7 +205,15 @@ export {
   StreamIdSchema,
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
-export { LINE_THAT_OPENS_REFUSED_LINES } from "./shared/refused-lines.ts";
+export {
+  LINE_THAT_OPENS_REFUSED_LINES,
+  type LineRefusedBefore,
+  VARIABLE_OF_WRONG_CHANGES,
+  WORDS_OF_EXCUSE_BEYOND_LIMIT,
+  WORDS_OF_EXCUSE_WITHOUT_KIND,
+  type WrongChangesToTryAgain,
+  WrongChangesToTryAgainSchema,
+} from "./shared/refused-lines.ts";
 export { isThisMachine } from "./shared/this-machine.ts";
 export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
 export {

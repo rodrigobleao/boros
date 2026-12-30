@@ -156,7 +156,7 @@ async function unheldOf(
 }
 
 /** Tries each wrong change of the targets alone, against the test files that could notice it. */
-async function wrongRound(
+export async function tryEachWrongChange(
   wrongs: readonly Wrong[],
   trial: Trial,
   unheld: ReadonlySet<string>,
@@ -200,7 +200,7 @@ export async function tryAll(root: string, targets: readonly Target[], ways: Way
     for (const file of unheld)
       say(`No test fails when ${file} is broken at its top: its wrong changes are not tried.`);
     const outcomes = [
-      ...(await wrongRound(judged, trial, unheld)),
+      ...(await tryEachWrongChange(judged, trial, unheld)),
       ...unjudged.map(({ mutant }): Outcome => ({ mutant, result: "unjudged" })),
     ];
     return { outcomes, failing, unheld: [...unheld], notRun: notRun.map(({ file }) => file) };

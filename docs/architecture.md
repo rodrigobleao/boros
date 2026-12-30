@@ -1413,6 +1413,7 @@ The refusal of such a gate counts at once.
 This one is certain, since its property tests draw the same inputs in every round, and it takes minutes.
 Every test run that it starts, in every shard, is given the same seed, in the variable `BOROS_MUTATION_SEED`, and `vitest.seed.ts` hands it to the property tests, which draw new inputs in `pnpm test`.
 The result names that seed.
+With `--again` the tool makes only the wrong changes that a refusal named, against named test files alone, and is told both in the variable `BOROS_WRONG_CHANGES`, since a gate gets no option and leaves no file in the folder.
 
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 

@@ -70,6 +70,7 @@ A project may keep that line as a script of its `package.json`:
 | `--prepared <folder>` | Where `--prepare` writes its part, and where `--shard` finds the parts. A shard that refuses them says why and prepares by itself, and each shard prints a line that names its split. |
 | `--needed-of <n>`     | Tries nothing: says how many of the n shards that a pipeline started the change needs. See "How many shards a change needs".                                                          |
 | `--outcomes <file>`   | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                                                                                            |
+| `--again`             | Makes only the wrong changes that a refusal named, against named test files alone. See "Make the refused wrong changes again".                                                        |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
@@ -385,6 +386,43 @@ To see again what the tests make of one wrong change:
 The same command without the variable draws new inputs, so there a wrong change that only some inputs
 notice may be noticed or not. In another project this works once its set-up hands the seed to its tests:
 "Tests that draw random inputs" says how.
+
+## Make the refused wrong changes again
+
+After a refusal over a few lines, a mend that only adds tests can be asked about by itself. Only the test files
+that the mend changed can notice what every other test let pass, so nothing else has to run:
+
+```sh
+BOROS_WRONG_CHANGES='{
+  "refusedLines": [{ "path": "src/price.ts", "line": 3, "wrong": "`total > 100` with `>=` for `>`" }],
+  "changedPaths": ["src/price.test.ts"]
+}' node ../boros/tools/mutation/src/cli.ts --again
+```
+
+The list comes in the variable `BOROS_WRONG_CHANGES`, as JSON. `refusedLines` has the lines of the refusal: the path,
+the number, and in `wrong` all that the refusal says after them. `changedPaths` has the paths that the mend
+changed. `@boros/kernel` exports the name of the variable as `VARIABLE_OF_WRONG_CHANGES` and the schema of its
+value as `WrongChangesToTryAgainSchema`.
+
+The tool makes the wrong changes that the line offers and that `wrong` names, and no other. When two of one line read
+the same, it makes both. Of the changed paths it runs the ones that the settings of the project take for tests, first
+on the code as it is, and leaves the others out. As in every round, a test counts only for the code of its own
+package. No file is broken at its top, and the variable `BOROS_PATCH` is not read.
+
+It ends with 0 when each wrong change is noticed, and with 1 when one is not, with the same closing lines as any
+round. It ends with 2, and says why, when it cannot tell:
+
+- a named test file fails with the code as it is, is not there, or may not run here: inside a run, one that
+  `notInARun` names;
+- none of the changed paths is a test;
+- a part of `wrong` is no wrong change of that line, as when the line excuses itself wrongly or the words were cut;
+- a line is not in the code that the tool tries;
+- the variable is not set, or does not hold such a list;
+- a wrong change was noticed only because the tests had to be ended for taking too long, and none went unnoticed.
+  It went unnoticed inside the limits before, so that speaks of a loaded machine.
+
+`--again` goes with none of `--since`, `--patch`, `--shard`, `--prepare`, `--prepared` and `--needed-of`. With it
+`--most` leaves nothing out.
 
 ## Inside a run of boros
 

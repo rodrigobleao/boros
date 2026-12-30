@@ -5,7 +5,13 @@ import { fileURLToPath } from "node:url";
 const PROGRAM_OF_MUTATION_TOOL = fileURLToPath(new URL("../cli.ts", import.meta.url));
 
 function environmentOutsideARun(): NodeJS.ProcessEnv {
-  const { BOROS_PATCH: _patch, CLAUDECODE: _agent, SANDBOX_RUNTIME: _sandbox, ...env } = process.env;
+  const {
+    BOROS_PATCH: _patch,
+    BOROS_WRONG_CHANGES: _again,
+    CLAUDECODE: _agent,
+    SANDBOX_RUNTIME: _sandbox,
+    ...env
+  } = process.env;
   return env;
 }
 

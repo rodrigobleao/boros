@@ -24,6 +24,7 @@ describe("the work that the options ask for", () => {
       { "needed-of": "16" },
       { kind: "count the needed shards", startedShards: 16 },
     ],
+    ["the named wrong changes, with --again", { again: true }, { kind: "try again" }],
   ])("is %s", (_, options, asked) => {
     expect(workAskedByOptions(options)).toEqual(asked);
   });
@@ -58,6 +59,22 @@ describe("the work that the options ask for", () => {
     expect(() => workAskedByOptions({ ...options, "needed-of": "4" })).toThrow(
       new Error(
         "--needed-of only says how many shards the change needs, so it does not go with --shard, --prepare or --prepared: give --needed-of <n> without them, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
+      ),
+    );
+  });
+
+  it.each([
+    ["--since", { since: "main" }],
+    ["--patch", { patch: "change.patch" }],
+    ["--shard", { shard: "1/4" }],
+    ["--prepare", { prepare: "1/4" }],
+    ["--prepared", { prepared: "parts" }],
+    ["--needed-of", { "needed-of": "4" }],
+    ["--patch, --shard", { patch: "change.patch", shard: "1/4" }],
+  ])("is none for --again with %s, and the refusal names them", (others, options) => {
+    expect(() => workAskedByOptions({ ...options, again: true })).toThrow(
+      new Error(
+        `--again tries only the wrong changes that the variable BOROS_WRONG_CHANGES names, so it does not go with ${others}.`,
       ),
     );
   });

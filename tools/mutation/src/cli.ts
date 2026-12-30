@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { VARIABLE_OF_WRONG_CHANGES } from "@boros/kernel";
 import {
   EXIT_COULD_NOT_TELL,
   EXIT_OK,
@@ -31,6 +32,7 @@ import {
   WORDS_BEFORE_NAME_OF_SPLIT,
 } from "./shards/prepared-shard.ts";
 import { tryAll } from "./shards/round.ts";
+import { readWrongChangesToTryAgain, tryNamedWrongChangesAgain } from "./shards/round-again.ts";
 import { type Shard, targetsAskedOfShard } from "./shards/shard.ts";
 import { workAskedByOptions } from "./shards/work-asked.ts";
 import { readPatch } from "./shared/patch.ts";
@@ -44,6 +46,7 @@ const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root 
                      [--outcomes <file>]
                      [--prepare <i>/<n>] [--prepared <folder>]
                      [--needed-of <n>]
+                     [--again]
 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
 the package each one is in. It fails when a test does not notice one of them.
@@ -88,6 +91,13 @@ its number at the end: "${WORDS_BEFORE_COUNT_OF_WRONG_CHANGES}" and "${WORDS_BEF
 The needed shards are then called with --shard i/needed and --prepare i/needed: --needed-of does not
 go with --shard, --prepare or --prepared in one call.
 
+--again makes only the wrong changes that a refusal named, against named test files alone. It reads
+both from the variable ${VARIABLE_OF_WRONG_CHANGES}, as JSON:
+{"refusedLines":[{"path":"...","line":1,"wrong":"..."}],"changedPaths":["..."]}
+Of the changed paths it runs the ones that are tests, first on the code as it is. It ends with ${EXIT_OK}
+when each wrong change is noticed, with ${EXIT_REFUSED} when one is not, and with ${EXIT_COULD_NOT_TELL}, saying why, when it cannot
+tell. It does not go with --since, --patch, --shard, --prepare, --prepared or --needed-of.
+
 Inside a run of boros, the test files that ${SETTINGS_FILE} names under notInARun are not run.
 
 --outcomes writes every wrong change that was tried, with its file, its line, what was done and its
@@ -113,6 +123,7 @@ const OPTIONS = {
   prepared: { type: "string" },
   "needed-of": { type: "string" },
   outcomes: { type: "string" },
+  again: { type: "boolean" },
 } as const;
 
 function say(line: string): void {
@@ -157,12 +168,25 @@ function sayNeededShardsForExitCode(
   return EXIT_OK;
 }
 
+async function tryAgainForExitCode(
+  root: string,
+  mostCopies: number | undefined,
+  outcomesPath: string | undefined,
+): Promise<number> {
+  const asked = readWrongChangesToTryAgain(process.env[VARIABLE_OF_WRONG_CHANGES]);
+  const ways = { say, mostCopies, settings: settingsOf(root), insideARun: isInsideARun(process.env) };
+  const outcomes = await tryNamedWrongChangesAgain(root, asked, ways);
+  const nothingElse = { excused: [], unkinded: [], lines: 0, notTried: 0 };
+  return sayVerdictForExitCode({ ...NOTHING_TRIED, ...nothingElse, outcomes }, outcomesPath);
+}
+
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: OPTIONS });
   const root = resolve(values.root ?? ".");
   const most = countFrom(values.most) ?? MAX_MUTANTS;
   const mostCopies = countFrom(values.copies);
   const work = workAskedByOptions(values);
+  if (work.kind === "try again") return tryAgainForExitCode(root, mostCopies, values.outcomes);
   const patch = patchFrom(root, values);
   if (patch === undefined) {
     process.stderr.write(`${USAGE}\n`);
