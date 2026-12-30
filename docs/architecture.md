@@ -2194,7 +2194,15 @@ The patch that the gates are told of compares every file line by line, so no fil
 
 The store is one port, and one adapter keeps the work in a file.
 The port waits for its answers, so a store on another machine can stand behind it.
-Its tables have versions, and a file that holds work is copied before its tables change.
+Its tables have versions: a file is at the version that is the number of changes applied to it, and a change that was released is never edited, since a new one is added after it.
+Opening a file applies every change that it lacks in one transaction with its new version, so a boros that dies meanwhile leaves it at the version it had, and never at one in between that no boros made.
+A file that holds work is copied before its tables change, to its own name and `.before-version-N`, where N is the version it reaches: that copy is the way back to the boros that wrote it.
+The copy is made while the transaction of the change is open, through a second connection, so no other process writes between the copy and the change, and one that comes to change the tables too finds them changed and leaves the copy alone.
+A process that writes meanwhile waits, and is refused when the copy takes longer than a statement waits for the file.
+The copy is written under a passing name, `.before-version.partial`, forced to the disk and only then renamed, so a file under the final name is always whole, and what a copy that was cut left is removed by the next one.
+A copy is made anew for each change, and the ones of earlier updates are removed before it is written, also one under the same name: at most one is kept, and an old one is never taken for it.
+When the copy cannot be made, as on a full disk, the tables do not change, no part of it stays, and the failure names the copy and the cause; the copies of earlier updates are gone by then.
+A new file, and one whose tables do not change, gets no copy and loses none.
 
 Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether a pass of the work may still do something for it with no word from outside.
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.

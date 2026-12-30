@@ -22,8 +22,8 @@ In the order a release by readiness reaches them.
 
 Opening a database:
 
-- Building `SqliteStore` no longer changes the tables of a database that holds work: the call at `sqlite-store.ts:182` goes.
-- `bringUpToDate` (`sqlite-store.ts:190`) is public, and it is called by whoever holds the lock of the data folder, after taking it: `packages/cli/src/commands/commands.ts:89` and `packages/cli/src/service/serve.ts:103`.
+- Building `SqliteStore` no longer changes the tables of a database that holds work: the call in its constructor goes.
+- `bringTablesUpToDate` (`packages/adapters/store-sqlite/src/tables-up-to-date.ts`) is called by whoever holds the lock of the data folder, after taking it: `packages/cli/src/commands/commands.ts:89` and `packages/cli/src/service/serve.ts:103`.
 - A rehearsal brings its own scratch copy up to date (`packages/cli/src/backups/backup.ts:71` and `:158`): no boros works on a copy.
 - A store that is behind refuses every use with one sentence, and reads nothing: `This database is at version N and this boros knows version M: restart the service, and the boros that works brings it up to date after copying it. Nothing was read and nothing was changed.`
 - A file with no table yet is made at once by the command that starts an installation, as today: no boros runs on a file that was not there.
@@ -38,7 +38,7 @@ The tables:
 - `streams()` and `streamsOf()` (`sqlite-store.ts:117-132`) read `streams` and no event.
 - A statement whose plan a test asks SQLite for is a named constant beside the change that made its index, as `OPEN_STREAMS` is (`open-streams.ts:45`).
 - Values are bound by the named parameters of `node:sqlite`, each named as its column.
-- `VersionRowSchema` is declared in `schema.ts`; `sqlite-store.ts:25` and `checkup.ts:8` import it.
+- `VersionRowSchema` is declared in `schema.ts`; `tables-up-to-date.ts` and `checkup.ts:8` import it.
 
 Rows that cannot be read:
 

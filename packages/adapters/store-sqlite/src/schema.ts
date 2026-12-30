@@ -198,11 +198,6 @@ export const A_NOTICE_OF_AN_ORDER_NOT_TAKEN = `
 alter table orders_to_hold_back add column last_notice_not_taken_at integer check (last_notice_not_taken_at >= 0);
 `;
 
-/**
- * Every change the tables went through, in order. A database is at the version that is the number
- * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
- * its new version. A change is never edited once it was released: a new one is added after it.
- */
 export const MIGRATIONS: readonly string[] = [
   FIRST_TABLES,
   WHO_ASKED_WHAT,

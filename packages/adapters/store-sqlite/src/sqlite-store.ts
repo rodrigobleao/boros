@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
@@ -35,11 +34,11 @@ import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { keepOrdersToHoldBackIn } from "./orders-to-hold-back.ts";
 import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
-import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING, SCHEMA_VERSION } from "./schema.ts";
+import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING } from "./schema.ts";
+import { bringTablesUpToDate } from "./tables-up-to-date.ts";
 
 const StreamRowSchema = z.object({ stream: z.string() });
 const CountRowSchema = z.object({ failures: z.number() });
-const VersionRowSchema = z.object({ user_version: z.number() });
 
 class SqliteTransaction
   extends OpenTroublesInDatabase
@@ -225,42 +224,16 @@ class SqliteTransaction
  * Writes wait for the disk (`synchronous = full`), because the log of events is the source of truth.
  */
 export class SqliteStore implements WorkStore {
-  private readonly path: string;
   private readonly db: DatabaseSync;
   /** One connection holds one transaction at a time, so each one waits for the one before. */
   private readonly turns = new Turns();
 
-  constructor(path: string) {
-    this.path = path;
+  constructor(path: string, changesOfTables: readonly string[] = MIGRATIONS) {
     this.db = new DatabaseSync(path);
     this.db.exec(
       `pragma journal_mode = wal; pragma synchronous = full; pragma busy_timeout = ${BUSY_TIMEOUT_MS};`,
     );
-    this.bringUpToDate();
-  }
-
-  /**
-   * Brings the tables to the version of this program, one change at a time. Each change and its
-   * new version are recorded together, so a process that dies in the middle leaves a database at
-   * a version it fully has, and the next one goes on from there.
-   */
-  private bringUpToDate(): void {
-    const version = VersionRowSchema.parse(this.db.prepare("pragma user_version").get()).user_version;
-    if (version > SCHEMA_VERSION) {
-      throw new Error(`This database is at version ${version}, newer than this program (${SCHEMA_VERSION}).`);
-    }
-    // A database that holds work is copied before its tables change: the copy is the way back to
-    // the program that wrote it, should the new one have to be given up.
-    if (version > 0 && version < SCHEMA_VERSION)
-      this.copyOnce(`${this.path}.before-version-${SCHEMA_VERSION}`);
-    MIGRATIONS.slice(version).forEach((change, index) => {
-      const next = version + index + 1;
-      this.atomically(() => this.db.exec(`${change} pragma user_version = ${next};`));
-    });
-  }
-
-  private copyOnce(to: string): void {
-    if (!existsSync(to)) this.db.prepare("vacuum into ?").run(to);
+    bringTablesUpToDate(this.db, path, changesOfTables);
   }
 
   /**
@@ -271,18 +244,6 @@ export class SqliteStore implements WorkStore {
     return this.turns.take(() => {
       this.db.prepare("vacuum into ?").run(path);
     });
-  }
-
-  /** Runs statements that need nothing awaited, all recorded together or not at all. */
-  private atomically(work: () => void): void {
-    this.db.exec("begin immediate");
-    try {
-      work();
-      this.db.exec("commit");
-    } catch (error) {
-      this.db.exec("rollback");
-      throw error;
-    }
   }
 
   transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {
