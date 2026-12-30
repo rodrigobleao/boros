@@ -503,12 +503,13 @@ Whoever plans what is left of a part again is told so too, also when the policy 
 
 The policy may hold `maxStepsPerStream`, the most steps that a plan may have and still be carried as one stream, from 1 to 20; left out, there is no limit and nothing is divided.
 A plan over it, written by a planner or brought by a request, ends its stream as `divided` as soon as it is recorded: the event `StreamDivided` holds the names of the parts in order, one for each step.
+The event may also say how many steps each part holds, in `stepsOfParts`, one number for each name; no decision writes it yet, and a division that does not say it is read as one step for each part.
 Such a stream is over and is no failure: it starts no run and no gate, holds no place, calls for no notice and takes no command but the record of processes that were ended, which changes nothing of it, and a stream that comes after it waits for its last part.
 An opening that is itself a part is never divided, and neither is a new plan of what is left.
 The planner of a request is told the limit, that a longer plan is divided, and that each step of such a plan has to stand in the trunk by itself; when the limit is 20 it is told only that a longer plan is refused, as without one.
 A part is named as the original, a dash and its number, with the start cut when the longest of the names would not fit; when one of them is taken, all get the number of their set before their own, as in `books-2-1` and `books-2-2`.
 The application hands the kernel, with each command that divides a plan, the name of the stream and which of the names that its parts may get are in use anywhere in the store; without them the kernel carries the plan as one stream.
-In the transaction that records the division, the application opens one stream for each step, by `PlanStream`, with that step as its whole plan, so a boros that dies leaves the stream undivided or with all its parts.
+In the transaction that records the division, the application opens one stream for each part, by `PlanStream`, with the next steps of the plan as its whole plan, as many as the event says and whatever the policy says by then, so a boros that dies leaves the stream undivided or with all its parts.
 When one part cannot be opened, nothing of the command is recorded: the request fails, and the report of a planner is tried again as an effect that failed.
 Each part has the words of the request as they were, so its commit refers to the same issues, the `autonomy` that the request named or none, the assumptions of the plan, and the facts that a request of boros's own rests on.
 It is opened in the name of whoever opened the original, since that name says what a stream is held to: a part of what a person asked is no work of boros's own, and a part of boros's own work is held as tight as the whole.

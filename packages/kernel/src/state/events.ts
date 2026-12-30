@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NamesOfPartsSchema, PartOfRequestSchema } from "../plan/part.ts";
+import { NamesOfPartsSchema, PartOfRequestSchema, StepsOfPartsSchema } from "../plan/part.ts";
 import { NewVersionSchema, partNamedFields } from "../plan/part-of-boros.ts";
 import { PlaceSchema } from "../plan/place.ts";
 import {
@@ -105,7 +105,15 @@ export const planningEventSchemas = [
     part: PartOfRequestSchema.optional(),
     forecast: ForecastSchema.optional(),
   }),
-  z.object({ type: z.literal("StreamDivided"), parts: NamesOfPartsSchema }),
+  z
+    .object({
+      type: z.literal("StreamDivided"),
+      parts: NamesOfPartsSchema,
+      stepsOfParts: StepsOfPartsSchema.optional(),
+    })
+    .refine(({ parts, stepsOfParts }) => stepsOfParts === undefined || stepsOfParts.length === parts.length, {
+      error: "the steps are not said once for each part",
+    }),
 ] as const;
 export const stepEventSchemas = [
   z.object({

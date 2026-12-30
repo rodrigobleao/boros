@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "gift-cards-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 4,
+    "causedBy": "gift-cards-command-03",
+    "occurredAt": 1767286340000
+  },
+  "body": {
+    "type": "StreamDivided",
+    "parts": ["gift-cards-1", "gift-cards-2", "gift-cards-3"],
+    "stepsOfParts": [2, 2, 1]
+  }
+}

@@ -222,4 +222,46 @@ describe("the event that says a stream was divided", () => {
       "two parts have one name",
     ]);
   });
+
+  describe("and how many steps each part holds", () => {
+    const three = names(3);
+    const saying = (stepsOfParts: unknown) => ({ type: "StreamDivided", parts: three, stepsOfParts });
+
+    it.each([
+      { what: "counts that differ from part to part", stepsOfParts: [2, 2, 1] },
+      { what: "one step for each part", stepsOfParts: [1, 1, 1] },
+    ])("reads with $what", ({ stepsOfParts }) => {
+      expect(StreamEventSchema.parse(saying(stepsOfParts))).toStrictEqual({
+        type: "StreamDivided",
+        parts: ["sell-books-1", "sell-books-2", "sell-books-3"],
+        stepsOfParts,
+      });
+    });
+
+    it("reads without them, as in every log written before they were said, and adds nothing", () => {
+      const event = { type: "StreamDivided", parts: three };
+      expect(StreamEventSchema.parse(event)).toStrictEqual(event);
+    });
+
+    it.each([
+      { what: "more numbers than names", stepsOfParts: [2, 2, 1, 1] },
+      { what: "fewer numbers than names", stepsOfParts: [2, 2] },
+      { what: "no number", stepsOfParts: [] },
+    ])("is refused with $what", ({ stepsOfParts }) => {
+      const { error } = StreamEventSchema.safeParse(saying(stepsOfParts));
+      expect(error?.issues.map(({ message }) => message)).toEqual([
+        "the steps are not said once for each part",
+      ]);
+    });
+
+    it.each([
+      { what: "a part of no step", stepsOfParts: [2, 0, 1] },
+      { what: "a part of less than no step", stepsOfParts: [2, -1, 1] },
+      { what: "a part of half a step", stepsOfParts: [2, 1.5, 1] },
+      { what: "a count that is no number", stepsOfParts: [2, "2", 1] },
+    ])("is refused with $what", ({ stepsOfParts }) => {
+      const { error } = StreamEventSchema.safeParse(saying(stepsOfParts));
+      expect(error?.issues.map(({ path }) => path)).toEqual([["stepsOfParts", 1]]);
+    });
+  });
 });

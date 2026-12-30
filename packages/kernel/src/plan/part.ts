@@ -27,6 +27,10 @@ export const NamesOfPartsSchema = z
   .readonly();
 export type NamesOfParts = z.infer<typeof NamesOfPartsSchema>;
 
+const MIN_STEPS_OF_PART = 1;
+
+export const StepsOfPartsSchema = z.array(z.number().int().min(MIN_STEPS_OF_PART)).readonly();
+
 export function copyPartWhenGiven({ part }: { readonly part?: PartOfRequest | undefined }): {
   part?: PartOfRequest;
 } {
