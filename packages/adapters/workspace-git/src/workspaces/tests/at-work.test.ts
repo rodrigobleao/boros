@@ -210,6 +210,7 @@ const inARepository = {
     boros.keepFilesPassedByRemoteChecks(project, second, sealed),
   trunkHead: (boros: GitWorkspaces) => boros.trunkHead(project),
   trunkFile: (boros: GitWorkspaces) => boros.trunkFile(project, "README.md"),
+  listFilesOfTrunk: (boros: GitWorkspaces) => boros.listFilesOfTrunk(project),
   offer: (boros: GitWorkspaces) => boros.offer(project, second, sealed),
   integrate: (boros: GitWorkspaces) => boros.integrate(project, second, sealed),
   "the shelving of a stream that has no workspace": (boros: GitWorkspaces) => boros.shelve(project, third),

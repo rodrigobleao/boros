@@ -6,7 +6,7 @@ import { type Days, nameFirstStreams, type SignalOfKind } from "./signal.ts";
 
 export const MAX_CAUSE_CHARS = 200;
 
-const REASONS_NOBODY_WAITED_OVER: ReadonlySet<ParkReason> = new Set(["after_ended", "cancelled"]);
+export const REASONS_NOBODY_WAITED_OVER: ReadonlySet<ParkReason> = new Set(["after_ended", "cancelled"]);
 
 const REASONS_THAT_ARE_NO_TROUBLE: ReadonlySet<ParkReason> = new Set([
   ...REASONS_NOBODY_WAITED_OVER,

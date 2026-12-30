@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { MAX_FETCHES } from "../../agent/run-fetches.ts";
 import { zodSays } from "../../testing/zod-says.ts";
 import {
   fitResearchAnswer,
@@ -10,6 +9,7 @@ import {
   ResearchAnswerSchema,
   type ResearchFinding,
 } from "../research-answer.ts";
+import { MAX_FETCHES } from "../run-fetches.ts";
 
 declare global {
   interface ImportMeta {
@@ -97,6 +97,11 @@ describe("fitting the answer of a research run", () => {
       quote: "q".repeat(MAX_RESEARCH_QUOTE_CHARS),
     });
     expect(fitResearchAnswer({ findings: [atLimit] })).toEqual({ kind: "fitted", findings: [atLimit] });
+  });
+
+  it("keeps the number of the question that a finding says it answers", () => {
+    const answers = finding(0, { question: 2 });
+    expect(fitResearchAnswer({ findings: [answers] })).toEqual({ kind: "fitted", findings: [answers] });
   });
 
   it("cuts a claim one character over its limit with a mark, and a quote to its first characters with none", () => {
@@ -224,7 +229,7 @@ describe("the module that fits the answer of a research run", () => {
     const packages = imported.filter((named) => !named.startsWith("."));
     const ownFiles = imported.filter((named) => named.startsWith("."));
     expect(imported).toContain("zod");
-    expect(imported).toContain("../agent/run-fetches.ts");
+    expect(imported).toContain("./run-fetches.ts");
     expect(packages.filter((named) => !PACKAGES_THE_MODULE_MAY_IMPORT.includes(named))).toEqual([]);
     expect(ownFiles.filter((named) => named === "../ports.ts" || named.startsWith("../testing/"))).toEqual(
       [],

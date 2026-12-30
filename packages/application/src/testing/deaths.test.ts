@@ -154,6 +154,7 @@ describe("a process that dies at a call to the outside world", () => {
       checks: {
         judge: app.checks.judge,
         judgeTrunk: app.checks.judgeTrunk,
+        listScheduledChecks: app.checks.listScheduledChecks,
         forget: async (what: string) => sent.push(`forgot ${what}`),
       },
       mail: { send: async (what: string) => sent.push(`sent ${what}`) },

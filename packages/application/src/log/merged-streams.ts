@@ -5,14 +5,14 @@ import { logOf } from "./log.ts";
 
 type BodyWithAnyUsage = { readonly type: string; readonly usage?: RunUsage | undefined };
 
-function countStepsOfLastPlan(history: readonly StoredEvent[]): number {
+export function countStepsOfLastPlan(history: readonly StoredEvent[]): number {
   return history.reduce((steps, { body }) => {
     if (body.type === "StreamPlanned") return body.plan.length;
     return body.type === "StreamReplanned" ? body.step + body.steps.length : steps;
   }, 0);
 }
 
-function isCostOfEverySessionKnown(history: readonly StoredEvent[]): boolean {
+export function isCostOfEverySessionKnown(history: readonly StoredEvent[]): boolean {
   return !history.some(({ body }: { readonly body: BodyWithAnyUsage }) => body.usage?.notKnown);
 }
 

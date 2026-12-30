@@ -85,11 +85,13 @@ export {
   until,
 } from "./requests.ts";
 export { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
+export type { RanOnSchedule } from "./scheduled-checks.ts";
 export { endStopOfQueue, stopQueue } from "./stopped-queues.ts";
 export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";
 export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
+export { findingOfWeek } from "./weekly-readings.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";
 export { zodSays } from "./zod-says.ts";

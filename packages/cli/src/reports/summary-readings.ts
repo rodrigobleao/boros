@@ -2,7 +2,10 @@ import { countWithNoun, type WorkSummary } from "@boros/application";
 import { cutVisibleTextToLine, describeSignalAndItsStreams } from "./summary-signals.ts";
 
 type ReadingOfSummary = WorkSummary["readings"][number];
-type FindingOfSummary = Extract<ReadingOfSummary, { readonly kind: "read" }>["findings"][number];
+export type FindingOfSummary = Omit<
+  Extract<ReadingOfSummary, { readonly kind: "read" }>["findings"][number],
+  "signals"
+>;
 
 const CERTAINTY_IN_WORDS: Readonly<Record<FindingOfSummary["certainty"], string>> = {
   certain: "certain",
@@ -32,7 +35,7 @@ function listWhatMendsCause({ mended, proposal }: FindingOfSummary): string[] {
   }
 }
 
-function listLinesOfFinding(finding: FindingOfSummary): string[] {
+export function listLinesOfFinding(finding: FindingOfSummary): string[] {
   const { certainty, belongsTo, cause, streams, happened, quote, mayBeWrong } = finding;
   const judgement = `${CERTAINTY_IN_WORDS[certainty]}, ${OWNER_OF_CAUSE_IN_WORDS[belongsTo]}`;
   const details = [

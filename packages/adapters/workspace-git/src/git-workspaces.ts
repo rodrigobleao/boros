@@ -28,7 +28,7 @@ import { REBASE_RETRIES, type Retries } from "./trunk/rebase.ts";
 import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./trunk/remote.ts";
 import { replantedWhole, replantOn } from "./trunk/replant.ts";
 import { findCommitInHistory, listPathsChangedInHistory } from "./trunk/trunk-history.ts";
-import { readTrunkFile, readTrunkHead } from "./trunk/trunk-reading.ts";
+import { listTrunkFiles, readTrunkFile, readTrunkHead } from "./trunk/trunk-reading.ts";
 import type { OtherBoros } from "./workspaces/at-work.ts";
 import { ENDING_WAITS, makeRepositoryReady, makeWorkspaceReady, Readied } from "./workspaces/at-work.ts";
 import { discardStream, leftoversOf } from "./workspaces/release.ts";
@@ -234,7 +234,6 @@ export class GitWorkspaces implements Workspaces {
     await this.repositoryReady(project);
     return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteReading));
   }
-
   hasFilesPassedByRemoteChecks: Workspaces["hasFilesPassedByRemoteChecks"] = (project, stream, commit) =>
     this.repositoryReady(project).then(() =>
       isTreeOfPassedFiles(project.repository, `${BRANCH_PREFIX}${stream}`, commit),
@@ -251,6 +250,8 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => readTrunkFile(project, path, commit));
   findCommitOnTrunk: Workspaces["findCommitOnTrunk"] = (project, named, trunk) =>
     this.repositoryReady(project).then(() => findCommitInHistory(project, named, trunk));
+  listFilesOfTrunk: Workspaces["listFilesOfTrunk"] = (project) =>
+    this.repositoryReady(project).then(() => listTrunkFiles(project));
   listPathsChangedOnTrunk: Workspaces["listPathsChangedOnTrunk"] = (project, since, trunk) =>
     this.repositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk));
   compareWithApprovedChange: Workspaces["compareWithApprovedChange"] = (project, commits) =>
@@ -259,7 +260,6 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => listFilesChangedSince(project.repository, commits));
   offer: Workspaces["offer"] = (project, stream, candidate) =>
     this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
-
   offerTrunk: Workspaces["offerTrunk"] = (project, trunk, round) =>
     this.repositoryReady(project).then(() => offerTrunkAnew(project, trunk, round));
 

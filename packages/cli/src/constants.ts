@@ -183,7 +183,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           entered the trunk and why; nobody approves it
   improve                 has an agent read once a day what went wrong in the project, at
                           the hour at, by the clock of zone; boros summary shows what it
-                          found, and nothing is opened from it
+                          found, and nothing is opened from it; with weekly there, an
+                          agent also reads the week once a week, on its day, monday when
+                          left out, and at its at, or else at the hour of the daily one
   selfUpdate              true when the boros of this installation runs the code of this
                           project's trunk; at most one of the projects of serve may say it
 

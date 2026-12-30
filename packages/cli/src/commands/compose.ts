@@ -184,6 +184,8 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
       diagnose: skill("diagnose"),
       interview: skill("interview"),
       issues: skill("issues"),
+      week: skill("week"),
+      research: skill("research"),
     },
     isolation,
     parts: partsOf(dataDir, listen ?? DEFAULT_LISTEN),

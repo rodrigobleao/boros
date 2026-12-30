@@ -64,7 +64,11 @@ export {
   type RemoteChecks,
   type TrunkJudgement,
 } from "./gates/remote-checks.ts";
-export { takeDailyReading } from "./improve/daily-reading.ts";
+export {
+  type ScheduleAskedAbout,
+  type ScheduledCheck,
+  ScheduledCheckSchema,
+} from "./gates/scheduled-checks.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";
 export {
@@ -226,6 +230,8 @@ export {
 export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
+export type { NumberOfWeek } from "./reports/week-reading.ts";
+export type { WeekShown } from "./reports/week-shown.ts";
 export { cutIntentToShow, IntentShownSchema } from "./requests/intent-shown.ts";
 export type { RequestResult } from "./requests/open-request.ts";
 export {
@@ -288,3 +294,4 @@ export {
   withoutTerminalSequences,
   writeInstantAsDate,
 } from "./shared/text.ts";
+export { takeReadingsDue } from "./weekly/readings-due.ts";

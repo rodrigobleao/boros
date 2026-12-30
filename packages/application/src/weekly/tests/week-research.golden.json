@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "properties": {
+    "findings": {
+      "type": "array",
+      "description": "What the pages that you fetched say of the questions, one finding for each claim, 3 at most for each question, the one that answers it best first. Empty when no page answers",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "integer",
+            "description": "The number of the question that it answers"
+          },
+          "claim": {
+            "type": "string",
+            "description": "What the page says that answers a question, in your own words. At most 300 characters"
+          },
+          "address": {
+            "type": "string",
+            "description": "The address of the page that says it: a page that you fetched in this run, http or https. At most 2000 characters: a finding with any other address is left out"
+          },
+          "quote": {
+            "type": "string",
+            "description": "The words of the page that show it, copied word for word from the text that the fetch gave you. At most 300 characters: of a longer quote, the first are kept"
+          }
+        },
+        "required": ["question", "claim", "address", "quote"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["findings"],
+  "additionalProperties": false
+}

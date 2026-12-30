@@ -1,6 +1,6 @@
 import type { RunRequest } from "./run-contract.ts";
 
-type WorkWithBrief = Exclude<RunRequest["purpose"], "interview" | "research">;
+type WorkWithBrief = Exclude<RunRequest["purpose"], "interview">;
 
 const FILES_THAT_TELL_EARLIER_TRIES = [
   "packages/application/src/briefs/earlier-tries-told.ts",
@@ -18,7 +18,9 @@ const FILES_THAT_ASK_FOR_PART_OF_BOROS = [
   "packages/kernel/src/plan/part-of-boros.ts",
 ];
 
-export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief | "read_issues", readonly string[]>> = {
+export const FILES_OF_EACH_BRIEF: Readonly<
+  Record<WorkWithBrief | "read_week" | "read_issues", readonly string[]>
+> = {
   review: [
     "packages/cli/skills/review.md",
     "packages/application/src/review/carry-out-review.ts",
@@ -125,6 +127,42 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief | "read_issues",
     "packages/application/src/shared/text.ts",
     "packages/application/src/agent/ask-runtime.ts",
     "packages/kernel/src/state/decision.ts",
+  ],
+  read_week: [
+    "packages/cli/skills/week.md",
+    "packages/application/src/weekly/weekly-reading.ts",
+    "packages/application/src/rounds/rounds-of-asking.ts",
+    "packages/application/src/weekly/week-brief.ts",
+    "packages/application/src/weekly/week-told.ts",
+    "packages/application/src/weekly/week-days.ts",
+    "packages/application/src/weekly/week-answer.ts",
+    "packages/application/src/weekly/stream-of-week.ts",
+    "packages/application/src/weekly/stream-times.ts",
+    "packages/application/src/reports/week-reading.ts",
+    "packages/application/src/reports/reading.ts",
+    "packages/application/src/improve/reading-histories.ts",
+    "packages/application/src/improve/reading-mends.ts",
+    "packages/application/src/improve/reading-answer.ts",
+    "packages/application/src/rounds/trunk-told.ts",
+    "packages/application/src/rounds/streams-told.ts",
+    "packages/application/src/recovery/analyst-brief.ts",
+    "packages/application/src/recovery/rounds.ts",
+    "packages/application/src/recovery/diagnose-brief.ts",
+    "packages/application/src/briefs/failures-told.ts",
+    "packages/application/src/briefs/past-limit-told.ts",
+    "packages/application/src/log/who-ran.ts",
+    "packages/application/src/shared/text.ts",
+    "packages/application/src/agent/ask-runtime.ts",
+    "packages/kernel/src/state/decision.ts",
+  ],
+  research: [
+    "packages/cli/skills/research.md",
+    "packages/application/src/weekly/week-research.ts",
+    "packages/application/src/agent/research-answer.ts",
+    "packages/application/src/agent/run-fetches.ts",
+    "packages/kernel/src/plan/place.ts",
+    "packages/application/src/shared/text.ts",
+    "packages/application/src/agent/ask-runtime.ts",
   ],
   read_issues: [
     "packages/cli/skills/issues.md",

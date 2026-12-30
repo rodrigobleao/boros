@@ -5,6 +5,7 @@ import { withTypeScriptParser } from "../../typescript-parser.ts";
 import { applicationFolderFindings } from "../application-folders.ts";
 
 const ROWS_FROM_THE_TOP = [
+  ["weekly"],
   ["improve", "issues"],
   ["service"],
   ["recovery", "rounds"],
@@ -32,11 +33,9 @@ function findingsOfRepository(textOfEachPath: Tree) {
 }
 
 function findingsOfTree(textOfEachFile: Tree) {
-  return findingsOfRepository(
-    Object.fromEntries(
-      Object.entries(textOfEachFile).map(([name, text]) => [`packages/application/src/${name}`, text]),
-    ),
-  );
+  const texts = Object.entries(textOfEachFile);
+  const inFolder = texts.map(([name, text]) => [`packages/application/src/${name}`, text]);
+  return findingsOfRepository(Object.fromEntries(inFolder));
 }
 
 const placesFoundIn = (textOfEachFile: Tree) => findingsOfTree(textOfEachFile).map(({ where }) => where);

@@ -132,6 +132,7 @@
     "packages/jobs/src/tests/started-by-job.test.ts",
     "packages/jobs/src/tests/stop.test.ts",
     "tools/mutation/src/tests/cli.test.ts",
+    "packages/cli/src/scenarios/week-scenario.test.ts",
     "tools/mutation/src/scenarios/elsewhere.test.ts"
   ]
 }

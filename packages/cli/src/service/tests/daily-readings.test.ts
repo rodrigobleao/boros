@@ -21,6 +21,8 @@ import { ReadingsInTurn } from "../readings-in-turn.ts";
 const HOUR_READ = Date.parse("2026-12-27T07:00:00.000Z");
 const MS_PER_HOUR = 3_600_000;
 const DAY_READ = { since: HOUR_READ - MS_PER_DAY, until: HOUR_READ };
+const WEEK_READ = { since: HOUR_READ - 7 * MS_PER_DAY, until: HOUR_READ };
+const START_OF_RUN_OF_WEEK = "propose-week-";
 const UNSAID = "Nobody ever said these words.";
 
 const OF_SHOP = "the daily reading of the project shop";
@@ -73,6 +75,12 @@ function listReadingsOf(app: Application, { organization, id }: ProjectConfig) {
   );
 }
 
+function listWeeksOf(app: Application, { organization, id }: ProjectConfig) {
+  return app.store.transaction(async (tx) =>
+    (await tx.looksOf({ organization, project: id })).map(({ week }) => week),
+  );
+}
+
 describe("the daily readings of the projects of one boros", () => {
   it("are taken for each project where one is due, and open no stream", async () => {
     const { app, asked, troubles, shop, blog, readings } = await shopAndBlogToRead();
@@ -83,6 +91,28 @@ describe("the daily readings of the projects of one boros", () => {
     ]);
     expect(await listReadingsOf(app, blog)).toEqual([{ kind: "quiet", ...DAY_READ, known: 0 }]);
     expect(await app.store.transaction((tx) => tx.streams())).toEqual(["books"]);
+    expect(troubles.told).toEqual(ALL_IS_WELL);
+  });
+
+  it("are followed by the weekly one of a project that asks for it at the same hour", async () => {
+    const { app, asked, troubles, shop, blog, readings } = await shopAndBlogToRead([], {
+      weekly: { day: "sunday" },
+    });
+    app.world.onPropose = ({ run }) => ({
+      findings: [],
+      unexplained: [],
+      ...(run.id.startsWith(START_OF_RUN_OF_WEEK) ? { trends: [] } : {}),
+    });
+    await readings.takeDueReadings();
+    expect(asked().map(({ run }) => run.id)).toEqual([
+      `propose-${HOUR_READ}-1`,
+      `${START_OF_RUN_OF_WEEK}${HOUR_READ}-1`,
+    ]);
+    expect(await listWeeksOf(app, shop)).toMatchObject([
+      undefined,
+      { kind: "read", ...WEEK_READ, streams: 1 },
+    ]);
+    expect(await listWeeksOf(app, blog)).toEqual([undefined, { kind: "quiet", ...WEEK_READ }]);
     expect(troubles.told).toEqual(ALL_IS_WELL);
   });
 
