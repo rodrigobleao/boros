@@ -73,7 +73,11 @@ export const NeedsDecisionSchema = z.object({
   wouldChoose: WordsOfAnswerSchema,
 });
 
-export const WorthDoingSchema = z.object({
+const RequestOfReaderSchema = z.string().trim().overwrite(replaceLinesThatHoldKeys).min(1);
+
+const LengthOfRequestSchema = z.number().int().positive();
+
+const WorkWorthDoingSchema = z.object({
   kind: z.literal("worth_doing"),
   work: z.enum(KINDS_OF_ISSUE_WORK),
   worth: WordsOfAnswerSchema,
@@ -85,20 +89,34 @@ export const WorthDoingSchema = z.object({
   comesAfter: z.array(IssueNumberSchema),
   files: z.array(z.object({ path: z.string(), isNew: z.boolean() })),
   size: z.enum(SIZES_OF_ISSUE_WORK),
-  request: z.string().trim().overwrite(replaceLinesThatHoldKeys).min(1).max(MAX_OWN_REQUEST_CHARS),
 });
+
+export const SaidWorthDoingSchema = WorkWorthDoingSchema.extend({ request: RequestOfReaderSchema });
+
+const WorthDoingSchema = z.union([
+  WorkWorthDoingSchema.extend({
+    request: RequestOfReaderSchema.max(MAX_OWN_REQUEST_CHARS),
+    requestTooLong: z.never().optional(),
+  }),
+  WorkWorthDoingSchema.extend({
+    request: z.never().optional(),
+    requestTooLong: z.object({ chars: LengthOfRequestSchema, limit: LengthOfRequestSchema }),
+  }),
+]);
 
 const NotKnownSchema = z.object({ kind: z.literal("not_known"), why: z.string() });
 
-export const IssueAnswerSchema = z.discriminatedUnion("kind", [
-  DoneSchema,
-  PartlyDoneSchema,
-  SameAsSchema,
-  OutOfDateSchema,
-  TooLargeSchema,
-  NeedsDecisionSchema,
+export const IssueAnswerSchema = z.union([
+  z.discriminatedUnion("kind", [
+    DoneSchema,
+    PartlyDoneSchema,
+    SameAsSchema,
+    OutOfDateSchema,
+    TooLargeSchema,
+    NeedsDecisionSchema,
+    NotKnownSchema,
+  ]),
   WorthDoingSchema,
-  NotKnownSchema,
 ]);
 export type IssueAnswer = z.infer<typeof IssueAnswerSchema>;
 

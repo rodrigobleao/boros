@@ -1,5 +1,6 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { worthDoing } from "../../testing/readings-of-issues.ts";
 import { IssuesFoundSchema, KINDS_OF_ISSUE_ANSWER_AS_SHOWN } from "../issues-found.ts";
 
 const listed = { open: 0, isWhole: true };
@@ -13,6 +14,7 @@ const issue = {
   readAt: 1,
   state: "waits",
 };
+const requestTooLong = { chars: 8_001, limit: 8_000 };
 const suggestion = { better: "Sell maps.", why: "They sell." };
 const page = "https://github.com/acme/shop/issues/1";
 
@@ -33,6 +35,11 @@ describe("the schema of what is told", () => {
     ["a list that was compared", { forge }],
     ["an issue with neither a page nor a suggestion", { issues: [issue] }],
     ["an issue with both", { issues: [{ ...issue, page, suggestion }] }],
+    ["an answer with a request", { issues: [{ ...issue, answer: worthDoing() }] }],
+    [
+      "an answer that says why it has no request",
+      { issues: [{ ...issue, answer: { ...without(worthDoing(), "request"), requestTooLong } }] },
+    ],
     ["an answer that stands", { issues: [{ ...issue, state: "stands" }] }],
     ["an answer that was not compared", { issues: [{ ...issue, state: "not_compared" }] }],
   ])("takes %s, and keeps every field of it", (_what, told) => {

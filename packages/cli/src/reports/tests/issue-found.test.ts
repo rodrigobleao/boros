@@ -129,6 +129,19 @@ describe("the whole answer of one issue", () => {
         "    Sell each book at its price.",
       ],
     ],
+    [
+      "worth doing with a request that was too long",
+      worthDoing({ request: undefined, requestTooLong: { chars: 8_001, limit: 8_000 } }),
+      "worth doing",
+      [
+        "  work: a defect, small",
+        ...WORTH,
+        "  harm of carrying it out as it is written: none was found",
+        "  comes after: no other issue",
+        "  files: src/books.ts",
+        "  request: there is none, as the one that was written has 8001 characters and the limit is 8000; whoever takes the issue uses the issue's own text",
+      ],
+    ],
   ])("is shown of one that is %s", (_what, answer, heading, lines) => {
     expect(showWhole({ answer })).toEqual([
       "#4  Sell books",

@@ -14,7 +14,9 @@ beforeEach(async () => {
 });
 afterEach(() => served.close());
 
-async function recordIssueThatWasRead(): Promise<void> {
+const REQUEST_TOO_LONG = { chars: 8_001, limit: 8_000 };
+
+async function recordIssuesThatWereRead(): Promise<void> {
   const issue = {
     number: 4,
     title: "Sell books",
@@ -22,6 +24,8 @@ async function recordIssueThatWasRead(): Promise<void> {
     digest: "a-mark",
     answer: worthDoing({ worth: COMMANDS_TERMINAL }),
   };
+  const answer = worthDoing({ request: undefined, requestTooLong: REQUEST_TOO_LONG });
+  const issues = [issue, { ...issue, number: 5, answer }];
   const look = LookSchema.parse({
     run: "propose-issues-2000-1",
     organization: TEST_PROJECT.organization,
@@ -30,14 +34,14 @@ async function recordIssueThatWasRead(): Promise<void> {
     usage: NO_USAGE,
     ending: "answered",
     opened: [],
-    issues: { kind: "read", round: "issues-2000", commit: COMMIT, issues: [issue] },
+    issues: { kind: "read", round: "issues-2000", commit: COMMIT, issues },
   });
   await served.app.store.transaction((tx) => tx.recordLook(look));
 }
 
 describe("what was found of the open issues, as the API answers it", () => {
   it("is what the command shows, whole, and reading it asks no agent, opens nothing and gives no work", async () => {
-    await recordIssueThatWasRead();
+    await recordIssuesThatWereRead();
     const response = await served.call("ana", "GET", PATH);
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -46,6 +50,7 @@ describe("what was found of the open issues, as the API answers it", () => {
     expect(forge).toEqual({ kind: "not_asked" });
     expect(issues).toMatchObject([
       { number: 4, commit: COMMIT, answer: { kind: "worth_doing", worth: COMMANDS_TERMINAL } },
+      { number: 5, answer: { kind: "worth_doing", requestTooLong: REQUEST_TOO_LONG } },
     ]);
     expect(served.woken()).toBe(0);
     expect(served.app.world.requests).toEqual([]);

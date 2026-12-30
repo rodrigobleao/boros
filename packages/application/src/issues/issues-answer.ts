@@ -5,12 +5,12 @@ import {
   OutOfDateSchema,
   PartlyDoneSchema,
   ProofInFileSchema,
+  SaidWorthDoingSchema,
   SameAsSchema,
   SIZES_OF_ISSUE_WORK,
   SuggestionOfReaderSchema,
   TooLargeSchema,
   WordsOfAnswerSchema,
-  WorthDoingSchema,
 } from "../reports/issue-answer.ts";
 import { HOW_LONG_A_REQUEST_IS } from "../shared/text.ts";
 
@@ -27,7 +27,7 @@ const SaidOfIssueSchema = z.discriminatedUnion("kind", [
   OutOfDateSchema,
   TooLargeSchema,
   NeedsDecisionSchema,
-  WorthDoingSchema,
+  SaidWorthDoingSchema,
 ]);
 export type SaidOfIssue = z.infer<typeof SaidOfIssueSchema>;
 

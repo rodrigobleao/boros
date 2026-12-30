@@ -107,11 +107,10 @@ async function judgeWorthDoing(
     if (isNew || (await app.workspaces.trunkFile(project, path, commit)) !== undefined) continue;
     return dropAnswer(`the file ${repeatName(path)} is not on the trunk, and is not said to be new`);
   }
-  const request = endWithReferenceToIssue(answer.request, number);
-  if (request.length > MAX_OWN_REQUEST_CHARS) {
-    return dropAnswer(`its request and the reference to the issue pass ${MAX_OWN_REQUEST_CHARS} characters`);
-  }
-  return { ...answer, request };
+  const { request: written, ...rest } = answer;
+  const request = endWithReferenceToIssue(written, number);
+  if (request.length <= MAX_OWN_REQUEST_CHARS) return { ...rest, request };
+  return { ...rest, requestTooLong: { chars: request.length, limit: MAX_OWN_REQUEST_CHARS } };
 }
 
 async function judgeAnswer(

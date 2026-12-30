@@ -239,11 +239,6 @@ describe("what a reader says of an issue, when a proof does not hold", () => {
         }),
       'the file "src/maps.ts" is not on the trunk, and is not said to be new',
     ],
-    [
-      "a request with no room for its reference",
-      () => worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS - "\n\nRefs #1".length + 1) }),
-      "its request and the reference to the issue pass 8000 characters",
-    ],
   ])("is dropped, and the issue is not known: %s", async (_what, answerAt, why) => {
     const { problems, first } = await readTwoIssues(answerAt, { better: "Sell maps.", why: "So." });
     expect(first?.answer).toEqual({ kind: "not_known", why });

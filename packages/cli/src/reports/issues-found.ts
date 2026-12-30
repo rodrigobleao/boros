@@ -147,8 +147,20 @@ function describeTrouble({ trouble }: AnswerOfKind<"worth_doing">): string {
     : `trouble: no case was seen; what one would cost: ${trouble.costOfOneCase}`;
 }
 
+function describeWhyRequestIsMissing({
+  chars,
+  limit,
+}: NonNullable<AnswerOfKind<"worth_doing">["requestTooLong"]>): string {
+  return `request: there is none, as the one that was written has ${chars} characters and the limit is ${limit}; whoever takes the issue uses the issue's own text`;
+}
+
+function listLinesOfRequest(answer: AnswerOfKind<"worth_doing">): string[] {
+  if (answer.request === undefined) return [describeWhyRequestIsMissing(answer.requestTooLong)];
+  return ["request:", ...splitIntoVisibleLines(answer.request).map((line) => `  ${line}`)];
+}
+
 function listWhatIsWorthDoing(answer: AnswerOfKind<"worth_doing">): string[] {
-  const { work, size, worth, harm, comesAfter, files, request } = answer;
+  const { work, size, worth, harm, comesAfter, files } = answer;
   const first = comesAfter.map((number) => `#${number}`).join(", ");
   const touched = files.map(({ path, isNew }) => `${path}${isNew ? " (new)" : ""}`).join(", ");
   return [
@@ -158,8 +170,7 @@ function listWhatIsWorthDoing(answer: AnswerOfKind<"worth_doing">): string[] {
     `harm of carrying it out as it is written: ${harm ?? "none was found"}`,
     `comes after: ${first === "" ? "no other issue" : first}`,
     `files: ${touched === "" ? "none was named" : touched}`,
-    "request:",
-    ...splitIntoVisibleLines(request).map((line) => `  ${line}`),
+    ...listLinesOfRequest(answer),
   ];
 }
 

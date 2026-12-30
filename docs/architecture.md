@@ -1955,6 +1955,9 @@ It answers what went wrong and each answer that was dropped, and its caller tell
 - **What a program does with the answer.**
   A commit has to be on the trunk, a quote in its file at the commit that was read, an issue that is named has to be open and another one, and a file to touch has to be there or be said to be new.
   An answer that fails one of these is recorded as `not_known` with the reason, and so is an issue that the agent said nothing of: it counts as read, and is read again after `DAYS_BEFORE_READ_AGAIN` days.
+  A `worth_doing` whose only fault is that its request passes `MAX_OWN_REQUEST_CHARS`, once its keys are replaced and with the reference to the issue, is kept with all else that it said.
+  In place of the request it holds `requestTooLong`, how long the request was and what the limit is, and no part of the request is recorded: whoever takes the issue uses the issue's own text.
+  It stands and goes out of date as any other answer, and is not told as dropped.
   A `done` with a point that has no proof is recorded as `partly_done`.
   A run that failed is asked once more, and then its issues are `not_known`; one that its runtime put off counts for no issue, and a new round asks once the wait is over.
   A runtime that says until when it holds a run puts the round off at once, until the first of its models is free, and the forge is asked nothing meanwhile; one that says no instant is asked once more first.
@@ -2405,7 +2408,7 @@ It moves nothing, says why and fails when no move is recorded, when that folder 
 It fails too when the doctor of the previous version, which is the code in the folder of that version, does not say that it can work here, and it prints what that doctor found wrong.
 An older boros refuses a database that a newer one brought up to date, and the service would start it over and over.
 What it cannot do either is read a stream whose intent is over the 2,000 characters that an intent held before issues were taken whole: its log cannot be read there, so the stream is told as a trouble, takes no command and starts no run until a boros that reads it is back, and the other streams go on.
-An older boros also shows an answer about an issue whose request passes 2,000 characters as one that it cannot read.
+An older boros also shows an answer about an issue whose request passes 2,000 characters as one that it cannot read, and so one that was kept without its request because that was too long.
 That doctor is given the flags of this installation and the time limit of the doctor of a new commit, and runs in the folder that the command was asked in, so a relative path means the same to both.
 The command opens the store before that doctor looks, so the doctor judges the database as this boros leaves it.
 The boros at work goes on beside that doctor and may take a newer commit meanwhile, so the two folders are looked at again after it.

@@ -17,9 +17,9 @@ describe("an answer that is not in the form asked", () => {
     ["an issue with no number", { kind: "same_as", issue: 0 }, "answer.issue"],
     ["half an issue", { kind: "same_as", issue: 1.5 }, "answer.issue"],
     [
-      "a request longer than an intent",
-      worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS + 1) }),
-      "answer.request",
+      "a request that is too long beside an empty sentence",
+      worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS + 1), worth: " " }),
+      "answer.worth",
     ],
     ["no request", worthDoing({ request: " " }), "answer.request"],
     [
