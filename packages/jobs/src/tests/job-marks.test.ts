@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { marksAmongVariables, marksHandedDownByJob } from "../job-marks.ts";
+import { marksAmongVariables, marksHandedDownByJob, ownMarkOfJob } from "../job-marks.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -12,6 +12,15 @@ describe("the marks that a job hands down", () => {
   it("are those of the process that starts it too, before its own", () => {
     vi.stubEnv("BOROS_JOB_MARKS", "11aa-outer,22bb-middle");
     expect(marksHandedDownByJob("5f0c-inner")).toBe("11aa-outer,22bb-middle,5f0c-inner");
+  });
+});
+
+describe("the mark of a job itself", () => {
+  it("is the last of those handed down to it, and nothing in a process that is no job", () => {
+    vi.stubEnv("BOROS_JOB_MARKS", "11aa-outer,5f0c-inner");
+    expect(ownMarkOfJob()).toBe("5f0c-inner");
+    vi.stubEnv("BOROS_JOB_MARKS", undefined);
+    expect(ownMarkOfJob()).toBeUndefined();
   });
 });
 

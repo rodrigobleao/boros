@@ -6,6 +6,7 @@ import {
   idOfStart,
   isEndingOver,
 } from "./ended-processes.ts";
+import { keepStartThatWasLost } from "./exits-heard.ts";
 import { foldersIn, type JobRecord, recordOf } from "./job-files.ts";
 import { processesOfJobAmong } from "./job-processes.ts";
 import { foldersAtDepth } from "./jobs-under-way.ts";
@@ -19,7 +20,7 @@ export type LeftByEndedJob =
 
 type JobInFolder = { readonly folder: string };
 
-type StartInFolder = JobInFolder & { readonly start: string };
+type StartInFolder = JobInFolder & { readonly start: string; readonly pid: number | undefined };
 
 type Machine = { readonly members: readonly Member[]; readonly living: readonly MarkedProcess[] };
 
@@ -58,17 +59,25 @@ async function orphansOfJobAmong(folder: string, members: readonly Member[]): Pr
   return orphansOf(folder, leader.pid, async (group) => members.filter((member) => member.group === group));
 }
 
+async function completeStartThatLeftNothing({ folder, start, pid }: StartInFolder): Promise<void> {
+  // why: a job that named itself after the machine was listed is alive and not on the list; held by "is not kept when the job named itself while the machine was being listed"
+  if (recordOf(folder)?.pid !== pid) return;
+  await keepStartThatWasLost(folder, start);
+  completeEndingThatWasNoted(folder, start);
+}
+
 async function endWhatStartLeftOnMachine(
-  { folder, start }: StartInFolder,
+  one: StartInFolder,
   machine: Machine,
   ofJobsUnderWay: readonly JobRecord[],
 ): Promise<void> {
+  const { folder, start } = one;
   const left = processesOfJobAmong(folder, machine.living);
-  if (left.some((one) => isOneOfProcesses(one, ofJobsUnderWay))) {
+  if (left.some((living) => isOneOfProcesses(living, ofJobsUnderWay))) {
     throw new Error("It started a job that is still under way, so nothing that it left was ended.");
   }
   const orphans = await orphansOfJobAmong(folder, machine.members);
-  if (left.length + orphans.length === 0) completeEndingThatWasNoted(folder, start);
+  if (left.length + orphans.length === 0) await completeStartThatLeftNothing(one);
   else if (!(await isUnderWay(folder))) await endWhatStartLeftRunning(folder, start);
 }
 
@@ -126,7 +135,7 @@ export async function endProcessesLeftByEndedJobs(root: string, depth: number): 
   const starts: StartInFolder[] = [];
   await actOnEachDespiteFailures(jobs, failures, ({ folder }) => {
     const start = idOfStart(folder);
-    if (!isEndingOver(folder, start)) starts.push({ folder, start });
+    if (!isEndingOver(folder, start)) starts.push({ folder, start, pid: recordOf(folder)?.pid });
   });
   if (starts.length > 0) {
     const allOfThem = [{ folder: root }];

@@ -116,7 +116,25 @@ The jobs:
   The process runtime answers a run for its own job, and the gates adapter answers a round for each of its gates and probes.
   The text that names a start is the folder under the root and the id of the start, since every start of an older boros has the same empty id.
   A folder whose names are no stream and effect has its processes ended too, and is answered for nobody; what could not be ended is answered with the folder, whatever its names.
-- When a gate is asked something else, its folder is emptied but for `endings.json` (`emptyFolderButForEndings`), so what was ended there is still answered.
+- The file `lost.json` of the folder keeps one record for each start that is gone without a result, known by the id of that start: how its process ended, when it was last alive, how long it had run by then, and the end of what it printed (`packages/jobs/src/lost-starts.ts`).
+  `lostStartsOfFolder` answers these records in the order in which they were kept, and the last start too when it is lost and has no record yet.
+  A job that left a result, or that was told to stop for good by its own mark or by the one it shares, has none.
+- How a process ended is an exit code, a signal, `ended_by_boros` or `not_known`.
+  The boros that started the job hears the exit and keeps the record at once (`exits-heard.ts`), and whoever looks at the folder in that boros before the exit was heard waits for it.
+  When that boros was not there, the record says `not_known`, and nothing is inferred, not even from a code that the job left.
+- The leader of a job kills its own group as it exits, itself with it, so its exit is heard as `SIGKILL`.
+  Right before, it writes the code in the file `exit.json`, which is read only when that signal was heard.
+- Before boros ends a leader that is alive, `endings.json` gets the instant (`leaderEndedAtMs`), so the boros that hears the signal knows that boros sent it, also when another process of boros did.
+  A job that says it is alive more than one heartbeat after that instant was not ended then, since that boros died before it signalled.
+- The file `start.json` keeps, for the last start, its id, its process, the stop mark it shares and the size that `output.log` had, since that file holds what every start printed.
+  The end that is kept is at most `LONGEST_OUTPUT_END_BYTES`, and only those bytes are read.
+- What no file shows is left out: a job that never named itself has no sign of life, and the folder of an older boros has no `start.json`, so its lost start is `not_known`, without its output.
+- The record is written before the ending is noted as complete and before the next start clears the files, whose id of the start goes after what else is said of it.
+  A record that is there is never written again.
+  `endProcessesLeftByEndedJobs` writes it too for a job that ended with nobody waiting, but not in a folder whose ending was already complete.
+- A folder may be started again while the start before has not named itself and its process lives.
+  That start is recorded under its own id once its exit is heard, without the times that its files showed.
+- When a gate is asked something else, its folder is emptied but for `endings.json` and `lost.json` (`emptyFolderButForEndings`), so what was ended and what was lost there is still answered.
 
 ## Decided
 

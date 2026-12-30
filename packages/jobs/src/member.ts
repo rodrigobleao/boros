@@ -5,12 +5,14 @@ import {
   HEARTBEAT_MS,
   JOB_FILE,
   LEADER_VARIABLE,
+  OWN_EXIT_FILE,
   OWNER_ONLY_FILE_MODE,
   RESULT_FILE,
   SHARED_STOP_VARIABLE,
   STOP_POLL_MS,
 } from "./constants.ts";
 import { isStopped, writeWhole } from "./job-files.ts";
+import { ownMarkOfJob } from "./job-marks.ts";
 import { LeaderLooks } from "./leader-looks.ts";
 import { killGroup, ownStart } from "./process-table.ts";
 
@@ -26,6 +28,14 @@ export type JobMembership = {
 
 function tellInOutputOfJob(text: string): void {
   writeSync(process.stderr.fd, text);
+}
+
+function tellOwnExitAndEndGroup(dir: string, exitCode: number): void {
+  try {
+    writeWhole(join(dir, OWN_EXIT_FILE), { start: ownMarkOfJob(), exitCode });
+  } finally {
+    killGroup(process.pid);
+  }
 }
 
 /**
@@ -58,7 +68,7 @@ export function joinJob(dir: string): JobMembership {
 
   if (process.env[LEADER_VARIABLE] !== undefined) {
     // Whatever way the process ends, the processes it started end with it.
-    process.on("exit", () => killGroup(process.pid));
+    process.on("exit", (exitCode) => tellOwnExitAndEndGroup(dir, exitCode));
   }
 
   const looks =

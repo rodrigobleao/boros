@@ -8,12 +8,15 @@ import {
   COMMAND_FILE,
   ENDINGS_FILE,
   JOB_FILE,
+  LOST_STARTS_FILE,
+  NOTES_OF_START_FILE,
   OUTPUT_FILE,
+  OWN_EXIT_FILE,
   PROCESSES_FILE,
   RESULT_FILE,
   SPAWNED_FILE,
 } from "../constants.ts";
-import { startJob } from "../control.ts";
+import { startJob, waitForJob } from "../control.ts";
 import { nodeJob, runCommand } from "../exec.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-private-files-"));
@@ -39,12 +42,26 @@ describe("the folder of a job that ran a command", () => {
       [COMMAND_FILE]: 0o600,
       [ENDINGS_FILE]: 0o600,
       [JOB_FILE]: 0o600,
+      [NOTES_OF_START_FILE]: 0o600,
       [OUTPUT_FILE]: 0o600,
+      [OWN_EXIT_FILE]: 0o600,
       [PROCESSES_FILE]: 0o600,
       [RESULT_FILE]: 0o600,
       [SPAWNED_FILE]: 0o600,
     });
     expect([stream, run].map(modeOf)).toEqual([0o700, 0o700]);
+  });
+});
+
+describe("the folder of a job that exited without a result", () => {
+  it("holds what the job said of its exit, and what is kept of the lost start, for its owner alone", async () => {
+    const run = join(root, "exited");
+    const dies = fileURLToPath(new URL("../testing/dies-without-result.ts", import.meta.url));
+    await startJob(run, nodeJob(dies, [run, "exits"]));
+    await waitForJob(run);
+    const modes = modesIn(run);
+    expect(modes).toMatchObject({ [OWN_EXIT_FILE]: 0o600, [LOST_STARTS_FILE]: 0o600 });
+    expect(new Set(Object.values(modes))).toEqual(new Set([0o600]));
   });
 });
 
@@ -57,5 +74,6 @@ describe("the folder of a job that was started where there was none", () => {
 
     expect([stream, run].map(modeOf)).toEqual([0o700, 0o700]);
     expect(modeOf(join(run, OUTPUT_FILE))).toBe(0o600);
+    expect(modeOf(join(run, LOST_STARTS_FILE))).toBe(0o600);
   });
 });

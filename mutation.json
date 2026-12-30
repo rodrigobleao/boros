@@ -125,6 +125,7 @@
     "packages/jobs/src/tests/every-process-ended.test.ts",
     "packages/jobs/src/tests/jobs.test.ts",
     "packages/jobs/src/tests/left-by-ended-jobs-on-machine.test.ts",
+    "packages/jobs/src/tests/lost-starts-on-machine.test.ts",
     "packages/jobs/src/tests/marks-and-looks-of-job.test.ts",
     "packages/jobs/src/tests/private-files.test.ts",
     "packages/jobs/src/tests/process-table.test.ts",

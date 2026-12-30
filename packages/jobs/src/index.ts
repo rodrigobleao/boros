@@ -33,5 +33,7 @@ export {
   type LeftByEndedJob,
   processesEndedAfterJobs,
 } from "./left-by-ended-jobs.ts";
+export type { LostStart } from "./lost-starts.ts";
+export { lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export { killGroup, ownStart, startOf } from "./process-table.ts";

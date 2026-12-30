@@ -9,6 +9,16 @@ export const OUTPUT_FILE = "output.log";
 export const COMMAND_FILE = "command.json";
 export const PROCESSES_FILE = "processes.json";
 export const ENDINGS_FILE = "endings.json";
+export const NOTES_OF_START_FILE = "start.json";
+export const OWN_EXIT_FILE = "exit.json";
+export const LOST_STARTS_FILE = "lost.json";
+
+// why: the id of a start goes after what else the folder says of it, and its result last, or a death in between makes another start of it; held by "is one and says the same, whichever file of it was the last that boros took away"
+export const FILES_OF_ONE_START = [JOB_FILE, ALIVE_FILE, PROCESSES_FILE, SPAWNED_FILE, RESULT_FILE];
+
+export const NEVER_NAMED = "ended before naming itself";
+
+export const LONGEST_OUTPUT_END_BYTES = 4 * 1024;
 
 export const OWNER_ONLY_FILE_MODE = 0o600;
 export const OWNER_ONLY_FOLDER_MODE = 0o700;

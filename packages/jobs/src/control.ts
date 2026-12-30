@@ -1,23 +1,22 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  ALIVE_FILE,
+  FILES_OF_ONE_START,
   FIRST_POLL_MS,
   JOB_FILE,
   LEADER_VARIABLE,
   MARKS_VARIABLE,
+  NEVER_NAMED,
   ORPHAN_MARGIN_MS,
   OUTPUT_FILE,
   OWNER_ONLY_FILE_MODE,
   OWNER_ONLY_FOLDER_MODE,
   POLL_GROWTH,
-  PROCESSES_FILE,
   REAP_POLL_MS,
   REAP_TIMEOUT_MS,
-  RESULT_FILE,
   SHARED_STOP_VARIABLE,
   SLOWEST_POLL_MS,
   SPAWNED_FILE,
@@ -25,11 +24,13 @@ import {
   STOP_GRACE_MS,
 } from "./constants.ts";
 import { endProcessesOutsideGroup } from "./end-outside-group.ts";
-import { idOfStart, isEndingOver } from "./ended-processes.ts";
+import { idOfStart, isEndingOver, noteLeaderAboutToEnd } from "./ended-processes.ts";
+import { keepStartThatWasLost, leaveStartBehind, listenForExitOfStart } from "./exits-heard.ts";
 import {
   isStopped,
   type JobRecord,
   lastSignOfLife,
+  openForOwnerOnly,
   readJson,
   recordOf,
   resultOf,
@@ -39,6 +40,7 @@ import {
 } from "./job-files.ts";
 import { marksHandedDownByJob } from "./job-marks.ts";
 import { processesNamedInFolder } from "./job-processes.ts";
+import { noteProcessOfStart, noteStartAboutToSpawn } from "./notes-of-start.ts";
 import { kill, killGroup, type Member, membersOf, startOf } from "./process-table.ts";
 
 /** What to run as a job. The folder of the job is not added: put it in the arguments if the program needs it. */
@@ -72,8 +74,6 @@ export type JobStatus =
 
 /** How a job that is no longer under way ended, or that it never started. */
 export type JobEnd = Exclude<JobStatus, { state: "running" | "starting" }>;
-
-const FILES_OF_A_RUN = [SPAWNED_FILE, JOB_FILE, ALIVE_FILE, RESULT_FILE];
 
 function unnamed(dir: string): JobStatus {
   const spawned = spawnedAt(dir);
@@ -121,8 +121,11 @@ function numbersOfProcesses(processes: readonly Numbered[]): string {
   return processes.map(({ pid }) => pid).join(", ") || "none";
 }
 
-async function endGroupOfJob(dir: string, leader: JobRecord): Promise<readonly Numbered[]> {
-  if ((await startOf(leader.pid)) === leader.startedAt) killGroup(leader.pid);
+async function endGroupOfJob(dir: string, start: string, leader: JobRecord): Promise<readonly Numbered[]> {
+  if ((await startOf(leader.pid)) === leader.startedAt) {
+    noteLeaderAboutToEnd(dir, start);
+    killGroup(leader.pid);
+  }
   const left = await orphansOf(dir, leader.pid, membersOf);
   for (const member of left) kill(member.pid);
   return left;
@@ -130,7 +133,7 @@ async function endGroupOfJob(dir: string, leader: JobRecord): Promise<readonly N
 
 async function endWhatIsLeftOfJob(dir: string, start: string): Promise<readonly Numbered[]> {
   const leader = recordOf(dir);
-  const leftInGroup = leader === undefined ? [] : await endGroupOfJob(dir, leader);
+  const leftInGroup = leader === undefined ? [] : await endGroupOfJob(dir, start, leader);
   return leftInGroup.length > 0 ? leftInGroup : endProcessesOutsideGroup(dir, start, leader?.pid);
 }
 
@@ -174,9 +177,6 @@ function pauses(slowestMs = SLOWEST_POLL_MS): () => Promise<void> {
 /** Whoever stops a job looks at it this often at most: the job ends within a moment of seeing the mark. */
 const STOP_POLL_MS_FOR_WHOEVER_WAITS = 100;
 
-/** What stands in the place of the start of a process that ended before it named itself. */
-const NEVER_NAMED = "ended before naming itself";
-
 /**
  * Waits for a job that was spawned to name itself. If its process ends first, the folder is marked
  * so that nobody waits for a name that will not come. `spawned` is what this start left in the
@@ -205,6 +205,13 @@ async function named(
   }
 }
 
+async function settleStartBeforeNextOne(dir: string): Promise<void> {
+  await reapJob(dir);
+  const start = idOfStart(dir);
+  leaveStartBehind(dir, start);
+  await keepStartThatWasLost(dir, start);
+}
+
 /**
  * Starts a job in a folder, in a group of processes of its own, with its output in a file. It goes
  * on if the process that started it dies. Whatever an earlier job left running in the folder is
@@ -215,14 +222,14 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   if (isStopped(dir, command.sharedStop)) {
     throw new Error(`The job in ${dir} was stopped and does not start.`);
   }
-  await reapJob(dir);
+  await settleStartBeforeNextOne(dir);
   mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
-  for (const file of FILES_OF_A_RUN) rmSync(join(dir, file), { force: true });
-  rmSync(join(dir, PROCESSES_FILE), { force: true });
+  for (const file of FILES_OF_ONE_START) rmSync(join(dir, file), { force: true });
   command.makeFolderReady?.();
   const spawned = randomUUID();
+  const notes = noteStartAboutToSpawn(dir, spawned, command.sharedStop);
   writeWhole(join(dir, SPAWNED_FILE), spawned);
-  const output = openSync(join(dir, OUTPUT_FILE), "a", OWNER_ONLY_FILE_MODE);
+  const output = openForOwnerOnly("a", join(dir, OUTPUT_FILE));
   try {
     const child = spawn(command.program, [...command.args], {
       ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
@@ -235,6 +242,8 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
       detached: true,
       stdio: ["ignore", output, output],
     });
+    listenForExitOfStart(dir, spawned, child);
+    noteProcessOfStart(dir, notes, child.pid);
     const ended = new Promise<void>((resolve) => {
       child.once("exit", () => resolve());
     });

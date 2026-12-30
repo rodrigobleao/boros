@@ -15,6 +15,7 @@ import { z } from "zod";
 import {
   ALIVE_FILE,
   JOB_FILE,
+  NEVER_NAMED,
   OWNER_ONLY_FILE_MODE,
   RESULT_FILE,
   SPAWNED_FILE,
@@ -38,10 +39,14 @@ export function readJson(path: string): unknown {
   }
 }
 
+export function openForOwnerOnly(flag: "a" | "r" | "w", path: string): number {
+  return openSync(path, flag, OWNER_ONLY_FILE_MODE);
+}
+
 /** Writes a file so that a reader sees either nothing or all of it, also if the machine stops halfway. */
 export function writeWhole(path: string, value: unknown): void {
   const draft = `${path}.${process.pid}.tmp`;
-  const file = openSync(draft, "w", OWNER_ONLY_FILE_MODE);
+  const file = openForOwnerOnly("w", draft);
   try {
     writeSync(file, JSON.stringify(value));
     fsyncSync(file);
@@ -96,11 +101,16 @@ export function stopMarkOf(dir: string): string {
 }
 
 /** Whether the job of a folder was told to stop: by its own mark, or by one it shares with others. */
-export function isStopped(dir: string, sharedMark: string | undefined): boolean {
+export function isStopped(dir: string, sharedMark?: string): boolean {
   return existsSync(stopMarkOf(dir)) || (sharedMark !== undefined && existsSync(sharedMark));
 }
 
 /** The last moment the job is known to have been alive. */
 export function lastSignOfLife(dir: string): number | undefined {
   return modifiedAt(join(dir, ALIVE_FILE)) ?? modifiedAt(join(dir, JOB_FILE));
+}
+
+export function lastAliveAsToldByJob(dir: string): number | undefined {
+  // why: the record of a job that never named itself was written by boros, after that job ended; held by "is told with no sign of life when the job ended before it named itself"
+  return recordOf(dir)?.startedAt === NEVER_NAMED ? undefined : lastSignOfLife(dir);
 }

@@ -10,6 +10,10 @@ export function marksHandedDownByJob(
   return inherited === undefined ? mark : `${inherited}${BETWEEN_MARKS}${mark}`;
 }
 
+export function ownMarkOfJob(): string | undefined {
+  return process.env[MARKS_VARIABLE]?.split(BETWEEN_MARKS).at(-1);
+}
+
 export function marksAmongVariables(variables: readonly string[]): string[] {
   return variables
     .filter((variable) => variable.startsWith(BEFORE_MARKS))
