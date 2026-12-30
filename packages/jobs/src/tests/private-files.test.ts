@@ -32,7 +32,7 @@ describe("the folder of a job that ran a command", () => {
     const endsOnceListed = `setInterval(() => { if (require("node:fs").existsSync(${list})) process.exit(0); }, 20)`;
     const args = ["-e", endsOnceListed];
     const spec = { program: process.execPath, args, cwd: root, env: {}, timeoutMs: 60_000 };
-    expect(await runCommand(run, spec)).toEqual({ exitCode: 0, timedOut: false });
+    expect(await runCommand(run, spec)).toMatchObject({ exitCode: 0, timedOut: false });
 
     expect(modesIn(run)).toEqual({
       [ALIVE_FILE]: 0o600,

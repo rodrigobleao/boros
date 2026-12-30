@@ -136,7 +136,7 @@ async function endCommandWhenStopped<Value>(
 async function explainCommandThatDidNotPass(
   underWay: RehearsalUnderWay,
   request: GateRequest,
-  { indexInRound, ...outcome }: Exclude<EndingOfRound, { kind: "passed" }>,
+  { indexInRound, times: _times, ...outcome }: Exclude<EndingOfRound, { kind: "passed" }>,
 ): Promise<EndingOfRehearsal> {
   const { app, project } = underWay;
   const isOfSetup = project.setup.some((spec) => spec === request.gates[indexInRound]);

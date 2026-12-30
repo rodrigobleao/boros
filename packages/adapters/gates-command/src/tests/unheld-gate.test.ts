@@ -84,7 +84,7 @@ describe("a gate that nothing holds", () => {
       environment: { STORE_DIR: "/caches/store", HOME: "/of/the/project", TMPDIR: "/of/the/project" },
       patch: join(folder, "stream-1.patch"),
     };
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
 
     expect(JSON.parse(outputOfGate(gates, request))).toEqual({
       variables: {
@@ -105,7 +105,7 @@ describe("a gate that nothing holds", () => {
     const gates = gatesWith();
     const request = roundOfGates(folder, [passing, unheldGateOfNode(""), passing]);
 
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     expect(held).toEqual(["1-tests", "3-tests"]);
     expect(readdirSync(gates.folderOf(request.ref)).sort()).toEqual(["1-tests", "2-tests", "3-tests"]);
   });
@@ -114,7 +114,7 @@ describe("a gate that nothing holds", () => {
     const gates = gatesWith();
     const lasting = unheldGateOfNode('console.log("still at it"); setTimeout(() => {}, 60000)', 3_000);
 
-    expect(await gates.runRound(roundOfGates(folder, [lasting]))).toEqual({
+    expect(await gates.runRound(roundOfGates(folder, [lasting]))).toMatchObject({
       kind: "failed",
       gate: "tests",
       detail: "still at it\nstopped after 3000 ms",
@@ -159,7 +159,7 @@ describe("a gate that nothing holds", () => {
     await expect.poll(() => statSync(asked).mtimeMs, { timeout: 20_000 }).toBeGreaterThan(0);
     writeFileSync(go, "");
 
-    expect(await Promise.all([first, again])).toEqual([{ kind: "passed" }, { kind: "passed" }]);
+    expect(await Promise.all([first, again])).toMatchObject([{ kind: "passed" }, { kind: "passed" }]);
     expect(outputOfGate(gates, request)).toBe('[["settings"],["draft"]]\n');
   });
 
@@ -175,7 +175,7 @@ describe("a gate that nothing holds", () => {
     rmSync(pathInRound(gates, request, "1-tests", "result.json"));
     leaveTemporaryFolderOf(pathInRound(gates, request, "1-tests"));
 
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     expect(outputOfGate(gates, request)).toBe("[[],[]]\n[[],[]]\n");
   });
 

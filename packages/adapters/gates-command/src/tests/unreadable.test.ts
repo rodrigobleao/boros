@@ -63,7 +63,7 @@ describe("what was asked of a gate, asked for again", () => {
     await gates.runRound(asked);
     rmSync(fileOf(asked, "tests", "asked.json"));
 
-    expect(await gates.runRound(asked)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(asked)).toMatchObject({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("xx");
   });
 });
@@ -85,7 +85,7 @@ describe("the output of a failed gate", () => {
     const output = fileOf(asked, "tests", "output.log");
     const script = `require("node:fs").rmSync(${JSON.stringify(output)}); process.exit(1)`;
 
-    expect(await gates.runRound({ ...asked, gates: [gate("tests", script)] })).toEqual({
+    expect(await gates.runRound({ ...asked, gates: [gate("tests", script)] })).toMatchObject({
       kind: "failed",
       gate: "tests",
       detail: "\nexit code 1",
@@ -98,7 +98,7 @@ describe("the output of a failed gate", () => {
     const output = fileOf(asked, "tests", "output.log");
     const script = `require("node:fs").rmSync(${JSON.stringify(output)}); process.exit(134)`;
 
-    expect(await gates.runRound({ ...asked, gates: [gate("tests", script)] })).toEqual({
+    expect(await gates.runRound({ ...asked, gates: [gate("tests", script)] })).toMatchObject({
       kind: "could_not_run",
       gate: "tests",
       detail: "ended by a signal, with exit code 134\nIt printed nothing.",
@@ -115,7 +115,7 @@ describe("a gate whose command ran no test", () => {
     const runner = GateSpecSchema.parse({ name: "tests", command: ["node", "--test"], timeoutMs: 20_000 });
     const asked = { ...round([runner]), workspace: { ...workspace, path: empty } };
 
-    expect(await gates.runRound(asked)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(asked)).toMatchObject({ kind: "passed" });
     expect(readFileSync(fileOf(asked, "tests", "output.log"), "utf8")).toMatch(/tests 0/);
   });
 });

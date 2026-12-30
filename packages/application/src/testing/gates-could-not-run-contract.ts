@@ -17,7 +17,7 @@ function describeGatesThatJudgeNoWork(name: string, make: MakeGates): void {
       const asked = roundNamed("no-work-refused", under, gates);
       const outcome = await under.gates.runRound(asked);
 
-      expect(outcome).toEqual({
+      expect(outcome).toMatchObject({
         kind: "could_not_run",
         gate: "install",
         detail: "exit code 1\nno registry\nno packages",
@@ -32,7 +32,7 @@ function describeGatesThatJudgeNoWork(name: string, make: MakeGates): void {
       const under = await make();
       const install = judgingNoWork(under.refusing("install", ""));
 
-      expect(await under.gates.runRound(roundNamed("no-work-silent", under, [install]))).toEqual({
+      expect(await under.gates.runRound(roundNamed("no-work-silent", under, [install]))).toMatchObject({
         kind: "could_not_run",
         gate: "install",
         detail: "exit code 1\nIt printed nothing.",
@@ -56,7 +56,9 @@ function describeGatesThatJudgeNoWork(name: string, make: MakeGates): void {
       const under = await make();
       const slow = under.lasting("install", LIMIT_WITH_TIME_TO_PRINT_MS, "still at the first package");
 
-      expect(await under.gates.runRound(roundNamed("no-work-lasted", under, [judgingNoWork(slow)]))).toEqual({
+      expect(
+        await under.gates.runRound(roundNamed("no-work-lasted", under, [judgingNoWork(slow)])),
+      ).toMatchObject({
         kind: "could_not_run",
         gate: "install",
         detail: "stopped after 3000 ms\nstill at the first package",
@@ -90,7 +92,7 @@ export function describeGatesThatCouldNotRun(name: string, make: MakeGates): voi
       ];
       const outcome = await under.gates.runRound(roundNamed("with-what-it-printed", under, gates));
 
-      expect(outcome).toEqual({
+      expect(outcome).toMatchObject({
         kind: "could_not_run",
         gate: "tests",
         detail: expect.stringMatching(/^ended by a signal, with .+\n1 test failed$/),
@@ -107,7 +109,7 @@ export function describeGatesThatCouldNotRun(name: string, make: MakeGates): voi
         roundNamed("printed-nothing", under, [under.endedBySignal("tests", "")]),
       );
 
-      expect(outcome).toEqual({
+      expect(outcome).toMatchObject({
         kind: "could_not_run",
         gate: "tests",
         detail: expect.stringMatching(/^ended by a signal, with .+\nIt printed nothing\.$/),
@@ -133,7 +135,7 @@ export function describeGatesThatCouldNotRun(name: string, make: MakeGates): voi
       const gates = [under.passing("lint"), under.lasting("slow", LIMIT_MS, ""), under.passing("later")];
       const outcome = await under.gates.runRound(roundNamed("silent", under, gates));
 
-      expect(outcome).toEqual({
+      expect(outcome).toMatchObject({
         kind: "could_not_run",
         gate: "slow",
         detail: "stopped after 1000 ms\nIt printed nothing.",

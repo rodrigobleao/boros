@@ -8,17 +8,19 @@ import {
   type GateOfRound,
   type OutcomeOfGateNotPassed,
   RoundCutShort,
+  type TimeOfGate,
 } from "../gates/gate-runner.ts";
 import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import type { FakeProcessesLeft } from "./work-outside.ts";
 
-export type FakeGate =
+export type FakeGate = { readonly tookMs?: number } & (
   | { readonly kind: "passed" }
   | { readonly kind: "refused"; readonly printed: string; readonly exitCode?: number }
   | { readonly kind: "ended_by_signal"; readonly exitCode: number | null; readonly printed: string }
-  | { readonly kind: "lasted"; readonly printed: string };
+  | { readonly kind: "lasted"; readonly printed: string }
+);
 
 /** What a test says one gate does, given what its command would find in its environment. */
 export type OnGate = (
@@ -27,16 +29,37 @@ export type OnGate = (
   request: GateRequest,
 ) => FakeGate;
 
-export type ScriptedRound = GateOutcome | EndingOfRound;
+export type ScriptedRound = (GateOutcome | (OutcomeOfGateNotPassed & { readonly indexInRound: number })) & {
+  readonly times?: readonly TimeOfGate[];
+};
 
 export type OnRound = (
   request: GateRequest,
   isGivenUp?: IsWaitGivenUp,
 ) => ScriptedRound | Promise<ScriptedRound>;
 
-function placeRefusalOfScriptedRound({ gates }: GateRequest, scripted: ScriptedRound): EndingOfRound {
-  if (scripted.kind === "passed" || "indexInRound" in scripted) return scripted;
-  return { ...scripted, indexInRound: gates.findIndex(({ name }) => name === scripted.gate) };
+const TIME_OF_A_FAKE_GATE_MS = 1_000;
+
+function timeOfFakeGate(gate: GateSpec, indexInRound: number, ended: FakeGate): TimeOfGate {
+  const unlessSaidMs = ended.kind === "lasted" ? gate.timeoutMs : TIME_OF_A_FAKE_GATE_MS;
+  const tookMs = ended.tookMs ?? unlessSaidMs;
+  return { gate: gate.name, indexInRound, tookMs, limitMs: gate.timeoutMs };
+}
+
+function timesOfScriptedGates(gates: readonly GateSpec[]): TimeOfGate[] {
+  return gates.map((gate, index) => timeOfFakeGate(gate, index, { kind: "passed" }));
+}
+
+function completeEndingOfScriptedRound({ gates }: GateRequest, scripted: ScriptedRound): EndingOfRound {
+  if (scripted.kind === "passed") {
+    return { ...scripted, times: scripted.times ?? timesOfScriptedGates(gates) };
+  }
+  const indexInRound =
+    "indexInRound" in scripted
+      ? scripted.indexInRound
+      : gates.findIndex(({ name }) => name === scripted.gate);
+  const times = scripted.times ?? timesOfScriptedGates(gates.slice(0, indexInRound + 1));
+  return { ...scripted, indexInRound, times };
 }
 
 function variablesSeenByGate(
@@ -161,20 +184,22 @@ export class RememberedGates {
       asked: askedOf(request, gate),
     }));
     for (const { place, asked } of placed) if (this.kept.get(place)?.asked !== asked) this.kept.delete(place);
+    const times: TimeOfGate[] = [];
     for (const [indexInRound, { gate, place, asked }] of placed.entries()) {
       if (isGivenUp?.()) throw new RoundCutShort(`Nobody waits for the gate ${gate.name}.`);
       const ended =
         this.kept.get(place)?.ended ?? onGate(gate, variablesSeenByGate(request, gate, place), request);
       this.kept.set(place, { asked, ended });
-      if (ended.kind !== "passed") return { ...outcomeOfFakeGateNotPassed(gate, ended), indexInRound };
+      times.push(timeOfFakeGate(gate, indexInRound, ended));
+      if (ended.kind !== "passed") return { ...outcomeOfFakeGateNotPassed(gate, ended), indexInRound, times };
     }
-    return { kind: "passed" };
+    return { kind: "passed", times };
   }
 
   async waitForScriptedRound(request: GateRequest, outcome: ReturnType<OnRound>): Promise<EndingOfRound> {
     try {
       const scripted = "kind" in outcome ? outcome : await this.underWay.waitForRound(request.ref, outcome);
-      return placeRefusalOfScriptedRound(request, scripted);
+      return completeEndingOfScriptedRound(request, scripted);
     } finally {
       this.processesLeft.endAfterWork({ kind: "gates", ref: request.ref });
     }

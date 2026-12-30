@@ -12,6 +12,7 @@ import {
   PATCH_VARIABLE,
   RoundCutShort,
   refuseUnheldGateInContainer,
+  type TimeOfGate,
   type Troubles,
 } from "@boros/application";
 import {
@@ -51,6 +52,7 @@ import {
   didGatePass,
   findFailedGate,
   letOwnerRemoveFolder,
+  listWhatFoldersAreAsked,
   nameFolderOfGate,
   nameFolderOfProbe,
   readTextIfThere,
@@ -58,6 +60,7 @@ import {
 } from "./gate-folder.ts";
 import { endOfOutput } from "./gate-output.ts";
 import { didProbePrintItsWord, PROBE } from "./gate-probe.ts";
+import { tellTimeOfGate } from "./gate-times.ts";
 import { variablesOfBorosNamed } from "./gate-variables.ts";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
@@ -209,28 +212,22 @@ export class CommandGates implements GateRunner {
     refuseUnheldGateInContainer(request);
     const folder = this.folderOf(request.ref);
     const hold = await this.holdFor(request);
-    const named = request.gates.map((gate, index) => ({ gate, name: nameFolderOfGate(index + 1, gate) }));
-    const asked = named.flatMap(({ gate, name }): [string, string][] => {
-      const question = writeWhatGateIsAsked(gate, request);
-      return [
-        [name, question],
-        [nameFolderOfProbe(name), question],
-      ];
-    });
-    await this.forgetWhatIsNotAsked(folder, new Map(asked));
+    await this.forgetWhatIsNotAsked(folder, listWhatFoldersAreAsked(request));
     await removeTemporaryFoldersLeftInRound(folder);
-    for (const [indexInRound, { gate, name }] of named.entries()) {
-      const dir = join(folder, name);
+    const times: TimeOfGate[] = [];
+    for (const [indexInRound, gate] of request.gates.entries()) {
+      const dir = join(folder, nameFolderOfGate(indexInRound + 1, gate));
       const [program, ...args] = gate.command;
       if (program === undefined)
-        return { kind: "failed", gate: gate.name, detail: "The gate has no command.", indexInRound };
+        return { kind: "failed", gate: gate.name, detail: "The gate has no command.", indexInRound, times };
       refuseToStartOnceGivenUp(gate, isGivenUp);
       const command = { program, args, timeoutMs: gate.timeoutMs };
       const result = await this.runGateOfRound({ request, gate, dir, command, hold });
+      times.push(tellTimeOfGate(gate, indexInRound, result));
       if (didGatePass(result)) continue;
-      return { ...(await outcomeOfGateNotPassed(gate, result, join(dir, OUTPUT_FILE))), indexInRound };
+      return { ...(await outcomeOfGateNotPassed(gate, result, join(dir, OUTPUT_FILE))), indexInRound, times };
     }
-    return { kind: "passed" };
+    return { kind: "passed", times };
   }
 
   private async doesProbeWork(request: GateRequest, gate: GateOfRound, dir: string): Promise<boolean> {

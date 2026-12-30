@@ -21,6 +21,18 @@ export function writeWhatGateIsAsked(gate: GateOfRound, request: GateRequest): s
   return JSON.stringify(gate.unheld ? [...asked, { unheld: true }] : asked);
 }
 
+export function listWhatFoldersAreAsked(request: GateRequest): Map<string, string> {
+  const asked = request.gates.flatMap((gate, index): [string, string][] => {
+    const name = nameFolderOfGate(index + 1, gate);
+    const question = writeWhatGateIsAsked(gate, request);
+    return [
+      [name, question],
+      [nameFolderOfProbe(name), question],
+    ];
+  });
+  return new Map(asked);
+}
+
 export function letOwnerRemoveFolder(folder: string): void {
   try {
     chmodSync(folder, OWNER_MAY_ALL_MODE);

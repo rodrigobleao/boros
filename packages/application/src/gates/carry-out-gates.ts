@@ -100,7 +100,7 @@ export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, G
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
 export function withCertainty(
-  { indexInRound, ...notPassed }: Exclude<EndingOfRound, { kind: "passed" }>,
+  { indexInRound, times: _times, ...notPassed }: Exclude<EndingOfRound, { kind: "passed" }>,
   gates: readonly GateSpec[],
 ): GateOutcome {
   if (notPassed.kind !== "failed") return notPassed;
@@ -165,7 +165,7 @@ export async function carryOutGates(
     return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
   }
   if (isRemoteNextAfterLocalGates(project, purpose)) return { type: "ReportLocalGatesPassed" };
-  return { type: "ReportGates", outcome: namingWhatPassed(here, project, { commit }) };
+  return { type: "ReportGates", outcome: namingWhatPassed({ kind: "passed" }, project, { commit }) };
 }
 
 type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: CommitId };

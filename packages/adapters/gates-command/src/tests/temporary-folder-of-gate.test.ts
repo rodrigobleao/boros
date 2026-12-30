@@ -86,7 +86,7 @@ describe("the temporary folder of a gate that nothing holds", () => {
     const folderOfGate = join(gates.folderOf(request.ref), `1-${"tests-of-the-machine-".repeat(3)}`);
     expect(join(folderOfGate, "tmp", "gate.sock").length).toBeGreaterThan(LONGEST_SOCKET_PATH_OF_MACOS_BYTES);
 
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     const own = readFileSync(join(folderOfGate, "output.log"), "utf8").trimEnd();
     expect(own).toBe(temporaryFolderExpectedOf(folderOfGate));
     expect(dirname(own)).toBe(tmpdir());
@@ -130,7 +130,7 @@ describe("the temporary folder of a gate that nothing holds", () => {
     const gates = gatesIn();
     const request = roundOfGates(folder, [unheldGateNamed("tests", "console.log(process.env.TMPDIR)")]);
 
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     expect(dirname(temporaryFolderHandedTo(gates, request, "1-tests"))).toBe(place);
     expect(readdirSync(temporary)).toEqual([]);
   });
@@ -205,7 +205,7 @@ describe("a gate that puts a link in place of its temporary folder", () => {
     await expect(gates.runRound(request)).rejects.toThrow(refused);
     expectLinkAndTargetUntouched(link);
     unlinkSync(link);
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     expect(readFileSync(join(folder, "started"), "utf8")).toBe("x");
 
     symlinkSync(target, link);

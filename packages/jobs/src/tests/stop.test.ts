@@ -97,12 +97,12 @@ describe("a job that is told to stop", () => {
 
   it("keeps its result when it had already ended, also from whoever tries to start it again", async () => {
     const dir = newFolder();
-    expect(await runCommand(dir, script("process.exit(4)"))).toEqual({ exitCode: 4, timedOut: false });
+    expect(await runCommand(dir, script("process.exit(4)"))).toMatchObject({ exitCode: 4, timedOut: false });
     await stopJob(dir);
-    expect(await runCommand(dir, script("process.exit(0)"))).toEqual({ exitCode: 4, timedOut: false });
+    expect(await runCommand(dir, script("process.exit(0)"))).toMatchObject({ exitCode: 4, timedOut: false });
 
     await expect(startJob(dir, nodeJob("no-such-program.mjs", []))).rejects.toThrow("was stopped");
-    expect(await inspectJob(dir)).toEqual({ state: "ended", result: { exitCode: 4, timedOut: false } });
+    expect(await inspectJob(dir)).toMatchObject({ state: "ended", result: { exitCode: 4, timedOut: false } });
   });
 });
 
@@ -140,7 +140,7 @@ describe("jobs that share a mark", () => {
     mkdirSync(round, { recursive: true });
     const shared = stopMarkOf(round);
     const first = join(round, "1-lint");
-    expect(await runCommand(first, script("process.exit(0)"), 50, shared)).toEqual({
+    expect(await runCommand(first, script("process.exit(0)"), 50, shared)).toMatchObject({
       exitCode: 0,
       timedOut: false,
     });

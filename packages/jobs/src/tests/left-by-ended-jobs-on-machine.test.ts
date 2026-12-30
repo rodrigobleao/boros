@@ -80,7 +80,7 @@ const killLeader = (dir: string) => killAndWaitUntilGone(leaderOf(dir));
 async function letItLeaveItsResult(dir: string): Promise<void> {
   writeFileSync(go(), "");
   await waitUntilGone(leaderOf(dir));
-  expect(await inspectJob(dir)).toEqual({ state: "ended", result: { exitCode: 0, timedOut: false } });
+  expect(await inspectJob(dir)).toMatchObject({ state: "ended", result: { exitCode: 0, timedOut: false } });
 }
 
 describe("a process in a group of its own, deaf to the signal to end, of a job that nobody waits for", () => {

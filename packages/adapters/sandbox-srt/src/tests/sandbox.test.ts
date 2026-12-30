@@ -130,7 +130,7 @@ describe.skipIf(!available)("a command in the sandbox", () => {
       scriptThatWritesFile(join(cache, "stored.txt")),
       `require("node:fs").writeFileSync(require("node:path").join(process.env.TMPDIR, "scratch.txt"), "x")`,
     ].join(";");
-    expect((await sandboxed(script)).result).toEqual({ exitCode: 0, timedOut: false });
+    expect((await sandboxed(script)).result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(readFileSync(join(workspace, "built.txt"), "utf8")).toBe("written");
     expect(readFileSync(join(cache, "stored.txt"), "utf8")).toBe("written");
   });
@@ -171,7 +171,7 @@ describe.skipIf(!available)("a command in the sandbox", () => {
       scriptThatPrintsFile(patch),
     ].join(";");
     const { result, output } = await sandboxed(script);
-    expect(result).toEqual({ exitCode: 0, timedOut: false });
+    expect(result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(output).toBe("a file of the workspace;in its temporary folder;a tool;a cached file;+a line;");
   });
 
@@ -226,28 +226,34 @@ describe.skipIf(!available)("a command in the sandbox", () => {
       const { result, output } = await sandboxed(script);
       return { result, output };
     };
-    expect(await endedBy("SIGABRT")).toEqual({ result: { exitCode: 134, timedOut: false }, output: "" });
-    expect(await endedBy("SIGTERM")).toEqual({ result: { exitCode: 143, timedOut: false }, output: "" });
+    expect(await endedBy("SIGABRT")).toMatchObject({
+      result: { exitCode: 134, timedOut: false },
+      output: "",
+    });
+    expect(await endedBy("SIGTERM")).toMatchObject({
+      result: { exitCode: 143, timedOut: false },
+      output: "",
+    });
   });
 
   it("prints nothing of its own when it is stopped at the time limit of a silent command", async () => {
     const limited: ExecWrapper = (spec, dir) => wrap({ ...spec, timeoutMs: 3_000 }, dir);
     const { result, output } = await held(limited, "setTimeout(() => {}, 60000)");
-    expect(result).toEqual({ exitCode: null, timedOut: true });
+    expect(result).toMatchObject({ exitCode: null, timedOut: true });
     expect(output).toBe("");
   });
 
   it("gets its words as they were given, and ends with the exit code of the command", async () => {
     const script = "console.log(JSON.stringify(process.argv.slice(1))); process.exit(7)";
     const { result, output } = await sandboxed(script, "two words", 'a "quoted" one', "it's", "$HOME;ls");
-    expect(result).toEqual({ exitCode: 7, timedOut: false });
+    expect(result).toMatchObject({ exitCode: 7, timedOut: false });
     expect(output).toContain(JSON.stringify(["two words", 'a "quoted" one', "it's", "$HOME;ls"]));
   });
 });
 
 describe.skipIf(!available)("a command in a sandbox whose isolation opens the ports of the machine", () => {
   it("starts a server of its own and calls it, as the tests of many projects do", async () => {
-    expect((await withPorts(SERVE_ITSELF)).result).toEqual({ exitCode: 0, timedOut: false });
+    expect((await withPorts(SERVE_ITSELF)).result).toMatchObject({ exitCode: 0, timedOut: false });
   });
 
   it("still reaches no host outside the machine, and still writes nowhere else", async () => {
@@ -278,6 +284,6 @@ describe.skipIf(!available)("a command in a sandbox whose isolation opens the po
     const port = await until(() => (existsSync(note) ? Number(readFileSync(note, "utf8")) : undefined));
     const answer = await fetch(`http://${LOOPBACK}:${port}`);
     expect(await answer.text()).toBe("served from the sandbox");
-    expect((await serving).result).toEqual({ exitCode: 0, timedOut: false });
+    expect((await serving).result).toMatchObject({ exitCode: 0, timedOut: false });
   });
 });

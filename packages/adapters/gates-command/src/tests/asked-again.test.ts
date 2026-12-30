@@ -66,7 +66,7 @@ describe("a round of gates that is asked for again by a boros started after", ()
 
     const outcome = await next.runRound({ ...earlier, gates: [gate("quick", NOTHING)] });
 
-    expect(outcome).toEqual({ kind: "passed" });
+    expect(outcome).toMatchObject({ kind: "passed" });
     expect(await next.underWay()).not.toContainEqual(earlier.ref);
     expect(await gone(slow)).toBe(true);
     await dead;
@@ -82,7 +82,7 @@ describe("a round of gates that is asked for again by a boros started after", ()
     await startedAgain().runRound({ ...earlier, gates: [gate("quick", NOTHING)] });
     await dead;
 
-    expect(await startedAgain().runRound(earlier)).toEqual({ kind: "passed" });
+    expect(await startedAgain().runRound(earlier)).toMatchObject({ kind: "passed" });
   });
 
   it("leaves as evidence, unmarked, a gate that ended and is no longer in the list", async () => {
@@ -93,7 +93,7 @@ describe("a round of gates that is asked for again by a boros started after", ()
     await next.runRound({ ...asked, gates: [gate("new", NOTHING)] });
 
     expect(existsSync(stopMarkOf(join(next.folderOf(asked.ref), "1-old")))).toBe(false);
-    expect(await next.runRound(asked)).toEqual({ kind: "passed" });
+    expect(await next.runRound(asked)).toMatchObject({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("x");
   });
 
@@ -104,8 +104,8 @@ describe("a round of gates that is asked for again by a boros started after", ()
     const first = gates.runRound(asked);
     for (let tries = 0; tries < 400 && !existsSync(counter); tries++) await sleep(25);
 
-    expect(await startedAgain().runRound(asked)).toEqual({ kind: "passed" });
-    expect(await first).toEqual({ kind: "passed" });
+    expect(await startedAgain().runRound(asked)).toMatchObject({ kind: "passed" });
+    expect(await first).toMatchObject({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("x");
   });
 
@@ -121,7 +121,7 @@ describe("a round of gates that is asked for again by a boros started after", ()
       gates: [gate("tests", countingIn(counter))],
     });
 
-    expect(outcome).toEqual({ kind: "passed" });
+    expect(outcome).toMatchObject({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("x");
     expect(await gone(old)).toBe(true);
     await dead;
@@ -162,7 +162,7 @@ describe("a round of gates that is asked for again by a boros started after", ()
     await held().runRound(before);
     expect(readFileSync(counter, "utf8")).toBe("x");
 
-    expect(await held().runRound(after)).toEqual({ kind: "passed" });
+    expect(await held().runRound(after)).toMatchObject({ kind: "passed" });
     expect(readFileSync(counter, "utf8")).toBe("xx");
   });
 });

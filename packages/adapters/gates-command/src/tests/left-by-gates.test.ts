@@ -79,7 +79,7 @@ describe("the processes that were ended after gates", () => {
     writeFileSync(join(gate, "of-the-old-question"), "");
     const told = [endedAfter(asked.ref, "stream-1/round-1/1-tests:5f0c", 2)];
 
-    expect(await startedAgain().runRound(asked)).toEqual({ kind: "passed" });
+    expect(await startedAgain().runRound(asked)).toMatchObject({ kind: "passed" });
     expect(existsSync(join(gate, "of-the-old-question"))).toBe(false);
     expect(await startedAgain().processesEndedAfterRound(asked.ref)).toEqual(told);
     expect(await startedAgain().endProcessesLeftByEndedRounds()).toEqual(told);

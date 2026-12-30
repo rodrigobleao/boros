@@ -15,10 +15,10 @@ const available = await containersWork(TEST_IMAGE);
 describe.skipIf(!available)("a command in a container", () => {
   it("works on the files of the stream, and ends as the command ends", async () => {
     const seen = await inContainer("pwd; cat README.md src/price.txt; ls -a");
-    expect(seen.result).toEqual({ exitCode: 0, timedOut: false });
+    expect(seen.result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(seen.output).toContain("/tmp/boros/work\nA shop.\n10\n");
     expect(seen.output).not.toContain(".git");
-    expect((await inContainer("echo expected 2, got 3; exit 7")).result).toEqual({
+    expect((await inContainer("echo expected 2, got 3; exit 7")).result).toMatchObject({
       exitCode: 7,
       timedOut: false,
     });
@@ -106,12 +106,12 @@ describe.skipIf(!available)("a command in a container", () => {
       ["sh", "-c", "cat deps.txt"],
     ];
     const ready = await inContainer("echo the gate sees $(cat deps.txt)", { prepare });
-    expect(ready.result).toEqual({ exitCode: 0, timedOut: false });
+    expect(ready.result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(ready.output).toContain("installed\nthe gate sees installed");
 
     const broken = [["sh", "-c", "echo the registry is not in the image; exit 3"]];
     const failed = await inContainer("echo THE GATE RAN", { prepare: broken });
-    expect(failed.result).toEqual({ exitCode: 3, timedOut: false });
+    expect(failed.result).toMatchObject({ exitCode: 3, timedOut: false });
     expect(failed.output).toContain("the registry is not in the image");
     expect(failed.output).not.toContain("THE GATE RAN");
   });

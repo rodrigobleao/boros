@@ -46,6 +46,7 @@ export {
   MAX_FIRST_LINES_OF_GATE_CHARS,
   type OutcomeOfGateNotPassed,
   RoundCutShort,
+  type TimeOfGate,
 } from "./gates/gate-runner.ts";
 export {
   describeRedTrunkAsFirstTold,

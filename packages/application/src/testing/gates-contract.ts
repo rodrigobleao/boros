@@ -4,9 +4,10 @@ import type { GateRunner } from "../gates/gate-runner.ts";
 import { type GateRequest, PATCH_VARIABLE, type WorkspaceRef } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
 import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
+import { describeTimesOfGates } from "./gate-times-contract.ts";
 import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
 import { describeGatesThatPrintKeys } from "./gates-print-keys-contract.ts";
-import { LIMIT_WITH_TIME_TO_PRINT_MS } from "./gates-under-test.ts";
+import { LIMIT_WITH_TIME_TO_PRINT_MS, sameEndingWithAnyTimes } from "./gates-under-test.ts";
 import { TEST_PROJECT } from "./projects.ts";
 import { describeGatesThatNothingHolds } from "./unheld-gates-contract.ts";
 
@@ -56,7 +57,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
         round(under, [under.passing("lint"), under.passing("tests")]),
       );
 
-      expect(outcome).toEqual({ kind: "passed" });
+      expect(outcome).toMatchObject({ kind: "passed" });
       expect(await under.ran("lint")).toBe(1);
       expect(await under.ran("tests")).toBe(1);
     });
@@ -115,7 +116,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       ];
       const outcome = await under.gates.runRound(round(under, gates));
 
-      expect(outcome).toEqual({
+      expect(outcome).toMatchObject({
         kind: "failed",
         gate: "slow",
         detail: "still at the first test\nstopped after 3000 ms",
@@ -152,9 +153,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       expect((await under.gates.runRound(asked)).kind).toBe("failed");
 
       const otherCommand = { ...asked, gates: [under.passing("lint"), under.passing("tests")] };
-      expect(await under.gates.runRound(otherCommand)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(otherCommand)).toMatchObject({ kind: "passed" });
       const otherGate = { ...asked, gates: [under.passing("lint"), under.passing("quick")] };
-      expect(await under.gates.runRound(otherGate)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(otherGate)).toMatchObject({ kind: "passed" });
 
       expect(await under.ran("lint")).toBe(1);
       expect(await under.ran("tests")).toBe(2);
@@ -166,11 +167,11 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       const asked = round(under, [under.refusing("tests", "1 test failed")]);
       const first = await under.gates.runRound(asked);
       expect(first.kind).toBe("failed");
-      expect(await under.gates.runRound({ ...asked, gates: [under.passing("tests")] })).toEqual({
+      expect(await under.gates.runRound({ ...asked, gates: [under.passing("tests")] })).toMatchObject({
         kind: "passed",
       });
 
-      expect(await under.gates.runRound(asked)).toEqual(first);
+      expect(await under.gates.runRound(asked)).toEqual(sameEndingWithAnyTimes(first));
       expect(await under.ran("tests")).toBe(3);
     });
 
@@ -180,7 +181,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       await under.gates.runRound(asked);
       await under.gates.runRound({ ...asked, gates: [under.passing("new")] });
 
-      expect(await under.gates.runRound(asked)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(asked)).toMatchObject({ kind: "passed" });
       expect(await under.ran("old")).toBe(1);
       expect(await under.ran("new")).toBe(1);
     });
@@ -204,7 +205,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
         under.expecting("third", "STORE_DIR", "/caches/store"),
       ];
       const environment = { STORE_DIR: "/caches/store", TOOLS: "on" };
-      expect(await under.gates.runRound(round(under, gates, { environment }))).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(round(under, gates, { environment }))).toMatchObject({
+        kind: "passed",
+      });
 
       const otherwise = await under.gates.runRound(
         round(under, gates, { environment: { ...environment, TOOLS: "off" } }),
@@ -221,7 +224,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
         under.expecting("kept", "STORE_DIR", "/caches/store"),
       ];
       const environment = { [PATCH_VARIABLE]: "/somewhere/else.patch", STORE_DIR: "/caches/store" };
-      expect(await under.gates.runRound(round(under, gates, { environment, patch }))).toEqual({
+      expect(await under.gates.runRound(round(under, gates, { environment, patch }))).toMatchObject({
         kind: "passed",
       });
 
@@ -235,7 +238,9 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       const under = await make();
       const gates = [under.without("first", PATCH_VARIABLE), under.without("second", PATCH_VARIABLE)];
       const environment = { STORE_DIR: "/caches/store" };
-      expect(await under.gates.runRound(round(under, gates, { environment }))).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(round(under, gates, { environment }))).toMatchObject({
+        kind: "passed",
+      });
     });
   });
 
@@ -243,4 +248,5 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
   describeGatesThatPrintKeys(name, make);
   describeEvidenceOfGates(name, make);
   describeGatesThatNothingHolds(name, make);
+  describeTimesOfGates(name, make);
 }

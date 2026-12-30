@@ -26,6 +26,7 @@ export const ExecResultSchema = z.object({
   exitCode: z.number().int().nullable(),
   timedOut: z.boolean(),
   startError: z.string().optional(),
+  tookMs: z.number().int().min(0).optional(),
 });
 export type ExecResult = z.infer<typeof ExecResultSchema>;
 

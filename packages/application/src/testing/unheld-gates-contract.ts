@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GateOfRound } from "../gates/gate-runner.ts";
 import { type GateRequest, PATCH_VARIABLE } from "../ports.ts";
 import { ContainerSchema, type GateSpec } from "../project/project.ts";
-import { type MakeGates, roundNamed } from "./gates-under-test.ts";
+import { type MakeGates, roundNamed, sameEndingWithAnyTimes } from "./gates-under-test.ts";
 
 function withNothingHolding(gate: GateSpec): GateOfRound {
   return { ...gate, unheld: true };
@@ -48,7 +48,7 @@ export function describeGatesThatNothingHolds(name: string, make: MakeGates): vo
       const environment = { STORE_DIR: "/caches/store" };
       const asked = { ...roundNamed("unheld-told", under, gates), environment, patch };
 
-      expect(await under.gates.runRound(asked)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(asked)).toMatchObject({ kind: "passed" });
     });
 
     it.each(["HOME", "TMPDIR"])(
@@ -97,7 +97,7 @@ export function describeGatesThatNothingHolds(name: string, make: MakeGates): vo
       await under.gates.runRound(asked);
 
       const saidSo = withOnlyGate(asked, { ...gate, unheld: false });
-      expect(await under.gates.runRound(saidSo)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(saidSo)).toMatchObject({ kind: "passed" });
       expect(await under.ran("tests")).toBe(1);
     });
 
@@ -115,7 +115,7 @@ export function describeGatesThatNothingHolds(name: string, make: MakeGates): vo
       });
       await under.gates.forgetRound(asked.ref);
       expect(await under.gates.evidenceOfFailedGate(asked)).toBeUndefined();
-      expect(await under.gates.runRound(asked)).toEqual(first);
+      expect(await under.gates.runRound(asked)).toEqual(sameEndingWithAnyTimes(first));
       expect(await under.ran("tests")).toBe(2);
     });
 

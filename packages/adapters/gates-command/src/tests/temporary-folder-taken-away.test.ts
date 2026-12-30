@@ -170,7 +170,7 @@ describe("the temporary folder that a dead boros left", () => {
     ]);
     leaveTemporaryFolderOf(folderOfGate(request));
 
-    expect(await borosStartedAgain().runRound(request)).toEqual({ kind: "passed" });
+    expect(await borosStartedAgain().runRound(request)).toMatchObject({ kind: "passed" });
     expect(readFileSync(join(folderOfGate(request), "output.log"), "utf8")).toBe("[]\n");
   });
 

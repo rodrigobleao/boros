@@ -1167,6 +1167,11 @@ The setup of a rehearsal does not say it, and is judged as the commands of any o
 
 Each gate of a round keeps what it printed and how it ended in a folder of its own, inside the folder of its round.
 A round that ends at a gate that did not pass answers its place in the round beside its name, since a command of the setup and a gate may have the same name: whether a refusal is certain, and whether a rehearsal ended in the setup or at a gate, is told by the place and never by the name.
+However a round ended, its answer also holds the time of each of its commands that ran, in order and with the setup among them: the name of the command, its place in the round, how long it took and its limit.
+A command that never ran, as those after the one that ended the round, has no time there.
+The job of the command measures that time, in milliseconds and also when boros killed it at its limit, with a clock that does not jump when the time of the machine is set, and writes it in the result in the folder of the gate.
+So a round asked again answers the same times, and a gate that a boros that died had started has its whole time; a result that an older boros wrote has none, and its command is told without one.
+Nothing is decided by these times, and no event holds them.
 The port of the gates can be asked for more once a round ended at a gate that did not pass, by the operation `evidenceOfFailedGate`: its exit code, or why it has none, the first lines of what it printed, and whether it ran and failed or could not run.
 
 - The evidence knows more than the round, and may say otherwise: that a gate the round says failed could not run, or that one the round says could not run, as one that a signal ended or that went past its time limit and printed nothing, ran and failed.

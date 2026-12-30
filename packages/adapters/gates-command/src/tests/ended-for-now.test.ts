@@ -47,7 +47,7 @@ describe("a round of gates that is ended for now", () => {
     expect(await startedAgain().underWay()).toEqual([]);
     expect(["lint", "tests", "types"].map(timesRun)).toEqual([1, 1, 0]);
 
-    expect(await startedAgain().runRound(asked)).toEqual({ kind: "passed" });
+    expect(await startedAgain().runRound(asked)).toMatchObject({ kind: "passed" });
     expect(["lint", "tests", "types"].map(timesRun)).toEqual([1, 2, 1]);
   });
 

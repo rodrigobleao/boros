@@ -61,7 +61,7 @@ describe("a command run as a job", () => {
     const dir = newFolder();
     const result = await runCommand(dir, script('console.log("2 tests failed"); process.exit(3)'));
 
-    expect(result).toEqual({ exitCode: 3, timedOut: false });
+    expect(result).toEqual({ exitCode: 3, timedOut: false, tookMs: expect.any(Number) });
     expect(readFileSync(join(dir, OUTPUT_FILE), "utf8")).toContain("2 tests failed");
     expect((await inspectJob(dir)).state).toBe("ended");
   });
@@ -88,20 +88,30 @@ describe("a command run as a job", () => {
     const started = runCommand(dir, script(withSleeper(pidFile, WAIT_FOREVER), 1_500));
     const child = await pidIn(pidFile);
 
-    expect(await started).toEqual({ exitCode: null, timedOut: true });
+    expect(await started).toEqual({ exitCode: null, timedOut: true, tookMs: expect.any(Number) });
     expect(await gone(child)).toBe(true);
   });
 
   it("says why when the program does not exist", async () => {
     const result = await runCommand(newFolder(), { ...script("0"), program: "no-such-program-here" });
-    expect(result).toMatchObject({ exitCode: null, timedOut: false, startError: expect.any(String) });
+    expect(result).toEqual({
+      exitCode: null,
+      timedOut: false,
+      startError: expect.any(String),
+      tookMs: expect.any(Number),
+    });
   });
 
   it("says why when the system refuses to start the program for any other reason", async () => {
     const file = join(root, "plain.txt");
     writeFileSync(file, "no folder");
     const result = await runCommand(newFolder(), { ...script("0"), program: join(file, "program") });
-    expect(result).toEqual({ exitCode: null, timedOut: false, startError: "Error: spawn ENOTDIR" });
+    expect(result).toEqual({
+      exitCode: null,
+      timedOut: false,
+      startError: "Error: spawn ENOTDIR",
+      tookMs: expect.any(Number),
+    });
   });
 
   it("is not run again when the folder shows that it already ran", async () => {
@@ -150,7 +160,7 @@ describe("a command run as a job", () => {
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1_000;
     const ends = script("setTimeout(() => process.exit(0), 300);", thirtyDaysMs);
 
-    expect(await runCommand(newFolder(), ends)).toEqual({ exitCode: 0, timedOut: false });
+    expect(await runCommand(newFolder(), ends)).toMatchObject({ exitCode: 0, timedOut: false });
   });
 });
 
@@ -171,7 +181,7 @@ describe("a job whose starter is gone", () => {
 
     expect(state).toBe("running");
     writeFileSync(go, "");
-    expect(await runCommand(dir, spec)).toEqual({ exitCode: 0, timedOut: false });
+    expect(await runCommand(dir, spec)).toMatchObject({ exitCode: 0, timedOut: false });
     expect(readFileSync(join(dir, OUTPUT_FILE), "utf8").match(/late/g)).toHaveLength(1);
   });
 });
@@ -195,7 +205,7 @@ describe("a job that was killed", () => {
       completeEndingsWhenMadeReady = countEndedProcessesOfEachStart(dir).length;
     };
     const next = await runCommand(dir, script("process.exit(0)"), undefined, undefined, makeFolderReady);
-    expect(next).toEqual({ exitCode: 0, timedOut: false });
+    expect(next).toMatchObject({ exitCode: 0, timedOut: false });
     expect(completeEndingsWhenMadeReady).toBe(1);
     expect(await gone(orphan)).toBe(true);
   });

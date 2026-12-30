@@ -42,7 +42,7 @@ const countingIn = (file: string) => `require("node:fs").appendFileSync(${JSON.s
 describe("gates that are commands", () => {
   it("pass when every command exits with zero", async () => {
     const outcome = await gates.runRound(round([gate("lint", NOTHING), gate("tests", NOTHING)]));
-    expect(outcome).toEqual({ kind: "passed" });
+    expect(outcome).toMatchObject({ kind: "passed" });
   });
 
   it("fail at the first command that does not, name it, and skip the rest", async () => {
@@ -67,12 +67,12 @@ describe("gates that are commands", () => {
   it("run in the workspace", async () => {
     writeFileSync(join(folder, "present.txt"), "here");
     const script = 'require("node:fs").readFileSync("present.txt")';
-    expect(await gates.runRound(round([gate("reads", script)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("reads", script)]))).toMatchObject({ kind: "passed" });
   });
 
   it("fail one that has no command, at its place in the round", async () => {
     const empty = { ...gate("tests", NOTHING), command: [] };
-    expect(await gates.runRound(round([gate("lint", NOTHING), empty]))).toEqual({
+    expect(await gates.runRound(round([gate("lint", NOTHING), empty]))).toMatchObject({
       kind: "failed",
       gate: "tests",
       detail: "The gate has no command.",
@@ -91,10 +91,10 @@ describe("gates that are commands", () => {
     const patch = join(folder, "stream-1.patch");
     const told = `process.exit(process.env.BOROS_PATCH === ${JSON.stringify(patch)} ? 0 : 1)`;
     const request = { ...round([gate("lint", told), gate("tests", told)]), patch };
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
 
     const renamed = { ...request, ref: round([]).ref, environment: { BOROS_PATCH: "/somewhere/else" } };
-    expect(await gates.runRound(renamed)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(renamed)).toMatchObject({ kind: "passed" });
   });
 
   it("hand what holds their commands the round, which names its change", async () => {
@@ -106,19 +106,19 @@ describe("gates that are commands", () => {
     };
     const held = new CommandGates(evidence, { slowestPollMs: 50, wrap });
     const request = { ...round([gate("lint", NOTHING), gate("tests", NOTHING)]), patch };
-    expect(await held.runRound(request)).toEqual({ kind: "passed" });
+    expect(await held.runRound(request)).toMatchObject({ kind: "passed" });
     expect(told).toEqual([patch]);
   });
 
   it("say nothing of a change to the commands of a round that has none", async () => {
     const untold = 'process.exit("BOROS_PATCH" in process.env ? 1 : 0)';
-    expect(await gates.runRound(round([gate("install", untold)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("install", untold)]))).toMatchObject({ kind: "passed" });
   });
 
   it("do not pass the environment of boros on to the command", async () => {
     process.env["BOROS_TEST_SECRET"] = "do-not-leak";
     const script = "process.exit(process.env.BOROS_TEST_SECRET ? 1 : 0)";
-    expect(await gates.runRound(round([gate("env", script)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("env", script)]))).toMatchObject({ kind: "passed" });
     delete process.env["BOROS_TEST_SECRET"];
   });
 });
@@ -126,7 +126,7 @@ describe("gates that are commands", () => {
 describe("the variables of a project", () => {
   it("reach every command, on top of the few that boros passes on", async () => {
     const script = 'process.exit(process.env.STORE_DIR === "/caches/store" && process.env.PATH ? 0 : 1)';
-    expect(await gates.runRound(round([gate("env", script)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("env", script)]))).toMatchObject({ kind: "passed" });
   });
 });
 
@@ -219,7 +219,7 @@ describe("a round of gates that is told to stop", () => {
 
   it("leaves the other rounds as they were", async () => {
     await gates.stop(round([gate("tests", NOTHING)]).ref);
-    expect(await gates.runRound(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
+    expect(await gates.runRound(round([gate("tests", NOTHING)]))).toMatchObject({ kind: "passed" });
   });
 });
 
@@ -253,7 +253,7 @@ describe("a round of gates that asks for a container", () => {
       ...round([gate("one", asksWhere), gate("two", asksWhere)]),
       inContainer,
     });
-    expect(outcome).toEqual({ kind: "passed" });
+    expect(outcome).toMatchObject({ kind: "passed" });
     expect(noted).toEqual(["check tools:1", `wrap ${inContainer.tree}`, `wrap ${inContainer.tree}`]);
   });
 
@@ -275,7 +275,7 @@ describe("a round of gates that asks for a container", () => {
   it("leaves a round that asks for none held as before", async () => {
     const plain = new CommandGates(evidence, { slowestPollMs: 50, inContainer: runner });
     noted.length = 0;
-    expect(await plain.runRound(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
+    expect(await plain.runRound(round([gate("tests", NOTHING)]))).toMatchObject({ kind: "passed" });
     expect(noted).toEqual([]);
   });
 });

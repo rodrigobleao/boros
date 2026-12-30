@@ -30,8 +30,17 @@ export type GateEvidence = LeftByFailedGate &
 
 export type OutcomeOfGateNotPassed = Exclude<GateOutcome, { kind: "passed" }>;
 
-export type EndingOfRound =
-  Extract<GateOutcome, { kind: "passed" }> | (OutcomeOfGateNotPassed & { readonly indexInRound: number });
+export type TimeOfGate = {
+  readonly gate: string;
+  readonly indexInRound: number;
+  readonly tookMs?: number | undefined;
+  readonly limitMs: number;
+};
+
+export type EndingOfRound = (
+  | Extract<GateOutcome, { kind: "passed" }>
+  | (OutcomeOfGateNotPassed & { readonly indexInRound: number })
+) & { readonly times: readonly TimeOfGate[] };
 
 export class RoundCutShort extends Error {}
 

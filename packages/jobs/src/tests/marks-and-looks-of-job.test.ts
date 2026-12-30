@@ -88,7 +88,7 @@ describe("the looks of a job at what it started", () => {
         process.exit(0);
       }, 20);
     `;
-    expect(await runCommand(dir, script(waitsForIt))).toEqual({ exitCode: 0, timedOut: false });
+    expect(await runCommand(dir, script(waitsForIt))).toMatchObject({ exitCode: 0, timedOut: false });
     expect(output()).toContain(said);
   });
 

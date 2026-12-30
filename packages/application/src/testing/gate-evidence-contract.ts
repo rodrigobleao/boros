@@ -5,7 +5,13 @@ import {
   MAX_FIRST_LINES_OF_GATE_CHARS,
   RoundCutShort,
 } from "../gates/gate-runner.ts";
-import { LIMIT_MS, LIMIT_WITH_TIME_TO_PRINT_MS, type MakeGates, roundNamed } from "./gates-under-test.ts";
+import {
+  LIMIT_MS,
+  LIMIT_WITH_TIME_TO_PRINT_MS,
+  type MakeGates,
+  roundNamed,
+  sameEndingWithAnyTimes,
+} from "./gates-under-test.ts";
 
 const GATE_STARTS_WITHIN_MS = 20_000;
 
@@ -135,7 +141,7 @@ function describeForgetting(name: string, make: MakeGates): void {
         expect(await under.gates.evidenceOfFailedGate(asked)).toBeUndefined();
       }
 
-      expect(await under.gates.runRound(asked)).toEqual(first);
+      expect(await under.gates.runRound(asked)).toEqual(sameEndingWithAnyTimes(first));
       expect(await under.ran("lint")).toBe(2);
       expect(await under.ran("tests")).toBe(2);
       expect(await under.gates.evidenceOfFailedGate(asked)).toMatchObject({ gate: "tests" });
@@ -146,7 +152,7 @@ function describeForgetting(name: string, make: MakeGates): void {
       const asked = roundNamed("never-was", under, [under.passing("lint")]);
       await under.gates.forgetRound(asked.ref);
 
-      expect(await under.gates.runRound(asked)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(asked)).toMatchObject({ kind: "passed" });
       expect(await under.ran("lint")).toBe(1);
     });
 
@@ -189,7 +195,7 @@ function describeGivingUp(name: string, make: MakeGates): void {
       await expect(under.gates.runRound(asked, isGivenUp)).rejects.toBeInstanceOf(RoundCutShort);
       expect([await under.ran("lint"), await under.ran("tests")]).toEqual([1, 0]);
 
-      expect(await under.gates.runRound(asked)).toEqual({ kind: "passed" });
+      expect(await under.gates.runRound(asked)).toMatchObject({ kind: "passed" });
       expect([await under.ran("lint"), await under.ran("tests")]).toEqual([1, 1]);
     });
   });

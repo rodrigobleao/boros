@@ -66,7 +66,7 @@ describe("a gate that ran and failed", () => {
   it("is told as stopped at its time limit when it ended well just past it", async () => {
     const gates = gatesHeldBy();
     const request = roundOfGates(folder, [gateOfNode('console.log("1 passed")')]);
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     const result = join(gates.folderOf(request.ref), "1-tests", "result.json");
     writeFileSync(result, JSON.stringify({ exitCode: 0, timedOut: true }));
 

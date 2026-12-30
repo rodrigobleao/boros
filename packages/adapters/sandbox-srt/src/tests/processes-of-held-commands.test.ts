@@ -24,7 +24,7 @@ mkdirSync(workspace, { recursive: true });
 const wrap = sandboxFor(IsolationSchema.parse({}), home)({ repository: join(home, "shop.git") });
 const runHeld = runnerOfHeldCommands(join(home, "jobs"), workspace);
 
-const ENDED_WELL = { exitCode: 0, timedOut: false };
+const ENDED_WELL = { exitCode: 0, timedOut: false, tookMs: expect.any(Number) };
 
 const probe = await waitForEndingOfProbe(runHeld(wrap, [process.execPath, "-e", "process.exit(0)"]));
 const available = requireSandboxWhereExpected(process.platform, process.env, probe);

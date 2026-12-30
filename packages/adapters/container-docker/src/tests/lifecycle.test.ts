@@ -16,7 +16,7 @@ const available = await containersWork(TEST_IMAGE);
 describe.skipIf(!available)("the container of a gate", () => {
   it("is ended at the time limit of the gate, and nothing of it is left", async () => {
     const { result, dir } = await inContainer("sleep 300", { timeoutMs: 1_500 });
-    expect(result).toEqual({ exitCode: null, timedOut: true });
+    expect(result).toMatchObject({ exitCode: null, timedOut: true });
     await until(() => !isThere(dir));
   });
 
@@ -42,7 +42,7 @@ describe.skipIf(!available)("the container of a gate", () => {
 
   it("leaves in the folder of its job what was run, as evidence", async () => {
     const { dir, result } = await inContainer("true", { prepare: [["true"]], memoryMb: 256, cpus: 1 });
-    expect(result).toEqual({ exitCode: 0, timedOut: false });
+    expect(result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(JSON.parse(readFileSync(join(dir, "container.json"), "utf8"))).toMatchObject({
       image: TEST_IMAGE,
       tree,
@@ -76,7 +76,7 @@ describe.skipIf(!available)("a container that an earlier try left behind", () =>
     const again = await inContainer("echo the new one ran");
 
     expect(again.dir).toBe(dir);
-    expect(again.result).toEqual({ exitCode: 0, timedOut: false });
+    expect(again.result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(again.output).toContain("the new one ran");
     expect(isThere(dir)).toBe(false);
   });

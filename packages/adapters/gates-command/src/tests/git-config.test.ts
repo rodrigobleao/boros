@@ -53,20 +53,20 @@ const outputOfTheGate = (request: GateRequest): string =>
 describe("git in a gate", () => {
   it("does not find a setting that only the config of the home holds", async () => {
     const outcome = await gates.runRound(roundOfOneGate("home", asksGitForTheSetting));
-    expect(outcome).toEqual(GIT_FOUND_NO_SUCH_SETTING);
+    expect(outcome).toMatchObject(GIT_FOUND_NO_SUCH_SETTING);
   });
 
   it("does not find a setting of the config that the environment of boros names", async () => {
     vi.stubEnv("GIT_CONFIG_GLOBAL", configNamedElsewhere);
     const outcome = await gates.runRound(roundOfOneGate("of-boros", asksGitForTheSetting));
-    expect(outcome).toEqual(GIT_FOUND_NO_SUCH_SETTING);
+    expect(outcome).toMatchObject(GIT_FOUND_NO_SUCH_SETTING);
   });
 
   it("reads the global config that the project names", async () => {
     const request = roundOfOneGate("of-the-project", asksGitForTheSetting, {
       GIT_CONFIG_GLOBAL: configNamedElsewhere,
     });
-    expect(await gates.runRound(request)).toEqual({ kind: "passed" });
+    expect(await gates.runRound(request)).toMatchObject({ kind: "passed" });
     expect(outputOfTheGate(request)).toBe("named elsewhere\n");
   });
 
@@ -79,7 +79,7 @@ describe("git in a gate", () => {
     const held = new CommandGates(evidence, { slowestPollMs: 50, wrap });
     const told = gateOfCommand("node", "-e", "process.stdout.write(process.env.GIT_CONFIG_GLOBAL)");
     const request = roundOfOneGate("told", told);
-    expect(await held.runRound(request)).toEqual({ kind: "passed" });
+    expect(await held.runRound(request)).toMatchObject({ kind: "passed" });
     expect(outputOfTheGate(request)).toBe("/dev/null");
     expect(handed).toEqual(["/dev/null"]);
   });

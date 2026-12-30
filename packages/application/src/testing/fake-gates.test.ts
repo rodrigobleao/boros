@@ -83,6 +83,6 @@ describe("a round of the world in memory that was told to stop", () => {
     await expect(refused).rejects.toBeInstanceOf(RoundCutShort);
     await expect(refused).rejects.toThrow("was stopped");
     await world.forgetRound(ref);
-    expect(await world.runRound(round)).toEqual({ kind: "passed" });
+    expect(await world.runRound(round)).toMatchObject({ kind: "passed" });
   });
 });

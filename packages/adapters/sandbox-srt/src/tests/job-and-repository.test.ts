@@ -65,7 +65,7 @@ const runHeld = runnerOfHeldCommands(evidence, workspace);
 const holdScript = (script: string) => runHeld(wrap, [process.execPath, "-e", script]);
 const holdGit = (...args: string[]) => runHeld(wrap, ["git", ...args], NO_GLOBAL_GIT_CONFIG);
 
-const ENDED_WELL = { exitCode: 0, timedOut: false };
+const ENDED_WELL = { exitCode: 0, timedOut: false, tookMs: expect.any(Number) };
 
 function contentOfEachFile(folder: string): [string, string][] {
   return readdirSync(folder, { recursive: true, withFileTypes: true })

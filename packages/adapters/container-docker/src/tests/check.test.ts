@@ -23,7 +23,7 @@ describe.skipIf(!available)("a round of gates that asks for a container", () => 
 
   it("fails as Docker fails when the image goes missing after the check, and starts nothing", async () => {
     const { result, output } = await inContainer("echo RAN", { image: "boros-test/no-such-image:0.0.0" });
-    expect(result).toEqual({ exitCode: 125, timedOut: false });
+    expect(result).toMatchObject({ exitCode: 125, timedOut: false });
     expect(output).toContain("No such image");
     expect(output).not.toContain("RAN");
   });

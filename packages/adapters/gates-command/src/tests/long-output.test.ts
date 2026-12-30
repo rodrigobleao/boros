@@ -37,7 +37,7 @@ describe("the output of a gate that printed a lot", () => {
     const gates = new CommandGates(join(folder, "evidence"), { slowestPollMs: 50 });
     const script = 'process.stdout.write("€".repeat(3000)); process.exitCode = 1';
     const ending = "\nexit code 1";
-    expect(await gates.runRound(roundOfGates(folder, [gateOfNode(script)]))).toEqual({
+    expect(await gates.runRound(roundOfGates(folder, [gateOfNode(script)]))).toMatchObject({
       kind: "failed",
       gate: "tests",
       detail: `${"€".repeat(2_000 - ending.length)}${ending}`,

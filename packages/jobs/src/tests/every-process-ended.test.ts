@@ -66,8 +66,8 @@ async function bothStubbornOnceListed(): Promise<number[]> {
   return pids;
 }
 
-const PASSED = { exitCode: 0, timedOut: false };
-const TIMED_OUT = { exitCode: null, timedOut: true };
+const PASSED = { exitCode: 0, timedOut: false, tookMs: expect.any(Number) };
+const TIMED_OUT = { exitCode: null, timedOut: true, tookMs: expect.any(Number) };
 const LIMIT_AFTER_THE_FIRST_LOOKS_MS = 5 * PROCESS_LOOK_INTERVAL_MS;
 
 describe("a Node program and a script of sh, each in a group of its own and deaf to the signal to end", () => {
