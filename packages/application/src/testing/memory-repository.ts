@@ -12,7 +12,7 @@ import type { RebasedStream } from "../merge/way-onto-trunk.ts";
 import { compareLinesOfTexts } from "./line-diff.ts";
 
 /** What each file of a folder or of a commit says, by its path. */
-export type Files = ReadonlyMap<string, string>;
+export type Files = ReadonlyMap<string, string> & { readonly modes?: ReadonlyMap<string, string> };
 
 /** A commit: its files, and the commits it grew from, the oldest first and itself last. */
 type Commit = { readonly files: Files; readonly line: readonly CommitId[] };

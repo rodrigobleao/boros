@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { describeComparisonWithApproved } from "./approved-comparison-contract.ts";
 import { describePathsThatClash } from "./clashing-paths-contract.ts";
 import { describeDiscarding } from "./discarding-contract.ts";
+import { describeFilesChangedSince } from "./files-changed-contract.ts";
 import { describeKeptCandidates } from "./kept-candidate-contract.ts";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
 import { describeFilesPassedByRemoteChecks } from "./passed-files-contract.ts";
@@ -283,6 +284,7 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
 
   describeTrunkCommitUnder(name, make);
   describeKeptCandidates(name, make);
+  describeFilesChangedSince(name, make);
   describeOnTrunk(name, make);
   describeFilesPassedByRemoteChecks(name, make);
   describeKeepingReviewed(name, make);

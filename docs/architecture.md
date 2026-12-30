@@ -2456,6 +2456,12 @@ From a commit kept so, the workspaces tell how the change of a stream differs fr
 Each of the two changes is taken from where its own line left the trunk, and the lines that each adds and takes away are compared file by file, so what the trunk took between the two is no part of the answer.
 A file whose change differs in what no line shows, such as its mode, the order of its lines or bytes that are no text, is named.
 
+The workspaces also tell what a candidate changed since an earlier commit of its stream, by `filesChangedSince`: each file, whether it is new, changed or gone, whether its mode or kind changed, and the lines taken away and added, hunk by hunk.
+A file that moved is one gone and one new, and a binary file or a name that is no text is said as such and never left out.
+From that answer `judgeMend`, in `packages/kernel/src/plan/mend.ts`, says whether a mend only added to tests, touched something that is no test, or loosened a test that was there; what it cannot tell counts against the mend.
+A new file that is binary, or no plain file, is taken for no test.
+Nothing in boros asks either yet.
+
 A stream whose work is never to enter the trunk can be discarded, by the operation `discard` of the port of the workspaces.
 It gives back the same as a stream that entered, whatever a boros that died left of it: its folder and what the repository knows of that folder, the copy and the patch that its gates read, its branch, and every name that the repository keeps of the stream.
 The trunk stays where it is, no other stream is touched, and the same stream made ready again starts from the trunk as it is then.
@@ -2689,6 +2695,6 @@ These ports each have one contract suite, which the adapter and the fake of the 
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
-The repository in memory is simpler than git in one thing, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines.
+The repository in memory is simpler than git in two things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

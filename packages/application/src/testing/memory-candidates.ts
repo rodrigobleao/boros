@@ -25,7 +25,7 @@ export class MemoryCandidates {
   ): MemoryCandidate {
     if (kept?.round === round) return kept;
     const held = files();
-    const key = JSON.stringify([stream, round, head, [...held].sort()]);
+    const key = JSON.stringify([stream, round, head, [...held].sort(), [...(held.modes ?? [])].sort()]);
     const commit = this.made.get(key) ?? this.repository.commit(held, head);
     this.made.set(key, commit);
     return { round, commit };

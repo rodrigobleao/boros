@@ -19,6 +19,9 @@ describeWorkspaces("the world in memory", (files) => {
     project: TEST_PROJECT,
     write: (folder, path, content) => world.memory.write(folder, path, content),
     remove: (folder, path) => world.memory.remove(folder, path),
+    makeProgram: (folder, path) =>
+      world.memory.write(folder, path, world.memory.read(folder, path) ?? "", "100755"),
+    writeLink: (folder, path, target) => world.memory.write(folder, path, target, "120000"),
     read: (folder, path) => world.memory.read(folder, path),
     moveTrunk: (path, content) => world.memory.repository.land(path, content),
     moveTrunkBackTo: (commit) => {

@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
-import type { AddedLine, Change, CommitId, EffectId, StreamId } from "@boros/kernel";
+import type { AddedLine, CommitId, EffectId, StreamId } from "@boros/kernel";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
@@ -9,6 +9,7 @@ import { bindIntegration, integrateStream, type MoveOfStream, putStreamOnTopOfTr
 import { compareWithApprovedCommit } from "./reading/approved-change.ts";
 import { changeSince } from "./reading/changes.ts";
 import { exportOf, exportTree } from "./reading/export.ts";
+import { listFilesChangedSince } from "./reading/files-changed.ts";
 import { forgetMarked, marksLeftIn } from "./reading/marks.ts";
 import { isTreeOfPassedFiles, keepPassedFiles } from "./reading/passed-files.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./reading/patch.ts";
@@ -174,9 +175,8 @@ export class GitWorkspaces implements Workspaces {
   }
 
   /** It reads only, so it waits for no turn. */
-  async marksLeft(project: ProjectConfig, stream: StreamId) {
-    return marksLeftIn(await this.existing(project, stream));
-  }
+  marksLeft: Workspaces["marksLeft"] = async (project, stream) =>
+    marksLeftIn(await this.existing(project, stream));
 
   async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     return { stream, path: (await this.existing(project, stream)).workTree };
@@ -255,6 +255,8 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk));
   compareWithApprovedChange: Workspaces["compareWithApprovedChange"] = (project, commits) =>
     this.repositoryReady(project).then(() => compareWithApprovedCommit(project, commits));
+  filesChangedSince: Workspaces["filesChangedSince"] = (project, commits) =>
+    this.repositoryReady(project).then(() => listFilesChangedSince(project.repository, commits));
   offer: Workspaces["offer"] = (project, stream, candidate) =>
     this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
 
@@ -270,10 +272,8 @@ export class GitWorkspaces implements Workspaces {
     return trackedFiles(await this.existing(project, stream));
   }
 
-  async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
-    await this.repositoryReady(project);
-    return changeSince(project.repository, trunkOf(project), head);
-  }
+  changes: Workspaces["changes"] = (project, _stream, head) =>
+    this.repositoryReady(project).then(() => changeSince(project.repository, trunkOf(project), head));
 
   async pathsChangedBySeal(project: ProjectConfig, stream: StreamId, ask: number): Promise<string[]> {
     const from = { repository: project.repository, trunk: trunkOf(project) };

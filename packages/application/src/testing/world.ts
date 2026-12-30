@@ -28,7 +28,7 @@ import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { FakeNotifier } from "./fake-notifier.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
-import { answerComparisonsInMemory } from "./memory-approved-comparison.ts";
+import { answerComparisonsInMemory, answerFilesChangedInMemory } from "./memory-approved-comparison.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
@@ -156,6 +156,7 @@ export class FakeWorld
   stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (_, stream, judged, lines) =>
     this.memory.stepsThatWroteLines(stream, judged, lines);
   compareWithApprovedChange = answerComparisonsInMemory(this.memory.repository);
+  filesChangedSince = answerFilesChangedInMemory(this.memory.repository);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
@@ -281,9 +282,8 @@ export class FakeWorld
     return this.onMap(request);
   }
 
-  async changes(_project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change> {
-    return this.onChange ? this.onChange(stream) : this.memory.repository.changeSince(head);
-  }
+  changes: Workspaces["changes"] = async (_, stream, head) =>
+    this.onChange ? this.onChange(stream) : this.memory.repository.changeSince(head);
 
   async runRound(request: GateRequest, isGivenUp?: IsWaitGivenUp): Promise<EndingOfRound> {
     refuseUnheldGateInContainer(request);

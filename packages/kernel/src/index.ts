@@ -38,6 +38,7 @@ export {
   countAndNameClashingPaths,
   MAX_NAMED_CLASHING_PATHS,
 } from "./plan/clashing-paths.ts";
+export { type ContentChanged, type FileChangedSince, type HunkOfLines, judgeMend } from "./plan/mend.ts";
 export { chooseFreeNamesOfParts, type StreamNames } from "./plan/names-of-parts.ts";
 export {
   FIRST_PART,

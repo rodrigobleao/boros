@@ -1,3 +1,4 @@
+import type { HunkOfLines } from "@boros/kernel";
 import type { LineOfChange } from "../review/approved-comparison.ts";
 
 export type LineOfText = Readonly<{ line: number; text: string }>;
@@ -58,6 +59,26 @@ export function listChangedLinesOfTexts(beforeText: string, afterText: string): 
     if (kind === "kept") return [];
     return [{ change: kind, text: textOf(kind === "removed" ? before[from] : after[to]) }];
   });
+}
+
+export function listHunksOfTexts(beforeText: string, afterText: string): HunkOfLines[] {
+  const before = linesWithEndsOf(beforeText);
+  const after = linesWithEndsOf(afterText);
+  const hunks: { removed: string[]; added: string[] }[] = [];
+  let open: { removed: string[]; added: string[] } | undefined;
+  for (const { kind, from, to } of listMovesBetween(before, after)) {
+    if (kind === "kept") {
+      open = undefined;
+      continue;
+    }
+    if (open === undefined) {
+      open = { removed: [], added: [] };
+      hunks.push(open);
+    }
+    const line = kind === "removed" ? before[from] : after[to];
+    open[kind].push((line ?? "").replace(/\n$/, ""));
+  }
+  return hunks;
 }
 
 export function lineBeforeChange(beforeText: string, afterText: string, line: number): number | undefined {

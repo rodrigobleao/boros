@@ -236,6 +236,7 @@ export {
   type FileOfChange,
   type LineOfChange,
 } from "./review/approved-comparison.ts";
+export type { CandidateAndCommitBefore } from "./review/reader-of-changes.ts";
 export { reviewBriefOf } from "./review/review-brief.ts";
 export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./runs/run-answer.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./service/follow.ts";

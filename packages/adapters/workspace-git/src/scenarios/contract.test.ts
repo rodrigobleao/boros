@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ProjectConfigSchema } from "@boros/application";
@@ -30,6 +30,11 @@ describeWorkspaces("git worktrees of a project that is kept at a remote", async 
       writeFileSync(join(into, path), content);
     },
     remove: (from, path) => rmSync(join(from, path)),
+    makeProgram: (into, path) => chmodSync(join(into, path), 0o755),
+    writeLink: (into, path, target) => {
+      rmSync(join(into, path), { force: true });
+      symlinkSync(target, join(into, path));
+    },
     read: (from, path) => {
       try {
         return readFileSync(join(from, path), "utf8");

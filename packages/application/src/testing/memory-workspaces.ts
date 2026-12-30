@@ -4,6 +4,7 @@ import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
+import { putFileInFolder, takeFileFromFolder } from "./memory-file-modes.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
 import { putBranchOnTrunkInMemory } from "./memory-trunk-entry.ts";
@@ -53,12 +54,12 @@ export class MemoryWorkspaces {
   }
 
   /** Writes a file in a folder, as a run does in its workspace. */
-  write(folder: string, path: string, content: string): void {
-    this.folders.set(folder, new Map([...this.heldIn(folder), [path, content]]));
+  write(folder: string, path: string, content: string, mode?: string): void {
+    this.folders.set(folder, putFileInFolder(this.heldIn(folder), path, content, mode));
   }
 
   remove(folder: string, path: string): void {
-    this.folders.set(folder, new Map([...this.heldIn(folder)].filter(([held]) => held !== path)));
+    this.folders.set(folder, takeFileFromFolder(this.heldIn(folder), path));
   }
 
   /** What a file of a folder says, or nothing when it is not there. */
@@ -143,9 +144,7 @@ export class MemoryWorkspaces {
     this.reviewed.add(commit);
   }
 
-  isReviewedKept(commit: CommitId): boolean {
-    return this.reviewed.has(commit);
-  }
+  isReviewedKept = (commit: CommitId): boolean => this.reviewed.has(commit);
 
   reopen(stream: StreamId): WorkspaceRef {
     this.opened(stream);
