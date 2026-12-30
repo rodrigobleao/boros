@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { VendorRuntime } from "@boros/application";
 import { startStubbornNodeScript } from "@boros/jobs/testing";
 import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "@boros/runtime-process";
+import { COUNT_FILE_VARIABLE } from "./count-file-variable.ts";
 import { PID_FILE_VARIABLE } from "./pid-file-variable.ts";
 
 /**
@@ -19,6 +21,11 @@ const GRACE_MS = 500;
 
 const lasting: VendorRuntime = {
   async start({ environment }, stop) {
+    const countFile = environment[COUNT_FILE_VARIABLE];
+    if (countFile !== undefined) {
+      appendFileSync(countFile, "x");
+      return { ending: { kind: "answered", answer: "done" }, usage: NO_USAGE };
+    }
     const pidFile = environment[PID_FILE_VARIABLE];
     if (pidFile !== undefined)
       spawn(process.execPath, ["-e", startStubbornNodeScript(pidFile)], { stdio: "ignore" });

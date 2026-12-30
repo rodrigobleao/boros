@@ -31,10 +31,7 @@ import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
-import { FakeProcessesLeft, refuseStoppedWork, type WaysToEndRun } from "./work-outside.ts";
-
-/** How many lines a run of this world writes: enough to be work, and too few to be a large change. */
-const LINES_OF_A_RUN = 10;
+import { FakeProcessesLeft, RunsInFlight, refuseStoppedWork, textWrittenByRun } from "./work-outside.ts";
 
 /** A piece of work is named by its stream and its id together: the same id may come again in another stream. */
 const keyOf = (ref: EffectRef) => `${ref.stream}/${ref.id}`;
@@ -118,7 +115,7 @@ export class FakeWorld
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
   /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
-  private readonly inFlight = new Map<string, WaysToEndRun>();
+  private readonly inFlight = new RunsInFlight();
 
   static commit(n: number): CommitId {
     return MemoryRepository.idOf(n);
@@ -188,16 +185,14 @@ export class FakeWorld
   async start(request: RunRequest): Promise<RunReport> {
     refuseStoppedWork(this.stopped, { kind: "run", ref: request.run });
     this.requests.push(request);
-    const stopped = new Promise<RunEnding>((say, kill) =>
-      this.inFlight.set(keyOf(request.run), { say, kill }),
-    );
+    const flight = this.inFlight.begin(request.run);
     try {
-      const ending = await Promise.race([this.endingOf(request), stopped]);
+      const ending = await Promise.race([this.endingOf(request), flight.ended]);
       const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
       this.reports.set(keyOf(request.run), report);
       return report;
     } finally {
-      this.inFlight.delete(keyOf(request.run));
+      this.inFlight.forgetEnded(flight);
       this.processesLeft.endAfterWork({ kind: "run", ref: request.run });
     }
   }
@@ -209,20 +204,25 @@ export class FakeWorld
    */
   async stop(work: Work): Promise<void> {
     this.stopped.push(work);
-    this.left = this.left.filter((each) => each.kind !== work.kind || keyOf(each.ref) !== keyOf(work.ref));
-    if (work.kind === "gates") this.answered.underWay.cutRoundShort(work.ref);
-    const run = work.kind === "run" ? this.inFlight.get(keyOf(work.ref)) : undefined;
-    if (work.kind === "run") this.inFlight.delete(keyOf(work.ref));
+    const run = this.takeFromWorkUnderWay(work);
     if (this.listens) run?.say({ kind: "failed", why: "The run was stopped." });
     else run?.kill(new Error("The run ended without a report."));
     this.processesLeft.endAfterWork(work);
   }
 
+  async endForNow(work: Work): Promise<void> {
+    this.takeFromWorkUnderWay(work)?.kill(new Error("The run ended without a report."));
+    this.processesLeft.endAfterWork(work);
+  }
+
+  private takeFromWorkUnderWay(work: Work) {
+    this.left = this.left.filter((each) => each.kind !== work.kind || keyOf(each.ref) !== keyOf(work.ref));
+    const { inFlight, answered } = this;
+    return work.kind === "run" ? inFlight.takeOut(work.ref) : answered.underWay.cutRoundShort(work.ref);
+  }
+
   async list(): Promise<Work[]> {
-    const runs = [...this.requests]
-      .filter((request) => this.inFlight.has(keyOf(request.run)))
-      .map((request): Work => ({ kind: "run", ref: request.run }));
-    return [...runs, ...this.answered.underWay.listRounds(), ...this.left];
+    return [...this.inFlight.listRuns(), ...this.answered.underWay.listRounds(), ...this.left];
   }
 
   endProcessesLeftByEndedWork = async () => this.processesLeft.endAfterAllWorkBut(await this.list());
@@ -263,8 +263,7 @@ export class FakeWorld
   private async work(request: RunRequest): Promise<RunEnding> {
     this.log.push(`run ${request.workspace.stream} step ${request.step} attempt ${request.attempt}`);
     const { stream, path } = request.workspace;
-    const wrote = (_: unknown, line: number) => `${request.run.id} wrote the line ${line}\n`;
-    this.memory.write(path, `src/${stream}.ts`, Array.from({ length: LINES_OF_A_RUN }, wrote).join(""));
+    this.memory.write(path, `src/${stream}.ts`, textWrittenByRun(request.run));
     return endingOf(await this.onRun(request));
   }
 

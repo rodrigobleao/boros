@@ -288,6 +288,13 @@ export async function stopJob(dir: string, graceMs = STOP_GRACE_MS): Promise<voi
   await reapJob(dir);
 }
 
+export async function endJobForNow(dir: string): Promise<void> {
+  const pause = pauses(STOP_POLL_MS_FOR_WHOEVER_WAITS);
+  // why: the ending passes over a job that has not named itself, which would then go on; held by "waits for a job that is starting to name itself, and then ends it"
+  while ((await inspectJob(dir)).state === "starting") await pause();
+  await reapJob(dir);
+}
+
 /**
  * Waits until a job is no longer starting or running, and says how it ended. `slowestPollMs` is the
  * longest it goes without looking.

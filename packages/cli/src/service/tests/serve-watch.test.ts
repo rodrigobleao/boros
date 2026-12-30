@@ -58,6 +58,7 @@ function stuckInTheFirstPass() {
       return letGo.promise;
     },
     stop: async () => {},
+    endForNow: async () => {},
     endProcessesLeftByEndedWork: async () => [],
     processesEndedAfterWork: async () => [],
   };

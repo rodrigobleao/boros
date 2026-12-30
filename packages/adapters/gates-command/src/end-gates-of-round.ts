@@ -1,12 +1,30 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type GateOfRound, type IsWaitGivenUp, RoundCutShort } from "@boros/application";
-import { foldersIn, markStopped, stopJob } from "@boros/jobs";
+import { endJobForNow, foldersIn, markStopped, stopJob } from "@boros/jobs";
+import { ASKED_FILE } from "./gate-folder.ts";
+
+const ASKED_BY_NO_ONE = "";
+
+function listFoldersOfGates(folderOfRound: string): string[] {
+  return foldersIn(folderOfRound).map((name) => join(folderOfRound, name));
+}
 
 export async function endEveryGateOfRound(folderOfRound: string): Promise<string[]> {
   markStopped(folderOfRound);
-  const foldersOfGates = foldersIn(folderOfRound).map((name) => join(folderOfRound, name));
+  const foldersOfGates = listFoldersOfGates(folderOfRound);
   for (const folderOfGate of foldersOfGates) await stopJob(folderOfGate);
   return foldersOfGates;
+}
+
+export async function endGateNoLongerAsked(folderOfGate: string): Promise<void> {
+  // why: a job that was stopped never starts again, so its folder may not be taken for the gate when that is asked again; held by "starts anew a gate that it ended, when the list of gates goes back to it"
+  writeFileSync(join(folderOfGate, ASKED_FILE), ASKED_BY_NO_ONE);
+  await stopJob(folderOfGate);
+}
+
+export async function endGatesOfRoundForNow(folderOfRound: string): Promise<void> {
+  for (const folderOfGate of listFoldersOfGates(folderOfRound)) await endJobForNow(folderOfGate);
 }
 
 export function refuseToStartOnceGivenUp(gate: GateOfRound, isGivenUp: IsWaitGivenUp | undefined): void {

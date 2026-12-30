@@ -84,7 +84,8 @@ describe("a stream that is cancelled while an agent works on it", () => {
     // Nothing ends this run when it is told to stop: it is as if it had ended a moment before.
     const { endProcessesLeftByEndedWork, processesEndedAfterWork } = app.world;
     const asking = { endProcessesLeftByEndedWork, processesEndedAfterWork };
-    const deaf = { ...app, underWay: { ...asking, stop: async () => {}, list: () => app.world.list() } };
+    const ending = { stop: async () => {}, endForNow: async () => {} };
+    const deaf = { ...app, underWay: { ...asking, ...ending, list: () => app.world.list() } };
     await plan(app, stream, oneStep);
     const working = runUntilIdle(app);
     await until(() => app.world.requests.length === 1);

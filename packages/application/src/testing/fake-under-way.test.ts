@@ -21,6 +21,7 @@ function roundNamedBy({ ref }: Work, gates: GateRequest["gates"]): GateRequest {
 describeUnderWay("the world in memory", () => {
   const world = new FakeWorld();
   const leftBy = new Map<Work, LeftRunning>();
+  let timesRun = 0;
   // A run that goes on until something ends it.
   world.onRun = () => new Promise(() => {});
   return {
@@ -45,6 +46,22 @@ describeUnderWay("the world in memory", () => {
       world.left.push({ kind, ref });
     },
     again: () => world,
+    async carryOutToItsEnd(work) {
+      const { kind, ref } = work;
+      world.onGate = () => {
+        timesRun += 1;
+        return { kind: "passed" };
+      };
+      world.onSession = () => {
+        timesRun += 1;
+        return { kind: "answered", answer: "done" };
+      };
+      if (kind === "gates")
+        return { answer: await world.runRound(roundNamedBy(work, TWO_GATES.slice(0, 1))), timesRun };
+      const path = `memory://${ref.stream}`;
+      const request = { ...runRequest({ path }), run: ref, workspace: { stream: ref.stream, path } };
+      return { answer: (await world.resume(ref)) ?? (await world.start(request)), timesRun };
+    },
     async startThatLeavesProcess(work) {
       world.left.push(work);
       const left = world.processesLeft.leave(work);

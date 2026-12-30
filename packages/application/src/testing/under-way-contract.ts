@@ -1,7 +1,10 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UnderWay, Work } from "../ports.ts";
+import { describeWorkEndedForNow } from "./ended-for-now-contract.ts";
 import { describeWhatEndedWorkLeft, type WorkThatLeavesProcesses } from "./left-by-work-contract.ts";
+
+export type WorkCarriedOut = { readonly answer: unknown; readonly timesRun: number };
 
 export type UnderWayUnderTest = WorkThatLeavesProcesses & {
   readonly underWay: UnderWay;
@@ -13,6 +16,7 @@ export type UnderWayUnderTest = WorkThatLeavesProcesses & {
   start(work: Work): Promise<void>;
   /** What a boros that starts again over the same world sees under way. */
   again(): UnderWay | Promise<UnderWay>;
+  carryOutToItsEnd(work: Work): Promise<WorkCarriedOut>;
 };
 
 const KINDS = ["run", "gates"] as const;
@@ -124,6 +128,7 @@ export function describeUnderWay(
       });
     }
 
+    describeWorkEndedForNow({ world, work });
     describeWhatEndedWorkLeft({ world, work });
   });
 }

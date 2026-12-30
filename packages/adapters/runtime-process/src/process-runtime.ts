@@ -12,6 +12,7 @@ import {
   type Troubles,
 } from "@boros/application";
 import {
+  endJobForNow,
   endProcessesLeftByEndedJobs,
   foldersOfJobsUnderWay,
   type JobCommand,
@@ -72,6 +73,10 @@ export class ProcessRuntime implements AgentRuntime {
 
   async stop(run: EffectRef): Promise<void> {
     await stopJob(this.folderOfRun(run));
+  }
+
+  async endForNow(run: EffectRef): Promise<void> {
+    await endJobForNow(this.folderOfRun(run));
   }
 
   private runsNamedByFolder(folder: string): EffectRef[] {

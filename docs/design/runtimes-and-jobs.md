@@ -91,7 +91,7 @@ The jobs:
 - What neither finds, on macOS: a program of the system that left the group and whose parent ended between two looks, or that was started in the moment between the look and the signal that ended its parent.
 - What is read of an environment is never written, logged or put in an error, since it holds secrets: only the marks leave the function that reads it.
 - A job ends with every process it started, however it ends: with a result, at its time limit, stopped, or with its leader killed.
-  Once `waitForJob`, `runCommand`, `stopJob` or `reapJob` has answered for a job that is over, none of the processes that the mark and the list find is left.
+  Once `waitForJob`, `runCommand`, `stopJob`, `endJobForNow` or `reapJob` has answered for a job that is over, none of the processes that the mark and the list find is left.
 - Whoever waits for the job, stops it or asks for what ended jobs left does the ending, never the job: a run may not list the processes of the machine.
   The leader still ends its own group when it exits, after it wrote its result, so no ending loses or changes a result.
 - The group goes first, as a whole while the leader lives and one by one after.

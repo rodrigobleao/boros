@@ -27,11 +27,15 @@ import {
   OUTPUT_FILE,
   processesEndedAfterJobs,
   runCommand,
-  stopJob,
   stopMarkOf,
 } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
-import { endEveryGateOfRound, refuseToStartOnceGivenUp } from "./end-gates-of-round.ts";
+import {
+  endEveryGateOfRound,
+  endGateNoLongerAsked,
+  endGatesOfRoundForNow,
+  refuseToStartOnceGivenUp,
+} from "./end-gates-of-round.ts";
 import {
   explainTemporaryFoldersNotRemoved,
   removeTemporaryFolderOfGate,
@@ -73,19 +77,6 @@ const GATE_DEPTH_IN_ITS_ROUND = 1;
 function changeOf(request: GateRequest): Record<string, string> {
   // unobservable: types: a variable that holds nothing is not handed to a program, so both ways are the same to it
   return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
-}
-
-const ASKED_BY_NO_ONE = "";
-
-/**
- * Ends the job of a gate that the round no longer asks for, with everything it started. The folder
- * forgets what was asked of it first: its job is stopped for good, so it must never be taken for
- * a gate again, also when this is cut short. Only the mark of this folder is left, never the one
- * of the round, which would stop the gates that are asked for too.
- */
-async function endForGood(dir: string): Promise<void> {
-  writeFileSync(join(dir, ASKED_FILE), ASKED_BY_NO_ONE);
-  await stopJob(dir);
 }
 
 /**
@@ -163,9 +154,9 @@ export class CommandGates implements GateRunner {
       const dir = join(folder, name);
       const now = asked.get(name);
       if (now === undefined) {
-        if (await isUnderWay(dir)) await endForGood(dir);
+        if (await isUnderWay(dir)) await endGateNoLongerAsked(dir);
       } else if (readTextIfThere(join(dir, ASKED_FILE)) !== now) {
-        await endForGood(dir);
+        await endGateNoLongerAsked(dir);
         letOwnerRemoveFolder(dir);
         emptyFolderButForEndings(dir);
       }
@@ -285,6 +276,10 @@ export class CommandGates implements GateRunner {
   async stop(ref: EffectRef): Promise<void> {
     const wrong = explainTemporaryFoldersNotRemoved(await endEveryGateOfRound(this.folderOf(ref)));
     this.options.troubles?.tell(subjectOfTemporaryFoldersOfRound(ref), wrong);
+  }
+
+  async endForNow(ref: EffectRef): Promise<void> {
+    await endGatesOfRoundForNow(this.folderOf(ref));
   }
 
   /** The rounds that have a gate under way, whoever started them. */

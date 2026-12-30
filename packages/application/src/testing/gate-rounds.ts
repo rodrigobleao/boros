@@ -110,18 +110,18 @@ class RoundsUnderWay {
 
   async waitForRound(ref: EffectRef, outcome: Promise<ScriptedRound>): Promise<ScriptedRound> {
     const name = JSON.stringify([ref.stream, ref.id]);
-    const cut = new Promise<never>((_, reject) => {
-      const why = `The round ${ref.id} ended without saying how.`;
-      this.rounds.set(name, { ref, cutShort: () => reject(new RoundCutShort(why)) });
-    });
+    const { promise: cut, reject } = Promise.withResolvers<never>();
+    const why = `The round ${ref.id} ended without saying how.`;
+    const round = { ref, cutShort: () => reject(new RoundCutShort(why)) };
+    this.rounds.set(name, round);
     try {
       return await Promise.race([outcome, cut]);
     } finally {
-      this.rounds.delete(name);
+      if (this.rounds.get(name) === round) this.rounds.delete(name);
     }
   }
 
-  cutRoundShort({ stream, id }: EffectRef): void {
+  cutRoundShort({ stream, id }: EffectRef): undefined {
     const name = JSON.stringify([stream, id]);
     this.rounds.get(name)?.cutShort();
     this.rounds.delete(name);

@@ -1,5 +1,6 @@
 export { MARKS_VARIABLE, OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
 export {
+  endJobForNow,
   inspectJob,
   isUnderWay,
   type JobCommand,

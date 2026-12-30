@@ -983,7 +983,7 @@ A runtime whose program could not be started, or ended before it said anything, 
 A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
 That one is over only when a run on that model was answered, so a hold that ends and is renewed does not say it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
-That is said too of a run that `boros stop` ended, by the next boros to carry it out.
+That is said too of a run that `boros stop` ended, or that was ended for now, when it is next carried out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
 Who tells a trouble says which of three kinds its subject is, so a new one has to choose, in `packages/application/src/log/troubles.ts`.
 A subject that this boros looks at again may work again: its trouble lasts until it is told that it does.
@@ -2093,6 +2093,14 @@ No event says which notes a run was given: the brief kept in the folder of the r
 
 - The run happens in a process of its own, which goes on if boros dies.
   Its folder keeps what was asked, what it printed and its report.
+
+- A run or a round of gates that is under way is ended in one of two ways, both of the port `UnderWay`, and each with everything that it started.
+  `stop` is for good: it leaves a mark, a run is given a moment to say what it consumed, and what has that mark never starts again under that name.
+  `endForNow` leaves no mark and gives no such moment, as `boros stop` does: asked for again under the same name, the run starts anew, and the round goes on from the gate that was ended, with the answers of the gates before it.
+  A result that was already there is kept by both, and is the answer when the work is asked for again.
+  `endForNow` ends what runs at that moment and nothing after it: whoever still waits for a round gives that wait up first, or the round may start its next gate when the one before ended by itself.
+  What `stop` ended stays ended for good, whichever of the two comes first, and neither touches the workspace.
+  No order uses `endForNow` yet.
 
 - The first run of a step starts from a clean workspace.
   A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one, but for a rescue of another model, which starts a session of its own.

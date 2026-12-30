@@ -80,6 +80,10 @@ export type LeftByWork =
   | { readonly kind: "ended"; readonly work: Work; readonly start: string; readonly count: number }
   | { readonly kind: "failed"; readonly why: string };
 
+export interface EnderOfWorkForNow {
+  endForNow(work: Work): Promise<void>;
+}
+
 export interface EnderOfProcessesLeft {
   endProcessesLeftByEndedWork(): Promise<LeftByWork[]>;
   processesEndedAfterWork(work: Work): Promise<LeftByWork[]>;

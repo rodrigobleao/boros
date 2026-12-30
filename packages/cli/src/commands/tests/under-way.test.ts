@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type EffectRef, GateSpecSchema } from "@boros/application";
+import { type EffectRef, type GateRequest, GateSpecSchema } from "@boros/application";
 import { describeUnderWay, runRequest } from "@boros/application/testing";
 import { afterAll, afterEach, vi } from "vitest";
 import { adaptersOverFolder } from "../../testing/adapters-over-folder.ts";
+import { COUNT_FILE_VARIABLE } from "../../testing/count-file-variable.ts";
 import { WorkLeftRunning } from "../../testing/work-left-running.ts";
 import { underWayOf } from "../compose.ts";
 
@@ -25,6 +26,18 @@ const LASTING_GATE = GateSpecSchema.parse({
   command: [process.execPath, "-e", "setTimeout(() => {}, 600000)"],
   timeoutMs: 600_000,
 });
+
+const COUNTING_SCRIPT = 'require("node:fs").appendFileSync(process.argv[1], "x")';
+
+function gateThatCountsIn(countFile: string) {
+  const command = [process.execPath, "-e", COUNTING_SCRIPT, countFile];
+  return GateSpecSchema.parse({ name: "counting", command, timeoutMs: 60_000 });
+}
+
+function roundOf(ref: EffectRef, path: string, gate: GateRequest["gates"][number]): GateRequest {
+  const workspace = { stream: ref.stream, path };
+  return { ref, workspace, repository: "/nowhere.git", gates: [gate], environment: {} };
+}
 
 const same = (one: EffectRef, other: EffectRef) => one.stream === other.stream && one.id === other.id;
 
@@ -76,18 +89,26 @@ describeUnderWay("the runs in processes and the gates as commands, as the cli wi
         await underWayOnce(started, async () => (await runtime.underWay()).some((each) => same(each, ref)));
         return;
       }
-      const started = gates.runRound({
-        ref,
-        workspace,
-        repository: "/nowhere.git",
-        gates: [LASTING_GATE],
-        environment: {},
-      });
+      const started = gates.runRound(roundOf(ref, path, LASTING_GATE));
       await underWayOnce(started, async () => (await gates.underWay()).some((each) => same(each, ref)));
     },
     again() {
       const next = adaptersOverFolder(dir);
       return underWayOf(next.runtime, next.gates);
+    },
+    async carryOutToItsEnd({ kind, ref }) {
+      const next = adaptersOverFolder(dir);
+      const countFile = join(dir, `${kind}-${ref.stream}-${ref.id}.count`);
+      const carryOutRun = async () => {
+        const request = runRequest({ path, environment: { [COUNT_FILE_VARIABLE]: countFile } });
+        const run = { ...request, run: ref, workspace: { stream: ref.stream, path } };
+        return (await next.runtime.resume(ref)) ?? (await next.runtime.start(run));
+      };
+      const answer =
+        kind === "run"
+          ? await carryOutRun()
+          : await next.gates.runRound(roundOf(ref, path, gateThatCountsIn(countFile)));
+      return { answer, timesRun: readFileSync(countFile, "utf8").length };
     },
     startThatLeavesProcess: (work) => left.startThatLeavesProcess(work),
     killWithNobodyWaiting: (work) => left.killWithNobodyWaiting(work),

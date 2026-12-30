@@ -20,7 +20,7 @@ import type {
 import type { Closing } from "./agent/closing.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./agent/run-contract.ts";
 import type { Skills } from "./agent/skills.ts";
-import type { EnderOfProcessesLeft } from "./agent/work.ts";
+import type { EnderOfProcessesLeft, EnderOfWorkForNow } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
@@ -361,7 +361,7 @@ export type Work = {
 };
 
 /** What goes on outside boros on behalf of the streams, and the way to end it. */
-export interface UnderWay extends EnderOfProcessesLeft {
+export interface UnderWay extends EnderOfProcessesLeft, EnderOfWorkForNow {
   /**
    * Ends a piece of work for good: what runs is ended with everything it started, and what has not
    * started never will. It may be asked twice, and of work that never existed.
