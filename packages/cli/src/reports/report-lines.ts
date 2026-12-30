@@ -1,6 +1,7 @@
 import { countWithNoun, oneLine, type WorkReport, withoutTerminalSequences } from "@boros/application";
 
 type CountsOfRework = Pick<WorkReport, "streams" | "merged" | "rework">;
+type ReviewsByChangeRead = WorkReport["reviewsByChangeRead"];
 type FirstPlanGroup = WorkReport["byFirstPlanSize"][number];
 
 const WORDS_OF_FIRST_PLAN_STEPS: Readonly<Record<FirstPlanGroup["firstPlanSteps"], string>> = {
@@ -8,6 +9,20 @@ const WORDS_OF_FIRST_PLAN_STEPS: Readonly<Record<FirstPlanGroup["firstPlanSteps"
   two: "two steps",
   three_or_more: "three or more steps",
 };
+
+function describeEndingsOfReviews({ approved, rejected, noVerdict }: ReviewsByChangeRead["whole"]): string {
+  return `${approved} approved, ${rejected} rejected, ${noVerdict} with no verdict`;
+}
+
+export function changeReadLines({ whole, sinceApproval, notRecorded }: ReviewsByChangeRead): string[] {
+  return [
+    `readings  ${countWithNoun(whole.reviews, "review")} of the whole change: ${describeEndingsOfReviews(whole)}`,
+    `readings  ${countWithNoun(sinceApproval.reviews, "review")} of what changed since an approval: ${describeEndingsOfReviews(sinceApproval)}`,
+    ...(notRecorded === 0
+      ? []
+      : [`readings  ${countWithNoun(notRecorded, "review")} whose reading was not recorded`]),
+  ];
+}
 
 function describeRetriesForTrunkClash({ streams, rework }: CountsOfRework): string {
   const { streamsRetriedForTrunkClash, retriesForTrunkClash, retriesGranted } = rework;

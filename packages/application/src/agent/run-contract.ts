@@ -23,8 +23,8 @@ const MAX_LISTED = 200;
 /** The longest name a host can have. */
 const MAX_DOMAIN_CHARS = 253;
 
-// why: a review brief may hold every part at its own limit, and a request with a longer one never starts; held by "parses as a run request with every part of it as long as it may be"
-const MAX_BRIEF_CHARS_BESIDE_INTENT = 300_000;
+// why: a review brief may hold every part at its own limit, and a request with a longer one never starts; held by "parses as a run request with what differs from the approved change as long as it may be, after a clash or none"
+const MAX_BRIEF_CHARS_BESIDE_INTENT = 310_000;
 
 // why: an intent is never cut, so the longest one takes no room from any other part of a brief; held by "parses as a run request with every part of it as long as it may be"
 export const MAX_BRIEF_CHARS = MAX_BRIEF_CHARS_BESIDE_INTENT + MAX_INTENT_CHARS;

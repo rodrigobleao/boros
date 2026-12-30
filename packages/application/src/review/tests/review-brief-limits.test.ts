@@ -30,7 +30,7 @@ import {
   testApplication,
 } from "../../testing/fakes.ts";
 import { fromOwner, open, statusOf, stream } from "../../testing/requests.ts";
-import { MAX_DIFFERENCE_SHOWN_CHARS } from "../settled-clash-told.ts";
+import { MAX_DIFFERENCE_SHOWN_CHARS } from "../change-since-approval-told.ts";
 
 const NOTE_LIMIT_CHARS = 1_000;
 const NOTES_WITH_ROOM = 60;
@@ -131,6 +131,15 @@ const clashThenGiveNoVerdict: ReviewsBeforeTheLast = ({ world }, reading) => {
   return { verdict: "approve", findings: [] };
 };
 
+const comeBackThenGiveNoVerdict: ReviewsBeforeTheLast = ({ world }, reading) => {
+  if (reading === 2) return { kind: "failed", why: NO_VERDICT };
+  world.memory.repository.land("hours.txt", "written by the trunk");
+  const asked = world.requests.length;
+  world.onGate = () =>
+    world.requests.length === asked ? { kind: "refused", printed: "no" } : { kind: "passed" };
+  return { verdict: "approve", findings: [] };
+};
+
 const linesWrittenBy = (run: number) =>
   Array.from({ length: LINES_OF_A_LARGE_RUN }, (_, line) => filled(`run ${run}, line ${line} `, 100)).join(
     "\n",
@@ -162,6 +171,24 @@ async function lastReviewRequestAtEveryLimit(
   await runUntilIdle(app);
   expect((await statusOf(app, stream)).status).toBe("merged");
   return app.world.requests.findLast((request) => request.purpose === "review");
+}
+
+async function expectLongestDifferenceToParse(answers: ReviewsBeforeTheLast, whatCameSince: string) {
+  const request = await lastReviewRequestAtEveryLimit(pathsOutsideOf(50), answers);
+
+  const opening = request?.brief.opening ?? "";
+  const difference = opening.slice(
+    opening.indexOf("File prices.txt\n"),
+    opening.indexOf("\n[This is not all that differs: the rest was cut here."),
+  );
+  expect(opening).toContain(whatCameSince);
+  expect(difference.length).toBeGreaterThan(MAX_DIFFERENCE_SHOWN_CHARS * 0.8);
+  expect(difference.length).toBeLessThanOrEqual(MAX_DIFFERENCE_SHOWN_CHARS);
+  expect(opening).toContain(`It was refused because: ${NO_VERDICT}`);
+  expect([...notesShown, ...notesWithNoRoom].filter((note) => !opening.includes(note))).toEqual([]);
+  expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
+  expect(RunRequestSchema.safeParse(request).data).toEqual(request);
+  expect(opening.length + MAX_DIFFERENCE_SHOWN_CHARS - difference.length).toBeLessThan(MAX_BRIEF_CHARS);
 }
 
 describe("the largest brief of a review", () => {
@@ -219,20 +246,8 @@ describe("the largest brief of a review", () => {
     expect(RunRequestSchema.safeParse(request).data).toEqual(request);
   });
 
-  it("parses as a run request with what settling a clash changed as long as it may be", async () => {
-    const request = await lastReviewRequestAtEveryLimit(pathsOutsideOf(50), clashThenGiveNoVerdict);
-
-    const opening = request?.brief.opening ?? "";
-    const difference = opening.slice(
-      opening.indexOf("File prices.txt\n"),
-      opening.indexOf("\n[This is not all that differs: the rest was cut here."),
-    );
-    expect(difference.length).toBeGreaterThan(MAX_DIFFERENCE_SHOWN_CHARS * 0.8);
-    expect(difference.length).toBeLessThanOrEqual(MAX_DIFFERENCE_SHOWN_CHARS);
-    expect(opening).toContain(`It was refused because: ${NO_VERDICT}`);
-    expect([...notesShown, ...notesWithNoRoom].filter((note) => !opening.includes(note))).toEqual([]);
-    expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
-    expect(RunRequestSchema.safeParse(request).data).toEqual(request);
-    expect(opening.length + MAX_DIFFERENCE_SHOWN_CHARS - difference.length).toBeLessThan(MAX_BRIEF_CHARS);
+  it("parses as a run request with what differs from the approved change as long as it may be, after a clash or none", async () => {
+    await expectLongestDifferenceToParse(clashThenGiveNoVerdict, "that clash was settled since.");
+    await expectLongestDifferenceToParse(comeBackThenGiveNoVerdict, "it has come back since to be reviewed.");
   });
 });

@@ -16,6 +16,7 @@ import { refusalsNotRepeated } from "../log/refused-change.ts";
 import type { StoredEvent } from "../ports.ts";
 import { medianOf } from "../shared/median.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
+import { countReviewsByChangeRead, ReviewsByChangeReadSchema } from "./report-changes-read.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 import { countReworkOfStreams, ReworkReportSchema } from "./report-rework.ts";
 import {
@@ -94,6 +95,7 @@ const PeriodReportSchema = z.object({
   /** Of the streams that reached the trunk, the ones that got there without the owner stepping in. */
   mergedWithoutOwner: count,
   rework: ReworkReportSchema,
+  reviewsByChangeRead: ReviewsByChangeReadSchema,
 });
 const StreamsReportSchema = PeriodReportSchema.omit({ looks: true });
 type StreamsReport = z.infer<typeof StreamsReportSchema>;
@@ -271,5 +273,6 @@ function countStreams(
     },
     mergedWithoutOwner: merged.filter((history) => !steppedIn(ownerStepsOf(history))).length,
     rework: countReworkOfStreams(inTime, merged),
+    reviewsByChangeRead: countReviewsByChangeRead(inTime),
   };
 }

@@ -21,6 +21,7 @@ import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } 
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepShown } from "./history-steps.ts";
 import {
+  describeChangeRead,
   describeFailureBeforeRetry,
   earlierRunShown,
   FAILURE_IN_WORDS,
@@ -198,11 +199,11 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `change assessed at ${shortCommitShown(event.head)}, tier ${event.tier}, ${size}${reviewer}${judges}: ${oneLine(event.because)}`;
     }
     case "ReviewPassed":
-      return `review passed, round ${event.round}`;
+      return `review passed, round ${event.round}${describeChangeRead(event.changeRead)}`;
     case "ReviewRejected":
-      return `review rejected, round ${event.round}: ${event.findings.map(findingShown).join("; ")}`;
+      return `review rejected, round ${event.round}${describeChangeRead(event.changeRead)}: ${event.findings.map(findingShown).join("; ")}`;
     case "ReviewFailed":
-      return `review failed, round ${event.round}: ${oneLine(event.why)}`;
+      return `review failed, round ${event.round}${describeChangeRead(event.changeRead)}: ${oneLine(event.why)}`;
     case "ReviewPostponed":
       return `review postponed, round ${event.round}, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
     case "StreamRebased":

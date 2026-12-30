@@ -4,14 +4,17 @@ import { MAX_GATE_NAME_CHARS } from "../plan/plan.ts";
 import { MAX_PASSED_GATES } from "../plan/run.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
+import { COMMANDS_WITH_NEW_FIELDS } from "../testing/commands-with-new-fields.ts";
 import {
+  EVENTS_WITH_NEW_FIELDS,
   FINDING_OF_LINE,
-  HOLDERS,
   type Holder,
   type Line,
   type NewField,
   VALID,
 } from "../testing/lines-with-new-fields.ts";
+
+const HOLDERS = [...EVENTS_WITH_NEW_FIELDS, ...COMMANDS_WITH_NEW_FIELDS];
 
 const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "base",
@@ -29,6 +32,7 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "orderedToGoOn",
   "trunkUnder",
   "outsideCause",
+  "changeRead",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -94,6 +98,14 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
     { kind: "gate", judgedBy: "checks" },
     { kind: "gate", gate: "tests", judgedBy: "entry" },
     ...NOT_GATE_NAMES.map((gate) => ({ kind: "gate", gate, judgedBy: "gates" })),
+  ],
+  changeRead: [
+    "whole",
+    {},
+    null,
+    { kind: "part" },
+    { kind: "since_approval" },
+    ...NOT_COMMIT_IDS.map((approved) => ({ kind: "since_approval", approved })),
   ],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };

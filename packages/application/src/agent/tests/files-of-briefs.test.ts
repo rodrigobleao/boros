@@ -41,7 +41,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
         "review/carry-out-review",
         "review/review-brief",
         "briefs/part-told",
-        "review/settled-clash-told",
+        "review/change-since-approval-told",
         "briefs/comment-rule",
       ),
       ...inApplication("briefs/design-notes", "briefs/findings-told", "agent/run-contract"),

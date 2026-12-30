@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "gift-cards-event-17",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 17,
+    "causedBy": "gift-cards-command-17",
+    "occurredAt": 1767101020000
+  },
+  "body": {
+    "type": "ReviewFailed",
+    "round": 1,
+    "why": "The reviewer gave no verdict.",
+    "changeRead": {
+      "kind": "since_approval",
+      "approved": "7c1d0a94e2b85f36c9017ad4be52f8630d9ea417"
+    },
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

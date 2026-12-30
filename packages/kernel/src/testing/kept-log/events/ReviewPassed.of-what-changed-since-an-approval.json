@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "opening-hours-event-17",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "opening-hours",
+    "sequence": 17,
+    "causedBy": "opening-hours-command-17",
+    "occurredAt": 1767101020000
+  },
+  "body": {
+    "type": "ReviewPassed",
+    "round": 1,
+    "changeRead": {
+      "kind": "since_approval",
+      "approved": "7c1d0a94e2b85f36c9017ad4be52f8630d9ea417"
+    },
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

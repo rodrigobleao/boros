@@ -55,6 +55,8 @@ describe("the report of a project, with real git and a real database", () => {
         "clashes   0 of 1 stream retried for a clash with the trunk, which took 0 of 0 retries granted",
         "refusals  0 of 1 stream refused by a gate",
         "cancels   0 of 1 stream cancelled",
+        "readings  0 reviews of the whole change: 0 approved, 0 rejected, 0 with no verdict",
+        "readings  0 reviews of what changed since an approval: 0 approved, 0 rejected, 0 with no verdict",
         `policy    ${policyHashOf(installed.settings.policy)}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00, ${untouched}`,
         `boros     ${app.startConditions?.borosCommit?.slice(0, 10) ?? "not recorded"}: 1 stream, 1 merged, 0 of 0 changes approved at the first reading, median cost per merged stream $0.00, ${untouched}`,
         "size      first plan of one step, 0 of 1 stream with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",

@@ -1,12 +1,11 @@
 import { MAX_FINDINGS, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { CommitsToCompare } from "../review/approved-comparison.ts";
-import { MAX_DIFFERENCE_SHOWN_CHARS } from "../review/settled-clash-told.ts";
+import { MAX_DIFFERENCE_SHOWN_CHARS } from "../review/change-since-approval-told.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { CALLS_FROM_THE_TRUNK_ON } from "../testing/calls.ts";
 import { sequentialIds } from "../testing/clocks.ts";
 import { callsIn, mortal } from "../testing/deaths.ts";
-import { APPROVED } from "../testing/endings.ts";
 import { type FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "../testing/fakes.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
 import { EVERY_CHANGE_IS_READ, FILE_OF_THE_STREAM, priceRounded } from "../testing/newer-trunk.ts";
@@ -205,25 +204,5 @@ describe("a review that reads the whole change, though a review or a clash came 
     expect(await feedbackOfRetries(app)).toEqual(["conflict"]);
     expect(first).toContain(FIRST_READING);
     expect(afterClash).toBe(first);
-  });
-
-  it("is that of a change that its gates refused on a newer trunk with no clash, word for word the first one", async () => {
-    const world = worldWhoseReviewsAnswer([
-      () => {
-        world.memory.repository.land(FILE_OF_THE_TRUNK_ALONE, "open late\n");
-        return APPROVED;
-      },
-    ]);
-    const isRepaired = () => world.requests.filter(({ purpose }) => purpose === "implement").length > 1;
-    world.onGate = () =>
-      readingsIn({ world }).length === 1 && !isRepaired()
-        ? { kind: "refused", printed: "The hours do not fit the price." }
-        : { kind: "passed" };
-    const app = await carryOut(world);
-    const [first, afterRefusal] = openingsIn(app);
-
-    expect(await feedbackOfRetries(app)).toEqual(["broken_after_rebase"]);
-    expect(first).toContain(FIRST_READING);
-    expect(afterRefusal).toBe(first);
   });
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChangeReadSchema } from "../plan/change-read.ts";
 import { ClashingSchema } from "../plan/clashing-paths.ts";
 import { PartOfRequestSchema } from "../plan/part.ts";
 import { partNamedFields } from "../plan/part-of-boros.ts";
@@ -257,6 +258,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("ReportReview"),
     ...answering,
     outcome: ReviewOutcomeSchema,
+    changeRead: ChangeReadSchema.optional(),
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("ReportIntegration"), ...answering, outcome: IntegrationOutcomeSchema }),

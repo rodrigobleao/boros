@@ -575,6 +575,72 @@
                   ],
                   "additionalProperties": false
                 },
+                "reviewsByChangeRead": {
+                  "type": "object",
+                  "properties": {
+                    "whole": {
+                      "type": "object",
+                      "properties": {
+                        "reviews": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "approved": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rejected": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "noVerdict": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["reviews", "approved", "rejected", "noVerdict"],
+                      "additionalProperties": false
+                    },
+                    "sinceApproval": {
+                      "type": "object",
+                      "properties": {
+                        "reviews": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "approved": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rejected": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "noVerdict": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["reviews", "approved", "rejected", "noVerdict"],
+                      "additionalProperties": false
+                    },
+                    "notRecorded": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["whole", "sinceApproval", "notRecorded"],
+                  "additionalProperties": false
+                },
                 "byPolicyHash": {
                   "type": "array",
                   "items": {
@@ -1003,6 +1069,72 @@
                         ],
                         "additionalProperties": false
                       },
+                      "reviewsByChangeRead": {
+                        "type": "object",
+                        "properties": {
+                          "whole": {
+                            "type": "object",
+                            "properties": {
+                              "reviews": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "approved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "rejected": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "noVerdict": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviews", "approved", "rejected", "noVerdict"],
+                            "additionalProperties": false
+                          },
+                          "sinceApproval": {
+                            "type": "object",
+                            "properties": {
+                              "reviews": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "approved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "rejected": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "noVerdict": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviews", "approved", "rejected", "noVerdict"],
+                            "additionalProperties": false
+                          },
+                          "notRecorded": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["whole", "sinceApproval", "notRecorded"],
+                        "additionalProperties": false
+                      },
                       "policyHash": {
                         "type": "string",
                         "minLength": 16,
@@ -1030,7 +1162,8 @@
                       "sessionsOnOtherRoute",
                       "owner",
                       "mergedWithoutOwner",
-                      "rework"
+                      "rework",
+                      "reviewsByChangeRead"
                     ],
                     "additionalProperties": false
                   }
@@ -1463,6 +1596,72 @@
                         ],
                         "additionalProperties": false
                       },
+                      "reviewsByChangeRead": {
+                        "type": "object",
+                        "properties": {
+                          "whole": {
+                            "type": "object",
+                            "properties": {
+                              "reviews": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "approved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "rejected": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "noVerdict": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviews", "approved", "rejected", "noVerdict"],
+                            "additionalProperties": false
+                          },
+                          "sinceApproval": {
+                            "type": "object",
+                            "properties": {
+                              "reviews": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "approved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "rejected": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "noVerdict": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviews", "approved", "rejected", "noVerdict"],
+                            "additionalProperties": false
+                          },
+                          "notRecorded": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["whole", "sinceApproval", "notRecorded"],
+                        "additionalProperties": false
+                      },
                       "borosCommit": {
                         "type": "string",
                         "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
@@ -1488,7 +1687,8 @@
                       "sessionsOnOtherRoute",
                       "owner",
                       "mergedWithoutOwner",
-                      "rework"
+                      "rework",
+                      "reviewsByChangeRead"
                     ],
                     "additionalProperties": false
                   }
@@ -1923,6 +2123,72 @@
                         ],
                         "additionalProperties": false
                       },
+                      "reviewsByChangeRead": {
+                        "type": "object",
+                        "properties": {
+                          "whole": {
+                            "type": "object",
+                            "properties": {
+                              "reviews": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "approved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "rejected": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "noVerdict": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviews", "approved", "rejected", "noVerdict"],
+                            "additionalProperties": false
+                          },
+                          "sinceApproval": {
+                            "type": "object",
+                            "properties": {
+                              "reviews": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "approved": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "rejected": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "noVerdict": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviews", "approved", "rejected", "noVerdict"],
+                            "additionalProperties": false
+                          },
+                          "notRecorded": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["whole", "sinceApproval", "notRecorded"],
+                        "additionalProperties": false
+                      },
                       "firstPlanSteps": {
                         "type": "string",
                         "enum": ["one", "two", "three_or_more"]
@@ -1949,6 +2215,7 @@
                       "owner",
                       "mergedWithoutOwner",
                       "rework",
+                      "reviewsByChangeRead",
                       "firstPlanSteps"
                     ],
                     "additionalProperties": false
@@ -1977,6 +2244,7 @@
                 "owner",
                 "mergedWithoutOwner",
                 "rework",
+                "reviewsByChangeRead",
                 "byPolicyHash",
                 "byBorosCommit",
                 "byFirstPlanSize"

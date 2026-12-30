@@ -37,6 +37,14 @@ export function readingsIn({ world }: Pick<TestApplication, "world">): RunReques
   return world.requests.filter(({ purpose }) => purpose === "review");
 }
 
+export async function changesReadIn(app: TestApplication) {
+  return (await historyOf(app, stream)).flatMap(({ body }) =>
+    body.type === "ReviewPassed" || body.type === "ReviewRejected" || body.type === "ReviewFailed"
+      ? [body.changeRead]
+      : [],
+  );
+}
+
 export async function commitsAssessedIn(app: TestApplication): Promise<CommitId[]> {
   return (await historyOf(app, stream)).flatMap(({ body }) =>
     body.type === "ChangeAssessed" ? [body.head] : [],

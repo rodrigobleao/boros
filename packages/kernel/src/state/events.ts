@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { endedReviewFields } from "../plan/change-read.ts";
 import { NamesOfPartsSchema, PartOfRequestSchema, StepsOfPartsSchema } from "../plan/part.ts";
 import { NewVersionSchema, partNamedFields } from "../plan/part-of-boros.ts";
 import { PlaceSchema } from "../plan/place.ts";
@@ -245,19 +246,9 @@ const changeEventsUpToTheMerge = [
     /** What of its own judges the change touches. Absent when it touches none. */
     judges: JudgesSchema.optional(),
   }),
-  z.object({ type: z.literal("ReviewPassed"), round: z.number().int().positive(), usage: RunUsageSchema }),
-  z.object({
-    type: z.literal("ReviewRejected"),
-    round: z.number().int().positive(),
-    findings: FindingsSchema,
-    usage: RunUsageSchema,
-  }),
-  z.object({
-    type: z.literal("ReviewFailed"),
-    round: z.number().int().positive(),
-    why: SummarySchema,
-    usage: RunUsageSchema,
-  }),
+  z.object({ type: z.literal("ReviewPassed"), ...endedReviewFields }),
+  z.object({ type: z.literal("ReviewRejected"), ...endedReviewFields, findings: FindingsSchema }),
+  z.object({ type: z.literal("ReviewFailed"), ...endedReviewFields, why: SummarySchema }),
   z.object({
     type: z.literal("ReviewPostponed"),
     round: z.number().int().positive(),

@@ -191,13 +191,8 @@ describe("the report as a person reads it", () => {
 
   it("says one of each thing it counts as one, and has no line for a contender when the policy names none", () => {
     const one = { reached: 1, solved: 1 };
-    const ladder = {
-      attempts: one,
-      diagnosis: { asked: 1, answered: 1, finished: 2, replanned: 2 },
-      rescue: one,
-      contenders: [],
-      replan: one,
-    };
+    const diagnosis = { asked: 1, answered: 1, finished: 2, replanned: 2 };
+    const ladder = { attempts: one, diagnosis, rescue: one, contenders: [], replan: one };
     const counts = {
       reviewed: 1,
       planned: 1,
@@ -224,6 +219,8 @@ describe("the report as a person reads it", () => {
       "clashes   0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted",
       "refusals  0 of 0 streams refused by a gate",
       "cancels   0 of 0 streams cancelled",
+      "readings  0 reviews of the whole change: 0 approved, 0 rejected, 0 with no verdict",
+      "readings  0 reviews of what changed since an approval: 0 approved, 0 rejected, 0 with no verdict",
       "size      first plan of one step, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
       "size      first plan of two steps, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",
       "size      first plan of three or more steps, 0 of 0 streams with a plan: 0 streams, 0 merged, 0 of 0 changes approved at the first reading, median cost per merged stream none yet, 0 of 0 merged with no retry and no new plan, 0 of 0 streams retried for a clash with the trunk, which took 0 of 0 retries granted, 0 of 0 streams refused by a gate, 0 of 0 streams cancelled",

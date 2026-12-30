@@ -29,10 +29,11 @@ import { readCommentRuleOfTrunkGuide } from "../briefs/comment-rule.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
 import { listHeldGates } from "../gates/gate-request.ts";
 import { changedNothing, lastFindings, lastReviewRefusal } from "../log/history.ts";
-import type { Application, PendingEffect } from "../ports.ts";
+import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { readChangeSinceApproval } from "./change-since-approval.ts";
+import type { ChangeSinceApproval } from "./change-since-approval-told.ts";
 import { reviewBriefOf } from "./review-brief.ts";
-import { readClashSettledSinceApproval } from "./settled-clash.ts";
 
 type ReviewEffect = Extract<Effect, { kind: "ReviewChange" }>;
 
@@ -96,15 +97,31 @@ function concludeReview(
   }
 }
 
+type ReviewReport = Extract<Answer, { type: "ReportReview" }>;
+
+type ShownToReviewer = Readonly<{
+  history: readonly StoredEvent[];
+  sinceApproval: ChangeSinceApproval | undefined;
+}>;
+
+function nameChangeReadByEndedReview(
+  outcome: ReviewOutcome,
+  { sinceApproval }: ShownToReviewer,
+): Pick<ReviewReport, "changeRead"> {
+  if (outcome.kind === "postponed" || outcome.kind === "invalid_request") return {};
+  if (sinceApproval === undefined) return { changeRead: { kind: "whole" } };
+  return { changeRead: { kind: "since_approval", approved: sinceApproval.approved } };
+}
+
 async function requestOf(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
   effect: ReviewEffect,
+  { history, sinceApproval }: ShownToReviewer,
 ): Promise<RunRequest> {
   const { stream } = pending;
   const workspace = await app.workspaces.locate(project, stream);
-  const history = await app.store.transaction((tx) => tx.eventsOf(stream));
   const opening = reviewBriefOf({
     intent: effect.intent,
     part: effect.part,
@@ -117,7 +134,7 @@ async function requestOf(
     guidance: app.skills.review,
     reviewNotes: project.reviewNotes,
     earlier: lastFindings(history),
-    settledClash: await readClashSettledSinceApproval(app, project, history, effect.head),
+    sinceApproval,
     judges: effect.judges,
     flaked: effect.flaked,
     changedNothing: changedNothing(history),
@@ -152,8 +169,17 @@ export async function carryOutReview(
   pending: PendingEffect,
   effect: ReviewEffect,
 ): Promise<Answer> {
-  const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
+  const history = await app.store.transaction((tx) => tx.eventsOf(pending.stream));
+  // why: a report found again after a death builds no request, and the log still names what its reviewer was shown; held by "names what its reviewer was given when the process died while the reviewer worked and a later one finds its report"
+  const sinceApproval = await readChangeSinceApproval(app, project, history, effect.head);
+  const shown = { history, sinceApproval };
+  const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect, shown));
   await app.workspaces.clearAndKeepReviewed(project, pending.stream, effect.head);
   const outcome = concludeReview(app, report.ending, effect.steps);
-  return { type: "ReportReview", outcome, usage: report.usage };
+  return {
+    type: "ReportReview",
+    outcome,
+    ...nameChangeReadByEndedReview(outcome, shown),
+    usage: report.usage,
+  };
 }

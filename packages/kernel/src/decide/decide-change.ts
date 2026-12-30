@@ -172,6 +172,10 @@ function afterNoVerdict(state: StateIn<"reviewing">, policy: Policy): StreamEven
   return [{ type: "StreamParked", reason: "review_failed", detail }];
 }
 
+function copyChangeReadWhenNamed({ changeRead }: Pick<CommandOf<"ReportReview">, "changeRead">) {
+  return changeRead === undefined ? {} : { changeRead };
+}
+
 export function onReviewReport(
   state: StreamState,
   command: CommandOf<"ReportReview">,
@@ -180,20 +184,21 @@ export function onReviewReport(
   if (state.status !== "reviewing") return reject(state, "stale_report");
   const { usage, outcome } = command;
   const round = state.reviewRound;
+  const ended = { ...copyChangeReadWhenNamed(command), usage };
   switch (outcome.kind) {
     case "approved":
-      return accept([{ type: "ReviewPassed", round, usage }, ...afterApproval(state, policy)]);
+      return accept([{ type: "ReviewPassed", round, ...ended }, ...afterApproval(state, policy)]);
     case "rejected": {
       const { findings } = outcome;
       const partOfBoros = partNamedByReportOrBefore(findings, state.partOfBoros);
       return accept([
-        { type: "ReviewRejected", round, findings, usage },
+        { type: "ReviewRejected", round, findings, ...ended },
         ...takeNextRung({ ...state, partOfBoros }, policy, { kind: "review_rejected", findings }),
       ]);
     }
     case "failed":
       return accept([
-        { type: "ReviewFailed", round, why: outcome.why, usage },
+        { type: "ReviewFailed", round, why: outcome.why, ...ended },
         ...afterNoVerdict(state, policy),
       ]);
     case "postponed": {

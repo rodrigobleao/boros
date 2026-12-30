@@ -43,6 +43,7 @@ import {
 } from "../reports/overview-parts.ts";
 import { describeWaitForTrunk } from "../reports/overview-red-trunk.ts";
 import {
+  changeReadLines,
   describeReworkInOneLine,
   describeShareOfFirstPlanGroup,
   reworkLines,
@@ -298,6 +299,7 @@ export function reportLines(found: WorkReport): string[] {
     `routes    ${countWithNoun(found.sessionsOnOtherRoute, "session")} on another route while their own was held`,
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
     ...reworkLines(found),
+    ...changeReadLines(found.reviewsByChangeRead),
     ...splitLines(found),
     `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,

@@ -16,7 +16,7 @@ const WHOLE_REQUEST_WAS_APPROVED =
   "The review that approved this change judged it against its own steps, and asked too whether the trunk together with this part does the whole request. That question is answered, and is not asked again.";
 
 export type ReadingOfChange = {
-  readonly after: "rejection" | "settled_clash" | undefined;
+  readonly after: "rejection" | "approval" | undefined;
   readonly changedNothing: boolean;
 };
 
@@ -27,7 +27,7 @@ export function isLastPart({ number, count }: PartOfRequest): boolean {
 function tellReviewerOfLastPart({ after, changedNothing }: ReadingOfChange): string {
   if (changedNothing) return OTHER_PARTS_IN_TRUNK;
   if (after === "rejection") return `${OTHER_PARTS_IN_TRUNK} ${WHOLE_REQUEST_WAS_ASKED}`;
-  if (after === "settled_clash") return `${OTHER_PARTS_IN_TRUNK} ${WHOLE_REQUEST_WAS_APPROVED}`;
+  if (after === "approval") return `${OTHER_PARTS_IN_TRUNK} ${WHOLE_REQUEST_WAS_APPROVED}`;
   return `${OTHER_PARTS_IN_TRUNK} ${JUDGED_BY_ITS_STEPS} by itself, since an earlier part may have done it. ${WHOLE_REQUEST_ASKED_TOO}`;
 }
 

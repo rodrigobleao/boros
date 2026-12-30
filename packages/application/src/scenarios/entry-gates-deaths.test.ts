@@ -18,6 +18,7 @@ import { historyOf, oneStep, plan, statusOf, stream } from "../testing/requests.
 const SETUP_OF_THE_RUN = 1;
 const STEP_SEALED = 1;
 const STEPS_LOOKED_UP = 1;
+const COMPARED_WITH_APPROVED = 1;
 const CALLS_OF_THE_STEP = SETUP_OF_THE_RUN + CALLS_OF_A_RUN + CALLS_OF_A_LOCAL_ROUND + STEP_SEALED;
 const WORKSPACE_CLEARED = 1;
 const REVIEWER_RUN = 1;
@@ -85,7 +86,12 @@ const lives: readonly Life[] = [
   },
   {
     that: "refuses once",
-    calls: 2 * CALLS_UP_TO_THE_APPROVAL + 2 * CALLS_OF_THE_LAST_ROUND + STEPS_LOOKED_UP + CALLS_OF_THE_ENTRY,
+    calls:
+      2 * CALLS_UP_TO_THE_APPROVAL +
+      2 * CALLS_OF_THE_LAST_ROUND +
+      STEPS_LOOKED_UP +
+      COMPARED_WITH_APPROVED +
+      CALLS_OF_THE_ENTRY,
     answers: ["refuses"],
     play: () => {},
   },

@@ -244,6 +244,8 @@ describe("the counts of a group by the size of the first plan", () => {
 
   it("are zero in each of the three groups when there was no work", () => {
     const none = { reached: 0, solved: 0 };
+    const diagnosis = { asked: 0, answered: 0, finished: 0, replanned: 0 };
+    const noReview = { reviews: 0, approved: 0, rejected: 0, noVerdict: 0 };
     const zero = {
       streams: 0,
       merged: 0,
@@ -254,13 +256,7 @@ describe("the counts of a group by the size of the first plan", () => {
       usage: NO_USAGE,
       reviewed: 0,
       approvedAtFirstReading: 0,
-      ladder: {
-        attempts: none,
-        diagnosis: { asked: 0, answered: 0, finished: 0, replanned: 0 },
-        rescue: none,
-        contenders: [],
-        replan: none,
-      },
+      ladder: { attempts: none, diagnosis, rescue: none, contenders: [], replan: none },
       steps: 0,
       stepsAtFirstRun: 0,
       planned: 0,
@@ -270,6 +266,7 @@ describe("the counts of a group by the size of the first plan", () => {
       sessionsOnOtherRoute: 0,
       owner: { resumed: 0, authorized: 0, cancelled: 0, streams: 0 },
       mergedWithoutOwner: 0,
+      reviewsByChangeRead: { whole: noReview, sinceApproval: noReview, notRecorded: 0 },
       rework: {
         mergedWithoutRetryOrNewPlan: 0,
         retriesGranted: 0,

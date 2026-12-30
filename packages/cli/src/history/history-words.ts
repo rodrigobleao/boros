@@ -1,5 +1,5 @@
 import { countWithNoun, oneLine } from "@boros/application";
-import type { Actor, Clashing, Feedback, Judges, Place } from "@boros/kernel";
+import type { Actor, ChangeEvent, Clashing, Feedback, Judges, Place } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "../constants.ts";
 
 /** The words that several kinds of lines of the history are made of. */
@@ -15,6 +15,14 @@ export function earlierRunShown(earlierRun: Place | undefined): string {
 
 export function shortCommitShown(commit: string): string {
   return commit.slice(0, SHORT_COMMIT_CHARS);
+}
+
+type ReviewPassed = Extract<ChangeEvent, { type: "ReviewPassed" }>;
+
+export function describeChangeRead(changeRead: ReviewPassed["changeRead"]): string {
+  if (changeRead === undefined) return "";
+  if (changeRead.kind === "whole") return ", of the whole change";
+  return `, of what changed since the approved commit ${shortCommitShown(changeRead.approved)}`;
 }
 
 export function judgesShown(judges: Judges): string {
