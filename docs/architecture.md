@@ -164,7 +164,7 @@ The rows are the order of the folders, from the top.
 | 6    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
 | 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
 | 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
-| 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
+| 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
 | 8    | `orders`       | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
 | 9    | `log`          | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
 | 9    | `project`      | The project file: its schema and its defaults                                                     |
@@ -340,7 +340,7 @@ It does four things, and each rule below is written there once.
   A timer whose wait ended for another reason is let go, so that none keeps the process alive once the work is over.
   `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again, an effect that failed is tried again, the rehearsal of a stopped queue is due, or a notice of it or of a drain that ended its work is to be tried again, and `boros serve` waits for that or for something new, until it is closed.
   While work waits for room on the disk of the data folder, the next look at the disk, a minute later, is one more instant to wake at.
-  While the queue of a project is stopped, the instant at which its next rehearsal is due is another, unless a drain holds that rehearsal back, and so is the one at which a notice of the stop that was not taken is tried again.
+  While the queue of a project is stopped, the instant at which its next rehearsal is due is another, unless a drain or a pause holds that rehearsal back, and so is the one at which a notice of the stop that was not taken is tried again.
   The next try of the notice of a drain that ended its work, when it was not taken, is one too.
   A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
   A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
@@ -591,7 +591,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    Each pass reads the streams that a stream names in its first event, with every name that an `AfterReplaced` of its log put in place of another, until that stream first starts, hands them to the scheduler, and parks the stream in the transaction of the starts when one of them has ended elsewhere, also while the disk is short.
    The name of a stream that was divided is read as its last part, whether it was named before or after the division, and nothing is written on the stream that names it.
    In that same transaction, before any start is chosen, it takes up again a stream parked so of which no named stream has ended elsewhere any more, so a whole line of streams, each after the one before, is taken up in one pass.
-   Under an order to drain, a stream that has not started waits, but for the ones that the order lets start, as "The orders to drain and to pause" says.
+   Under an order to drain, a stream that has not started waits, but for the ones that the order lets start, and under an order to pause every stream does, as "The orders to drain and to pause" says.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
@@ -1068,7 +1068,7 @@ The streams parked as `could_not_run` are not taken up by the clock while the st
 When the first of a line has its gates to run on top of the trunk, it waits, and the streams behind it wait with it.
 What a stop holds back wakes nobody: neither the next try of a held effect, nor the revisit of a stream parked as `could_not_run`, nor a stream that may start again since its runtime takes work.
 The instant at which that hold ends still wakes the work once, since a stream of another project may wait for the same runtime.
-The next rehearsal of the stopped queue wakes it too, at the instant it is due, unless a drain holds it back, and so does the next try of a notice of the stop that was not taken.
+The next rehearsal of the stopped queue wakes it too, at the instant it is due, unless a drain or a pause holds it back, and so does the next try of a notice of the stop that was not taken.
 What is held is worked out from the store at each pass, in `packages/application/src/queue/stopped-queue.ts`, so a boros that starts again holds the same, and the first pass after the stop is over goes on with every stream from where it was.
 A stop ends by itself: boros rehearses the trunk of the project from time to time, and goes on when it passes, as "A stopped queue is rehearsed until it passes" says.
 Its owner is told of it, as "A stopped queue is told to its owner once" says.
@@ -1296,7 +1296,7 @@ The work loop does that with `rehearseTrunk`, in `packages/application/src/queue
   It is work under way, so the idle moment of the entry point comes once it ended, and `boros run` ends after it.
   One boros rehearses one project at a time, first the one that is due the longest, and the next with no wait.
   None starts while the disk is short: the disk is looked at again a minute later.
-  Under an order to drain one starts only while a stream of the project goes on, as "The orders to drain and to pause" says.
+  Under an order to drain one starts only while a stream of the project goes on, and under an order to pause none does, as "The orders to drain and to pause" says.
 - Before it touches anything it asks for the turn, through the port `RehearsalTurns`, and gives it back however the rehearsal ends.
   When something else holds the turn, as a `boros doctor --rehearse`, the try is skipped and comes at the next pace: its instant is kept in the record as the one of a rehearsal that did not pass.
 - A rehearsal that failed, could not be made ready, was cut short or threw ends no work and does not end the stop.
@@ -1391,8 +1391,36 @@ Under a drain no stream starts that has not started, but for the ones that the d
   What is held back is worked out from the store in each pass, so a boros that starts again holds the same, and the first pass after the drain is lifted starts what waited in the order it had.
   A stopped queue and a drain are two things: each holds what it holds, whether or not the other stands, and whichever is over first.
 
-An order to pause, and one that cannot be read, hold back for now what a drain that names no stream does, whatever a drain of the other scope names.
-That a pause ends the runs and the gates under way is not built.
+Under a pause nothing of the project goes on, whatever a drain of the other scope names, and an order that cannot be read holds back the same.
+
+- **What waits.**
+  No stream starts, no step does, and no stopped stream is taken up by the clock or parked, or taken up again, for the end of one that it comes after.
+  No effect is carried out, whatever its kind, but for two: the last word of a stream that was told to stop, and the notice that a stream is over, which is tried again at its usual pace.
+  So a stream may be cancelled under a pause.
+  The notices of a stopped queue and of a drain that ended its work are of no stream, and are still sent.
+  A new version of boros still takes up the streams that a part of it had stopped, and they wait then.
+  Requests and labelled issues are taken in, and wait, and no reading starts, as under a drain.
+  The rules are in `packages/application/src/orders/pauses-of-project.ts`, and each pass works out from the store what they hold.
+  A pause may come after a pass read an effect, so whether one stands is asked once more in the transaction that takes the effect up.
+
+- **What was under way as it was given.**
+  That a pause ends the runs and the gates under way is not built: they go on to their end, and keep their place until then.
+  What a run, a round of gates or a check at the remote answers is not recorded, by `giveUpLongWaitsOnPause`, in `packages/application/src/agent/waits-under-pause.ts`: the effect stays pending as it was, as when boros dies before the report, and is asked again once the pause is over, when the answer is found where it was left.
+  The same holds when the pause was lifted before the end was seen: what was taken up before a pause is asked again after it, whichever way it ended.
+  So a failure of such work is counted nowhere: no attempt, no failed try, no wait before the next one, no park, no stop of the queue and no trouble.
+  A run or a round that an effect had not begun by then does not begin.
+  A short order to the repository, which seals, reads the change or enters the trunk, ends and is recorded, and what follows it waits; one that fails is asked again and counts nothing.
+  A rehearsal of the stopped queue that was under way changes neither the stop nor its instants, and is made again.
+
+- **What wakes the work.**
+  Nothing that a pause holds does: not a next try, a revisit, a hold that ends, a rehearsal or a short disk.
+  The end of a hold that only a paused stream knows wakes the work when a stream of another project may start then, by `packages/application/src/service/next-release.ts`.
+  A paused stream whose work is not under way takes no place, so other projects go on in all of them.
+
+- **How it goes on.**
+  Once it is lifted, each stream goes on from where it was, in the order it had, and the line to the trunk has the first and the places it had.
+  A hold or a revisit whose instant passed meanwhile is due at once, and counts once.
+  A stopped queue beside it holds what it holds, whichever is over first.
 
 ## A gate that judges the change
 

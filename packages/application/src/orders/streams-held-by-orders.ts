@@ -68,7 +68,8 @@ export async function mayRehearsalStartUnderOrders(
   origin: Origin,
   policy: Policy,
 ): Promise<boolean> {
-  if ((await readWhatHoldsBackProject(tx, origin)).kind === "nothing") return true;
+  const { kind } = await readWhatHoldsBackProject(tx, origin);
+  if (kind !== "drain") return kind === "nothing";
   const open = await readOpenStreams(tx);
   const held = await readStreamsHeldByOrders(tx, open);
   const name = nameProjectWithOrganization(origin);

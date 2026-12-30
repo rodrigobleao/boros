@@ -5,6 +5,7 @@ const SOURCES_OF_APPLICATION = "packages/application/src";
 const HAND_ON_WHAT_OTHERS_ASK = [
   `${SOURCES_OF_APPLICATION}/agent/ask-runtime.ts`,
   `${SOURCES_OF_APPLICATION}/agent/closing.ts`,
+  `${SOURCES_OF_APPLICATION}/agent/waits-under-pause.ts`,
 ];
 const WORK_NAMED = /\bpurpose: "(\w+)"/g;
 const ASKS_AN_AGENT =

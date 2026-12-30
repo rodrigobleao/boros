@@ -240,6 +240,9 @@ describe("the files that ask an agent for work", () => {
       "agent/closing.ts": [
         "const start = (request) => closing.waitUntilClosing(() => runtime.start(request));",
       ],
+      "agent/waits-under-pause.ts": [
+        "const start = (request) => waitUnlessPaused(() => runtime.start(request));",
+      ],
       [name]: [line],
       "runs/words.ts": ['import { clip } from "../agent/ask-runtime.ts";'],
     });

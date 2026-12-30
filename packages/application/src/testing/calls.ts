@@ -1,6 +1,6 @@
 const WORKSPACE_OPENED = 1;
 const AGENT_RUN = 1;
-const TRUNK_COMMIT_ASKED = 1;
+export const TRUNK_COMMIT_ASKED = 1;
 const CANDIDATE_TAKEN = 1;
 const GATES_RUN = 1;
 const STEP_SEALED = 1;

@@ -7,11 +7,13 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import { passOverWaitGivenUp, WaitGivenUp } from "../agent/closing.ts";
+import { type GiveUpIfPaused, giveUpLongWaitsOnPause, giveUpWhen } from "../agent/waits-under-pause.ts";
 import type { DiskReading } from "../installation/disk.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { describeFailureToRecord, saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
+import { hasPauseComeSince, type IdsOfPauses, readIdsOfPauses } from "../orders/pauses-of-project.ts";
 import { mayRehearsalStartUnderOrders } from "../orders/streams-held-by-orders.ts";
 import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
@@ -28,6 +30,10 @@ type RehearsalAhead = {
 };
 
 type StoppedQueue = Pick<RehearsalAhead, "project" | "stop">;
+
+type QueueDue = StoppedQueue & { readonly pausesKnown: IdsOfPauses };
+
+type QueueUnderRehearsal = StoppedQueue & { readonly giveUpIfPaused: GiveUpIfPaused };
 
 type RehearsalInTurn = Rehearsal | { readonly kind: "turn_held" };
 
@@ -85,7 +91,7 @@ async function resumeStreamsParkedByCause(
 
 function replaceStandingStop(
   app: Application,
-  { project, stop: id }: StoppedQueue,
+  { project, stop: id, giveUpIfPaused }: QueueUnderRehearsal,
   change: (
     tx: WorkTransaction,
     stop: QueueStop,
@@ -93,20 +99,21 @@ function replaceStandingStop(
   ) => Promise<Partial<QueueStop>>,
 ): Promise<void> {
   return app.store.transaction(async (tx) => {
+    await giveUpIfPaused(tx);
     const stopsOfProject = await tx.queueStopsOf(originOfProject(project));
     const stop = stopsOfProject.find((each) => each.id === id && isQueueStopStanding(each));
     if (stop) await tx.replaceQueueStop({ ...stop, ...(await change(tx, stop, stopsOfProject)) });
   });
 }
 
-function endStopAndResumeStreams(app: Application, queue: StoppedQueue): Promise<void> {
+function endStopAndResumeStreams(app: Application, queue: QueueUnderRehearsal): Promise<void> {
   return replaceStandingStop(app, queue, async (tx, stop, stopsOfProject) => {
     const resumed = await resumeStreamsParkedByCause(app, tx, stop, stopsOfProject);
     return { ended: { at: app.clock.now(), cursor: await tx.lastCursor(), resumed } };
   });
 }
 
-function keepInstantOfRehearsalNotPassed(app: Application, queue: StoppedQueue): Promise<void> {
+function keepInstantOfRehearsalNotPassed(app: Application, queue: QueueUnderRehearsal): Promise<void> {
   return replaceStandingStop(app, queue, async () => ({ lastRehearsalNotPassedAt: app.clock.now() }));
 }
 
@@ -136,18 +143,30 @@ async function tryRehearsal(app: Application, project: ProjectConfig): Promise<T
   }
 }
 
-async function rehearseStoppedQueue(app: Application, queue: StoppedQueue): Promise<{ isRecorded: boolean }> {
-  const { id } = queue.project;
-  const rehearsal = await tryRehearsal(app, queue.project);
+async function describeFailureUnlessGivenUp(recording: Promise<void>): Promise<string[]> {
+  const [recorded] = await Promise.allSettled([recording]);
+  if (recorded.status === "rejected" && recorded.reason instanceof WaitGivenUp) throw recorded.reason;
+  return describeFailureToRecord(recording);
+}
+
+async function rehearseStoppedQueue(app: Application, due: QueueDue): Promise<{ isRecorded: boolean }> {
+  const { project, stop, pausesKnown } = due;
+  const { id } = project;
+  const origin = originOfProject(project);
+  const giveUpIfPaused = giveUpWhen((tx) => hasPauseComeSince(tx, origin, pausesKnown));
+  const queue = { project, stop, giveUpIfPaused };
+  const rehearsal = await tryRehearsal(giveUpLongWaitsOnPause(app, giveUpIfPaused), project);
   const mayQueueGoOn = rehearsal.kind === "passed" || rehearsal.kind === "nothing_to_rehearse";
-  const notEnded = mayQueueGoOn ? await describeFailureToRecord(endStopAndResumeStreams(app, queue)) : [];
+  const notEnded = mayQueueGoOn
+    ? await describeFailureUnlessGivenUp(endStopAndResumeStreams(app, queue))
+    : [];
   const isStopOver = mayQueueGoOn && notEnded.length === 0;
   const notKept = isStopOver
     ? []
-    : await describeFailureToRecord(keepInstantOfRehearsalNotPassed(app, queue));
+    : await describeFailureUnlessGivenUp(keepInstantOfRehearsalNotPassed(app, queue));
   app.troubles.tell(
     subjectThatMayWorkAgain(`the rehearsal of the project ${id}`),
-    [...describeWhatWentWrong(rehearsal, queue.project), ...notEnded, ...notKept].map(
+    [...describeWhatWentWrong(rehearsal, project), ...notEnded, ...notKept].map(
       (words) => `The queue of the project ${id} was stopped, so its trunk was to be rehearsed. ${words}`,
     ),
   );
@@ -167,23 +186,28 @@ export class RehearsalsBesideWork {
     return this.underWay ? [this.underWay] : [];
   }
 
-  async findRehearsalDue(disk: DiskReading): Promise<StoppedQueue | undefined> {
+  async findRehearsalDue(disk: DiskReading): Promise<QueueDue | undefined> {
     if (this.underWay || disk.kind === "short") return undefined;
-    const ahead = await this.app.store.transaction((tx) => readRehearsalsAhead(this.app, tx));
-    const now = this.app.clock.now();
-    const due = ahead.filter(({ stop, dueAt }) => dueAt <= now && !this.stopsNotRecorded.has(stop));
-    return due.sort((one, other) => one.dueAt - other.dueAt)[0];
+    return this.app.store.transaction(async (tx) => {
+      const ahead = await readRehearsalsAhead(this.app, tx);
+      const now = this.app.clock.now();
+      const due = ahead.filter(({ stop, dueAt }) => dueAt <= now && !this.stopsNotRecorded.has(stop));
+      const [first] = due.sort((one, other) => one.dueAt - other.dueAt);
+      return first && { ...first, pausesKnown: await readIdsOfPauses(tx, originOfProject(first.project)) };
+    });
   }
 
-  startRehearsalOf(queue: StoppedQueue | undefined): void {
+  startRehearsalOf(queue: QueueDue | undefined): void {
     if (!queue || this.app.closing?.hasBegun()) return;
     this.underWay = rehearseStoppedQueue(this.app, queue)
       .then(({ isRecorded }) => {
         // why: a stop whose record cannot be written stays due, and its next rehearsal would follow with no pause; held by "is rehearsed once, and ends no work, when nothing of it can be recorded"
         if (!isRecorded) this.stopsNotRecorded.add(queue.stop);
-        this.underWay = undefined;
       })
-      .catch(passOverWaitGivenUp);
+      .catch(passOverWaitGivenUp)
+      .finally(() => {
+        this.underWay = undefined;
+      });
     this.app.closing?.keepWorkUntilItEnds(this.underWay);
   }
 }
