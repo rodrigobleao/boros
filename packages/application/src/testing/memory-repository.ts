@@ -15,7 +15,7 @@ import { compareLinesOfTexts } from "./line-diff.ts";
 export type Files = ReadonlyMap<string, string> & { readonly modes?: ReadonlyMap<string, string> };
 
 /** A commit: its files, and the commits it grew from, the oldest first and itself last. */
-type Commit = { readonly files: Files; readonly line: readonly CommitId[] };
+type Commit = { readonly files: Files; readonly line: readonly CommitId[]; readonly title: string };
 
 type ReplayedCommit = { readonly was: CommitId; readonly made: CommitId };
 
@@ -92,11 +92,15 @@ export class MemoryRepository {
   }
 
   /** Makes a commit that holds the given files, on top of another, or of nothing. */
-  commit(files: Files, parent?: CommitId): CommitId {
+  commit(files: Files, parent?: CommitId, title = ""): CommitId {
     const id = MemoryRepository.idOf(this.commits.size);
     const before = parent === undefined ? [] : this.known(parent).line;
-    this.commits.set(id, { files, line: [...before, id] });
+    this.commits.set(id, { files, line: [...before, id], title });
     return id;
+  }
+
+  titleOf(commit: CommitId): string {
+    return this.known(commit).title;
   }
 
   filesOf(commit: CommitId): Files {
@@ -152,7 +156,8 @@ export class MemoryRepository {
 
   /** Other work enters the trunk: a commit on top of it that changes one file. */
   land(path: string, content: string): void {
-    this.trunk = this.commit(new Map([...this.filesOf(this.trunk), [path, content]]), this.trunk);
+    const files = new Map([...this.filesOf(this.trunk), [path, content]]);
+    this.trunk = this.commit(files, this.trunk, `Change ${path} elsewhere`);
   }
 
   /**
@@ -176,7 +181,7 @@ export class MemoryRepository {
         const paths = ofWholeWork.length > 0 ? ofWholeWork : onTop.clashing;
         return { kind: "conflict", clashing: countAndNameClashingPaths(paths) };
       }
-      onto = this.commit(onTop.files, onto);
+      onto = this.commit(onTop.files, onto, this.titleOf(was));
       this.firstMadeAs.set(onto, this.firstMadeAs.get(was) ?? was);
       replayed.push({ was, made: onto });
       before = was;

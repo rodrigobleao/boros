@@ -161,7 +161,7 @@ export class FakeWorld
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
   };
-  onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.onTrunk(candidate);
+  onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.repository.onTrunk(candidate);
   hasFilesPassedByRemoteChecks: Workspaces["hasFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
     this.memory.passedFiles.isSameAsPassedFiles(stream, commit);
   keepFilesPassedByRemoteChecks: Workspaces["keepFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
@@ -170,6 +170,7 @@ export class FakeWorld
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
+  compareWithTrunk = this.memory.compareWithTrunk;
   offerTrunk: Workspaces["offerTrunk"] = async (_, trunk, round) => this.trunkOffers.offerTrunk(trunk, round);
   putOnTopOfTrunk = this.memory.putOnTopOfTrunk;
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
@@ -223,10 +224,8 @@ export class FakeWorld
     return work.kind === "run" ? inFlight.takeOut(work.ref) : answered.underWay.cutRoundShort(work.ref);
   }
 
-  async list(): Promise<Work[]> {
-    return [...this.inFlight.listRuns(), ...this.answered.underWay.listRounds(), ...this.left];
-  }
-
+  list: UnderWay["list"] = async () =>
+    [this.inFlight.listRuns(), this.answered.underWay.listRounds(), this.left].flat();
   endProcessesLeftByEndedWork = async () => this.processesLeft.endAfterAllWorkBut(await this.list());
   processesEndedAfterWork = async (work: Work) => this.processesLeft.tellAfterWork(work);
 

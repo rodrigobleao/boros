@@ -22,6 +22,7 @@ import { findStepsBehindLines } from "./seal/steps-of-lines.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./shared/git.ts";
 import { removeFolder } from "./shared/remove.ts";
 import { queueOperationsByRepository } from "./shared/repository-turns.ts";
+import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
 import { offerTo, offerTrunkAnew } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
 import { REBASE_RETRIES, type Retries } from "./trunk/rebase.ts";
@@ -109,16 +110,20 @@ export class GitWorkspaces implements Workspaces {
     return created;
   }
 
+  private async findAsLeft(project: ProjectConfig, stream: StreamId) {
+    await this.repositoryReady(project);
+    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    if (checkout) await this.workspaceReady(project, stream, checkout);
+    return { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}`, checkout };
+  }
+
   /**
    * The checkout of a stream as the repository knows it, where nothing of an earlier boros is at
    * work. A stream that was shelved gets its folder back first, in the place of what is left of it.
    * Every order that needs the folder asks here, so none of them meets a shelf.
    */
   private async found(project: ProjectConfig, stream: StreamId): Promise<Bound | undefined> {
-    await this.repositoryReady(project);
-    const shelf = { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}` };
-    const left = await checkoutAt(project.repository, this.pathOf(stream));
-    if (left) await this.workspaceReady(project, stream, left);
+    const { checkout: left, ...shelf } = await this.findAsLeft(project, stream);
     if (!(await isShelved(shelf))) return left;
     const remake = () => this.create(project, stream, this.pathOf(stream));
     await this.inTurn(project.repository, () => bringBack(shelf, remake));
@@ -182,9 +187,8 @@ export class GitWorkspaces implements Workspaces {
     return { stream, path: (await this.existing(project, stream)).workTree };
   }
 
-  async trunkCommitUnder(project: ProjectConfig, stream: StreamId, candidate?: CommitId): Promise<CommitId> {
-    return commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project), candidate);
-  }
+  trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (project, stream, candidate) =>
+    commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project), candidate);
 
   streamHead: Workspaces["streamHead"] = (project, stream) =>
     this.repositoryReady(project).then(() => branchHead(project.repository, `${BRANCH_PREFIX}${stream}`));
@@ -214,10 +218,8 @@ export class GitWorkspaces implements Workspaces {
     return keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
   }
 
-  async renewCandidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<CommitId> {
-    const checkout = await this.existing(project, stream);
-    return renewedOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
-  }
+  renewCandidate: Workspaces["renewCandidate"] = async (project, stream, round) =>
+    renewedOf(await this.existing(project, stream), project.repository, `${BRANCH_PREFIX}${stream}`, round);
 
   async added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]> {
     return addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
@@ -257,6 +259,8 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => compareWithApprovedCommit(project, commits));
   filesChangedSince: Workspaces["filesChangedSince"] = (project, commits) =>
     this.repositoryReady(project).then(() => listFilesChangedSince(project.repository, commits));
+  compareWithTrunk: Workspaces["compareWithTrunk"] = async (project, stream, known) =>
+    compareWorkWithTrunk(await this.findAsLeft(project, stream), known, await this.trunkHead(project));
   offer: Workspaces["offer"] = (project, stream, candidate) =>
     this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
 
@@ -302,10 +306,7 @@ export class GitWorkspaces implements Workspaces {
     this.moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified));
 
   async shelve(project: ProjectConfig, stream: StreamId): Promise<void> {
-    await this.repositoryReady(project);
-    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
-    if (checkout) await this.workspaceReady(project, stream, checkout);
-    const shelf = { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}` };
+    const { checkout, ...shelf } = await this.findAsLeft(project, stream);
     await this.inTurn(project.repository, () => shelve(shelf, checkout));
   }
 

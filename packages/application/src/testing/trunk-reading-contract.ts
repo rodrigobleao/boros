@@ -1,5 +1,6 @@
 import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { describeComparingWithTrunk } from "./comparison-with-trunk-contract.ts";
 import { first, type MakeWorkspaces, STARTING_FILES, sealed } from "./workspaces-under-test.ts";
 
 const ID_OF_NO_COMMIT = CommitIdSchema.parse("d".repeat(40));
@@ -7,6 +8,7 @@ const ID_OF_NO_COMMIT = CommitIdSchema.parse("d".repeat(40));
 const BLANK_ENDS = "\n \t10\n\n  20 \n\n";
 
 export function describeReadingTheTrunk(name: string, make: MakeWorkspaces): void {
+  describeComparingWithTrunk(name, make);
   describe(`${name}, reading the trunk without a workspace`, () => {
     it("answers the commit of the trunk", async () => {
       const under = await make(STARTING_FILES);

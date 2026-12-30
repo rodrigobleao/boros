@@ -200,7 +200,7 @@ The rows are the order of the folders, from the top.
 | ---- | ------------ | ----------------------------------------------------------------------------------------------------- |
 | 1    | `workspaces` | The end of a stream's workspace: its release, its names, and the programs still at work in it         |
 | 2    | `seal`       | The commit of a step: the seal and its message, the paths it changed, the step behind each line       |
-| 2    | `trunk`      | The trunk and the remote: the reading of both, the rebase, the replanting and the offer               |
+| 2    | `trunk`      | The trunk and the remote: their reading, the comparison, the rebase, the replanting and the offer     |
 | 3    | `candidate`  | What a checkout holds: the candidate the gates judge, its shelf, and the repositories inside it       |
 | 4    | `reading`    | What is read of the work: the changes, the patch, the export, the marks of a clash, the code of boros |
 | 5    | `shared`     | Small helpers of no subject: git itself, absence, the turns of a repository, the removal of a folder  |
@@ -2701,6 +2701,7 @@ Everything boros knows is in the store, so the process may be killed and started
   The answer `rebased`, and `StreamRebased` in the log, name in `onto` the trunk commit under the new head only when making the commits of the verified commit again on that trunk commit gives exactly that head: `onto` promises that boros made the head, and it is left out for a branch that something else moved, for a commit added on top or put in its place, and whenever this is in doubt, as when the trunk was moved back since.
 
 - What a stream holds is read from its branch, never from where its folder is.
+  Only the paths that a stream changed, which the comparison with the trunk tells, are read from both and from the shelf, and nothing is brought back or moved for it.
   The folder is made to follow the branch, and a stream goes back to the gates only when its folder holds the commit of its branch and nothing else, since the gates read the folder and the trunk takes the commit.
 
 - Only commits that clash with the trunk are a conflict, and a conflict changes nothing.
