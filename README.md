@@ -261,6 +261,20 @@ trunk in one session.
   and up to which one enters, and what a run may write, read and reach.
   [The policy](packages/kernel/src/policy/policy.ts) and
   [the isolation](packages/application/src/agent/run-contract.ts) declare every key.
+  The rules of `risk` name files by patterns, each one a text or, with a mark, a `path` and `toCome: true`:
+
+  ```yaml
+  risk:
+    rules:
+      - tier: T3
+        paths:
+          - "infra/**"
+          - { path: "apps/shop/**", toCome: true }
+  ```
+
+  The mark says that the files of a pattern are still to come, so that a pattern written before its folder
+  exists is not taken for a mistake; it matches files just as it would without the mark. The lists `paths`
+  and `tests` of `risk.judges` take it too. `rules` written here replace the ones that boros comes with.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,
   so it spends from the plan or the key of whoever runs boros. Claude Code has to be signed in on the
   machine, or its key be in the environment. `boros quota` says how much of the plan is used, and

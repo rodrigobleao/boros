@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "../plan/plan.ts";
 import { assess, type Change, type Risk, type Tier, TierSchema } from "../plan/risk.ts";
+import { listWrittenRiskPatterns } from "../plan/written-risk-patterns.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { instructionLengthsOfWordyPlan, letInPolicy, policy, TEST_POLICY } from "./arbitraries.ts";
 import { atItsLimits } from "./limits.ts";
@@ -33,6 +34,19 @@ describe("the policies that a property draws", () => {
     const rules = drawn.map(({ risk }) => risk.rules);
     expect(rules).toContainEqual(TEST_POLICY.risk.rules);
     expect(rules).toContainEqual([]);
+  });
+
+  it("mark the patterns of each risk setting as to come some of the times, and leave them plain at others", () => {
+    const listed = drawn.flatMap(({ risk }) => listWrittenRiskPatterns(risk));
+    const seen = new Set(listed.map(({ setting, toCome }) => `${setting.kind} ${toCome}`));
+    expect([...seen].sort()).toEqual([
+      "risk.judges.paths false",
+      "risk.judges.paths true",
+      "risk.judges.tests false",
+      "risk.judges.tests true",
+      "risk.rules false",
+      "risk.rules true",
+    ]);
   });
 
   it.each(["AGENTS.md", "package.json"])("take %s for a judge of a change, or do not", (path) => {

@@ -96,6 +96,36 @@ describe("the hash of a policy", () => {
     expect(policyHashOf(policyInFile("interview.yaml", naming))).not.toBe(policyHashOf(policy));
   });
 
+  it("is the one that a policy had before a pattern could be marked, until one of its patterns is", () => {
+    const written = `${WRITTEN}risk:
+  rules: [{ tier: T3, paths: ["infra/**", "apps/shop/**"] }]
+  judges: { paths: ["checks/**"], tests: ["*.proof.ts"] }
+`;
+    const policy = policyInFile("plain-patterns.yaml", written);
+    const riskReadBefore: Policy["risk"] = {
+      otherwise: "T1",
+      rules: [{ paths: ["infra/**", "apps/shop/**"], tier: "T3" }],
+      largeChangeLines: 400,
+      autonomy: "T2",
+      judges: {
+        tier: "T2",
+        testsTier: "T2",
+        trunkTestsTier: "T2",
+        paths: ["checks/**"],
+        tests: ["*.proof.ts"],
+      },
+      content: {
+        tier: "T2",
+        kinds: ["removes-validation", "authentication", "cryptography", "outside-call"],
+      },
+    };
+    expect(policy.risk).toStrictEqual(riskReadBefore);
+    expect(policyHashOf(policy)).toBe(policyHashOf({ ...policy, risk: riskReadBefore }));
+
+    const marking = written.replace('"apps/shop/**"', '{ path: "apps/shop/**", toCome: true }');
+    expect(policyHashOf(policyInFile("marked-pattern.yaml", marking))).not.toBe(policyHashOf(policy));
+  });
+
   it("is another one when the contenders take their turns in another order", () => {
     expect(policyHashOf(policyWithContenders("one", "two"))).not.toBe(
       policyHashOf(policyWithContenders("two", "one")),

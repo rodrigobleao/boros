@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { matchesAny } from "../shared/glob.ts";
 import { contentRisksSchemaOf, contentRuleSchemaOf, describeContentRisk } from "./content-risk.ts";
 import { describeWhyChangeIsLarge } from "./large-change.ts";
+import { isInPatterns, MAX_PATH_CHARS, PathPatternSchema } from "./path-pattern.ts";
 
 /**
  * How much proof a change needs before it enters the trunk. T0 is text nobody runs. T1 is ordinary
@@ -15,8 +15,7 @@ const ORDER: readonly Tier[] = TierSchema.options;
 const HIGHEST: Tier = "T3";
 
 /** A path of a repository is short. A longer one is not listed, and counts among the omitted. */
-export const MAX_CHANGED_PATH_CHARS = 400;
-const MAX_PATH_CHARS = MAX_CHANGED_PATH_CHARS;
+export const MAX_CHANGED_PATH_CHARS = MAX_PATH_CHARS;
 
 /** A change of more files than this is not listed whole. What is left out counts among the omitted. */
 export const MAX_CHANGED_PATHS = 5_000;
@@ -76,7 +75,7 @@ export const JudgesSchema = z.object({
 export type Judges = z.infer<typeof JudgesSchema>;
 
 const RuleSchema = z.strictObject({
-  paths: z.array(z.string().min(1).max(MAX_PATH_CHARS)).min(1).max(MAX_PATTERNS),
+  paths: z.array(PathPatternSchema).min(1).max(MAX_PATTERNS),
   tier: TierSchema,
 });
 
@@ -204,9 +203,9 @@ const JudgesRuleSchema = z.strictObject({
   testsTier: TierSchema.default("T2"),
   trunkTestsTier: TierSchema.default("T2"),
   /** What decides how a change is checked, or tells an agent how to work. Any change to these counts. */
-  paths: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_JUDGE_PATHS),
+  paths: z.array(PathPatternSchema).max(MAX_PATTERNS).default(DEFAULT_JUDGE_PATHS),
   /** The tests. Adding to them judges more, so only a change that takes something away from them counts. */
-  tests: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_TEST_PATHS),
+  tests: z.array(PathPatternSchema).max(MAX_PATTERNS).default(DEFAULT_TEST_PATHS),
 });
 
 const ContentRuleSchema = contentRuleSchemaOf(TierSchema);
@@ -245,7 +244,7 @@ function higher(left: Tier, right: Tier): Tier {
 
 /** The tier of one path: the highest among the rules that match it, or the tier of the rest. */
 export function tierOfPath(path: string, risk: Risk): Tier {
-  const matching = risk.rules.filter((rule) => matchesAny(rule.paths, path)).map((rule) => rule.tier);
+  const matching = risk.rules.filter((rule) => isInPatterns(rule.paths, path)).map((rule) => rule.tier);
   return matching.length === 0 ? risk.otherwise : matching.reduce(higher);
 }
 
@@ -262,8 +261,8 @@ export type Assessment = {
  */
 function judgesOf(change: Change, risk: Risk): Judges | undefined {
   const runByGates = new Set(change.runByGates ?? []);
-  const checks = change.paths.filter((path) => runByGates.has(path) || matchesAny(risk.judges.paths, path));
-  const tests = (change.tookFrom ?? []).filter((path) => matchesAny(risk.judges.tests, path));
+  const checks = change.paths.filter((path) => runByGates.has(path) || isInPatterns(risk.judges.paths, path));
+  const tests = (change.tookFrom ?? []).filter((path) => isInPatterns(risk.judges.tests, path));
   if (checks.length === 0 && tests.length === 0) return undefined;
   return { checks: checks.slice(0, MAX_NAMED_JUDGES), tests: tests.slice(0, MAX_NAMED_JUDGES) };
 }
