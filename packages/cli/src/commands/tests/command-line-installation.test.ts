@@ -27,6 +27,7 @@ const NOTHING_NAMED = {
   commit: undefined,
   days: undefined,
   json: false,
+  order: false,
   rehearse: undefined,
   accessFile: `${process.cwd()}/.boros/access.yaml`,
   listen: "127.0.0.1:8787",
@@ -36,7 +37,17 @@ const NOTHING_NAMED = {
 const wordsOfEveryOption = (bench: CommandLineBench) => [
   ...["--project", "missing.json", "--project", "gone.json", "--data", bench.dataDir],
   ...["--policy", "policy.yaml", "--wait", "--why", "Not now.", "--commit", "0123456", "--days", "7"],
-  ...["--json", "--rehearse", "--access", "who.yaml", "--listen", "localhost:9000", "--name", "ana"],
+  ...[
+    "--json",
+    "--order",
+    "--rehearse",
+    "--access",
+    "who.yaml",
+    "--listen",
+    "localhost:9000",
+    "--name",
+    "ana",
+  ],
 ];
 
 const everyOptionNamed = (bench: CommandLineBench) => ({
@@ -48,6 +59,7 @@ const everyOptionNamed = (bench: CommandLineBench) => ({
   commit: "0123456",
   days: "7",
   json: true,
+  order: true,
   rehearse: true,
   accessFile: "who.yaml",
   listen: "localhost:9000",

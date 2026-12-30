@@ -1,5 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import { MS_PER_SECOND } from "@boros/kernel";
+import { BLOCKS_OF_ISSUE, countBlocksAsGitHub, type FakeBlock, listBlocksAsGitHub } from "./fake-blocks.ts";
 import { FakePulls } from "./fake-pulls.ts";
 
 /** An issue as the server of the tests keeps it. */
@@ -17,6 +18,8 @@ export type FakeIssue = {
   readonly comments: string[];
   readonly commentedBy: Map<number, string>;
   readonly commentedAt: Map<number, string>;
+  readonly blockedBy: FakeBlock[];
+  readonly createdAt: string;
   updatedAt: string;
 };
 
@@ -125,9 +128,10 @@ export class FakeGitHub {
   /** Someone opens an issue in a repository. Answers the issue, which a test may go on changing. */
   open(
     repository: string,
-    parts: Partial<Omit<FakeIssue, "number" | "comments" | "commentedBy" | "commentedAt">> = {},
+    parts: Partial<Omit<FakeIssue, "number" | "comments" | "commentedBy" | "commentedAt" | "blockedBy">> = {},
   ): FakeIssue {
     const issues = this.repositories.get(repository) ?? [];
+    const createdAt = this.nextInstant();
     const issue: FakeIssue = {
       // GitHub numbers the issues and the pull requests of a repository together.
       number: issues.length + this.pulls.of(repository).length + 1,
@@ -138,11 +142,13 @@ export class FakeGitHub {
       state: "open",
       stateReason: null,
       pullRequest: false,
-      updatedAt: this.nextInstant(),
+      createdAt,
+      updatedAt: createdAt,
       ...parts,
       comments: [],
       commentedBy: new Map(),
       commentedAt: new Map(),
+      blockedBy: [],
     };
     this.repositories.set(repository, [...issues, issue]);
     return issue;
@@ -153,7 +159,10 @@ export class FakeGitHub {
     return new Date(this.instants * MS_PER_SECOND).toISOString().replace(".000Z", "Z");
   }
 
-  change(issue: FakeIssue, words: Partial<Pick<FakeIssue, "title" | "body" | "labels" | "state">>): void {
+  change(
+    issue: FakeIssue,
+    words: Partial<Pick<FakeIssue, "title" | "body" | "labels" | "state" | "stateReason">>,
+  ): void {
     Object.assign(issue, words, { updatedAt: this.nextInstant() });
   }
 
@@ -195,9 +204,13 @@ export class FakeGitHub {
     if (listed && call.method === "GET") return this.list(listed[1] ?? "", url.searchParams);
     const read = call.method === "GET" ? this.about(url.pathname) : undefined;
     if (read) return read;
-    const one = COMMENTS.exec(url.pathname) ?? ONE.exec(url.pathname);
+    const one = COMMENTS.exec(url.pathname) ?? BLOCKS_OF_ISSUE.exec(url.pathname) ?? ONE.exec(url.pathname);
     const issue = this.issuesOf(one?.[1] ?? "").find((each) => each.number === Number(one?.[2]));
     if (!issue) return NOT_FOUND;
+    if (BLOCKS_OF_ISSUE.test(url.pathname)) {
+      const blocks = listBlocksAsGitHub(one?.[1] ?? "", this.issuesOf(one?.[1] ?? ""), issue);
+      return { status: 200, body: paged(blocks, url.searchParams) };
+    }
     if (COMMENTS.test(url.pathname)) return this.comments(issue, call, url.searchParams);
     return call.method === "PATCH" ? this.patch(issue, call) : NOT_FOUND;
   }
@@ -230,7 +243,9 @@ export class FakeGitHub {
       user: issue.user === null ? null : { login: issue.user },
       labels: issue.labels.map((name) => ({ name })),
       comments: issue.comments.length,
+      created_at: issue.createdAt,
       updated_at: issue.updatedAt,
+      issue_dependencies_summary: countBlocksAsGitHub(this.issuesOf(repository), issue),
       html_url: `https://github.com/${repository}/issues/${issue.number}`,
       ...(issue.pullRequest ? { pull_request: { url: "https://example.test/pull" } } : {}),
     }));

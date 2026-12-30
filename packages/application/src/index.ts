@@ -106,6 +106,8 @@ export {
   KINDS_OF_ISSUE_ANSWER_AS_SHOWN,
   tellWhatIssuesCameTo,
 } from "./issues/issues-found.ts";
+export { orderOpenIssues } from "./issues/issues-order.ts";
+export { type OpenIssuesInOrder, OpenIssuesInOrderSchema } from "./issues/issues-order-schema.ts";
 export { type ReadingOfIssues, readOpenIssues } from "./issues/issues-reading.ts";
 export {
   type AnswerOfIssue,
@@ -265,6 +267,7 @@ export {
 export { type Inbox, takeIn, type WaitingRequest } from "./service/inbox.ts";
 export { type Label, labelOf, type Places, placesOf } from "./service/label.ts";
 export {
+  type BlockOfIssue,
   type CommentOfIssue,
   type OpenIssue,
   type OpenIssues,

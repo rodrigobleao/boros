@@ -1,5 +1,6 @@
 import {
   IssuesFoundSchema,
+  OpenIssuesInOrderSchema,
   ServiceSchema,
   type StoredEvent,
   WorkReportSchema,
@@ -26,6 +27,7 @@ import {
 import {
   describeService,
   listIssuesFound,
+  listIssuesInOrder,
   listProjects,
   ProjectsSchema,
   QuotaSchema,
@@ -187,6 +189,16 @@ export const ROUTES: readonly Route[] = [
     status: OK,
     answers: IssuesFoundSchema,
     handle: listIssuesFound,
+  },
+  {
+    method: "GET",
+    path: "/projects/{project}/issues/order",
+    id: "listIssuesInOrder",
+    summary:
+      "Puts the open issues of a project that carry its label in one order, the one to take first at the top, each with its points and what gave them. The ones that may not be taken now are listed apart, each with its reasons, and the numbers of the policy that were used come at the end. The order is made anew each time, for a project whose file has its open issues read, and `state` says so when there is none. It only reads from the forge, and it starts no work and no reading.",
+    status: OK,
+    answers: OpenIssuesInOrderSchema,
+    handle: listIssuesInOrder,
   },
   {
     method: "GET",

@@ -98,6 +98,13 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           that was read; with a number, the whole answer of that issue, with what
                           shows it and the request written again; no issue is closed or changed
                           and no stream is opened from it: the owner decides
+  issues --order [--json]
+                          put the open issues that carry the label of the project in one order,
+                          the one to take first at the top, each with its points and what gave
+                          them; then list the ones that may not be taken now, by reason; then
+                          the numbers of the policy that were used; the label p1 puts an issue
+                          before all the others, p3 after them, and one that is blocked at the
+                          forge waits; nothing is started from it
   stop                    end the runs and the gates under way; the next run starts them again
   cancel <stream> [--why <text>]
                           stop one stream where it is, and end the work under way for it

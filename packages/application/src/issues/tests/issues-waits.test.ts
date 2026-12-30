@@ -2,14 +2,11 @@ import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { Closing, giveUpLongWaitsOnClosing, WaitGivenUp } from "../../agent/closing.ts";
 import { TEST_POLICY } from "../../testing/fakes.ts";
-import { issuesUnderReading, START_OF_READINGS } from "../../testing/readings-of-issues.ts";
+import { issuesUnderReading, START_OF_READINGS, tooLarge } from "../../testing/readings-of-issues.ts";
 import { until as waitUntilTrue } from "../../testing/requests.ts";
 import { readOpenIssues } from "../issues-reading.ts";
 
-const TOO_LARGE = {
-  kind: "too_large",
-  parts: ["Books", "Maps"].map((title) => ({ title, trueWhenDone: `${title} are sold.` })),
-};
+const TOO_LARGE = tooLarge();
 
 describe("a reader of issues whose role names another route while its own is held", () => {
   const OWN = { runtime: "fake", model: "the-reader" };

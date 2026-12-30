@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
-import type { AddedLine, CommitId, EffectId, StreamId } from "@boros/kernel";
+import type { CommitId, EffectId, StreamId } from "@boros/kernel";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
@@ -22,6 +22,7 @@ import { findStepsBehindLines } from "./seal/steps-of-lines.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./shared/git.ts";
 import { removeFolder } from "./shared/remove.ts";
 import { queueOperationsByRepository } from "./shared/repository-turns.ts";
+import { listPathsOfLastChanges } from "./trunk/last-changes.ts";
 import { offerTo, offerTrunkAnew } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
 import { REBASE_RETRIES, type Retries } from "./trunk/rebase.ts";
@@ -210,18 +211,16 @@ export class GitWorkspaces implements Workspaces {
     return { commit, patch };
   }
 
-  async keptCandidate(project: ProjectConfig, stream: StreamId): Promise<CommitId | undefined> {
-    return keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
-  }
+  keptCandidate: Workspaces["keptCandidate"] = async (project, stream) =>
+    keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
 
   async renewCandidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<CommitId> {
     const checkout = await this.existing(project, stream);
     return renewedOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
   }
 
-  async added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]> {
-    return addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
-  }
+  added: Workspaces["added"] = async (project, stream, candidate) =>
+    addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
 
   async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {
     const into = exportOf(this.workspacesDir, stream);
@@ -257,6 +256,8 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => compareWithApprovedCommit(project, commits));
   filesChangedSince: Workspaces["filesChangedSince"] = (project, commits) =>
     this.repositoryReady(project).then(() => listFilesChangedSince(project.repository, commits));
+  listPathsOfLastChangesOnTrunk: Workspaces["listPathsOfLastChangesOnTrunk"] = (project, mostChanges) =>
+    this.repositoryReady(project).then(() => listPathsOfLastChanges(project, mostChanges));
   offer: Workspaces["offer"] = (project, stream, candidate) =>
     this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
 

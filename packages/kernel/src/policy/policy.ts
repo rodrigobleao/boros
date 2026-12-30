@@ -3,6 +3,7 @@ import { MAX_STEPS } from "../plan/plan.ts";
 import { RiskSchema, TierSchema } from "../plan/risk.ts";
 import { RouteSchema } from "../plan/run.ts";
 import { HealthSchema } from "./health.ts";
+import { IssueOrderWeightsSchema } from "./issue-order-weights.ts";
 import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
@@ -345,6 +346,7 @@ export const PolicySchema = z
     backup: BackupSchema.default(BackupSchema.parse({})),
     updateTrial: UpdateTrialSchema.default(UpdateTrialSchema.parse({})),
     health: HealthSchema.default(HealthSchema.parse({})),
+    issueOrder: IssueOrderWeightsSchema.default(IssueOrderWeightsSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;

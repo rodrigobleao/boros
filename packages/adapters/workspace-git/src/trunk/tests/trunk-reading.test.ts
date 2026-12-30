@@ -179,3 +179,39 @@ describe("a file as the trunk has it", () => {
     expect(await workspaces.trunkFile(alone, "link.md")).toBeUndefined();
   });
 });
+
+describe("the last changes of the trunk", () => {
+  it("are of the trunk that the project names, and not of the usual branch of its repository", async () => {
+    const copy = join(folder, "elsewhere");
+    mkdirSync(copy);
+    await gitOutputWithFilesAllowed(copy, ["clone", "--quiet", alone.repository, "."]);
+    await gitOutput(copy, ["rm", "--quiet", "empty.txt"]);
+    await gitOutput(copy, ["commit", "--quiet", "--message", "Take the empty file away"]);
+    await gitOutputWithFilesAllowed(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/develop"]);
+
+    const developed = ProjectConfigSchema.parse({ ...alone, trunk: "develop" });
+    expect(await workspaces.listPathsOfLastChangesOnTrunk(developed, 1)).toEqual([["empty.txt"]]);
+  });
+
+  it("are what each commit of its own line brought: a merge whole, a rename as two files, and nothing for an empty one", async () => {
+    const copy = join(folder, "changing");
+    mkdirSync(copy);
+    const inCopy = (...args: string[]) => gitOutputWithFilesAllowed(copy, args);
+    await inCopy("clone", "--quiet", alone.repository, ".");
+    await inCopy("checkout", "--quiet", "-b", "beside");
+    await inCopy("mv", "docs/prices.txt", "docs/préços.txt");
+    await inCopy("commit", "--quiet", "--message", "Rename the prices");
+    await inCopy("rm", "--quiet", "empty.txt");
+    await inCopy("commit", "--quiet", "--message", "Take the empty file away");
+    await inCopy("checkout", "--quiet", "main");
+    await inCopy("commit", "--quiet", "--allow-empty", "--message", "Change nothing");
+    await inCopy("merge", "--quiet", "--no-ff", "--message", "Merge beside", "beside");
+    await inCopy("push", "--quiet", "origin", "HEAD:refs/heads/main");
+
+    const changes = await workspaces.listPathsOfLastChangesOnTrunk(alone, 2);
+    expect(changes.map((paths) => paths.map((path) => path.normalize("NFC")).sort())).toEqual([
+      ["docs/prices.txt", "docs/préços.txt", "empty.txt"],
+      [],
+    ]);
+  });
+});

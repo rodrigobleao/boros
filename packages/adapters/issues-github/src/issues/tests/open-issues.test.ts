@@ -29,7 +29,14 @@ describeOpenIssues("the open issues of a repository of GitHub", async ({ mostLis
     change: (issue, { title, labels }) =>
       github.change(find(issue), { ...(title && { title }), ...(labels && { labels: [...labels] }) }),
     comment: (issue, by, text) => github.comment(find(issue), by, text),
-    close: (issue) => github.change(find(issue), { state: "closed" }),
+    close: (issue, status) =>
+      github.change(find(issue), {
+        state: "closed",
+        stateReason: status === "closed_as_not_planned" ? "not_planned" : "completed",
+      }),
+    block: (issue, by) => {
+      find(issue).blockedBy.push(typeof by === "number" ? { number: by } : by);
+    },
   };
 });
 
@@ -62,7 +69,9 @@ describe("the open issues of a project at GitHub", () => {
         text: "Sell books.",
         labels: ["boros"],
         page: `https://github.com/${REPOSITORY}/issues/1`,
+        openedAt: Date.parse("1970-01-01T00:00:01Z"),
         changedAt: Date.parse("2026-12-28T09:00:00Z"),
+        mayBeBlocked: false,
       },
     ]);
     expect(await openIssues.listCommentsOfIssue(project, 1)).toEqual([
@@ -95,6 +104,7 @@ describe("the open issues of a project at GitHub", () => {
         user: { login: "ana" },
         labels: [],
         html_url: null,
+        created_at: "2026-12-28T09:00:00Z",
         updated_at: "2026-12-28T09:00:00Z",
       })),
     });
@@ -106,6 +116,41 @@ describe("the open issues of a project at GitHub", () => {
       [2, undefined],
       [3, undefined],
     ]);
+  });
+
+  it("are asked what blocks them when GitHub does not count the blocks", async () => {
+    const { github, project } = await stage.open();
+    const written = "2026-12-28T09:00:00Z";
+    const issue = { state: "open", title: "Sell", user: { login: "ana" }, labels: [] };
+    const listed = [undefined, null, { total_blocked_by: 1 }, { total_blocked_by: 0 }].map(
+      (summary, index) => ({
+        ...issue,
+        number: index + 1,
+        created_at: written,
+        updated_at: written,
+        issue_dependencies_summary: summary,
+      }),
+    );
+    github.answer = () => ({ status: 200, body: listed });
+    const { issues } = await new GitHubOpenIssues({ api: github.url }).listOpenIssues(project);
+    expect(issues.map(({ mayBeBlocked }) => mayBeBlocked)).toEqual([true, true, true, false]);
+  });
+
+  it("have blocks that name the repository of an issue that is in another one, and are never read in part", async () => {
+    const { github, project } = await stage.open();
+    const block = (number: number, repository_url: string) => ({ number, state: "open", repository_url });
+    const body = [block(1, `${github.url}/repos/${REPOSITORY.toUpperCase()}`), block(2, "elsewhere")];
+    github.answer = () => ({ status: 200, body });
+    const openIssues = new GitHubOpenIssues({ api: github.url });
+    expect(await openIssues.listBlocksOfIssue(project, 7)).toEqual([
+      { number: 1, status: "open" },
+      { number: 2, elsewhere: "elsewhere", status: "open" },
+    ]);
+    expect(github.asked()).toEqual([`GET ${ISSUES}/7/dependencies/blocked_by?per_page=100&page=1`]);
+    const reader = new GitHubOpenIssues({ api: github.url, pageSize: 2, maxPages: 1 });
+    await expect(reader.listBlocksOfIssue(project, 7)).rejects.toThrow(
+      `The issue 7 of ${REPOSITORY} has more blocks than boros reads.`,
+    );
   });
 
   it("have the comments of their people alone, also one with no text, and none of an account that is gone", async () => {

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type {
   Application,
   Clock,
+  orderOpenIssues,
   ProjectConfig,
   quotasOf,
   reportOn,
@@ -18,6 +19,7 @@ import type { makeDataFolder } from "../installation/folders.ts";
 import type { loadSettings } from "../installation/settings.ts";
 import type { stopAll, waitForSignalToStop } from "../installation/stop.ts";
 import { listLinesOfIssueFound, listLinesOfIssuesFound } from "../reports/issues-found.ts";
+import { listLinesOfIssuesInOrder } from "../reports/issues-in-order.ts";
 import { quotaLines } from "../reports/quota.ts";
 import { summaryLines } from "../reports/summary.ts";
 import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } from "../service/serve.ts";
@@ -59,6 +61,7 @@ export type Invocation = {
   readonly commit: string | undefined;
   readonly days: string | undefined;
   readonly json: boolean;
+  readonly order: boolean;
   readonly rehearse: boolean | undefined;
   readonly accessFile: string;
   readonly listen: string;
@@ -77,6 +80,7 @@ export type PartsOfCommandLine = {
   readonly loadAccess: typeof loadAccess;
   readonly loadSettings: typeof loadSettings;
   readonly makeDataFolder: typeof makeDataFolder;
+  readonly orderOpenIssues: typeof orderOpenIssues;
   readonly overview: typeof overview;
   readonly putRuntimeBack: typeof putRuntimeBack;
   readonly quotasOf: typeof quotasOf;
@@ -98,6 +102,9 @@ export type PartsOfCommandLine = {
   readonly withPartsOfServing: typeof withPartsOfServing;
   readonly workUntilToldToStop: typeof workUntilToldToStop;
 };
+
+const ORDER_IS_OF_ALL_ISSUES =
+  "--order: it puts all the issues in order and takes no number, as in boros issues --order";
 
 type SayLine = (line: string) => void;
 
@@ -183,6 +190,11 @@ async function showWhatIssuesCameTo(handed: HandedToCommandOfProject): Promise<n
   const { asked, project, opening, parts, say, complain } = handed;
   const given = issueNumberGiven(asked.argument);
   if (given.kind === "refused") return answerUnreadableValue(given);
+  if (asked.order) {
+    if (given.kind === "read") return refuseWithSentence(ORDER_IS_OF_ALL_ISSUES);
+    const ordered = await parts.orderOpenIssues(opening.open(), project);
+    return sayEachLine(say, asked.json ? [JSON.stringify(ordered)] : listLinesOfIssuesInOrder(ordered));
+  }
   const found = await parts.tellWhatIssuesCameTo(opening.open(), project);
   if (given.kind === "missing") {
     return sayEachLine(say, asked.json ? [JSON.stringify(found)] : listLinesOfIssuesFound(found));

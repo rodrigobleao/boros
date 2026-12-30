@@ -146,6 +146,10 @@ export {
 } from "./plan/written-risk-patterns.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export type { Forecast, MergedStream } from "./policy/forecast.ts";
+export {
+  type IssueOrderWeights,
+  IssueOrderWeightsSchema,
+} from "./policy/issue-order-weights.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
@@ -161,59 +165,7 @@ export {
 } from "./policy/routing.ts";
 export { describeStepFailure } from "./retry/ladder.ts";
 export { isRefusalThereClashWithTrunk } from "./retry/resume.ts";
-export { findLastPartOfDivided, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
-export {
-  followNamesOfDrain,
-  type ReachOfDrain,
-  type StreamInReach,
-  type StreamThatMayBeHeld,
-  streamsHeldByDrains,
-} from "./scheduling/drain.ts";
-export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
-export {
-  type EntryLine,
-  linesOfStreamsReadyToEnter,
-  type StreamWithLog,
-} from "./scheduling/entry-line.ts";
-export { isOpen } from "./scheduling/open.ts";
-export {
-  type BoundsOfPlaces,
-  type ConditionsOfPlaces,
-  countOpenPlaces,
-  findWhatHoldsPlacesDown,
-  type KeptPlaces,
-  KeptPlacesSchema,
-  keepPlacesAfterReading,
-  type LimitsOfMachine,
-  type MachineReading,
-  MachineReadingSchema,
-  type WhatHoldsPlacesDown,
-} from "./scheduling/open-places.ts";
-export {
-  eventsSinceProgress,
-  type Happened,
-  revisitAt,
-  revisitsSinceProgress,
-  type Stopped,
-} from "./scheduling/revisit.ts";
-export {
-  holdsInForce,
-  nextRelease,
-  type StreamSnapshot,
-  selectStartable,
-  waitingForPlace,
-} from "./scheduling/schedule.ts";
-export {
-  type EventInLogOfProject,
-  evenOutIdsAndNumbers,
-  type FailuresToRead,
-  findCauseSharedByLastFailures,
-  isCouldNotRun,
-  isFailureOfSharedCause,
-  isSameSharedCause,
-  type SharedCause,
-} from "./scheduling/shared-cause.ts";
-export { isTrunkSuspected, type RemoteRefusal } from "./scheduling/suspected-trunk.ts";
+export * from "./scheduling/index.ts";
 export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {
   type ActorId,
@@ -251,6 +203,7 @@ export {
   MS_PER_DAY,
   MS_PER_MINUTE,
   MS_PER_SECOND,
+  MS_PER_WEEK,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
 export {

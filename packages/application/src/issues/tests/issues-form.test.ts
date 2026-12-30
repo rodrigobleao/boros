@@ -1,13 +1,18 @@
 import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { issuesUnderReading, pointShown, worthDoing } from "../../testing/readings-of-issues.ts";
+import { MOST_STREAMS_HARMED } from "../../reports/issue-answer.ts";
+import { issuesUnderReading, pointShown, workLeft, worthDoing } from "../../testing/readings-of-issues.ts";
+
+const MADE_KEY = `ghp_${"a1B2".repeat(9)}`;
+const seenIn = (streams: readonly object[]) =>
+  worthDoing({ trouble: { kind: "seen", streams, where: "So." } });
 
 const ONE_PART = [{ title: "Maps", trueWhenDone: "Maps are sold." }];
 
 describe("an answer that is not in the form asked", () => {
   it.each<[string, unknown, string]>([
     ["another kind", { kind: "ignored" }, "answer.kind"],
-    ["one part alone", { kind: "too_large", parts: ONE_PART }, "answer.parts"],
+    ["one part alone", { kind: "too_large", parts: ONE_PART, left: workLeft() }, "answer.parts"],
     [
       "one choice alone",
       { kind: "needs_decision", question: "Which?", choices: ["Books"], wouldChoose: "Books" },
@@ -23,23 +28,59 @@ describe("an answer that is not in the form asked", () => {
     ],
     ["no request", worthDoing({ request: " " }), "answer.request"],
     [
-      "a trouble seen no time",
-      worthDoing({ trouble: { kind: "seen", times: 0, where: "So." } }),
-      "answer.trouble.times",
+      "a trouble that harmed no stream",
+      worthDoing({ trouble: { kind: "seen", streams: [], where: "So." } }),
+      "answer.trouble.streams",
     ],
     [
-      "a trouble seen half a time",
-      worthDoing({ trouble: { kind: "seen", times: 0.5, where: "So." } }),
-      "answer.trouble.times",
+      "a trouble that only says how many times",
+      worthDoing({ trouble: { kind: "seen", times: 2, where: "So." } }),
+      "answer.trouble.streams",
+    ],
+    ...[0, 1.5].map((event): [string, unknown, string] => [
+      `an event with the number ${event}`,
+      worthDoing({ trouble: { kind: "seen", streams: [{ stream: "books", event }], where: "So." } }),
+      "answer.trouble.streams.0.event",
+    ]),
+    ...[MADE_KEY, "books and maps", "x".repeat(65)].map((stream): [string, unknown, string] => [
+      `a stream named ${stream.slice(0, 14)}`,
+      seenIn([{ stream, event: 2 }]),
+      "answer.trouble.streams.0.stream",
+    ]),
+    [
+      "more streams harmed than an answer may name",
+      seenIn(Array.from({ length: MOST_STREAMS_HARMED + 1 }, () => ({ stream: "books", event: 2 }))),
+      "answer.trouble.streams",
+    ],
+    [
+      "a key as a stream that the work left names",
+      {
+        kind: "too_large",
+        parts: [...ONE_PART, ...ONE_PART],
+        left: workLeft({
+          trouble: { kind: "seen", streams: [{ stream: MADE_KEY, event: 2 }], where: "So." },
+        }),
+      },
+      "answer.left.trouble.streams.0.stream",
+    ],
+    [
+      "too large, with nothing said of the work",
+      { kind: "too_large", parts: [...ONE_PART, ...ONE_PART] },
+      "answer.left",
+    ],
+    [
+      "partly done, with nothing said of the work that is left",
+      { kind: "partly_done", commit: "main", points: [pointShown()], missing: ["Maps."] },
+      "answer.left",
     ],
     [
       "nothing missing",
-      { kind: "partly_done", commit: "main", points: [pointShown()], missing: [] },
+      { kind: "partly_done", commit: "main", points: [pointShown()], missing: [], left: workLeft() },
       "answer.missing",
     ],
     [
       "nothing there",
-      { kind: "partly_done", commit: "main", points: [], missing: ["Maps."] },
+      { kind: "partly_done", commit: "main", points: [], missing: ["Maps."], left: workLeft() },
       "answer.points",
     ],
   ])("drops alone an answer that is not in the form asked: %s", async (_what, answer, field) => {
@@ -49,6 +90,7 @@ describe("an answer that is not in the form asked", () => {
     expect((await answerOf(2))?.answer).toMatchObject({ kind: "same_as" });
     const first = (await answerOf(1))?.answer;
     expect(first?.kind).toBe("not_known");
+    expect(JSON.stringify(first)).not.toContain(MADE_KEY);
     expect(JSON.stringify(first)).toContain(`it is not in the form asked. What was wrong: ${field} (`);
   });
 });

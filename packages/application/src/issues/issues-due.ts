@@ -1,7 +1,12 @@
 import { type CommitId, type Instant, MS_PER_DAY } from "@boros/kernel";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { type IssueAnswer, type IssueAsked, IssueAskedSchema } from "../reports/issue-answer.ts";
+import {
+  findWorkOfAnswer,
+  type IssueAnswer,
+  type IssueAsked,
+  IssueAskedSchema,
+} from "../reports/issue-answer.ts";
 import type { CommentOfIssue, OpenIssue } from "../service/open-issues.ts";
 import type { AnswerOfIssue, AnswersOfIssues } from "./issues-rounds.ts";
 
@@ -41,14 +46,15 @@ export function nameIssueAsAsked(app: Pick<Application, "ids">, issue: IssueToRe
   return IssueAskedSchema.parse({ ...issue, digest: digestIssue(app, issue) });
 }
 
-function listFilesThatOutdateAnswer(answer: Exclude<IssueAnswer, { readonly kind: "not_known" }>): string[] {
+type AnswerThatIsKnown = Exclude<IssueAnswer, { readonly kind: "not_known" }>;
+
+function listFilesOfProof(answer: AnswerThatIsKnown): string[] {
   switch (answer.kind) {
     case "partly_done":
       return answer.points.map(({ proof }) => proof.file);
     case "out_of_date":
       return answer.proof.kind === "file" ? [answer.proof.file] : [];
     case "worth_doing":
-      return answer.files.map(({ path }) => path);
     case "done":
     case "same_as":
     case "too_large":
@@ -57,11 +63,20 @@ function listFilesThatOutdateAnswer(answer: Exclude<IssueAnswer, { readonly kind
   }
 }
 
+function listFilesThatOutdateAnswer(answer: AnswerThatIsKnown): string[] {
+  const said = findWorkOfAnswer(answer);
+  if (said.kind !== "said") return listFilesOfProof(answer);
+  const { files, flaw } = said.work;
+  const touched = files.map(({ path }) => path);
+  return [...listFilesOfProof(answer), ...touched, ...(flaw === undefined ? [] : [flaw.file])];
+}
+
 async function isAnswerLeftBehind(
   { answer, commit, readAt }: AnswerOfIssue,
   now: Instant,
   listPathsChangedSince: ListPathsChangedSince,
 ): Promise<boolean> {
+  if (findWorkOfAnswer(answer).kind === "written_before_it_was_asked") return true;
   if (readAt > now - DAYS_BEFORE_READ_AGAIN * MS_PER_DAY) return false;
   if (answer.kind === "not_known") return true;
   const files = listFilesThatOutdateAnswer(answer);
@@ -83,6 +98,11 @@ function rememberPathsChangedOnTrunk(
     asked.set(commit, changed);
     return changed;
   };
+}
+
+export function hasLabelOfProject({ issues }: ProjectConfig, { labels }: OpenIssue): boolean {
+  const wanted = issues?.label.toLowerCase();
+  return labels.some((label) => label.toLowerCase() === wanted);
 }
 
 function listAnsweredIssues(issues: readonly OpenIssue[], answers: AnswersOfIssues): AnsweredIssue[] {
@@ -117,25 +137,24 @@ export async function findIssuesDue(
 ): Promise<IssuesCompared> {
   const due: IssueToRead[] = [];
   const unchanged: OpenIssue[] = [];
-  for (const issue of issues.filter(({ number }) => !answers.has(number)).slice(0, most)) {
-    due.push(await readIssueWithComments(app, project, issue));
-  }
   const listPathsChangedSince = rememberPathsChangedOnTrunk(app, project, async () => trunk);
-  const answered = listAnsweredIssues(issues, answers).sort(
-    (one, other) => one.last.readAt - other.last.readAt,
-  );
-  for (const each of answered) {
-    if (due.length >= most) break;
-    const { isOutOfDate, read } = await compareIssueWithItsAnswer(
-      app,
-      project,
-      each,
-      now,
-      listPathsChangedSince,
-    );
-    if (isOutOfDate) due.push(read ?? (await readIssueWithComments(app, project, each.issue)));
-    else if (read !== undefined) unchanged.push(each.issue);
-  }
+  const compareEachWithItsAnswer = (each: AnsweredIssue) =>
+    compareIssueWithItsAnswer(app, project, each, now, listPathsChangedSince);
+  const gatherIssuesDue = async (among: readonly OpenIssue[]): Promise<void> => {
+    const neverRead = among.filter(({ number }) => !answers.has(number));
+    for (const issue of neverRead.slice(0, most - due.length)) {
+      due.push(await readIssueWithComments(app, project, issue));
+    }
+    const answered = listAnsweredIssues(among, answers);
+    for (const each of answered.sort((one, other) => one.last.readAt - other.last.readAt)) {
+      if (due.length >= most) break;
+      const { isOutOfDate, read } = await compareEachWithItsAnswer(each);
+      if (isOutOfDate) due.push(read ?? (await readIssueWithComments(app, project, each.issue)));
+      else if (read !== undefined) unchanged.push(each.issue);
+    }
+  };
+  await gatherIssuesDue(issues.filter((issue) => hasLabelOfProject(project, issue)));
+  await gatherIssuesDue(issues.filter((issue) => !hasLabelOfProject(project, issue)));
   return { due, unchanged };
 }
 

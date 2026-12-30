@@ -1,5 +1,5 @@
 import { type CommitId, MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
-import { clipTo, refusalOf } from "../agent/ask-runtime.ts";
+import { cutAgentWordsWithoutKeys, refusalOf } from "../agent/ask-runtime.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type {
@@ -9,11 +9,14 @@ import type {
   IssuesAsked,
   PointShown,
   ProofInFile,
+  WorkOfIssue,
 } from "../reports/issue-answer.ts";
 import { MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
 import { IssueSaidSchema, type IssuesSaid, type SaidOfIssue } from "./issues-answer.ts";
 
 const MAX_NAME_REPEATED_CHARS = 200;
+export const MAX_PATH_OF_NEW_FILE_CHARS = 1_000;
+export const MOST_FILES_OF_WORK = 200;
 
 type TrunkReader = Pick<Application, "workspaces">;
 
@@ -27,7 +30,7 @@ type JudgedAgainst = {
 const dropAnswer = (why: string): IssueAnswer => ({ kind: "not_known", why });
 
 function repeatName(name: string): string {
-  return JSON.stringify(clipTo(oneLine(name), MAX_NAME_REPEATED_CHARS));
+  return JSON.stringify(cutAgentWordsWithoutKeys(oneLine(name), MAX_NAME_REPEATED_CHARS));
 }
 
 async function whyQuoteDoesNotHold(
@@ -47,11 +50,37 @@ function whyIssueCannotBeNamed({ open }: JudgedAgainst, number: number, named: n
   return open.has(named) ? undefined : `the issue #${named} that it names is not open`;
 }
 
+function isPathThatMayBeKept(path: string): boolean {
+  return path !== "" && cutAgentWordsWithoutKeys(oneLine(path), MAX_PATH_OF_NEW_FILE_CHARS) === path;
+}
+
+async function whyWorkDoesNotHold(
+  against: JudgedAgainst,
+  { work, flaw, files }: WorkOfIssue,
+): Promise<string | undefined> {
+  const { app, project, commit } = against;
+  if (files.length > MOST_FILES_OF_WORK) return `it names more than ${MOST_FILES_OF_WORK} files`;
+  for (const { path, isNew } of files) {
+    if (isNew && !isPathThatMayBeKept(path)) return `the new file ${repeatName(path)} has no path of a file`;
+    if (isNew || (await app.workspaces.trunkFile(project, path, commit)) !== undefined) continue;
+    return `the file ${repeatName(path)} is not on the trunk, and is not said to be new`;
+  }
+  if (work !== "security_flaw") return undefined;
+  return flaw === undefined
+    ? "it shows no proof of the flaw of security"
+    : whyQuoteDoesNotHold(against, flaw);
+}
+
+type WorkThatIsThere = {
+  readonly commit: string;
+  readonly points: readonly PointShown[];
+  readonly missing: string[];
+  readonly left: WorkOfIssue | undefined;
+};
+
 async function judgeWorkThatIsThere(
   against: JudgedAgainst,
-  named: string,
-  points: readonly PointShown[],
-  missing: string[],
+  { commit: named, points, missing, left }: WorkThatIsThere,
 ): Promise<IssueAnswer> {
   if (points.length === 0) return dropAnswer("it shows none of what the issue asks");
   const commit = await against.app.workspaces.findCommitOnTrunk(against.project, named, against.commit);
@@ -61,16 +90,19 @@ async function judgeWorkThatIsThere(
     if (why !== undefined) return dropAnswer(why);
   }
   const there = { commit, points: [...points] };
-  return missing.length === 0 ? { kind: "done", ...there } : { kind: "partly_done", ...there, missing };
+  if (missing.length === 0) return { kind: "done", ...there };
+  if (left === undefined) return dropAnswer("it says nothing of the work that is left");
+  const why = await whyWorkDoesNotHold(against, left);
+  return why === undefined ? { kind: "partly_done", ...there, missing, left } : dropAnswer(why);
 }
 
 function judgeSaidDone(
   against: JudgedAgainst,
-  { commit, points }: Extract<SaidOfIssue, { readonly kind: "done" }>,
+  { commit, points, left }: Extract<SaidOfIssue, { readonly kind: "done" }>,
 ): Promise<IssueAnswer> {
   const shown = points.flatMap(({ point, proof }) => (proof === undefined ? [] : [{ point, proof }]));
   const missing = points.filter(({ proof }) => proof === undefined).map(({ point }) => point);
-  return judgeWorkThatIsThere(against, commit, shown, missing);
+  return judgeWorkThatIsThere(against, { commit, points: shown, missing, left });
 }
 
 async function judgeOutOfDate(
@@ -102,11 +134,8 @@ async function judgeWorthDoing(
     const why = whyIssueCannotBeNamed(against, number, named);
     if (why !== undefined) return dropAnswer(why);
   }
-  const { app, project, commit } = against;
-  for (const { path, isNew } of answer.files) {
-    if (isNew || (await app.workspaces.trunkFile(project, path, commit)) !== undefined) continue;
-    return dropAnswer(`the file ${repeatName(path)} is not on the trunk, and is not said to be new`);
-  }
+  const why = await whyWorkDoesNotHold(against, answer);
+  if (why !== undefined) return dropAnswer(why);
   const request = endWithReferenceToIssue(answer.request, number);
   if (request.length > MAX_OWN_REQUEST_CHARS) {
     return dropAnswer(`its request and the reference to the issue pass ${MAX_OWN_REQUEST_CHARS} characters`);
@@ -123,7 +152,7 @@ async function judgeAnswer(
     case "done":
       return judgeSaidDone(against, answer);
     case "partly_done":
-      return judgeWorkThatIsThere(against, answer.commit, answer.points, answer.missing);
+      return judgeWorkThatIsThere(against, answer);
     case "same_as": {
       const why = whyIssueCannotBeNamed(against, number, answer.issue);
       return why === undefined ? answer : dropAnswer(why);
@@ -132,7 +161,10 @@ async function judgeAnswer(
       return judgeOutOfDate(against, answer);
     case "worth_doing":
       return judgeWorthDoing(against, number, answer);
-    case "too_large":
+    case "too_large": {
+      const why = await whyWorkDoesNotHold(against, answer.left);
+      return why === undefined ? answer : dropAnswer(why);
+    }
     case "needs_decision":
       return answer;
   }

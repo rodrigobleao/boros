@@ -3,8 +3,10 @@ import { AccessFileSchema, mintToken } from "@boros/api";
 import {
   IssueFoundSchema,
   IssuesFoundSchema,
+  orderOpenIssues,
   type ProjectConfig,
   ProjectConfigSchema,
+  readOpenIssues,
   tellWhatIssuesCameTo,
 } from "@boros/application";
 import { handClock, RecordedTroubles, worthDoing } from "@boros/application/testing";
@@ -185,6 +187,59 @@ describe("a project whose file has its open issues read", () => {
     expect(answer).toMatchObject({ request: "Sell maps at a price.\n\nRefs #2" });
     expect(await linesOf("2")).toEqual(expect.arrayContaining(["#2  Sell maps", "    Refs #2", LAST_LINE]));
   }
+});
+
+describe("the order of the open issues that carry the label", () => {
+  it(
+    "is shown by the command, and the forge is asked nothing but to be read",
+    async () => {
+      const [prices, maps, pens, ofMallory] = github.issuesOf(REPOSITORY);
+      for (const issue of [prices, maps, pens, ofMallory]) {
+        if (issue !== undefined) github.change(issue, { labels: ["Boros"] });
+      }
+      if (maps !== undefined) github.change(maps, { labels: ["BOROS", "P1"] });
+      pens?.blockedBy.push({ number: 2 });
+
+      const clock = handClock(NOON);
+      const { app } = composeAt(clock, asking);
+      try {
+        expect(await readOpenIssues(app, asking)).toEqual({ problems: [] });
+        const { order, keptOut } = await orderOpenIssues(app, asking);
+        expect(order).toMatchObject([{ place: 1, number: 2, placedBy: "p1", points: { points: 9 } }]);
+        expect(keptOut.map(({ number }) => number)).toEqual([1, 3]);
+      } finally {
+        await app.store.close();
+      }
+
+      const bench = benchOfTest();
+      const words = ["--project", bench.write("asking.json", asking), "--data", bench.dataDir];
+      const parts = { compose: () => composeAt(clock, asking).app, orderOpenIssues };
+      expect(await bench.carryOut(["issues", "--order", ...words], parts)).toEqual(ENDED_WELL);
+      const lines = bench.calls
+        .filter(([part]) => part === "output")
+        .map(([, line]) => String(line).trimEnd());
+      expect(lines.slice(0, 11)).toEqual([
+        "1 issue may be taken, the first first; 2 may not",
+        "1. #2  Sell maps  9 points",
+        expect.stringMatching(
+          /^ {4}4 defect never seen, \+2 lets 1 go on, \+3 open for \d+ weeks, small, before all the others by its label p1$/,
+        ),
+        "blocked by another issue: 1",
+        "  #3  Sell pens",
+        "    by #2",
+        "already done: 1",
+        "  #1  Check the prices",
+        "not read yet, or changed since it was read: 1",
+        "  #3  Sell pens",
+        "Nothing was started from this order: the owner looks at it first.",
+      ]);
+      expect(github.asked()).toContain(
+        `GET /repos/${REPOSITORY}/issues/3/dependencies/blocked_by?per_page=100&page=1`,
+      );
+      expect(github.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe("a project whose file does not have its open issues read", () => {

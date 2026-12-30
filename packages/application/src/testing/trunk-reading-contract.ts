@@ -81,5 +81,22 @@ export function describeReadingTheTrunk(name: string, make: MakeWorkspaces): voi
       expect(await workspaces.listPathsChangedOnTrunk(project, outside, moved)).toBeUndefined();
       expect(await workspaces.listPathsChangedOnTrunk(project, ID_OF_NO_COMMIT, moved)).toBeUndefined();
     });
+
+    it("lists the files of each of the last changes of the trunk, the newest first, as many as are asked", async () => {
+      const under = await make({ ...STARTING_FILES, "maps.txt": "a map\n" });
+      const { workspaces, project } = under;
+      await under.moveTrunk("a page.txt", "a page\n");
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      await under.moveTrunk("README.md", "A shop, with old maps.\n");
+      await sealed(under, first, { "model.txt": "a book\n" });
+
+      const lastThree = [["README.md"], ["README.md"], ["a page.txt"]];
+      expect(await workspaces.listPathsOfLastChangesOnTrunk(project, 3)).toEqual(lastThree);
+      expect(await workspaces.listPathsOfLastChangesOnTrunk(project, 3)).toEqual(lastThree);
+      expect(await workspaces.listPathsOfLastChangesOnTrunk(project, 1)).toEqual([["README.md"]]);
+      const all = await workspaces.listPathsOfLastChangesOnTrunk(project, 500);
+      expect(all.slice(0, 3)).toEqual(lastThree);
+      expect(all.flat()).toContain("maps.txt");
+    });
   });
 }

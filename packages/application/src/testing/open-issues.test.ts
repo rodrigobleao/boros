@@ -15,6 +15,7 @@ describeOpenIssues("the open issues in memory", ({ mostListed }) => {
     open: (words) => openIssues.open(project, words),
     change: (issue, words) => openIssues.change(project, issue, words),
     comment: (issue, by, text) => openIssues.comment(project, issue, by, text),
-    close: (issue) => openIssues.close(project, issue),
+    close: (issue, status) => openIssues.close(project, issue, status),
+    block: (issue, by) => openIssues.block(project, issue, by),
   };
 });

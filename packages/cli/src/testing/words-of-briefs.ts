@@ -11,6 +11,7 @@ type SourceOfWords = {
 
 const COMMENT = /^ *(?:\/\*[\s\S]*?\*\/|\/\/.*)\n/gm;
 const VALUES_BROUGHT = /^(?:import (?!type )([^;]+)|export (\{[^{}]*\})) from "(\.[^"]+|@boros\/[^"]+)";$/gm;
+const ALL_PASSED_ON = /^export \* from "(\.[^"]+)";$/gm;
 const NAMES_BROUGHT = /^\{([^{}]*)\}$/;
 const ONE_NAME = /^\w+$/;
 const PACKAGE_OF_BOROS = /^@boros\/(.+)$/;
@@ -49,11 +50,16 @@ function readSourceOfWords(root: string, path: string): SourceOfWords {
         (name) => [name, findFileBroughtFrom(path, from)] as const,
       ),
   );
+  const passedOnWhole = [...source.matchAll(ALL_PASSED_ON)].flatMap(([, from = ""]) => {
+    const file = findFileBroughtFrom(path, from);
+    const { broughtFrom, declared } = readSourceOfWords(root, file);
+    return [...broughtFrom.keys(), ...declared.keys()].map((name) => [name, file] as const);
+  });
   const declarations = source.split(START_OF_DECLARATION).flatMap((declaration) => {
     const name = DECLARED_NAME.exec(declaration)?.[1];
     return name === undefined ? [] : [[name, declaration] as const];
   });
-  return { broughtFrom: new Map(brought), declared: new Map(declarations) };
+  return { broughtFrom: new Map([...passedOnWhole, ...brought]), declared: new Map(declarations) };
 }
 
 const nameWithPath = ({ path, name }: DeclarationWithWords): string => `${name} of ${path}`;

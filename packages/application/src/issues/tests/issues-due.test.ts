@@ -11,9 +11,11 @@ import {
   proofInTest,
   readUntilNoneIsDue,
   TEST_OF_BOOKS,
+  tooLarge,
+  workLeft,
   worthDoing,
 } from "../../testing/readings-of-issues.ts";
-import { DAYS_BEFORE_READ_AGAIN } from "../issues-due.ts";
+import { DAYS_BEFORE_READ_AGAIN, hasLabelOfProject } from "../issues-due.ts";
 import { readOpenIssues } from "../issues-reading.ts";
 
 const WAIT_MS = DAYS_BEFORE_READ_AGAIN * MS_PER_DAY;
@@ -47,6 +49,51 @@ describe("the issues that are read first", () => {
     openIssues.open(project);
     await under.read();
     expect(numbersAsked().at(-1)).toEqual([7, 8, 1, 2, 6]);
+  });
+});
+
+describe("the issues that carry the label of the project", () => {
+  const nameLabel = ({ openIssues, project }: IssuesUnderReading, issue: number, label = "boros") =>
+    openIssues.change(project, issue, { labels: ["later", label] });
+
+  it("are read before the others, in letters of any case", async () => {
+    const under = issuesUnderReading({ issues: 7 });
+    nameLabel(under, 7);
+    nameLabel(under, 6, "BOROS");
+    nameLabel(under, 2, "boros-later");
+    expect(await readUntilNoneIsDue(under)).toBe(2);
+    expect(under.openIssues.commentsAskedOf).toEqual([6, 7, 1, 2, 3, 4, 5]);
+  });
+
+  it("are read again before the others are read once, so that a label is all that an issue needs", async () => {
+    const under = issuesUnderReading({ issues: 3, read: { perDay: 4 } });
+    await under.read();
+    const { openIssues, project, clock } = under;
+    clock.advance(1);
+    openIssues.open(project);
+    nameLabel(under, 3);
+    await under.read();
+    expect(under.numbersAsked().at(-1)).toEqual([3]);
+  });
+
+  it("are each asked about once in a run that has room for the others too", async () => {
+    const under = issuesUnderReading({ issues: 2 });
+    nameLabel(under, 1);
+    await under.read();
+    expect(under.openIssues.commentsAskedOf).toEqual([1, 2]);
+  });
+
+  it("are none in a project that names no label", async () => {
+    const { openIssues, project } = issuesUnderReading({ issues: 1 });
+    const [issue] = (await openIssues.listOpenIssues(project)).issues;
+    expect(issue && hasLabelOfProject(TEST_PROJECT, { ...issue, labels: ["boros"] })).toBe(false);
+  });
+
+  it("leave to the others only what is left of the run", async () => {
+    const under = issuesUnderReading({ issues: 8 });
+    for (const issue of [4, 5, 6, 8]) nameLabel(under, issue);
+    await under.read();
+    expect(under.openIssues.commentsAskedOf).toEqual([4, 5, 6, 8, 1]);
   });
 });
 
@@ -147,7 +194,18 @@ describe("an answer that is out of date", () => {
     ],
     [
       "the proof of what is partly done",
-      (commit) => ({ ...done(commit), kind: "partly_done", missing: ["Maps."] }),
+      (commit) => ({ ...done(commit), kind: "partly_done", missing: ["Maps."], left: workLeft() }),
+      TEST_OF_BOOKS,
+    ],
+    [
+      "a file that the work that is left would touch",
+      (commit) => ({ ...done(commit), kind: "partly_done", missing: ["Maps."], left: workLeft() }),
+      BOOKS_FILE,
+    ],
+    ["a file that the work of its parts would touch", () => tooLarge({ left: workLeft() }), BOOKS_FILE],
+    [
+      "the proof of a flaw of security",
+      () => worthDoing({ work: "security_flaw", flaw: proofInTest() }),
       TEST_OF_BOOKS,
     ],
     ["the proof that it is out of date", () => BY_FILE, TEST_OF_BOOKS],

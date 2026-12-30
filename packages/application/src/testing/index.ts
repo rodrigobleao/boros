@@ -54,6 +54,8 @@ export {
   issuesUnderReading,
   pointShown,
   projectWhoseIssuesAreRead,
+  tooLarge,
+  workLeft,
   worthDoing,
 } from "./readings-of-issues.ts";
 export { FakeRecords } from "./records.ts";

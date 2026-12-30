@@ -10,4 +10,8 @@ export interface ReaderOfTrunk {
     since: CommitId,
     trunk: CommitId,
   ): Promise<readonly string[] | undefined>;
+  listPathsOfLastChangesOnTrunk(
+    project: ProjectConfig,
+    mostChanges: number,
+  ): Promise<readonly (readonly string[])[]>;
 }

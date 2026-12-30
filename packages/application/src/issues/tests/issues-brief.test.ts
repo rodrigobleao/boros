@@ -12,7 +12,11 @@ import {
 import { historyToldBy } from "../../testing/signals.ts";
 import { opened, parked } from "../../testing/stored.ts";
 import { MAX_ISSUE_TOLD_CHARS, MAX_OTHER_ISSUES_CHARS } from "../issues-brief.ts";
-import { DAYS_COUNTED_FOR_ISSUES } from "../issues-counts.ts";
+import {
+  DAYS_COUNTED_FOR_ISSUES,
+  MAX_COUNTS_OF_LOG_CHARS,
+  MOST_EVENTS_NAMED_OF_A_COUNT,
+} from "../issues-counts.ts";
 import { readOpenIssues } from "../issues-reading.ts";
 
 const FIRST_COUNTED = START_OF_READINGS - DAYS_COUNTED_FOR_ISSUES * MS_PER_DAY;
@@ -140,20 +144,45 @@ describe("what the reader of issues is given", () => {
     await under.app.store.transaction((tx) => tx.append([...history, ...notCounted]));
     expect(passageStartingWith(await readBrief(under), "What the log")).toBe(
       [
-        "What the log of the work on this project counts in the last 30 days:",
-        "- a stream parked as effect_failed: 2 times",
-        "- work refused by the gate tests: 1 time",
-        "- work refused by the gate tests, which was asked again of the same work: 1 time",
-        "- the trunk read and found good: 1 time",
-        "- the trunk read and refused by the gate tests: 1 time",
-        "- the trunk refused by the gate tests, which was asked again: 1 time",
-        "- the trunk that could not be read: 1 time",
+        "What the log of the work on this project counts in the last 30 days, each with its newest events, by the stream and the number of the event in it:",
+        "- a stream parked as effect_failed: 2 times: books event 10, books event 9",
+        "- work refused by the gate tests: 1 time: books event 3",
+        "- work refused by the gate tests, which was asked again of the same work: 1 time: books event 4",
+        "- the trunk read and found good: 1 time: books event 5",
+        "- the trunk read and refused by the gate tests: 1 time: books event 6",
+        "- the trunk refused by the gate tests, which was asked again: 1 time: books event 7",
+        "- the trunk that could not be read: 1 time: books event 8",
         "A trouble that these counts and the history of the trunk do not show has no case there. Say so of an issue that is about one, and say what one case would cost: that alone does not make the issue worthless.",
       ].join("\n"),
     );
     expect(passageStartingWith(await readBrief(issuesUnderReading({ issues: 1 })), "What the log")).toMatch(
-      /^What the log of the work on this project counts in the last 30 days:\n- nothing\nA trouble /,
+      /^What the log of the work on this project counts in the last 30 days, [^\n]+:\n- nothing\nA trouble /,
     );
+  });
+
+  it("names the newest events of a count up to its limit, and the most frequent counts that fit", async () => {
+    const under = issuesUnderReading({ issues: 1 });
+    const events = Array.from({ length: MOST_EVENTS_NAMED_OF_A_COUNT + 1 }, (_, index) => {
+      return [FIRST_COUNTED + index, parked("Full.", "effect_failed")] as const;
+    });
+    const gates = Array.from({ length: 300 }, (_, index) =>
+      historyToldBy(`maps-${index}`, [
+        [
+          FIRST_COUNTED,
+          { type: "GatesFailed", purpose: "step", gate: `tests-${"x".repeat(40)}-${index}`, detail: "no" },
+        ],
+      ]),
+    );
+    const histories = [...gates.flat(), ...historyToldBy("books", events)];
+    await under.app.store.transaction((tx) => tx.append(histories));
+    const told = passageStartingWith(await readBrief(under), "What the log").split("\n");
+    expect(told[1]).toBe(
+      "- a stream parked as effect_failed: 11 times: books event 11, books event 10, books event 9, books event 8, books event 7, books event 6, books event 5, books event 4, books event 3, books event 2, 1 older",
+    );
+    const counts = told.filter((line) => line.startsWith("- "));
+    expect(counts.join("\n").length).toBeLessThanOrEqual(MAX_COUNTS_OF_LOG_CHARS);
+    expect(counts.length).toBeGreaterThan(100);
+    expect(told.at(-2)).toBe(`${301 - counts.length} rarer counts left out, for these to fit.`);
   });
 
   it.each([

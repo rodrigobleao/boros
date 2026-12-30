@@ -13,6 +13,7 @@ import { costShown, tokensShown } from "../shared/format.ts";
 import { cutVisibleTextToLine } from "./summary-signals.ts";
 
 type AnswerFound = IssueFound["answer"];
+type WorkFound = NonNullable<AnswerOfKind<"partly_done" | "too_large">["left"]>;
 type AnswerOfKind<Kind extends AnswerFound["kind"]> = Extract<AnswerFound, { readonly kind: Kind }>;
 
 const NOTHING_WAS_DONE = "Nothing was closed and nothing was sent: the owner decides.";
@@ -29,6 +30,7 @@ const HEADING_OF_EACH_KIND: Readonly<Record<AnswerFound["kind"], string>> = {
 };
 
 const WORK_IN_WORDS: Readonly<Record<AnswerOfKind<"worth_doing">["work"], string>> = {
+  security_flaw: "a flaw of security",
   defect: "a defect",
   improvement: "an improvement",
   clean_up: "a clean-up",
@@ -141,23 +143,45 @@ function listPointsAndTheirProofs({ commit, points }: AnswerOfKind<"done" | "par
   ];
 }
 
-function describeTrouble({ trouble }: AnswerOfKind<"worth_doing">): string {
-  return trouble.kind === "seen"
-    ? `trouble: seen ${countWithNoun(trouble.times, "time")}: ${trouble.where}`
-    : `trouble: no case was seen; what one would cost: ${trouble.costOfOneCase}`;
+function describeTrouble({ trouble }: Pick<AnswerOfKind<"worth_doing">, "trouble">): string {
+  if (trouble.kind === "no_case") {
+    return `trouble: no case was seen; what one would cost: ${trouble.costOfOneCase}`;
+  }
+  if ("times" in trouble) return `trouble: seen ${countWithNoun(trouble.times, "time")}: ${trouble.where}`;
+  const harmed = trouble.streams.map(({ stream, event }) => `${stream} (event ${event})`).join(", ");
+  return `trouble: the reader names what it harmed: ${harmed}: ${trouble.where}`;
+}
+
+function describeFilesTouched(files: WorkFound["files"]): string {
+  const touched = files.map(({ path, isNew }) => `${path}${isNew ? " (new)" : ""}`).join(", ");
+  return `files: ${touched === "" ? "none was named" : touched}`;
+}
+
+function listProofOfFlaw({ flaw }: Pick<WorkFound, "flaw">): string[] {
+  return flaw === undefined ? [] : [`  proof of the flaw, in ${flaw.file}: ${flaw.quote}`];
+}
+
+function listWorkLeft(left: WorkFound | undefined): string[] {
+  if (left === undefined) return [];
+  return [
+    `work that is left: ${WORK_IN_WORDS[left.work]}, ${left.size}`,
+    ...listProofOfFlaw(left),
+    describeTrouble(left),
+    describeFilesTouched(left.files),
+  ];
 }
 
 function listWhatIsWorthDoing(answer: AnswerOfKind<"worth_doing">): string[] {
   const { work, size, worth, harm, comesAfter, files, request } = answer;
   const first = comesAfter.map((number) => `#${number}`).join(", ");
-  const touched = files.map(({ path, isNew }) => `${path}${isNew ? " (new)" : ""}`).join(", ");
   return [
     `work: ${WORK_IN_WORDS[work]}, ${size}`,
+    ...listProofOfFlaw(answer),
     `worth: ${worth}`,
     describeTrouble(answer),
     `harm of carrying it out as it is written: ${harm ?? "none was found"}`,
     `comes after: ${first === "" ? "no other issue" : first}`,
-    `files: ${touched === "" ? "none was named" : touched}`,
+    describeFilesTouched(files),
     "request:",
     ...splitIntoVisibleLines(request).map((line) => `  ${line}`),
   ];
@@ -168,7 +192,11 @@ function listWholeAnswer(answer: AnswerFound): string[] {
     case "done":
       return listPointsAndTheirProofs(answer);
     case "partly_done":
-      return [...listPointsAndTheirProofs(answer), ...answer.missing.map((missing) => `missing: ${missing}`)];
+      return [
+        ...listPointsAndTheirProofs(answer),
+        ...answer.missing.map((missing) => `missing: ${missing}`),
+        ...listWorkLeft(answer.left),
+      ];
     case "out_of_date": {
       const { changed, proof } = answer;
       const shown =
@@ -176,10 +204,13 @@ function listWholeAnswer(answer: AnswerFound): string[] {
       return [`what changed: ${changed}`, `  proof${shown}`];
     }
     case "too_large":
-      return answer.parts.flatMap(({ title, trueWhenDone }) => [
-        `part: ${title}`,
-        `  true when it is done: ${trueWhenDone}`,
-      ]);
+      return [
+        ...answer.parts.flatMap(({ title, trueWhenDone }) => [
+          `part: ${title}`,
+          `  true when it is done: ${trueWhenDone}`,
+        ]),
+        ...listWorkLeft(answer.left),
+      ];
     case "needs_decision":
       return [
         `to decide: ${answer.question}`,

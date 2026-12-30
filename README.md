@@ -258,7 +258,8 @@ trunk in one session.
   or named with `--policy`, read when boros starts. It says who plans, writes, reviews, diagnoses, rescues,
   contends and answers an interview (a runtime, a model, an effort), what a run may spend, what a stream
   is forecast to cost while none has merged, how risk is read from paths, from which tier a change is read
-  and up to which one enters, and what a run may write, read and reach.
+  and up to which one enters, what puts one open issue before another, and what a run may write, read and
+  reach.
   [The policy](packages/kernel/src/policy/policy.ts) and
   [the isolation](packages/application/src/agent/run-contract.ts) declare every key.
   The rules of `risk` name files by patterns, each one a text or, with a mark, a `path` and `toCome: true`:
@@ -306,12 +307,19 @@ trunk in one session.
   its text and the comments of those people. boros says there that it took it and how it ended, and
   closes it when the work is in the trunk. One of more than 200,000 characters is not taken, and is told so.
 - **A reading of the open issues.** `"read": { "perDay": 40 }`, inside `issues`, has an agent of
-  `boros serve` read the open issues of those authors, whatever their label, up to that many a day, 40
-  when left out. `boros issues` shows which are done, partly done, repeated, out of date, too large,
+  `boros serve` read the open issues of those authors, the ones with the label first, up to that many a
+  day, 40 when left out. `boros issues` shows which are done, partly done, repeated, out of date, too large,
   waiting for a decision or worth doing, and `boros issues <number>` shows one whole: what shows it, and
   the request written again. A program looks for each proof in the trunk. An issue is read again when its
   text or the files behind its answer changed. boros closes, changes and starts nothing from it: the
   owner decides.
+- **The order of the open issues.** `boros issues --order` puts the issues that were read and carry the
+  label in one order, says what gave each its points, and lists apart the ones that may not be taken now,
+  each with its reason. You have three things to change it, all at the forge: the label, which is all that
+  an issue needs to be in it; a block, "blocked by" in GitHub, which keeps an issue out until the other is
+  closed; and the label `p1` or `p3`, which puts an issue before all the others or after them. A new label
+  has the issue read again first. Nothing is started from the order.
+  [How the points are counted](docs/architecture.md#the-order-of-the-open-issues).
 - **Pull requests.** `"pullRequests": { "repository": "acme/shop" }` opens one for each stream, as the
   record of what entered the trunk and why. Nobody approves it, and no stream waits for it.
 - **A daily reading.** `"improve": { "at": "07:00", "zone": "America/New_York" }` has boros read, once a

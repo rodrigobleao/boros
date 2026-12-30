@@ -168,7 +168,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
       ...inApplication("issues/issues-reading", "rounds/rounds-of-asking", "issues/issues-brief"),
       ...inApplication("issues/issues-counts", "issues/issues-answer", "rounds/trunk-told"),
       ...inApplication("rounds/streams-told", "reports/issue-answer"),
-      inKernel("plan/plan"),
+      ...["scheduling/work-of-issue", "plan/plan"].map(inKernel),
       ...inApplication("shared/text", "agent/ask-runtime"),
     ],
   ],

@@ -27,7 +27,7 @@
                   },
                   "points": {
                     "type": "array",
-                    "description": "Each thing that the issue asks, all of them, with what shows that it is there. Leave the proof out of one that nothing shows: the issue is then partly done",
+                    "description": "Each thing that the issue asks, all of them, with what shows that it is there. Leave the proof out of one that nothing shows: the issue is then partly done, and left says the work",
                     "items": {
                       "type": "object",
                       "properties": {
@@ -54,6 +54,112 @@
                       "required": ["point"],
                       "additionalProperties": false
                     }
+                  },
+                  "left": {
+                    "type": "object",
+                    "properties": {
+                      "work": {
+                        "type": "string",
+                        "enum": ["security_flaw", "defect", "improvement", "clean_up"],
+                        "description": "The kind of the work. A security_flaw is a way in or a leak that exists on the trunk, and flaw shows it. A new guard is an improvement"
+                      },
+                      "flaw": {
+                        "type": "object",
+                        "properties": {
+                          "file": {
+                            "type": "string",
+                            "description": "The path of the file, from the top of the repository"
+                          },
+                          "quote": {
+                            "type": "string",
+                            "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                          }
+                        },
+                        "required": ["file", "quote"],
+                        "additionalProperties": false,
+                        "description": "What shows a security_flaw in the code. Leave it out for any other kind"
+                      },
+                      "trouble": {
+                        "description": "Whether the trouble that the issue is about harmed a stream in the last 30 days, by the log",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["seen"]
+                              },
+                              "streams": {
+                                "type": "array",
+                                "description": "Each stream that it harmed, once, with an event that shows it. A program looks for each event, and a stream whose event is not there, or is older, counts for nothing. At most 50",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "stream": {
+                                      "type": "string",
+                                      "description": "The name of the stream"
+                                    },
+                                    "event": {
+                                      "type": "integer",
+                                      "description": "The number of the event in the log of that stream, as the counts of the log give it"
+                                    }
+                                  },
+                                  "required": ["stream", "event"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "where": {
+                                "type": "string",
+                                "description": "Where you saw it, and over how long"
+                              }
+                            },
+                            "required": ["kind", "streams", "where"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["no_case"]
+                              },
+                              "costOfOneCase": {
+                                "type": "string",
+                                "description": "It harmed no stream in those days: what one case would cost"
+                              }
+                            },
+                            "required": ["kind", "costOfOneCase"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "files": {
+                        "type": "array",
+                        "description": "The files that the work would touch",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "description": "The path of the file, from the top of the repository"
+                            },
+                            "isNew": {
+                              "type": "boolean",
+                              "description": "Whether the work would make the file, which is not there yet"
+                            }
+                          },
+                          "required": ["path", "isNew"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "size": {
+                        "type": "string",
+                        "enum": ["small", "medium", "large"]
+                      }
+                    },
+                    "required": ["work", "trouble", "files", "size"],
+                    "additionalProperties": false,
+                    "description": "The work that is left. Leave it out when every point has its proof"
                   }
                 },
                 "required": ["kind", "commit", "points"],
@@ -107,9 +213,115 @@
                       "type": "string",
                       "description": "One sentence"
                     }
+                  },
+                  "left": {
+                    "type": "object",
+                    "properties": {
+                      "work": {
+                        "type": "string",
+                        "enum": ["security_flaw", "defect", "improvement", "clean_up"],
+                        "description": "The kind of the work. A security_flaw is a way in or a leak that exists on the trunk, and flaw shows it. A new guard is an improvement"
+                      },
+                      "flaw": {
+                        "type": "object",
+                        "properties": {
+                          "file": {
+                            "type": "string",
+                            "description": "The path of the file, from the top of the repository"
+                          },
+                          "quote": {
+                            "type": "string",
+                            "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                          }
+                        },
+                        "required": ["file", "quote"],
+                        "additionalProperties": false,
+                        "description": "What shows a security_flaw in the code. Leave it out for any other kind"
+                      },
+                      "trouble": {
+                        "description": "Whether the trouble that the issue is about harmed a stream in the last 30 days, by the log",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["seen"]
+                              },
+                              "streams": {
+                                "type": "array",
+                                "description": "Each stream that it harmed, once, with an event that shows it. A program looks for each event, and a stream whose event is not there, or is older, counts for nothing. At most 50",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "stream": {
+                                      "type": "string",
+                                      "description": "The name of the stream"
+                                    },
+                                    "event": {
+                                      "type": "integer",
+                                      "description": "The number of the event in the log of that stream, as the counts of the log give it"
+                                    }
+                                  },
+                                  "required": ["stream", "event"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "where": {
+                                "type": "string",
+                                "description": "Where you saw it, and over how long"
+                              }
+                            },
+                            "required": ["kind", "streams", "where"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["no_case"]
+                              },
+                              "costOfOneCase": {
+                                "type": "string",
+                                "description": "It harmed no stream in those days: what one case would cost"
+                              }
+                            },
+                            "required": ["kind", "costOfOneCase"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "files": {
+                        "type": "array",
+                        "description": "The files that the work would touch",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "description": "The path of the file, from the top of the repository"
+                            },
+                            "isNew": {
+                              "type": "boolean",
+                              "description": "Whether the work would make the file, which is not there yet"
+                            }
+                          },
+                          "required": ["path", "isNew"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "size": {
+                        "type": "string",
+                        "enum": ["small", "medium", "large"]
+                      }
+                    },
+                    "required": ["work", "trouble", "files", "size"],
+                    "additionalProperties": false,
+                    "description": "The work that is left, for all that is missing together"
                   }
                 },
-                "required": ["kind", "commit", "points", "missing"],
+                "required": ["kind", "commit", "points", "missing", "left"],
                 "additionalProperties": false
               },
               {
@@ -210,9 +422,115 @@
                       "required": ["title", "trueWhenDone"],
                       "additionalProperties": false
                     }
+                  },
+                  "left": {
+                    "type": "object",
+                    "properties": {
+                      "work": {
+                        "type": "string",
+                        "enum": ["security_flaw", "defect", "improvement", "clean_up"],
+                        "description": "The kind of the work. A security_flaw is a way in or a leak that exists on the trunk, and flaw shows it. A new guard is an improvement"
+                      },
+                      "flaw": {
+                        "type": "object",
+                        "properties": {
+                          "file": {
+                            "type": "string",
+                            "description": "The path of the file, from the top of the repository"
+                          },
+                          "quote": {
+                            "type": "string",
+                            "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                          }
+                        },
+                        "required": ["file", "quote"],
+                        "additionalProperties": false,
+                        "description": "What shows a security_flaw in the code. Leave it out for any other kind"
+                      },
+                      "trouble": {
+                        "description": "Whether the trouble that the issue is about harmed a stream in the last 30 days, by the log",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["seen"]
+                              },
+                              "streams": {
+                                "type": "array",
+                                "description": "Each stream that it harmed, once, with an event that shows it. A program looks for each event, and a stream whose event is not there, or is older, counts for nothing. At most 50",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "stream": {
+                                      "type": "string",
+                                      "description": "The name of the stream"
+                                    },
+                                    "event": {
+                                      "type": "integer",
+                                      "description": "The number of the event in the log of that stream, as the counts of the log give it"
+                                    }
+                                  },
+                                  "required": ["stream", "event"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "where": {
+                                "type": "string",
+                                "description": "Where you saw it, and over how long"
+                              }
+                            },
+                            "required": ["kind", "streams", "where"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["no_case"]
+                              },
+                              "costOfOneCase": {
+                                "type": "string",
+                                "description": "It harmed no stream in those days: what one case would cost"
+                              }
+                            },
+                            "required": ["kind", "costOfOneCase"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "files": {
+                        "type": "array",
+                        "description": "The files that the work would touch",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "description": "The path of the file, from the top of the repository"
+                            },
+                            "isNew": {
+                              "type": "boolean",
+                              "description": "Whether the work would make the file, which is not there yet"
+                            }
+                          },
+                          "required": ["path", "isNew"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "size": {
+                        "type": "string",
+                        "enum": ["small", "medium", "large"]
+                      }
+                    },
+                    "required": ["work", "trouble", "files", "size"],
+                    "additionalProperties": false,
+                    "description": "The work of all the parts together"
                   }
                 },
-                "required": ["kind", "parts"],
+                "required": ["kind", "parts", "left"],
                 "additionalProperties": false
               },
               {
@@ -251,14 +569,27 @@
                   },
                   "work": {
                     "type": "string",
-                    "enum": ["defect", "improvement", "clean_up"]
+                    "enum": ["security_flaw", "defect", "improvement", "clean_up"],
+                    "description": "The kind of the work. A security_flaw is a way in or a leak that exists on the trunk, and flaw shows it. A new guard is an improvement"
                   },
-                  "worth": {
-                    "type": "string",
-                    "description": "What it is worth, in one or two sentences"
+                  "flaw": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "description": "The path of the file, from the top of the repository"
+                      },
+                      "quote": {
+                        "type": "string",
+                        "description": "A short piece of that file, copied word for word from the commit that you read. When it is not there the whole answer is dropped"
+                      }
+                    },
+                    "required": ["file", "quote"],
+                    "additionalProperties": false,
+                    "description": "What shows a security_flaw in the code. Leave it out for any other kind"
                   },
                   "trouble": {
-                    "description": "How often the trouble that the issue is about showed in the log or in the history of the trunk",
+                    "description": "Whether the trouble that the issue is about harmed a stream in the last 30 days, by the log",
                     "anyOf": [
                       {
                         "type": "object",
@@ -267,16 +598,31 @@
                             "type": "string",
                             "enum": ["seen"]
                           },
-                          "times": {
-                            "type": "integer",
-                            "description": "How many times it showed"
+                          "streams": {
+                            "type": "array",
+                            "description": "Each stream that it harmed, once, with an event that shows it. A program looks for each event, and a stream whose event is not there, or is older, counts for nothing. At most 50",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "stream": {
+                                  "type": "string",
+                                  "description": "The name of the stream"
+                                },
+                                "event": {
+                                  "type": "integer",
+                                  "description": "The number of the event in the log of that stream, as the counts of the log give it"
+                                }
+                              },
+                              "required": ["stream", "event"],
+                              "additionalProperties": false
+                            }
                           },
                           "where": {
                             "type": "string",
                             "description": "Where you saw it, and over how long"
                           }
                         },
-                        "required": ["kind", "times", "where"],
+                        "required": ["kind", "streams", "where"],
                         "additionalProperties": false
                       },
                       {
@@ -288,24 +634,13 @@
                           },
                           "costOfOneCase": {
                             "type": "string",
-                            "description": "What one case would cost"
+                            "description": "It harmed no stream in those days: what one case would cost"
                           }
                         },
                         "required": ["kind", "costOfOneCase"],
                         "additionalProperties": false
                       }
                     ]
-                  },
-                  "harm": {
-                    "type": "string",
-                    "description": "The harm of carrying it out as it is written. Leave it out when there is none"
-                  },
-                  "comesAfter": {
-                    "type": "array",
-                    "description": "The numbers of the open issues that have to be done first",
-                    "items": {
-                      "type": "integer"
-                    }
                   },
                   "files": {
                     "type": "array",
@@ -330,12 +665,27 @@
                     "type": "string",
                     "enum": ["small", "medium", "large"]
                   },
+                  "worth": {
+                    "type": "string",
+                    "description": "What it is worth, in one or two sentences"
+                  },
+                  "harm": {
+                    "type": "string",
+                    "description": "The harm of carrying it out as it is written. Leave it out when there is none"
+                  },
+                  "comesAfter": {
+                    "type": "array",
+                    "description": "The numbers of the open issues that have to be done first",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
                   "request": {
                     "type": "string",
                     "description": "The issue written again as a request that boros can carry out, ending with the reference to the issue, as Refs #12. Aim at 2000 characters: passing that refuses nothing, and 8000 is the most, the reference counted"
                   }
                 },
-                "required": ["kind", "work", "worth", "trouble", "comesAfter", "files", "size", "request"],
+                "required": ["kind", "work", "trouble", "files", "size", "worth", "comesAfter", "request"],
                 "additionalProperties": false
               }
             ]

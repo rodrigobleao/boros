@@ -170,6 +170,7 @@ export class FakeWorld
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
+  listPathsOfLastChangesOnTrunk = this.memory.repository.listPathsOfLastChangesOnTrunk;
   offerTrunk: Workspaces["offerTrunk"] = async (_, trunk, round) => this.trunkOffers.offerTrunk(trunk, round);
   putOnTopOfTrunk = this.memory.putOnTopOfTrunk;
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
@@ -235,17 +236,14 @@ export class FakeWorld
   }
 
   private endingByPurpose(request: RunRequest): RunEnding | Promise<RunEnding> {
-    if (request.purpose === "plan") return this.planning(request);
+    if (request.purpose === "plan")
+      return this.asked(`plan ${request.workspace.stream}`, this.onPlan(request));
     if (request.purpose === "propose") return this.answerWith(this.onPropose, request, request.run.id);
     if (request.purpose === "interview") return this.answerWith(this.onInterview, request, request.run.id);
     if (request.purpose === "diagnose") return this.answerWith(this.onDiagnose, request);
     if (request.purpose === "replan") return this.answerWith(this.onReplan, request);
     if (request.purpose === "analyze") return this.answerWith(this.onAnalyze, request);
     return request.purpose === "review" ? this.review(request) : this.work(request);
-  }
-
-  private planning(request: RunRequest): RunEnding {
-    return this.asked(`plan ${request.workspace.stream}`, this.onPlan(request));
   }
 
   private async answerWith(

@@ -1,5 +1,6 @@
-import { tellWhatIssuesCameTo } from "@boros/application";
+import { orderOpenIssues, tellWhatIssuesCameTo } from "@boros/application";
 import { directoryOf, issuesUnderReading, worthDoing } from "@boros/application/testing";
+import { InstantSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import {
   type Call,
@@ -26,7 +27,7 @@ async function shopWhoseIssuesWereRead() {
   const app = { ...under.app, projects: directoryOf(under.project) };
   const bench = benchOfTest();
   const words = ["--project", bench.write("read.json", under.project), "--data", bench.dataDir];
-  const parts: Partial<PartsOfCommandLine> = { compose: () => app, tellWhatIssuesCameTo };
+  const parts: Partial<PartsOfCommandLine> = { compose: () => app, tellWhatIssuesCameTo, orderOpenIssues };
   const found = () => tellWhatIssuesCameTo(under.app, under.project);
   const carryOut = (...asked: string[]) => bench.carryOut(["issues", ...asked, ...words], parts);
   return { ...under, bench, carryOut, found };
@@ -99,5 +100,67 @@ describe("boros issues", () => {
         LAST_LINE,
       ),
     );
+  });
+});
+
+describe("boros issues --order", () => {
+  const improvement = (told: object = {}) =>
+    worthDoing({
+      work: "improvement",
+      trouble: { kind: "no_case", costOfOneCase: "An hour." },
+      files: [],
+      ...told,
+    });
+
+  async function shopWithAnOrder() {
+    const under = issuesUnderReading();
+    const openedAt = InstantSchema.parse(under.clock.now());
+    for (const label of ["boros", "Boros", "boros"]) {
+      under.openIssues.open(under.project, { labels: [label], openedAt });
+    }
+    under.answerWith({ 1: improvement(), 2: improvement({ size: "large" }), 3: improvement() });
+    await under.read();
+    under.openIssues.block(under.project, 1, 2);
+    const app = { ...under.app, projects: directoryOf(under.project) };
+    const bench = benchOfTest();
+    const words = ["--project", bench.write("order.json", under.project), "--data", bench.dataDir];
+    const parts: Partial<PartsOfCommandLine> = { compose: () => app, orderOpenIssues };
+    const carryOut = (...asked: string[]) => bench.carryOut(["issues", "--order", ...asked, ...words], parts);
+    return { ...under, bench, carryOut };
+  }
+
+  it("shows which issue is next and why, then the others by their reasons, and starts nothing", async () => {
+    const { app, bench, carryOut } = await shopWithAnOrder();
+    expect(await carryOut()).toEqual(ENDED_WELL);
+    expect(linesOfOutput(bench).slice(0, 9)).toEqual([
+      "2 issues may be taken, the first first; 1 may not",
+      "1. #2  Issue 2  3 points",
+      "    3 improvement, +2 lets 1 go on, large, divided by 2, raised to the points of #1, which waits for it",
+      "2. #3  Issue 3  3 points",
+      "    3 improvement, small",
+      "blocked by another issue: 1",
+      "  #1  Issue 1",
+      "    by #2",
+      "Nothing was started from this order: the owner looks at it first.",
+    ]);
+    expect(app.world.requests).toHaveLength(1);
+    expect(await app.store.transaction((tx) => tx.streams())).toEqual([]);
+  });
+
+  it("gives the same with every field as one line of JSON with --json", async () => {
+    const { app, project, bench, carryOut } = await shopWithAnOrder();
+    expect(await carryOut("--json")).toEqual(ENDED_WELL);
+    expect(linesOfOutput(bench)).toEqual([JSON.stringify(await orderOpenIssues(app, project))]);
+  });
+
+  it("refuses a number, and reads nothing", async () => {
+    const { bench, carryOut } = await shopWithAnOrder();
+    expect(await carryOut("2")).toEqual({
+      code: 2,
+      errorOutput: "",
+      errorOutputOfProcess:
+        "boros: --order: it puts all the issues in order and takes no number, as in boros issues --order\n",
+    });
+    expect(bench.calls.filter(([part]) => part === "orderOpenIssues")).toEqual([]);
   });
 });

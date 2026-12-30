@@ -13,6 +13,7 @@ import {
   pointShown,
   projectWhoseIssuesAreRead,
   START_OF_READINGS,
+  tooLarge,
   worthDoing,
 } from "../../testing/readings-of-issues.ts";
 import { readOpenIssues } from "../issues-reading.ts";
@@ -20,10 +21,7 @@ import { readOpenIssues } from "../issues-reading.ts";
 const BROKE = { kind: "failed", why: "It broke." };
 const NOT_READ = { problems: ["The open issues were not read. It broke."] };
 const ROUND = `issues-${START_OF_READINGS}`;
-const TOO_LARGE = {
-  kind: "too_large",
-  parts: ["Books", "Maps"].map((title) => ({ title, trueWhenDone: `${title} are sold.` })),
-};
+const TOO_LARGE = tooLarge();
 
 describe("a reading of issues that went well", () => {
   it("is one record of the run, with what it consumed, beside one of what was asked, and changes nothing else", async () => {
