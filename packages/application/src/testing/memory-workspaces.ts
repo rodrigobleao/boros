@@ -4,6 +4,7 @@ import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
+import { compareStreamsWithTrunkInMemory } from "./memory-comparison-with-trunk.ts";
 import { putFileInFolder, takeFileFromFolder } from "./memory-file-modes.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
@@ -44,6 +45,9 @@ export class MemoryWorkspaces {
   private readonly reviewed = new Set<CommitId>();
   readonly passedFiles = new MemoryPassedFiles(this.repository);
   private readonly candidates = new MemoryCandidates(this.repository);
+  readonly compareWithTrunk = compareStreamsWithTrunkInMemory(this.repository, this.streams, (stream) =>
+    this.heldIn(MemoryWorkspaces.refOf(stream).path),
+  );
 
   private static refOf(stream: StreamId): WorkspaceRef {
     return { stream, path: `memory://${stream}` };
@@ -213,10 +217,6 @@ export class MemoryWorkspaces {
     return into;
   }
 
-  onTrunk(candidate: CommitId): CommitId {
-    return this.repository.onTrunk(candidate);
-  }
-
   trunkFile(path: string, commit: CommitId = this.repository.trunk): string | undefined {
     return this.repository.filesOf(commit).get(path);
   }
@@ -233,7 +233,7 @@ export class MemoryWorkspaces {
       const changed = changeBetween(this.repository.filesOf(workspace.head), files).paths.length > 0;
       if (workspace.steps.get(workspace.head) === step) workspace.asks.delete(workspace.head);
       if (changed) {
-        workspace.head = this.repository.commit(files, workspace.head);
+        workspace.head = this.repository.commit(files, workspace.head, oneLine(title));
         workspace.steps.set(workspace.head, step);
         workspace.messageOfLastSeal = [title, "", ...issueReferencesAskedByIntent.map(oneLine)].join("\n");
       }

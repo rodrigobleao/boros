@@ -1,5 +1,21 @@
-import type { CommitId } from "@boros/kernel";
+import type { CommitId, StreamId } from "@boros/kernel";
 import type { ProjectConfig } from "../project/project.ts";
+
+export type EntryOfTrunk = {
+  readonly commit: CommitId;
+  readonly title: string;
+  readonly paths: readonly string[];
+};
+
+export type ComparisonWithTrunk =
+  | { readonly kind: "nothing-to-compare-from" }
+  | {
+      readonly kind: "compared";
+      readonly from: CommitId;
+      readonly to: CommitId;
+      readonly entries: readonly EntryOfTrunk[];
+      readonly pathsOfStream: readonly string[];
+    };
 
 export interface ReaderOfTrunk {
   trunkHead(project: ProjectConfig): Promise<CommitId>;
@@ -10,4 +26,9 @@ export interface ReaderOfTrunk {
     since: CommitId,
     trunk: CommitId,
   ): Promise<readonly string[] | undefined>;
+  compareWithTrunk(
+    project: ProjectConfig,
+    stream: StreamId,
+    knownCommitsOfTrunk: readonly CommitId[],
+  ): Promise<ComparisonWithTrunk>;
 }
