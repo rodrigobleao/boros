@@ -15,6 +15,7 @@ import type { Awaitable, RecordedCommand, StoredEvent, WorkStore } from "../port
 import { describeChecksOnTrunk } from "./store-checks-on-trunk-contract.ts";
 import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
 import { describeInstallationRecords } from "./store-installation-contract.ts";
+import { describeInterviews } from "./store-interviews-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
 import { describeOpenTroubles } from "./store-open-troubles-contract.ts";
@@ -101,6 +102,7 @@ export function describeWorkStore(
     describeChecksOnTrunk,
     describeOpenTroubles,
     describeOrdersToHoldBack,
+    describeInterviews,
   ])
     part(name, open, again);
 

@@ -221,6 +221,13 @@ export {
 export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
+export {
+  type InterviewEntry,
+  type InterviewKeeper,
+  nameInterviewEntryInProject,
+  readInterviewFromEntries,
+  readInterviewRun,
+} from "./requests/interview-home.ts";
 export type { RequestResult } from "./requests/open-request.ts";
 export { reviewBriefOf } from "./review/review-brief.ts";
 export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./runs/run-answer.ts";

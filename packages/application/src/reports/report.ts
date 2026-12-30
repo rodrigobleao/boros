@@ -14,6 +14,7 @@ import { eventsUpToEntryIntoTrunk } from "../log/events-left-out.ts";
 import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
 import { medianOf } from "../shared/median.ts";
+import { NO_RUNS_OF_INTERVIEWS, sumWhatInterviewRunsConsumed } from "./interview-runs.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 import { countReworkOfStreams, ReworkReportSchema } from "./report-rework.ts";
@@ -39,11 +40,6 @@ const OwnerStepsSchema = z.object({
 });
 type OwnerSteps = z.infer<typeof OwnerStepsSchema>;
 
-/**
- * What the work of a project looked like over a time, read from its events and nothing else. These
- * are the numbers that the charter sets targets for, so that a change to boros can be judged by
- * what it did to them.
- */
 const PeriodReportSchema = z.object({
   streams: count,
   merged: count,
@@ -59,7 +55,6 @@ const PeriodReportSchema = z.object({
   tokensPerMerged: middle,
   costMicroUsdPerMerged: middle,
   msToMerge: middle,
-  /** What the period consumed: all the streams together, and the looks. */
   usage: RunUsageSchema,
   /**
    * The looks at the project that boros took by itself, how many asked for work and what they
@@ -174,26 +169,26 @@ function msFromOpeningToEntry(history: readonly StoredEvent[]): number {
 /** How many contenders a report names when it is not told how many the policy names. */
 const NO_CONTENDER = 0;
 
-/**
- * The report of the streams whose first event is at or after `since`, and of the looks recorded at
- * or after it. Each history is the events of one stream, in order. `contenders` is how many
- * contenders the policy names, so that one that no step reached is counted too, at zero.
- */
 export function reportOf(
   histories: readonly (readonly StoredEvent[])[],
   since?: Instant,
   contenders = NO_CONTENDER,
   recorded = NO_RECORDED_LOOKS,
+  runsOfInterviews = NO_RUNS_OF_INTERVIEWS,
 ): WorkReport {
   const inTime = histories.filter((history) => {
     const first = history[0];
     return first !== undefined && (since === undefined || first.meta.occurredAt >= since);
   });
   const looks = looksCounted(recorded, ({ recordedAt }) => since === undefined || recordedAt >= since);
+  const interviews = sumWhatInterviewRunsConsumed(
+    runsOfInterviews,
+    ({ keptAt }) => since === undefined || keptAt >= since,
+  );
   const counted = countStreams(inTime, inTime, contenders);
   return {
     ...counted,
-    usage: addUsage(counted.usage, looks.usage),
+    usage: addUsage(addUsage(counted.usage, looks.usage), interviews.usage),
     looks,
     byPolicyHash: groupStreamsByStartCondition(inTime, ({ policyHash }) => policyHash).map(
       ({ condition, started, firstReviewed }) => ({

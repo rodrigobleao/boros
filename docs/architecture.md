@@ -1588,7 +1588,7 @@ On macOS it also fails when a test was skipped, since that test proved nothing: 
 On Linux a skipped test fails nothing, as in `pnpm test`, since a machine there may lack what the sandbox needs.
 It needs no git repository around it, and no variable but `PATH`, `HOME` and `TMPDIR`.
 
-The summary is made from the events inside its window and the looks recorded in it, but for three things and for its signals, which are told below.
+The summary is made from the events inside its window, the looks recorded in it and the runs of interviews kept in it, but for three things and for its signals, which are told below.
 It says which boros runs by its last start, also when that start came before the window, and beside it the starts and the refused updates that were recorded inside the window.
 It says beside the entries which checks refuse the trunk by themselves as it is asked, whatever the window, in `checksThatRefuseTheTrunk`: the commit, the check, since when, the streams that wait and what the check printed there.
 `boros summary` prints one line for each, right after what reached the trunk, and none when there is none.
@@ -1830,6 +1830,7 @@ They stay until the owner changes the text of `.claude/skills/agent-texts` that 
 When boros took it up because of its new version, that line says so, with the commit of that version and the kind and the name of the part of boros that had stopped the stream.
 The report and the summary count the looks of their days on a line of their own, with how many asked for work and what they consumed, and what they consumed is in the total of the period.
 A quiet reading had no run and is not counted.
+What each run of an interview consumed is in that total too, by the instant the run was kept and whatever became of its interview, and the summary counts the run as one session more; it is no look, and has no line of its own.
 In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
 The facts stay in the log: they may quote a reviewer or name a folder of the machine.
 A line of the request that is one of its facts, as in the request for a stopped queue, is replaced there and in the notice of the stream by words that say it is kept in the log.
@@ -2152,7 +2153,7 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps six more things beside the log, which the log does not say.
+It keeps seven more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -2185,6 +2186,16 @@ The orders of two scopes are apart, and so are an order and a stopped queue: giv
 What holds for a project is a pause when its own order or the one of the installation is one, and else each drain of the two, so a stream passes two drains only when each lets it start.
 An order that cannot be read holds as a pause and can be lifted, since leaving it out would start what the owner held back; its scope and its instants are in columns of their own, so they are known of it too.
 What an order holds back is under "The orders to drain and to pause".
+The seventh is what an interview leaves, in a table of its own, `interviews`: an entry for each of its runs, one for its answer and one for its acceptance.
+It is not among the looks, since a row there is one run, written once, that the report and the summary count as a look, and each round of the daily reading and of the reading of issues reads them all, so it would load every command and every answer.
+An entry is only added: the same one kept twice is one, and another under a name that is taken changes nothing.
+The entry of a run holds what it consumed, once under its name in the project, whether an answer came of it or not.
+The entry of the answer holds the command as it was typed, the answer as it was checked and as it was shown, the commit it was read at, the research with each question that left the machine, and the id of the earlier answer that it corrects or goes on from.
+The command as typed stays in that entry: no event, effect, trouble or file of a repository holds it.
+The entry names no folder of a run, so an answer is read from the database alone.
+It is read by a schema of its own, which holds no text to a length and no list to a count, so a boros with smaller limits still reads it.
+An acceptance is an entry beside the answer, which stays as it was, and one of an answer that is not kept records nothing.
+An answer or an acceptance that cannot be read is told as one that cannot be read, never as none, since an answer taken for not accepted would be accepted twice; a run that cannot be read is left out, and the others are given.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

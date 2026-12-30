@@ -33,6 +33,8 @@ import {
   stateOf,
 } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
+import type { InterviewRunEntry } from "../requests/interview-home.ts";
+import { NO_RUNS_OF_INTERVIEWS, sumWhatInterviewRunsConsumed } from "./interview-runs.ts";
 import {
   type Look,
   LooksCountSchema,
@@ -131,7 +133,6 @@ export const WorkSummarySchema = z.object({
   signals: z.array(SignalSchema).default([]),
   signalsLeftOut: z.array(SignalsLeftOutSchema).default([]),
   readings: z.array(ReadingSchema).default([]),
-  /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
 export type WorkSummary = z.infer<typeof WorkSummarySchema>;
@@ -281,10 +282,6 @@ function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: 
     .map(([gate, entry]) => ({ gate, times: entry.times, streams: [...entry.streams] }));
 }
 
-/**
- * The summary of the events that happened from `since` to `until`, and of the looks recorded then,
- * both ends included. Each history is the events of one stream, in order.
- */
 export function summaryOf(
   histories: readonly (readonly StoredEvent[])[],
   since: Instant,
@@ -292,14 +289,17 @@ export function summaryOf(
   recorded = NO_RECORDED_LOOKS,
   installationRecords = NO_INSTALLATION_RECORDS,
   checksThatRefuseTheTrunk: RedTrunk[] = [],
+  runsOfInterviews = NO_RUNS_OF_INTERVIEWS,
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
   const isRecordedInWindow = ({ recordedAt }: Look) => recordedAt >= since && recordedAt <= until;
   const looks = looksCounted(recorded, isRecordedInWindow);
+  const isKeptInWindow = ({ keptAt }: InterviewRunEntry) => keptAt >= since && keptAt <= until;
   const consumed = [
     ...histories.map((history) => consumedIn(history, inWindow)),
     { usage: looks.usage, sessions: looks.runs },
+    sumWhatInterviewRunsConsumed(runsOfInterviews, isKeptInWindow),
   ];
   return {
     window: { since, until },

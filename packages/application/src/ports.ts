@@ -41,6 +41,7 @@ import type { RehearsalTurns } from "./queue/rehearsal.ts";
 import type { Look } from "./reports/look.ts";
 import type { Notice } from "./reports/notice.ts";
 import type { Quotas } from "./reports/quota.ts";
+import type { InterviewKeeper } from "./requests/interview-home.ts";
 import type { Inbox } from "./service/inbox.ts";
 import type { OpenIssues } from "./service/open-issues.ts";
 
@@ -108,7 +109,8 @@ export interface WorkTransaction
     QueueStopKeeper,
     CheckOnTrunkKeeper,
     OpenTroubleKeeper,
-    OrderToHoldBackKeeper {
+    OrderToHoldBackKeeper,
+    InterviewKeeper {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**
