@@ -1,38 +1,40 @@
-import { closeSync, fsyncSync, openSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { saidBy } from "@boros/application";
 import { z } from "zod";
+import {
+  COPY_SUFFIX,
+  forceToDisk,
+  JOURNAL_SUFFIX,
+  pathOfCopyBeforeVersion,
+  UNFINISHED_COPY_SUFFIX,
+} from "./files-beside-database.ts";
 
-const COPY_SUFFIX = ".before-version-";
-const UNFINISHED_COPY_SUFFIX = ".before-version.partial";
-const JOURNAL_SUFFIX = "-journal";
-const DIGITS_ALONE = /^\d+$/;
+const VERSION_WITH_SIDE_FILE = /^\d+(-journal|-wal|-shm)?$/;
 
 const VersionRowSchema = z.object({ user_version: z.number() });
 
+export function readVersionIn(database: DatabaseSync): number {
+  return VersionRowSchema.parse(database.prepare("pragma user_version").get()).user_version;
+}
+
 function readVersionOfTables(database: DatabaseSync, newestVersion: number): number {
-  const version = VersionRowSchema.parse(database.prepare("pragma user_version").get()).user_version;
+  const version = readVersionIn(database);
   if (version > newestVersion) {
     throw new Error(`This database is at version ${version}, newer than this program (${newestVersion}).`);
   }
   return version;
 }
 
-function forceToDisk(path: string): void {
-  const opened = openSync(path, "r");
-  try {
-    fsyncSync(opened);
-  } finally {
-    closeSync(opened);
-  }
-}
-
 function removeCopiesOfEarlierUpdates(path: string): void {
   const start = `${basename(path)}${COPY_SUFFIX}`;
   const folder = dirname(path);
   for (const name of readdirSync(folder)) {
-    if (name.startsWith(start) && DIGITS_ALONE.test(name.slice(start.length))) rmSync(join(folder, name));
+    // why: a journal left beside an earlier copy would be taken for the one of the next copy of that name, and damage it; held by "leaves nothing of an earlier copy beside the new one"
+    if (name.startsWith(start) && VERSION_WITH_SIDE_FILE.test(name.slice(start.length))) {
+      rmSync(join(folder, name));
+    }
   }
 }
 
@@ -53,7 +55,7 @@ function writeDatabaseTo(path: string, copy: string): void {
 }
 
 function copyBeforeTablesChange(path: string, versionReached: number): void {
-  const copy = `${path}${COPY_SUFFIX}${versionReached}`;
+  const copy = pathOfCopyBeforeVersion(path, versionReached);
   const unfinished = `${path}${UNFINISHED_COPY_SUFFIX}`;
   try {
     removeUnfinishedCopy(path);

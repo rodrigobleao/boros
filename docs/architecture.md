@@ -2262,6 +2262,34 @@ A copy is made anew for each change, and the ones of earlier updates are removed
 When the copy cannot be made, as on a full disk, the tables do not change, no part of it stays, and the failure names the copy and the cause; the copies of earlier updates are gone by then.
 A new file, and one whose tables do not change, gets no copy and loses none.
 
+A store whose tables a version changed can give way to that copy, when the version is given up.
+The adapter does it on paths and never through the store, which would change the tables of what it opens: `findCopyOfUpdate`, `describeWhatWouldBeLost` and `putCopyInPlace`.
+Nothing calls them yet, so a version that changed the tables is still not put back.
+
+- **Which copy belongs to an update.**
+  It has the version of the database in its name, opens, is whole, is at an earlier version, and the last move of the runtime that it holds is the one of that update, since a move is recorded right before its version is taken.
+  A copy that is missing, damaged, at no earlier version or of an earlier update is each refused with its own reason, and looking changes no store.
+  So is a database that does not open, since its version names the copy: nothing moves then, and that is said.
+  The one exception is a write to the copy that a death cut: SQLite takes it back when the copy is next looked at.
+
+- **What a way back would lose.**
+  It is what the database holds and the copy does not, in words for the owner: the requests and the orders, the events of each stream, the effects that were carried out, the looks, the moves and the refusals of other updates, the stops of a queue, the checks on a trunk, and the orders to drain and to pause.
+  `packages/adapters/store-sqlite/src/answers-for-tables.ts` says of every table whether its rows count, and a test fails when a table has no answer there.
+  The starts of boros, the open troubles and the list of open streams do not count, and neither does the refusal of the update that is given up.
+  An older boros may ask it of a newer database: what is in a table or a column that it does not know, and a table that it cannot read, is named as such.
+
+- **How the copy is put in place.**
+  The refusal of the update is written in the copy, the last writes are brought into the database, the database gets the second name `.given-up` by a hard link, and the copy is renamed over the database.
+  So there is a database at its path at every moment, and no room is needed for another copy.
+  Nothing moves while any other connection has the database open, and the database is held until the copy is in its place, so a boros that opens it meanwhile fails and writes nothing beside the copy.
+  Asked again after a death at any point it finishes, and once it finished it changes nothing.
+
+- **What is kept aside, and for how long.**
+  Beside the database there are at most one copy and one store that was given up, each as large as the database was.
+  The copy stays until the next update that changes the tables makes its own, or until it is put in place.
+  The store given up stays until the next one that is given up takes its place, and no program reads work from it: an owner who needs nothing of it may delete it.
+  No run and no gate may read either of them, nor the files beside them that hold their last writes, as they may not read the database and its own.
+
 Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether a pass of the work may still do something for it with no word from outside.
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.

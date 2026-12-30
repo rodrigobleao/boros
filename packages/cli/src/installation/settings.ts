@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { type Isolation, IsolationSchema, isolationSchemaOnMachine, overlap } from "@boros/application";
 import { type Policy, PolicySchema } from "@boros/kernel";
+import { listFilesOfEveryStore } from "@boros/store-sqlite";
 import { parse } from "yaml";
 import { z } from "zod";
 import { BACKUPS_FOLDER, DATABASE_FILE, POLICY_FILE, WORKSPACES_FOLDER } from "../constants.ts";
@@ -55,9 +56,6 @@ const SECRETS_AT_HOME = [
 /** Folders of a home that hold the life of a person and nothing a run needs. */
 const PRIVATE_AT_HOME = ["Documents", "Desktop", "Downloads", "Pictures"];
 
-/** SQLite keeps the last writes of a database in files beside it. */
-const DATABASE_SIDE_FILES = ["", "-wal", "-shm"];
-
 const FileSchema = z.record(z.string(), z.unknown());
 
 /** Turns the content of a policy file into settings. A key that boros does not know is refused. */
@@ -79,14 +77,10 @@ export function loadSettings(dataDir: string, named?: string): Settings {
   return settingsFrom(parse(readFileSync(file, "utf8")));
 }
 
-/**
- * What no run on this machine may read, whatever the policy says: secrets, private folders, the
- * database, and the copies of the database that boros keeps in its folder of backups.
- */
 export function deniedOnThisMachine(home: string, dataDir: string): string[] {
   return [
     ...[...SECRETS_AT_HOME, ...PRIVATE_AT_HOME].map((name) => join(home, name)),
-    ...DATABASE_SIDE_FILES.map((suffix) => join(dataDir, `${DATABASE_FILE}${suffix}`)),
+    ...listFilesOfEveryStore(join(dataDir, DATABASE_FILE)),
     join(dataDir, BACKUPS_FOLDER),
   ];
 }
