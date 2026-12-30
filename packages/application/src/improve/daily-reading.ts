@@ -1,6 +1,7 @@
 import type { Instant } from "@boros/kernel";
 import { clip, refusalOf } from "../agent/ask-runtime.ts";
 import { readDisk } from "../installation/disk.ts";
+import { isProjectHeldBack } from "../orders/what-holds-back.ts";
 import type { Application, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { listReadingsOfLooks } from "../reports/look.ts";
@@ -113,7 +114,7 @@ export async function takeDailyReading(app: ReaderOfProjects, project: ProjectCo
   const until = findLastHourOfReading(app.clock.now(), project.improve);
   const readings = listReadingsOfLooks(await readLooksOfProject(app, project));
   const days = findDaysToRead(readings, until);
-  if (days === undefined) return NOTHING_WENT_WRONG;
+  if (days === undefined || (await isProjectHeldBack(app, project))) return NOTHING_WENT_WRONG;
   const histories = await readHistoriesUpTo(app, project, until);
   const { signals, signalsLeftOut } = findSignalsOfDays(histories, days);
   const found = leaveOutKnownSignals(signals, readings, days, histories);

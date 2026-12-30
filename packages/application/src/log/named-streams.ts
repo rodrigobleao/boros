@@ -13,10 +13,13 @@ function applyEventToNamedStreams(names: readonly StreamId[], { body }: StoredEv
   }
 }
 
+export function hasStreamStarted(history: readonly StoredEvent[]): boolean {
+  return history.some(({ body }) => body.type === "PlanningStarted" || body.type === "RunStarted");
+}
+
 export function streamsNamedUntilFirstStart(history: readonly StoredEvent[]): readonly StreamId[] {
   const opening: OpeningThatMayName | undefined = history[0]?.body;
-  const started = history.some(({ body }) => body.type === "PlanningStarted" || body.type === "RunStarted");
-  if (started) return [];
+  if (hasStreamStarted(history)) return [];
   return history.reduce(applyEventToNamedStreams, opening?.after ?? []);
 }
 

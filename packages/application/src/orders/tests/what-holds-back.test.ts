@@ -1,4 +1,3 @@
-import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "../../testing/memory-store.ts";
 import {
@@ -15,7 +14,7 @@ import {
   SHOP_OF_ACME,
 } from "../../testing/orders-to-hold-back.ts";
 import type { NewOrderToHoldBack } from "../order-to-hold-back.ts";
-import { isStreamNamedByEveryDrain, readWhatHoldsBackProject } from "../what-holds-back.ts";
+import { readWhatHoldsBackProject } from "../what-holds-back.ts";
 
 const drainOfAll = newOrder(ON_INSTALLATION, "drain-of-all", drainNaming("sell-books", "sell-maps"));
 const pauseOfAll = newOrder(ON_INSTALLATION, "pause-of-all", PAUSE);
@@ -79,19 +78,5 @@ describe("what holds back a project", () => {
     expect(await readIn(store)).toStrictEqual({ kind: "drain", drains: [drainOfAll] });
     await lift(drainOfAll);
     expect(await readIn(store)).toStrictEqual({ kind: "nothing" });
-  });
-});
-
-describe("a stream under two drains", () => {
-  it.each([
-    ["sell-maps", true],
-    ["sell-books", false],
-    ["sell-pens", false],
-    ["sell-globes", false],
-  ])("passes only when both name it: %s", async (name, passes) => {
-    const held = await whatHoldsBackShopUnder(drainOfAll, drainOfShop);
-    const drains = held.kind === "drain" ? held.drains : [];
-    expect(drains).toHaveLength(2);
-    expect(isStreamNamedByEveryDrain(StreamIdSchema.parse(name), drains)).toBe(passes);
   });
 });

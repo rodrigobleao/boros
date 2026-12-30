@@ -4,6 +4,7 @@ import { WaitGivenUp } from "../agent/closing.ts";
 import type { RunEnding } from "../agent/run-contract.ts";
 import { readDisk } from "../installation/disk.ts";
 import { saidBy } from "../log/troubles.ts";
+import { isProjectHeldBack } from "../orders/what-holds-back.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssueRead, IssuesAsked } from "../reports/issue-answer.ts";
@@ -213,6 +214,7 @@ async function takeReadingOfIssues(
   project: ProjectConfig,
   perDay: number,
 ): Promise<ReadingOfIssues> {
+  if (await isProjectHeldBack(app, project)) return { problems: [] };
   const looks = await readLooksOfProject(app, project);
   const now = app.clock.now();
   const putOff = findReadingPutOff(looks, now);

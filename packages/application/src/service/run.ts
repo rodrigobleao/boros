@@ -6,7 +6,6 @@ import {
   nextRelease,
   revisitAt,
   type StreamId,
-  type StreamSnapshot,
   selectStartable,
   waitingForPlace,
 } from "@boros/kernel";
@@ -22,10 +21,10 @@ import {
 import { tellWhatEffectLeftRunning } from "../installation/processes-left.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { originOf, stoppedOf } from "../log/history.ts";
-import { logOf } from "../log/log.ts";
-import type { Troubles } from "../log/troubles.ts";
+import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
 import { streamsBehindFirstInLine, waitsForTurnInLine } from "../merge/entry-line.ts";
-import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "../ports.ts";
+import { readStreamsHeldByOrders } from "../orders/streams-held-by-orders.ts";
+import type { Application, Origin, PendingEffect, WorkTransaction } from "../ports.ts";
 import { RehearsalsBesideWork, readRehearsalsAhead } from "../queue/rehearse-stopped-queue.ts";
 import {
   findWhatStoppedQueuesHold,
@@ -58,19 +57,6 @@ function retriesIn(pending: readonly PendingEffect[], now: Instant): Instant[] {
   return retries.filter((at): at is Instant => at !== undefined && at > now);
 }
 
-/** A stream that is open, as a pass reads it: its events, and the state that they give. */
-type OpenStream = StreamSnapshot & { readonly history: readonly StoredEvent[]; readonly origin: Origin };
-
-async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStream[]> {
-  const open: OpenStream[] = [];
-  for (const id of await tx.openStreams()) {
-    const { history, state } = await logOf(tx, id, troubles);
-    const origin = originOf(history);
-    if (origin && state.status !== "inconsistent") open.push({ id, history, state, origin });
-  }
-  return open;
-}
-
 const NOTHING_UNDER_WAY: StreamsUnderWay = new Set();
 
 async function readWhatMayGoOn(tx: WorkTransaction, open: readonly OpenStream[], underWay: StreamsUnderWay) {
@@ -78,10 +64,11 @@ async function readWhatMayGoOn(tx: WorkTransaction, open: readonly OpenStream[],
   const isQueueStopped = await readStoppedQueues(tx, [...open, ...pending]);
   const held = findWhatStoppedQueuesHold(isQueueStopped, open, pending, underWay);
   const behind = await streamsBehindFirstInLine(tx, open, pending);
+  const heldByOrders = await readStreamsHeldByOrders(tx, open);
   return {
     isQueueStopped,
     behind,
-    takingNoPlace: new Set([...behind, ...held.streamsTakingNoPlace]),
+    takingNoPlace: new Set([...behind, ...held.streamsTakingNoPlace, ...heldByOrders]),
     effects: pending.filter((each) => !held.effects.has(each)),
   };
 }
@@ -98,7 +85,7 @@ export function startReadyStreams(
 ): Promise<number> {
   return app.store.transaction(async (tx) => {
     if (app.closing?.hasBegun()) return 0;
-    const open = await parkOrResumeStreamsNamingOthers(app, tx, await openIn(tx, app.troubles));
+    const open = await parkOrResumeStreamsNamingOthers(app, tx, await readOpenStreams(tx, app.troubles));
     if (seen.kind === "short") return 0;
     const at = app.clock.now();
     const { takingNoPlace } = await readWhatMayGoOn(tx, open, underWay);
@@ -122,7 +109,7 @@ const STRANDED = "The stream waited for an answer that nothing was going to give
 export function releaseStranded(app: Application): Promise<number> {
   return app.store.transaction(async (tx) => {
     const waitedFor = new Set((await tx.pendingEffects()).map((pending) => pending.stream));
-    const open = await openIn(tx, app.troubles);
+    const open = await readOpenStreams(tx, app.troubles);
     const stranded = open.filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
     for (const { id, state, history } of stranded) {
       const origin = originOf(history);
@@ -156,7 +143,7 @@ export function revisitStopped(app: Application): Promise<void> {
   return app.store.transaction(async (tx) => {
     if (app.closing?.hasBegun()) return;
     const now = app.clock.now();
-    const open = await openIn(tx, app.troubles);
+    const open = await readOpenStreams(tx, app.troubles);
     for (const { id, origin, at } of revisitsOf(app, open, await readStoppedQueues(tx, open))) {
       if (at > now) continue;
       await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "ResumeStream" });
@@ -278,7 +265,7 @@ function firstEffectOfEachStream(pending: readonly PendingEffect[]): PendingEffe
 function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
-    const open = await openIn(tx);
+    const open = await readOpenStreams(tx);
     const { effects, behind, takingNoPlace } = await readWhatMayGoOn(tx, open, underWay);
     const waiting = new Set(waitingForPlace(open, app.policy, now, new Set(underWay.keys()), takingNoPlace));
     return firstEffectOfEachStream(effects).filter(
@@ -316,7 +303,7 @@ export function nextWake(
   const since = looked ?? now;
   const short = seen.kind === "short";
   return app.store.transaction(async (tx) => {
-    const open = await addNamedStreamsToSnapshots(tx, await openIn(tx), app.policy);
+    const open = await addNamedStreamsToSnapshots(tx, await readOpenStreams(tx), app.policy);
     const { effects, behind, takingNoPlace, isQueueStopped } = await readWhatMayGoOn(tx, open, underWay);
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.

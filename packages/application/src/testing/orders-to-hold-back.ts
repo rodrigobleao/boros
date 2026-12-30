@@ -6,7 +6,9 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
+import { expect } from "vitest";
 import { handleCommand } from "../log/handle-command.ts";
+import { giveOrderToHoldBack, liftOrderToHoldBack } from "../orders/give-order.ts";
 import {
   MAX_STREAMS_NAMED_BY_DRAIN,
   type NewOrderToHoldBack,
@@ -73,4 +75,17 @@ export async function planStreamOf(app: TestApplication, origin: Origin, name: s
   const command = { type: "PlanStream", intent: "Sell books", plan: oneStep } as const;
   await app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
   return stream;
+}
+
+export async function drainOn(
+  app: TestApplication,
+  scope: ScopeOfOrder,
+  ...streams: readonly string[]
+): Promise<void> {
+  const { kind } = await giveOrderToHoldBack(app, scope, drainNaming(...streams));
+  expect(kind).toBe("given");
+}
+
+export async function liftDrainOn(app: TestApplication, scope: ScopeOfOrder): Promise<void> {
+  expect((await liftOrderToHoldBack(app, scope)).kind).toBe("lifted");
 }

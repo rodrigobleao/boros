@@ -145,6 +145,13 @@ export {
 } from "./policy/routing.ts";
 export { describeStepFailure } from "./retry/ladder.ts";
 export { findLastPartOfDivided, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
+export {
+  followNamesOfDrain,
+  type ReachOfDrain,
+  type StreamInReach,
+  type StreamThatMayBeHeld,
+  streamsHeldByDrains,
+} from "./scheduling/drain.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export {
   type EntryLine,

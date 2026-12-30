@@ -12,6 +12,7 @@ import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
+import { mayRehearsalStartUnderOrders } from "../orders/streams-held-by-orders.ts";
 import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -38,12 +39,15 @@ function rehearsalDueAt({ since, lastRehearsalNotPassedAt }: QueueStop, { revisi
 
 export async function readRehearsalsAhead(
   { projects, policy }: Pick<Application, "projects" | "policy">,
-  tx: Pick<WorkTransaction, "queueStopsOf">,
+  tx: Pick<WorkTransaction, "queueStopsOf" | "ordersToHoldBackOf" | "openStreams" | "eventsOf">,
 ): Promise<RehearsalAhead[]> {
   const ahead: RehearsalAhead[] = [];
   for (const project of projects.all()) {
-    const standing = (await tx.queueStopsOf(originOfProject(project))).filter(isQueueStopStanding);
-    ahead.push(...standing.map((stop) => ({ project, stop: stop.id, dueAt: rehearsalDueAt(stop, policy) })));
+    const origin = originOfProject(project);
+    for (const stop of (await tx.queueStopsOf(origin)).filter(isQueueStopStanding)) {
+      if (!(await mayRehearsalStartUnderOrders(tx, origin, policy))) continue;
+      ahead.push({ project, stop: stop.id, dueAt: rehearsalDueAt(stop, policy) });
+    }
   }
   return ahead;
 }

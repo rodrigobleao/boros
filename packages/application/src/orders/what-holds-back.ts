@@ -1,5 +1,6 @@
-import type { StreamId } from "@boros/kernel";
-import type { Origin, WorkTransaction } from "../ports.ts";
+import type { Application, Origin, WorkTransaction } from "../ports.ts";
+import { originOfProject } from "../project/origin-of-project.ts";
+import type { ProjectConfig } from "../project/project.ts";
 import { isOrderStanding, type OrderToHoldBack } from "./order-to-hold-back.ts";
 
 export type StandingDrain = Extract<OrderToHoldBack, { readonly kind: "drain" }>;
@@ -27,6 +28,10 @@ export async function readWhatHoldsBackProject(
   return drains.length > 0 ? { kind: "drain", drains } : { kind: "nothing" };
 }
 
-export function isStreamNamedByEveryDrain(stream: StreamId, drains: readonly StandingDrain[]): boolean {
-  return drains.every(({ streams }) => streams.includes(stream));
+export async function isProjectHeldBack(
+  { store }: Pick<Application, "store">,
+  project: ProjectConfig,
+): Promise<boolean> {
+  const holding = await store.transaction((tx) => readWhatHoldsBackProject(tx, originOfProject(project)));
+  return holding.kind !== "nothing";
 }

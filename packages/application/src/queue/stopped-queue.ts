@@ -2,6 +2,7 @@ import type { Stopped, StreamId, StreamSnapshot } from "@boros/kernel";
 import { workOf } from "../agent/work.ts";
 import { logOf } from "../log/log.ts";
 import type { Origin, PendingEffect, WorkTransaction } from "../ports.ts";
+import { nameProjectWithOrganization } from "../project/origin-of-project.ts";
 import { isQueueStopStanding } from "./queue-stop.ts";
 
 type OfProject = { readonly origin: Origin };
@@ -17,21 +18,17 @@ export type HeldByStoppedQueues = {
   readonly effects: ReadonlySet<PendingEffect>;
 };
 
-function nameProjectWithOrganization({ origin: { organization, project } }: OfProject): string {
-  return JSON.stringify([organization, project]);
-}
-
 export async function readStoppedQueues(
   tx: Pick<WorkTransaction, "queueStopsOf">,
   streams: readonly OfProject[],
 ): Promise<IsQueueStopped> {
-  const projects = new Map(streams.map((stream) => [nameProjectWithOrganization(stream), stream.origin]));
+  const projects = new Map(streams.map(({ origin }) => [nameProjectWithOrganization(origin), origin]));
   const stopped = new Set<string>();
   for (const [name, origin] of projects) {
     const stops = await tx.queueStopsOf(origin);
     if (stops.some(isQueueStopStanding)) stopped.add(name);
   }
-  return (stream) => stopped.has(nameProjectWithOrganization(stream));
+  return ({ origin }) => stopped.has(nameProjectWithOrganization(origin));
 }
 
 function reachesSetupOrGates(pending: PendingEffect): boolean {

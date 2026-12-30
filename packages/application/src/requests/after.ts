@@ -2,7 +2,6 @@ import {
   isParkedAsAfterEnded,
   type NamedStream,
   type Policy,
-  revisitAt,
   type StreamCommand,
   type StreamId,
   type StreamSnapshot,
@@ -10,7 +9,6 @@ import {
   waitOf,
 } from "@boros/kernel";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
-import { stoppedOf } from "../log/history.ts";
 import { type Log, logOf } from "../log/log.ts";
 import {
   type LogOfStream,
@@ -18,6 +16,7 @@ import {
   readStreamsBehindNames,
   streamsNamedUntilFirstStart,
 } from "../log/named-streams.ts";
+import { willBeTakenUpAgain } from "../log/open-streams.ts";
 import type { Troubles } from "../log/troubles.ts";
 import type { Application, Origin, StoredEvent, WorkTransaction } from "../ports.ts";
 
@@ -45,11 +44,6 @@ function orderNamedBeforeNaming<Read extends ReadStream>(
   };
   for (const each of open) addAfterNamedStreams(each);
   return ordered;
-}
-
-function willBeTakenUpAgain(history: readonly StoredEvent[], policy: Policy): boolean {
-  const stopped = stoppedOf(history);
-  return stopped !== undefined && revisitAt(stopped, policy) !== undefined;
 }
 
 function sayWhetherTakenUpAgain({ id, history, state }: LogOfStream, policy: Policy): NamedLog {
