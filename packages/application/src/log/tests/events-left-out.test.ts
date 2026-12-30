@@ -18,6 +18,7 @@ import { MemoryStore } from "../../testing/memory-store.ts";
 import { historyOfBodies, parked, planned, stored } from "../../testing/stored.ts";
 import * as readings from "../history.ts";
 import { streamsNamedUntilFirstStart } from "../named-streams.ts";
+import { refusalsNotRepeated } from "../refused-change.ts";
 import { madeBy } from "../who-ran.ts";
 
 const BOOKS = StreamIdSchema.parse("books");
@@ -72,7 +73,7 @@ const READINGS: Readonly<Record<string, Reading>> = {
     readings.changedNothing(history),
   ],
   refusals: (history) => [
-    readings.refusalsNotRepeated(history),
+    refusalsNotRepeated(history),
     gateRefusalBehindPark(history),
     readWholeChangeRefusedOnceSealed(TEST_PROJECT, history),
   ],

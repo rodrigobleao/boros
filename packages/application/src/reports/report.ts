@@ -11,7 +11,8 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { eventsUpToEntryIntoTrunk } from "../log/events-left-out.ts";
-import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "../log/history.ts";
+import { changedNothing, sessionsInPlace, stateOf, usageOf } from "../log/history.ts";
+import { refusalsNotRepeated } from "../log/refused-change.ts";
 import type { StoredEvent } from "../ports.ts";
 import { medianOf } from "../shared/median.ts";
 import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";

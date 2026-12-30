@@ -611,6 +611,7 @@ Gates that refuse the work are asked again on the same work before the refusal c
 A round that refused is asked again from the gates of this machine on, whichever part of it refused, but for the checks of the whole change, which are asked again alone.
 A check that fails now and then is not the work being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the trunk.
 A refusal that did not repeat stays in the log with what the check printed, is counted by the report, and is shown to whoever reviews the change, who judges whether the change is behind it.
+While the checks at the remote and the last gates before the trunk go on at the same time, a pass settles only the refusals of its own side: `refusalsNotRepeated` leaves the others open until their side ends.
 
 A run or a round of gates may leave processes behind.
 The port `UnderWay` ends what is left of all work that is over (`endProcessesLeftByEndedWork`), and says of one piece of work what was ended after it, ending and listing nothing (`processesEndedAfterWork`).
@@ -948,6 +949,8 @@ Without the field, and for the gates of a step, only the checks are awaited, and
 - A gate that could not run, an effect that was given up and a cancel park the stream, and once it is taken up again it asks for what had not passed.
 - An answer of the unheld round that the trunk moved, `rebased` or `conflict`, ends both rounds.
 - The stream holds a place until the unheld gates pass, and none while only the checks are left, and it keeps its turn in the line all along.
+- What is told of a refusal, to a run, an analyst or a person, names the side by the purpose of its `GatesFailed`, `integration` for the checks and `entry` for the unheld gates, since the state before it is the same for both.
+  The rounds told to an analyst hold what each side said under a title of its own, the pull request names both passes whichever came first, and `boros status` says which of the two the stream still waits for.
 
 A change that is committed is not started again.
 Once every step of a stream was sealed, checks at the remote or last gates before the trunk that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
@@ -1771,7 +1774,7 @@ A trunk that nobody waits for is not shown as red, since nobody looks whether it
 
 `boros status` says it on one line for each check that refuses a trunk so, right after the counts and the queues that are stopped, with how many streams wait now and what the check printed last.
 Its trouble is shown on that line alone, as for a stopped queue.
-Each stream that waits says there that it waits for the trunk, and by which check, in place of its status, and has no position in the line to the trunk.
+Each stream that waits says there that it waits for the trunk, and by which check, in place of its status, and has no position in the line to the trunk; one whose last gates before the trunk go on at the same time says that it waits for them too.
 The status and the summary take their words from `describeRedTrunkToOwner`, and the trouble from `describeRedTrunkAsFirstTold` beside it, which differs only in what it says of the first telling.
 All of it is read from the store at each call, by `listRedTrunksOf`, so the answer is the same before a boros that starts again asked anything, and when none is working.
 

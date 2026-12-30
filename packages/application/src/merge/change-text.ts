@@ -1,13 +1,7 @@
-import { type StreamId, totalTokens } from "@boros/kernel";
+import { areBothRoundsAwaited, isUnheldRoundBesideChecks, type StreamId, totalTokens } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
-import {
-  autonomyNamed,
-  ownOpening,
-  refusalsNotRepeated,
-  restingOn,
-  sessionsOf,
-  usageOf,
-} from "../log/history.ts";
+import { autonomyNamed, ownOpening, restingOn, sessionsOf, stateOf, usageOf } from "../log/history.ts";
+import { refusalsNotRepeated } from "../log/refused-change.ts";
 import type { StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { leaveOutComments } from "../shared/comments-in-intent.ts";
@@ -89,13 +83,24 @@ function sayCommitJudged({ commit }: PassedRound): string {
   return commit === undefined ? "" : ` at the commit ${commit}`;
 }
 
+function hadLastGatesPassedBeforeChecks(history: readonly StoredEvent[]): boolean {
+  const lastPass = history.findLastIndex(({ body }) => body.type === "GatesPassed");
+  const before = stateOf(history.slice(0, lastPass));
+  return isUnheldRoundBesideChecks(before) && !areBothRoundsAwaited(before);
+}
+
+function findStandingPassOfLastGates(history: readonly StoredEvent[]): PassedRound | undefined {
+  const passes = history.flatMap(({ body }) => (body.type === "GatesPassed" ? [body] : []));
+  const considered = hadLastGatesPassedBeforeChecks(history) ? passes.slice(0, -1) : passes;
+  const last = considered.at(-1);
+  return last?.purpose === "entry" ? last : undefined;
+}
+
 function entryGatesPassed(history: readonly StoredEvent[]): string[] {
-  const last = history.findLast(({ body }) => body.type === "GatesPassed")?.body;
-  if (last?.type !== "GatesPassed" || last.purpose !== "entry") return [];
-  const { gates = [] } = last;
-  if (gates.length === 0) return [];
+  const pass = findStandingPassOfLastGates(history);
+  if (pass?.gates === undefined || pass.gates.length === 0) return [];
   return [
-    `- The last gates before the trunk, which no sandbox held, that passed${sayCommitJudged(last)}: ${gatesShownUpToLimit(gates)}.`,
+    `- The last gates before the trunk, which no sandbox held, that passed${sayCommitJudged(pass)}: ${gatesShownUpToLimit(pass.gates)}.`,
   ];
 }
 

@@ -51,10 +51,14 @@ export function isUnheldRoundBesideChecks(state: StreamState): state is UnheldRo
   return state.status === "reverifying" && state.unheld !== undefined;
 }
 
+export function areBothRoundsAwaited(state: StreamState): state is UnheldRoundBesideChecks {
+  return isUnheldRoundBesideChecks(state) && !state.unheld.hasPassed;
+}
+
 export function isUnheldRoundAwaited(
   state: StreamState,
 ): state is StateIn<"proving"> | UnheldRoundBesideChecks {
-  return isIn(state, "proving") || (isUnheldRoundBesideChecks(state) && !state.unheld.hasPassed);
+  return isIn(state, "proving") || areBothRoundsAwaited(state);
 }
 
 export function leaveUnheldRoundAlone(

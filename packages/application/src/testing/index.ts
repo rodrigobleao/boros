@@ -1,4 +1,13 @@
 export {
+  CHECKS_AWAITED_ON_TOP,
+  logOfBodies,
+  logWithBothRounds,
+  PUT_ON_TOP,
+  SAID_BY_CHECKS,
+  SAID_BY_LAST_GATES,
+  UP_TO_BOTH_ROUNDS,
+} from "./both-rounds.ts";
+export {
   CALLS_FROM_THE_TRUNK_ON,
   CALLS_OF_A_LOCAL_ROUND,
   CALLS_OF_A_RUN,

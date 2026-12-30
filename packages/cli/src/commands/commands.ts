@@ -21,7 +21,9 @@ import {
 } from "@boros/application";
 import {
   ActorIdSchema,
+  areBothRoundsAwaited,
   type Hold,
+  isUnheldRoundBesideChecks,
   PlanSchema,
   StepPathsSchema,
   type StreamId,
@@ -152,6 +154,12 @@ const WHY_ANALYST_IS_ASKED = {
   ladder_end: "as its step used every try",
 } as const;
 
+function describeWaitOnTopOfTrunk(state: StreamState): string {
+  if (areBothRoundsAwaited(state))
+    return "waiting for the checks at the remote and for its last gates before the trunk";
+  return isUnheldRoundBesideChecks(state) ? "waiting for the checks at the remote" : state.status;
+}
+
 function describeState(state: StreamState, history: readonly StoredEvent[]): string {
   switch (state.status) {
     case "merged":
@@ -182,6 +190,8 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
       return "waiting for the checks at the remote of its whole change";
     case "assessing":
       return "assessing what it changed";
+    case "reverifying":
+      return describeWaitOnTopOfTrunk(state);
     case "proving":
       return "waiting for its last gates before the trunk";
     case "reviewing":

@@ -290,27 +290,6 @@ export function changedNothing(history: readonly StoredEvent[]): boolean {
   return assessed?.body.type === "ChangeAssessed" && assessed.body.files === 0;
 }
 
-/**
- * The refusals of the gates that were asked again and did not repeat: the same work passed in the
- * end. A check that does this does not always give the same answer. The policy allows more than one
- * new round, so every refusal of the unbroken run that ends in a pass counts, not only the last. A
- * run that ends in a refusal that counted is of work that was wrong, and none of it counts.
- */
-export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly StoredEvent[] {
-  const found: StoredEvent[] = [];
-  let doubted: StoredEvent[] = [];
-  for (const event of history.filter(({ body }) => body.type.startsWith("Gates"))) {
-    if (event.body.type === "GatesAskedAgain") {
-      doubted.push(event);
-      continue;
-    }
-    if (event.body.type === "GatesCouldNotRun") continue;
-    if (event.body.type === "GatesPassed") found.push(...doubted);
-    doubted = [];
-  }
-  return found;
-}
-
 function isChangeOfNameInPark(before: StreamState, { body }: StoredEvent): boolean {
   return isParkedAsAfterEnded(before) && body.type === "StreamParked" && body.reason === "after_ended";
 }

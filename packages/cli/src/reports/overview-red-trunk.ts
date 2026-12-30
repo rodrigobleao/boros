@@ -4,7 +4,7 @@ import {
   listRedTrunksOf,
   type RedTrunk,
 } from "@boros/application";
-import type { StreamId, StreamState } from "@boros/kernel";
+import { areBothRoundsAwaited, type StreamId, type StreamState } from "@boros/kernel";
 
 export async function listRedTrunksOfEveryProject(
   app: Pick<Application, "store" | "projects">,
@@ -21,6 +21,7 @@ export function describeWaitForTrunk(
   const red = redTrunks.find(({ streams }) => streams.includes(id));
   if (red === undefined) return undefined;
   const waiting = describeWaitForRedTrunk(red);
+  if (areBothRoundsAwaited(state)) return `${waiting}, and for its last gates before the trunk`;
   if (state.status !== "verifying") return waiting;
   return `${waiting}, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}`;
 }

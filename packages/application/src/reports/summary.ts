@@ -29,10 +29,10 @@ import {
   intentOfRequest,
   ownOpening,
   partOpenedBy,
-  refusalsNotRepeated,
   restingOn,
   stateOf,
 } from "../log/history.ts";
+import { refusalsNotRepeated } from "../log/refused-change.ts";
 import type { StoredEvent } from "../ports.ts";
 import { cutIntentToShow } from "../requests/intent-shown.ts";
 import {

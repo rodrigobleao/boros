@@ -1,4 +1,13 @@
-import { dollarsAndCents, type Finding, type Plan, type RunUsage } from "@boros/kernel";
+import {
+  ABSENT,
+  dollarsAndCents,
+  evolve,
+  type Finding,
+  isUnheldRoundBesideChecks,
+  type Plan,
+  type RunUsage,
+  type StreamState,
+} from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
 import { describeRefusal, listPartsOfDiagnosis } from "../briefs/failures-told.ts";
 import { ranBy } from "../log/who-ran.ts";
@@ -31,6 +40,9 @@ const PUT_ON_TRUNK =
   "The committed change was put on top of the trunk, which had taken other work, so its commits have other names since";
 
 const LAST_GATES = "The last gates before the trunk, asked of the whole change";
+
+const CHECKS_BESIDE_LAST_GATES =
+  "The checks at the project's remote, asked of the whole change at the same time as the last gates before the trunk";
 
 const AFTER_CLASH = ", once the trunk had taken other work that changed the same lines";
 
@@ -233,14 +245,32 @@ function planAfter(plan: Plan, body: Body): Plan {
   return body.type === "StreamReplanned" ? [...plan.slice(0, body.step), ...body.steps] : plan;
 }
 
+type RoundBeingTold = { readonly title: string; readonly lines: string[] };
+
+function openRoundOfChecksBeside(state: StreamState): RoundBeingTold | undefined {
+  return isUnheldRoundBesideChecks(state) ? { title: CHECKS_BESIDE_LAST_GATES, lines: [] } : undefined;
+}
+
+function isSaidOfIntegration(body: Body): boolean {
+  return "purpose" in body && body.purpose === "integration";
+}
+
 export function listRoundsOfWork(history: readonly StoredEvent[], told: ToldBesideRounds): Round[] {
-  const rounds: { title: string; lines: string[] }[] = [];
+  const rounds: RoundBeingTold[] = [];
+  let checksBesideLastGates: RoundBeingTold | undefined;
+  let state: StreamState = ABSENT;
   let plan: Plan = [];
   for (const event of history) {
+    state = evolve(state, event.body);
     const title = titleRoundOpenedBy(event.body, plan);
-    if (title !== undefined) rounds.push({ title, lines: [] });
+    if (title !== undefined) {
+      checksBesideLastGates = openRoundOfChecksBeside(state);
+      if (checksBesideLastGates !== undefined) rounds.push(checksBesideLastGates);
+      rounds.push({ title, lines: [] });
+    }
     const gained = describeWhatRoundGained(event, told);
-    if (gained !== undefined) rounds.at(-1)?.lines.push(gained);
+    const ofChecks = isSaidOfIntegration(event.body) ? checksBesideLastGates : undefined;
+    if (gained !== undefined) (ofChecks ?? rounds.at(-1))?.lines.push(gained);
     plan = planAfter(plan, event.body);
   }
   return rounds;
