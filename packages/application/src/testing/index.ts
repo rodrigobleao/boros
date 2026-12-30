@@ -31,6 +31,13 @@ export {
   testApplication,
 } from "./fakes.ts";
 export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
+export {
+  type AnswerToHeldCommand,
+  describeHolderOfCommands,
+  type FolderCommandsMayWrite,
+  type HolderOfCommandsUnderTest,
+  type LeftByFirstCommand,
+} from "./held-commands-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export type { ProcessLeftRunning } from "./left-by-work-contract.ts";

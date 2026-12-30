@@ -1,16 +1,14 @@
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join } from "node:path";
 import type { GateRequest, Isolation } from "@boros/application";
-import type { ExecSpec, ExecWrapper } from "@boros/jobs";
+import type { ExecSpec, ExecWrapper, HeldCommand } from "@boros/jobs";
 import { z } from "zod";
+import { HeldPaths, type KnownBeforeAnyCommand, type PathsOfJob } from "./held-paths.ts";
 
 /** The files a sandboxed command keeps in the folder of its job. */
 const SETTINGS_FILE = "sandbox.json";
 const TEMP_FOLDER = "tmp";
-
-/** The file that ties a workspace to its repository. No command of a gate may write it. */
-const WORKSPACE_LINK = ".git";
 
 /** The program that sets a variable for one command. It is named by its path, so no search path is needed. */
 const ENV_PROGRAM = "/usr/bin/env";
@@ -40,29 +38,6 @@ function keepSignalAsExitCode(command: string): string {
   return `{ ${command} 2>&3 3>&-; exit; } 3>&2 2>/dev/null`;
 }
 
-/** A sandbox matches the real path of a folder, so a path through a link is given both ways. */
-function bothNames(path: string): string[] {
-  try {
-    const real = realpathSync(path);
-    return real === path ? [path] : [path, real];
-  } catch {
-    return [path];
-  }
-}
-
-function liesInFolder(path: string, folder: string): boolean {
-  const way = relative(folder, path);
-  return way !== ".." && !way.startsWith(`..${sep}`);
-}
-
-function readableOutsideDenied(paths: readonly string[], denied: readonly string[]): string[] {
-  return paths.flatMap((path) => {
-    const names = bothNames(path);
-    const opensDenied = names.some((name) => denied.some((folder) => liesInFolder(name, folder)));
-    return opensDenied ? [] : names;
-  });
-}
-
 export type RoundToHold = Pick<GateRequest, "patch" | "repository">;
 
 /**
@@ -75,52 +50,42 @@ export function sandboxFor(
   isolation: Isolation,
   home: string,
   platform: NodeJS.Platform = process.platform,
+  known: KnownBeforeAnyCommand = {},
 ): (round: RoundToHold) => ExecWrapper {
-  return (round: RoundToHold) => sandboxForRound(isolation, home, platform, round);
+  const paths = new HeldPaths(isolation, home, known);
+  return (round: RoundToHold) => sandboxForRound(isolation, paths, platform, round);
+}
+
+function settingsOfRuntime(
+  isolation: Isolation,
+  paths: HeldPaths,
+  platform: NodeJS.Platform,
+  job: PathsOfJob,
+) {
+  const { denyRead, ...filesystem } = paths.openPathsForJob(job);
+  // why: bubblewrap mounts a folder opened to read above a writable one inside it, and binds the writable one again only over a denial of its own; held by "denies the temporary folder on Linux, and there only, so that it is bound to write above the folder of the job"
+  const boundAgainAboveItsJob = platform === "linux" ? [job.temp] : [];
+  return {
+    filesystem: { denyRead: [...denyRead, ...boundAgainAboveItsJob], ...filesystem },
+    network: {
+      allowedDomains: [...isolation.allowedDomains],
+      deniedDomains: [],
+      ...(isolation.localPorts ? { allowLocalBinding: true } : {}),
+    },
+  };
 }
 
 function sandboxForRound(
   isolation: Isolation,
-  home: string,
+  paths: HeldPaths,
   platform: NodeJS.Platform,
-  round: RoundToHold,
+  { patch, repository }: RoundToHold,
 ): ExecWrapper {
   const cli = runtimeCli();
-  const denied = isolation.deniedReadPaths.flatMap(bothNames);
-  return (spec: ExecSpec, dir: string): ExecSpec => {
+  return (spec: ExecSpec, dir: string): HeldCommand => {
     const temp = join(dir, TEMP_FOLDER);
-    mkdirSync(temp, { recursive: true });
     const settings = join(dir, SETTINGS_FILE);
-    const patch = round.patch === undefined ? [] : [round.patch];
-    const writable = [spec.cwd, temp, ...isolation.writablePaths].flatMap(bothNames);
-    // why: bubblewrap mounts a folder opened to read above a writable one inside it, and binds the writable one again only over a denial of its own; held by "denies the temporary folder on Linux, and there only, so that it is bound to write above the folder of the job"
-    const boundAgainAboveItsJob = platform === "linux" ? [temp] : [];
-    const { repository } = round;
-    const opened = [
-      spec.cwd,
-      dir,
-      repository,
-      ...isolation.readablePaths,
-      ...isolation.writablePaths,
-      ...patch,
-    ];
-    const unwritable = [join(spec.cwd, WORKSPACE_LINK), repository, ...patch, ...isolation.protectedPaths];
-    writeFileSync(
-      settings,
-      JSON.stringify({
-        filesystem: {
-          denyRead: [...bothNames(home), ...denied, ...boundAgainAboveItsJob],
-          allowRead: readableOutsideDenied(opened, denied),
-          allowWrite: writable,
-          denyWrite: unwritable.flatMap(bothNames),
-        },
-        network: {
-          allowedDomains: [...isolation.allowedDomains],
-          deniedDomains: [],
-          ...(isolation.localPorts ? { allowLocalBinding: true } : {}),
-        },
-      }),
-    );
+    const job = { workspace: spec.cwd, dir, temp, repository, patch };
     // The runtime takes one string and gives it to a shell, so every word is quoted here. It also
     // points the temporary folder at one of its own: the command gets the one it may write.
     const command = [ENV_PROGRAM, `TMPDIR=${temp}`, spec.program, ...spec.args].map(quoted).join(" ");
@@ -129,6 +94,9 @@ function sandboxForRound(
       env: { PATH: SYSTEM_PATH, ...spec.env },
       program: process.execPath,
       args: [cli, "--settings", settings, "-c", keepSignalAsExitCode(command)],
+      // why: a command that ended may have left a link in the place of a folder that it could write, and one that is asked for again only gives its answer; held by "leaves the disk as it is until the command is about to start"
+      makeFolderReady: () =>
+        writeFileSync(settings, JSON.stringify(settingsOfRuntime(isolation, paths, platform, job))),
     };
   };
 }

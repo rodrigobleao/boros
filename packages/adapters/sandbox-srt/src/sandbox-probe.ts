@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type Isolation, saidBy } from "@boros/application";
 import { type ExecWrapper, runCommand } from "@boros/jobs";
 import {
@@ -126,7 +126,8 @@ async function probeWithParts(
   }
   const listener = await listen(word);
   try {
-    const hold = sandbox(isolation, home, platform)({ repository });
+    const known = { foldersRelativePathsStartIn: [resolve(), layout.workspace] };
+    const hold = sandbox(isolation, home, platform, known)({ repository });
     const holdCommand = holderOfCommands(layout, hold, runJob);
     const attempts = attemptAtEachFence(layout, listener, word);
     const opened = fencesOpenedByPolicy(isolation, home, platform);

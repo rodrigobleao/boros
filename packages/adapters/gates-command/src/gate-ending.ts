@@ -1,6 +1,7 @@
 import type { EndingOfGate, GateOfRound, GateSpec, OutcomeOfGateNotPassed } from "@boros/application";
-import type { ExecResult } from "@boros/jobs";
+import { type ExecResult, PathLeadsElsewhere } from "@boros/jobs";
 import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { didGatePass } from "./gate-folder.ts";
 import { beginningOfOutput, endOfOutput } from "./gate-output.ts";
 
 const SIGNAL_EXIT_CODE_BASE = 128;
@@ -53,7 +54,7 @@ function describeGateThatCouldNotRun(beginningOfItsOutput: string, words: string
   return `${words}\n${printed}`.slice(0, MAX_GATE_DETAIL_CHARS).trimEnd();
 }
 
-export async function outcomeOfGateNotPassed(
+async function outcomeOfGateNotPassed(
   gate: GateOfRound,
   result: ExecResult,
   outputFile: string,
@@ -66,4 +67,19 @@ export async function outcomeOfGateNotPassed(
   }
   const detail = describeGateThatFailed(await endOfOutput(outputFile), words);
   return { kind: "failed", gate: gate.name, detail };
+}
+
+export async function outcomeUnlessGatePassed(
+  gate: GateOfRound,
+  outputFile: string,
+  runGate: () => Promise<ExecResult>,
+): Promise<OutcomeOfGateNotPassed | undefined> {
+  try {
+    const result = await runGate();
+    return didGatePass(result) ? undefined : await outcomeOfGateNotPassed(gate, result, outputFile);
+  } catch (failure) {
+    if (!(failure instanceof PathLeadsElsewhere)) throw failure;
+    const detail = failure.message.slice(0, MAX_GATE_DETAIL_CHARS);
+    return { kind: "could_not_run", gate: gate.name, detail };
+  }
 }

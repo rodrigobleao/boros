@@ -45,11 +45,10 @@ import {
   subjectOfTemporaryFoldersOfRound,
   TemporaryFolderRefused,
 } from "./folders-of-unheld-gate.ts";
-import { outcomeOfGateNotPassed } from "./gate-ending.ts";
+import { outcomeUnlessGatePassed } from "./gate-ending.ts";
 import { gatherEvidence } from "./gate-evidence.ts";
 import {
   ASKED_FILE,
-  didGatePass,
   findFailedGate,
   letOwnerRemoveFolder,
   listWhatFoldersAreAsked,
@@ -58,8 +57,7 @@ import {
   readTextIfThere,
   writeWhatGateIsAsked,
 } from "./gate-folder.ts";
-import { endOfOutput } from "./gate-output.ts";
-import { didProbePrintItsWord, PROBE } from "./gate-probe.ts";
+import { doesProbeWorkIn, PROBE } from "./gate-probe.ts";
 import { tellTimeOfGate } from "./gate-times.ts";
 import { variablesOfBorosNamed } from "./gate-variables.ts";
 
@@ -222,20 +220,20 @@ export class CommandGates implements GateRunner {
         return { kind: "failed", gate: gate.name, detail: "The gate has no command.", indexInRound, times };
       refuseToStartOnceGivenUp(gate, isGivenUp);
       const command = { program, args, timeoutMs: gate.timeoutMs };
-      const result = await this.runGateOfRound({ request, gate, dir, command, hold });
-      times.push(tellTimeOfGate(gate, indexInRound, result));
-      if (didGatePass(result)) continue;
-      return { ...(await outcomeOfGateNotPassed(gate, result, join(dir, OUTPUT_FILE))), indexInRound, times };
+      const runGate = async () => {
+        const result = await this.runGateOfRound({ request, gate, dir, command, hold });
+        times.push(tellTimeOfGate(gate, indexInRound, result));
+        return result;
+      };
+      const outcome = await outcomeUnlessGatePassed(gate, join(dir, OUTPUT_FILE), runGate);
+      if (outcome !== undefined) return { ...outcome, indexInRound, times };
     }
     return { kind: "passed", times };
   }
 
   private async doesProbeWork(request: GateRequest, gate: GateOfRound, dir: string): Promise<boolean> {
     const hold = this.options.wrap?.(request);
-    const result = await this.runForGate({ request, gate, dir, command: PROBE, hold });
-    if (!result)
-      throw new Error(`The probe for the gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
-    return didGatePass(result) && didProbePrintItsWord(await endOfOutput(join(dir, OUTPUT_FILE)));
+    return doesProbeWorkIn(dir, gate, () => this.runForGate({ request, gate, dir, command: PROBE, hold }));
   }
 
   async evidenceOfFailedGate(

@@ -67,13 +67,33 @@ type Asked = {
 function askedOfTheRuntime({ round, env = {}, evidence: above = evidence, platform }: Asked = {}) {
   const dir = join(above, `job-${++jobs}`);
   const spec = { program: "/usr/bin/true", args: [], cwd: workspace, env, timeoutMs: 1_000 };
-  const { program, args } = sandboxFor(isolation, home, platform)({ repository, ...round })(spec, dir);
+  const held = sandboxFor(isolation, home, platform)({ repository, ...round })(spec, dir);
+  held.makeFolderReady?.();
+  const { program, args } = held;
   const { filesystem } = AskedSchema.parse(JSON.parse(readFileSync(join(dir, "sandbox.json"), "utf8")));
   const settings = join(dir, "sandbox.json");
   return { dir, temp: join(dir, "tmp"), filesystem, program, args, settings };
 }
 
 describe("what a gate asks of the sandbox runtime", () => {
+  it.each([
+    { localPorts: false, ofPorts: {} },
+    { localPorts: true, ofPorts: { allowLocalBinding: true } },
+  ])(
+    "reaches only the hosts of the isolation, and binds ports when that is $localPorts",
+    ({ localPorts, ofPorts }) => {
+      const dir = join(evidence, `job-${++jobs}`);
+      const spec = { program: "/usr/bin/true", args: [], cwd: workspace, env: {}, timeoutMs: 1_000 };
+      const opened = { ...isolation, allowedDomains: ["registry.npmjs.org"], localPorts };
+      sandboxFor(opened, home)({ repository })(spec, dir).makeFolderReady?.();
+      expect(JSON.parse(readFileSync(join(dir, "sandbox.json"), "utf8"))).toMatchObject({
+        filesystem: {},
+        network: { allowedDomains: ["registry.npmjs.org"], deniedDomains: [], ...ofPorts },
+      });
+      expect(readFileSync(join(dir, "sandbox.json"), "utf8").includes("allowLocalBinding")).toBe(localPorts);
+    },
+  );
+
   it("starts the command line of the runtime with the settings of its job and the command as one text", () => {
     const { program, args, settings } = askedOfTheRuntime({ round: { patch } });
     expect(program).toBe(process.execPath);

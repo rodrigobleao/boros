@@ -1,4 +1,9 @@
+import { join } from "node:path";
+import type { GateSpec } from "@boros/application";
+import { type ExecResult, OUTPUT_FILE, PathLeadsElsewhere } from "@boros/jobs";
 import { MS_PER_SECOND } from "@boros/kernel";
+import { didGatePass } from "./gate-folder.ts";
+import { endOfOutput } from "./gate-output.ts";
 
 const PROBE_TIMEOUT_MS = 30 * MS_PER_SECOND;
 
@@ -19,6 +24,22 @@ export const PROBE = {
   timeoutMs: PROBE_TIMEOUT_MS,
 };
 
-export function didProbePrintItsWord(output: string): boolean {
+function didProbePrintItsWord(output: string): boolean {
   return output.includes(WORD_OF_THE_PROBE);
+}
+
+export async function doesProbeWorkIn(
+  dir: string,
+  gate: GateSpec,
+  runProbe: () => Promise<ExecResult | undefined>,
+): Promise<boolean> {
+  try {
+    const result = await runProbe();
+    if (!result)
+      throw new Error(`The probe for the gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
+    return didGatePass(result) && didProbePrintItsWord(await endOfOutput(join(dir, OUTPUT_FILE)));
+  } catch (failure) {
+    if (failure instanceof PathLeadsElsewhere) return false;
+    throw failure;
+  }
 }

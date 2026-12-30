@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   type Finding,
   findingOfRehearsal,
+  type GateRunner,
   type Installed,
   type Isolation,
   listenForStop,
@@ -22,7 +23,7 @@ import { makeDataFolder } from "../installation/folders.ts";
 import { type Holder, takeRehearsalLock, workingIn } from "../installation/instance-lock.ts";
 import { IDS } from "../shared/ids.ts";
 import { TroublesSaidOnce } from "../shared/troubles.ts";
-import { makeWorkspacesAndGates } from "./compose.ts";
+import { makeWorkspacesAndGates, makeWorkspacesOfDataFolder } from "./compose.ts";
 
 const FOLDERS_OF_WORKSPACES_AND_GATES_DEEPEST_FIRST = [
   join(WORKSPACES_FOLDER, EXPORTS_FOLDER),
@@ -99,7 +100,8 @@ async function removeFoldersAfterWork(
 }
 
 async function rehearseProject(
-  { dataDir, projects, isolation, troubles, stop }: RehearsalsToMake,
+  { dataDir, troubles, stop }: RehearsalsToMake,
+  gates: GateRunner,
   project: ProjectConfig,
 ): Promise<Rehearsal> {
   if (stop.isTold()) return { kind: "not_begun" };
@@ -110,13 +112,7 @@ async function rehearseProject(
   }
   // why: a boros may have started while the project before was rehearsed, and its locks are not to be removed; held by "leaves the lock of a boros that started while the project before was rehearsed"
   const otherBoros = (await workingIn(dataDir)) === undefined ? undefined : "may be at work";
-  const { workspaces, gates } = makeWorkspacesAndGates({
-    dataDir,
-    projects,
-    isolationOfPolicy: isolation,
-    troubles,
-    otherBoros,
-  });
+  const workspaces = makeWorkspacesOfDataFolder({ dataDir, troubles, otherBoros });
   return rehearseTrunk({ workspaces, gates, ids: IDS }, project, stop.told);
 }
 
@@ -124,15 +120,17 @@ async function rehearseUnderLock(
   rehearsals: RehearsalsToMake,
   tell: (finding: Finding) => void,
 ): Promise<void> {
-  const { dataDir, projects } = rehearsals;
+  const { dataDir, projects, isolation } = rehearsals;
   const lock = await takeRehearsalLock(dataDir);
   if (lock.status === "held") return tell(tellRehearsalUnderWay(lock.holder));
   const folders = FOLDERS_OF_WORKSPACES_AND_GATES_DEEPEST_FIRST.map((name) => join(dataDir, name));
   const missing = folders.filter((folder) => !existsSync(folder));
   try {
     await removeFoldersAfterWork(missing, async () => {
+      // why: the gates learn where each folder leads when they are made, and a gate of the project before may have left a link there; held by "is not started once $folder became a link while the project before was rehearsed"
+      const { gates } = makeWorkspacesAndGates({ dataDir, projects, isolationOfPolicy: isolation });
       for (const project of projects) {
-        tell(findingOfRehearsal(await rehearseProject(rehearsals, project), project));
+        tell(findingOfRehearsal(await rehearseProject(rehearsals, gates, project), project));
       }
     });
   } finally {

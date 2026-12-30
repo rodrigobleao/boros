@@ -1181,11 +1181,14 @@ How that one ended says whether it refused the work or could not run, which says
 
 - A command whose program the system could not start could not run.
 
+- A command that is not started, because a folder it may write leads elsewhere, could not run, and is told by the folder and what to do about it.
+  Only a command that is about to start is judged so: one that ended gives its answer when the round is asked again, and one that still runs is waited for.
+
 - Every other end but zero refuses the work, also with nothing printed.
   A program that a shell, the sandbox or a container did not find is such an end: they started, and end with 127.
 
 A refusal is told by the end of the output, which says which check failed, and then how the command ended.
-A command that could not run is told by how it ended and then the beginning of its output, which says why a program never got going, or that it printed nothing.
+Any other command that could not run is told by how it ended and then the beginning of its output, which says why a program never got going, or that it printed nothing.
 
 This holds in the sandbox and in a container too.
 The runtime of the sandbox ends with 0 when its command was ended by `SIGTERM` or `SIGINT`, and with 1 for any other signal, so the adapter has a shell stay beside the command and end with 128 plus the number of the signal.
@@ -1208,7 +1211,7 @@ The port of the gates can be asked for more once a round ended at a gate that di
   What becomes of a stream follows from the round alone.
 - A gate could not run when it never started, or when its shell could not find or execute its command, which the shell says by ending with 126 or 127.
 - Any other gate that did not pass, one that a signal ended or that went past its time limit included, is told apart by a probe: a small command of boros, held as the gate was, in a job folder of the same kind and with the same environment, that writes a file in its temporary folder, reads it and prints it.
-  When the probe cannot do that, no command could, and the gate is told as one that could not run; when it can, the gate ran and failed.
+  When the probe cannot do that, or is itself not started because a folder leads elsewhere, no command could, and the gate is told as one that could not run; when it can, the gate ran and failed.
   The probe runs only when the evidence is asked for, and once for each time that the gate ran.
 - A gate in a container needs no probe: Docker says by 125, 126 or 127 that the command did not run.
 - What the sandbox refused is told by quoting the lines of the output that name a refusal of the system or are a message of the sandbox program, and only for a gate that something held.
@@ -1290,6 +1293,7 @@ Once the order to stop has come it begins no other project: nothing is read or w
 It knows nothing of the command line, so any part of boros may call it.
 
 - Its workspaces and its gates are the ones of `makeWorkspacesAndGates`, so nothing opens the database.
+  The gates are made once, before the first project, so the places that they learned hold for every project after it, whatever a gate of one before left there; the workspaces are made for each project.
 - It takes the lock of a rehearsal.
   When a living process holds that lock, the answer is one finding that names the process, and nothing is touched.
 - It takes no lock of the boros that works in the data folder, and asks before each project whether there is one.
@@ -2234,6 +2238,16 @@ They write neither the repository nor the patch, whatever the policy opens to wr
 The folders of other jobs and the repositories of other projects stay closed.
 A path that lies in a denied one is not opened, and a denied path inside an opened folder stays denied.
 Outside the home a gate reads whatever is not denied.
+A command that wrote a folder may have left a link in its place, so where each folder leads is learned once, before any command runs: when the gates of a data folder are made, for every path that the policy opens to write, for the folders of the workspaces and of the evidence, and for every path to read, denied or protected that goes through one of those.
+A relative path is learned in both of its readings, from the folder where boros was started and from a workspace, and never at the first command, since a run may have left a link there before any gate.
+A denied or protected path that lies in the workspace is closed by its name alone, since the workspace is of its stream and its files may be links.
+The settings of the sandbox are made from those places, and never from where a name leads later; a path to read, denied or protected that goes through none of them is looked up before each command, since no command can change it.
+Right before a command starts, each of the paths that it is opened or that are closed to it, the home, the repository and the patch of its round included when they go through such a folder, must still lead to its place, and the workspace and the temporary folder of the job must be real folders at theirs.
+Otherwise the command is not started, and the round ends as one that could not run, with a detail that begins with the folder and says what to do; for a folder of the policy the words are the same for every stream.
+A link that was there when the places were learned keeps working, one of the system such as `/tmp` on macOS or one of the owner; a folder that is not there yet has the place of the nearest folder above it and the rest, and a link that leads nowhere has the place where it points.
+A path whose links go in a circle, or that lies below a folder that boros may not look in, has no place, and no command starts that would be opened it, or that it is closed to when it goes through such a folder.
+The places are known while one boros lives: one that is started again learns them anew, from what the earlier one left.
+Finding a place and judging a folder are in `packages/jobs/src/places-of-paths.ts`, since every adapter that holds a command may import it, and whatever holds commands answers one suite, `describeHolderOfCommands`: after a command changed a folder, the next is refused by the name of that folder, or given exactly what the first was.
 With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
 Whether this machine can hold a gate in the sandbox is found out by one probe, `probeSandbox` in `packages/adapters/sandbox-srt/src/sandbox-probe.ts`, which holds six commands there as a gate is held, all at the same time.

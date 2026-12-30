@@ -15,11 +15,13 @@ export const ExecSpecSchema = z.object({
 });
 export type ExecSpec = z.infer<typeof ExecSpecSchema>;
 
+export type HeldCommand = ExecSpec & { readonly makeFolderReady?: (() => void) | undefined };
+
 /**
  * Something that changes how a command is run without changing what it does, such as putting it in a
  * sandbox. It may keep files of its own in the folder of the job.
  */
-export type ExecWrapper = (spec: ExecSpec, dir: string) => ExecSpec;
+export type ExecWrapper = (spec: ExecSpec, dir: string) => HeldCommand;
 
 /** How the command ended. `startError` says why it could not start at all. */
 export const ExecResultSchema = z.object({
@@ -48,10 +50,9 @@ export function nodeJob(script: string, args: readonly string[]): { program: str
  */
 export async function runCommand(
   dir: string,
-  spec: ExecSpec,
+  { makeFolderReady, ...spec }: HeldCommand,
   slowestPollMs?: number,
   sharedStop?: string,
-  makeFolderReady?: () => void,
 ): Promise<ExecResult | undefined> {
   const before = await inspectJob(dir);
   if (before.state === "absent" || before.state === "lost") {

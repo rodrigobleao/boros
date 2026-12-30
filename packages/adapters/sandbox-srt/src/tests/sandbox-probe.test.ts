@@ -67,6 +67,13 @@ describe("the probe of a sandbox", () => {
     }
   });
 
+  it("starts its commands also when the policy opens a relative path that lies beside the workspace", async () => {
+    const opensBeside = IsolationSchema.parse({ writablePaths: ["../shared"] });
+    const { asked } = await probePlayed(newScratch(), opensBeside);
+    expect(asked).toHaveLength(6);
+    for (const { dir } of asked) expect(existsSync(join(dir, "sandbox.json"))).toBe(true);
+  });
+
   it("has a workspace that is a worktree of a bare repository and has a tracked file", async () => {
     const scratch = newScratch();
     await probePlayed(scratch, isolation);

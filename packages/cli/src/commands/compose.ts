@@ -16,7 +16,7 @@ import {
 import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
-import { nodeJob } from "@boros/jobs";
+import { learnPlacesOfPaths, nodeJob } from "@boros/jobs";
 import { InstantSchema, type Policy, type StartConditions } from "@boros/kernel";
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
@@ -95,7 +95,7 @@ type DataFolderToWorkIn = {
   readonly dataDir: string;
   readonly projects: readonly ProjectConfig[];
   readonly isolationOfPolicy: Isolation;
-  readonly troubles?: Troubles;
+  readonly troubles?: Troubles | undefined;
   readonly otherBoros?: OtherBoros | undefined;
 };
 
@@ -104,6 +104,15 @@ type WorkspacesAndGates = {
   readonly gates: CommandGates;
   readonly isolation: Isolation;
 };
+
+export function makeWorkspacesOfDataFolder({
+  dataDir,
+  troubles,
+  otherBoros,
+}: Pick<DataFolderToWorkIn, "dataDir" | "troubles" | "otherBoros">): GitWorkspaces {
+  const workspacesDir = join(dataDir, WORKSPACES_FOLDER);
+  return new GitWorkspaces(workspacesDir, undefined, undefined, undefined, troubles, otherBoros);
+}
 
 export function makeWorkspacesAndGates(
   { dataDir, projects, isolationOfPolicy, troubles, otherBoros }: DataFolderToWorkIn,
@@ -119,12 +128,17 @@ export function makeWorkspacesAndGates(
     readable: readableOnThisMachine(machine.execPath, machine.home),
   });
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
-  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation, machine.home) } : {};
+  const evidenceDir = join(dataDir, EVIDENCE_FOLDER);
+  const known = {
+    places: learnPlacesOfPaths([join(dataDir, WORKSPACES_FOLDER), evidenceDir]),
+    foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
+  };
+  const wrap = sandboxFor(isolation, machine.home, process.platform, known);
+  const held = isolation.gates === "sandboxed" ? { wrap } : {};
   const inContainer = { check: checkContainer, wrap: containerFor };
-  const workspacesDir = join(dataDir, WORKSPACES_FOLDER);
   return {
-    workspaces: new GitWorkspaces(workspacesDir, undefined, undefined, undefined, troubles, otherBoros),
-    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer, troubles }),
+    workspaces: makeWorkspacesOfDataFolder({ dataDir, troubles, otherBoros }),
+    gates: new CommandGates(evidenceDir, { ...held, inContainer, troubles }),
     isolation,
   };
 }

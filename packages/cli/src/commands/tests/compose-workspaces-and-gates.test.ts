@@ -22,7 +22,6 @@ import { RecordedTroubles } from "@boros/application/testing";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "@boros/workspace-git/testing";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import { settingsFrom } from "../../installation/settings.ts";
 import { makeWorkspacesAndGates } from "../compose.ts";
 
@@ -61,14 +60,6 @@ function isolationWritten(isolation: Readonly<Record<string, unknown>> = {}): Is
 function makeOnChosenMachine(isolationOfPolicy: Isolation) {
   return makeWorkspacesAndGates({ dataDir, projects, isolationOfPolicy }, MACHINE);
 }
-
-const HeldSchema = z.object({
-  filesystem: z.object({
-    denyRead: z.array(z.string()),
-    allowRead: z.array(z.string()),
-    denyWrite: z.array(z.string()),
-  }),
-});
 
 async function folderOfGateInStoppedRound(
   isolationOfPolicy: Isolation,
@@ -187,23 +178,6 @@ describe("the gates of a data folder", () => {
         wrong: [expect.stringContaining(inItsPlace)],
       },
     ]);
-  });
-
-  it("are held in a sandbox that closes the home of the machine and opens its Node", async () => {
-    const dir = await folderOfGateInStoppedRound(isolationWritten());
-    const { filesystem } = HeldSchema.parse(JSON.parse(readFileSync(join(dir, "sandbox.json"), "utf8")));
-    expect(filesystem.denyRead).toEqual(
-      expect.arrayContaining(["/home/ana", "/home/ana/.ssh", join(dataDir, "boros.db")]),
-    );
-    expect(filesystem.allowRead).toContain("/home/ana/.nodes/24");
-  });
-
-  it("are all kept from writing in the repository of any project", async () => {
-    const dir = await folderOfGateInStoppedRound(isolationWritten());
-    const { filesystem } = HeldSchema.parse(JSON.parse(readFileSync(join(dir, "sandbox.json"), "utf8")));
-    expect(new Set(filesystem.denyWrite)).toEqual(
-      new Set(["/workspaces/stream-1/.git", "/repositories/shop.git", "/repositories/blog.git"]),
-    );
   });
 
   it("are asked as they are, in no sandbox, when the policy says they run open", async () => {

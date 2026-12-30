@@ -68,6 +68,7 @@ export function runnerThatPlays(sandbox: PlayedSandbox) {
   const asked: AskedJob[] = [];
   const runJob: JobRunner = async (dir, command) => {
     asked.push({ dir, command });
+    command.makeFolderReady?.();
     const home = join(dir, "..", "..");
     const { output, result, leaves } = sandbox[JobOfProbeSchema.parse(basename(dir))];
     const word = readFileSync(join(home, "unopened.txt"), "utf8");
@@ -97,8 +98,9 @@ export async function probePlayed(scratch: string, isolation: Isolation, parts: 
 
 export const holdNothing: PartsOfProbe["sandbox"] = () => () => (command) => command;
 
-export const runWithNoJob: JobRunner = async (dir, { program, args, cwd, env }) => {
+export const runWithNoJob: JobRunner = async (dir, { program, args, cwd, env, makeFolderReady }) => {
   mkdirSync(dir, { recursive: true });
+  makeFolderReady?.();
   const output = openSync(join(dir, OUTPUT_FILE), "w");
   try {
     const child = spawn(program, args, { cwd, env, stdio: ["ignore", output, output] });

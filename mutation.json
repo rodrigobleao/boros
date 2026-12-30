@@ -33,6 +33,7 @@
     "packages/adapters/notices-webhook/src/tests/contract.test.ts",
     "packages/adapters/notices-webhook/src/tests/webhook-notifier.test.ts",
     "packages/adapters/runtime-process/**",
+    "packages/adapters/sandbox-srt/src/tests/held-commands-in-sandbox.test.ts",
     "packages/adapters/sandbox-srt/src/tests/job-and-repository.test.ts",
     "packages/adapters/sandbox-srt/src/tests/killed-look.test.ts",
     "packages/adapters/sandbox-srt/src/tests/probe-listener.test.ts",

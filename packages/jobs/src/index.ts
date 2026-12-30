@@ -23,6 +23,7 @@ export {
   type ExecSpec,
   ExecSpecSchema,
   type ExecWrapper,
+  type HeldCommand,
   nodeJob,
   runCommand,
 } from "./exec.ts";
@@ -36,4 +37,13 @@ export {
 export type { LostStart } from "./lost-starts.ts";
 export { lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
+export {
+  followPathToItsPlace,
+  type KnownPlaces,
+  learnPlacesOfPaths,
+  type PathHeldToPlace,
+  PathLeadsElsewhere,
+  refusePathThatLeadsElsewhere,
+  refuseWhatIsNoRealFolder,
+} from "./places-of-paths.ts";
 export { killGroup, ownStart, startOf } from "./process-table.ts";

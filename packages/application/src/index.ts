@@ -6,6 +6,7 @@ export {
   WaitGivenUp,
 } from "./agent/closing.ts";
 export { FILES_OF_EACH_BRIEF } from "./agent/files-of-briefs.ts";
+export { foldPathName } from "./agent/path-names.ts";
 export {
   type EffectRef,
   type Isolation,

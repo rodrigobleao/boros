@@ -89,9 +89,12 @@ export async function runInFoldersOfUnheldGate(
   slowestPollMs: number | undefined,
   sharedStop: string,
 ): Promise<ExecResult | undefined> {
-  const inItsFolders = { ...spec, env: { ...spec.env, ...foldersOfUnheldGate(folderOfGate) } };
-  const makeFolders = () => makeFoldersOfUnheldGate(folderOfGate);
-  const result = await runCommand(folderOfGate, inItsFolders, slowestPollMs, sharedStop, makeFolders);
+  const inItsFolders = {
+    ...spec,
+    env: { ...spec.env, ...foldersOfUnheldGate(folderOfGate) },
+    makeFolderReady: () => makeFoldersOfUnheldGate(folderOfGate),
+  };
+  const result = await runCommand(folderOfGate, inItsFolders, slowestPollMs, sharedStop);
   await removeTemporaryFolderOfEndedGate(folderOfGate);
   return result;
 }

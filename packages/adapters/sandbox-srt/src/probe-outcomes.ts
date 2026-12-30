@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { saidBy } from "@boros/application";
-import { type ExecResult, type ExecSpec, OUTPUT_FILE } from "@boros/jobs";
+import { type ExecResult, type HeldCommand, OUTPUT_FILE } from "@boros/jobs";
 
 const TOLD_END_OF_OUTPUT_CHARS = 2_000;
 
 export const LINE_OF_STARTED_COMMAND = "the command of the probe started";
 
-export type JobRunner = (dir: string, command: ExecSpec) => Promise<ExecResult | undefined>;
+export type JobRunner = (dir: string, command: HeldCommand) => Promise<ExecResult | undefined>;
 
 type AsItShouldBe = { readonly kind: "as-it-should-be" };
 
@@ -53,7 +53,7 @@ function readOutputOfJob(dir: string): string {
 export async function waitForEndingOfCommand(
   runJob: JobRunner,
   dir: string,
-  command: ExecSpec,
+  command: HeldCommand,
 ): Promise<EndingOfCommand> {
   try {
     const result = await runJob(dir, command);

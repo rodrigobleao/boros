@@ -128,11 +128,11 @@ describe("a command run as a job", () => {
   it("has its folder made ready before each start, and neither when it already ran nor once it was stopped", async () => {
     const dir = newFolder();
     let timesMadeReady = 0;
-    const asked = () =>
-      runCommand(dir, script('console.log("ran")'), undefined, undefined, () => {
-        timesMadeReady += 1;
-        appendFileSync(join(dir, OUTPUT_FILE), "ready\n");
-      });
+    const makeFolderReady = () => {
+      timesMadeReady += 1;
+      appendFileSync(join(dir, OUTPUT_FILE), "ready\n");
+    };
+    const asked = () => runCommand(dir, { ...script('console.log("ran")'), makeFolderReady });
     await asked();
     await asked();
     expect(timesMadeReady).toBe(1);
@@ -204,7 +204,7 @@ describe("a job that was killed", () => {
     const makeFolderReady = () => {
       completeEndingsWhenMadeReady = countEndedProcessesOfEachStart(dir).length;
     };
-    const next = await runCommand(dir, script("process.exit(0)"), undefined, undefined, makeFolderReady);
+    const next = await runCommand(dir, { ...script("process.exit(0)"), makeFolderReady });
     expect(next).toMatchObject({ exitCode: 0, timedOut: false });
     expect(completeEndingsWhenMadeReady).toBe(1);
     expect(await gone(orphan)).toBe(true);
