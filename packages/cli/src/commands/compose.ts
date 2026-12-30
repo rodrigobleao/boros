@@ -33,6 +33,7 @@ import { withGitHub } from "../installation/issues.ts";
 import { policyHashOf } from "../installation/policy-hash.ts";
 import {
   deniedOnThisMachine,
+  foldersRelativePathsStartIn,
   isolationOn,
   loadSettings,
   readableOnThisMachine,
@@ -108,12 +109,15 @@ export function makeWorkspacesAndGates(
   { dataDir, projects, isolationOfPolicy, troubles, otherBoros }: DataFolderToWorkIn,
   machine: Machine = { home: homedir(), execPath: process.execPath },
 ): WorkspacesAndGates {
+  // why: a round names only the repository of its own project, and a gate may not write the one of another project either; held by "are each opened the repository of their own project to read and not the one of another, and may write neither"
+  const repositories = projects.map((each) => each.repository);
   const onThisMachine = isolationOn(isolationOfPolicy, {
+    home: machine.home,
+    foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
+    repositories,
     denied: deniedOnThisMachine(machine.home, dataDir),
     readable: readableOnThisMachine(machine.execPath, machine.home),
   });
-  // why: a round names only the repository of its own project, and a gate may not write the one of another project either; held by "are each opened the repository of their own project to read and not the one of another, and may write neither"
-  const repositories = projects.map((each) => each.repository);
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation, machine.home) } : {};
   const inContainer = { check: checkContainer, wrap: containerFor };

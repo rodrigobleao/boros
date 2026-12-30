@@ -9,6 +9,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { PART_OF_BOROS_JSON_SCHEMA, PartOfBorosAnswerSchema } from "./part-of-boros-answer.ts";
+import { foldPathName, HOME_AS_WRITTEN_IN_PATH, listNamesOfPath, type PlacesOfPaths } from "./path-names.ts";
 import { FetchesSchema } from "./run-fetches.ts";
 
 /**
@@ -63,7 +64,7 @@ function opensNothingDenied({ readablePaths, deniedReadPaths }: Reading): boolea
  * What the work of an agent may touch, whatever the vendor of its runtime. Each runtime turns this
  * into its own sandbox. The workspace of the run is always writable and is not listed here.
  */
-export const IsolationSchema = z
+const IsolationShapeSchema = z
   .strictObject({
     /** Folders a run may write besides its workspace, such as the cache of a package manager. */
     writablePaths: z.array(PathSchema).max(MAX_LISTED).default([]),
@@ -100,8 +101,46 @@ export const IsolationSchema = z
   .refine(opensNothingDenied, {
     path: ["readablePaths"],
     message: "A path that a run may read holds, or lies in, one that no run may read.",
-  })
-  .readonly();
+  });
+
+type PlacesOfMachine = PlacesOfPaths & { readonly repositories: readonly string[] };
+
+function explainWritablePathsThatOpenClosed(
+  { writablePaths, deniedReadPaths, protectedPaths }: z.infer<typeof IsolationShapeSchema>,
+  machine: PlacesOfMachine,
+): string[] {
+  const { home, repositories } = machine;
+  const closed = [
+    ...deniedReadPaths.map((path) => ({ path, rule: "no run may read" })),
+    ...[...protectedPaths, ...repositories].map((path) => ({ path, rule: "no run may write" })),
+  ];
+  return writablePaths.flatMap((writable) => {
+    const names = listNamesOfPath(writable, machine);
+    if (names.some((name) => `${foldPathName(home, home)}/`.startsWith(`${name}/`)))
+      return [`${writable} cannot be opened to write: it is, or holds, the home of the user, ${home}.`];
+    const opened = closed.find(({ path }) =>
+      listNamesOfPath(path, machine).some((shut) => names.some((name) => overlap(name, shut))),
+    );
+    if (opened === undefined) return [];
+    return [
+      `${writable} cannot be opened to write: it is, holds or lies in ${opened.path}, which ${opened.rule}.`,
+    ];
+  });
+}
+
+export function isolationSchemaOnMachine(machine: PlacesOfMachine) {
+  return IsolationShapeSchema.check(({ value, issues }) => {
+    const input = value.writablePaths;
+    for (const message of explainWritablePathsThatOpenClosed(value, machine))
+      issues.push({ code: "custom", path: ["writablePaths"], input, message });
+  }).readonly();
+}
+
+export const IsolationSchema = isolationSchemaOnMachine({
+  home: HOME_AS_WRITTEN_IN_PATH,
+  foldersRelativePathsStartIn: [],
+  repositories: [],
+});
 export type Isolation = z.infer<typeof IsolationSchema>;
 
 /** What the agent is told: `opening` to a session that starts now, `followUp` to one picked up again. */

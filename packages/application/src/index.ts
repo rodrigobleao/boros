@@ -10,6 +10,7 @@ export {
   type EffectRef,
   type Isolation,
   IsolationSchema,
+  isolationSchemaOnMachine,
   MAX_ENDING_CHARS,
   overlap,
   REVIEW_VERDICT_JSON_SCHEMA,

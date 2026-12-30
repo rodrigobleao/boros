@@ -41,12 +41,12 @@ symlinkSync(keys, keysByLink);
 symlinkSync(evidence, evidenceByLink);
 symlinkSync(repositories, repositoriesByLink);
 
-const isolation = IsolationSchema.parse({
+const isolationThatOpensNothingToWrite = IsolationSchema.parse({
   deniedReadPaths: [keys, secretInCache, secretInRepository],
   readablePaths: [tools, keysByLink, nextToKeys],
-  writablePaths: [cache, agentInKeys],
   protectedPaths: [protectedRepository],
 });
+const isolation = { ...isolationThatOpensNothingToWrite, writablePaths: [cache, agentInKeys] };
 
 const AskedSchema = z.object({
   filesystem: z.object({

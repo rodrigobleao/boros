@@ -237,6 +237,40 @@ describe("reading the policy file", () => {
     expect(found.installed.policy).toBeUndefined();
   });
 
+  it.each([
+    ["/home/ana", "or holds, the home of the user, /home/ana"],
+    ["/home/ana/.config", "holds or lies in /home/ana/.config/gh, which no run may read"],
+    ["/repositories", "holds or lies in /repositories/shop.git, which no run may write"],
+    ["kept", `holds or lies in ${resolve("kept/blog.git")}, which no run may write`],
+    [resolve("kept"), `holds or lies in ${resolve("kept/blog.git")}, which no run may write`],
+  ])(
+    "says as the finding of the policy file that it opens %s to write, and what that would open",
+    (path, why) => {
+      const { folder, at } = folderWith({
+        "shop.json": SHOP,
+        "blog.json": BLOG,
+        "open.yaml": `isolation:\n  writablePaths: ["${path}"]\n`,
+      });
+      const files = { dataDir: join(folder, "data"), policyFile: at("open.yaml") };
+      const found = readFiles({ ...files, projectFiles: [at("shop.json"), at("blog.json")] }, MACHINE);
+      expect(found.findings[2]).toMatchObject({
+        name: "policy file",
+        where: at("open.yaml"),
+        status: "wrong",
+        said: `writablePaths: ${path} cannot be opened to write: it is, ${why}.`,
+      });
+      expect(found.installed.isolation).toBeUndefined();
+      expect(found.installed.projects.map((project) => project.id)).toEqual(["shop", "blog"]);
+    },
+  );
+
+  it("reads a policy that opens to write a folder where no project that is named has its repository", () => {
+    const { folder, at } = folderWith({ "open.yaml": "isolation:\n  writablePaths: [/repositories]\n" });
+    const found = read(folder, at("open.yaml"));
+    expect(found.findings[1]).toMatchObject({ status: "ok", where: at("open.yaml") });
+    expect(found.installed.isolation?.writablePaths).toEqual(["/repositories"]);
+  });
+
   it("reads the home and the Node of this machine when it is told no other", () => {
     const { folder } = folderWith({});
     const { installed } = readFiles({

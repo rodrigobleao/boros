@@ -2147,6 +2147,9 @@ That port has no contract suite.
 ## What a run may touch
 
 An agent writes only in its workspace and in the folders the policy adds.
+A policy may not add the home of the user or a folder that holds it, nor a folder that is, holds or lies in a path that the isolation denies to read or protects, the repositories of the projects that boros serves included.
+Such a policy is refused when it is read, whether by a boros that starts or by `boros doctor`, with a message that names the folder and the home or the path that it would open.
+Names are compared there, with `~` read as the home and `..` as the folder above, and a relative name is read both from the folder where boros was started and from a workspace, as the sandbox reads it; where a link leads is not looked at: a folder that is not there yet may be added, and so may one inside the home, such as a cache.
 Outside the workspace its commands read the system, those folders, the installation of the Node that runs boros and what the policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them.
 It never reads the keys and tokens of the machine, private folders, or the database of boros and its backups, whatever is opened.
 Its commands reach only the hosts the policy allows, and use no port of the machine unless the policy opens them.

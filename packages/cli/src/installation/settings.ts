@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { type Isolation, IsolationSchema, overlap } from "@boros/application";
+import { basename, dirname, join, resolve } from "node:path";
+import { type Isolation, IsolationSchema, isolationSchemaOnMachine, overlap } from "@boros/application";
 import { type Policy, PolicySchema } from "@boros/kernel";
 import { parse } from "yaml";
 import { z } from "zod";
-import { BACKUPS_FOLDER, DATABASE_FILE, POLICY_FILE } from "../constants.ts";
+import { BACKUPS_FOLDER, DATABASE_FILE, POLICY_FILE, WORKSPACES_FOLDER } from "../constants.ts";
 
 /**
  * Who carries out the work when the policy file does not say. The entry point is the one place that
@@ -91,6 +91,13 @@ export function deniedOnThisMachine(home: string, dataDir: string): string[] {
   ];
 }
 
+const WORKSPACE_OF_ANY_STREAM = "any-stream";
+
+// why: boros reads a relative path from the folder it was started in, and the sandbox reads it again from the workspace of the command; held by "is never %s, which from a workspace would open %s"
+export function foldersRelativePathsStartIn(dataDir: string): string[] {
+  return [resolve(), resolve(dataDir, WORKSPACES_FOLDER, WORKSPACE_OF_ANY_STREAM)];
+}
+
 /** The name of the folder that holds the programs of an installation. */
 const PROGRAMS_FOLDER = "bin";
 
@@ -109,6 +116,9 @@ export function readableOnThisMachine(nodePath: string, home: string): string[] 
 
 /** What a machine adds to the isolation of a policy. */
 export type MachineIsolation = {
+  readonly home: string;
+  readonly foldersRelativePathsStartIn: readonly string[];
+  readonly repositories: readonly string[];
   /** What no run may read. The policy cannot take from this list. */
   readonly denied: readonly string[];
   /** What a run may read besides its workspace, unless something denies it. */
@@ -124,5 +134,5 @@ export function isolationOn(policy: Isolation, machine: MachineIsolation): Isola
   const deniedReadPaths = [...new Set([...machine.denied, ...policy.deniedReadPaths])];
   const offered = machine.readable.filter((path) => !deniedReadPaths.some((denied) => overlap(path, denied)));
   const readablePaths = [...new Set([...offered, ...policy.readablePaths])];
-  return IsolationSchema.parse({ ...policy, deniedReadPaths, readablePaths });
+  return isolationSchemaOnMachine(machine).parse({ ...policy, deniedReadPaths, readablePaths });
 }

@@ -57,12 +57,12 @@ writeFileSync(join(origin, "HEAD"), "ref: refs/heads/main");
 writeFileSync(join(workspace, "source.txt"), "a file of the workspace;");
 writeFileSync(patch, "+a line;");
 
-const isolation = IsolationSchema.parse({
+const isolationThatOpensNothingToWrite = IsolationSchema.parse({
   deniedReadPaths: [denied, keysInCache],
   readablePaths: [tools],
-  writablePaths: [cache],
   protectedPaths: [repository, origin],
 });
+const isolation = { ...isolationThatOpensNothingToWrite, writablePaths: [cache] };
 const round = { patch, repository: repositoryOfTheRound };
 const wrap = sandboxFor(isolation, home)(round);
 /** The same isolation, with the ports of the machine opened. */

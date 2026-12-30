@@ -11,7 +11,13 @@ import {
 import { parse } from "yaml";
 import { z } from "zod";
 import { POLICY_FILE } from "../constants.ts";
-import { deniedOnThisMachine, isolationOn, readableOnThisMachine, settingsFrom } from "./settings.ts";
+import {
+  deniedOnThisMachine,
+  foldersRelativePathsStartIn,
+  isolationOn,
+  readableOnThisMachine,
+  settingsFrom,
+} from "./settings.ts";
 
 /** The files that the command line names: the ones of the projects, the policy, and the data folder that may hold one. */
 export type FilesNamed = {
@@ -81,6 +87,7 @@ export type Machine = { readonly home: string; readonly execPath: string };
 function policyAt(
   { dataDir, policyFile }: FilesNamed,
   machine: Machine,
+  projects: readonly ProjectConfig[],
 ): Pick<FilesRead, "findings"> & Omit<Installed, "projects"> {
   const where = resolve(policyFile ?? join(dataDir, POLICY_FILE));
   const about = { name: "policy file" };
@@ -88,6 +95,9 @@ function policyAt(
   try {
     const { policy, isolation } = settingsFrom(absent ? {} : parse(readFileSync(where, "utf8")));
     const onThisMachine = isolationOn(isolation, {
+      home: machine.home,
+      foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
+      repositories: projects.map((project) => project.repository),
       denied: deniedOnThisMachine(machine.home, dataDir),
       readable: readableOnThisMachine(machine.execPath, machine.home),
     });
@@ -116,9 +126,10 @@ export function readFiles(
   machine: Machine = { home: homedir(), execPath: process.execPath },
 ): FilesRead {
   const read = named.projectFiles.map(projectAt);
-  const { findings, ...settings } = policyAt(named, machine);
+  const projects = read.flatMap((each) => each.project ?? []);
+  const { findings, ...settings } = policyAt(named, machine, projects);
   return {
     findings: [...(read.length === 0 ? [NO_PROJECT] : read.map((each) => each.finding)), ...findings],
-    installed: { ...settings, projects: read.flatMap((each) => each.project ?? []) },
+    installed: { ...settings, projects },
   };
 }

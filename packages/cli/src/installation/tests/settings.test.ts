@@ -8,6 +8,7 @@ import { compose } from "../../commands/compose.ts";
 import { costShown, durationShown, tokensShown, usageShown } from "../../shared/format.ts";
 import {
   deniedOnThisMachine,
+  foldersRelativePathsStartIn,
   isolationOn,
   loadSettings,
   readableOnThisMachine,
@@ -78,6 +79,13 @@ describe("the settings", () => {
 
 describe("what a run may touch", () => {
   const denied = deniedOnThisMachine("/home/ana", "/data/boros");
+  const machine = {
+    home: "/home/ana",
+    foldersRelativePathsStartIn: foldersRelativePathsStartIn("/data/boros"),
+    repositories: ["/repositories/shop.git"],
+    denied,
+    readable: [],
+  };
 
   it("never includes the keys of the person, their private folders, the database of boros or its backups", () => {
     expect(denied).toEqual(
@@ -108,7 +116,7 @@ describe("what a run may touch", () => {
         gates: "open",
       },
     }).isolation;
-    const combined = isolationOn(policy, { denied, readable: [] });
+    const combined = isolationOn(policy, machine);
 
     expect(combined.deniedReadPaths).toEqual([...denied, "/srv/secrets"]);
     expect(combined).toMatchObject({
@@ -140,7 +148,7 @@ describe("what a run may touch", () => {
   it("reads what the machine offers and what the policy opens, the offer first and each path once", () => {
     const policy = settingsFrom({ isolation: { readablePaths: ["/home/ana/.pyenv", "/home/ana/.nvm"] } });
     const combined = isolationOn(policy.isolation, {
-      denied,
+      ...machine,
       readable: ["/home/ana/.nvm", "/home/ana/.volta"],
     });
     expect(combined.readablePaths).toEqual(["/home/ana/.nvm", "/home/ana/.volta", "/home/ana/.pyenv"]);
@@ -156,7 +164,7 @@ describe("what a run may touch", () => {
       "/home/ana",
       "/home/ana/.volta",
     ];
-    const combined = isolationOn(strict.isolation, { denied, readable: offered });
+    const combined = isolationOn(strict.isolation, { ...machine, readable: offered });
     expect(combined.readablePaths).toEqual(["/home/ana/.volta"]);
   });
 
@@ -164,10 +172,7 @@ describe("what a run may touch", () => {
     const opening =
       (readablePaths: string[], deniedReadPaths: string[] = []) =>
       () =>
-        isolationOn(settingsFrom({ isolation: { readablePaths, deniedReadPaths } }).isolation, {
-          denied,
-          readable: [],
-        });
+        isolationOn(settingsFrom({ isolation: { readablePaths, deniedReadPaths } }).isolation, machine);
     const refusal = /may read holds, or lies in, one that no run may read/;
     expect(opening(["/home/ana"])).toThrow(refusal);
     expect(opening(["/home/ana/.ssh/known"])).toThrow(refusal);
@@ -177,6 +182,66 @@ describe("what a run may touch", () => {
       settingsFrom({ isolation: { readablePaths: ["/srv"], deniedReadPaths: ["/srv/keys"] } }),
     ).toThrow(refusal);
     expect(opening(["/home/ana/.pyenv"], ["/srv/keys"])).not.toThrow();
+  });
+
+  describe("to write", () => {
+    const openedToWrite = (path: string) =>
+      isolationOn(settingsFrom({ isolation: { writablePaths: ["/cache", path] } }).isolation, machine)
+        .writablePaths;
+    const refusal = (path: string, why: string) => `${path} cannot be opened to write: it is, ${why}.`;
+
+    it.each([
+      ["/home/ana/.ssh", "/home/ana/.ssh"],
+      ["/home/ana/.ssh/agent", "/home/ana/.ssh"],
+      ["/home/ana/.config", "/home/ana/.config/gh"],
+      ["~/.config", "/home/ana/.config/gh"],
+      ["/home/ana/Documents/notes", "/home/ana/Documents"],
+      ["/data/boros", "/data/boros/boros.db"],
+      ["/data", "/data/boros/boros.db"],
+      ["/data/boros/backups/old", "/data/boros/backups"],
+    ])("is never %s, which would open %s, denied by the machine", (path, closed) => {
+      expect(() => openedToWrite(path)).toThrow(
+        refusal(path, `holds or lies in ${closed}, which no run may read`),
+      );
+    });
+
+    it.each(["/srv/kept/shop", "/srv/kept/shop/old", "/srv/kept"])(
+      "is never %s when the policy itself denies or protects /srv/kept/shop",
+      (path) => {
+        for (const [key, verb] of [
+          ["deniedReadPaths", "read"],
+          ["protectedPaths", "write"],
+        ] as const)
+          expect(() =>
+            settingsFrom({ isolation: { writablePaths: [path], [key]: ["/srv/kept/shop"] } }),
+          ).toThrow(refusal(path, `holds or lies in /srv/kept/shop, which no run may ${verb}`));
+      },
+    );
+
+    it.each(["/repositories/shop.git", "/repositories/shop.git/hooks", "/repositories"])(
+      "is never %s, which would open the repository of a project",
+      (path) => {
+        expect(() => openedToWrite(path)).toThrow(
+          refusal(path, "holds or lies in /repositories/shop.git, which no run may write"),
+        );
+      },
+    );
+
+    it.each(["/home/ana", "/home/ana/", "/home", "/"])("is never %s, which would open the home", (path) => {
+      expect(() => openedToWrite(path)).toThrow(refusal(path, "or holds, the home of the user, /home/ana"));
+    });
+
+    it.each([
+      "/home/ana/.cache/pnpm",
+      "~/.cache/pnpm",
+      "/home/ana/.ssh-2",
+      "/home/ana-2",
+      "/data/boros-2",
+      "/repositories/shop.git-2",
+      "/not/there/yet",
+    ])("may be %s, which opens nothing that is closed", (path) => {
+      expect(openedToWrite(path)).toEqual(["/cache", path]);
+    });
   });
 
   it("is given to every run with what this machine denies and offers", async () => {
