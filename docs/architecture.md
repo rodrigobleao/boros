@@ -2430,7 +2430,7 @@ It holds that folder, the commit that is left, the one that is taken, the two li
 It has room for two facts that come later: how the last start ended, with the last of what it printed, and the verdict that the version is to be given up, with why.
 The two limits are `proveWithinMinutes`, the minutes that a version just taken has to prove itself after a start, fifteen unless the policy says otherwise and from one to a day, and `maxEndsBeforeProof`, how many times its process may end before it did, two unless the policy says otherwise and from none to ten.
 The trial is a file and not a record of the store, since the new version may have changed the store, and it holds the limits so that whoever judges that version has no policy file to read.
-Only the launcher of the service and the judge of a version on trial, both below, read it, so of a boros that was started by hand, or by a service installed before there was a launcher, no version is judged, whatever the two limits say.
+Only the launcher of the service and the judge of a version on trial, both below, act on it, so of a boros that was started by hand, or by a service installed before there was a launcher, no version is judged, whatever the two limits say.
 The file is replaced whole, so a boros killed as it writes leaves the old content or the new one, and there is at most one trial, since a new one takes the place of an old one.
 A file that does not read as a trial is told apart from one that is not there.
 When the trial cannot be written nothing is renamed, the failure is told as a trouble of the work, and the copy stays ready, as when the record cannot be written.
@@ -2480,6 +2480,14 @@ Giving up writes the verdict in the trial first, with what was wrong: which of t
 Then the judge goes back with `goBackToPreviousVersion`, at the stage `trial`, closes the trial, says on its error output which commit was given up, which one runs again and what was wrong, and ends the child.
 The runs and the gates under way are not touched, and the next boros finds them again.
 When nothing can move, as when the previous version is missing or at another commit, when its doctor refuses, when it cannot open the store as the new version left it, or when a rename fails, the version on trial stays the one that runs; that is said once, with both reasons, and the trial is closed.
+Right before the trial is closed, the judge then keeps in another file of the data folder, `unproven-version.json`, that this commit did not prove itself and still runs: the commit, what was wrong with it, why the previous version could not be put back, and since when.
+The mark is written first, so a judge that dies between the two leaves the verdict in the trial, for the next start to settle, or the mark, and never neither; when the mark cannot be written, the trial stays given up.
+It is no trial, so the launcher and the judge do not read it, and the next start neither judges that version again nor tries to go back.
+It speaks of that one commit and says nothing of any other that runs later, and it is kept until another version has taken its place, with a trial of its own, or until `boros service install`.
+Opening that trial does not clear it, and only the end of the renames does: when a rename fails, or boros dies before them, the version marked goes on running and its mark stays.
+When the mark cannot be cleared then, the taking goes on and boros says so as it ends, since a mark of another commit does not count.
+The file is written by the judge, which is the older of the two versions, and read by the one that runs, so its name and its text are a promise between versions, and `packages/cli/src/updates/tests/unproven-version.test.ts` holds both as written text; a judge from before there was a mark leaves none.
+`findStandingOfVersion`, in `packages/cli/src/updates/standing-of-version.ts`, is the one that answers how the commit that runs stands: nothing speaks against it, as with no trial or one that it passed; it is on trial; it did not prove itself and stays; or it cannot be told, and why, as when its commit is not known or one of the two files cannot be read and the other does not speak of it.
 A judge that starts and finds a verdict does not try the version again: it finishes going back, and then starts `serve` of the version that is in the folder.
 When it finds the folder at the commit that was left already, it only closes the trial and says so: that is so when the one before it was killed after the two renames, and also between them, since the launcher has put the previous version in its place by then.
 A judge that is started with no launcher before it, and finds the folder gone, first gives the version given up its folder back, and goes back from there.
@@ -2504,7 +2512,7 @@ The trial is deleted before the owner is told, for the same reason as above.
 A `SIGTERM` or a `SIGINT` to the launcher is handed to the program it started, and the launcher ends with the exit code of that program, or with the one that a shell gives when a signal ended it, so launchd starts it again whenever boros ends.
 The launcher is replaced whole, by a rename, since launchd may start the old one meanwhile.
 The copy in a data folder is older than the versions it starts, since only `boros service install` replaces it: the path and the arguments of the judge, the path of the command line and the name of the trial file are a promise between versions, and `packages/cli/src/service/tests/service-launcher.test.ts` holds them as written text.
-`boros service install` also closes a trial that is open, once the old service has ended: the owner chose the version it is run from.
+`boros service install` also closes a trial that is open, and clears the mark of a version that did not prove itself, once the old service has ended: the owner chose the version it is run from.
 A service that was installed before there was a launcher goes on as it did, with nothing that goes back by itself, until `boros service install` is run again with the same options.
 `boros doctor` warns of it and never calls it wrong, since a doctor that finds something wrong would refuse every update of such an installation.
 

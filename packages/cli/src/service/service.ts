@@ -7,6 +7,7 @@ import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "../constants.ts";
 import { makeDataFolder } from "../installation/folders.ts";
 import { flagsThatNameInstallation } from "../installation/installation-flags.ts";
+import { forgetUnprovenVersion } from "../updates/unproven-version.ts";
 import { closeTrialOfUpdate } from "../updates/update-trial.ts";
 import { addressOf, DEFAULT_LISTEN } from "./serve.ts";
 import {
@@ -207,6 +208,7 @@ function install(machine: Machine, settings: ServiceSettings): number {
   // Only an agent that was there can still be ending.
   if (unloaded.status === 0) waitUntilForgotten(machine);
   closeTrialOfUpdate(dataDir);
+  forgetUnprovenVersion(dataDir);
   const failedToLoad = load(machine, file);
   if (failedToLoad) return fail(machine, "could not load the service", failedToLoad);
   machine.say(`the service is installed: ${file}`);

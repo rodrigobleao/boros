@@ -1,11 +1,12 @@
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CommitIdSchema } from "@boros/kernel";
+import { CommitIdSchema, InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXIT_FAILED, EXIT_OK } from "../../constants.ts";
 import { type LauncherBench, openLauncherBench } from "../../testing/launcher-bench.ts";
 import { serviceBench } from "../../testing/service-bench.ts";
 import { RUNTIME_OF_THIS_BOROS } from "../../updates/self-updates.ts";
+import { keepUnprovenVersion, readUnprovenVersion } from "../../updates/unproven-version.ts";
 import { openTrialOfUpdate, readTrialOfUpdate } from "../../updates/update-trial.ts";
 import { agentOf } from "../service.ts";
 import { logFileOf, programArgumentsOf, serviceFilesOf } from "../service-plist.ts";
@@ -99,5 +100,29 @@ describe("a trial that is open when the service is installed", () => {
 
     expect(readTrialOfUpdate(folderOfData()).kind).toBe("open");
     expect(existsSync(installedLauncher())).toBe(false);
+  });
+});
+
+describe("the mark of a version that did not prove itself when the service is installed", () => {
+  beforeEach(() => {
+    mkdirSync(folderOfData());
+    keepUnprovenVersion(folderOfData(), {
+      commit: CommitIdSchema.parse("b".repeat(40)),
+      why: "No pass.",
+      whyNotPutBack: "The previous version is missing.",
+      since: InstantSchema.parse(1),
+    });
+  });
+
+  it("is cleared, since the owner chose the version that the service is installed from", () => {
+    expect(service.run("install")).toBe(EXIT_OK);
+
+    expect(readUnprovenVersion(folderOfData())).toEqual({ kind: "none" });
+  });
+
+  it("stays when launchd refuses to unload the service, which then goes on as it was", () => {
+    expect(service.run("install", {}, { bootout: { code: 5, err: "denied" } })).toBe(EXIT_FAILED);
+
+    expect(readUnprovenVersion(folderOfData()).kind).toBe("kept");
   });
 });

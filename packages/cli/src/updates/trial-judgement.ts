@@ -8,6 +8,7 @@ import type { LookAtVersion } from "./looks-at-version.ts";
 import type { EndOfGoingBack } from "./put-back.ts";
 import { describeRefusedMove } from "./refused-update.ts";
 import type { EndOfServe, ServedVersion } from "./served-version.ts";
+import { keepUnprovenVersion } from "./unproven-version.ts";
 import {
   changeOpenTrialOf,
   closeOpenTrialOf,
@@ -52,12 +53,16 @@ function describeEndsBeforeProof({ timesStarted }: TrialOfUpdate, { how, lastPri
 }
 
 async function finishGoingBack(
-  { dataDir, folder, goBack, say }: JudgeOfVersion,
+  { dataDir, folder, clock, goBack, say }: JudgeOfVersion,
   trial: TrialOfUpdate,
   why: string,
 ): Promise<EndOfGoingBack["kind"]> {
   const isBackAlready = commitOf(folder) === trial.left;
   const end = isBackAlready ? ({ kind: "wentBack" } as const) : await goBack(trial, why);
+  if (end.kind === "nothingMoved") {
+    // why: a judge that dies between the two writes leaves the verdict or the mark, never neither; held by "leaves the verdict in the trial when the mark cannot be written"
+    keepUnprovenVersion(dataDir, { commit: trial.taken, why, whyNotPutBack: end.why, since: clock.now() });
+  }
   closeOpenTrialOf(trial.taken, dataDir);
   say(describeEndOfTrial(trial, end, why));
   return end.kind;

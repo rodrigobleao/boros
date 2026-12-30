@@ -16,6 +16,7 @@ export const RUNS_FOLDER = "runs";
 export const LOCK_FILE = "run.lock";
 export const REHEARSAL_LOCK_FILE = "rehearsal.lock";
 export const UPDATE_TRIAL_FILE = "update-trial.json";
+export const UNPROVEN_VERSION_FILE = "unproven-version.json";
 export const FIRST_PASS_FILE = "first-pass.json";
 export const LAST_GOOD_PASS_FILE = "last-good-pass.json";
 

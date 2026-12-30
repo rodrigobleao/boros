@@ -21,6 +21,7 @@ import {
 import { atAPace, type Paced } from "../shared/readings.ts";
 import { type StageOfCommitGivenUp, TellingOfRefusedCommits } from "./refused-update.ts";
 import { commandLineOfVersionIn, renameFoldersOrPutThemBack, versionsKeptBeside } from "./runtime-folders.ts";
+import { forgetReplacedVersionOrDescribeFailure } from "./unproven-version.ts";
 import { findRefusalOfRehearsal } from "./update-rehearsal.ts";
 import { closeTrialOfUpdate, openTrialOfUpdate } from "./update-trial.ts";
 
@@ -173,7 +174,8 @@ export class SelfUpdates {
     const refusal = this.swapRuntimeForReadyCopy();
     if (refusal === undefined) {
       this.followed = { ...this.followed, running: update.tried };
-      return { whyBorosEnds: this.describeEndAfterTaking(update) };
+      const whyNotForgotten = forgetReplacedVersionOrDescribeFailure(dataDir);
+      return { whyBorosEnds: `${this.describeEndAfterTaking(update)}${whyNotForgotten}` };
     }
     this.ready = undefined;
     closeTrialOfUpdate(dataDir);

@@ -1,10 +1,15 @@
-import { chmodSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { waitOnTheClockUntil } from "../../testing/clock-wait.ts";
 import { type JudgeBench, prepareJudgeOf } from "../../testing/judge-bench.ts";
 import { openTrialBench, SERVES_UNTIL_TOLD, type TrialBench } from "../../testing/trial-bench.ts";
+import { findStandingOfVersion } from "../standing-of-version.ts";
+import { readUnprovenVersion } from "../unproven-version.ts";
 import { replaceTrialOfUpdate } from "../update-trial.ts";
 
+const MINUTES_OF_TRIAL_MS = 7 * 60_000;
 const FAILED = { exitCode: 1, how: "it ended with exit code 1", lastPrinted: "no such module" };
 
 let bench: TrialBench;
@@ -65,6 +70,7 @@ describe("a start that finds a verdict", () => {
     expect(judging.looked).toEqual([]);
     expect(bench.trial()).toBeUndefined();
     expect(bench.commits()).toEqual({ runtime: bench.left, previous: undefined, discarded: bench.taken });
+    expect(readUnprovenVersion(bench.dataDir)).toEqual({ kind: "none" });
   });
 });
 
@@ -119,4 +125,66 @@ describe("a version given up when nothing can move", () => {
       expect(bench.commits()).toEqual(versions);
     },
   );
+
+  it.each(spoilings)(
+    "is kept as one that did not prove itself when %s, and the next start neither judges nor goes back",
+    async (_what, spoil, whyNothingMoved) => {
+      await spoil();
+      const startedAt = judging.clock.now();
+      const running = judging.judge();
+      await waitOnTheClockUntil(() => judging.told.length === 1);
+      judging.end(FAILED);
+      await running;
+
+      const standing = {
+        kind: "unprovenAndStays",
+        unproven: {
+          commit: bench.taken,
+          why: "It did not prove itself in 7 minutes.\nNo pass.",
+          whyNotPutBack: whyNothingMoved(),
+          since: InstantSchema.parse(startedAt + MINUTES_OF_TRIAL_MS),
+        },
+      };
+      expect(findStandingOfVersion(bench.taken, bench.dataDir)).toEqual(standing);
+
+      const looked = judging.looked.length;
+      const again = judging.judge();
+      await waitOnTheClockUntil(() => judging.startsCounted.length === 2);
+      judging.end(FAILED);
+      await again;
+
+      expect(judging.calls).toEqual(["started", "went back", "started"]);
+      expect(judging.looked).toHaveLength(looked);
+      expect(judging.told).toHaveLength(1);
+      expect(findStandingOfVersion(bench.taken, bench.dataDir)).toEqual(standing);
+    },
+  );
+
+  it("leaves the verdict in the trial when the mark cannot be written", async () => {
+    rmSync(bench.previous, { recursive: true });
+    const mark = join(bench.dataDir, "unproven-version.json");
+    mkdirSync(mark);
+    const running = judging.judge();
+    await waitOnTheClockUntil(() => judging.told.length === 1);
+    judging.end(FAILED);
+    await running;
+
+    expect(judging.told).toEqual([
+      expect.stringMatching(/^boros: the version that starts is not judged: EISDIR/),
+    ]);
+    expect(bench.trial()?.givenUp).toEqual({ why: "It did not prove itself in 7 minutes.\nNo pass." });
+
+    rmSync(mark, { recursive: true });
+    const again = judging.judge();
+    await waitOnTheClockUntil(() => judging.startsCounted.length === 2);
+    judging.end(FAILED);
+    await again;
+
+    expect(judging.calls).toEqual(["started", "went back", "went back", "started"]);
+    expect(bench.trial()).toBeUndefined();
+    expect(readUnprovenVersion(bench.dataDir)).toMatchObject({
+      kind: "kept",
+      unproven: { commit: bench.taken },
+    });
+  });
 });
