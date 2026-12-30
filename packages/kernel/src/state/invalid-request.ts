@@ -53,16 +53,19 @@ export function afterRequestCalledInvalid(state: StreamState, event: RequestCall
       const { intent, failures, ask, otherHolds } = state;
       return { status: "queued", intent, failures, ask, otherHolds, hold: undefined, ...counted };
     }
-    case "running":
+    case "running": {
+      const { hold, otherHolds } = state.waitBeforeStart;
       return {
         ...progressWithoutStatusFields(state),
-        ...state.holdsBeforeStart,
         ...counted,
+        hold,
+        otherHolds,
         status: "ready",
         session: undefined,
         interrupted: true,
         refusedRound: undefined,
       };
+    }
     case "diagnosing":
     case "replanning":
     case "analyzing":

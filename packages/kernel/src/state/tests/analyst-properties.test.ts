@@ -9,7 +9,12 @@ import {
 } from "../../testing/order-to-go-on.ts";
 import { addressed, gaveUp } from "../../testing/telling.ts";
 import { apply, type Turn, walk } from "../../testing/walk.ts";
-import { isWhereLadderEnds, type StreamState, type WhereLadderEnds } from "../state.ts";
+import {
+  isWaitingAfterGivingPlace,
+  isWhereLadderEnds,
+  type StreamState,
+  type WhereLadderEnds,
+} from "../state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const SAME_WALKS_EVERY_TIME = { numRuns: 2_500, seed: 1 };
@@ -117,12 +122,13 @@ describe("a stream that its analyst ended and that its owner took up", () => {
 });
 
 describe("a stream that is told to start, whatever was asked of it before", () => {
-  it("has its analyst asked when it spent more than its forecast and is under no order of its owner to go on, and starts its run otherwise", () => {
+  it("has its analyst asked when it spent more than its forecast and is under no order of its owner to go on, and starts its run otherwise, or when it gave the place of that run", () => {
     const seen = new Set<string>();
     for (const { turn, isOrderStanding } of drawnTurnsBesideOrder) {
       const { before, command, events } = turn;
       if (before.status !== "ready" || command.type !== "StartWork") continue;
-      const expected = isPastForecast(before) && !isOrderStanding ? "AnalystAsked" : "RunStarted";
+      const goesOnByItself = isOrderStanding || isWaitingAfterGivingPlace(before);
+      const expected = isPastForecast(before) && !goesOnByItself ? "AnalystAsked" : "RunStarted";
       expect(events.map(({ type }) => type)).toEqual([expected]);
       seen.add(expected);
     }

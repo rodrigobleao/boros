@@ -290,6 +290,7 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "ResumeStream":
     case "AuthorizeStream":
     case "SayUrgency":
+    case "GivePlace":
       return command;
   }
 }

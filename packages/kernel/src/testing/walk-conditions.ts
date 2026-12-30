@@ -14,7 +14,7 @@ import type {
 } from "../state/commands.ts";
 import { hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
 import { canGoOnPastForecast, groundsToGoOnPastForecast } from "../state/progress.ts";
-import type { AnalyzingAtLadderEnd, AnalyzingPastForecast } from "../state/state.ts";
+import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, StreamState } from "../state/state.ts";
 import {
   CLASHING_WITH_TRUNK,
   DIAGNOSIS,
@@ -22,6 +22,16 @@ import {
   OUTSIDE_OF_A_STEP,
   PARTS_OF_BOROS,
 } from "./walk-examples.ts";
+
+// why: a walk whose runs all cost little seldom passes its forecast, and one whose runs all cost a lot does little else; held by "usually cost little, and now and then a lot"
+const COSTLY_EVERY = 6;
+const COSTLY_MICRO_USD = 1_500_000;
+const USUAL_MICRO_USD = 20_000;
+
+export function usageAt(turn: number): RunUsage {
+  const costMicroUsd = turn % COSTLY_EVERY === 0 ? COSTLY_MICRO_USD : USUAL_MICRO_USD;
+  return { ...NO_USAGE, inputTokens: turn, outputTokens: 1, costMicroUsd, turns: 1 };
+}
 
 const TWO_MERGED_STREAMS: readonly MergedStream[] = [
   { steps: 1, costMicroUsd: 100_000 },
@@ -225,6 +235,16 @@ export function runsStoppedOutsideAt(ran: Omit<RunReport, "outcome">, turn: numb
     { type: "ReportRun", ask: ran.ask, usage: NO_USAGE, outcome: { kind: "setup_could_not_run", ...setup } },
     { ...ran, outcome: { kind: "blocked_outside", why }, session: `session-${turn}` },
   ];
+}
+
+export function givingPlaceAt({
+  ask,
+  isToldToGivePlace,
+}: Extract<StreamState, { status: "running" }>): StreamCommand[] {
+  const givePlace = { type: "GivePlace" } as const;
+  if (!isToldToGivePlace) return [givePlace];
+  const neverBegan = "the run was refused its start";
+  return [givePlace, { type: "ReportEffectFailure", ask, why: neverBegan, agentNotBegun: true }];
 }
 
 type IntegrationReport = Extract<StreamCommand, { readonly type: "ReportIntegration" }>;

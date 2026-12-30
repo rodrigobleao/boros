@@ -15,6 +15,7 @@ import { forecastShown } from "./history-forecast.ts";
 import { describeRequestCalledInvalid } from "./history-invalid-request.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
+import { describeGivingOfPlace } from "./history-place.ts";
 import { describeProcessesEnded } from "./history-processes-ended.ts";
 import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
@@ -150,6 +151,9 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `setup could not run, ${stepShown(event.step, event.attempt)}, command ${event.gate}`;
     case "RunPostponed":
       return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
+    case "StreamGivingPlace":
+    case "PlaceGiven":
+      return describeGivingOfPlace(event);
     case "RequestCalledInvalid":
       return describeRequestCalledInvalid(event);
     case "ChecksAwaited":
@@ -243,6 +247,7 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "RunPastLimit":
     case "RunBlockedOutside":
     case "RunPostponed":
+    case "PlaceGiven":
     case "RequestCalledInvalid":
     case "StepDiagnosed":
     case "DiagnosisFailed":

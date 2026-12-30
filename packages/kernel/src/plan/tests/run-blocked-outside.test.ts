@@ -102,7 +102,9 @@ describe("a run that says that what stops it is outside its folder, whatever hap
     await eachRunThatMetTheFault(({ running, turn }) => {
       const {
         route: _route,
-        holdsBeforeStart: _holds,
+        waitBeforeStart: _wait,
+        standsInFor: _standsInFor,
+        isToldToGivePlace: _isToldToGivePlace,
         record: _record,
         urgent: _urgent,
         ...asBeforeTheRun
@@ -120,7 +122,7 @@ describe("a run that says that what stops it is outside its folder, whatever hap
     });
   });
 
-  it("is followed, once the stream is taken up, by a run of the same attempt that goes on from its work and its session", async () => {
+  it("is followed, once the stream is taken up, by a run of the same attempt that goes on from its work and its session, or by its analyst when only a place given had put that question off", async () => {
     await eachRunThatMetTheFault(({ running, turn, limits }) => {
       const again = apply(turn.after, { type: "ResumeStream" }, limits);
       expect(again.events).toEqual([{ type: "StreamResumed" }]);
@@ -131,7 +133,11 @@ describe("a run that says that what stops it is outside its folder, whatever hap
         wasRequestCalledInvalid: false,
       });
       const restarted = apply(again.after, { type: "StartWork" }, limits);
-      const { step, attempt, feedback, startsClean } = running;
+      const { step, attempt, feedback, startsClean, waitBeforeStart } = running;
+      if (waitBeforeStart.gavePlace !== undefined && restarted.events[0]?.type === "AnalystAsked") {
+        expect(running.spentMicroUsd).toBeGreaterThan(running.forecast?.costMicroUsd ?? 0);
+        return;
+      }
       expect(restarted.events).toMatchObject([{ type: "RunStarted", step, attempt }]);
       const [run] = effectsOfTurn(restarted);
       expect(run).toMatchObject({ kind: "ExecuteRun", step, attempt });

@@ -1,7 +1,7 @@
 import type { PartOfBoros } from "../plan/part-of-boros.ts";
 import type { Assumptions, CommitId, Plan } from "../plan/plan.ts";
 import type { Judges, Tier } from "../plan/risk.ts";
-import type { Diagnosis, GateFailure, RuntimeName, StepFailure } from "../plan/run.ts";
+import type { Diagnosis, GateFailure, Route, RuntimeName, StepFailure } from "../plan/run.ts";
 import type { Outside } from "../plan/step-paths.ts";
 import { type Forecast, forecastOfPolicy } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
@@ -105,11 +105,24 @@ export type Progress = {
 } & Asked &
   Aside;
 
+type RouteOfCutRun = { readonly route: Route; readonly standsInFor?: Route };
+
+export type GavePlace = { readonly goesOnBy: RouteOfCutRun | undefined };
+
+export type MayHaveGivenPlace = { readonly gavePlace?: GavePlace };
+
+export type RunUnderWay = {
+  readonly route: Route;
+  readonly standsInFor: Route | undefined;
+  readonly waitBeforeStart: { readonly hold: Hold | undefined } & Aside & MayHaveGivenPlace;
+  readonly isToldToGivePlace: boolean;
+};
+
 export function forecastThatHoldsNextRun(
-  { spentMicroUsd, forecast: ownForecast, orderToGoOn }: Progress,
+  { spentMicroUsd, forecast: ownForecast, orderToGoOn, gavePlace }: Progress & MayHaveGivenPlace,
   policy: Policy,
 ): Forecast | undefined {
-  if (orderToGoOn === "stands") return undefined;
+  if (orderToGoOn === "stands" || gavePlace !== undefined) return undefined;
   const forecast = ownForecast ?? forecastOfPolicy(policy);
   return spentMicroUsd > forecast.costMicroUsd ? forecast : undefined;
 }

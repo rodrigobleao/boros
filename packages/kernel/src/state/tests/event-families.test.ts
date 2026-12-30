@@ -33,6 +33,8 @@ const MEMBERS_OF_EACH_FAMILY = {
     "RunBlockedOutside",
     "SetupCouldNotRun",
     "RunPostponed",
+    "StreamGivingPlace",
+    "PlaceGiven",
     "RequestCalledInvalid",
     "ChecksAwaited",
     "GatesPassed",

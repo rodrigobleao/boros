@@ -46,7 +46,7 @@ function holdsKnownTo(state: StreamState): readonly unknown[] {
 }
 
 function holdsKnownBefore(state: StreamState): readonly unknown[] {
-  const beforeItsRun = state.status === "running" ? Object(state.holdsBeforeStart).hold : undefined;
+  const beforeItsRun = state.status === "running" ? Object(state.waitBeforeStart).hold : undefined;
   return [...holdsKnownTo(state), beforeItsRun];
 }
 

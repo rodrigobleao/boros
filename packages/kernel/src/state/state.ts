@@ -7,7 +7,7 @@ import type { AttemptsExhaustedFailure, Feedback, GateFailure, Route, StepFailur
 import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
-import type { Aside, Asked, Hold, Progress } from "./progress.ts";
+import type { Aside, Asked, Hold, MayHaveGivenPlace, Progress, RunUnderWay } from "./progress.ts";
 import type { OutsideCause } from "./refused-round.ts";
 
 /**
@@ -53,8 +53,6 @@ type WaitingForChecksOfWholeChange = {
   readonly head: CommitId;
 } & Doubted &
   Progress;
-
-type HoldsOfWaitingStream = { readonly hold: Hold | undefined } & Aside;
 
 type AskingAnalyst = {
   readonly status: "analyzing";
@@ -102,12 +100,8 @@ export type AnalyzingAtLadderEnd = AskingAnalyst & {
 export type Steady =
   | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
   | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
-  | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
-  | ({
-      readonly status: "running";
-      readonly route: Route;
-      readonly holdsBeforeStart: HoldsOfWaitingStream;
-    } & Progress)
+  | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress & MayHaveGivenPlace)
+  | ({ readonly status: "running" } & RunUnderWay & Progress)
   | ({ readonly status: "verifying" } & Judged & Progress)
   | ({ readonly status: "diagnosing" } & Climbing<StepFailure>)
   | ({ readonly status: "replanning"; readonly holdOfRun: Hold | undefined } & Climbing<Feedback>)
@@ -338,6 +332,10 @@ export function isCancelledOrToldToStop(state: StreamState): boolean {
 
 export function canWaitOnNamedStreams(state: StreamState): boolean {
   return state.status === "queued" || state.status === "ready" || isParkedAsAfterEnded(state);
+}
+
+export function isWaitingAfterGivingPlace(state: StreamState): boolean {
+  return state.status === "ready" && state.gavePlace !== undefined;
 }
 
 export function isUrgent(state: StreamState): boolean {

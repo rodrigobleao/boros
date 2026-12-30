@@ -662,7 +662,7 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    The log says so as `RunBlockedOutside`, with all that a run that ended says and why, and the stream is parked at once as `blocked_outside`, with the words of the run.
    That park says its cause as data in `outsideCause`: the gate that had refused the work that the folder still holds, with whether the gates of this machine or the checks at the remote judged it, or that no gate had.
    The last gates before the trunk count as gates of this machine there, and a park of an older log says no cause.
-   The stream keeps that round of gates as it was asked, in `refusedRound`, until a run of the step is cut short or ends in another way than put off, without a turn, for a setup that could not run or stopped outside, the next try starts clean, the work passes or the stream is planned again (`packages/kernel/src/state/refused-round.ts`), and nothing takes a stream up by it yet.
+   The stream keeps that round of gates as it was asked, in `refusedRound`, until a run of the step is cut short or ends in another way than put off, to give its place, without a turn, for a setup that could not run or stopped outside, the next try starts clean, the work passes or the stream is planned again (`packages/kernel/src/state/refused-round.ts`), and nothing takes a stream up by it yet.
    It spends no attempt and takes no rung: no retry, diagnosis, rescue, contender or new plan is asked, whatever is left of them.
    What its session cost is not counted in what the stream spent, which is what it was before that run, so such a run never takes the stream past its forecast.
    The event keeps that cost, and the report, the summary and the history count it.
@@ -807,7 +807,7 @@ Taken up by its owner, also when it was cancelled after that end, it is ready as
 While it stands, the next run starts at the step and attempt the stream was at, and the analyst is not asked before it, whether a step is left or every step is sealed.
 The decision and the scheduler read that from one function, `forecastThatHoldsNextRun`, in `packages/kernel/src/state/progress.ts`.
 The order is good for one run, and is used up by the run that ends with a word on the work: it succeeded, gave up, left only work out of its reach or passed its time limit.
-A run that spends no attempt leaves it standing, since the owner got no run from it: one that its runtime put off, that ended without a turn, whose setup could not run, that something outside its folder blocked, whose request was called invalid, or that a cancel or an effect that failed stopped midway.
+A run that spends no attempt leaves it standing, since the owner got no run from it: one that its runtime put off, that gave its place, that ended without a turn, whose setup could not run, that something outside its folder blocked, whose request was called invalid, or that a cancel or an effect that failed stopped midway.
 A park and a resume in between leave it standing too.
 That run has the limits of any run, what it costs counts in what the stream spent, and the order changes no forecast.
 Once the order is used up, the analyst is asked again wherever a stream past its forecast has it asked, and at the first such question it may let the work go on also when nothing moved since that end: a run may do what was missing without sealing a step, closing a finding or turning a gate.
@@ -2042,6 +2042,22 @@ The state keeps the last word through whatever comes after, as it keeps where th
 A stream with work ahead, a parked one and a divided one take the command, and one that is merged, absent or inconsistent refuses it; saying what already holds records nothing.
 It changes nothing else: nothing is asked, no attempt is spent, and the stream goes on in the state it was in.
 No entry point gives the command yet, and nothing reads the urgency.
+
+A stream whose run is under way may be told, by the command `GivePlace`, to give its place to other work.
+The log says so as `StreamGivingPlace`, and until the last word of that run the stream is still `running` under the same ask and still wants its place, so nobody counts the place free too soon.
+A stream with no run under way refuses the command, and telling it again records nothing.
+When the run then ends as failed, past its time limit or with no report, the log says so in one `PlaceGiven`, with what the run consumed and the session it left, and the stream is `ready` at the same step and the same attempt.
+That spends nothing but the cost: no attempt and no rung, no run without a turn, no park and no refusal remembered.
+A run that ends by itself with an answer (done, out of reach, stopped outside, put off or with a request called invalid) counts as it always does, and the order is over.
+The next start goes on from the folder, as after a run that was cut short, in the session just left and by the route the run had, unless that route is on hold: then it goes where any run of the step would.
+`PlaceGiven` says in `agentBegan` whether an agent may have worked.
+It is false when a setup command was cut short, when the session ended with no turn, and when a `ReportEffectFailure` says `agentNotBegun`; one that does not say it counts as an agent that may have worked, so that no work is put aside.
+When no agent began, the stream waits for exactly what it waited for before: a clean start stays clean, a clash is still put on the trunk, and its session and its holds are the ones it had.
+The next start is that run and not its analyst, also past the forecast of the stream, which is read after the run, as if it had not been cut.
+The scheduler and the decision read both from the same functions, `forecastThatHoldsNextRun` and `routingOfNextRun`.
+`isWaitingAfterGivingPlace` answers that a stream waits because it gave its place, until it starts again; a next run whose setup could not run leaves it as if that run had never been asked for.
+A cancel before the last word stops the stream as any other, and one after it parks the stream at once, and taken up again it goes on in the same session.
+Nothing gives this command yet.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.

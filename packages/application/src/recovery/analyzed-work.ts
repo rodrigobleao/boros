@@ -54,6 +54,8 @@ function hasRunLeftWork(body: Body): boolean {
     case "RunPastLimit":
     case "RunBlockedOutside":
       return true;
+    case "PlaceGiven":
+      return body.agentBegan;
     case "RunPostponed":
     case "RequestCalledInvalid":
     case "WorkStopped":

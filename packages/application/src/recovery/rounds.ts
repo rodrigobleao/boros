@@ -63,6 +63,11 @@ function describeCostAndEnd({ costMicroUsd }: RunUsage, ending: string): string 
   return `At a cost of ${dollarsAndCents(costMicroUsd)}, ${ending}`;
 }
 
+function describePlaceGiven({ agentBegan, usage }: BodyOf<"PlaceGiven">): string {
+  const ending = `it was ended ${agentBegan ? "" : "before its agent began, "}to give its place to other work, and is made again.`;
+  return usage === undefined ? `At no cost, ${ending}` : describeCostAndEnd(usage, ending);
+}
+
 function describeEndOfRun(body: Body): string | undefined {
   switch (body.type) {
     case "RunSucceeded":
@@ -85,6 +90,8 @@ function describeEndOfRun(body: Body): string | undefined {
       );
     case "RunPostponed":
       return describeCostAndEnd(body.usage, `it was put off by its runtime: ${body.why}`);
+    case "PlaceGiven":
+      return describePlaceGiven(body);
     case "RequestCalledInvalid":
       return body.work === "run"
         ? describeCostAndEnd(body.usage, `it was put off because its request was called invalid: ${body.why}`)

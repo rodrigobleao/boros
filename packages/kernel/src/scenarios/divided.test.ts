@@ -158,6 +158,7 @@ const EVERY_COMMAND: { readonly [Type in RefusedWhenDivided]: Extract<StreamComm
   CancelStream: { type: "CancelStream" },
   ResumeStream: { type: "ResumeStream" },
   AuthorizeStream: { type: "AuthorizeStream" },
+  GivePlace: { type: "GivePlace" },
   RecordChange: { type: "RecordChange", record: { address: "https://forge.test/shop/pull/7" } },
   ReportTrunk: { type: "ReportTrunk", commit: SEALED, reading: 1, outcome: { kind: "passed" } },
 };

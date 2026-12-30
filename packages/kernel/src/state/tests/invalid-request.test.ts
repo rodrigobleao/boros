@@ -72,7 +72,14 @@ describe.each(SESSIONS_AT_WORK)(
     });
 
     it("spends nothing of what the policy gives the stream, but the money that it cost", () => {
-      const { route: _route, status, holdsBeforeStart: _holds, ...before } = Object(whatItHadLeft(atWork));
+      const {
+        route: _route,
+        status,
+        waitBeforeStart: _wait,
+        standsInFor: _standsInFor,
+        isToldToGivePlace: _isToldToGivePlace,
+        ...before
+      } = Object(whatItHadLeft(atWork));
       const run = work === "run" ? { interrupted: true, session: undefined } : {};
       expect(whatItHadLeft(first.after)).toMatchObject({ ...before, ...run, hold: undefined });
       expect(first.after.status).toBe({ planning: "queued", running: "ready" }[String(status)] ?? status);

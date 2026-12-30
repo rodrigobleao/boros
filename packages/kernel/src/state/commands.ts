@@ -256,7 +256,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("ReportIntegration"), ...answering, outcome: IntegrationOutcomeSchema }),
-  z.object({ type: z.literal("ReportEffectFailure"), ...answering, why: SummarySchema }),
+  z.object({
+    type: z.literal("ReportEffectFailure"),
+    ...answering,
+    why: SummarySchema,
+    agentNotBegun: z.literal(true).optional(),
+  }),
   z.object({
     type: z.literal("CancelStream"),
     why: SummarySchema.min(1).optional(),
@@ -265,6 +270,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ResumeStream"), newVersionRuns: z.literal(true).optional() }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("SayUrgency"), urgent: z.boolean() }),
+  z.object({ type: z.literal("GivePlace") }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
   z.object({

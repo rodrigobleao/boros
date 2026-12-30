@@ -1,6 +1,6 @@
 import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "../plan/part-of-boros.ts";
 import type { StepFailure } from "../plan/run.ts";
-import { type EventOf, from } from "../state/evolution.ts";
+import { type EventOf, from, keptAtStart } from "../state/evolution.ts";
 import { type Movement, movementAfterSeal, rememberRefusalOfStep } from "../state/movement.ts";
 import { type OrderToGoOn, type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
@@ -30,6 +30,22 @@ export function rememberClashWithTrunk(
 ): Movement {
   if (feedback.kind !== "conflict") return movement;
   return rememberRefusalOfStep(movement, readWhatRefusalIsAbout(feedback, step));
+}
+
+export function afterRunStarted(state: StreamState, event: EventOf<"RunStarted">): StreamState {
+  return from(state, "ready", event, (ready) => ({
+    ...progressWithoutStatusFields(ready),
+    status: "running",
+    route: event.route,
+    otherHolds: keptAtStart(ready, event.standsInFor),
+    standsInFor: event.standsInFor,
+    waitBeforeStart: {
+      hold: ready.hold,
+      otherHolds: ready.otherHolds,
+      ...(ready.gavePlace === undefined ? {} : { gavePlace: ready.gavePlace }),
+    },
+    isToldToGivePlace: false,
+  }));
 }
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunOutOfReach" | "RunPastLimit" | "RunPostponed">;
@@ -78,7 +94,7 @@ export function afterRunBlockedOutside(state: StreamState, event: EventOf<"RunBl
 export function afterSetupCouldNotRun(state: StreamState, event: EventOf<"SetupCouldNotRun">): StreamState {
   return from(state, "running", event, (running) => ({
     ...progressWithoutStatusFields(running),
-    ...running.holdsBeforeStart,
+    ...running.waitBeforeStart,
     status: "ready",
   }));
 }

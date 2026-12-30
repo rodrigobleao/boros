@@ -1,0 +1,6 @@
+{
+  "type": "ReportEffectFailure",
+  "ask": 2,
+  "why": "The round was stopped before the gate install started.",
+  "agentNotBegun": true
+}

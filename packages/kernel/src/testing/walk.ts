@@ -1,7 +1,6 @@
 import { decide } from "../decide/decide.ts";
 import { evolve } from "../evolve/evolve.ts";
 import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../plan/plan.ts";
-import { NO_USAGE, type RunUsage } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
 import { holdsInForce } from "../scheduling/schedule.ts";
 import { InstantSchema } from "../shared/instant.ts";
@@ -18,6 +17,7 @@ import {
   findingsAgainstPlanAt,
   findingsAgainstWorkAt,
   gatesReportsAt,
+  givingPlaceAt,
   heldAt,
   integrationReportsAt,
   partOfBorosNamedAt,
@@ -25,6 +25,7 @@ import {
   runsStoppedOutsideAt,
   runWithoutTurnAt,
   sealReportAt,
+  usageAt,
   WALKED,
 } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
@@ -36,6 +37,7 @@ import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "
  * the current state, or one that does not.
  */
 
+export { usageAt } from "./walk-conditions.ts";
 export { CHANGES, DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP } from "./walk-examples.ts";
 
 export type Turn = {
@@ -48,16 +50,6 @@ export type Turn = {
 
 export function commitNumber(n: number) {
   return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
-}
-
-const COSTLY_EVERY = 6;
-const COSTLY_MICRO_USD = 1_500_000;
-const USUAL_MICRO_USD = 20_000;
-
-/** What a run of the walk consumed, decided by the turn: usually little, now and then a lot. */
-export function usageAt(turn: number): RunUsage {
-  const costMicroUsd = turn % COSTLY_EVERY === 0 ? COSTLY_MICRO_USD : USUAL_MICRO_USD;
-  return { ...NO_USAGE, inputTokens: turn, outputTokens: 1, costMicroUsd, turns: 1 };
 }
 
 /** Each turn of a walk is one second, so a postponement of a few turns ends inside the walk. */
@@ -224,6 +216,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "StartWork" },
     endOfNamedStreamAt(turn),
     replaceNamedStream,
+    ...(state.status === "running" ? givingPlaceAt(state) : []),
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },

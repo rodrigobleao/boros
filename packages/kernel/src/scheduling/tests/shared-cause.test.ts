@@ -131,6 +131,7 @@ const RUNS = [
   { type: "RunPastLimit", ...ran, why: "it took too long", timeWentTo: "model" },
   { type: "RunBlockedOutside", ...ran, why: "every program aborted" },
   { type: "RunPostponed", ...ran, runtime: "agent", until: 5_000, why: "out of quota" },
+  { type: "PlaceGiven", ...ran, agentBegan: true },
 ];
 
 const calledInvalid = (work: string) => ({ type: "RequestCalledInvalid", ...ran, work, why: "no text" });
@@ -143,6 +144,8 @@ const OF_NO_COMMAND = [
   { type: "ChecksAwaited", purpose: "change" },
   { type: "StepSealed", step: 0, commit: COMMIT },
   { type: "WorkStopped", usage: NO_USAGE },
+  { type: "StreamGivingPlace", step: 0, attempt: 1 },
+  { type: "PlaceGiven", step: 0, attempt: 1, agentBegan: false },
   { type: "StreamParked", reason: "could_not_run", detail: "The gate rules could not run." },
   { type: "StreamResumed" },
   { type: "TrunkPassed" },
@@ -159,7 +162,7 @@ const OF_THE_SETUP = { setupCommands: new Set(["install"]) };
 describe("what came between the last two failures of a project to run a command", () => {
   it("is tried here with every way a run ends", () => {
     const types = StreamEventSchema.options.map((option) => option.shape.type.value);
-    const ofRuns = types.filter((type) => type.startsWith("Run") && type !== "RunStarted");
+    const ofRuns = types.filter((type) => /^Run(?!Started)|^PlaceGiven$/.test(type));
     expect(RUNS.map(({ type }) => type).sort()).toEqual(ofRuns.sort());
   });
 

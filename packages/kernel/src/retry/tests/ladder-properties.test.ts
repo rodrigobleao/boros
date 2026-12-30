@@ -24,7 +24,6 @@ const GOES_ON = { clean: false, newSession: false } as const;
 
 const SESSIONS_OF_LADDER = ["RunStarted", "DiagnosisStarted", "ReplanningStarted", "AnalystAskedAtLadderEnd"];
 const SAME_WALKS_EVERY_TIME = { numRuns: 1_500, seed: 1 };
-
 const RUNS_THAT_GO_ON_PAST_THE_LIMIT = 1;
 const QUESTIONS_AT_THE_END_THAT_SAY_STOP = 1;
 
@@ -253,7 +252,8 @@ function gatesDecidedBefore(turn: Turn, limits: Policy, attempts: Attempts): Str
 /** What the rule of before would have decided after the failure that a turn reports. Nothing when the turn reports none. */
 function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
   const { before: state, command, events } = turn;
-  if (!("attempt" in state) || events.length === 0 || events[0]?.type === "RunWithoutTurn") return undefined;
+  const type = events[0]?.type ?? "RunWithoutTurn";
+  if (!("attempt" in state) || type === "RunWithoutTurn" || type === "PlaceGiven") return undefined;
   const attempts = {
     left: state.attempt < limits.maxAttemptsPerStep,
     attempt: state.attempt + 1,

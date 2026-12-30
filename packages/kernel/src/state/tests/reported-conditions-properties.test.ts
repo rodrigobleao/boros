@@ -15,6 +15,7 @@ const FIELDS_OF_EACH_EVENT = {
   RunPastLimit: ["base"],
   RunBlockedOutside: ["base"],
   RunPostponed: ["base"],
+  PlaceGiven: ["base"],
   RequestCalledInvalid: ["base"],
   "GatesPassed of a step": ["commit", "gates", "remote", "trunkUnder"],
   "GatesPassed of a change": ["commit", "gates", "remote", "trunkUnder"],
@@ -32,7 +33,7 @@ const NAME_OF_PASSED_ROUND = {
   entry: "GatesPassed of an entry",
 } as const;
 
-const SAME_WALKS_EVERY_TIME = { numRuns: 300, seed: 1 };
+const SAME_WALKS_EVERY_TIME = { numRuns: 600, seed: 1 };
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -76,6 +77,7 @@ function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_E
     case "RunPastLimit":
     case "RunBlockedOutside":
     case "RunPostponed":
+    case "PlaceGiven":
     case "RequestCalledInvalid":
     case "GatesFailed":
     case "GatesAskedAgain":
@@ -109,7 +111,11 @@ function conditionsSaidAndLeftOut({ command, events }: Turn): string[] {
 async function forEveryTurnOfTheWalks(judge: (turn: Turn) => void) {
   await fc.assert(
     fc.property(plan, policy, choices, (steps, limits, picks) => {
-      for (const turn of walk(steps, limits, picks, true)) judge(turn);
+      for (const turn of walk(steps, limits, picks, true)) {
+        judge(turn);
+        if (turn.before.status !== "running" || turn.command.type !== "ReportRun") continue;
+        judge(apply(apply(turn.before, { type: "GivePlace" }, limits).after, turn.command, limits));
+      }
     }),
     SAME_WALKS_EVERY_TIME,
   );

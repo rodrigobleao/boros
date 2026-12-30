@@ -20,6 +20,8 @@ const ran = { step: 0, attempt: 1, usage };
 const succeeded = { type: "RunSucceeded", ...ran, summary: "Done." };
 const failed = { type: "RunFailed", ...ran, why: "It is hard." };
 const postponed = { type: "RunPostponed", ...ran, runtime: "fake", until: 50, why: "Out of quota." };
+const givingPlace = { type: "StreamGivingPlace", step: 0, attempt: 1 };
+const gavePlace = { type: "PlaceGiven", ...ran, agentBegan: true };
 const withoutTurn = { type: "RunWithoutTurn", ...ran, usage: NO_USAGE, why: "No key." };
 const granted = {
   type: "StepRetryGranted",
@@ -103,6 +105,12 @@ describe("the work of the last run", () => {
     ],
     ["after one that was put off halfway", [run, postponed], true],
     ["after one that was put off before its first turn", [run, { ...postponed, ...withNoTurn }], false],
+    ["after one that gave its place halfway", [run, givingPlace, gavePlace], true],
+    [
+      "after one that gave its place before its agent began",
+      [run, givingPlace, { ...gavePlace, agentBegan: false }],
+      false,
+    ],
     ["after one whose request was called invalid halfway", [run, calledInvalid], true],
     [
       "after one whose request was called invalid before its first turn",

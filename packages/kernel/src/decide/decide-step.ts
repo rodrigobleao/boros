@@ -29,7 +29,7 @@ import type { StreamState } from "../state/state.ts";
  * said by the ladder.
  */
 
-function hadNoTurn(usage: RunUsage): boolean {
+export function hadNoTurn(usage: RunUsage): boolean {
   return usage.turns === 0 && usage.notKnown !== true;
 }
 

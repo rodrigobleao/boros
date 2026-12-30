@@ -37,18 +37,10 @@ import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema } from "./events-parked.ts";
+import { placeEventSchemas, ranFields } from "./events-run.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
-
-/** What every event about a run that ended says: which run, what it consumed and the session it left. */
-const ranFields = {
-  step: StepIndexSchema,
-  attempt: AttemptSchema,
-  usage: RunUsageSchema,
-  session: SessionRefSchema.optional(),
-  base: CommitIdSchema.optional(),
-};
 
 /**
  * What every event about work that a runtime could not take says: which runtime, until when and
@@ -145,6 +137,7 @@ export const stepEventSchemas = [
     ...ranFields,
     ...heldFields,
   }),
+  ...placeEventSchemas,
   requestCalledInvalidSchema,
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
   z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema }),

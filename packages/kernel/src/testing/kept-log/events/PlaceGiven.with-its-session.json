@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "price-filter-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-filter",
+    "sequence": 4,
+    "causedBy": "price-filter-command-04",
+    "occurredAt": 1767300240000
+  },
+  "body": {
+    "type": "PlaceGiven",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-g1",
+    "base": "1111111111111111111111111111111111111111",
+    "agentBegan": true
+  }
+}

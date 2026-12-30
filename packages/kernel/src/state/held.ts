@@ -1,6 +1,8 @@
 import type { Route, RuntimeName } from "../plan/run.ts";
-import type { Routing } from "../policy/routing.ts";
+import type { Policy } from "../policy/policy.ts";
+import { type Hands, type Routing, runRoutingOf } from "../policy/routing.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
+import type { GavePlace, MayHaveGivenPlace } from "./progress.ts";
 import type { Hold } from "./state.ts";
 
 /**
@@ -52,6 +54,12 @@ export function heldUntil(holds: Holds, route: Route, now: Instant): Instant | u
   );
 }
 
+export type RoutingOfStart = Routing & Partial<GavePlace>;
+
+export function routingOfNextRun(policy: Policy, ready: Hands & MayHaveGivenPlace): RoutingOfStart {
+  return { ...runRoutingOf(policy, ready), ...ready.gavePlace };
+}
+
 /** The route that work goes to, and the route of its role that it stands in for, when it is not that one. */
 export type Start = { readonly route: Route; readonly standsInFor?: Route };
 
@@ -60,7 +68,8 @@ export type Start = { readonly route: Route; readonly standsInFor?: Route };
  * work, or else on the route that the policy names for while it is held, when that one takes work.
  * Nothing when neither does, and then the work waits for the first of the two to take work again.
  */
-function startWhere(routing: Routing, held: (route: Route) => boolean): Start | undefined {
+function startWhere(routing: RoutingOfStart, held: (route: Route) => boolean): Start | undefined {
+  if (routing.goesOnBy !== undefined && !held(routing.goesOnBy.route)) return routing.goesOnBy;
   if (!held(routing.own)) return { route: routing.own };
   const { whileHeld } = routing;
   if (whileHeld === undefined || held(whileHeld)) return undefined;
@@ -68,7 +77,7 @@ function startWhere(routing: Routing, held: (route: Route) => boolean): Start | 
 }
 
 /** Where work of a role starts at `now`, given until when each runtime and model takes no work. */
-export function startOn(routing: Routing, holds: Holds, now: Instant): Start | undefined {
+export function startOn(routing: RoutingOfStart, holds: Holds, now: Instant): Start | undefined {
   return startWhere(routing, (route) => heldUntil(holds, route, now) !== undefined);
 }
 
@@ -77,7 +86,7 @@ export function startOn(routing: Routing, holds: Holds, now: Instant): Start | u
  * there is to know of that instant: each of them ends after it, whichever instant it is. The
  * choice is the one of `startOn`, made by the same rule.
  */
-export function startAmong(routing: Routing, inForce: readonly Held[]): Start | undefined {
+export function startAmong(routing: RoutingOfStart, inForce: readonly Held[]): Start | undefined {
   return startWhere(routing, (route) => inForce.some((hold) => isHoldOfRoute(hold, route)));
 }
 

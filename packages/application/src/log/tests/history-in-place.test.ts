@@ -39,6 +39,8 @@ const eventsThatEndNoSession = [
   { type: "GatesAskedAgain", purpose: "step", gate: "tests", detail: "no" },
   { type: "GatesCouldNotRun", purpose: "step", gate: "tests", detail: "no" },
   { type: "SetupCouldNotRun", step: 0, attempt: 1, gate: "install", detail: "no" },
+  { type: "StreamGivingPlace", step: 0, attempt: 1 },
+  { type: "PlaceGiven", step: 0, attempt: 1, agentBegan: false },
   rescued,
   { type: "StepSealed", step: 0, commit: head },
   { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 },

@@ -54,6 +54,7 @@ const RUNS_THAT_SHOW_THEIR_SETUP_RAN: ReadonlySet<StreamEvent["type"]> = new Set
 
 function hasSetupRunBefore(body: StreamEvent): boolean {
   if (body.type === "RequestCalledInvalid") return body.work === "run";
+  if (body.type === "PlaceGiven") return body.agentBegan;
   return RUNS_THAT_SHOW_THEIR_SETUP_RAN.has(body.type);
 }
 

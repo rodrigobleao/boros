@@ -83,6 +83,7 @@ describe("a run that ended with no turn and no answer", () => {
           const { before, command, events } = turn;
           const triedNothing =
             before.status === "running" &&
+            !before.isToldToGivePlace &&
             command.type === "ReportRun" &&
             command.outcome.kind === "failed" &&
             command.usage.turns === 0 &&

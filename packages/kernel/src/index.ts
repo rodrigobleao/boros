@@ -289,6 +289,7 @@ export {
   isOver,
   isParkedAsAfterEnded,
   isUnfinished,
+  isWaitingAfterGivingPlace,
   isWhereLadderEnds,
   type StreamState,
   wantsPlace,

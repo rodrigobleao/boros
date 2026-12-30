@@ -37,8 +37,7 @@ export function originOf(history: readonly StoredEvent[]): Origin | undefined {
  * stream that way. Nothing for a stream that someone asked for.
  */
 export function ownOpening(history: readonly StoredEvent[]): StoredEvent | undefined {
-  const first = history[0];
-  return first?.meta.actor.kind === "system" ? first : undefined;
+  return history[0]?.meta.actor.kind === "system" ? history[0] : undefined;
 }
 
 /**
@@ -133,6 +132,8 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "RunBlockedOutside":
     case "SetupCouldNotRun":
     case "RunPostponed":
+    case "StreamGivingPlace":
+    case "PlaceGiven":
     case "RequestCalledInvalid":
     case "ChecksAwaited":
     case "GatesPassed":
@@ -224,9 +225,8 @@ export function failedAttempts(history: readonly StoredEvent[], step: number): F
     if (body.type === "RunStarted") {
       run = body.step === step ? { attempt: body.attempt, by: ranBy(body) } : undefined;
     }
-    if (!run) continue;
-    const stopped = whatStoppedAttempt(body);
-    if (stopped) failed.push({ ...run, stopped });
+    const stopped = run && whatStoppedAttempt(body);
+    if (run && stopped) failed.push({ ...run, stopped });
   }
   return failed;
 }

@@ -2,15 +2,7 @@ import { copyPartWhenGiven } from "../plan/part.ts";
 import { FIRST_ATTEMPT } from "../plan/plan.ts";
 import type { StepFailure } from "../plan/run.ts";
 import type { StreamEvent } from "../state/events.ts";
-import {
-  type EventOf,
-  from,
-  holdOf,
-  inconsistent,
-  isIn,
-  keptAtStart,
-  towardsTheTrunk,
-} from "../state/evolution.ts";
+import { type EventOf, from, holdOf, inconsistent, isIn, towardsTheTrunk } from "../state/evolution.ts";
 import { afterRequestCalledInvalid } from "../state/invalid-request.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
 import { afterProcessesEnded } from "../state/processes-ended.ts";
@@ -20,6 +12,7 @@ import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
+import { afterPlaceGiven, afterToldToGivePlace } from "./evolve-place.ts";
 import {
   afterDivided,
   afterNoPlanBackInQueue,
@@ -42,6 +35,7 @@ import {
 import {
   afterRun,
   afterRunBlockedOutside,
+  afterRunStarted,
   afterRunWithoutTurn,
   afterSetupCouldNotRun,
   progressOnceStepSealed,
@@ -158,13 +152,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "StreamDivided":
       return afterDivided(state, event);
     case "RunStarted":
-      return from(state, "ready", event, (ready) => ({
-        ...progressWithoutStatusFields(ready),
-        status: "running",
-        route: event.route,
-        otherHolds: keptAtStart(ready, event.standsInFor),
-        holdsBeforeStart: { hold: ready.hold, otherHolds: ready.otherHolds },
-      }));
+      return afterRunStarted(state, event);
     case "RunSucceeded":
       return from(state, "running", event, (running) => ({
         ...afterRun(running, event),
@@ -182,6 +170,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return from(state, "running", event, (running) => ({
         ...running,
         ...afterRun(running, event),
+        isToldToGivePlace: false,
         feedback: { kind: "out_of_reach", why: event.why },
       }));
     case "RunPastLimit":
@@ -208,6 +197,10 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         interrupted: true,
         hold: holdOf(event),
       }));
+    case "StreamGivingPlace":
+      return afterToldToGivePlace(state, event);
+    case "PlaceGiven":
+      return afterPlaceGiven(state, event);
     case "RequestCalledInvalid":
       return afterRequestCalledInvalid(state, event);
     case "ChecksAwaited":

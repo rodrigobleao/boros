@@ -27,6 +27,7 @@ function readFolderAfter(folder: Folder, event: StreamEvent): Folder {
     case "RunStarted":
       return { ...folder, hasRunUnderWay: true };
     case "RunPostponed":
+    case "PlaceGiven":
     case "RunWithoutTurn":
     case "RunBlockedOutside":
     case "SetupCouldNotRun":

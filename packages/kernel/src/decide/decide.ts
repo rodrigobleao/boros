@@ -4,11 +4,11 @@ import type { After } from "../plan/plan.ts";
 import type { Tier } from "../plan/risk.ts";
 import { forecastStreamCost } from "../policy/forecast.ts";
 import type { Held } from "../policy/request.ts";
-import { analystRoutingOf, planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
+import { analystRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "../state/commands.ts";
 import { type CommandOf, type Decision, reject } from "../state/decision.ts";
-import { type Start, startAmong } from "../state/held.ts";
+import { type RoutingOfStart, routingOfNextRun, type Start, startAmong } from "../state/held.ts";
 import { onProcessesEnded } from "../state/processes-ended.ts";
 import { canWaitOnNamedStreams, isInFlight, type StreamState } from "../state/state.ts";
 import { onTrunkReport } from "../state/trunk.ts";
@@ -21,6 +21,7 @@ import {
   onReviewReport,
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
+import { givePlaceAtLastWord, onGivePlace } from "./decide-place.ts";
 import { dividePlanOverLimit, onPlanReport } from "./decide-planning.ts";
 import {
   onAuthorize,
@@ -94,9 +95,8 @@ function onPlanBrought(state: StreamState, command: CommandOf<"PlanStream">, pol
  * use while that one is held. A go that says nothing of holds, or that came while both were held,
  * starts on the own route, as one always did.
  */
-function startedOn(routing: Routing, { held }: CommandOf<"StartWork">): Start {
-  const start = held && startAmong(routing, held);
-  return start ?? { route: routing.own };
+function startedOn(routing: RoutingOfStart, { held }: CommandOf<"StartWork">): Start {
+  return startAmong(routing, held ?? []) ?? { route: routing.own };
 }
 
 /** The scheduler says go: a stream with no plan starts its planning, and one with a plan its next step. */
@@ -109,7 +109,7 @@ function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: He
   const asked = askAnalystPastForecast(state, startedOn(analystRoutingOf(policy), command), policy);
   if (asked.length > 0) return accept(asked);
   const { step, attempt } = state;
-  const start = startedOn(runRoutingOf(policy, state), command);
+  const start = startedOn(routingOfNextRun(policy, state), command);
   return accept([{ type: "RunStarted", step, attempt, ...start, ...policy.startConditions }]);
 }
 
@@ -139,6 +139,8 @@ function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Dec
 export function decide(state: StreamState, command: StreamCommand, policy: Held): Decision {
   if ("ask" in command && !isAwaited(state, command.ask)) return reject(state, "stale_report");
   if ("ask" in command && state.status === "stopping") return onLastWord(state, command);
+  const placeGiven = givePlaceAtLastWord(state, command);
+  if (placeGiven !== undefined) return accept([placeGiven]);
   switch (command.type) {
     case "OpenStream":
       if (state.status !== "absent") return reject(state, "already_planned");
@@ -195,6 +197,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onAuthorize(state, command);
     case "SayUrgency":
       return onSayUrgency(state, command);
+    case "GivePlace":
+      return onGivePlace(state);
     case "RecordChange":
       return onRecord(state, command);
     case "RecordProcessesEnded":
