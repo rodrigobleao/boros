@@ -6,6 +6,7 @@ import { StreamCommandSchema } from "../../state/commands.ts";
 import { StreamEventSchema } from "../../state/events.ts";
 import { ABSENT, type StreamState } from "../../state/state.ts";
 import { plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
+import { leaveOutUrgency } from "../../testing/asked-by-nothing.ts";
 import {
   addressed,
   cancel,
@@ -99,7 +100,13 @@ describe("a run that says that what stops it is outside its folder, whatever hap
 
   it("leaves the attempt, the rungs and what was spent as they were before it, and waits for a start", async () => {
     await eachRunThatMetTheFault(({ running, turn }) => {
-      const { route: _route, holdsBeforeStart: _holds, record: _record, ...asBeforeTheRun } = running;
+      const {
+        route: _route,
+        holdsBeforeStart: _holds,
+        record: _record,
+        urgent: _urgent,
+        ...asBeforeTheRun
+      } = running;
       expect(whereItStopped(turn.after)).toStrictEqual({
         ...asBeforeTheRun,
         status: "ready",
@@ -117,7 +124,7 @@ describe("a run that says that what stops it is outside its folder, whatever hap
     await eachRunThatMetTheFault(({ running, turn, limits }) => {
       const again = apply(turn.after, { type: "ResumeStream" }, limits);
       expect(again.events).toEqual([{ type: "StreamResumed" }]);
-      const { record: _record, ...ready } = { record: undefined, ...again.after };
+      const { record: _record, ...ready } = { record: undefined, ...leaveOutUrgency(again.after) };
       expect(ready).toStrictEqual({
         ...whereItStopped(turn.after),
         partOfBoros: undefined,

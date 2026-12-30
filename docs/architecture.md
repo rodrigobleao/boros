@@ -621,7 +621,7 @@ What could not be ended is said as a trouble, stops neither the start of boros n
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
 The command `RecordProcessesEnded` gives that event.
 A stream takes it whatever it is doing, also stopping, parked, merged or divided, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
-Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutProcessesEnded`: who stopped or resumed a stream, how long its gates and its way to the trunk took, and when it last changed.
+Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
 `boros history` says it in one line.
 
 The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
@@ -2023,6 +2023,12 @@ The rules of a stream see that stream alone, so they do not look for the new nam
 A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
 The free places still go to the oldest that may start.
 A part of a divided plan that ends short of the trunk parks the parts after it so, and whoever waits on the last one, and they are taken up again with it.
+
+A stream may be said to be urgent, and that may be taken back, by the command `SayUrgency`; each change is an event of its log, `UrgencySaid` or `UrgencyTakenBack`, and a request that says `urgent` has the first right after the event that opens its stream.
+The state keeps the last word through whatever comes after, as it keeps where the record of its change is seen, and a log with neither event is of a stream that is not urgent.
+A stream with work ahead, a parked one and a divided one take the command, and one that is merged, absent or inconsistent refuses it; saying what already holds records nothing.
+It changes nothing else: nothing is asked, no attempt is spent, and the stream goes on in the state it was in.
+No entry point gives the command yet, and nothing reads the urgency.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.

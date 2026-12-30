@@ -1,7 +1,7 @@
 import {
   countWithNoun,
   cutIntentToShow,
-  leaveOutProcessesEnded,
+  leaveOutEventsBesideWork,
   oneLine,
   type StoredEvent,
   splitIntoVisibleLines,
@@ -211,6 +211,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamResumed":
     case "StreamAuthorized":
     case "AfterReplaced":
+    case "UrgencySaid":
+    case "UrgencyTakenBack":
       return saidOfOrder(event, actor, before);
     // Nobody gave an order: boros found that the word of the owner holds for the repaired change.
     case "AuthorizationHeld":
@@ -274,7 +276,7 @@ export function historyLines(history: readonly StoredEvent[]): string[] {
   return history.flatMap(({ meta, body }, index) => {
     const usage = usageOf(body);
     const tail = usage ? `  (${withoutTerminalSequences(consumptionShown(usage))})` : "";
-    const before = leaveOutProcessesEnded(history.slice(0, index)).at(-1);
+    const before = leaveOutEventsBesideWork(history.slice(0, index)).at(-1);
     const line = said(body, meta.actor, before?.body);
     return [`${until(meta.occurredAt)}  ${withoutTerminalSequences(line)}${tail}`, ...outputOf(body)];
   });

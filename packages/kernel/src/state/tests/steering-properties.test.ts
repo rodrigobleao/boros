@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { plan, policy } from "../../testing/arbitraries.ts";
+import { isToldBesideWork } from "../../testing/asked-by-nothing.ts";
 import { answers, apply, askOf, type Turn, walk } from "../../testing/walk.ts";
 import type { StreamCommand } from "../commands.ts";
 import { isAtWork, isUnfinished, needsAuthorization, type Steady } from "../state.ts";
@@ -35,7 +36,7 @@ describe("a stream that is told to stop, whatever it is doing", () => {
           // A stream that was parked already stays where it was: see the properties of a cancel.
           if (command.type !== "CancelStream" || events.length === 0 || before.status === "parked") continue;
           // Where the record of its change is seen is no part of where it was: the stream keeps that beside it.
-          const { record, ...doing } = before;
+          const { record, urgent, ...doing } = before;
           const waitsOutAHold = "hold" in before && before.hold !== undefined;
           const expected =
             isAtWork(before) && !waitsOutAHold
@@ -43,6 +44,7 @@ describe("a stream that is told to stop, whatever it is doing", () => {
               : { status: "parked", reason: "cancelled", at: keptOf(doing) };
           expect(after).toMatchObject(expected);
           expect(after.record).toStrictEqual(record);
+          expect(after.urgent).toBe(urgent);
         }
       }),
     );
@@ -51,7 +53,7 @@ describe("a stream that is told to stop, whatever it is doing", () => {
   it("is parked by the last word of that work, whatever it says, and keeps what the work consumed", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        const mayBeLastWord = ({ command }: Turn) => command.type !== "RecordProcessesEnded";
+        const mayBeLastWord = ({ command }: Turn) => !isToldBesideWork(command);
         for (const turn of walk(steps, limits, picks, true).filter(mayBeLastWord)) {
           const { before, command, events, after } = turn;
           if (before.status !== "stopping" || events.length === 0) continue;

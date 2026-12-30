@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { plan, policy } from "../../testing/arbitraries.ts";
+import { leaveOutUrgency } from "../../testing/asked-by-nothing.ts";
 import {
   isOrderToGoOnGiven,
   type TurnBesideOrder,
@@ -32,7 +33,7 @@ function withoutWhatAnAnalystMayChange(state: StreamState): object {
       ? { ...state.movement, moved: undefined, movedSinceAnyAnalyst: undefined }
       : undefined;
   const maySay = { spentMicroUsd: undefined, forecast: undefined, ask: undefined, otherHolds: undefined };
-  return { ...state, ...maySay, movement, wasRequestCalledInvalid: undefined };
+  return { ...leaveOutUrgency(state), ...maySay, movement, wasRequestCalledInvalid: undefined };
 }
 
 function isHoldKnownIn(known: readonly Held[], { runtime, model, until }: Held): boolean {

@@ -191,6 +191,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     askedIn: PlaceSchema.optional(),
     corrects: StreamIdSchema.optional(),
     after: AfterSchema.optional(),
+    urgent: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("PlanStream"),
@@ -202,6 +203,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     corrects: StreamIdSchema.optional(),
     after: AfterSchema.optional(),
     part: PartOfRequestSchema.optional(),
+    urgent: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
   z.object({
@@ -262,6 +264,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("ResumeStream"), newVersionRuns: z.literal(true).optional() }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
+  z.object({ type: z.literal("SayUrgency"), urgent: z.boolean() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
   z.object({

@@ -222,7 +222,9 @@ type Recorded = { readonly record?: Place };
 
 type OpenedForPart = { readonly part?: PartOfRequest };
 
-export type StreamState = Doing & Recorded & OpenedForPart;
+type SaidUrgent = { readonly urgent?: true };
+
+export type StreamState = Doing & Recorded & OpenedForPart & SaidUrgent;
 
 export type StreamStatus = StreamState["status"];
 
@@ -336,6 +338,14 @@ export function isCancelledOrToldToStop(state: StreamState): boolean {
 
 export function canWaitOnNamedStreams(state: StreamState): boolean {
   return state.status === "queued" || state.status === "ready" || isParkedAsAfterEnded(state);
+}
+
+export function isUrgent(state: StreamState): boolean {
+  return state.urgent === true;
+}
+
+export function canUrgencyBeSaid(state: StreamState): boolean {
+  return isUnfinished(state) || state.status === "parked" || state.status === "divided";
 }
 
 /** Whether the change of a parked stream would enter the trunk without an authorization if it went on. */

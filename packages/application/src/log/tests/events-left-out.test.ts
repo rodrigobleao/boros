@@ -47,6 +47,14 @@ const minuteByMinute = (...bodies: unknown[]) =>
 
 type Reading = (history: readonly StoredEvent[]) => unknown;
 
+const said = { type: "UrgencySaid" };
+const takenBack = { type: "UrgencyTakenBack" };
+const isOfUrgency = ({ type }: { readonly type: string }) => type.startsWith("Urgency");
+
+function leaveOutUrgencyOfState(history: readonly StoredEvent[]): unknown {
+  return { ...readings.stateOf(history), urgent: undefined };
+}
+
 const READINGS: Readonly<Record<string, Reading>> = {
   state: readings.stateOf,
   opening: (history) => [readings.openedAs(history), readings.openingOf(history), readings.originOf(history)],
@@ -98,11 +106,35 @@ describe("what is read of a stream in which processes left by its work were ende
     );
   });
 
+  it.each(Object.entries({ ...READINGS, state: leaveOutUrgencyOfState }))(
+    "is the same without the events that say it is urgent and take it back: %s",
+    async (_name, read) => {
+      await fc.assert(
+        fc.property(lives, places, ([steps, limits, picks], putAt) => {
+          const bodies = walk(steps, limits, picks, true)
+            .flatMap(({ events }) => events)
+            .filter((body) => !isOfUrgency(body));
+          const merged = bodies.findIndex(({ type }) => type === "StreamMerged");
+          const upToTrunk = merged === -1 ? bodies.length : merged;
+          const saidAt = [...putAt.map((place) => 1 + (place % upToTrunk)), upToTrunk];
+          const told: { readonly type: string }[] = [...bodies];
+          for (const [index, place] of saidAt.toSorted((one, other) => other - one).entries())
+            told.splice(place, 0, index % 2 === 0 ? said : takenBack);
+          const history = minuteByMinute(...told);
+          const without = history.filter(({ body }) => !isOfUrgency(body));
+          expect(history.length).toBe(without.length + saidAt.length);
+          expect(read(history)).toEqual(read(without));
+        }),
+      );
+    },
+  );
+
   it("is that it was just taken up again, for as long as nothing else followed", () => {
     const stopped = [planned(), parked("It gave up.")];
     const isJustResumed = (...bodies: unknown[]) => readings.isStreamJustResumed(minuteByMinute(...bodies));
     expect(isJustResumed(...stopped, resumed, processesEnded)).toBe(true);
     expect(isJustResumed(...stopped, resumed, processesEnded, processesEnded)).toBe(true);
+    expect(isJustResumed(...stopped, resumed, said, takenBack)).toBe(true);
     expect(isJustResumed(...stopped, processesEnded, resumed)).toBe(true);
     expect(isJustResumed(...stopped, resumed, processesEnded, started)).toBe(false);
     expect(isJustResumed(...stopped, processesEnded)).toBe(false);
@@ -113,6 +145,7 @@ describe("what is read of a stream in which processes left by its work were ende
       isFirstWaitForSealedCommit(minuteByMinute(planned(), ...bodies), SEALED);
     expect(isFirstWait(sealed, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, processesEnded, awaited)).toBe(true);
+    expect(isFirstWait(sealed, awaited, said, takenBack)).toBe(true);
     expect(isFirstWait(sealed, processesEnded, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited)).toBe(false);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited, processesEnded)).toBe(false);

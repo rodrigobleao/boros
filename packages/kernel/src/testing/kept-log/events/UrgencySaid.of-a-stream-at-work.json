@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "search-box-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "search-box",
+    "sequence": 12,
+    "causedBy": "search-box-command-12",
+    "occurredAt": 1767200060000
+  },
+  "body": {
+    "type": "UrgencySaid"
+  }
+}

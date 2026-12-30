@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "checkout-fix-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "checkout-fix",
+    "sequence": 2,
+    "causedBy": "checkout-fix-command-01",
+    "occurredAt": 1767200000000
+  },
+  "body": {
+    "type": "UrgencySaid"
+  }
+}

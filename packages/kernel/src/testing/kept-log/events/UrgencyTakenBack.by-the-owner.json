@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "search-box-event-15",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "search-box",
+    "sequence": 15,
+    "causedBy": "search-box-command-15",
+    "occurredAt": 1767200120000
+  },
+  "body": {
+    "type": "UrgencyTakenBack"
+  }
+}

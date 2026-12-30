@@ -15,6 +15,7 @@ const route = { runtime: "fake" };
 const putOff = { runtime: "fake", until: 50, why: "The quota is spent.", usage: NO_USAGE };
 const refusedByTests = refused(REFUSAL.gate, REFUSAL.detail);
 const processesEnded = { type: "ProcessesEnded", work: "run", effect: "effect-3", count: 2 };
+const urgencySaid = { type: "UrgencySaid" };
 const parkedForTests = parked("The gate tests failed.");
 
 function refusalBehindParkAfterPlanAnd(...bodies: unknown[]) {
@@ -85,6 +86,7 @@ describe("the refusal of a gate that a stream is parked for", () => {
     ["between the refusal and the park", [refusedByTests, processesEnded, parkedForTests]],
     ["after the park", [refusedByTests, parkedForTests, processesEnded]],
     ["at both places", [refusedByTests, processesEnded, parkedForTests, processesEnded]],
+    ["after the park, and urgency was said", [refusedByTests, parkedForTests, processesEnded, urgencySaid]],
   ])("is found when processes that outlived the work were ended %s", (_where, bodies) => {
     expect(refusalBehindParkAfterPlanAnd(...bodies)).toEqual(REFUSAL);
   });

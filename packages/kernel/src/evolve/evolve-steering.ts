@@ -1,8 +1,10 @@
 import type { ParkReason } from "../plan/plan.ts";
 import { resumeParkedStream } from "../retry/resume.ts";
+import type { StreamEvent } from "../state/events.ts";
 import { type EventOf, from, inconsistent, whereLadderEnded } from "../state/evolution.ts";
 import { forgetInvalidRequest } from "../state/invalid-request.ts";
 import {
+  canUrgencyBeSaid,
   canWaitOnNamedStreams,
   isAtWork,
   isUnfinished,
@@ -134,4 +136,16 @@ export function afterAuthorizationHeld(state: StreamState, event: EventOf<"Autho
 
 export function afterNameReplaced(state: StreamState, event: EventOf<"AfterReplaced">): StreamState {
   return canWaitOnNamedStreams(state) ? state : inconsistent(state, event);
+}
+
+export function afterUrgency(
+  state: StreamState,
+  event: EventOf<"UrgencySaid" | "UrgencyTakenBack">,
+): StreamState {
+  return canUrgencyBeSaid(state) ? state : inconsistent(state, event);
+}
+
+export function copyUrgencyLastSaid({ urgent }: Pick<StreamState, "urgent">, event: StreamEvent) {
+  const isUrgentNow = event.type === "UrgencySaid" || (urgent && event.type !== "UrgencyTakenBack");
+  return isUrgentNow ? ({ urgent: true } as const) : {};
 }

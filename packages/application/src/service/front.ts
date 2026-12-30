@@ -17,7 +17,7 @@ import { z } from "zod";
 import { listRedTrunksOf } from "../gates/red-trunk.ts";
 import { readDisk } from "../installation/disk.ts";
 import { endStraysAndWhatWorkLeft } from "../installation/processes-left.ts";
-import { leaveOutProcessesEnded } from "../log/events-left-out.ts";
+import { leaveOutEventsBesideWork } from "../log/events-left-out.ts";
 import type { CommandResult } from "../log/handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "../log/history.ts";
 import { type Log, logOf } from "../log/log.ts";
@@ -189,7 +189,7 @@ function readingsOf(logs: readonly Log[]): StreamReading[] {
     const [first, ...later] = history;
     if (!first) return [];
     // The last event of a stream that has one event is its first.
-    const last = leaveOutProcessesEnded(later).at(-1) ?? first;
+    const last = leaveOutEventsBesideWork(later).at(-1) ?? first;
     const told = { state, sessions: sessionsOf(history), usage: usageOf(history) };
     const times = { createdAt: first.meta.occurredAt, updatedAt: last.meta.occurredAt };
     return [{ id: first.meta.stream, history, ...told, ...times }];

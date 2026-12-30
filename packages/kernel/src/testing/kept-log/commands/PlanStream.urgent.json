@@ -1,0 +1,15 @@
+{
+  "type": "PlanStream",
+  "intent": "Let the shop take payments again.",
+  "plan": [
+    {
+      "title": "Mend the payment",
+      "instructions": "Send the price in cents to the payment service."
+    },
+    {
+      "title": "Test the payment",
+      "instructions": "Add a test that pays for one book."
+    }
+  ],
+  "urgent": true
+}

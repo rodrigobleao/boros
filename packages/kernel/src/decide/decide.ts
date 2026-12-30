@@ -22,7 +22,15 @@ import {
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { dividePlanOverLimit, onPlanReport } from "./decide-planning.ts";
-import { onAuthorize, onCancel, onLastWord, onReplaceAfter, onResume } from "./decide-steering.ts";
+import {
+  onAuthorize,
+  onCancel,
+  onLastWord,
+  onReplaceAfter,
+  onResume,
+  onSayUrgency,
+  sayUrgencyOfRequest,
+} from "./decide-steering.ts";
 import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 
 export type { Rejection } from "../state/decision.ts";
@@ -75,6 +83,7 @@ function onPlanBrought(state: StreamState, command: CommandOf<"PlanStream">, pol
       ...copyPartWhenGiven(command),
       forecast: forecastStreamCost(plan.length, policy),
     },
+    ...sayUrgencyOfRequest(command),
     ...dividePlanOverLimit(state, command, policy),
   ]);
 }
@@ -142,6 +151,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
           ...askedInOf(command),
           ...copyAfterWhenGiven(command),
         },
+        ...sayUrgencyOfRequest(command),
       ]);
     case "PlanStream":
       return onPlanBrought(state, command, policy);
@@ -183,6 +193,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onResume(state, command, policy);
     case "AuthorizeStream":
       return onAuthorize(state, command);
+    case "SayUrgency":
+      return onSayUrgency(state, command);
     case "RecordChange":
       return onRecord(state, command);
     case "RecordProcessesEnded":

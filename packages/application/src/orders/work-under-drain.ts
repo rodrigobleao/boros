@@ -1,4 +1,5 @@
 import { type Instant, InstantSchema, type Policy, streamsHeldByDrains } from "@boros/kernel";
+import { leaveOutEventsBesideWork } from "../log/events-left-out.ts";
 import { logOf } from "../log/log.ts";
 import { hasStreamStarted } from "../log/named-streams.ts";
 import { readOpenStreams } from "../log/open-streams.ts";
@@ -40,7 +41,10 @@ export async function findWhenLastWorkEnded(
     for (const stream of await tx.streamsOf(origin)) {
       const { history } = await logOf(tx, stream);
       if (reached.has(stream) || hasStreamStarted(history))
-        endedAtMs = Math.max(endedAtMs, ...history.map(({ meta }) => meta.occurredAt));
+        endedAtMs = Math.max(
+          endedAtMs,
+          ...leaveOutEventsBesideWork(history).map(({ meta }) => meta.occurredAt),
+        );
     }
   }
   return InstantSchema.parse(endedAtMs);

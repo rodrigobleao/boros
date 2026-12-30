@@ -85,6 +85,8 @@ const MEMBERS_OF_EACH_FAMILY = {
     "StreamAuthorized",
     "AuthorizationHeld",
     "AfterReplaced",
+    "UrgencySaid",
+    "UrgencyTakenBack",
   ],
 } as const;
 

@@ -1,0 +1,5 @@
+{
+  "type": "OpenStream",
+  "intent": "Let the shop take payments again.",
+  "urgent": true
+}

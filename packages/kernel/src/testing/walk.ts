@@ -9,7 +9,7 @@ import type { StreamCommand } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import { FIRST_READING } from "../state/trunk.ts";
-import { processesEndedAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
+import { besideWorkAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   analysesAt,
   baseReportedAt,
@@ -233,7 +233,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     { type: "ReportLocalGatesPassed", ask },
     recordAt(turn),
-    processesEndedAt(turn),
+    besideWorkAt(turn),
     { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),

@@ -1,6 +1,5 @@
 import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { TROUBLE_SUBJECT_OF_PROCESSES_LEFT } from "../installation/processes-left.ts";
-import { leaveOutProcessesEnded } from "../log/events-left-out.ts";
 import type { StoredEvent, Work } from "../ports.ts";
 import type { FakeWorld } from "./world.ts";
 
@@ -21,7 +20,7 @@ export function processesEndedIn(history: readonly StoredEvent[]): ProcessesEnde
 }
 
 export function bodiesWithoutProcessesEnded(history: readonly StoredEvent[]): StoredEvent["body"][] {
-  return leaveOutProcessesEnded(history).map(({ body }) => body);
+  return history.map(({ body }) => body).filter(({ type }) => type !== "ProcessesEnded");
 }
 
 export function leaveProcessesFromEachStart(world: FakeWorld): ProcessesEnded[] {

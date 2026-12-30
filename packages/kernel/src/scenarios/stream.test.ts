@@ -17,6 +17,7 @@ import {
   TEST_POLICY,
   withDefaultRules,
 } from "../testing/arbitraries.ts";
+import { leaveOutUrgency } from "../testing/asked-by-nothing.ts";
 import { answers, apply, askOf, lastState, type Turn, usageAt, walk } from "../testing/walk.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
@@ -27,17 +28,26 @@ const REASON_OF_A_PARK_ON_TOP_OF_ANOTHER: Partial<Record<StreamCommand["type"], 
   AfterEnded: "after_ended",
 };
 
-const CHANGES_NOTHING: ReadonlySet<StreamCommand["type"]> = new Set(["ReplaceAfter", "RecordProcessesEnded"]);
+const CHANGES_NOTHING: ReadonlySet<StreamCommand["type"]> = new Set([
+  "ReplaceAfter",
+  "RecordProcessesEnded",
+  "SayUrgency",
+]);
 
 function expectMoveOfParkedStream({ before, command, after }: Turn): void {
   expect(before.status).toBe("parked");
   const reason = REASON_OF_A_PARK_ON_TOP_OF_ANOTHER[command.type];
   if (reason !== undefined) expect(after).toMatchObject({ status: "parked", reason });
-  else if (CHANGES_NOTHING.has(command.type)) expect(after).toStrictEqual(before);
+  else if (CHANGES_NOTHING.has(command.type))
+    expect(leaveOutUrgency(after)).toStrictEqual(leaveOutUrgency(before));
   else expect(["ResumeStream", "AuthorizeStream"]).toContain(command.type);
 }
 
-const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set(["AfterEnded", ...CHANGES_NOTHING]);
+const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set([
+  "AfterEnded",
+  "ReplaceAfter",
+  "RecordProcessesEnded",
+]);
 
 const TURNS_OF_A_STEP_THAT_AN_ANALYST_LETS_GO_ON = 6;
 

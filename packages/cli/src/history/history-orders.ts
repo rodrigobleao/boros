@@ -13,7 +13,9 @@ export type OrderEvent = Extract<
       | "StreamParked"
       | "StreamResumed"
       | "StreamAuthorized"
-      | "AfterReplaced";
+      | "AfterReplaced"
+      | "UrgencySaid"
+      | "UrgencyTakenBack";
   }
 >;
 
@@ -54,5 +56,9 @@ export function saidOfOrder(event: OrderEvent, actor: Actor, before?: Body): str
       return `stream authorized by ${whoOf(actor)} at ${shortCommitShown(event.head)}`;
     case "AfterReplaced":
       return `stream told by ${whoOf(actor)} to come after ${event.replacement} in place of ${event.replaced}`;
+    case "UrgencySaid":
+      return `stream said to be urgent by ${whoOf(actor)}`;
+    case "UrgencyTakenBack":
+      return `stream said to be no longer urgent by ${whoOf(actor)}`;
   }
 }

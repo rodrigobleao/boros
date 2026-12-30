@@ -7,10 +7,12 @@ import type { Report } from "../state/commands.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
 import {
+  canUrgencyBeSaid,
   canWaitOnNamedStreams,
   holdWaitedOutBy,
   isAtWork,
   isUnfinished,
+  isUrgent,
   needsAuthorization,
   type StreamState,
   stoppedFor,
@@ -115,4 +117,14 @@ export function onReplaceAfter(state: StreamState, command: CommandOf<"ReplaceAf
   if (!canWaitOnNamedStreams(state)) return reject(state, "unexpected_command");
   const { replaced, replacement } = command;
   return accept([{ type: "AfterReplaced", replaced, replacement }]);
+}
+
+export function onSayUrgency(state: StreamState, { urgent }: CommandOf<"SayUrgency">): Decision {
+  if (!canUrgencyBeSaid(state)) return reject(state, "unexpected_command");
+  if (isUrgent(state) === urgent) return accept([]);
+  return accept([{ type: urgent ? "UrgencySaid" : "UrgencyTakenBack" }]);
+}
+
+export function sayUrgencyOfRequest({ urgent }: CommandOf<"OpenStream" | "PlanStream">): StreamEvent[] {
+  return urgent ? [{ type: "UrgencySaid" }] : [];
 }

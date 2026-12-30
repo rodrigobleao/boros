@@ -56,6 +56,8 @@ const eventsThatEndNoSession = [
   { type: "StreamAuthorized", head },
   { type: "AuthorizationHeld", head, from: "b".repeat(40) },
   { type: "AfterReplaced", replaced: "books", replacement: "books-again" },
+  { type: "UrgencySaid" },
+  { type: "UrgencyTakenBack" },
 ];
 
 const eventsThatEndASession = [

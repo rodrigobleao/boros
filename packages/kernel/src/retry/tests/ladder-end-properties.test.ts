@@ -5,6 +5,7 @@ import { evolve } from "../../evolve/evolve.ts";
 import type { StreamEvent } from "../../state/events.ts";
 import type { AnalyzingAtLadderEnd, StreamState } from "../../state/state.ts";
 import { plan, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
+import { isToldBesideWork } from "../../testing/asked-by-nothing.ts";
 import { type LadderEnd, ladderEndOf, withoutWhatAnswerChanges } from "../../testing/ladder-end.ts";
 import { apply, askOf, type Turn, usageAt, walk, walkFrom } from "../../testing/walk.ts";
 
@@ -138,7 +139,7 @@ describe("a stream whose analyst is asked at the end of its ladder, whatever cam
     const waits = [
       ...asked.map(({ end }) => ({ end, state: end.asked, effects: effectsOf(end.asked, end.question) })),
       ...everyTurn
-        .filter(({ turn }) => turn.events.length > 0 && turn.command.type !== "RecordProcessesEnded")
+        .filter(({ turn }) => turn.events.length > 0 && !isToldBesideWork(turn.command))
         .filter(({ turn }) => turn.after.status === "analyzing")
         .map(({ end, turn }) => ({
           end,

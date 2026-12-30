@@ -73,7 +73,11 @@ async function eachStartThatMetTheFault(check: (seen: StartThatMetTheFault) => v
   expect(seen).toBeGreaterThan(0);
 }
 
-function withoutRecord<State extends StreamState>({ record: _record, ...doing }: State) {
+function withoutWhatIsKeptBesideWork<State extends StreamState>({
+  record: _record,
+  urgent: _urgent,
+  ...doing
+}: State) {
   return doing;
 }
 
@@ -97,7 +101,7 @@ describe("a setup that could not run before a run, whatever happened to the stre
       expect(turn.after).toMatchObject({ status: "parked", reason: "could_not_run" });
       if (turn.after.status !== "parked") throw new Error(turn.after.status);
       expect(turn.after.at).toStrictEqual({
-        ...withoutRecord(waiting),
+        ...withoutWhatIsKeptBesideWork(waiting),
         letIn: undefined,
         ask: running.ask,
       });

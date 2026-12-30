@@ -38,7 +38,7 @@ The reader is `packages/kernel/src/state/stored.ts`, exported by the kernel:
 - `eventIn` and `pendingIn` (`packages/adapters/store-sqlite/src/rows.ts:58-87`) call it between the JSON and the schema, and hand what it answers to the schema and to `whyNoEvent` (`packages/application/src/log/log.ts:38`); the replay of `boros doctor` (`#2008`) and the test of the kept log read through the same calls.
 - Its first case is an `ExecuteRun` stored with `continues`, which `#1945` reshapes (`docs/design/stream-state.md`).
 
-Every field that a unit adds to the log, all absent from every event already written, and all optional but for `replaced` and `replacement`, for `work`, `effect` and `count`, and for `parts`, whose events are new with them:
+Every field that a unit adds to the log, all absent from every event already written, and all optional but for `replaced` and `replacement`, for `work`, `effect` and `count`, and for `parts`, whose events are new with them, and for the `urgent` of `SayUrgency`, a command that is new with it:
 
 | Field                                                                                        | On                                                                                      | Declared by                                   | Filled by                                                                          |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -89,6 +89,8 @@ Every field that a unit adds to the log, all absent from every event already wri
 | `evidence`, what a request that boros made for itself rests on, said by a part of it         | `StreamPlanned` and `PlanStream`, as on `StreamOpened` and `OpenStream`                 | `#2332`, step 1                               | the application, opening a part                                                    |
 | `parts`, the names of the streams that the steps of a plan over the limit go to, in order    | the new event `StreamDivided`                                                           | `#2332`, step 2                               | the decision, from the names in use, which the application looks up                |
 | `ladderEndedOn`, the failure that the ladder of a step ended on                              | the feedback `asked_by_analyst`, so `ReplanningStarted` and the effect `ReplanWork`     | `#2350`, step 2                               | the decision, when its analyst was asked at the end of the ladder                  |
+| `urgent`: true when the stream is said to be urgent, false when that is taken back           | the new command `SayUrgency`                                                            | `#2448`, part 1                               | whoever answers for the work, once an entry point gives the command                |
+| `urgent: true`: the request says that its stream is urgent                                   | `OpenStream` and `PlanStream`                                                           | `#2448`, part 1                               | the request, once an entry point reads it                                          |
 
 - `writtenBySteps` holds the indexes of the steps in order and each once, on the feedback `change_refused` and `broken_after_rebase` too, and is absent when no step was found, when the steps were one commit since their work was put on a newer trunk, and in every refusal written before it.
 - `decide` copies `base`, `commit`, `gates` and `remote` from a report that holds them into the event, and reads none of them; the last word of a run that was told to stop is a `WorkStopped`, which has no `base`.
@@ -101,6 +103,8 @@ Every field that a unit adds to the log, all absent from every event already wri
   The event and the feedback hold `timeWentTo`: `commands`, `model` or `not_known`, decided from `commandsMs` and `durationMs` when the run is reported, so the fold needs no rule.
 - `#2350` adds the event `ProcessesEnded`, of the family `step`, and the command `RecordProcessesEnded` that gives it.
   `work` is `run` or `gates`, `effect` is the id of the effect that the work was named by, and `count` is a whole number of at least one.
+- `#2448`, part 1, adds the events `UrgencySaid` and `UrgencyTakenBack`, of the family `steering`, which hold no field, and the command `SayUrgency` that gives either.
+  An opening command that says `urgent` gives `UrgencySaid` too, right after the opening event and before `StreamDivided`; no event that opens a stream holds the word.
 - The five families of events are declared as the table of `docs/design/stream-state.md` says, as the lists `StreamEventSchema` (`events.ts:273`) is built from.
 
 What belongs to no stream, and the files a person writes:

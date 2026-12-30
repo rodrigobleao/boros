@@ -289,6 +289,7 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "ReportLocalGatesPassed":
     case "ResumeStream":
     case "AuthorizeStream":
+    case "SayUrgency":
       return command;
   }
 }

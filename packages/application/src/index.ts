@@ -109,7 +109,7 @@ export {
   listNewestAnswersOfIssues,
 } from "./issues/issues-rounds.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log/cursor.ts";
-export { leaveOutProcessesEnded } from "./log/events-left-out.ts";
+export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
 export { changedNothing, openedAs, stateOf } from "./log/history.ts";
 export { type KeepingOfTroubles, keepOpenTroubles } from "./log/keep-open-troubles.ts";

@@ -65,6 +65,8 @@ const REPEATED = [
   "StreamRebased",
   "RunStarted",
   "ProcessesEnded",
+  "UrgencySaid",
+  "UrgencyTakenBack",
 ] as const;
 
 type Unparked = Exclude<Happened["body"]["type"], "StreamParked">;

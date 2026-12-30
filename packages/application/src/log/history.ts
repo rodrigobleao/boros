@@ -17,7 +17,7 @@ import {
   type Tier,
 } from "@boros/kernel";
 import type { Origin, StoredEvent } from "../ports.ts";
-import { leaveOutProcessesEnded } from "./events-left-out.ts";
+import { leaveOutEventsBesideWork } from "./events-left-out.ts";
 import { ranBy } from "./who-ran.ts";
 
 /** The state of a stream is its events applied in order. */
@@ -170,6 +170,8 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StreamAuthorized":
     case "AuthorizationHeld":
     case "AfterReplaced":
+    case "UrgencySaid":
+    case "UrgencyTakenBack":
       return before;
   }
 }
@@ -250,7 +252,7 @@ export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
  * now is then what it waited for when it stopped, asked for once more about the same work.
  */
 export function isStreamJustResumed(history: readonly StoredEvent[]): boolean {
-  return leaveOutProcessesEnded(history).at(-1)?.body.type === "StreamResumed";
+  return leaveOutEventsBesideWork(history).at(-1)?.body.type === "StreamResumed";
 }
 
 export function lastFindings(history: readonly StoredEvent[]): readonly Finding[] {

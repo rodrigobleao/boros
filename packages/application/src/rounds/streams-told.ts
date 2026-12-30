@@ -1,5 +1,6 @@
 import { isOver, type StreamId } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
+import { leaveOutEventsBesideWork } from "../log/events-left-out.ts";
 import { intentOfRequest, stateOf } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
 import { countWithNoun, keepFirstTextsThatFit, oneLine } from "../shared/text.ts";
@@ -34,7 +35,9 @@ export type StreamHeardOf = {
 
 export function listStreamsHeardOf(histories: readonly History[]): StreamHeardOf[] {
   return histories.flatMap((history) =>
-    history.slice(-1).map(({ meta }) => ({ stream: meta.stream, lastEventAt: meta.occurredAt, history })),
+    leaveOutEventsBesideWork(history)
+      .slice(-1)
+      .map(({ meta }) => ({ stream: meta.stream, lastEventAt: meta.occurredAt, history })),
   );
 }
 

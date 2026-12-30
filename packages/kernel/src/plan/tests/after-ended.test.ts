@@ -11,6 +11,7 @@ import {
 import { StreamEventSchema } from "../../state/events.ts";
 import { ABSENT, isParkedAsAfterEnded, stoppedFor } from "../../state/state.ts";
 import { plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
+import { leaveOutUrgency } from "../../testing/asked-by-nothing.ts";
 import { parkedFor } from "../../testing/named-streams.ts";
 import { cancelled, effectsOfTurn, planned, resume } from "../../testing/telling.ts";
 import { apply, walk } from "../../testing/walk.ts";
@@ -226,7 +227,7 @@ describe("the end of a stream that another was to come after, whatever that othe
         for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
           if (command.type !== "ResumeStream" || events.length === 0) continue;
           if (before.status !== "parked" || stoppedFor(before) !== "after_ended") continue;
-          expect({ ...after, record: undefined }).toEqual({
+          expect({ ...leaveOutUrgency(after), record: undefined }).toEqual({
             ...before.at,
             record: undefined,
             partOfBoros: undefined,

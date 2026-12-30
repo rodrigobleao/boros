@@ -35,7 +35,9 @@ import {
   afterParked,
   afterResumed,
   afterStopping,
+  afterUrgency,
   afterWorkStopped,
+  copyUrgencyLastSaid,
 } from "./evolve-steering.ts";
 import {
   afterRun,
@@ -261,6 +263,9 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterAuthorizationHeld(state, event);
     case "AfterReplaced":
       return afterNameReplaced(state, event);
+    case "UrgencySaid":
+    case "UrgencyTakenBack":
+      return afterUrgency(state, event);
     case "ChangeRecorded":
       return from(state, "integrating", event, (integrating) => ({ ...integrating, record: event.record }));
   }
@@ -312,7 +317,8 @@ function moved(state: StreamState, event: StreamEvent): StreamState {
  * reads it or carries it on: it is put aside here, and put back unless the event names another.
  */
 export function evolve(state: StreamState, event: StreamEvent): StreamState {
-  const { record, part, ...doing } = state;
-  const next = { ...copyPartWhenGiven({ part }), ...moved(doing, event) };
+  const { record, part, urgent, ...doing } = state;
+  const besideWork = { ...copyPartWhenGiven({ part }), ...copyUrgencyLastSaid(state, event) };
+  const next = { ...besideWork, ...moved(doing, event) };
   return record === undefined ? next : { record, ...next };
 }

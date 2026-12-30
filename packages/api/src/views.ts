@@ -2,7 +2,7 @@ import {
   cutIntentToShow,
   IntentShownSchema,
   labelOf,
-  leaveOutProcessesEnded,
+  leaveOutEventsBesideWork,
   openedAs,
   placesOf,
   type StoredEvent,
@@ -145,7 +145,7 @@ function cancelOf(state: StreamState, history: readonly StoredEvent[]): Part {
   const cancelled =
     state.status === "stopping" || (state.status === "parked" && state.reason === "cancelled");
   if (!cancelled) return {};
-  const told = leaveOutProcessesEnded(history);
+  const told = leaveOutEventsBesideWork(history);
   const order = told.findLast((_, index) => cancelledAt(told, index));
   return order === undefined ? {} : { cancelledBy: order.meta.actor };
 }

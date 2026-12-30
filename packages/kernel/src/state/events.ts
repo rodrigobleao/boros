@@ -34,8 +34,8 @@ import {
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { ForecastSchema } from "../policy/forecast.ts";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
-import { StreamIdSchema } from "../shared/ids.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
+import { steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema } from "./events-parked.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
@@ -308,7 +308,7 @@ export const steeringEventSchemas = [
    * its judges that the commit let in did not. boros says it by itself: nobody stepped in.
    */
   z.object({ type: z.literal("AuthorizationHeld"), head: CommitIdSchema, from: CommitIdSchema }),
-  z.object({ type: z.literal("AfterReplaced"), replaced: StreamIdSchema, replacement: StreamIdSchema }),
+  ...steeringBesideWorkSchemas,
 ] as const;
 export const changeEventSchemas = [
   ...changeEventsUpToTheMerge,

@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { choices, plan, policy } from "../../testing/arbitraries.ts";
+import { isToldBesideWork, leaveOutUrgency } from "../../testing/asked-by-nothing.ts";
 import { effectsOfTurn } from "../../testing/telling.ts";
 import { type Turn, walk } from "../../testing/walk.ts";
 import { findPlanToDivide } from "../decide-planning.ts";
@@ -44,15 +45,14 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("asks for nothing once it is divided, and never moves again: it is told only of processes that were ended", async () => {
+  it("asks for nothing once it is divided, and never moves again: it is told only of processes that were ended and of its urgency", async () => {
     await fc.assert(
       fc.property(walkOfAnyPlan, ([steps, limits, picks]) => {
         for (const turn of walk(steps, limits, picks, true)) {
           if (turn.after.status === "divided") expect(effectsOfTurn(turn)).toEqual([]);
           if (turn.before.status !== "divided") continue;
-          const told = turn.command.type === "RecordProcessesEnded" ? ["ProcessesEnded"] : [];
-          expect(turn.events.map(({ type }) => type)).toEqual(told);
-          expect(turn.after).toStrictEqual(turn.before);
+          expect(turn.events.length === 0 || isToldBesideWork(turn.command)).toBe(true);
+          expect(leaveOutUrgency(turn.after)).toStrictEqual(leaveOutUrgency(turn.before));
         }
       }),
     );
