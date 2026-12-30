@@ -28,7 +28,7 @@ describe("the policy", () => {
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
       disk: { floorGigabytes: 5 },
-      backup: { keepCount: 7 },
+      backup: { keepCount: 7, everyHours: 24 },
       updateTrial: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
@@ -64,6 +64,9 @@ describe("the policy", () => {
     refuses({ backup: { keepCount: 367 } });
     refuses({ backup: { keepCount: 1.5 } });
     refuses({ backup: { keepDays: 7 } });
+    refuses({ backup: { everyHours: 0 } });
+    refuses({ backup: { everyHours: 8_761 } });
+    refuses({ backup: { everyHours: 1.5 } });
     refuses({ effectTries: { firstPauseSeconds: -1 } });
     refuses({ effectTries: { firstPauseSeconds: 3_601, maxPauseSeconds: 3_600 } });
     refuses({ effectTries: { firstPauseSeconds: 0.5 } });
@@ -119,6 +122,8 @@ describe("the policy", () => {
     accepts({ replan: { times: 1 } });
     accepts({ backup: { keepCount: 0 } });
     accepts({ backup: { keepCount: 366 } });
+    accepts({ backup: { everyHours: 1 } });
+    accepts({ backup: { everyHours: 8_760 } });
     accepts({ effectTries: { firstPauseSeconds: 0, maxPauseSeconds: 1 } });
     accepts({ effectTries: { firstPauseSeconds: 3_600, maxPauseSeconds: 3_600 } });
     accepts({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 120 } });
@@ -126,6 +131,13 @@ describe("the policy", () => {
     accepts({ workspaces: { shelveAfterDays: 365 } });
     accepts({ routes: { ...routes, compete: [routes.implement, routes.implement, routes.implement] } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
+  });
+
+  it("backs up once a day when it says how many backups are kept and not how often one is taken", () => {
+    expect(PolicySchema.parse({ routes, backup: { keepCount: 3 } }).backup).toEqual({
+      keepCount: 3,
+      everyHours: 24,
+    });
   });
 
   it("keeps the most steps of one stream as the policy says it, at both ends of its range too, and has none when left out", () => {

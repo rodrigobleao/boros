@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handClock, RecordedTroubles, testApplication } from "@boros/application/testing";
+import { handClock, RecordedTroubles, TEST_POLICY, testApplication } from "@boros/application/testing";
+import { PolicySchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "../../constants.ts";
@@ -23,6 +24,14 @@ describe("the looks for a daily backup that is due", () => {
 
   it("are an hour apart when boros serves", () => {
     expect(BACKUP_LOOK_EVERY_MS).toBe(3_600_000);
+  });
+
+  it("are not further apart than the shortest interval that the policy allows", () => {
+    const isAllowed = (everyHours: number) =>
+      PolicySchema.safeParse({ ...TEST_POLICY, backup: { everyHours } }).success;
+    const looksApartHours = BACKUP_LOOK_EVERY_MS / 3_600_000;
+    expect(isAllowed(looksApartHours)).toBe(true);
+    expect(isAllowed(looksApartHours - 1)).toBe(false);
   });
 
   it("start at once, tell a look that failed outright, come again when the pace has passed, and stop", async () => {

@@ -1,26 +1,14 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, saidBy, subjectThatMayWorkAgain } from "@boros/application";
-import {
-  failedWith,
-  type Instant,
-  isAbsence,
-  MINUTES_PER_HOUR,
-  MS_PER_DAY,
-  MS_PER_MINUTE,
-} from "@boros/kernel";
+import { failedWith, type Instant, isAbsence, MINUTES_PER_HOUR, MS_PER_MINUTE } from "@boros/kernel";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "../constants.ts";
 import { atAPace, type Paced } from "../shared/readings.ts";
 import { backup, MANIFEST_FILE, ManifestSchema } from "./backup.ts";
 
-/**
- * How often a boros that serves looks whether a backup is due. Much shorter than a day, so that one
- * that was started again takes its backup within an hour of it being due, and never twice in a day.
- */
-export const BACKUP_LOOK_EVERY_MS = MINUTES_PER_HOUR * MS_PER_MINUTE;
+const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
 
-/** How long after a backup, or after one that failed, the next one is taken. Not a policy value: a day. */
-const BACKUP_EVERY_MS = MS_PER_DAY;
+export const BACKUP_LOOK_EVERY_MS = MS_PER_HOUR;
 
 /** Before anything: no backup was taken, and none failed. */
 const NEVER = Number.NEGATIVE_INFINITY;
@@ -105,12 +93,6 @@ function folderNameAt(backupInstant: Instant): string {
   return new Date(backupInstant).toISOString().replaceAll(":", "");
 }
 
-/**
- * The backups of the database that a boros takes by itself while it serves: once a day, into the
- * folder of backups of its data folder, keeping the newest `keepCount`. The repositories are not
- * in them: the remote of a project holds them, and `boros backup` bundles them. A backup that fails
- * is told as a trouble and tried again a day later.
- */
 export class DailyBackups {
   private readonly app: Application;
   private readonly dataDir: string;
@@ -155,7 +137,7 @@ export class DailyBackups {
     const failed = failedAtMs > now ? NEVER : failedAtMs;
     const before = this.lookAtBackupsUntil(now);
     const last = Math.max(before.taken.at(-1)?.madeAtMs ?? NEVER, failed);
-    if (now - last < BACKUP_EVERY_MS) {
+    if (now - last < this.app.policy.backup.everyHours * MS_PER_HOUR) {
       this.tellWhatIsWrong(before.unreadable);
       return 0;
     }

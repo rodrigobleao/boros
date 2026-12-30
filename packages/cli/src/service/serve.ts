@@ -182,7 +182,6 @@ export async function serve(
       const issueReadings = new IssueReadings(app, turns).lookEvery(issuesLookEveryMs);
       // And what another process wrote to the store, which nothing else would tell this one.
       const logWatch = watchTheLog(app, watchingEveryMs, () => wakes.wake());
-      // And the database is backed up when its daily backup is due.
       const { keepCount } = app.policy.backup;
       const backups =
         keepCount > 0 ? new DailyBackups(app, dataDir, keepCount).every(backupLookEveryMs) : undefined;

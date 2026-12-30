@@ -184,7 +184,7 @@ The rows are the order of the folders, from the top.
 | 3    | `reports`      | What the owner reads: the overview, the summary, the lines of the report, the quota, why work stopped   |
 | 3    | `service`      | `boros serve`, what it does by itself while it serves, and the service that the system keeps running    |
 | 4    | `updates`      | The version of boros at work: its commit, its update, rehearsal, trial and judge, and the put-back      |
-| 5    | `backups`      | The backup, its restore and its rehearsal, and the backups that a serving boros takes each day          |
+| 5    | `backups`      | The backup, its restore and its rehearsal, and the backups that a serving boros takes by itself         |
 | 5    | `history`      | The history of a stream: the line of each kind of event, and the words that the lines share             |
 | 6    | `installation` | What an installation stands on: its folders, lock, settings, runtimes and issues, and how it is stopped |
 | 6    | `shared`       | Small helpers of no subject: forms of numbers, ids, a command with a time limit, the troubles           |
@@ -2270,10 +2270,13 @@ For each repository the list also holds the names that the repository held when 
 A name that came or went while the backup was made is left out of that list.
 The rehearsal compares those names with the ones of the restored repository, and each one that is missing is a problem, so nothing is put in place.
 They are only compared, never joined to a folder or given to git, and a list written before they were kept is still restored, without that comparison.
-While it serves, boros also backs up the database by itself once a day, into the folder `backups` of the data folder, and keeps the newest of those backups, as many as `backup.keepCount` of the policy says (seven, and none at zero).
+While it serves, boros also backs up the database by itself, into the folder `backups` of the data folder, each time the hours that `backup.everyHours` of the policy says have passed since the newest one (twenty-four unless told otherwise, from one hour to a year).
+It looks once an hour whether one is due, which is also the shortest interval, so a boros that was started again takes its backup within an hour of its being due.
+It keeps the newest of those backups, as many as `backup.keepCount` of the policy says, and takes none when that is zero, whatever the interval: seven unless told otherwise, a week at the usual interval, so that a mistake found days later can still be gone back over.
+It keeps 366 at most, a year of them at the usual interval: past that the backups fill the disk of the machine they are meant to protect.
 No run and no gate may read that folder, as they may not read the database.
 Those backups hold the database alone: the repositories stay with the remote of their project, or go in what `boros backup` copies, and `boros restore` puts one of them in place beside the repositories that are there.
-A backup that fails is told as a trouble until one is taken, and tried again the next day, or at once by a boros that was started again.
+A backup that fails is told as a trouble until one is taken, and tried again once the same interval has passed, or at once by a boros that was started again.
 A folder there with no list, or whose list is not one of a backup, is no backup, and is left alone.
 So is anything there that is not a folder, as a file or a link to one, and none of it is told as a trouble; a link to a backup counts as that backup.
 One whose list is there and cannot be read is told as a trouble for as long as that lasts, and is neither counted nor deleted meanwhile.

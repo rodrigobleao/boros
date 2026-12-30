@@ -79,7 +79,7 @@ describe("a boros that serves", () => {
   });
 
   it("backs up nothing when the policy keeps no backup", async () => {
-    const policy = PolicySchema.parse({ ...TEST_POLICY, backup: { keepCount: 0 } });
+    const policy = PolicySchema.parse({ ...TEST_POLICY, backup: { keepCount: 0, everyHours: 1 } });
     serving = await serve(testApplication({ clock: CLOCK, policy }), dataDir, access, "127.0.0.1:0");
 
     // Had a backup been started, its folder would be there already, as the case above shows.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HOURS_PER_DAY } from "../shared/units.ts";
 
 /**
  * What the owner may tune of how boros keeps its data folder: the folders of workspaces, the free
@@ -21,11 +22,18 @@ const MAX_SHELVE_DAYS = 365;
 /** No automatic backup at all: the owner backs up by hand, or not. */
 const MIN_BACKUPS_KEPT = 0;
 
-/** A backup a day for a week: a mistake found days later can still be gone back over. */
 const DEFAULT_BACKUPS_KEPT = 7;
 
-/** A year of days. Past this the backups fill the disk of the machine they are meant to protect. */
 const MAX_BACKUPS_KEPT = 366;
+
+// why: boros looks for a due backup once an hour; held by "are not further apart than the shortest interval that the policy allows"
+const MIN_HOURS_BETWEEN_BACKUPS = 1;
+
+const DEFAULT_HOURS_BETWEEN_BACKUPS = HOURS_PER_DAY;
+
+const DAYS_PER_YEAR = 365;
+
+const MAX_HOURS_BETWEEN_BACKUPS = DAYS_PER_YEAR * HOURS_PER_DAY;
 
 export const WorkspacesSchema = z
   .strictObject({
@@ -39,10 +47,12 @@ export const WorkspacesSchema = z
 
 export const BackupSchema = z
   .strictObject({
-    /**
-     * How many of the newest backups that boros takes of its database by itself, once a day while
-     * it serves, are kept. Zero takes none.
-     */
     keepCount: z.number().int().min(MIN_BACKUPS_KEPT).max(MAX_BACKUPS_KEPT).default(DEFAULT_BACKUPS_KEPT),
+    everyHours: z
+      .number()
+      .int()
+      .min(MIN_HOURS_BETWEEN_BACKUPS)
+      .max(MAX_HOURS_BETWEEN_BACKUPS)
+      .default(DEFAULT_HOURS_BETWEEN_BACKUPS),
   })
   .readonly();

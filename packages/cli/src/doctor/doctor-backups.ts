@@ -4,7 +4,7 @@ import { backupsOf } from "../backups/daily-backups.ts";
 import { BACKUPS_FOLDER } from "../constants.ts";
 
 const NO_BACKUP =
-  "There is no backup of the database here yet: `boros serve` takes one each day, unless the policy's backup.keepCount is 0.";
+  "There is no backup of the database here yet: `boros serve` takes one each time the hours of the policy's backup.everyHours have passed, unless its backup.keepCount is 0.";
 
 /** An instant as a person reads it, and as the list of a backup says it. */
 const instantOf = (ms: number) => new Date(ms).toISOString();
@@ -27,7 +27,6 @@ export class BackupsCheckup implements Examinable {
   async examine(): Promise<Finding[]> {
     const about = { name: this.about, where: join(this.dataDir, BACKUPS_FOLDER) };
     const taken = backupsOf(this.dataDir);
-    // Absent, not wrong: an installation that has not served for a day yet, or keeps none, has none.
     if (taken.length === 0) return [{ ...about, status: "absent", seen: NO_BACKUP }];
     const now = this.now();
     const sofar = taken.filter(({ madeAtMs }) => madeAtMs <= now);

@@ -9,7 +9,7 @@ import { BACKUPS_FOLDER, DATABASE_FILE } from "../../constants.ts";
 import { BackupsCheckup } from "../doctor-backups.ts";
 
 const NONE =
-  "There is no backup of the database here yet: `boros serve` takes one each day, unless the policy's backup.keepCount is 0.";
+  "There is no backup of the database here yet: `boros serve` takes one each time the hours of the policy's backup.everyHours have passed, unless its backup.keepCount is 0.";
 
 let dataDir: string;
 beforeEach(() => {
