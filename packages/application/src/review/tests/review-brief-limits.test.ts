@@ -15,20 +15,28 @@ import {
 } from "@boros/kernel";
 import { atItsLimits, filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
-import { BriefSchema, RunRequestSchema } from "../../agent/run-contract.ts";
+import { BriefSchema, MAX_BRIEF_CHARS, RunRequestSchema } from "../../agent/run-contract.ts";
 import { MAX_DESIGN_NOTE_NAME_CHARS, MAX_DESIGN_NOTES_NAMED } from "../../briefs/design-notes.ts";
 import { handleCommand } from "../../log/handle-command.ts";
 import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "../../project/project.ts";
 import { runUntilIdle } from "../../service/run.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { DONE } from "../../testing/endings.ts";
-import { NO_REPLAN_POLICY, TEST_POLICY, type TestApplication, testApplication } from "../../testing/fakes.ts";
+import {
+  type FakeWorld,
+  NO_REPLAN_POLICY,
+  TEST_POLICY,
+  type TestApplication,
+  testApplication,
+} from "../../testing/fakes.ts";
 import { fromOwner, open, statusOf, stream } from "../../testing/requests.ts";
+import { MAX_DIFFERENCE_SHOWN_CHARS } from "../settled-clash-told.ts";
 
 const NOTE_LIMIT_CHARS = 1_000;
 const NOTES_WITH_ROOM = 60;
 const NOTES_LEFT_OUT = 2;
 const MOST_JUDGES_NAMED_IN_A_LIST = 100;
+const LINES_OF_A_LARGE_RUN = 120;
 
 const withReviewer = PolicySchema.parse({
   ...NO_REPLAN_POLICY,
@@ -112,7 +120,26 @@ function changeOfManyJudges() {
   return full.type === "ReportChange" ? full.change : change;
 }
 
-async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
+type ReviewsBeforeTheLast = (app: TestApplication, reading: number) => ReturnType<FakeWorld["onReview"]>;
+
+const rejectThenGiveNoVerdict: ReviewsBeforeTheLast = (_, reading) =>
+  reading === 1 ? { verdict: "reject", findings } : { kind: "failed", why: NO_VERDICT };
+
+const clashThenGiveNoVerdict: ReviewsBeforeTheLast = ({ world }, reading) => {
+  if (reading === 2) return { kind: "failed", why: NO_VERDICT };
+  world.memory.repository.land("prices.txt", "written by the trunk");
+  return { verdict: "approve", findings: [] };
+};
+
+const linesWrittenBy = (run: number) =>
+  Array.from({ length: LINES_OF_A_LARGE_RUN }, (_, line) => filled(`run ${run}, line ${line} `, 100)).join(
+    "\n",
+  );
+
+async function lastReviewRequestAtEveryLimit(
+  changedOutside = pathsOutside,
+  answerBeforeTheLast = rejectThenGiveNoVerdict,
+) {
   const checks = new ChecksWithTrunkReadApart();
   const tested = testApplication({ policy: withReviewer, project, checks });
   const app = { ...tested, skills: { ...tested.skills, review: GUIDANCE } };
@@ -121,7 +148,7 @@ async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   app.world.memory.repository.land("AGENTS.md", `${COMMENT_RULE}${"x".repeat(100_000)}`);
   for (const path of notesInIntent) app.world.memory.repository.land(path, wordsOfNote(path));
   app.world.onRun = ({ workspace: { path } }) => {
-    app.world.memory.write(path, "prices.txt", `written by the run ${app.world.requests.length}`);
+    app.world.memory.write(path, "prices.txt", linesWrittenBy(app.world.requests.length));
     return DONE;
   };
   checks.onChecks = () =>
@@ -129,8 +156,7 @@ async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   let reviews = 0;
   app.world.onReview = () => {
     reviews += 1;
-    if (reviews === 1) return { verdict: "reject", findings };
-    return reviews === 2 ? { kind: "failed", why: NO_VERDICT } : { verdict: "approve", findings: [] };
+    return reviews <= 2 ? answerBeforeTheLast(app, reviews) : { verdict: "approve", findings: [] };
   };
   await openWithStepsThatNamePaths(app);
   await runUntilIdle(app);
@@ -191,5 +217,22 @@ describe("the largest brief of a review", () => {
     expect([...notesShown, ...notesWithNoRoom].filter((note) => !opening.includes(note))).toEqual([]);
     expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
     expect(RunRequestSchema.safeParse(request).data).toEqual(request);
+  });
+
+  it("parses as a run request with what settling a clash changed as long as it may be", async () => {
+    const request = await lastReviewRequestAtEveryLimit(pathsOutsideOf(50), clashThenGiveNoVerdict);
+
+    const opening = request?.brief.opening ?? "";
+    const difference = opening.slice(
+      opening.indexOf("File prices.txt\n"),
+      opening.indexOf("\n[This is not all that differs: the rest was cut here."),
+    );
+    expect(difference.length).toBeGreaterThan(MAX_DIFFERENCE_SHOWN_CHARS * 0.8);
+    expect(difference.length).toBeLessThanOrEqual(MAX_DIFFERENCE_SHOWN_CHARS);
+    expect(opening).toContain(`It was refused because: ${NO_VERDICT}`);
+    expect([...notesShown, ...notesWithNoRoom].filter((note) => !opening.includes(note))).toEqual([]);
+    expect(BriefSchema.safeParse(request?.brief).error).toBeUndefined();
+    expect(RunRequestSchema.safeParse(request).data).toEqual(request);
+    expect(opening.length + MAX_DIFFERENCE_SHOWN_CHARS - difference.length).toBeLessThan(MAX_BRIEF_CHARS);
   });
 });

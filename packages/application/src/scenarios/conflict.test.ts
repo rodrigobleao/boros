@@ -15,6 +15,7 @@ import {
 } from "../testing/fakes.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "../testing/requests.ts";
+import { commitsAssessedIn } from "../testing/settled-clash.ts";
 
 /** A stream whose first try at the trunk finds that other work changed the same lines first. */
 async function clashingOnce(policy = TEST_POLICY) {
@@ -96,7 +97,7 @@ const finding = {
 };
 
 describe("a reviewed change that the trunk refused after a review approved it", () => {
-  it("is read whole after the clash is settled, not against the findings that the approval settled", async () => {
+  it("is read again for what settling the clash changed from the approved commit, and is not told the settled findings", async () => {
     const app = testApplication({ policy: withReviewer });
     // A change to what the project depends on, which the usual policy sends to a review.
     app.world.onChange = () => ({ paths: ["src/model.ts", "package.json"], lines: 12 });
@@ -110,10 +111,15 @@ describe("a reviewed change that the trunk refused after a review approved it", 
     const read = app.world.requests.filter((request) => request.purpose === "review");
     expect(read).toHaveLength(3);
     const [, afterRejection, afterClash] = read.map((request) => request.brief.opening);
+    const [rejected, approved] = await commitsAssessedIn(app);
     expect(afterRejection).toContain("The earlier review found these problems:\n1. src/model.ts:12");
+    expect(afterClash).toContain(`A review approved it, as the commit ${approved}.`);
+    expect(afterClash).not.toContain(rejected);
+    expect(afterClash).toMatch(
+      /File src\/stream-1\.ts\nOnly in the approved change:\n(\+.+ wrote the line \d\n){10}Only in the change as it is now:\n(\+.+ wrote the line \d\n){10}See/,
+    );
     expect(afterClash).not.toContain("The earlier review found these problems");
-    expect(afterClash).toContain("You are reviewing a change before it enters the trunk");
-    expect(afterClash).toContain("Answer approve when you found no problem that has evidence.");
+    expect(afterClash).not.toContain(finding.problem);
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 });

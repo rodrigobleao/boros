@@ -32,6 +32,7 @@ import { changedNothing, lastFindings, lastReviewRefusal } from "../log/history.
 import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { reviewBriefOf } from "./review-brief.ts";
+import { readClashSettledSinceApproval } from "./settled-clash.ts";
 
 type ReviewEffect = Extract<Effect, { kind: "ReviewChange" }>;
 
@@ -116,6 +117,7 @@ async function requestOf(
     guidance: app.skills.review,
     reviewNotes: project.reviewNotes,
     earlier: lastFindings(history),
+    settledClash: await readClashSettledSinceApproval(app, project, history, effect.head),
     judges: effect.judges,
     flaked: effect.flaked,
     changedNothing: changedNothing(history),

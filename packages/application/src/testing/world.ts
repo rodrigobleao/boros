@@ -28,6 +28,7 @@ import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { FakeNotifier } from "./fake-notifier.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
+import { answerComparisonsInMemory } from "./memory-approved-comparison.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
@@ -154,6 +155,7 @@ export class FakeWorld
     this.memory.pathsChangedBySeal(stream, ask);
   stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (_, stream, judged, lines) =>
     this.memory.stepsThatWroteLines(stream, judged, lines);
+  compareWithApprovedChange = answerComparisonsInMemory(this.memory.repository);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
@@ -172,12 +174,10 @@ export class FakeWorld
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);
   };
-
   shelve = async (_project: ProjectConfig, stream: StreamId) => {
     this.onShelve(stream);
     this.memory.shelve(stream);
   };
-
   discard: Workspaces["discard"] = async (_, stream) => this.memory.discard(stream);
 
   resume = async (run: EffectRef) => (this.remembers ? this.reports.get(keyOf(run)) : undefined);

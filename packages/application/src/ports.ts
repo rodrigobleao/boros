@@ -42,6 +42,7 @@ import type { RehearsalTurns } from "./queue/rehearsal.ts";
 import type { Look } from "./reports/look.ts";
 import type { Notice } from "./reports/notice.ts";
 import type { Quotas } from "./reports/quota.ts";
+import type { ReaderOfChanges } from "./review/reader-of-changes.ts";
 import type { Inbox } from "./service/inbox.ts";
 import type { OpenIssues } from "./service/open-issues.ts";
 
@@ -226,7 +227,7 @@ export type MarkLeft = {
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
  */
-export interface Workspaces extends ReaderOfTrunk, TrunkOfferer {
+export interface Workspaces extends ReaderOfChanges, ReaderOfTrunk, TrunkOfferer {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void>;
@@ -296,7 +297,6 @@ export interface Workspaces extends ReaderOfTrunk, TrunkOfferer {
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */
   changes(project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change>;
-  pathsChangedBySeal(project: ProjectConfig, stream: StreamId, ask: number): Promise<string[]>;
   stepsThatWroteLines: AskStepsThatWroteLines;
   /**
    * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that

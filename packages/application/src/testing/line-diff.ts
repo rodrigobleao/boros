@@ -1,3 +1,5 @@
+import type { LineOfChange } from "../review/approved-comparison.ts";
+
 export type LineOfText = Readonly<{ line: number; text: string }>;
 
 export type LinesCompared = Readonly<{ added: readonly LineOfText[]; removed: number }>;
@@ -46,6 +48,16 @@ export function compareLinesOfTexts(beforeText: string, afterText: string): Line
     kind === "added" ? [{ line: to + 1, text: (after[to] ?? "").replace(/\n$/, "") }] : [],
   );
   return { added, removed: moves.filter(({ kind }) => kind === "removed").length };
+}
+
+export function listChangedLinesOfTexts(beforeText: string, afterText: string): LineOfChange[] {
+  const before = linesWithEndsOf(beforeText);
+  const after = linesWithEndsOf(afterText);
+  const textOf = (line = "") => line.replace(/\n$/, "");
+  return listMovesBetween(before, after).flatMap(({ kind, from, to }): LineOfChange[] => {
+    if (kind === "kept") return [];
+    return [{ change: kind, text: textOf(kind === "removed" ? before[from] : after[to]) }];
+  });
 }
 
 export function lineBeforeChange(beforeText: string, afterText: string, line: number): number | undefined {

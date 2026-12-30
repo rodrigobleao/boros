@@ -6,6 +6,7 @@ import { candidateOf, keptCandidateOf, renewedOf } from "./candidate/candidate.t
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
 import { integrateStream } from "./integrate.ts";
+import { compareWithApprovedCommit } from "./reading/approved-change.ts";
 import { changeSince } from "./reading/changes.ts";
 import { exportOf, exportTree } from "./reading/export.ts";
 import { forgetMarked, marksLeftIn } from "./reading/marks.ts";
@@ -252,7 +253,8 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => findCommitInHistory(project, named, trunk));
   listPathsChangedOnTrunk: Workspaces["listPathsChangedOnTrunk"] = (project, since, trunk) =>
     this.repositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk));
-
+  compareWithApprovedChange: Workspaces["compareWithApprovedChange"] = (project, commits) =>
+    this.repositoryReady(project).then(() => compareWithApprovedCommit(project, commits));
   offer: Workspaces["offer"] = (project, stream, candidate) =>
     this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
 

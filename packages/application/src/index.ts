@@ -225,6 +225,14 @@ export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/r
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
 export { cutIntentToShow, IntentShownSchema } from "./requests/intent-shown.ts";
 export type { RequestResult } from "./requests/open-request.ts";
+export {
+  type ChangeBesideLines,
+  type CommitsToCompare,
+  type ComparisonWithApproved,
+  compareChangeWithApproved,
+  type FileOfChange,
+  type LineOfChange,
+} from "./review/approved-comparison.ts";
 export { reviewBriefOf } from "./review/review-brief.ts";
 export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./runs/run-answer.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./service/follow.ts";

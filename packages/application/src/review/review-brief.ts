@@ -10,9 +10,15 @@ import {
 } from "@boros/kernel";
 import { type CommentRule, describeCommentRule } from "../briefs/comment-rule.ts";
 import { listFindingsWithEvidence } from "../briefs/findings-told.ts";
-import { isLastPart, type ReadingOfChange, tellReviewerOfPart } from "../briefs/part-told.ts";
+import { isLastPart, tellReviewerOfPart } from "../briefs/part-told.ts";
 import type { GateSpec } from "../project/project.ts";
 import { oneLine } from "../shared/text.ts";
+import {
+  askAboutSettledClash,
+  describeSettledClash,
+  frameReviewAfterClash,
+  type SettledClash,
+} from "./settled-clash-told.ts";
 
 // why: the lists of paths outside, every line of them counted, leave the rest of a review brief its room, and a brief that is too long never starts; held by "parses as a run request also when the paths outside are short and many"
 const MAX_OUTSIDE_PATHS_SHOWN_CHARS = 20_000;
@@ -45,6 +51,7 @@ export type ReviewBriefInput = {
   readonly commentRule?: CommentRule | undefined;
   /** What an earlier review of this change found, when the change comes back after being sent away. */
   readonly earlier?: readonly Finding[];
+  readonly settledClash?: SettledClash | undefined;
   /** What of its own judges the change touches, when it touches any. */
   readonly judges?: Judges | undefined;
   /** What a check printed when it refused this change once, and then passed on the same files. */
@@ -191,7 +198,8 @@ function refusedAnswer(refused: string | undefined): string {
 
 /** The first and the last words of the brief: who reads what, and how to answer. */
 function frameOf(
-  { again, changedNothing }: ReadingOfChange,
+  again: boolean,
+  changedNothing: boolean,
   empty: QuestionOfEmptyChange,
 ): { frame: string; answer: string } {
   if (changedNothing) {
@@ -287,17 +295,19 @@ function checked(gates: readonly GateSpec[]): string {
  * problems with evidence. What a program can check is left to the checks.
  */
 export function reviewBriefOf(input: ReviewBriefInput): string {
-  const { intent, part, steps, tier, trunk, gates, guidance } = input;
+  const { intent, part, steps, tier, trunk, gates, guidance, settledClash } = input;
   const earlier = input.earlier ?? [];
   const again = earlier.length > 0;
   const changedNothing = input.changedNothing === true;
-  const reading = { again, changedNothing };
+  const after = settledClash ? "settled_clash" : again ? "rejection" : undefined;
   const empty = questionOfEmptyChange(part);
-  const { frame, answer } = frameOf(reading, empty);
+  const { frame, answer } = settledClash
+    ? { frame: frameReviewAfterClash(settledClash), answer: askAboutSettledClash(settledClash, trunk) }
+    : frameOf(again, changedNothing, empty);
   return [
     frame,
     `What the change is for:\n${intent}`,
-    tellReviewerOfPart(part, reading),
+    tellReviewerOfPart(part, { after, changedNothing }),
     `The steps it was meant to carry out, with what each one asked:\n\n${numbered(steps)}`,
     steps.some(hasPathsOutside) ? OUTSIDE_PATHS_MEANING : "",
     assumed(input.assumptions ?? []),
@@ -313,6 +323,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     listProjectReviewNotes(input.reviewNotes ?? []),
     describeCommentRule(input.commentRule, DELETED_COMMENTS),
     again ? `The earlier review found these problems:\n${listFindingsWithEvidence(earlier)}` : "",
+    settledClash ? describeSettledClash(settledClash, trunk) : "",
     answer,
     refusedAnswer(input.refused),
   ]

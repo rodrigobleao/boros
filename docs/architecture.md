@@ -1086,7 +1086,14 @@ The references are looked for in the whole intent, comments too, and the first o
   The finding keeps that field in the log and on its way to the next run, and has none when the reviewer did not say so.
   The kernel decides nothing from it: the rung, the attempt and the round after such a refusal are those of any other.
   When the trunk is past the commit under the stream, the work is put on the trunk as it is now before the run that answers starts, as "Stopping a stream, and taking it up again" says.
-  The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, or after a new plan reads the whole change again.
+  The fix is read again against those findings.
+  When a review approved the change and the trunk then refused it for a clash of lines, the review after the clash is settled does not read the whole change again.
+  It is told the commit that the last approval read, and shown the lines of the change that differ from that one, each of the two changes compared with the commit of the trunk it was made on, so what the trunk took meanwhile is not among them.
+  Up to 20,000 characters of them are shown; the brief says when they were cut or when nothing differs, and gives the git commands that show each of the two changes whole.
+  It is asked to judge what settling the clash changed, and what the trunk's new work and the change do to each other, also where no line clashed: it rejects only with evidence, and not for what the approval covered and neither of those touches.
+  A clash is read from the log, as the feedback of a retry or of the question to an analyst at the end of the ladder, or from the state of a stream taken up again where only that says it.
+  The whole change is read again when no review approved it, after a new plan, when it changes no file, when the approved commit is not found, and when it came back after an approval with no clash of lines, as when its gates refused it on a newer trunk.
+  When a review rejected the change after the approval, the next one is told those findings, as after any rejection.
   A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
   After the rounds of the policy the work goes once to the strongest model, and then the stream is parked.
 
@@ -2405,6 +2412,10 @@ The commits that its reviews read are left too, each under a name of its own, `r
 The name is made once the reviewer has ended, and before the stream is told what the review concluded.
 Nothing takes that name away, also when a review rejected the commit and a fix took its place, so that the trunk never holds it.
 Whoever measures how often an approval is wrong needs those commits, and git deletes in time a commit that no name holds.
+
+From a commit kept so, the workspaces tell how the change of a stream differs from the one that a review approved, by `compareWithApprovedChange`; the review after a settled clash is told it.
+Each of the two changes is taken from where its own line left the trunk, and the lines that each adds and takes away are compared file by file, so what the trunk took between the two is no part of the answer.
+A file whose change differs in what no line shows, such as its mode, the order of its lines or bytes that are no text, is named.
 
 A stream whose work is never to enter the trunk can be discarded, by the operation `discard` of the port of the workspaces.
 It gives back the same as a stream that entered, whatever a boros that died left of it: its folder and what the repository knows of that folder, the copy and the patch that its gates read, its branch, and every name that the repository keeps of the stream.

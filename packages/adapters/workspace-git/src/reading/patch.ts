@@ -34,6 +34,8 @@ const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames"]
  */
 const WHOLE = ["--ignore-submodules=none", "--text"];
 
+export const PATCH_OF_EVERY_CHANGE = [...PLAIN, ...WHOLE];
+
 /** Paths with letters of any alphabet are written as they are, and not as numbers between quotes. */
 const AS_THEY_ARE = ["-c", "core.quotepath=off"];
 
@@ -56,7 +58,7 @@ export async function writePatch(
   await mkdir(dirname(into), { recursive: true });
   try {
     const fork = await outputInside(checkout, ["merge-base", candidate, trunk]);
-    const between = [...PLAIN, ...WHOLE, `--output=${draft}`, fork, candidate];
+    const between = [...PATCH_OF_EVERY_CHANGE, `--output=${draft}`, fork, candidate];
     await outputInside(checkout, [...AS_THEY_ARE, "diff", ...between]);
     await rename(draft, into);
   } finally {
