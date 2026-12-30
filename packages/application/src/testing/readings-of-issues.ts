@@ -1,9 +1,9 @@
 import type { Policy } from "@boros/kernel";
 import type { RunRequest } from "../agent/run-contract.ts";
 import { type ReadingOfIssues, readOpenIssues } from "../issues/issues-reading.ts";
-import { type AnswerOfIssue, listNewestAnswersOfIssues } from "../issues/issues-rounds.ts";
 import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import type { Look } from "../reports/look.ts";
+import { type AnswerOfIssue, listNewestAnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
 import { type HandClock, handClock } from "./clocks.ts";
 import { looksRecordedIn } from "./daily-readings.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./fakes.ts";

@@ -102,12 +102,9 @@ export {
 } from "./issues/issues-found.ts";
 export { type ReadingOfIssues, readOpenIssues } from "./issues/issues-reading.ts";
 export {
-  type AnswerOfIssue,
-  type AnswersOfIssues,
   findIssuesThatAwaitEachOther,
   isDailyReadingUnderWay,
   isReadingOfIssuesUnderWay,
-  listNewestAnswersOfIssues,
 } from "./issues/issues-rounds.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log/cursor.ts";
 export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
@@ -141,6 +138,12 @@ export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./mer
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
 export type { ClashWithTrunk, PutOnTrunkOutcome, RebasedStream } from "./merge/way-onto-trunk.ts";
+export {
+  listWhatWaitsForOwner,
+  listWhatWaitsInEveryProject,
+  type WaitingForOwner,
+  type WaitingInProject,
+} from "./notifications/waiting-for-owner.ts";
 export { type DrainEndedNotice, DrainEndedNoticeSchema } from "./orders/drain-notice.ts";
 export {
   type AnswerToLift,
@@ -214,6 +217,11 @@ export { isGoOnOffered } from "./recovery/analyst-answer.ts";
 export { isStopOffered } from "./recovery/ladder-end-answer.ts";
 export { type IssueAnswer, IssueAnswerSchema } from "./reports/issue-answer.ts";
 export { type Look, LookSchema } from "./reports/look.ts";
+export {
+  type AnswerOfIssue,
+  type AnswersOfIssues,
+  listNewestAnswersOfIssues,
+} from "./reports/newest-answers-of-issues.ts";
 export { type Notice, NoticeSchema } from "./reports/notice.ts";
 export {
   type Quotas,

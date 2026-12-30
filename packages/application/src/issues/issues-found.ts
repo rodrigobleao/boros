@@ -6,11 +6,12 @@ import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { type IssueAnswer, IssueAnswerSchema, SuggestionOfReaderSchema } from "../reports/issue-answer.ts";
 import { type Look, looksCounted } from "../reports/look.ts";
+import { type AnswersOfIssues, listNewestAnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
 import { readLooksOfProject } from "../rounds/rounds-of-asking.ts";
 import type { OpenIssuesListed } from "../service/open-issues.ts";
 import { startOfLastDays } from "../shared/last-days.ts";
 import { findIssuesWithStandingAnswer } from "./issues-due.ts";
-import { type AnswersOfIssues, isRunOfIssues, listNewestAnswersOfIssues } from "./issues-rounds.ts";
+import { isRunOfIssues } from "./issues-rounds.ts";
 
 export const DAYS_OF_READINGS_COUNTED = 7;
 

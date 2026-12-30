@@ -147,30 +147,31 @@ The rows are the order of the folders, from the top.
 Each file of `packages/application/src` is in the folder of its subject, and only `index.ts`, `ports.ts` and `platform.d.ts` are loose.
 The rows are the order of the folders, from the top.
 
-| Row  | Folder         | What lives there                                                                                  |
-| ---- | -------------- | ------------------------------------------------------------------------------------------------- |
-| 1    | `improve`      | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
-| 1    | `issues`       | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
-| 2    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
-| 3    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
-| 3    | `rounds`       | The runs of no stream, asked in rounds, and what each of them is told of the trunk and streams    |
-| 4    | `planning`     | The run that plans a request: its brief, its answer and its use case                              |
-| 4    | `queue`        | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
-| 4    | `reports`      | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
-| 4    | `review`       | The run that reviews a change: its brief and its use case                                         |
-| 4    | `runs`         | The run that carries out a step: its answer and its use case                                      |
-| 5    | `gates`        | The rounds of gates, the checks at the remote, and what each of them refused                      |
-| 6    | `briefs`       | The brief of a step, and the passages that several briefs share                                   |
-| 6    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
-| 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
-| 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
-| 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
-| 8    | `orders`       | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
-| 9    | `log`          | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
-| 9    | `project`      | The project file: its schema and its defaults                                                     |
-| 9    | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
-| none | `scenarios`    | Tests that drive several subjects together                                                        |
-| none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                           |
+| Row  | Folder          | What lives there                                                                                  |
+| ---- | --------------- | ------------------------------------------------------------------------------------------------- |
+| 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
+| 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
+| 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
+| 3    | `notifications` | What waits for the owner of a project, listed from the store alone                                |
+| 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
+| 3    | `rounds`        | The runs of no stream, asked in rounds, and what each of them is told of the trunk and streams    |
+| 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
+| 4    | `queue`         | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
+| 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
+| 4    | `review`        | The run that reviews a change: its brief and its use case                                         |
+| 4    | `runs`          | The run that carries out a step: its answer and its use case                                      |
+| 5    | `gates`         | The rounds of gates, the checks at the remote, and what each of them refused                      |
+| 6    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
+| 6    | `installation`  | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
+| 6    | `merge`         | The way into the trunk: the seal, the line of streams, and the record of the change               |
+| 6    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
+| 7    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
+| 8    | `orders`        | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
+| 9    | `log`           | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
+| 9    | `project`       | The project file: its schema and its defaults                                                     |
+| 9    | `shared`        | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
+| none | `scenarios`     | Tests that drive several subjects together                                                        |
+| none | `testing`       | The world in memory, the suites of the ports, and what else helps tests                           |
 
 ## The folders of the command line
 
@@ -1076,6 +1077,27 @@ Its owner is told of it, as "A stopped queue is told to its owner once" says.
 `boros status` says it too, on one line for each project whose queue is stopped, right after the counts and before the streams: since when, the command that could not run and the first lines it left, cut to the length of a detail and with what commands a terminal taken out.
 The stop is told as a trouble too, and is shown on that line alone.
 It asks `listStandingQueueStops`, in `packages/application/src/queue/tell-stopped-queues.ts`, which reads the store at each call, so the answer is right whether or not a boros is working, and a stop that ended is not shown.
+
+## What waits for the owner
+
+One pure function of the kernel says whether a thing waits for the owner: `isWaitingForOwner`, in `packages/kernel/src/scheduling/waits-for-owner.ts`.
+It is given facts and reads nothing, and whoever shows what waits asks it, so that no two of them disagree.
+
+- A parked stream waits when it needs an authorization, or when it stopped for a reason that boros does not take up by itself, also when a part of boros stopped it.
+  It does not wait when it was cancelled, while a revisit is ahead of it, or while it is parked as `could_not_run` and the queue of its project is stopped.
+- One parked as `after_ended` waits only when the stream that its park names was cancelled or cannot be read; otherwise that other stream is what waits.
+- An issue waits while its newest answer is `needs_decision` and the file of its project says `read` in its `issues`.
+  The store alone tells it, so an issue that was closed since waits until its project no longer reads issues.
+- A stop of the queue waits while it stands.
+- A refused version of boros waits in the project that says `selfUpdate`: only the newest refusal, not when that one is of the stage `putBack`, and until a start is recorded after it on a known commit other than the one that ran when it was refused.
+
+`listWhatWaitsForOwner`, in `packages/application/src/notifications/waiting-for-owner.ts`, lists what waits in a project from the store alone, and judges only the streams that its caller names.
+Each has its kind, since when, what it is about by fields, and a key of that one wait: the event that last parked the stream, the digest of the issue, the id of the stop or the commit that was tried.
+A stream that is parked again only to name another one it comes after has a new key and a new instant, since another stream is then what its owner has to look at.
+It holds no words of a gate or an agent.
+
+`boros status` says each on one line before the streams, for every project it lists, with what to do about it, and says nothing when nothing waits.
+The line of a stopped queue is the one told of just above, right after the counts, and the others come after the trunks that a check refuses.
 
 ## Before the trunk
 

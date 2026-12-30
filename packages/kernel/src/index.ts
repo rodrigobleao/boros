@@ -170,11 +170,7 @@ export {
   streamsHeldByDrains,
 } from "./scheduling/drain.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
-export {
-  type EntryLine,
-  linesOfStreamsReadyToEnter,
-  type StreamWithLog,
-} from "./scheduling/entry-line.ts";
+export { type EntryLine, linesOfStreamsReadyToEnter, type StreamWithLog } from "./scheduling/entry-line.ts";
 export { isOpen } from "./scheduling/open.ts";
 export {
   type BoundsOfPlaces,
@@ -214,6 +210,7 @@ export {
   type SharedCause,
 } from "./scheduling/shared-cause.ts";
 export { isTrunkSuspected, type RemoteRefusal } from "./scheduling/suspected-trunk.ts";
+export { findCommitKeptForAuthorization, isWaitingForOwner } from "./scheduling/waits-for-owner.ts";
 export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {
   type ActorId,

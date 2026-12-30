@@ -12,7 +12,7 @@ const APPLICATION_IN_FOLDERS: PackageInFolders = {
   rowsOfFoldersFromTheTop: [
     ["improve", "issues"],
     ["service"],
-    ["recovery", "rounds"],
+    ["notifications", "recovery", "rounds"],
     ["planning", "queue", "reports", "review", "runs"],
     ["gates"],
     ["briefs", "installation", "merge", "requests"],

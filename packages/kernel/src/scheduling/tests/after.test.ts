@@ -99,6 +99,11 @@ describe("what a stream that comes after others waits for", () => {
     });
   });
 
+  it("is over for one whose log cannot be read, also when what was read of it says that it is taken up again", () => {
+    const unreadable: NamedStream = { ...named("other", UNREADABLE), willBeTakenUpAgain: true };
+    expect(waitOf([unreadable])).toStrictEqual({ kind: "ended", cameAfter: "other", how: "unreadable" });
+  });
+
   it("names the first that ended when several did", () => {
     const both = [named("first", aboveTier), named("second", UNREADABLE)];
     expect(waitOf(both)).toStrictEqual({ kind: "ended", cameAfter: "first", how: "above_tier" });

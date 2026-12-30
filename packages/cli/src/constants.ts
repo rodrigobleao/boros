@@ -71,7 +71,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           the trunk in the last day and how many troubles are open, and,
                           while one cause stops the queue of the project, since when and why,
                           and, while a check refuses the trunk by itself, since when, what it
-                          reported and how many streams wait for it; then list the streams,
+                          reported and how many streams wait for it; then say, on one line
+                          each, what else waits for you and what to do; then list the streams,
                           where each one is, what it consumed, what it spent beside its
                           forecast and the last answer of the analyst that read it once it
                           passed that; then list the open troubles, which are what goes wrong
