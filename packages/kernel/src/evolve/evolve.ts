@@ -133,6 +133,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
     rescued: state.rescued || event.rescue,
     contender: event.contender ?? state.contender,
     startsClean: event.clean,
+    refusedRound: event.clean ? undefined : state.refusedRound,
     reviewRound: ON_A_MOVED_TRUNK.has(event.feedback.kind) ? 0 : state.reviewRound,
     hold: undefined,
   };

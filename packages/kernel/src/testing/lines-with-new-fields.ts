@@ -1,19 +1,3 @@
-export type NewField =
-  | "base"
-  | "commit"
-  | "gates"
-  | "remote"
-  | "onto"
-  | "corrects"
-  | "policyHash"
-  | "borosCommit"
-  | "partOfBoros"
-  | "causeLiesIn"
-  | "newVersionRuns"
-  | "newVersion"
-  | "orderedToGoOn"
-  | "trunkUnder";
-
 export type Line = Readonly<Record<string, unknown>>;
 
 export type Holder = Readonly<{
@@ -55,7 +39,7 @@ const USAGE = {
 };
 const ROUTE = { runtime: "claude", model: "model-a" };
 const RAN = { step: 0, attempt: 1, usage: USAGE };
-export const VALID: Readonly<Record<NewField, unknown>> = {
+export const VALID = {
   base: COMMIT,
   commit: COMMIT,
   gates: ["types", "tests"],
@@ -70,7 +54,9 @@ export const VALID: Readonly<Record<NewField, unknown>> = {
   newVersion: { borosCommit: COMMIT, part: { kind: "gate", name: "rules", paths: [] } },
   orderedToGoOn: true,
   trunkUnder: COMMIT,
+  outsideCause: { kind: "gate", gate: "tests", judgedBy: "checks" },
 };
+export type NewField = keyof typeof VALID;
 
 export const HOLDERS: readonly Holder[] = [
   {
@@ -197,7 +183,7 @@ export const HOLDERS: readonly Holder[] = [
     read: "event",
     line: { type: "StreamParked", reason: "attempts_exhausted", detail: "The tests do not pass." },
     inOutcome: false,
-    fields: ["causeLiesIn", "borosCommit"],
+    fields: ["causeLiesIn", "borosCommit", "outsideCause"],
   },
   {
     name: "StreamResumed",

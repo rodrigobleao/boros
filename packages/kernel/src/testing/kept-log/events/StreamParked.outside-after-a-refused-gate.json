@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "store-hours-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "store-hours",
+    "sequence": 9,
+    "causedBy": "store-hours-command-08",
+    "occurredAt": 1767000540000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "blocked_outside",
+    "detail": "The check ran out of time twice while the machine was loaded. Nothing in this folder makes it slow.",
+    "outsideCause": {
+      "kind": "gate",
+      "gate": "tests",
+      "judgedBy": "checks"
+    }
+  }
+}

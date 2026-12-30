@@ -8,6 +8,7 @@ import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Aside, Asked, Hold, Progress } from "./progress.ts";
+import type { OutsideCause } from "./refused-round.ts";
 
 /**
  * The refusals of the gates that do not count yet against the work as it is: after each of them the
@@ -203,6 +204,7 @@ type Doing =
       readonly cancelledFrom?: ParkReason;
       readonly causeLiesIn?: CauseLiesIn;
       readonly borosCommit?: CommitId;
+      readonly outsideCause?: OutsideCause;
     }
   | {
       readonly status: "inconsistent";

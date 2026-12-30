@@ -185,6 +185,7 @@ describe("what the ladder writes down", () => {
       diagnosis: undefined,
       contender: undefined,
       startsClean: false,
+      refusedRound: undefined,
       replans: 0,
       runsWithoutTurnInARow: 0,
       wasRequestCalledInvalid: false,

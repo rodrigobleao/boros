@@ -21,6 +21,7 @@ import {
 import type { StreamEvent } from "../state/events.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Progress } from "../state/progress.ts";
+import { readOutsideCause } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
 
 /**
@@ -110,7 +111,12 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
     case "blocked_outside":
       return accept([
         { type: "RunBlockedOutside", ...ran, why: outcome.why },
-        { type: "StreamParked", reason: "blocked_outside", detail: outcome.why },
+        {
+          type: "StreamParked",
+          reason: "blocked_outside",
+          detail: outcome.why,
+          outsideCause: readOutsideCause(state),
+        },
       ]);
   }
 }

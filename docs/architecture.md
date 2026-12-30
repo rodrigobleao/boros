@@ -660,6 +660,9 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    The first of those lines says how the command ended, so another exit code there is another cause.
    A run may also end by answering `outside`: what stops its work is a fault that no change in its folder can mend, in boros, the machine or the setup.
    The log says so as `RunBlockedOutside`, with all that a run that ended says and why, and the stream is parked at once as `blocked_outside`, with the words of the run.
+   That park says its cause as data in `outsideCause`: the gate that had refused the work that the folder still holds, with whether the gates of this machine or the checks at the remote judged it, or that no gate had.
+   The last gates before the trunk count as gates of this machine there, and a park of an older log says no cause.
+   The stream keeps that round of gates as it was asked, in `refusedRound`, until a run of the step is cut short or ends in another way than put off, without a turn, for a setup that could not run or stopped outside, the next try starts clean, the work passes or the stream is planned again (`packages/kernel/src/state/refused-round.ts`), and nothing takes a stream up by it yet.
    It spends no attempt and takes no rung: no retry, diagnosis, rescue, contender or new plan is asked, whatever is left of them.
    What its session cost is not counted in what the stream spent, which is what it was before that run, so such a run never takes the stream past its forecast.
    The event keeps that cost, and the report, the summary and the history count it.

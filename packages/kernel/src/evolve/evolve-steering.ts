@@ -23,6 +23,10 @@ export function keptAt(whereStopped: Steady): Steady {
   return "letIn" in whereStopped ? { ...whereStopped, letIn: undefined } : whereStopped;
 }
 
+function forgetRefusedRoundOfCutRun(whereStopped: Steady): Steady {
+  return whereStopped.status === "running" ? { ...whereStopped, refusedRound: undefined } : whereStopped;
+}
+
 function withoutNamedPartOfBoros(takenUp: Steady): Steady {
   return "partOfBoros" in takenUp ? { ...takenUp, partOfBoros: undefined } : takenUp;
 }
@@ -54,8 +58,8 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
     return { ...state, detail: event.detail };
   }
   if (!isUnfinished(state)) return inconsistent(state, event);
-  const { reason, detail, causeLiesIn, borosCommit } = event;
-  const at = keptAt(whereStreamStopped(state, reason));
+  const { reason, detail, causeLiesIn, borosCommit, outsideCause } = event;
+  const at = forgetRefusedRoundOfCutRun(keptAt(whereStreamStopped(state, reason)));
   return {
     status: "parked",
     reason,
@@ -63,6 +67,7 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
     at,
     ...(causeLiesIn === undefined ? {} : { causeLiesIn }),
     ...(borosCommit === undefined ? {} : { borosCommit }),
+    ...(outsideCause === undefined ? {} : { outsideCause }),
   };
 }
 

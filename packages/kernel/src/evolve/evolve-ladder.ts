@@ -123,6 +123,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     allSealed: false,
     outsideOfSteps: state.outsideOfSteps.slice(0, event.step),
     letIn: undefined,
+    refusedRound: undefined,
     hold: state.holdOfRun,
   };
 }

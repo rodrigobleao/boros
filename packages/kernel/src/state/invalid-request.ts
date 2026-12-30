@@ -61,6 +61,7 @@ export function afterRequestCalledInvalid(state: StreamState, event: RequestCall
         status: "ready",
         session: undefined,
         interrupted: true,
+        refusedRound: undefined,
       };
     case "diagnosing":
     case "replanning":

@@ -7,6 +7,7 @@ import { type Forecast, forecastOfPolicy } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
 import type { Instant } from "../shared/instant.ts";
 import { hasAnythingMoved, type Moved, type Movement } from "./movement.ts";
+import type { RefusedRound } from "./refused-round.ts";
 
 /**
  * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
@@ -100,6 +101,7 @@ export type Progress = {
    * let in by a log that did not say what it let in.
    */
   readonly letIn: LetIn | undefined;
+  readonly refusedRound: RefusedRound | undefined;
 } & Asked &
   Aside;
 
@@ -129,7 +131,8 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside, forecast } =
     state;
-  const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
+  const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid, refusedRound } =
+    state;
   return {
     intent,
     plan,
@@ -159,6 +162,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     outsideOfSteps,
     assessed,
     letIn,
+    refusedRound,
     ask,
     otherHolds,
   };

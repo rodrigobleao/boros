@@ -38,6 +38,10 @@ const blockedOutside = {
 };
 const { session: _session, base: _base, ...blockedOutsideWithNoSession } = blockedOutside;
 const PARKED_FOR_IT = { type: "StreamParked", reason: "blocked_outside", detail: WHY };
+const causeOfRound = (round: Running["refusedRound"]) =>
+  round === undefined
+    ? { kind: "no_gate" }
+    : { kind: "gate", gate: round.gate, judgedBy: round.refusedBy === "checks" ? "checks" : "gates" };
 
 const noTurn = {
   type: "ReportRun",
@@ -82,11 +86,11 @@ function whereItStopped(state: StreamState) {
 
 describe("a run that says that what stops it is outside its folder, whatever happened to the stream before", () => {
   it("is recorded as that, with all it reported, and parks the stream with its words, with no event of the ladder", async () => {
-    await eachRunThatMetTheFault(({ running: { step, attempt }, turn }) => {
+    await eachRunThatMetTheFault(({ running: { step, attempt, refusedRound }, turn }) => {
       const { usage, session, base } = blockedOutside;
       expect(turn.events).toStrictEqual([
         { type: "RunBlockedOutside", step, attempt, usage, session, base, why: WHY },
-        PARKED_FOR_IT,
+        { ...PARKED_FOR_IT, outsideCause: causeOfRound(refusedRound) },
       ]);
       expect(turn.after).toMatchObject({ status: "parked", reason: "blocked_outside", detail: WHY });
       expect(effectsOfTurn(turn)).toEqual([{ kind: "Announce", ending: "parked" }]);

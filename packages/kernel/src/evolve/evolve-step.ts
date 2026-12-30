@@ -47,6 +47,7 @@ export function afterRun(progress: Progress, event: RunEnded & MayNamePartOfBoro
     runsWithoutTurnInARow: event.type === "RunPostponed" ? progress.runsWithoutTurnInARow : 0,
     faultOutside: event.type === "RunPostponed" ? progress.faultOutside : undefined,
     partOfBoros: partNamedByReportOrBefore([event], progress.partOfBoros),
+    refusedRound: event.type === "RunPostponed" ? progress.refusedRound : undefined,
   };
 }
 

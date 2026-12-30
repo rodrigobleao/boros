@@ -28,6 +28,7 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "newVersion",
   "orderedToGoOn",
   "trunkUnder",
+  "outsideCause",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -84,6 +85,16 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   newVersionRuns: [false, "true", 1, null],
   newVersion: NOT_NEW_VERSIONS,
   orderedToGoOn: [false, "true", 1, null],
+  outsideCause: [
+    "gate",
+    {},
+    null,
+    { kind: "gate" },
+    { kind: "gate", gate: "tests" },
+    { kind: "gate", judgedBy: "checks" },
+    { kind: "gate", gate: "tests", judgedBy: "entry" },
+    ...NOT_GATE_NAMES.map((gate) => ({ kind: "gate", gate, judgedBy: "gates" })),
+  ],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };
 

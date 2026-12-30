@@ -12,6 +12,7 @@ import {
 } from "../state/movement.ts";
 import { progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
+import { recordRefusedRound } from "../state/refused-round.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
 
 const STATUS_JUDGED_FOR = {
@@ -80,7 +81,12 @@ function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): St
     const awaits = findPassThatSettlesRefusal(judged);
     const movement = movementAfterRefusal(judged.movement, { gate, awaits });
     const refusal = readWhatRefusalIsAbout(feedback, judged.step);
-    const refused = { ...judged, feedback, movement: rememberRefusalOfStep(movement, refusal) };
+    const refused = {
+      ...judged,
+      feedback,
+      movement: rememberRefusalOfStep(movement, refusal),
+      refusedRound: recordRefusedRound(judged, gate),
+    };
     return purpose === "entry" ? { ...refused, reviewRound: 0, letIn: undefined } : refused;
   });
 }
@@ -115,6 +121,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         ...progressWithoutStatusFields(verifying),
         status: "sealing",
         flaked: verifying.doubts.at(-1) ?? verifying.flaked,
+        refusedRound: undefined,
         movement: movementAfterRoundPassed(verifying.movement, verifying.awaits),
       }));
     case "change":
@@ -123,18 +130,24 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         status: "assessing",
         head: checking.head,
         flaked: checking.doubts.at(-1) ?? checking.flaked,
+        refusedRound: undefined,
         movement: movementAfterWholeRoundPassed(checking.movement),
       }));
     case "integration":
       return from(state, "reverifying", event, (reverifying) =>
         towardsTheTrunk({
           ...reverifying,
+          refusedRound: undefined,
           movement: movementAfterRoundPassed(reverifying.movement, reverifying.awaits),
         }),
       );
     case "entry":
       return from(state, "proving", event, (proving) =>
-        towardsTheTrunk({ ...proving, movement: movementAfterEntryRoundPassed(proving.movement) }),
+        towardsTheTrunk({
+          ...proving,
+          refusedRound: undefined,
+          movement: movementAfterEntryRoundPassed(proving.movement),
+        }),
       );
   }
 }

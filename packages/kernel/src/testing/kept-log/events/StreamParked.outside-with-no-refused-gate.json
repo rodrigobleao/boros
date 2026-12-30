@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "id": "store-hours-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "store-hours",
+    "sequence": 14,
+    "causedBy": "store-hours-command-12",
+    "occurredAt": 1767000840000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "blocked_outside",
+    "detail": "Every program that Node starts ends with exit code 134 before it prints anything.",
+    "outsideCause": {
+      "kind": "no_gate"
+    }
+  }
+}
