@@ -54,22 +54,28 @@ describe("a stream that the trunk refused because other work changed the same li
     expect(again?.attempt).toBe(2);
   });
 
-  it("tells the agent which files that a program makes were taken from the trunk, and the command that makes them", async () => {
-    const project = ProjectConfigSchema.parse({
-      ...TEST_PROJECT,
-      setup: [{ name: "install", command: ["pnpm", "install"] }],
-      generated: ["pnpm-lock.yaml"],
-    });
-    const app = testApplication({ project });
-    clashOnce(app.world);
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-    const [, again] = app.world.requests.filter((request) => request.purpose === "implement");
-    const told = `${again?.brief.opening ?? ""}\n${again?.brief.followUp ?? ""}`;
+  it.each([
+    { written: "plain", lock: "pnpm-lock.yaml" },
+    { written: "marked as to come", lock: { path: "pnpm-lock.yaml", toCome: true } },
+  ])(
+    "tells the agent which files that a program makes, $written, were taken from the trunk, and the command that makes them",
+    async ({ lock }) => {
+      const project = ProjectConfigSchema.parse({
+        ...TEST_PROJECT,
+        setup: [{ name: "install", command: ["pnpm", "install"] }],
+        generated: [lock],
+      });
+      const app = testApplication({ project });
+      clashOnce(app.world);
+      await plan(app, stream, oneStep);
+      await runUntilIdle(app);
+      const [, again] = app.world.requests.filter((request) => request.purpose === "implement");
+      const told = `${again?.brief.opening ?? ""}\n${again?.brief.followUp ?? ""}`;
 
-    expect(told).toContain("These files are made by a program: `pnpm-lock.yaml`.");
-    expect(told).toContain("one of these:\n- install: `pnpm install`");
-  });
+      expect(told).toContain("These files are made by a program: `pnpm-lock.yaml`.");
+      expect(told).toContain("one of these:\n- install: `pnpm install`");
+    },
+  );
 
   it("stops with the sentence of its analyst when its step has no attempt left and that says stop", async () => {
     const once = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });

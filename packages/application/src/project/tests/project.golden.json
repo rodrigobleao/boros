@@ -135,9 +135,29 @@
       "maxItems": 20,
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 1024
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "toCome": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["path", "toCome"],
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "container": {

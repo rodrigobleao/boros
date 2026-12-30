@@ -1,3 +1,4 @@
+import { listPathsToCome, type PathPattern, pathOfPattern, pathPatternSchemaOf } from "@boros/kernel";
 import { z } from "zod";
 
 /** The longest path that macOS takes. Linux takes more, but a project is checked out on both. */
@@ -22,4 +23,19 @@ const GeneratedPathSchema = z
   });
 
 /** The files of a project that a program makes. None when left out. */
-export const GeneratedSchema = z.array(GeneratedPathSchema).max(MAX_GENERATED_PATHS).default([]);
+export const GeneratedSchema = z
+  .array(pathPatternSchemaOf(GeneratedPathSchema))
+  .max(MAX_GENERATED_PATHS)
+  .default([]);
+
+export function takeMarksOffGeneratedPaths<Written extends { readonly generated: readonly PathPattern[] }>({
+  generated,
+  ...rest
+}: Written) {
+  const toCome: readonly string[] = listPathsToCome(generated);
+  return {
+    ...rest,
+    generated: generated.map(pathOfPattern),
+    ...(toCome.length === 0 ? {} : { generatedToCome: toCome }),
+  };
+}

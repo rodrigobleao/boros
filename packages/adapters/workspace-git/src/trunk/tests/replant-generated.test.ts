@@ -87,6 +87,15 @@ describe("a file that a program makes, when the work of a stream is put on top o
     expect(await workspaces.marksLeft(project, second)).toEqual([]);
   });
 
+  it("is taken from the trunk also when the project file marks it as one that is to come", async () => {
+    project = ProjectConfigSchema.parse({ ...project, generated: [{ path: LOCK, toCome: true }] });
+    await refused({ [LOCK]: "lock: 2\n" }, { [LOCK]: "lock: 3\n" });
+    const { path } = await workspaces.replant(project, second);
+
+    expect(readFileSync(join(path, LOCK), "utf8")).toBe("lock: 2\n");
+    expect(await workspaces.marksLeft(project, second)).toEqual([]);
+  });
+
   it("leaves nothing marked when it was the only file that clashed", async () => {
     const trunkLock = "lock: 2\nleft: 1\nmiddle: 1\nright: 1\n";
     await refused({ [LOCK]: trunkLock }, { [LOCK]: "lock: 3\n", "notes.txt": "cheaper\n" });

@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Isolation, IsolationSchema, isolationSchemaOnMachine, overlap } from "@boros/application";
+import { type Isolation, isolationSchemaOnMachine, overlap } from "@boros/application";
 import { type Policy, PolicySchema } from "@boros/kernel";
 import { parse } from "yaml";
 import { z } from "zod";
 import { BACKUPS_FOLDER, DATABASE_FILE, POLICY_FILE, WORKSPACES_FOLDER } from "../constants.ts";
+import { type IsolationPathsToCome, readWrittenIsolation } from "./written-isolation.ts";
 
 /**
  * Who carries out the work when the policy file does not say. The entry point is the one place that
@@ -27,6 +28,7 @@ export const DEFAULT_ROUTES = {
 export type Settings = {
   readonly policy: Policy;
   readonly isolation: Isolation;
+  readonly isolationToCome: IsolationPathsToCome;
 };
 
 /** Folders of a home that hold keys and tokens. No run may read them. */
@@ -65,7 +67,7 @@ export function settingsFrom(content: unknown): Settings {
   const { isolation, ...policy } = FileSchema.parse(content ?? {});
   return {
     policy: PolicySchema.parse({ routes: DEFAULT_ROUTES, ...policy }),
-    isolation: IsolationSchema.parse(isolation ?? {}),
+    ...readWrittenIsolation(isolation ?? {}),
   };
 }
 

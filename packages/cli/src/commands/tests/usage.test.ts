@@ -96,7 +96,7 @@ describe("the usage text", () => {
   });
 
   it("names every key of a project file on a line of its own, and nothing else", () => {
-    const keys = Object.keys(ProjectConfigSchema.unwrap().shape);
+    const keys = Object.keys(ProjectConfigSchema.unwrap().in.shape);
     const named = keysSection().flatMap((line) => keyOf(line) ?? []);
     expect(keys.length).toBeGreaterThan(0);
     expect(named).toEqual(keys);

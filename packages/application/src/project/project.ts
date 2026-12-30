@@ -7,7 +7,7 @@ import {
   ProjectIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { GeneratedSchema } from "./generated.ts";
+import { GeneratedSchema, takeMarksOffGeneratedPaths } from "./generated.ts";
 import { ImproveSchema } from "./improve.ts";
 import { NoticesSchema, VARIABLE_NAME } from "./project-notices.ts";
 import { ReadIssuesSchema } from "./read-issues.ts";
@@ -302,6 +302,7 @@ export const ProjectConfigSchema = z
       "An unheld gate runs on this machine with nothing holding it, so a project whose gates run in a container has none: leave out the container, or `unheld`.",
     path: ["gates"],
   })
+  .transform(takeMarksOffGeneratedPaths)
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
 

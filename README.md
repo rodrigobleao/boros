@@ -249,7 +249,8 @@ trunk in one session.
   `WRONG` when other users of the machine may open it.
 - **A project file.** JSON, as above. `repository` is a bare repository that boros owns, never a working
   copy. `boros` with no command describes every key, [the schema](packages/application/src/project/project.ts)
-  is the whole description, and a key that boros does not know is refused.
+  is the whole description, and a key that boros does not know is refused. A file of `generated` that is
+  still to come may be written `{ "path": "web/pnpm-lock.yaml", "toCome": true }`.
 - **A remote.** `"remote": { "url": ..., "credentials": ["gh", "auth", "git-credential"] }` makes the
   branch of the remote the trunk. boros reads it before a stream starts and enters by a push that forces
   nothing. `credentials` is a program that hands git the secret, which is written nowhere. `boros init`
@@ -274,7 +275,9 @@ trunk in one session.
 
   The mark says that the files of a pattern are still to come, so that a pattern written before its folder
   exists is not taken for a mistake; it matches files just as it would without the mark. The lists `paths`
-  and `tests` of `risk.judges` take it too. `rules` written here replace the ones that boros comes with.
+  and `tests` of `risk.judges` take it too, and so do `writablePaths`, `readablePaths`, `deniedReadPaths` and
+  `protectedPaths` of `isolation`, where a marked path opens or closes what it would without the mark.
+  `rules` written here replace the ones that boros comes with.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,
   so it spends from the plan or the key of whoever runs boros. Claude Code has to be signed in on the
   machine, or its key be in the environment. `boros quota` says how much of the plan is used, and
