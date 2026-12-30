@@ -41,6 +41,9 @@ describe("the work that boros serve starts", () => {
     const written = readFileSync(file, "utf8");
     expect(written).toBe(`{"pid":${process.pid},"startedAt":"Tue Dec 29 05:42:53 2026"}`);
     expect(written).toBe(readFileSync(join(dataDir, "run.lock"), "utf8"));
-    expect(troubles.told).toEqual([{ about: "the file of the first pass of the work", wrong: [] }]);
+    expect(troubles.told).toEqual([
+      { about: "the file of the first pass of the work", wrong: [] },
+      { about: "the file of the last pass that ended well", wrong: [] },
+    ]);
   });
 });

@@ -1,5 +1,7 @@
 import type { WakeTimer } from "@boros/application";
-import { timerDelayMs } from "@boros/kernel";
+import { MS_PER_MINUTE, timerDelayMs } from "@boros/kernel";
+
+const WAKES_WITHIN_LIMIT_OF_HEALTH = 4;
 
 /**
  * What tells the work of a boros that serves to go on: a call of the API, a reading or a look that
@@ -62,4 +64,10 @@ export function startWakeTimer(ms: number): WakeTimer {
   const { promise, resolve } = Promise.withResolvers<void>();
   const timer = setTimeout(resolve, timerDelayMs(ms));
   return { ended: promise, clear: () => clearTimeout(timer) };
+}
+
+export function startWakesWithinHealthLimit(wakes: Pick<Wakes, "wake">, passMinutes: number): () => void {
+  const everyMs = (passMinutes * MS_PER_MINUTE) / WAKES_WITHIN_LIMIT_OF_HEALTH;
+  const timer = setInterval(() => wakes.wake(), everyMs);
+  return () => clearInterval(timer);
 }

@@ -2607,7 +2607,9 @@ A boros that hangs without dying ends itself.
 It says on the error output which pass, since when and for how long.
 The service of macOS then starts it again, and the next boros finds what was under way in the log.
 `GET /v1/service` says the same while boros lives, in `lastPassEndedMsAgo`: how long ago the last pass ended, left out until one has.
-A number that keeps growing says that the work stopped making passes, even while the API answers.
+A boros with nothing to do makes passes too: `boros serve` wakes its work four times within `health.passMinutes` of the policy, which says how long ago the last pass that ended well may be before boros is not well, fifteen minutes unless told otherwise, from one minute to a day.
+That wake reaches work that waits for something to do and work that waits on runs or gates under way, starts nothing by itself, and comes no more once boros closes.
+So a number that grows past that limit says that the work stopped making passes, even while the API answers.
 
 `boros serve` also says, once in its life, that a pass of its work ended well: when the first one does, it writes the file `first-pass.json` in the data folder, which names the process by its id and the instant it started, as `run.lock` names its holder.
 A pass that failed does not count, also when only its idle moment or its reading of the next wake failed, and one that ends to wait on runs or gates under way does, so the file does not wait for the work to be idle.
@@ -2617,6 +2619,13 @@ When it cannot be written, that is told as a trouble and stops no work, and the 
 It is for whoever judges from outside whether a version just taken works, with no token for `GET /v1/service`; `/healthz`, which every program of the machine may ask, says nothing of the passes.
 That judge may be an older boros than the one that writes the file, so its name and its text are a promise between versions, and `packages/cli/src/service/tests/first-pass.test.ts` holds both as written text.
 The judge of a version on trial reads it, as the paragraphs on the updates of boros say.
+
+When the last pass ended well is in another file of the data folder, `last-good-pass.json`, for a process beside boros, or one that runs when boros is off, to hold against `health.passMinutes`.
+It holds one instant, `endedWellAt`, in milliseconds since the Unix epoch, and is replaced whole; a pass that failed, or that ended as boros closes, leaves it as it was.
+Passes may come many times a second, so after a write the next one waits for a pass that ends well at least `PAUSE_BETWEEN_KEPT_PASSES_MS` later, five seconds, far under the shortest limit of the policy.
+The file outlives the process, and a boros that starts leaves the instant of the one before until a pass of its own ends well, so a boros that is started again and again and never finishes a pass is seen as one whose last pass is old.
+When it cannot be written, that is told as a trouble and stops no work, and the next pass that ends well tries again.
+`readWhenLastPassEndedWell`, in `packages/cli/src/service/last-good-pass.ts`, is the one reader: it answers the instant, that there is none, or that the file cannot be read and why.
 
 Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the look for issues to read, the watch of the log, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
 The wait for a run, a round of gates or the checks at the remote is given up at once, since those outlive boros: nothing is recorded of it, no failure, no attempt and no trouble, and the next boros finds them and goes on from there.

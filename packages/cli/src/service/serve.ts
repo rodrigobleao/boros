@@ -27,10 +27,11 @@ import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "./daily-readings.ts"
 import { takeDataFolderToWork } from "./data-folder-at-work.ts";
 import { recordFirstPassThatEndedWell } from "./first-pass.ts";
 import { ISSUES_LOOK_EVERY_MS, IssueReadings } from "./issue-readings.ts";
+import { keepWhenLastPassEndedWell } from "./last-good-pass.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
 import { ReadingsInTurn } from "./readings-in-turn.ts";
 import { Shelvings } from "./shelvings.ts";
-import { startWakeTimer, Wakes } from "./wakes.ts";
+import { startWakesWithinHealthLimit, startWakeTimer, Wakes } from "./wakes.ts";
 import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts";
 
 /** Only the owner of the file reads and writes it: it says who may call the API. */
@@ -186,6 +187,7 @@ export async function serve(
       const backups =
         keepCount > 0 ? new DailyBackups(app, dataDir, keepCount).every(backupLookEveryMs) : undefined;
       const trunkLooks = following?.startLooks(() => wakes.wake());
+      const stopWakesWithinHealthLimit = startWakesWithinHealthLimit(wakes, app.policy.health.passMinutes);
       // The watch of the passes starts with the work: what the start of boros waits for is not a pass.
       watch.start();
       door.resolve({
@@ -193,6 +195,7 @@ export async function serve(
         passes: () => watch.passesSoFar(),
         close: async () => {
           closing.beginClosing();
+          stopWakesWithinHealthLimit();
           const endings = [
             working,
             readings.stop(),
@@ -220,7 +223,11 @@ export async function serve(
     asked: () => wakes.asked(),
     startWakeTimer,
     whenIdle: () => takeReadyCopyOrElse(following, restartToRunTakenCopy, () => shelvings.whenIdle()),
-    passes: recordFirstPassThatEndedWell(watch.hooks, app.troubles, dataDir, dataFolder.holder),
+    passes: keepWhenLastPassEndedWell(
+      recordFirstPassThatEndedWell(watch.hooks, app.troubles, dataDir, dataFolder.holder),
+      app,
+      dataDir,
+    ),
     // A boros that serves goes on after a failure of its work, which is told as a trouble.
     afterFailure: "goesOn",
   });

@@ -30,6 +30,7 @@ describe("the policy", () => {
       disk: { floorGigabytes: 5 },
       backup: { keepCount: 7, everyHours: 24 },
       updateTrial: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
+      health: { passMinutes: 15 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
