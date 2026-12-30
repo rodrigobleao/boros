@@ -16,6 +16,7 @@ import { streamOf } from "../../service/front.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
 import { historyOfBodies, parked, planned, stored } from "../../testing/stored.ts";
+import { refusalsNotRepeated } from "../events-left-out.ts";
 import * as readings from "../history.ts";
 import { streamsNamedUntilFirstStart } from "../named-streams.ts";
 import { madeBy } from "../who-ran.ts";
@@ -72,7 +73,7 @@ const READINGS: Readonly<Record<string, Reading>> = {
     readings.changedNothing(history),
   ],
   refusals: (history) => [
-    readings.refusalsNotRepeated(history),
+    refusalsNotRepeated(history),
     gateRefusalBehindPark(history),
     readWholeChangeRefusedOnceSealed(TEST_PROJECT, history),
   ],

@@ -1,6 +1,7 @@
+import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "../../service/run.ts";
-import { testApplication } from "../../testing/fakes.ts";
+import { TEST_POLICY, testApplication } from "../../testing/fakes.ts";
 import { openOwn } from "../../testing/own.ts";
 import {
   asking,
@@ -195,5 +196,20 @@ describe("what a record repeats of words that boros did not choose", () => {
     expect(body).not.toContain("rounded");
     expect(body).not.toContain("priceOf");
     expect(body).not.toContain("ana");
+  });
+
+  it("names once each gate that was asked again, in the order they first refused", async () => {
+    const policy = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 3 } });
+    const app = testApplication({ policy });
+    const refusing = ["tests", "lint", "tests"];
+    app.world.onGates = () => {
+      const gate = refusing.shift();
+      return gate === undefined ? { kind: "passed" } : { kind: "failed", gate, detail: "flaky" };
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const lines = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream))?.body.split("\n");
+    expect(lines).toContain("- Asked again after a refusal that did not repeat: `tests`, `lint`.");
   });
 });

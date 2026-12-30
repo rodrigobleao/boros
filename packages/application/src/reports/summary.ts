@@ -29,12 +29,14 @@ import {
   intentOfRequest,
   ownOpening,
   partOpenedBy,
-  refusalsNotRepeated,
   restingOn,
   stateOf,
 } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
 import { cutIntentToShow } from "../requests/intent-shown.ts";
+import type { InterviewRunEntry } from "../requests/interview-home.ts";
+import { listChecksThatChangedTheirMind } from "./checks-that-changed-their-mind.ts";
+import { NO_RUNS_OF_INTERVIEWS, sumWhatInterviewRunsConsumed } from "./interview-runs.ts";
 import {
   type Look,
   LooksCountSchema,
@@ -133,7 +135,6 @@ export const WorkSummarySchema = z.object({
   signals: z.array(SignalSchema).default([]),
   signalsLeftOut: z.array(SignalsLeftOutSchema).default([]),
   readings: z.array(ReadingSchema).default([]),
-  /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
 export type WorkSummary = z.infer<typeof WorkSummarySchema>;
@@ -146,7 +147,6 @@ function tellWhatStreamAsked(history: readonly StoredEvent[]): string | undefine
 }
 
 type Window = (event: StoredEvent) => boolean;
-type Group = z.infer<typeof stream>;
 
 /** The events of a stream that carry what a session consumed, inside the window. */
 function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["consumed"] {
@@ -266,28 +266,6 @@ function proposedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
   ];
 }
 
-type Changed = Map<string, { times: number; streams: Set<Group>; first: number }>;
-
-function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: Window) {
-  const changed: Changed = new Map();
-  for (const history of histories) {
-    for (const { body, meta } of refusalsNotRepeated(history).filter(inWindow)) {
-      if (body.type !== "GatesAskedAgain") continue;
-      const entry = changed.get(body.gate) ?? { times: 0, streams: new Set(), first: meta.occurredAt };
-      entry.times += 1;
-      entry.streams.add(meta.stream);
-      changed.set(body.gate, entry);
-    }
-  }
-  return [...changed.entries()]
-    .sort(([, a], [, b]) => a.first - b.first)
-    .map(([gate, entry]) => ({ gate, times: entry.times, streams: [...entry.streams] }));
-}
-
-/**
- * The summary of the events that happened from `since` to `until`, and of the looks recorded then,
- * both ends included. Each history is the events of one stream, in order.
- */
 export function summaryOf(
   histories: readonly (readonly StoredEvent[])[],
   since: Instant,
@@ -295,14 +273,17 @@ export function summaryOf(
   recorded = NO_RECORDED_LOOKS,
   installationRecords = NO_INSTALLATION_RECORDS,
   checksThatRefuseTheTrunk: RedTrunk[] = [],
+  runsOfInterviews = NO_RUNS_OF_INTERVIEWS,
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
   const isRecordedInWindow = ({ recordedAt }: Look) => recordedAt >= since && recordedAt <= until;
   const looks = looksCounted(recorded, isRecordedInWindow);
+  const isKeptInWindow = ({ keptAt }: InterviewRunEntry) => keptAt >= since && keptAt <= until;
   const consumed = [
     ...histories.map((history) => consumedIn(history, inWindow)),
     { usage: looks.usage, sessions: looks.runs },
+    sumWhatInterviewRunsConsumed(runsOfInterviews, isKeptInWindow),
   ];
   return {
     window: { since, until },
@@ -313,7 +294,7 @@ export function summaryOf(
     divided: histories.flatMap((history) => listDivisionsInWindow(history, inWindow)).sort(byTime),
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
-    checksThatChangedTheirMind: changedMinds(histories, inWindow),
+    checksThatChangedTheirMind: listChecksThatChangedTheirMind(histories, inWindow),
     looks,
     installation: summarizeInstallation(installationRecords, since, until),
     ...findSignalsOfDays(histories, { since, until }),

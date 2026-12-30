@@ -34,7 +34,6 @@ import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
 import type { WayOntoTrunk } from "./merge/way-onto-trunk.ts";
 import type { DrainEndedNotice } from "./orders/drain-notice.ts";
-import type { OrderToHoldBackKeeper } from "./orders/order-to-hold-back.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopKeeper } from "./queue/queue-stop.ts";
 import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
@@ -42,6 +41,7 @@ import type { RehearsalTurns } from "./queue/rehearsal.ts";
 import type { Look } from "./reports/look.ts";
 import type { Notice } from "./reports/notice.ts";
 import type { Quotas } from "./reports/quota.ts";
+import type { KeeperOfWhatOwnerAsked } from "./requests/what-owner-asked.ts";
 import type { ReaderOfChanges } from "./review/reader-of-changes.ts";
 import type { Inbox } from "./service/inbox.ts";
 import type { OpenIssues } from "./service/open-issues.ts";
@@ -110,7 +110,7 @@ export interface WorkTransaction
     QueueStopKeeper,
     CheckOnTrunkKeeper,
     OpenTroubleKeeper,
-    OrderToHoldBackKeeper {
+    KeeperOfWhatOwnerAsked {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /**

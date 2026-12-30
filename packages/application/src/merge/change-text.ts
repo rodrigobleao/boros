@@ -1,13 +1,7 @@
 import { type StreamId, totalTokens } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
-import {
-  autonomyNamed,
-  ownOpening,
-  refusalsNotRepeated,
-  restingOn,
-  sessionsOf,
-  usageOf,
-} from "../log/history.ts";
+import { refusalsNotRepeated } from "../log/events-left-out.ts";
+import { autonomyNamed, ownOpening, restingOn, sessionsOf, usageOf } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { leaveOutComments } from "../shared/comments-in-intent.ts";
@@ -66,10 +60,7 @@ function gatesShownUpToLimit(names: readonly string[]): string {
  * the work that enters is not the work it refused.
  */
 function askedAgain(history: readonly StoredEvent[]): string[] {
-  const refusals = refusalsNotRepeated(history).map((event) => event.body);
-  // unobservable: types: only the types need it, since every one of these refusals is of gates that were asked again
-  const names = refusals.flatMap((body) => (body.type === "GatesAskedAgain" ? [body.gate] : []));
-  const once = [...new Set(names)];
+  const once = [...new Set(refusalsNotRepeated(history).map(({ body }) => body.gate))];
   if (once.length === 0) return [];
   return [`- Asked again after a refusal that did not repeat: ${gatesShownUpToLimit(once)}.`];
 }

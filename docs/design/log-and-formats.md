@@ -115,7 +115,7 @@ Every field that a unit adds to the log, all absent from every event already wri
 What belongs to no stream, and the files a person writes:
 
 - One table of the store, `installation_records`, holds what is of boros and of no project: the row of a boros that starts (`#1924`) and the one of a stop (`#2064`).
-- What is of a project has a table of its own: the session in which boros looks at its own work (`looks`, `#1856`), the stop of a queue (`queue_stops`, `#2303`) and the answer of an interview (`#2108`, `docs/design/interview.md`).
+- What is of a project has a table of its own: the session in which boros looks at its own work (`looks`, `#1856`), the stop of a queue (`queue_stops`, `#2303`) and what an interview leaves (`interviews`, `#2108`, `docs/design/interview.md`).
 - A row of `installation_records` has a kind, an instant, the project and the actor when it has them, and a body; its kinds are one closed union of the application, written and read through one method each of the store port, with a case in its suite, and each kind has a recorded line under `packages/application/src/testing/kept-rows/` (planned), kept as the kernel's are.
 - A reference file of a file that a person writes is made from the input side of its schema, and is in a folder that counts as tests: `packages/application/src/project/tests/project.golden.json` (`#1937`) and `packages/kernel/src/policy/__snapshots__/policy-file.json` (planned) (`#1964`).
 - The key of a fact (`#1940`) is the start of its line, up to a mark that no subject can hold, in the line of evidence that the opening event already keeps (`events.ts:45`); a line written before has no mark and is compared whole, as today.
@@ -166,7 +166,7 @@ What belongs to no stream, and the files a person writes:
 - **The table of what is of no stream.**
   The first one is in, `installation_records`, with the starts of boros, the updates of it that were refused and the moves of its runtime to a new commit: a row has a kind, a name when it is recorded once under it, and a body that holds its instant, and it has no recorded line yet.
   `#2064` follows it, and this note is corrected in place if it enters with another shape.
-  `#1856` entered with a table of its own, `looks`, where a row is of a project and is never replaced, and `#2108` adds one for the answers of interviews, whose rows are of a project and are replaced when an answer is accepted.
+  `#1856` entered with a table of its own, `looks`, where a row is of a project and is never replaced, and `#2108` with one for what an interview leaves, `interviews`, whose rows are of a project and are only added too: the acceptance of an answer is a row beside the one of the answer.
   The stops of the queue of a project (`#2303`) have a table of their own, `queue_stops`: such a record is found by its project and replaced while the stop stands, and a row of `installation_records` is of no project and is never replaced.
   What a check at the remote said of the trunk by itself (`#1821`) has its own too, `checks_on_trunks`, for the same reason: it is found by its project, the commit of the trunk and the check, and replaced by the next answer.
   The troubles that are open (`#1851`) have one too, `open_troubles`: its rows are replaced by what they are about, and a boros that starts drops them all.

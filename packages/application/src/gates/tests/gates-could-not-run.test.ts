@@ -7,7 +7,8 @@ import {
   PolicySchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { failedAttempts, refusalsNotRepeated } from "../../log/history.ts";
+import { refusalsNotRepeated } from "../../log/events-left-out.ts";
+import { failedAttempts } from "../../log/history.ts";
 import type { PendingEffect } from "../../ports.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
 import { nextWake, runUntilIdle } from "../../service/run.ts";

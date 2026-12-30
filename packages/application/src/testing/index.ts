@@ -33,6 +33,17 @@ export {
 export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
+export {
+  COMMAND_AS_TYPED,
+  interviewAcceptanceEntry,
+  interviewAnswerEntry,
+  interviewIn,
+  interviewNamed,
+  interviewRunEntry,
+  keepInterviewEntries,
+  runsOfInterviewsIn,
+  SHOP_OF_INTERVIEWS,
+} from "./kept-interviews.ts";
 export type { ProcessLeftRunning } from "./left-by-work-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { DRAIN_ENDED_NOTICE, MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
