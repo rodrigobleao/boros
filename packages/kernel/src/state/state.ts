@@ -18,12 +18,9 @@ type Doubted = { readonly doubts: readonly GateFailure[] };
 
 export type { Hold } from "./progress.ts";
 
-/**
- * A round of gates that is under way. `awaits` says which part of it: the `gates` of this machine
- * or, once those passed, the `checks` at the remote, which are all that is left of the round and
- * run on no part of this machine. A round that is asked again starts over, at the gates.
- */
 type Judged = { readonly awaits: "gates" | "checks" } & Doubted;
+
+export type UnheldRound = { readonly ask: number; readonly hasPassed: boolean } & Doubted;
 
 /** What a stream with an intent and no plan yet keeps. */
 export type Unplanned = {
@@ -126,7 +123,8 @@ export type Steady =
       readonly hold: Hold | undefined;
     } & Progress)
   | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
-  | ({ readonly status: "reverifying"; readonly head: CommitId } & Judged & Progress)
+  | ({ readonly status: "reverifying"; readonly head: CommitId; readonly unheld?: UnheldRound } & Judged &
+      Progress)
   | ({ readonly status: "proving"; readonly head: CommitId } & Doubted & Progress);
 
 export type WhereLadderEnds = Extract<
@@ -280,8 +278,9 @@ export function isInFlight(state: StreamState): boolean {
 export function wantsPlace(state: StreamState, now: Instant): boolean {
   switch (state.status) {
     case "verifying":
-    case "reverifying":
       return state.awaits === "gates";
+    case "reverifying":
+      return state.awaits === "gates" || state.unheld?.hasPassed === false;
     case "checking":
       return false;
     case "diagnosing":

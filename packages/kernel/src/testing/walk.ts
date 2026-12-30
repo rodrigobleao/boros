@@ -10,6 +10,12 @@ import { ABSENT, type StreamState } from "../state/state.ts";
 import { FIRST_READING } from "../state/trunk.ts";
 import { besideWorkAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
+  numberNoLongerAwaited,
+  outOfPlaceForUnheldRound,
+  reverifyingReportsAt,
+  stateWaitingOn,
+} from "./walk-both-rounds.ts";
+import {
   analysesAt,
   baseReportedAt,
   CALLED_INVALID,
@@ -136,8 +142,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "analyzing":
       return analysesAt(ask, usageAt(turn), state, postponedAt(turn));
     case "verifying":
-    case "reverifying":
       return gatesReportsAt(turn, ask, commitNumber(turn), state.awaits);
+    case "reverifying":
+      return reverifyingReportsAt(turn, state, { commit: commitNumber(turn), trunk: commitNumber(turn + 1) });
     case "checking":
       return gatesReportsAt(turn, ask, commitNumber(turn), "checks");
     case "proving":
@@ -179,10 +186,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
   }
 }
 
-/** The reports of the ask before this one: what a second delivery of an old report looks like. */
 function lateAnswers(state: StreamState, turn: number, plan: Plan): StreamCommand[] {
-  if (!("ask" in state) || state.ask <= 1) return [];
-  return answers({ ...state, ask: state.ask - 1 }, turn, plan);
+  const answered = numberNoLongerAwaited(state);
+  return answered === undefined ? [] : answers(stateWaitingOn(state, answered), turn, plan);
 }
 
 /**
@@ -217,6 +223,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     replaceNamedStream,
     ...(state.status === "running" ? givingPlaceAt(state) : []),
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
+    ...outOfPlaceForUnheldRound(state),
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },
     { type: "ReportReview", ask, outcome: { kind: "approved" }, usage },

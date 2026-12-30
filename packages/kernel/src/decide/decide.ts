@@ -7,10 +7,10 @@ import type { Held } from "../policy/request.ts";
 import { analystRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "../state/commands.ts";
-import { type CommandOf, type Decision, reject } from "../state/decision.ts";
+import { type CommandOf, type Decision, reject, roundAnsweredBy } from "../state/decision.ts";
 import { type RoutingOfStart, routingOfNextRun, type Start, startAmong } from "../state/held.ts";
 import { onProcessesEnded } from "../state/processes-ended.ts";
-import { canWaitOnNamedStreams, isInFlight, type StreamState } from "../state/state.ts";
+import { canWaitOnNamedStreams, type StreamState } from "../state/state.ts";
 import { onTrunkReport } from "../state/trunk.ts";
 import { askAnalystPastForecast, onAnalysisReport, parkWithoutAnswer } from "./decide-analyst.ts";
 import {
@@ -35,14 +35,6 @@ import {
 import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 
 export type { Rejection } from "../state/decision.ts";
-
-/**
- * A report counts only for the ask the stream is waiting on. Any other was answered already: it is
- * the second delivery of a report, or the report of work that the stream stopped waiting for.
- */
-function isAwaited(state: StreamState, ask: number): boolean {
-  return isInFlight(state) && "ask" in state && state.ask === ask;
-}
 
 /** What a request rests on, when it says so: only a request that boros made for itself does. */
 function copyEvidenceWhenGiven({ evidence }: CommandOf<"OpenStream" | "PlanStream">): {
@@ -137,7 +129,8 @@ function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Dec
  * A pure function. It reads no clock and calls nothing, so the same input always decides the same.
  */
 export function decide(state: StreamState, command: StreamCommand, policy: Held): Decision {
-  if ("ask" in command && !isAwaited(state, command.ask)) return reject(state, "stale_report");
+  const round = "ask" in command ? roundAnsweredBy(state, command.ask) : state;
+  if (round === undefined) return reject(state, "stale_report");
   if ("ask" in command && state.status === "stopping") return onLastWord(state, command);
   const placeGiven = givePlaceAtLastWord(state, command);
   if (placeGiven !== undefined) return accept([placeGiven]);
@@ -174,11 +167,11 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportRun":
       return onRunReport(state, command, policy);
     case "ReportGates":
-      return state.status === "checking" || state.status === "reverifying" || state.status === "proving"
-        ? onGatesOfCommittedChange(state, command, policy)
+      return round.status === "checking" || round.status === "reverifying" || round.status === "proving"
+        ? onGatesOfCommittedChange(round, command, policy)
         : onStepGates(state, command, policy);
     case "ReportLocalGatesPassed":
-      return onLocalGatesPassed(state);
+      return onLocalGatesPassed(state, command);
     case "ReportSeal":
       return onSealReport(state, command);
     case "ReportChange":
@@ -186,7 +179,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "ReportReview":
       return onReviewReport(state, command, policy);
     case "ReportIntegration":
-      return onIntegrationReport(state, command, policy);
+      return onIntegrationReport(round, command, policy);
     case "ReportEffectFailure":
       return accept([parkWithoutAnswer(state, command.why, policy)]);
     case "CancelStream":

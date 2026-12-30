@@ -10,7 +10,6 @@ import {
   InstructionsSchema,
   IntentSchema,
   PlanSchema,
-  type PurposeReachingRemote,
   PurposeReachingRemoteSchema,
   StepIndexSchema,
   TitleSchema,
@@ -26,10 +25,16 @@ import {
 import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "../plan/step-paths.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import type { StreamEvent } from "../state/events.ts";
-import type { StateIn } from "../state/evolution.ts";
 import { isOver, type StreamState } from "../state/state.ts";
 import { FIRST_READING, ReadingSchema } from "../state/trunk.ts";
 import { AnalyzeLadderEndSchema, AnalyzeSpendingSchema, analysisOf } from "./effects-analyst.ts";
+import {
+  numberOfAskFor,
+  partOfRoundAskedAgain,
+  partOfRoundAwaited,
+  roundAskedAgain,
+  unheldRoundBesideChecks,
+} from "./effects-gates.ts";
 import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
 import { ReviewChangeSchema, review } from "./effects-review.ts";
 
@@ -192,15 +197,6 @@ function assessmentOf(after: StreamState): Wanted[] {
   return after.status === "assessing" ? [{ kind: "AssessChange", head: after.head }] : [];
 }
 
-function roundAskedAgain(purpose: GatePurpose): Wanted[] {
-  return [purpose === "change" ? { kind: "AwaitChecks", purpose } : { kind: "RunGates", purpose }];
-}
-
-/** The part of a round of gates that a stream waits for: the whole round, or only the checks at the remote. */
-function roundOf(after: StateIn<"verifying" | "reverifying">, purpose: PurposeReachingRemote): Wanted[] {
-  return [{ kind: after.awaits === "checks" ? "AwaitChecks" : "RunGates", purpose }];
-}
-
 /**
  * What a stream waits for once it is taken up again where it stopped: the same thing as before,
  * asked for again. A stream that goes back to wait for a start asks for nothing here.
@@ -208,7 +204,7 @@ function roundOf(after: StateIn<"verifying" | "reverifying">, purpose: PurposeRe
 function asBefore(after: StreamState): Wanted[] {
   switch (after.status) {
     case "verifying":
-      return roundOf(after, "step");
+      return partOfRoundAwaited(after, "step");
     case "diagnosing":
       return diagnosisOf(after);
     case "replanning":
@@ -226,7 +222,7 @@ function asBefore(after: StreamState): Wanted[] {
     case "integrating":
       return integrate(after);
     case "reverifying":
-      return roundOf(after, "integration");
+      return [...partOfRoundAwaited(after, "integration"), ...unheldRoundBesideChecks(after)];
     case "proving":
       return roundAskedAgain("entry");
     default:
@@ -247,7 +243,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "GatesPassed":
       return afterGates(after, event.purpose);
     case "GatesAskedAgain":
-      return roundAskedAgain(event.purpose);
+      return partOfRoundAskedAgain(after, event.purpose);
     // A stream that climbs to a rung that only asks, or is told to wait there, asks as its status says.
     case "DiagnosisStarted":
     case "DiagnosisPostponed":
@@ -297,8 +293,7 @@ export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
   if (event.type === "StreamParked" && after.status === "parked")
     return [{ kind: "Announce", ending: "parked" }];
   if (!("ask" in after)) return [];
-  const { ask } = after;
-  return wantedAfter(after, event).map((wanted) => ({ ...wanted, ask }));
+  return wantedAfter(after, event).map((wanted) => ({ ...wanted, ask: numberOfAskFor(after, wanted) }));
 }
 
 /**

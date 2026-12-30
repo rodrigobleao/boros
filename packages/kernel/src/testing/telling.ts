@@ -81,6 +81,7 @@ export const pastLimit = (commandsMsOf100?: number) => ({
 export const passed = { type: "ReportGates", ask: 0, outcome: { kind: "passed" } };
 /** The gates of this machine passed, and the checks at the remote are next. */
 export const passedHere = { type: "ReportLocalGatesPassed", ask: 0 };
+export const passedHereWithEntryGatesNext = { ...passedHere, entryGatesNext: true };
 export const refusedByGate = {
   type: "ReportGates",
   ask: 0,

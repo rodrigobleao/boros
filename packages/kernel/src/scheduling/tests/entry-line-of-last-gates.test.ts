@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StreamIdSchema } from "../../shared/ids.ts";
 import { TEST_POLICY } from "../../testing/arbitraries.ts";
+import { toldBy } from "../../testing/both-rounds.ts";
 import { originNamed, streamWithoutEvents, tellStreamAt } from "../../testing/streams-with-logs.ts";
 import {
   changed,
@@ -8,14 +9,16 @@ import {
   NAMED_CHANGES,
   ONE_STEP,
   passed,
+  passedHereWithEntryGatesNext,
   planned,
   ran,
+  rebasedAs,
   refusedForGood,
   resume,
   sealed,
   start,
 } from "../../testing/telling.ts";
-import { instantAt } from "../../testing/walk.ts";
+import { commitNumber, instantAt } from "../../testing/walk.ts";
 import { linesOfStreamsReadyToEnter } from "../entry-line.ts";
 import { placesHeld, selectStartable } from "../schedule.ts";
 
@@ -33,6 +36,37 @@ function joinLineAt(id: string, instant: number) {
 
 const lineOf = (streams: readonly ReturnType<typeof joinLineAt>[]) =>
   linesOfStreamsReadyToEnter(streams, NOTHING_UNDER_WAY).map(({ first, behind }) => [first, ...behind]);
+
+const onTopWithBothNext = [rebasedAs(commitNumber(8)), passedHereWithEntryGatesNext];
+
+describe("a stream with the checks at the remote and the unheld gates under way", () => {
+  const first = tellStreamAt(TEST_POLICY, joinLineAt("first", 20), 30, ...onTopWithBothNext);
+
+  it("stays first as one whose integration went on, also before one that was ready earlier", () => {
+    const earlier = joinLineAt("earlier", 10);
+    const checksPassed = tellStreamAt(TEST_POLICY, first, 40, passed);
+    const backAtTrunk = tellStreamAt(TEST_POLICY, checksPassed, 50, passed);
+    const statuses = [first, checksPassed, backAtTrunk].map(({ state }) => state.status);
+    expect(statuses).toEqual(["reverifying", "proving", "integrating"]);
+    for (const same of [first, checksPassed, backAtTrunk]) {
+      expect(lineOf([earlier, same])).toEqual([["first", "earlier"]]);
+    }
+  });
+
+  it("holds a place until the unheld gates passed, and leaves it while only the remote is awaited", () => {
+    const neverStarted = { id: StreamIdSchema.parse("never-started"), state: planned() };
+    const unheldPassed = { ...first, state: toldBy("unheld gates", TEST_POLICY, first.state, passed).after };
+    expect(unheldPassed.state).toMatchObject({ status: "reverifying", unheld: { hasPassed: true } });
+    const holders = [first, unheldPassed].map((stream) => [
+      placesHeld([stream, neverStarted], ONE_PLACE, NOW, NOTHING_UNDER_WAY),
+      selectStartable([stream, neverStarted], ONE_PLACE, NOW),
+    ]);
+    expect(holders).toEqual([
+      [[first.id], []],
+      [[], [neverStarted.id]],
+    ]);
+  });
+});
 
 describe("a stream at its last gates before the trunk", () => {
   it("keeps its turn from the trunk to its gates and back, and the instant it joined the line at", () => {

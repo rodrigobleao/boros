@@ -16,8 +16,9 @@ const AFTER_EVERY_HOLD = instantAt(100_000);
 function underWay(state: StreamState): string {
   switch (state.status) {
     case "verifying":
-    case "reverifying":
       return state.awaits;
+    case "reverifying":
+      return state.unheld?.hasPassed === false ? "unheld gates" : state.awaits;
     case "checking":
       return "checks";
     case "absent":
@@ -63,7 +64,15 @@ describe("the only place of one machine", () => {
       WALKS_THAT_REACH_A_DIAGNOSIS,
     );
     expect([...seen]).toEqual(
-      expect.arrayContaining(["checks", "running", "gates", "proving", "diagnosing", "reviewing"]),
+      expect.arrayContaining([
+        "checks",
+        "running",
+        "gates",
+        "unheld gates",
+        "proving",
+        "diagnosing",
+        "reviewing",
+      ]),
     );
   });
 });

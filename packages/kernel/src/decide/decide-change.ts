@@ -234,12 +234,12 @@ function isAnswerOfMovedTrunk({ outcome }: CommandOf<"ReportIntegration">): bool
 }
 
 export function onIntegrationReport(
-  state: StreamState,
+  round: StreamState,
   command: CommandOf<"ReportIntegration">,
   policy: Held,
 ): Decision {
-  const isLeftBehindBeforeLastGates = state.status === "proving" && isAnswerOfMovedTrunk(command);
-  if (state.status !== "integrating" && !isLeftBehindBeforeLastGates) return reject(state, "stale_report");
+  const isLeftBehindBeforeLastGates = round.status === "proving" && isAnswerOfMovedTrunk(command);
+  if (round.status !== "integrating" && !isLeftBehindBeforeLastGates) return reject(round, "stale_report");
   switch (command.outcome.kind) {
     case "merged":
       return accept([{ type: "StreamMerged", commit: command.outcome.commit }]);
@@ -250,7 +250,7 @@ export function onIntegrationReport(
     case "conflict": {
       const { clashing } = command.outcome;
       const feedback = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;
-      return accept(takeNextRung(state, policy, feedback));
+      return accept(takeNextRung(round, policy, feedback));
     }
     case "gates_next":
       return accept([{ type: "EntryGatesAwaited" }]);

@@ -3,8 +3,9 @@ import { type Result, refuse } from "../shared/result.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import type { Postponed, StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
+import { isUnheldRoundAwaited, isUnheldRoundBesideChecks, leaveUnheldRoundAlone } from "./evolution.ts";
 import { movedAfter, rememberLatestHold, type Start } from "./held.ts";
-import type { Hold, StreamState, StreamStatus } from "./state.ts";
+import { type Hold, isInFlight, type StreamState, type StreamStatus } from "./state.ts";
 
 /** What the rules of a stream share, whatever the part of its life they decide about. */
 
@@ -78,4 +79,12 @@ export function movedBy(asking: Asked, whileHeld: Route | undefined, refused: Ho
   const known = rememberLatestHold(rememberLatestHold(otherHolds, holdOfRun), refused);
   const movesTo = movedAfter(asked, standsInFor, whileHeld, known);
   return movesTo === undefined ? {} : { movesTo };
+}
+
+export function roundAnsweredBy(state: StreamState, ask: number): StreamState | undefined {
+  if (!isInFlight(state) || !("ask" in state)) return undefined;
+  if (state.ask === ask) return state;
+  const isOfUnheldRound =
+    isUnheldRoundBesideChecks(state) && isUnheldRoundAwaited(state) && state.unheld.ask === ask;
+  return isOfUnheldRound ? leaveUnheldRoundAlone(state) : undefined;
 }

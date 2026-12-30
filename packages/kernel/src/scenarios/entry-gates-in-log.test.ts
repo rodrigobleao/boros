@@ -3,6 +3,8 @@ import { EffectSchema } from "../effects/effects.ts";
 import { evolve } from "../evolve/evolve.ts";
 import { StreamEventSchema } from "../state/events.ts";
 import type { StreamState } from "../state/state.ts";
+import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { awaitingBothRounds, toldBy } from "../testing/both-rounds.ts";
 import { LIMITS_WITH_REVIEW, movedIn, oneStep } from "../testing/movement.ts";
 import {
   approved,
@@ -11,6 +13,7 @@ import {
   gatesNext,
   passed,
   passedHere,
+  passedHereWithEntryGatesNext,
   planned,
   ran,
   rebasedAs,
@@ -52,6 +55,15 @@ describe("a log that says something of the last gates before the trunk", () => {
     for (const purpose of ["step", "change", "integration"]) {
       expectInconsistentAfter(tellUpToEntryGates(), { ...round, purpose });
     }
+  });
+
+  it("is inconsistent where they are awaited beside checks twice, or tell of a round that ended there", () => {
+    const both = awaitingBothRounds();
+    expectInconsistentAfter(both, { type: "EntryGatesAwaited" });
+    const unheldPassed = toldBy("unheld gates", TEST_POLICY, both, passed).after;
+    for (const round of rounds) expectInconsistentAfter(unheldPassed, { ...round, purpose: "entry" });
+    expectInconsistentAfter(unheldPassed, { type: "StreamRebased", head: commitNumber(9) });
+    expectInconsistentAfter(unheldPassed, { type: "EntryGatesAwaited" });
   });
 
   it("is inconsistent where they are awaited by a stream that is not at the trunk", () => {
@@ -108,6 +120,13 @@ describe("a check that refused the work at its last gates before the trunk", () 
     ],
   ])("is counted as passed: %s", (_what, commands, expected) => {
     expect(checksAfter(...commands)).toEqual(expected);
+  });
+
+  it("is counted as passed by the same round beside the checks at the remote, and not by those", () => {
+    const onTop = [...refused, ...written, rebasedAs(commitNumber(8)), passedHereWithEntryGatesNext];
+    const both = told(LIMITS, oneStep(), ...onTop).after;
+    expect(movedIn(toldBy("checks", LIMITS, both, passed).after).checks).toEqual([]);
+    expect(movedIn(toldBy("unheld gates", LIMITS, both, passed).after).checks).toEqual(["tests"]);
   });
 
   it("does not have a refusal of the checks at the remote counted as passed", () => {

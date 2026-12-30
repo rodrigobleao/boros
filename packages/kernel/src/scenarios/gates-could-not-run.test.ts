@@ -5,6 +5,8 @@ import { MAX_REMOTE_REFUSAL_DETAIL_CHARS } from "../plan/run.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
+import { isUnheldRoundBesideChecks } from "../state/evolution.ts";
+import { lastNumberGiven } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { atItsLimits, filled } from "../testing/limits.ts";
@@ -84,6 +86,14 @@ async function eachRoundThatCouldNotRun(
   expect(seen).toBeGreaterThan(0);
 }
 
+function besideOnceTakenUp(round: Judged, ask: number): { state: object; effects: object[] } {
+  if (!isUnheldRoundBesideChecks(round) || round.unheld.hasPassed) return { state: {}, effects: [] };
+  return {
+    state: { lastAsk: ask, unheld: { ...round.unheld, ask } },
+    effects: [{ kind: "RunGates", purpose: "entry", ask }],
+  };
+}
+
 describe.each([
   { of: "a step", status: "verifying", purpose: "step" },
   { of: "a stream that was rebased", status: "reverifying", purpose: "integration" },
@@ -114,11 +124,12 @@ describe.each([
       await eachRoundThatCouldNotRun(status, ({ round, turn, limits }) => {
         const again = apply(turn.after, { type: "ResumeStream" }, limits);
         expect(again.events).toEqual([{ type: "StreamResumed" }]);
-        const ask = round.ask + 1;
+        const ask = lastNumberGiven(round) + 1;
         const forgotten = { letIn: undefined, partOfBoros: undefined, wasRequestCalledInvalid: false };
-        expect(again.after).toEqual({ ...round, ...forgotten, ask });
+        const beside = besideOnceTakenUp(round, ask + 1);
+        expect(again.after).toEqual({ ...round, ...forgotten, ask, lastAsk: undefined, ...beside.state });
         const kind = round.awaits === "gates" ? "RunGates" : "AwaitChecks";
-        expect(effectsOfTurn(again)).toEqual([{ kind, purpose, ask }]);
+        expect(effectsOfTurn(again)).toEqual([{ kind, purpose, ask }, ...beside.effects]);
       });
     });
   },

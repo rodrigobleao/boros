@@ -1,6 +1,15 @@
 import { resumeParkedStream } from "../retry/resume.ts";
 import type { StreamEvent } from "../state/events.ts";
-import { afterPutOff, type EventOf, from, inconsistent, isIn, whereLadderEnded } from "../state/evolution.ts";
+import {
+  afterPutOff,
+  type EventOf,
+  from,
+  inconsistent,
+  isIn,
+  isUnheldRoundAwaited,
+  leaveUnheldRoundAlone,
+  whereLadderEnded,
+} from "../state/evolution.ts";
 import { startMovementOver, startMovementOverAtLadderEnd } from "../state/movement.ts";
 import { type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
@@ -61,16 +70,17 @@ function afterAnalystAskedAtLadderEnd(
   state: StreamState,
   event: EventOf<"AnalystAskedAtLadderEnd">,
 ): StreamState {
-  if (!isWhereLadderEnds(state)) return inconsistent(state, event);
+  const endedAt = isUnheldRoundAwaited(state) ? leaveUnheldRoundAlone(state) : state;
+  if (!isWhereLadderEnds(endedAt)) return inconsistent(state, event);
   return {
-    ...progressWithoutStatusFields(state),
+    ...progressWithoutStatusFields(endedAt),
     status: "analyzing",
     question: "ladder_end",
     route: event.route,
     standsInFor: undefined,
     failure: event.feedback,
-    endedAt: state,
-    movement: rememberClashWithTrunk(state, event),
+    endedAt,
+    movement: rememberClashWithTrunk(endedAt, event),
     failures: 0,
     refused: undefined,
     hold: undefined,

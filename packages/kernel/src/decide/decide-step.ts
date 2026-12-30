@@ -186,10 +186,15 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
  * The gates of this machine passed, of a step or of a stream that was rebased, and the checks at
  * the remote are next. A stream that waits for those was told so already.
  */
-export function onLocalGatesPassed(state: StreamState): Decision {
+export function onLocalGatesPassed(
+  state: StreamState,
+  { entryGatesNext }: CommandOf<"ReportLocalGatesPassed">,
+): Decision {
   const isJudged = state.status === "verifying" || state.status === "reverifying";
   if (!isJudged || state.awaits === "checks") return reject(state, "stale_report");
-  return accept([{ type: "ChecksAwaited", purpose: state.status === "verifying" ? "step" : "integration" }]);
+  if (state.status === "verifying") return accept([{ type: "ChecksAwaited", purpose: "step" }]);
+  const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration" };
+  return accept(entryGatesNext ? [awaited, { type: "EntryGatesAwaited" }] : [awaited]);
 }
 
 export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">): Decision {

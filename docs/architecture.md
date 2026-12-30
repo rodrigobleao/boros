@@ -932,6 +932,21 @@ A stream that is `proving` and was put on top of the trunk goes to `reverifying`
 A round that could not run parks the stream as `could_not_run`, and a stream parked or cancelled while it waits for the round asks for the same round once it is taken up again.
 The round runs on this machine, so a stream that waits for it holds a place.
 
+The kernel can also have that round and the checks at the remote under way at the same time, for a stream that was put on top of the trunk and is judged anew there.
+`ReportLocalGatesPassed` says so in `entryGatesNext`: a stream that is `reverifying` then records `ChecksAwaited` for the integration and `EntryGatesAwaited` together, and asks for `AwaitChecks` and for the `RunGates` of the entry at once, both about its one head.
+Without the field, and for the gates of a step, only the checks are awaited, and nothing sends the field yet, so the application still runs one round after the other.
+
+- A report counts only under a number that the stream waits on: any other is the second delivery of a report, or is of work that the stream stopped waiting for.
+  Each new ask gets a number that none before it had.
+  A stream waits on one number, and here on two: each round has its own, and its own doubts, up to `gates.rerunsOnFailure`.
+- To the outside the stream is `reverifying` while the checks are awaited, with the unheld round beside them in the field `unheld` of its state, and `proving` once only the unheld gates are.
+- The first round that passes asks nothing new, and the stream waits for the other under the number that this one had. It is `integrating` again only when both passed for that head.
+- A refusal that does not count yet has that round alone asked again. For the checks that starts no gate of this machine over, as it does when no unheld round is beside them, and the pass of the other stands.
+- The first refusal that counts sends the stream back once, exactly as a refusal by that round alone does: `broken_after_rebase` for the checks, `change_refused` for the unheld gates. What the other round reports later is stale.
+- A gate that could not run, an effect that was given up and a cancel park the stream, and once it is taken up again it asks for what had not passed.
+- An answer of the unheld round that the trunk moved, `rebased` or `conflict`, ends both rounds.
+- The stream holds a place until the unheld gates pass, and none while only the checks are left, and it keeps its turn in the line all along.
+
 A change that is committed is not started again.
 Once every step of a stream was sealed, checks at the remote or last gates before the trunk that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 After the first and the third of these, a refusal of the whole change and a clash, and after a repair of any of them that gave up, passed its limit or was refused by the gates, an analyst is asked before it is parked, as told above of the end of the ladder.

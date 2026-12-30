@@ -25,8 +25,11 @@ export type Assessed = {
 /** The commit that whoever answers for the work let into the trunk, and what it was when they did. */
 export type LetIn = { readonly head: CommitId } & Assessed;
 
-/** The number of the last thing the stream asked of the outside world. A report must name it to count. */
-export type Asked = { readonly ask: number };
+export type Asked = { readonly ask: number; readonly lastAsk?: number };
+
+export function lastNumberGiven({ ask, lastAsk }: Asked): number {
+  return lastAsk ?? ask;
+}
 
 /**
  * A runtime that cannot take work before an instant, as told by the run it refused. With a model,
@@ -142,7 +145,7 @@ export function canGoOnPastForecast({ moved, afterOrderedRun }: GroundsToGoOn): 
 export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
-  const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, ask, otherHolds, faultOutside, forecast } =
+  const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, otherHolds, faultOutside, forecast } =
     state;
   const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid, refusedRound } =
     state;
@@ -176,7 +179,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     assessed,
     letIn,
     refusedRound,
-    ask,
+    ask: lastNumberGiven(state),
     otherHolds,
   };
 }

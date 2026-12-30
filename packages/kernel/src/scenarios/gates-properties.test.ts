@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { GateFailure } from "../plan/run.ts";
 import type { GateOutcome } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { isUnheldRoundBesideChecks } from "../state/evolution.ts";
+import { lastNumberGiven } from "../state/progress.ts";
+import type { StreamState } from "../state/state.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { apply, type Turn, walk } from "../testing/walk.ts";
 
@@ -15,11 +18,12 @@ const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
  */
 type Seen = {
   readonly again: number;
+  readonly againBeside: number;
   readonly doubted: GateFailure | undefined;
   readonly flaked: GateFailure | undefined;
 };
 
-const NOTHING_SEEN: Seen = { again: 0, doubted: undefined, flaked: undefined };
+const NOTHING_SEEN: Seen = { again: 0, againBeside: 0, doubted: undefined, flaked: undefined };
 
 const ROUNDS_OF_ONE_PART: readonly string[] = ["checking", "proving"];
 const isOnTopOfReview = (purpose: string) => purpose === "integration" || purpose === "entry";
@@ -29,11 +33,13 @@ function afterEvent(seen: Seen, event: StreamEvent): Seen {
     // The gates have new work to judge.
     case "RunSucceeded":
     case "StreamRebased":
-    case "EntryGatesAwaited":
       return { ...seen, again: 0 };
+    case "EntryGatesAwaited":
+      return { ...seen, againBeside: 0 };
     case "ChecksAwaited":
       return event.purpose === "change" ? { ...seen, again: 0 } : seen;
     case "GatesAskedAgain": {
+      if (event.purpose === "entry") return { ...seen, againBeside: seen.againBeside + 1 };
       const doubted = isOnTopOfReview(event.purpose)
         ? seen.doubted
         : { gate: event.gate, detail: event.detail };
@@ -59,14 +65,22 @@ function told(turns: readonly Turn[], onEach: (seen: Seen, turn: Turn) => void):
   }
 }
 
+function stateOnceAskedAgain(before: StreamState, { gate, detail }: GateFailure): object {
+  if (!("doubts" in before)) throw new Error(before.status);
+  const doubts = [...before.doubts, { gate, detail }];
+  const awaits = ROUNDS_OF_ONE_PART.includes(before.status) ? {} : { awaits: "gates" };
+  return { ...before, ...awaits, doubts, ask: lastNumberGiven(before) + 1, lastAsk: undefined };
+}
+
 describe("gates that refuse the work, whatever else happens to the stream", () => {
   it("are asked again on the same work as many times as the policy says, and only then does the refusal count", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        told(walk(steps, limits, picks, true), ({ again }, { events }) => {
-          expect(again).toBeLessThanOrEqual(limits.gates.rerunsOnFailure);
-          if (events.some((event) => event.type === "GatesFailed")) {
-            expect(again).toBe(limits.gates.rerunsOnFailure);
+        told(walk(steps, limits, picks, true), ({ again, againBeside }, { events }) => {
+          const refusal = events.find((event) => event.type === "GatesFailed");
+          expect(Math.max(again, againBeside)).toBeLessThanOrEqual(limits.gates.rerunsOnFailure);
+          if (refusal !== undefined) {
+            expect(refusal.purpose === "entry" ? againBeside : again).toBe(limits.gates.rerunsOnFailure);
           }
         });
       }),
@@ -77,13 +91,9 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, events, after } of walk(steps, limits, picks, true)) {
-          const [event] = events;
-          if (event?.type !== "GatesAskedAgain") continue;
-          if (!("doubts" in before)) throw new Error(before.status);
+          if (events[0]?.type !== "GatesAskedAgain" || isUnheldRoundBesideChecks(before)) continue;
           expect(events).toHaveLength(1);
-          const doubts = [...before.doubts, { gate: event.gate, detail: event.detail }];
-          const awaits = ROUNDS_OF_ONE_PART.includes(before.status) ? {} : { awaits: "gates" };
-          expect(after).toEqual({ ...before, ...awaits, doubts, ask: before.ask + 1 });
+          expect(after).toEqual(stateOnceAskedAgain(before, events[0]));
         }
       }),
     );
@@ -97,7 +107,7 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { after } of walk(steps, limits, picks, true)) {
-          if (!("awaits" in after) || after.awaits !== "checks") continue;
+          if (!("awaits" in after) || after.awaits !== "checks" || isUnheldRoundBesideChecks(after)) continue;
           waited += 1;
           for (const outcome of outcomes) {
             const report = { type: "ReportGates", ask: after.ask, outcome } as const;

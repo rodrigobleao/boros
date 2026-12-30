@@ -1,8 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import type { Plan } from "../../plan/plan.ts";
+import type { Policy } from "../../policy/policy.ts";
+import { isUnheldRoundBesideChecks } from "../../state/evolution.ts";
 import { isInFlight, isOver, type StreamState, type StreamStatus } from "../../state/state.ts";
 import { plan, policy, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
-import { askOf, type Turn, walk } from "../../testing/walk.ts";
+import { awaitingBothRounds } from "../../testing/both-rounds.ts";
+import { askOf, type Turn, walk, walkFrom } from "../../testing/walk.ts";
 import type { AskedEffect, Effect } from "../effects.ts";
 import { effectsAfter } from "../effects.ts";
 
@@ -34,64 +38,99 @@ function askedAfter(turn: Turn): AskedEffect[] {
   );
 }
 
-/**
- * The one effect that a stream waits for. A stream that was told to stop waits for the one of the
- * work that goes on, and one whose gates passed on this machine for the checks at the remote.
- */
-function awaitedBy(state: StreamState): Effect["kind"] | undefined {
-  if ("awaits" in state && state.awaits === "checks") return "AwaitChecks";
+function awaitedBy(state: StreamState): Effect["kind"][] {
+  if (isUnheldRoundBesideChecks(state)) {
+    return state.unheld.hasPassed ? ["AwaitChecks"] : ["AwaitChecks", "RunGates"];
+  }
+  if ("awaits" in state && state.awaits === "checks") return ["AwaitChecks"];
   const waiting = state.status === "stopping" ? state.at : state;
-  return waiting.status === "analyzing" ? ASKED_OF_ANALYST[waiting.question] : AWAITED[waiting.status];
+  const kind = waiting.status === "analyzing" ? ASKED_OF_ANALYST[waiting.question] : AWAITED[waiting.status];
+  return kind === undefined ? [] : [kind];
 }
 
-/**
- * The effects still waiting for an answer after a turn: a report answers the oldest one. A stream
- * that is parked by a cancel gives up the one it waited for, and one that is told to stop while an
- * agent works for it keeps waiting for that work.
- */
+const LEAVES_THE_OTHER_ROUND_UNDER_WAY = ["GatesPassed", "GatesAskedAgain"];
+
 function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[] {
-  if (turn.events.length === 0) return [...pending];
-  if (turn.command.type === "CancelStream") return turn.after.status === "parked" ? [] : [...pending];
-  const waiting = turn.command.type.startsWith("Report") ? pending.slice(1) : [...pending];
+  const { command, events, after } = turn;
+  const [first] = events;
+  if (first === undefined) return [...pending];
+  if (command.type === "CancelStream") return after.status === "parked" ? [] : [...pending];
+  if (!("ask" in command)) return [...pending, ...askedAfter(turn)];
+  const isOtherLeft = LEAVES_THE_OTHER_ROUND_UNDER_WAY.includes(first.type);
+  const waiting = isOtherLeft ? pending.filter(({ ask }) => ask !== command.ask) : [];
   return [...waiting, ...askedAfter(turn)];
 }
 
-describe("the effects of a stream", () => {
-  it("are exactly one while it is in flight, of the kind it waits for, and none otherwise", async () => {
+function numberWaitedOnFor({ kind }: AskedEffect, state: StreamState): number {
+  return kind === "RunGates" && isUnheldRoundBesideChecks(state) ? state.unheld.ask : askOf(state);
+}
+
+const BOTH_ROUNDS = awaitingBothRounds();
+
+type WalkedStream = {
+  readonly from: string;
+  readonly drawn: { readonly numRuns: number; readonly seed: number };
+  readonly asked: readonly AskedEffect[];
+  readonly turnsOf: (steps: Plan, limits: Policy, picks: readonly number[]) => Turn[];
+  readonly reaches: Effect["kind"];
+};
+
+const WALKED_STREAMS: readonly WalkedStream[] = [
+  {
+    from: "its request on",
+    drawn: SAME_WALKS_EVERY_TIME,
+    asked: [],
+    turnsOf: (steps, limits, picks) => walk(steps, limits, picks, true),
+    reaches: "AnalyzeLadderEnd",
+  },
+  {
+    from: "its two rounds before the trunk on",
+    drawn: { numRuns: 300, seed: 1 },
+    asked: [
+      { kind: "AwaitChecks", purpose: "integration", ask: BOTH_ROUNDS.ask },
+      { kind: "RunGates", purpose: "entry", ask: BOTH_ROUNDS.unheld.ask },
+    ],
+    turnsOf: (steps, limits, picks) => walkFrom(BOTH_ROUNDS, steps, limits, picks.slice(0, 40), true),
+    reaches: "Integrate",
+  },
+];
+
+describe.each(WALKED_STREAMS)("the effects of a stream, from $from", ({ drawn, asked, turnsOf, reaches }) => {
+  it("are exactly one while it is in flight, or one for each of the two rounds before the trunk, and none otherwise", async () => {
     const seen = new Set<string>();
     await fc.assert(
       fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
-        let pending: AskedEffect[] = [];
-        for (const turn of walk(steps, limits, picks, true)) {
+        let pending = [...asked];
+        for (const turn of turnsOf(steps, limits, picks)) {
           pending = stillPending(pending, turn);
           const awaited = awaitedBy(turn.after);
-          expect(pending.map((effect) => effect.kind)).toEqual(awaited ? [awaited] : []);
-          expect(isInFlight(turn.after)).toBe(awaited !== undefined);
-          if (awaited !== undefined) seen.add(awaited);
+          expect(pending.map(({ kind }) => kind).sort()).toEqual(awaited);
+          expect(isInFlight(turn.after)).toBe(awaited.length > 0);
+          for (const kind of awaited) seen.add(kind);
         }
       }),
-      SAME_WALKS_EVERY_TIME,
+      drawn,
     );
-    expect(seen).toContain("AnalyzeLadderEnd");
+    expect(seen).toContain(reaches);
   });
 
-  it("each carry a number that no earlier one had, and it is the one the stream waits on", async () => {
+  it("each carry a number that no earlier one had, and it is one the stream waits on", async () => {
     const seen = new Set<string>();
     await fc.assert(
       fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
-        let last = 0;
-        for (const turn of walk(steps, limits, picks, true)) {
+        let last = asked.at(-1)?.ask ?? 0;
+        for (const turn of turnsOf(steps, limits, picks)) {
           for (const effect of askedAfter(turn)) {
             expect(effect.ask).toBeGreaterThan(last);
-            expect(effect.ask).toBe(askOf(turn.after));
+            expect(effect.ask).toBe(numberWaitedOnFor(effect, turn.after));
             last = effect.ask;
             seen.add(effect.kind);
           }
         }
       }),
-      SAME_WALKS_EVERY_TIME,
+      drawn,
     );
-    expect(seen).toContain("AnalyzeLadderEnd");
+    expect(seen).toContain(reaches);
   });
 });
 

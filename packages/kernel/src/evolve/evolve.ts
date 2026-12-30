@@ -7,7 +7,7 @@ import { afterRequestCalledInvalid } from "../state/invalid-request.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
 import { afterProcessesEnded } from "../state/processes-ended.ts";
 import { progressWithoutStatusFields } from "../state/progress.ts";
-import { isInFlight, type StreamState } from "../state/state.ts";
+import type { StreamState } from "../state/state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates, afterStreamRebased } from "./evolve-gates.ts";
@@ -42,6 +42,7 @@ import {
   rememberClashWithTrunk,
   rememberRefusalOfRun,
 } from "./evolve-step.ts";
+import { numberWhatIsAsked } from "./evolve-unheld-round.ts";
 
 /**
  * The next step starts clean: nothing of the runs of the step before is carried into it, and nothing
@@ -258,10 +259,6 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
   }
 }
 
-/**
- * The events after which the stream waits for something new from the outside world. Each one gives
- * the ask its next number, so the report of an earlier ask no longer counts.
- */
 const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "PlanningStarted",
   "RunStarted",
@@ -293,7 +290,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
  */
 function moved(state: StreamState, event: StreamEvent): StreamState {
   const next = applied(state, event);
-  return ASKS.has(event.type) && isInFlight(next) && "ask" in next ? { ...next, ask: next.ask + 1 } : next;
+  return ASKS.has(event.type) ? numberWhatIsAsked(next, event) : next;
 }
 
 /**

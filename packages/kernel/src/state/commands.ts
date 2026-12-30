@@ -240,7 +240,11 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
-  z.object({ type: z.literal("ReportLocalGatesPassed"), ...answering }),
+  z.object({
+    type: z.literal("ReportLocalGatesPassed"),
+    ...answering,
+    entryGatesNext: z.literal(true).optional(),
+  }),
   z.object({
     type: z.literal("ReportSeal"),
     ...answering,

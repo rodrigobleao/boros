@@ -2,7 +2,13 @@ import type { Route } from "../plan/run.ts";
 import type { StreamEvent } from "./events.ts";
 import { holdOn, rememberLatestHold } from "./held.ts";
 import { type Hold, progressWithoutStatusFields } from "./progress.ts";
-import type { AnalyzingAtLadderEnd, StreamState, StreamStatus, WhereLadderEnds } from "./state.ts";
+import type {
+  AnalyzingAtLadderEnd,
+  StreamState,
+  StreamStatus,
+  UnheldRound,
+  WhereLadderEnds,
+} from "./state.ts";
 
 /** What the rules that apply an event to a stream share. */
 
@@ -37,6 +43,25 @@ export function from<Status extends StreamStatus>(
   next: (state: StateIn<Status>) => StreamState,
 ): StreamState {
   return isIn(state, status) ? next(state) : inconsistent(state, event);
+}
+
+export type UnheldRoundBesideChecks = StateIn<"reverifying"> & { readonly unheld: UnheldRound };
+
+export function isUnheldRoundBesideChecks(state: StreamState): state is UnheldRoundBesideChecks {
+  return state.status === "reverifying" && state.unheld !== undefined;
+}
+
+export function isUnheldRoundAwaited(
+  state: StreamState,
+): state is StateIn<"proving"> | UnheldRoundBesideChecks {
+  return isIn(state, "proving") || (isUnheldRoundBesideChecks(state) && !state.unheld.hasPassed);
+}
+
+export function leaveUnheldRoundAlone(
+  state: StateIn<"proving"> | UnheldRoundBesideChecks,
+): StateIn<"proving"> {
+  const { doubts } = state.status === "proving" ? state : state.unheld;
+  return { ...progressWithoutStatusFields(state), status: "proving", head: state.head, doubts };
 }
 
 /**
