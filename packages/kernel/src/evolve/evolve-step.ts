@@ -2,6 +2,7 @@ import { type MayNamePartOfBoros, partNamedByReportOrBefore } from "../plan/part
 import type { StepFailure } from "../plan/run.ts";
 import { type EventOf, from } from "../state/evolution.ts";
 import { type Movement, movementAfterSeal, rememberRefusalOfStep } from "../state/movement.ts";
+import { countOutsideTriesAnew } from "../state/outside-tries.ts";
 import { type OrderToGoOn, type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
 import type { StreamState } from "../state/state.ts";
@@ -89,6 +90,7 @@ export function progressOnceStepSealed(sealing: Progress, event: EventOf<"StepSe
     outsideOfSteps: outsideOfStepsAfterSeal(sealing, event),
     movement: movementAfterSeal(sealing),
     passedTimeLimit: false,
+    outsideTries: countOutsideTriesAnew(sealing.outsideTries),
     partOfBoros: sealing.allSealed ? sealing.partOfBoros : undefined,
   };
 }

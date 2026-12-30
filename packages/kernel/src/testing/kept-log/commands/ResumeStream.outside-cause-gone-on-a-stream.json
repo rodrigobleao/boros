@@ -1,0 +1,7 @@
+{
+  "type": "ResumeStream",
+  "outsideTryBecause": {
+    "kind": "gone_on_stream",
+    "stream": "order-export"
+  }
+}

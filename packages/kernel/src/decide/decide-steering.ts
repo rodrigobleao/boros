@@ -1,6 +1,7 @@
 import type { NewVersion } from "../plan/part-of-boros.ts";
 import type { Held } from "../policy/request.ts";
 import { REASONS_THAT_SAY_WHERE_CAUSE_LIES } from "../retry/ladder.ts";
+import { nextOutsideTry } from "../retry/outside-try.ts";
 import { repairedOnTop } from "../retry/resume.ts";
 import { accept } from "../shared/result.ts";
 import type { Report } from "../state/commands.ts";
@@ -78,9 +79,21 @@ function newVersionThatMayTakeUp(
   return borosCommit === stoppedUnder ? undefined : { borosCommit, part: causeLiesIn.part };
 }
 
+function decideOutsideTry(
+  state: StateIn<"parked">,
+  command: CommandOf<"ResumeStream">,
+  policy: Held,
+): Decision {
+  const because = command.newVersionRuns ? undefined : command.outsideTryBecause;
+  const outsideTry = because && nextOutsideTry(state, because, policy);
+  if (outsideTry === undefined) return reject(state, "unexpected_command");
+  return accept([{ type: "StreamResumed", outsideTry }]);
+}
+
 export function onResume(state: StreamState, command: CommandOf<"ResumeStream">, policy: Held): Decision {
   if (state.status !== "parked") return reject(state, "unexpected_command");
   if (needsAuthorization(state)) return reject(state, "needs_authorization");
+  if (command.outsideTryBecause !== undefined) return decideOutsideTry(state, command, policy);
   const newVersion = command.newVersionRuns ? newVersionThatMayTakeUp(state, policy) : undefined;
   if (command.newVersionRuns && newVersion === undefined) return reject(state, "unexpected_command");
   const repair = repairedOnTop(state);

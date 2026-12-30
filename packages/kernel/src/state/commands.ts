@@ -30,6 +30,7 @@ import { OutsideSchema } from "../plan/step-paths.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { InvalidRequestSchema } from "./invalid-request.ts";
+import { WhyTriedNowSchema } from "./outside-tries.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
 
@@ -262,7 +263,11 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     why: SummarySchema.min(1).optional(),
     integrationNotBegun: z.literal(true).optional(),
   }),
-  z.object({ type: z.literal("ResumeStream"), newVersionRuns: z.literal(true).optional() }),
+  z.object({
+    type: z.literal("ResumeStream"),
+    newVersionRuns: z.literal(true).optional(),
+    outsideTryBecause: WhyTriedNowSchema.optional(),
+  }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("SayUrgency"), urgent: z.boolean() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),

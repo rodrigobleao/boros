@@ -24,6 +24,7 @@ import { InstantSchema } from "../shared/instant.ts";
 import type { Hold } from "../state/state.ts";
 import { markRiskPatternsToCome } from "./patterns-to-come.ts";
 import { CHANGES } from "./walk.ts";
+import { chooseOutsideTriesFrom } from "./walk-outside-tries.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
 
@@ -281,7 +282,8 @@ function isPlaceMarkedUnder({ quota }: Policy): (place: number) => boolean {
 export const policy = policyWithoutLimitOnSteps.map((limits) => {
   const maxStepsPerStream = LIMITS_ON_STEPS[(limits.revisit.afterMinutes % 12) - 4];
   const risk = markRiskPatternsToCome(limits.risk, isPlaceMarkedUnder(limits));
-  return PolicySchema.parse({ ...limits, maxStepsPerStream, risk });
+  const outsideTries = chooseOutsideTriesFrom(limits.revisit);
+  return PolicySchema.parse({ ...limits, maxStepsPerStream, risk, outsideTries });
 });
 
 export function carryingEveryPlanWhole(limits: Policy): Policy {

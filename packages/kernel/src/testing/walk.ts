@@ -28,7 +28,7 @@ import {
   WALKED,
 } from "./walk-conditions.ts";
 import { CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
-import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
+import { endOfNamedStreamAt, replaceNamedStream, toldWhileParked } from "./walk-named-stream.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -263,7 +263,7 @@ const EIGHT = 8;
  */
 function outOfPlaceAt(state: StreamState, plan: Plan, turn: number, rest: number) {
   const takenUp = state.status === "parked" && rest % 2 === 0;
-  const told = takenUp ? [...steering(), ...toldOfNamedWhileParked(state, turn)] : noise(state, plan, turn);
+  const told = takenUp ? [...steering(), ...toldWhileParked(state, turn)] : noise(state, plan, turn);
   return pick(told, Math.floor(rest / 2));
 }
 

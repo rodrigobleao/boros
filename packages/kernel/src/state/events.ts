@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NamesOfPartsSchema, PartOfRequestSchema } from "../plan/part.ts";
-import { NewVersionSchema, partNamedFields } from "../plan/part-of-boros.ts";
+import { partNamedFields } from "../plan/part-of-boros.ts";
 import { PlaceSchema } from "../plan/place.ts";
 import {
   AssumptionsSchema,
@@ -36,7 +36,7 @@ import { ForecastSchema } from "../policy/forecast.ts";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { steeringBesideWorkSchemas } from "./events-beside-work.ts";
-import { streamParkedSchema } from "./events-parked.ts";
+import { streamParkedSchema, streamResumedSchema } from "./events-parked.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
@@ -278,17 +278,7 @@ export const steeringEventSchemas = [
     session: SessionRefSchema.optional(),
   }),
   streamParkedSchema,
-  /**
-   * A parked stream was taken up again, from where it stopped. `repair` says that its work, which its
-   * gates refused once it was put on top of the trunk, goes to a run. A log written before boros
-   * repaired such work does not say it, and that stream went back to its gates with the same commit.
-   */
-  z.object({
-    type: z.literal("StreamResumed"),
-    repair: z.literal(true).optional(),
-    newVersion: NewVersionSchema.optional(),
-    orderedToGoOn: z.literal(true).optional(),
-  }),
+  streamResumedSchema,
   /**
    * Whoever answers for the work let this commit into the trunk afterwards: its tier is above what
    * its request lets in. `tier` and `judges` say what the commit was when it was let in, `judges`

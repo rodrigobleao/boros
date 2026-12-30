@@ -2,6 +2,7 @@ import { copyPartWhenGiven } from "../plan/part.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "../plan/plan.ts";
 import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart } from "../state/evolution.ts";
 import { MOVEMENT_OF_NEW_PLAN } from "../state/movement.ts";
+import { NO_OUTSIDE_TRIES } from "../state/outside-tries.ts";
 import type { StreamState } from "../state/state.ts";
 
 /** What becomes of a stream when it is planned: its planning starts, gives its steps, or gives none. */
@@ -72,6 +73,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     assessed: undefined,
     letIn: undefined,
     refusedRound: undefined,
+    outsideTries: NO_OUTSIDE_TRIES,
     ask: planned.ask,
     otherHolds: planned.otherHolds,
     hold: undefined,

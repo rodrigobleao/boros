@@ -55,6 +55,8 @@ export const VALID = {
   orderedToGoOn: true,
   trunkUnder: COMMIT,
   outsideCause: { kind: "gate", gate: "tests", judgedBy: "checks" },
+  outsideTryBecause: { kind: "gone_on_stream", stream: STREAM },
+  outsideTry: { number: 1, because: { kind: "gone_on_stream", stream: STREAM }, asksAgain: "gates" },
 };
 export type NewField = keyof typeof VALID;
 
@@ -190,7 +192,7 @@ export const HOLDERS: readonly Holder[] = [
     read: "event",
     line: { type: "StreamResumed" },
     inOutcome: false,
-    fields: ["newVersion", "orderedToGoOn"],
+    fields: ["newVersion", "orderedToGoOn", "outsideTry"],
   },
   {
     name: "GatesPassed",
@@ -225,7 +227,7 @@ export const HOLDERS: readonly Holder[] = [
     read: "command",
     line: { type: "ResumeStream" },
     inOutcome: false,
-    fields: ["newVersionRuns"],
+    fields: ["newVersionRuns", "outsideTryBecause"],
   },
   {
     name: "ReportRun",

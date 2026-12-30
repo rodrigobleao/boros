@@ -22,6 +22,7 @@ describe("the policy", () => {
       quota: { retryMinutes: 10, longestHoldMinutes: 60 },
       revisit: { times: 2, afterMinutes: 10 },
       effectTries: { firstPauseSeconds: 60, maxPauseSeconds: 900 },
+      outsideTries: { times: 4, firstWaitMinutes: 10, maxWaitMinutes: 240 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },
       review: { fromTier: "T2", maxRounds: 2 },

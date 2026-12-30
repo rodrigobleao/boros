@@ -1,18 +1,22 @@
 import type { GatePurpose } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
-import { type EventOf, from, type StateIn, towardsTheTrunk } from "../state/evolution.ts";
+import { type EventOf, from, towardsTheTrunk } from "../state/evolution.ts";
 import {
   movementAfterEntryRoundPassed,
   movementAfterGatesOfMachine,
   movementAfterRefusal,
   movementAfterRoundPassed,
   movementAfterWholeRoundPassed,
-  type PassThatSettlesRefusal,
   rememberRefusalOfStep,
 } from "../state/movement.ts";
+import { type OutsideTries, outsideTriesAfterPass } from "../state/outside-tries.ts";
 import { progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
-import { recordRefusedRound } from "../state/refused-round.ts";
+import {
+  findPassThatSettlesRefusal,
+  type JudgedByGates,
+  recordRefusedRound,
+} from "../state/refused-round.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
 
 const STATUS_JUDGED_FOR = {
@@ -29,18 +33,8 @@ const REFUSED_AS = {
   entry: "change_refused",
 } as const satisfies Record<GatePurpose, Feedback["kind"]>;
 
-type Judged = StateIn<"verifying" | "checking" | "reverifying" | "proving">;
-
-function findPassThatSettlesRefusal(judged: Judged): PassThatSettlesRefusal {
-  switch (judged.status) {
-    case "verifying":
-    case "reverifying":
-      return judged.awaits;
-    case "checking":
-      return "checks";
-    case "proving":
-      return "entry";
-  }
+function outsideTriesOncePassed(judged: JudgedByGates): OutsideTries {
+  return outsideTriesAfterPass(judged.outsideTries, findPassThatSettlesRefusal(judged));
 }
 
 function afterEntryGatesAwaited(state: StreamState, event: EventOf<"EntryGatesAwaited">): StreamState {
@@ -66,6 +60,7 @@ function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">)
     ...judged,
     awaits: "checks",
     movement: movementAfterGatesOfMachine(judged.movement),
+    outsideTries: outsideTriesAfterPass(judged.outsideTries, "gates"),
   }));
 }
 
@@ -122,6 +117,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         status: "sealing",
         flaked: verifying.doubts.at(-1) ?? verifying.flaked,
         refusedRound: undefined,
+        outsideTries: outsideTriesOncePassed(verifying),
         movement: movementAfterRoundPassed(verifying.movement, verifying.awaits),
       }));
     case "change":
@@ -131,6 +127,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         head: checking.head,
         flaked: checking.doubts.at(-1) ?? checking.flaked,
         refusedRound: undefined,
+        outsideTries: outsideTriesOncePassed(checking),
         movement: movementAfterWholeRoundPassed(checking.movement),
       }));
     case "integration":
@@ -138,6 +135,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         towardsTheTrunk({
           ...reverifying,
           refusedRound: undefined,
+          outsideTries: outsideTriesOncePassed(reverifying),
           movement: movementAfterRoundPassed(reverifying.movement, reverifying.awaits),
         }),
       );
@@ -146,6 +144,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         towardsTheTrunk({
           ...proving,
           refusedRound: undefined,
+          outsideTries: outsideTriesOncePassed(proving),
           movement: movementAfterEntryRoundPassed(proving.movement),
         }),
       );

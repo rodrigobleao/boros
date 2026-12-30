@@ -77,17 +77,27 @@ function isReadUnasked(event: StreamEvent): boolean {
   return event.type === "ChangeAssessed" && event.reviewer === undefined;
 }
 
+const takesUpRefusedRound = (event: StreamEvent) =>
+  event.type === "StreamResumed" && event.outsideTry?.asksAgain === "gates";
+
+function heldInRefusedRound(state: StreamState): string | undefined {
+  const at = state.status === "parked" || state.status === "stopping" ? state.at : state;
+  return "refusedRound" in at ? at.refusedRound?.letIn?.head : undefined;
+}
+
 /**
  * Each state of the turns holds what the events say was let in, and while it holds something no
  * change of the stream goes on without a review.
  */
 function expectHeldAsTold(before: string | undefined, turns: readonly Turn[]): void {
   let held = before;
+  let heldAtRefusal = turns[0] && heldInRefusedRound(turns[0].before);
   for (const turn of turns) {
     let state = turn.before;
     for (const event of turn.events) {
       if (held !== undefined) expect(isReadUnasked(event)).toBe(false);
-      held = heldAfter(held, event, state);
+      if (event.type === "GatesFailed") heldAtRefusal = held;
+      held = takesUpRefusedRound(event) ? heldAtRefusal : heldAfter(held, event, state);
       state = evolve(state, event);
     }
     expect(heldBy(turn.after)?.head).toBe(held);
@@ -220,7 +230,7 @@ describe("what a stream holds of what was let in", () => {
     expect(taken).toMatchObject({ status: "ready", letIn: undefined });
   });
 
-  it("is held from an authorization that says it until a rejection, a park, a go on at the end of its ladder or the trunk, in any walk", async () => {
+  it("is held from an authorization that says it until a rejection, a park, a go on at the end of its ladder or the trunk, and again by a try of the round that was refused under it, in any walk", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         expectHeldAsTold(undefined, walk(steps, limits, picks, true));
@@ -228,7 +238,7 @@ describe("what a stream holds of what was let in", () => {
     );
   });
 
-  it("is held through whatever comes of the repair of a change that was let in, until a rejection, a park, a go on at the end of its ladder or the trunk", async () => {
+  it("is held through whatever comes of the repair of a change that was let in, until a rejection, a park, a go on at the end of its ladder or the trunk, and again by a try of the round that was refused under it", async () => {
     await fc.assert(
       fc.property(letInPolicy, fc.boolean(), choices, (limits, clash, picks) => {
         const moved = told(limits, letIn(limits, SECRET), ...movedUnder(limits, clash)).after;

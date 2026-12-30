@@ -2,6 +2,7 @@ import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
 import { afterPutOff, type EventOf, inconsistent, isIn, type StateIn } from "../state/evolution.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
+import { countOutsideTriesAnew } from "../state/outside-tries.ts";
 import { type Diagnosed, type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import type { Hold, StreamState } from "../state/state.ts";
 
@@ -124,6 +125,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     outsideOfSteps: state.outsideOfSteps.slice(0, event.step),
     letIn: undefined,
     refusedRound: undefined,
+    outsideTries: countOutsideTriesAnew(state.outsideTries),
     hold: state.holdOfRun,
   };
 }

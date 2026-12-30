@@ -89,14 +89,30 @@ describe("a stream that is told to stop, whatever it is doing", () => {
  * The turns in which a parked stream was taken up again: where it had stopped, and where it goes on
  * from. A stream that is taken up always has work ahead of it.
  */
-function takenUp(turns: readonly Turn[]): { at: Steady; after: Steady }[] {
+function takenUp(turns: readonly Turn[]): { at: Steady; after: Steady; asksGatesAgain: boolean }[] {
   return turns.flatMap(({ before, command, events, after }) => {
     if (command.type !== "ResumeStream" || events.length === 0 || before.status !== "parked") return [];
     if (!isUnfinished(after) || after.status === "stopping") {
       throw new Error(`A stream was taken up into ${after.status}.`);
     }
-    return [{ at: before.at, after }];
+    const asksGatesAgain = events.some(
+      (event) => event.type === "StreamResumed" && event.outsideTry?.asksAgain === "gates",
+    );
+    return [{ at: before.at, after, asksGatesAgain }];
   });
+}
+
+const STATUS_OF_REFUSED_ROUND = {
+  step: "verifying",
+  change: "checking",
+  integration: "reverifying",
+  entry: "proving",
+} as const;
+
+function listStatusesAfterTakenUp(stopped: Steady, asksGatesAgain: boolean): string[] {
+  const round = "refusedRound" in stopped ? stopped.refusedRound : undefined;
+  if (asksGatesAgain && round !== undefined) return [STATUS_OF_REFUSED_ROUND[round.purpose]];
+  return [stopped.status, stopped.status === "planning" ? "queued" : "ready"];
 }
 
 const planOf = (state: Steady) => ("plan" in state ? state.plan : undefined);
@@ -117,22 +133,21 @@ describe("a stream that is taken up again, whatever stopped it", () => {
     );
   });
 
-  it("goes back to wait for a start, or waits again for exactly what it waited for", async () => {
+  it("goes back to wait for a start, or waits again for exactly what it waited for, or for the refused round that a try asks for", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const { at, after } of takenUp(walk(steps, limits, picks, true))) {
-          const startsOver = at.status === "planning" ? "queued" : "ready";
-          expect([at.status, startsOver]).toContain(after.status);
+        for (const { at, after, asksGatesAgain } of takenUp(walk(steps, limits, picks, true))) {
+          expect(listStatusesAfterTakenUp(at, asksGatesAgain)).toContain(after.status);
         }
       }),
     );
   });
 
-  it("is one that was parked and whose change is not above what its request lets into the trunk, whatever it spent", async () => {
+  it("is one that was parked and whose change is not above what its request lets into the trunk, whatever it spent, unless the command is a try of a cause outside", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events } of walk(steps, limits, picks, true)) {
-          if (command.type !== "ResumeStream") continue;
+          if (command.type !== "ResumeStream" || command.outsideTryBecause !== undefined) continue;
           const isTakenUp = before.status === "parked" && !needsAuthorization(before);
           expect(events.map(({ type }) => type)).toEqual(isTakenUp ? ["StreamResumed"] : []);
         }

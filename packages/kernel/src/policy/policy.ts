@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_STEPS } from "../plan/plan.ts";
 import { RiskSchema, TierSchema } from "../plan/risk.ts";
 import { RouteSchema } from "../plan/run.ts";
+import { OutsideTriesSchema } from "./outside-tries.ts";
 import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
@@ -335,6 +336,7 @@ export const PolicySchema = z
     quota: QuotaSchema.default(QuotaSchema.parse({})),
     revisit: RevisitSchema.default(RevisitSchema.parse({})),
     effectTries: EffectTriesSchema.default(EffectTriesSchema.parse({})),
+    outsideTries: OutsideTriesSchema.default(OutsideTriesSchema.parse({})),
     risk: RiskSchema.default(RiskSchema.parse({})),
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),

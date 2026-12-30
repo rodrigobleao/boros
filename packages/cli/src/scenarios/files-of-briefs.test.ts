@@ -22,6 +22,7 @@ const TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN = [
   nameWords("nameModelOfRoute", inApplication("agent/missing-model")),
   nameWords("EffectTriesSchema", "packages/kernel/src/policy/policy.ts"),
   nameWords("PathPatternSchema", "packages/kernel/src/plan/path-pattern.ts"),
+  nameWords("OutsideTriesSchema", "packages/kernel/src/policy/outside-tries.ts"),
 ];
 const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),

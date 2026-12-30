@@ -129,6 +129,7 @@ describe("a run that says that what stops it is outside its folder, whatever hap
         ...whereItStopped(turn.after),
         partOfBoros: undefined,
         wasRequestCalledInvalid: false,
+        outsideTries: { made: 0, standing: [] },
       });
       const restarted = apply(again.after, { type: "StartWork" }, limits);
       const { step, attempt, feedback, startsClean } = running;

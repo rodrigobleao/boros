@@ -7,6 +7,7 @@ import { type Forecast, forecastOfPolicy } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
 import type { Instant } from "../shared/instant.ts";
 import { hasAnythingMoved, type Moved, type Movement } from "./movement.ts";
+import type { OutsideTries } from "./outside-tries.ts";
 import type { RefusedRound } from "./refused-round.ts";
 
 /**
@@ -102,6 +103,7 @@ export type Progress = {
    */
   readonly letIn: LetIn | undefined;
   readonly refusedRound: RefusedRound | undefined;
+  readonly outsideTries: OutsideTries;
 } & Asked &
   Aside;
 
@@ -133,6 +135,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     state;
   const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid, refusedRound } =
     state;
+  const { outsideTries } = state;
   return {
     intent,
     plan,
@@ -163,6 +166,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     assessed,
     letIn,
     refusedRound,
+    outsideTries,
     ask,
     otherHolds,
   };

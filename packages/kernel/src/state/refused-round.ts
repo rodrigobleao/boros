@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type CommitId, GateNameSchema, type GatePurpose } from "../plan/plan.ts";
 import type { StateIn } from "./evolution.ts";
-import type { PartOfRound } from "./movement.ts";
+import type { PartOfRound, PassThatSettlesRefusal } from "./movement.ts";
 import type { Progress } from "./progress.ts";
 
 export const OutsideCauseSchema = z.discriminatedUnion("kind", [
@@ -31,7 +31,7 @@ type WhatStreamHadThen = Pick<
 
 export type RefusedRound = WhatRoundJudged & { readonly gate: string } & WhatStreamHadThen;
 
-type JudgedByGates = StateIn<"verifying" | "checking" | "reverifying" | "proving">;
+export type JudgedByGates = StateIn<"verifying" | "checking" | "reverifying" | "proving">;
 
 function readWhatRoundJudged(judged: JudgedByGates): WhatRoundJudged {
   switch (judged.status) {
@@ -46,24 +46,24 @@ function readWhatRoundJudged(judged: JudgedByGates): WhatRoundJudged {
   }
 }
 
+export function findPassThatSettlesRefusal(judged: JudgedByGates): PassThatSettlesRefusal {
+  return readWhatRoundJudged(judged).refusedBy;
+}
+
+export function copyWhatStreamHadThen(had: WhatStreamHadThen): WhatStreamHadThen {
+  const { attempt, rescued, contender, diagnosis, replans, passedTimeLimit, reviewRound, letIn } = had;
+  return { attempt, rescued, contender, diagnosis, replans, passedTimeLimit, reviewRound, letIn };
+}
+
 export function recordRefusedRound(judged: JudgedByGates, gate: string): RefusedRound {
-  const { attempt, rescued, contender, diagnosis, replans, passedTimeLimit, reviewRound, letIn } = judged;
-  return {
-    ...readWhatRoundJudged(judged),
-    gate,
-    attempt,
-    rescued,
-    contender,
-    diagnosis,
-    replans,
-    passedTimeLimit,
-    reviewRound,
-    letIn,
-  };
+  return { ...readWhatRoundJudged(judged), gate, ...copyWhatStreamHadThen(judged) };
+}
+
+export function nameOutsideCause(gate: string, refusedBy: PassThatSettlesRefusal): OutsideCause {
+  return { kind: "gate", gate, judgedBy: refusedBy === "checks" ? "checks" : "gates" };
 }
 
 export function readOutsideCause({ refusedRound }: Pick<Progress, "refusedRound">): OutsideCause {
   if (refusedRound === undefined) return { kind: "no_gate" };
-  const { gate, refusedBy } = refusedRound;
-  return { kind: "gate", gate, judgedBy: refusedBy === "checks" ? "checks" : "gates" };
+  return nameOutsideCause(refusedRound.gate, refusedRound.refusedBy);
 }

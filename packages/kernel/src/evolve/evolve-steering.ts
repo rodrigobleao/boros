@@ -1,14 +1,17 @@
 import type { ParkReason } from "../plan/plan.ts";
+import { resumeForOutsideTry } from "../retry/outside-try.ts";
 import { resumeParkedStream } from "../retry/resume.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { type EventOf, from, inconsistent, whereLadderEnded } from "../state/evolution.ts";
 import { forgetInvalidRequest } from "../state/invalid-request.ts";
+import { NO_OUTSIDE_TRIES } from "../state/outside-tries.ts";
 import {
   canUrgencyBeSaid,
   canWaitOnNamedStreams,
   isAtWork,
   isUnfinished,
   needsAuthorization,
+  type Parked,
   type Steady,
   type StreamState,
   stoppedFor,
@@ -31,6 +34,18 @@ function forgetRefusedRoundOfCutRun(whereStopped: Steady): Steady {
 
 function withoutNamedPartOfBoros(takenUp: Steady): Steady {
   return "partOfBoros" in takenUp ? { ...takenUp, partOfBoros: undefined } : takenUp;
+}
+
+function forgetTriesOfStopOutside(parked: Parked): Steady {
+  const { at } = parked;
+  const isStoppedOutside = stoppedFor(parked) === "blocked_outside" && "outsideTries" in at;
+  return isStoppedOutside ? { ...at, outsideTries: NO_OUTSIDE_TRIES } : at;
+}
+
+function takeUpAsEventSays(parked: Parked, event: EventOf<"StreamResumed">): Steady | undefined {
+  if (event.outsideTry !== undefined) return resumeForOutsideTry(parked, event.outsideTry);
+  const at = forgetTriesOfStopOutside(parked);
+  return resumeParkedStream({ ...parked, at }, event.repair === true);
 }
 
 function whereStreamStopped(state: Unfinished, reason: ParkReason): Steady {
@@ -100,7 +115,9 @@ export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">
   return from(state, "parked", event, (parked) => {
     if (needsAuthorization(parked)) return inconsistent(parked, event);
     const at = forgetInvalidRequest(parked.at);
-    const takenUp = withoutNamedPartOfBoros(resumeParkedStream({ ...parked, at }, event.repair === true));
+    const resumed = takeUpAsEventSays({ ...parked, at }, event);
+    if (resumed === undefined) return inconsistent(parked, event);
+    const takenUp = withoutNamedPartOfBoros(resumed);
     if (event.orderedToGoOn === undefined) return takenUp;
     return takenUp.status === "ready" ? { ...takenUp, orderToGoOn: "stands" } : inconsistent(parked, event);
   });

@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "stock-count-event-18",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 18,
+    "causedBy": "stock-count-command-18",
+    "occurredAt": 1767003080000
+  },
+  "body": {
+    "type": "StreamResumed",
+    "outsideTry": {
+      "number": 3,
+      "because": {
+        "kind": "gone_on_trunk"
+      },
+      "asksAgain": "run"
+    }
+  }
+}

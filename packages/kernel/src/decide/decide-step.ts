@@ -20,8 +20,14 @@ import {
 } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
+import { findStandingCause } from "../state/outside-tries.ts";
 import type { Progress } from "../state/progress.ts";
-import { readOutsideCause } from "../state/refused-round.ts";
+import {
+  findPassThatSettlesRefusal,
+  type JudgedByGates,
+  nameOutsideCause,
+  readOutsideCause,
+} from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
 
 /**
@@ -139,6 +145,14 @@ export function askedAgain(
   return [{ type: "GatesAskedAgain", purpose, gate, detail, ...copyTrunkUnderWhenNamed(refusal) }];
 }
 
+export function parkWhenOutsideCauseStands(judged: JudgedByGates, { gate }: GateRefusal): StreamEvent[] {
+  const refusedBy = findPassThatSettlesRefusal(judged);
+  const standing = findStandingCause(judged.outsideTries, { gate, refusedBy });
+  if (standing === undefined) return [];
+  const outsideCause = nameOutsideCause(gate, refusedBy);
+  return [{ type: "StreamParked", reason: "blocked_outside", detail: standing.why, outsideCause }];
+}
+
 export function copyTrunkUnderWhenNamed({ trunkUnder }: Pick<GateRefusal, "trunkUnder">) {
   return trunkUnder === undefined ? {} : { trunkUnder };
 }
@@ -174,12 +188,13 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
     return accept(parkWhenGateCouldNotRun("step", command.outcome));
   }
   const { gate, detail } = command.outcome;
+  const trunkUnder = copyTrunkUnderWhenNamed(command.outcome);
+  const failed: StreamEvent = { type: "GatesFailed", purpose: "step", gate, detail, ...trunkUnder };
+  const parkedOutside = parkWhenOutsideCauseStands(state, command.outcome);
+  if (parkedOutside.length > 0) return accept([failed, ...parkedOutside]);
   const again = askedAgain(state, "step", command.outcome, policy);
   if (again.length > 0) return accept(again);
-  return accept([
-    { type: "GatesFailed", purpose: "step", gate, detail, ...copyTrunkUnderWhenNamed(command.outcome) },
-    ...takeNextRung(state, policy, { kind: "gate_failed", gate, detail }),
-  ]);
+  return accept([failed, ...takeNextRung(state, policy, { kind: "gate_failed", gate, detail })]);
 }
 
 /**

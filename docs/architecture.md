@@ -662,7 +662,7 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    The log says so as `RunBlockedOutside`, with all that a run that ended says and why, and the stream is parked at once as `blocked_outside`, with the words of the run.
    That park says its cause as data in `outsideCause`: the gate that had refused the work that the folder still holds, with whether the gates of this machine or the checks at the remote judged it, or that no gate had.
    The last gates before the trunk count as gates of this machine there, and a park of an older log says no cause.
-   The stream keeps that round of gates as it was asked, in `refusedRound`, until a run of the step is cut short or ends in another way than put off, without a turn, for a setup that could not run or stopped outside, the next try starts clean, the work passes or the stream is planned again (`packages/kernel/src/state/refused-round.ts`), and nothing takes a stream up by it yet.
+   The stream keeps that round of gates as it was asked, in `refusedRound`, until a run of the step is cut short or ends in another way than put off, without a turn, for a setup that could not run or stopped outside, the next try starts clean, the work passes or the stream is planned again (`packages/kernel/src/state/refused-round.ts`), and a try after a stop from outside goes back to it, as "Stopping a stream, and taking it up again" says.
    It spends no attempt and takes no rung: no retry, diagnosis, rescue, contender or new plan is asked, whatever is left of them.
    What its session cost is not counted in what the stream spent, which is what it was before that run, so such a run never takes the stream past its forecast.
    The event keeps that cost, and the report, the summary and the history count it.
@@ -2013,7 +2013,7 @@ The two are counted since the stream last made progress: a new plan, a step seal
 What a revisit repeats without moving the work, such as the gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream taken up for ever.
 A revisit of a stream whose gates could not run costs only those gates, and one of a stream whose setup could not run before a run costs only that setup while the fault lasts.
 A stream whose run answered that what stops it is outside its folder is not taken up that way, though that reason is not in its work either: each revisit would be one more paid session, and so a retry.
-Its owner takes it up, once the fault is mended.
+Its owner takes it up, once the fault is mended; the rules of the stream also know a try of such a stream, told below, which nothing asks for yet.
 A stream that stopped for what its work was judged to be, because its analyst ended it, by a word of its owner, or because a stream it was to come after ended short of the trunk, is never taken up that way: time changes none of them.
 The last of these is taken up by what becomes of that other stream, as said next, and that is not one of the two.
 One that spent its attempts or its reviews for a cause in a part of boros may be taken up by a new version of boros, as said after that, and that is not one of the two either.
@@ -2036,6 +2036,23 @@ The rules of a stream see that stream alone, so they do not look for the new nam
 A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
 The free places still go to the oldest that may start.
 A part of a divided plan that ends short of the trunk parks the parts after it so, and whoever waits on the last one, and they are taken up again with it.
+
+A stream stopped by a cause outside its work may be tried again, by a `ResumeStream` that says in `outsideTryBecause` why now: the wait is over, or the cause was seen gone, on the trunk or on a stream that it names.
+Nothing in boros sends that command yet, so such a stream still waits for its owner.
+The rules of the stream accept it only when the stream is parked now as `blocked_outside`, its park says an `outsideCause`, and fewer tries were made than `outsideTries.times` of the policy, four unless it says otherwise and none at zero.
+In every other case they refuse it and nothing changes: a stream that was cancelled, also on top of such a park, one that waits for an authorization, one stopped by a limit on what it may spend or ended by its analyst, one that an older log parked with no cause, and a command that also says `newVersionRuns`.
+The policy also holds `outsideTries.firstWaitMinutes` and `outsideTries.maxWaitMinutes`, ten minutes and four hours unless it says otherwise, and the rules of a stream, which read no clock, read neither.
+`StreamResumed` says in `outsideTry` the number of the try, why now, and whether the gates or a run are asked again.
+When the stream keeps the round of gates that refused its work, it goes back to that round as it was asked, with its commit, its attempt, its rungs and what its owner had let in, and asks for it with no run before; what it spent stays spent.
+When no gate had refused the work, it is ready for a run of the same attempt, as when its owner takes it up.
+While the try stands, the same gate refusing in the same part of a round, the gates of this machine, the checks at the remote or the last gates before the trunk, is no refusal of the work: the log says `GatesFailed`, and the stream is parked at once as `blocked_outside`, with the same cause and the words of the run that named it.
+That gate is not asked again as a doubt, takes no rung and spends no attempt, also when a run came in between.
+Another gate that refuses is a refusal of the work, and climbs from the attempt that the refused round had.
+The try stands until that part of a round passes, or until a stream parked as `blocked_outside` is taken up with no try, and a round that could not run in between leaves it standing.
+When a second cause outside is tried while the first still stands, both stand, each with its own words.
+The tries are counted over all causes outside, and a step sealed, a new plan or a plain resume of a stream that had stopped as `blocked_outside` starts the count over; a pass of the gate alone does not, and neither does a plain resume of a stream that was cancelled during a try.
+Taken up by its owner after a try that was refused, the stream asks for that round again, and what a gate refuses then counts against the work.
+A try is no revisit: it uses up none of the two, and does not start their count over (`packages/kernel/src/retry/outside-try.ts` and `packages/kernel/src/state/outside-tries.ts`).
 
 A stream may be said to be urgent, and that may be taken back, by the command `SayUrgency`; each change is an event of its log, `UrgencySaid` or `UrgencyTakenBack`, and a request that says `urgent` has the first right after the event that opens its stream.
 The state keeps the last word through whatever comes after, as it keeps where the record of its change is seen, and a log with neither event is of a stream that is not urgent.

@@ -321,7 +321,7 @@ export function holdWaitedOutBy(state: AtWork): Hold | undefined {
   return workThatMayCarryAHold.hold;
 }
 
-type Parked = Extract<StreamState, { status: "parked" }>;
+export type Parked = Extract<StreamState, { status: "parked" }>;
 
 /** Why a parked stream stopped first. A cancel that came after does not change what going on means. */
 export function stoppedFor(state: Pick<Parked, "reason" | "cancelledFrom">): ParkReason {
