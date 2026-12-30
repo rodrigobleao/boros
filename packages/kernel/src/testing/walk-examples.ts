@@ -15,6 +15,7 @@ export const CHANGES: readonly Change[] = [
   { paths: ["AGENTS.md"], lines: 3 },
   { paths: ["src/model.ts"], lines: 12, trunkTests: { failing: ["src/model.test.ts"], unrunnable: [] } },
   { paths: ["src/model.ts"], lines: 14, trunkTests: { failing: [], unrunnable: ["src/model.test.ts"] } },
+  { paths: ["src/model.ts"], lines: 12, filesWithUncountedLines: 1 },
 ];
 
 export const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];

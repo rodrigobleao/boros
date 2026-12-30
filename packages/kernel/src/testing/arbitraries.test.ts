@@ -120,6 +120,16 @@ describe("the changes that a walk reports", () => {
     expect(reasons).toContain(row.sentence);
     expect(reasons).toContain("src/model.ts is T3.");
   });
+
+  it("have files with lines that could not be counted, the reason under some policies and not under others", () => {
+    const reported = CHANGES.filter(({ filesWithUncountedLines }) => filesWithUncountedLines);
+    expect(reported).toHaveLength(1);
+    const reasons = reported.flatMap((change) => drawn.map(({ risk }) => assess(change, risk).because));
+    expect(reasons).toContain(
+      "The lines of 1 of its files could not be counted, so the change is taken for a large one.",
+    );
+    expect(reasons).toContain("src/model.ts is T3.");
+  });
 });
 
 describe("the policies under which a change is let in", () => {

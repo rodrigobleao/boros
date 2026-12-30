@@ -161,3 +161,21 @@ describe("a change whose files do not all fit in a report", () => {
     expect(assessed?.body).not.toHaveProperty("judges");
   });
 });
+
+describe("a change with a file whose lines could not be counted", () => {
+  it("is taken for a large one, and read by a reviewer though it is ordinary code of few lines", async () => {
+    const app = testApplication({ policy: withReviewer });
+    app.world.onChange = () => ({ paths: ["src/price.ts"], lines: 4, filesWithUncountedLines: 1 });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const assessed = (await historyOf(app, stream)).find((event) => event.body.type === "ChangeAssessed");
+    expect(assessed?.body).toMatchObject({
+      tier: "T2",
+      because: "The lines of 1 of its files could not be counted, so the change is taken for a large one.",
+      files: 1,
+      lines: 4,
+    });
+    expect(app.world.requests.filter((request) => request.purpose === "review")).toHaveLength(1);
+  });
+});

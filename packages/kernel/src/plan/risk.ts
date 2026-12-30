@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { matchesAny } from "../shared/glob.ts";
 import { contentRisksSchemaOf, contentRuleSchemaOf, describeContentRisk } from "./content-risk.ts";
+import { describeWhyChangeIsLarge } from "./large-change.ts";
 
 /**
  * How much proof a change needs before it enters the trunk. T0 is text nobody runs. T1 is ordinary
@@ -38,6 +39,7 @@ export const ChangeSchema = z
     /** How many more files it touches that `paths` does not name: there were too many, or a name was too long. */
     omitted: z.number().int().nonnegative().optional(),
     lines: z.number().int().nonnegative(),
+    filesWithUncountedLines: z.number().int().nonnegative().optional(),
     /**
      * The paths it took something away from: lines that were there are gone, or the whole file is.
      * Left out by whoever cannot tell, and then no file is taken to have lost anything.
@@ -334,8 +336,7 @@ function assessPaths(change: Change, risk: Risk): Assessment {
     if (because === "It changes no file." || !isAtLeast(tier, ofPath)) because = `${path} is ${ofPath}.`;
     tier = higher(tier, ofPath);
   }
-  if (change.lines > risk.largeChangeLines && !isAtLeast(tier, "T2")) {
-    return { tier: "T2", because: `It changes ${change.lines} lines, more than ${risk.largeChangeLines}.` };
-  }
-  return { tier, because };
+  if (isAtLeast(tier, "T2")) return { tier, because };
+  const whyLarge = describeWhyChangeIsLarge(change, risk.largeChangeLines);
+  return whyLarge === undefined ? { tier, because } : { tier: "T2", because: whyLarge };
 }

@@ -126,3 +126,95 @@ describe("a pattern of paths", () => {
     expect(matchesAny([], "src/a.ts")).toBe(false);
   });
 });
+
+const lineBreak = fc.constantFrom("\n", "\r", "\u2028", "\u2029", "\u0085", "\u000b", "\u000c");
+const controlCharacter = fc.integer({ min: 0x01, max: 0x1f }).map((code) => String.fromCharCode(code));
+const anyCharacter = fc.string({ unit: "binary", minLength: 1, maxLength: 1 });
+const characterOfGitName = fc
+  .oneof(
+    { arbitrary: lineBreak, weight: 3 },
+    { arbitrary: controlCharacter, weight: 2 },
+    { arbitrary: anyCharacter, weight: 2 },
+    { arbitrary: fc.constantFrom("a", "b", "."), weight: 1 },
+  )
+  .filter((character) => character !== "/" && character !== "\u0000");
+const gitName = fc.array(characterOfGitName, { minLength: 1, maxLength: 5 }).map((chars) => chars.join(""));
+const gitPath = fc.array(gitName, { minLength: 1, maxLength: 4 }).map((names) => names.join("/"));
+
+const isWithoutWildcard = (text: string) => !text.includes("*") && !text.includes("?");
+const plainGitFolder = fc
+  .array(gitName, { minLength: 1, maxLength: 2 })
+  .map((names) => names.join("/"))
+  .filter(isWithoutWildcard);
+const characterOfPattern = fc
+  .oneof({ arbitrary: characterOfGitName, weight: 3 }, { arbitrary: fc.constant("\u0000"), weight: 1 })
+  .filter(isWithoutWildcard);
+const literalText = fc.array(characterOfPattern, { maxLength: 3 }).map((chars) => chars.join(""));
+
+describe("a pattern against a path of any characters that git allows", () => {
+  it.each([
+    ["docs/**", "docs/a\nb.md", true],
+    ["docs/**", "docs/a\rb/c\u2028d/e\u2029.md", true],
+    ["docs/**", "docs\n/a.md", false],
+    ["docs/**", "\ndocs/a.md", false],
+    ["**/secrets/**", "a\nb/secrets/key", true],
+    ["**/secrets/**", "secrets/a\u2028", true],
+    ["**/secrets/**", "a\nsecrets/key", false],
+    ["*.pem", "a\nb/c\rd.pem", true],
+    ["*.pem", "a.pem\n", false],
+    ["src/a?c", "src/a\nc", true],
+    ["src/a\u0001c", "src/a\u0001c", true],
+    ["src/a\u0001c", "src/abc", false],
+    ["src/a\u0001c", "src/a/b/c", false],
+    ["src/a\u0000c", "src/ac", false],
+    ["src/a\u0000c", "src/a/b/c", false],
+    ["src/\u0001/**", "src/deep/a.ts", false],
+    ["src/\u0001/**", "src/\u0001/a.ts", true],
+  ])("%j against %j is %s", (pattern, candidate, expected) => {
+    expect(matchesGlob(pattern, candidate)).toBe(expected);
+  });
+
+  it("matches whatever lies under a folder, at any depth, by the folder and two stars", async () => {
+    await fc.assert(
+      fc.property(gitPath, gitPath, (folder, rest) => {
+        expect(matchesGlob(`${folder}/**`, `${folder}/${rest}`)).toBe(true);
+      }),
+    );
+  });
+
+  it("matches whatever lies under a folder, inside others or not, by two stars on both sides of it", async () => {
+    await fc.assert(
+      fc.property(gitPath, gitPath, gitPath, (outer, folder, rest) => {
+        expect(matchesGlob(`**/${folder}/**`, `${folder}/${rest}`)).toBe(true);
+        expect(matchesGlob(`**/${folder}/**`, `${outer}/${folder}/${rest}`)).toBe(true);
+      }),
+    );
+  });
+
+  it("matches a path beside a folder only when that path lies under the folder too", async () => {
+    const beside = fc.tuple(fc.constantFrom("", "/"), gitName, fc.constantFrom("", "/"));
+    await fc.assert(
+      fc.property(plainGitFolder, beside, gitPath, (folder, [before, added, after], rest) => {
+        for (const candidate of [
+          `${added}${before}${folder}/${rest}`,
+          `${folder}${after}${added}/${rest}`,
+          rest,
+        ]) {
+          expect(matchesGlob(`${folder}/**`, candidate)).toBe(candidate.startsWith(`${folder}/`));
+          expect(matchesGlob(`**/${folder}/**`, candidate)).toBe(`/${candidate}`.includes(`/${folder}/`));
+        }
+      }),
+    );
+  });
+
+  it("takes a character that is no wildcard for itself and nothing else, also one that git does not allow", async () => {
+    const inItsPlace = fc.oneof(characterOfPattern, fc.constant(""), gitPath);
+    await fc.assert(
+      fc.property(literalText, characterOfPattern, literalText, inItsPlace, (before, own, after, other) => {
+        const pattern = `src/${before}${own}${after}`;
+        expect(matchesGlob(pattern, pattern)).toBe(true);
+        expect(matchesGlob(pattern, `src/${before}${other}${after}`)).toBe(other === own);
+      }),
+    );
+  });
+});

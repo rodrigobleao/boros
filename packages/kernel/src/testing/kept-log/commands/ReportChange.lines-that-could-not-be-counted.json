@@ -1,0 +1,9 @@
+{
+  "type": "ReportChange",
+  "ask": 5,
+  "change": {
+    "paths": ["src/orders.ts", "src/labels.ts"],
+    "lines": 48,
+    "filesWithUncountedLines": 1
+  }
+}

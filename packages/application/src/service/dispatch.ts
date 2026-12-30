@@ -68,6 +68,7 @@ function withinLimits(change: Change): Change {
   return {
     paths,
     lines: change.lines,
+    filesWithUncountedLines: change.filesWithUncountedLines,
     ...(omitted > 0 ? { omitted } : {}),
     ...(tookFrom === undefined ? {} : { tookFrom }),
   };

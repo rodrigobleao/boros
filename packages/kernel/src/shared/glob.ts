@@ -6,17 +6,25 @@
 
 const SPECIAL = /[.+^${}()|[\]\\]/g;
 
+const EXPRESSION_OF_EACH_WILDCARD: readonly (readonly [wildcard: string, expression: string])[] = [
+  ["**/", "(?:.*/)?"],
+  ["**", ".*"],
+  ["*", "[^/]*"],
+  ["?", "[^/]"],
+];
+
+function translateWildcards(pattern: string, [first, ...others] = EXPRESSION_OF_EACH_WILDCARD): string {
+  if (first === undefined) return pattern.replace(SPECIAL, "\\$&");
+  const [wildcard, expression] = first;
+  return pattern
+    .split(wildcard)
+    .map((between) => translateWildcards(between, others))
+    .join(expression);
+}
+
 function toExpression(pattern: string): RegExp {
   const anywhere = pattern.includes("/") ? pattern : `**/${pattern}`;
-  const body = anywhere
-    .replace(SPECIAL, "\\$&")
-    .replaceAll("**/", "\u0000")
-    .replaceAll("**", "\u0001")
-    .replaceAll("*", "[^/]*")
-    .replaceAll("?", "[^/]")
-    .replaceAll("\u0000", "(?:.*/)?")
-    .replaceAll("\u0001", ".*");
-  return new RegExp(`^${body}$`);
+  return new RegExp(`^${translateWildcards(anywhere)}$`, "s");
 }
 
 export function matchesGlob(pattern: string, path: string): boolean {
