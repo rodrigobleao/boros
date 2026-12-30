@@ -70,3 +70,12 @@ export class HearersOfTroubles {
 export function saidBy(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
 }
+
+export async function describeFailureToRecord(recording: Promise<void>): Promise<string[]> {
+  try {
+    await recording;
+    return [];
+  } catch (failure) {
+    return [`What came of it could not be recorded. ${saidBy(failure)}`];
+  }
+}

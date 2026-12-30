@@ -99,6 +99,25 @@ describe("a stop of the queue of a project", () => {
 });
 
 describe("a notice of a stopped queue that is on its way", () => {
+  it("is sent once though the notice of another project was taken before it", async () => {
+    const { app: alone, stopUntold } = shopThatTells();
+    const app = withBlogBesideShop(alone);
+    await stopUntold(TEST_PROJECT, "stop-of-shop");
+    await stopUntold(BLOG, "stop-of-blog");
+    const receiverOfShop = Promise.withResolvers<void>();
+    const tried: string[] = [];
+    app.world.onNoticeOfQueueStop = ({ id }) => {
+      tried.push(id);
+      return id === "stop-of-shop" ? receiverOfShop.promise : undefined;
+    };
+    const working = runUntilIdle(app);
+    await until(async () => (await readStopsOf(app, BLOG))[0]?.ownerToldAt !== undefined);
+    await letWorkSettle();
+    receiverOfShop.resolve();
+    await working;
+    expect(tried).toEqual(["stop-of-shop", "stop-of-blog"]);
+  });
+
   it("is waited for, and the work does not look at the store again until it ends", async () => {
     const { app, stopUntold } = shopThatTells();
     const receiver = Promise.withResolvers<void>();

@@ -15,7 +15,8 @@ import { giveOrderToHoldBack } from "../give-order.ts";
 const [held, named] = [StreamIdSchema.parse("held-back"), StreamIdSchema.parse("named")];
 const policy = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 1 });
 const CALLS_OF_A_STREAM = CALLS_OF_A_STEP + CALLS_FROM_THE_TRUNK_ON;
-const CALLS_WHILE_DRAINED = 2 * CALLS_OF_A_STREAM;
+const NOTICE_OF_THE_END = 1;
+const CALLS_WHILE_DRAINED = 2 * CALLS_OF_A_STREAM + NOTICE_OF_THE_END;
 const KINDS_OF_ONE_THAT_ENTERED =
   "StreamPlanned RunStarted RunSucceeded GatesPassed StepSealed ChangeAssessed StreamMerged".split(" ");
 
@@ -78,6 +79,9 @@ describe("the process dying at any call while a project is drained", () => {
       await runUntilIdle(survivor);
       expect(entriesInOrder(survivor)).toEqual([stream, named, held]);
       expect(await kindsInLogOf(survivor, held)).toEqual(KINDS_OF_ONE_THAT_ENTERED);
+      const told = world.noticesOfDrains.map(({ id }) => id);
+      expect([1, 2]).toContain(told.length);
+      expect(new Set(told).size).toBe(1);
     },
   );
 });

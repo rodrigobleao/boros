@@ -1,9 +1,10 @@
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type Notice, NoticeSchema, ProjectConfigSchema } from "@boros/application";
-import { QUEUE_STOP_NOTICE } from "@boros/application/testing";
+import { DRAIN_ENDED_NOTICE, QUEUE_STOP_NOTICE } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatMessageOf } from "../chat-message.ts";
+import { writeEndOfDrainForChat } from "../drain-message.ts";
 import { writeQueueStopForChat } from "../queue-stop-message.ts";
 import { DATE_HEADER, SIGNATURE_HEADER, signatureOf, WebhookNotifier } from "../webhook-notifier.ts";
 
@@ -187,6 +188,27 @@ describe("the notice of a stopped queue", () => {
       expect(JSON.parse(body)).toEqual(sent);
       expect(got?.date).toBe("1766000000000");
       expect(got?.signature).toBe(hmacOf(`1766000000000.${body}`, "a secret"));
+    },
+  );
+});
+
+describe("the notice of a drain that ended its work", () => {
+  it.each([
+    { format: "boros", sent: DRAIN_ENDED_NOTICE },
+    { format: "chat", sent: { text: writeEndOfDrainForChat(DRAIN_ENDED_NOTICE) } },
+  ])(
+    "is sent in the $format form with the instant its last work ended as its date, signed over both",
+    async ({ format, sent }) => {
+      const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
+      await notifier.announce(
+        shop({ url, format, secretVariable: "SHOP_NOTICES_SECRET" }),
+        DRAIN_ENDED_NOTICE,
+      );
+      const [got] = received;
+      const body = got?.body ?? "";
+      expect(JSON.parse(body)).toEqual(sent);
+      expect(got?.date).toBe("1766000600000");
+      expect(got?.signature).toBe(hmacOf(`1766000600000.${body}`, "a secret"));
     },
   );
 });

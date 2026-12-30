@@ -11,7 +11,7 @@ import type { DiskReading } from "../installation/disk.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
+import { describeFailureToRecord, saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import { mayRehearsalStartUnderOrders } from "../orders/streams-held-by-orders.ts";
 import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
@@ -133,15 +133,6 @@ async function tryRehearsal(app: Application, project: ProjectConfig): Promise<T
   } catch (failure) {
     if (failure instanceof WaitGivenUp) throw failure;
     return { kind: "threw", said: saidBy(failure) };
-  }
-}
-
-export async function describeFailureToRecord(recording: Promise<void>): Promise<string[]> {
-  try {
-    await recording;
-    return [];
-  } catch (failure) {
-    return [`What came of it could not be recorded. ${saidBy(failure)}`];
   }
 }
 

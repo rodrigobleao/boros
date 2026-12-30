@@ -26,8 +26,8 @@ function listNamesInEachOrder(holding: WhatHoldsBackProject): readonly (readonly
   }
 }
 
-async function readReachOfNames(
-  tx: ReaderOfOrders,
+export async function readReachOfNames(
+  tx: Pick<WorkTransaction, "eventsOf">,
   names: readonly StreamId[],
 ): Promise<ReadonlySet<StreamId>> {
   const streamsRead = new Map<StreamId, StreamInReach>();
@@ -59,6 +59,10 @@ export async function readStreamsHeldByOrders(
   return held;
 }
 
+export function hasWorkAhead({ state, history }: OpenStream, policy: Policy): boolean {
+  return isUnfinished(state) || willBeTakenUpAgain(history, policy);
+}
+
 export async function mayRehearsalStartUnderOrders(
   tx: ReaderOfOrders & Pick<WorkTransaction, "openStreams">,
   origin: Origin,
@@ -70,5 +74,5 @@ export async function mayRehearsalStartUnderOrders(
   const name = nameProjectWithOrganization(origin);
   return open
     .filter((stream) => nameProjectWithOrganization(stream.origin) === name && !held.has(stream.id))
-    .some(({ state, history }) => isUnfinished(state) || willBeTakenUpAgain(history, policy));
+    .some((stream) => hasWorkAhead(stream, policy));
 }

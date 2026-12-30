@@ -186,7 +186,7 @@ function transactionOver(draft: Tables): WorkTransaction {
       effect(id).retryAt = until;
     },
     streams: () => streamsIn(draft.events),
-    streamsOf: (origin) => streamsIn(draft.events, origin),
+    streamsOf: ({ organization, project }) => streamsIn(draft.events, { organization, project }),
     eventsAfter: ({ organization, project }, after, limit) =>
       placed(draft.events)
         .filter(({ cursor, event: { meta } }) => cursor > after && meta.organization === organization)

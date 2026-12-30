@@ -4,7 +4,7 @@ import { listTroublesToShow } from "../../log/open-troubles.ts";
 import { subjectThatMayWorkAgain } from "../../log/troubles.ts";
 import { shopThatTells } from "../../testing/shop-that-tells.ts";
 import { BLOG, readStopsOf, stopQueue, withBlogBesideShop } from "../../testing/stopped-queues.ts";
-import { leaveOutTroublesOfStops, NoticesOfStopsBesideWork } from "../tell-stopped-queues.ts";
+import { leaveOutTroublesOfStops, tellStopsAndReadNotices } from "../tell-stopped-queues.ts";
 
 const DISK = subjectThatMayWorkAgain("the disk");
 const NOTICE_OF_SHOP = subjectThatMayWorkAgain("the notice of the queue of the project shop");
@@ -14,7 +14,7 @@ async function troublesOfTwoStoppedQueues() {
   const keeping = await keepOpenTroubles(app, () => {});
   await stopQueue(app);
   await stopQueue(app, BLOG);
-  await new NoticesOfStopsBesideWork(app).tellTroublesAndFindNoticesDue();
+  await tellStopsAndReadNotices(app);
   app.troubles.tell(DISK, ["The disk is short."]);
   app.troubles.tell(NOTICE_OF_SHOP, ["The notice was not taken."]);
   await keeping.endAfterLastWrite();

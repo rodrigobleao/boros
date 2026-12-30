@@ -28,6 +28,7 @@ export type LifeOfOrder = {
   readonly scope: ScopeOfOrder;
   readonly since: Instant;
   readonly ownerToldAt?: Instant;
+  readonly lastNoticeNotTakenAt?: Instant;
   readonly liftedAt?: Instant;
 };
 
@@ -38,6 +39,7 @@ export type OrderToHoldBack = LifeOfOrder & (WhatIsOrdered | Unreadable);
 export interface OrderToHoldBackKeeper {
   recordOrderToHoldBack(order: NewOrderToHoldBack): Awaitable<void>;
   recordOwnerToldOfOrder(id: OrderId, toldAt: Instant): Awaitable<void>;
+  recordNoticeOfOrderNotTaken(id: OrderId, notTakenAt: Instant): Awaitable<void>;
   recordLiftOfOrder(id: OrderId, liftedAt: Instant): Awaitable<void>;
   ordersToHoldBackOf(scope: ScopeOfOrder): Awaitable<OrderToHoldBack[]>;
 }

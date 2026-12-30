@@ -16,6 +16,7 @@ const OrderRowSchema = z.object({
   id: OrderIdSchema,
   since: InstantSchema,
   owner_told_at: InstantSchema.nullable(),
+  last_notice_not_taken_at: InstantSchema.nullable(),
   lifted_at: InstantSchema.nullable(),
   body: z.string(),
 });
@@ -27,10 +28,18 @@ function namesOfScope(scope: ScopeOfOrder): [organization: string, project: stri
 }
 
 function orderToHoldBackIn(scope: ScopeOfOrder, row: unknown): OrderToHoldBack {
-  const { id, since, owner_told_at: ownerToldAt, lifted_at: liftedAt, body } = OrderRowSchema.parse(row);
+  const {
+    id,
+    since,
+    owner_told_at: ownerToldAt,
+    last_notice_not_taken_at: lastNoticeNotTakenAt,
+    lifted_at: liftedAt,
+    body,
+  } = OrderRowSchema.parse(row);
   const told = ownerToldAt === null ? {} : { ownerToldAt };
+  const notTaken = lastNoticeNotTakenAt === null ? {} : { lastNoticeNotTakenAt };
   const lifted = liftedAt === null ? {} : { liftedAt };
-  return readOrderToHoldBack({ id, scope, since, ...told, ...lifted }, jsonIn(body));
+  return readOrderToHoldBack({ id, scope, since, ...told, ...notTaken, ...lifted }, jsonIn(body));
 }
 
 export function keepOrdersToHoldBackIn(db: DatabaseSync): OrderToHoldBackKeeper {
@@ -45,6 +54,12 @@ export function keepOrdersToHoldBackIn(db: DatabaseSync): OrderToHoldBackKeeper 
         "update orders_to_hold_back set owner_told_at = ? where id = ? and owner_told_at is null",
       ).run(toldAt, id);
     },
+    recordNoticeOfOrderNotTaken: (id, notTakenAt) => {
+      db.prepare("update orders_to_hold_back set last_notice_not_taken_at = ? where id = ?").run(
+        notTakenAt,
+        id,
+      );
+    },
     recordLiftOfOrder: (id, liftedAt) => {
       db.prepare("update orders_to_hold_back set lifted_at = ? where id = ? and lifted_at is null").run(
         liftedAt,
@@ -54,7 +69,7 @@ export function keepOrdersToHoldBackIn(db: DatabaseSync): OrderToHoldBackKeeper 
     ordersToHoldBackOf: (scope) =>
       db
         .prepare(
-          "select id, since, owner_told_at, lifted_at, body from orders_to_hold_back where organization = ? and project = ? order by position",
+          "select id, since, owner_told_at, last_notice_not_taken_at, lifted_at, body from orders_to_hold_back where organization = ? and project = ? order by position",
         )
         .all(...namesOfScope(scope))
         .map((row) => orderToHoldBackIn(scope, row)),

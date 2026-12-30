@@ -1,9 +1,9 @@
 import {
   type Inbox,
   type Notice,
+  type NoticeOfNoStream,
   type Notifier,
   type ProjectConfig,
-  type QueueStopNotice,
   saidBy,
   subjectThatMayWorkAgain,
   type Troubles,
@@ -237,7 +237,7 @@ export class GitHubIssues implements Inbox, Notifier {
    * refuses the comment or the closing, the error names the issue, which is left unanswered if no
    * try gets through.
    */
-  async announce(project: ProjectConfig, notice: Notice | QueueStopNotice): Promise<void> {
+  async announce(project: ProjectConfig, notice: Notice | NoticeOfNoStream): Promise<void> {
     if ("kind" in notice) return;
     const asked = project.issues;
     const issue = issueOf(notice.stream);

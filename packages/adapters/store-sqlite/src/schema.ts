@@ -194,6 +194,10 @@ create unique index one_standing_order_of_each_scope
   on orders_to_hold_back (organization, project) where lifted_at is null;
 `;
 
+export const A_NOTICE_OF_AN_ORDER_NOT_TAKEN = `
+alter table orders_to_hold_back add column last_notice_not_taken_at integer check (last_notice_not_taken_at >= 0);
+`;
+
 /**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
@@ -213,6 +217,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_CHECKS_ON_TRUNKS,
   THE_OPEN_TROUBLES,
   THE_ORDERS_TO_HOLD_BACK,
+  A_NOTICE_OF_AN_ORDER_NOT_TAKEN,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

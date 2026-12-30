@@ -35,7 +35,7 @@ export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export type { ProcessLeftRunning } from "./left-by-work-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
-export { MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
+export { DRAIN_ENDED_NOTICE, MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
 export { FakeOpenIssues } from "./open-issues.ts";
 export { describeOpenIssues, type OpenIssuesUnderTest } from "./open-issues-contract.ts";

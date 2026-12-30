@@ -31,6 +31,8 @@ export function keepOrdersToHoldBackIn(tables: {
       tables.ordersToHoldBack = [...tables.ordersToHoldBack, { life: { id, scope, since }, ordered }];
     },
     recordOwnerToldOfOrder: (id, ownerToldAt) => changeLifeOfOrder(id, (life) => ({ ownerToldAt, ...life })),
+    recordNoticeOfOrderNotTaken: (id, lastNoticeNotTakenAt) =>
+      changeLifeOfOrder(id, (life) => ({ ...life, lastNoticeNotTakenAt })),
     recordLiftOfOrder: (id, liftedAt) => changeLifeOfOrder(id, (life) => ({ liftedAt, ...life })),
     ordersToHoldBackOf: (scope) =>
       tables.ordersToHoldBack

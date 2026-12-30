@@ -25,6 +25,8 @@ describe("a trouble that boros looks at again while it works", () => {
       "the log of the stream sell-books": "lasting",
       "the map of the project shop": "lasting",
       "the model that the runtime fake uses for a route that names none": "lasting",
+      "the notice of the drain of the installation": "lasting",
+      "the notice of the drain of the project shop": "lasting",
       "the notice of the queue of the project shop": "lasting",
       "the processes left by all the work that ended": "ended",
       "the queue of the project shop": "lasting",

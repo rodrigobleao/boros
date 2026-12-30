@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
-import type { Notice, Notifier, ProjectConfig, QueueStopNotice } from "@boros/application";
-import { MS_PER_SECOND } from "@boros/kernel";
+import type { Notice, NoticeOfNoStream, Notifier, ProjectConfig } from "@boros/application";
+import { type Instant, MS_PER_SECOND } from "@boros/kernel";
 import { chatMessageOf } from "./chat-message.ts";
+import { writeEndOfDrainForChat } from "./drain-message.ts";
 import { writeQueueStopForChat } from "./queue-stop-message.ts";
 
 /** A receiver that does not answer in this long is taken for down, and the notice is tried again later. */
@@ -22,8 +23,24 @@ export function signatureOf(date: string, body: string, secret: string): string 
   return `sha256=${createHmac("sha256", secret).update(`${date}.${body}`).digest("hex")}`;
 }
 
-function writeNoticeForChat(notice: Notice | QueueStopNotice): string {
-  return "kind" in notice ? writeQueueStopForChat(notice) : chatMessageOf(notice);
+function writeNoticeForChat(notice: Notice | NoticeOfNoStream): string {
+  if (!("kind" in notice)) return chatMessageOf(notice);
+  switch (notice.kind) {
+    case "queue_stopped":
+      return writeQueueStopForChat(notice);
+    case "drain_ended":
+      return writeEndOfDrainForChat(notice);
+  }
+}
+
+function dateOfNotice(notice: Notice | NoticeOfNoStream): Instant {
+  if (!("kind" in notice)) return notice.at;
+  switch (notice.kind) {
+    case "queue_stopped":
+      return notice.since;
+    case "drain_ended":
+      return notice.endedAt;
+  }
 }
 
 /**
@@ -39,7 +56,7 @@ export class WebhookNotifier implements Notifier {
     this.environment = environment;
   }
 
-  async announce(project: ProjectConfig, notice: Notice | QueueStopNotice): Promise<void> {
+  async announce(project: ProjectConfig, notice: Notice | NoticeOfNoStream): Promise<void> {
     const target = project.notices;
     if (!target) return;
     const body = JSON.stringify(target.format === "chat" ? { text: writeNoticeForChat(notice) } : notice);
@@ -47,7 +64,7 @@ export class WebhookNotifier implements Notifier {
     if (target.secretVariable !== undefined && !secret) {
       throw new Error(`The variable ${target.secretVariable}, which signs the notices, is not set.`);
     }
-    const date = String("kind" in notice ? notice.since : notice.at);
+    const date = String(dateOfNotice(notice));
     const response = await fetch(target.url, {
       method: "POST",
       headers: {

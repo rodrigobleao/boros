@@ -138,6 +138,7 @@ export { Turns } from "./log/turns.ts";
 export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./merge/change-record.ts";
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
+export { type DrainEndedNotice, DrainEndedNoticeSchema } from "./orders/drain-notice.ts";
 export {
   type AnswerToLift,
   type AnswerToOrder,
@@ -163,6 +164,7 @@ export type {
   GateRequest,
   IdSource,
   MarkLeft,
+  NoticeOfNoStream,
   Notifier,
   Origin,
   PendingEffect,

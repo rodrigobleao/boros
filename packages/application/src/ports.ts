@@ -33,6 +33,7 @@ import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
 import type { ReaderOfTrunk } from "./merge/reader-of-trunk.ts";
+import type { DrainEndedNotice } from "./orders/drain-notice.ts";
 import type { OrderToHoldBackKeeper } from "./orders/order-to-hold-back.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopKeeper } from "./queue/queue-stop.ts";
@@ -370,8 +371,9 @@ export interface UnderWay extends EnderOfProcessesLeft {
   list(): Promise<Work[]>;
 }
 
+export type NoticeOfNoStream = QueueStopNotice | DrainEndedNotice;
 export interface Notifier {
-  announce(project: ProjectConfig, notice: Notice | QueueStopNotice): Promise<void>;
+  announce(project: ProjectConfig, notice: Notice | NoticeOfNoStream): Promise<void>;
 }
 
 /** What a map of a project is asked with. */

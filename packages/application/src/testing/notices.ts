@@ -1,3 +1,4 @@
+import { type DrainEndedNotice, DrainEndedNoticeSchema } from "../orders/drain-notice.ts";
 import { type QueueStopNotice, QueueStopNoticeSchema } from "../queue/queue-stop-notice.ts";
 import { type Notice, NoticeSchema } from "../reports/notice.ts";
 
@@ -57,4 +58,14 @@ export const QUEUE_STOP_NOTICE: QueueStopNotice = QueueStopNoticeSchema.parse({
     { stream: "books", lastRun: { kind: "answered", answer: "The model of a book is in place." } },
     { stream: "maps", lastRun: { kind: "none_started" } },
   ],
+});
+
+export const DRAIN_ENDED_NOTICE: DrainEndedNotice = DrainEndedNoticeSchema.parse({
+  kind: "drain_ended",
+  id: "order-1",
+  scope: { kind: "project", organization: "acme", project: "shop" },
+  since: 1_766_000_000_000,
+  endedAt: 1_766_000_600_000,
+  streamsWaiting: 2,
+  goOnWith: "boros go",
 });

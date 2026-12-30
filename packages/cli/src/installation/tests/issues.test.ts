@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type Notice,
+  type NoticeOfNoStream,
   NoticeSchema,
   type Notifier,
   ProjectConfigSchema,
-  type QueueStopNotice,
 } from "@boros/application";
 import { QUEUE_STOP_NOTICE, TEST_PROJECT } from "@boros/application/testing";
 import { credentialProgram } from "@boros/issues-github/testing";
@@ -37,10 +37,10 @@ const notice: Notice = NoticeSchema.parse({
 });
 
 /** A notifier that writes down what it was told, and fails with what a test gives it, while it is given. */
-type Listening = Notifier & { readonly told: (Notice | QueueStopNotice)[]; failure: unknown };
+type Listening = Notifier & { readonly told: (Notice | NoticeOfNoStream)[]; failure: unknown };
 
 function listening(failure?: unknown): Listening {
-  const told: (Notice | QueueStopNotice)[] = [];
+  const told: (Notice | NoticeOfNoStream)[] = [];
   const listener: Listening = {
     told,
     failure,

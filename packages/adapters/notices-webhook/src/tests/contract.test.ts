@@ -1,6 +1,12 @@
 import { createServer, type Server } from "node:http";
-import { NoticeSchema, ProjectConfigSchema, QueueStopNoticeSchema } from "@boros/application";
 import {
+  DrainEndedNoticeSchema,
+  NoticeSchema,
+  ProjectConfigSchema,
+  QueueStopNoticeSchema,
+} from "@boros/application";
+import {
+  DRAIN_ENDED_NOTICE,
   describeNotifier,
   MERGED_NOTICE,
   PARKED_NOTICE,
@@ -59,12 +65,14 @@ describeNotifier("a webhook on loopback", async () => {
     project: shop({ url }),
     silent: shop(),
     notices: { merged: MERGED_NOTICE, parked: PARKED_NOTICE },
-    queueStop: { notice: QUEUE_STOP_NOTICE, isTold: true },
+    toldOfNoStream: true,
     delivered: () =>
       taken.map((body) => {
         const sent: unknown = JSON.parse(body);
-        const stop = QueueStopNoticeSchema.safeParse(sent);
-        if (stop.success) return { id: stop.data.id, kind: stop.data.kind };
+        for (const schema of [QueueStopNoticeSchema, DrainEndedNoticeSchema]) {
+          const ofNoStream = schema.safeParse(sent);
+          if (ofNoStream.success) return { id: ofNoStream.data.id, kind: ofNoStream.data.kind };
+        }
         const { id, ending } = NoticeSchema.parse(sent);
         return { id, ending };
       }),
@@ -121,6 +129,22 @@ describe("a webhook on loopback, for a project that takes the document of boros"
       },
     ]);
     expect(MERGED_NOTICE).not.toHaveProperty("kind");
+  });
+
+  it("posts the whole notice of a drain that ended its work exactly as it was sent, told apart by its kind", async () => {
+    const { url, taken } = await receiver();
+    await new WebhookNotifier({}).announce(shop({ url }), DRAIN_ENDED_NOTICE);
+    expect(taken.map((body): unknown => JSON.parse(body))).toEqual([
+      {
+        kind: "drain_ended",
+        id: "order-1",
+        scope: { kind: "project", organization: "acme", project: "shop" },
+        since: 1_766_000_000_000,
+        endedAt: 1_766_000_600_000,
+        streamsWaiting: 2,
+        goOnWith: "boros go",
+      },
+    ]);
   });
 
   it("posts a notice sent twice twice, with the same id", async () => {

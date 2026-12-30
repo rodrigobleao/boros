@@ -13,6 +13,8 @@ const RUNTIME_TROUBLES = "the runtime ";
 
 const TROUBLES_OF_QUEUE = /^(?:the notice of )?the queue of the project /;
 
+const TROUBLES_OF_DRAINS = "the notice of the drain of ";
+
 const TROUBLES_OF_LOGS = "the log of the stream ";
 
 type Telling = { readonly about: string; readonly wrong: readonly string[] };
@@ -30,6 +32,7 @@ export class RecordedTroubles implements TroublesOfBoros {
   /** Every telling about the disk of the data folder. */
   readonly ofDisk: Telling[] = [];
   readonly ofQueues: Telling[] = [];
+  readonly ofDrains: Telling[] = [];
   readonly ofProcessesLeft: Telling[] = [];
   readonly ofModels: Telling[] = [];
   readonly ofLogsThatRead: Telling[] = [];
@@ -40,6 +43,7 @@ export class RecordedTroubles implements TroublesOfBoros {
   private tellingsOfKind(about: string, isAllWell: boolean): Telling[] {
     if (about === TROUBLE_SUBJECT_OF_THE_DISK) return this.ofDisk;
     if (TROUBLES_OF_QUEUE.test(about)) return this.ofQueues;
+    if (about.startsWith(TROUBLES_OF_DRAINS)) return this.ofDrains;
     if (about.startsWith(TROUBLE_SUBJECT_OF_PROCESSES_LEFT)) return this.ofProcessesLeft;
     if (about.startsWith(TROUBLE_SUBJECT_OF_A_MODEL)) return this.ofModels;
     if (isAllWell && about.startsWith(TROUBLES_OF_LOGS)) return this.ofLogsThatRead;

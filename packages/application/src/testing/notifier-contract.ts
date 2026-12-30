@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Notifier } from "../ports.ts";
+import type { NoticeOfNoStream, Notifier } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import type { QueueStopNotice } from "../queue/queue-stop-notice.ts";
 import type { Notice } from "../reports/notice.ts";
+import { DRAIN_ENDED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 
 export type Delivery =
   | { readonly id: string; readonly ending: Notice["ending"] }
-  | { readonly id: string; readonly kind: QueueStopNotice["kind"] };
+  | { readonly id: string; readonly kind: NoticeOfNoStream["kind"] };
 
 export type NotifierUnderTest = {
   readonly notifier: Notifier;
@@ -20,7 +20,7 @@ export type NotifierUnderTest = {
    * streams gives notices of streams that it would tell.
    */
   readonly notices: { readonly merged: Notice; readonly parked: Notice };
-  readonly queueStop: { readonly notice: QueueStopNotice; readonly isTold: boolean };
+  readonly toldOfNoStream: boolean;
   /** The deliveries that the target of the project took, in order, read from what the target keeps. */
   delivered(): readonly Delivery[] | Promise<readonly Delivery[]>;
   /** From now on the target is there and refuses every notice. */
@@ -41,8 +41,13 @@ async function made(make: () => NotifierUnderTest | Promise<NotifierUnderTest>):
   return under;
 }
 
-const deliveryOf = (notice: Notice | QueueStopNotice): Delivery =>
+const deliveryOf = (notice: Notice | NoticeOfNoStream): Delivery =>
   "kind" in notice ? { id: notice.id, kind: notice.kind } : { id: notice.id, ending: notice.ending };
+
+const NOTICES_OF_NO_STREAM = [
+  { of: "a stopped queue", notice: QUEUE_STOP_NOTICE },
+  { of: "a drain that ended its work", notice: DRAIN_ENDED_NOTICE },
+];
 
 const isTaken = (announced: Promise<void>): Promise<boolean> =>
   announced.then(
@@ -108,30 +113,39 @@ export function describeNotifier(
       expect(await delivered()).toEqual([]);
     });
 
-    it("takes the notice of a stopped queue, and either delivers it with its id and its kind or writes nothing", async () => {
-      const { notifier, project, silent, notices, queueStop, delivered } = await made(make);
-      await notifier.announce(silent, queueStop.notice);
-      await notifier.announce(project, queueStop.notice);
-      await notifier.announce(project, notices.parked);
-      const told = queueStop.isTold ? [deliveryOf(queueStop.notice)] : [];
-      expect(await delivered()).toEqual([...told, deliveryOf(notices.parked)]);
-    });
+    it.each(NOTICES_OF_NO_STREAM)(
+      "takes the notice of $of, and either delivers it with its id and its kind or writes nothing",
+      async ({ notice }) => {
+        const { notifier, project, silent, notices, toldOfNoStream, delivered } = await made(make);
+        await notifier.announce(silent, notice);
+        await notifier.announce(project, notice);
+        await notifier.announce(project, notices.parked);
+        const told = toldOfNoStream ? [deliveryOf(notice)] : [];
+        expect(await delivered()).toEqual([...told, deliveryOf(notices.parked)]);
+      },
+    );
 
-    it("fails for the notice of a stopped queue only when it was to deliver it and was refused, and delivers it once when it is tried again", async () => {
-      const { notifier, project, queueStop, delivered, refuse, restore } = await made(make);
-      await refuse();
-      expect(await isTaken(notifier.announce(project, queueStop.notice))).toBe(!queueStop.isTold);
-      expect(await delivered()).toEqual([]);
-      await restore();
-      await notifier.announce(project, queueStop.notice);
-      expect(await delivered()).toEqual(queueStop.isTold ? [deliveryOf(queueStop.notice)] : []);
-    });
+    it.each(NOTICES_OF_NO_STREAM)(
+      "fails for the notice of $of only when it was to deliver it and was refused, and delivers it once when it is tried again",
+      async ({ notice }) => {
+        const { notifier, project, toldOfNoStream, delivered, refuse, restore } = await made(make);
+        await refuse();
+        expect(await isTaken(notifier.announce(project, notice))).toBe(!toldOfNoStream);
+        expect(await delivered()).toEqual([]);
+        await restore();
+        await notifier.announce(project, notice);
+        expect(await delivered()).toEqual(toldOfNoStream ? [deliveryOf(notice)] : []);
+      },
+    );
 
-    it("fails for the notice of a stopped queue only when it was to deliver it and cannot reach the target", async () => {
-      const { notifier, project, queueStop, delivered, away } = await made(make);
-      await away();
-      expect(await isTaken(notifier.announce(project, queueStop.notice))).toBe(!queueStop.isTold);
-      expect(await delivered()).toEqual([]);
-    });
+    it.each(NOTICES_OF_NO_STREAM)(
+      "fails for the notice of $of only when it was to deliver it and cannot reach the target",
+      async ({ notice }) => {
+        const { notifier, project, toldOfNoStream, delivered, away } = await made(make);
+        await away();
+        expect(await isTaken(notifier.announce(project, notice))).toBe(!toldOfNoStream);
+        expect(await delivered()).toEqual([]);
+      },
+    );
   });
 }

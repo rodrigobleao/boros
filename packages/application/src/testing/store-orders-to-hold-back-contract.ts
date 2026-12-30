@@ -22,6 +22,8 @@ const liftIn = (store: WorkStore, id: string, ms: number) =>
   store.transaction((tx) => tx.recordLiftOfOrder(orderId(id), instantOfMs(ms)));
 const tellOwnerIn = (store: WorkStore, id: string, ms: number) =>
   store.transaction((tx) => tx.recordOwnerToldOfOrder(orderId(id), instantOfMs(ms)));
+const recordNotTakenIn = (store: WorkStore, id: string, ms: number) =>
+  store.transaction((tx) => tx.recordNoticeOfOrderNotTaken(orderId(id), instantOfMs(ms)));
 
 export function describeOrdersToHoldBack(
   name: string,
@@ -157,16 +159,44 @@ export function describeOrdersToHoldBack(
       await store.close();
     });
 
+    it("keeps when the notice of one order was last not taken, the last instant when told twice, also once a process starts again, and beside the owner being told", async () => {
+      const before = await open();
+      const [first, second] = [
+        newOrder(ON_INSTALLATION, "order-1", drainNaming()),
+        newOrder(ON_SHOP, "order-2", drainNaming()),
+      ];
+      await recordOrdersIn(before, first, second);
+      for (const ms of [7, 8, 8]) await recordNotTakenIn(before, "order-1", ms);
+      await recordNotTakenIn(before, "order-unknown", 9);
+
+      const store = await again(before);
+      expect(await readOrdersIn(store, ON_INSTALLATION)).toStrictEqual([
+        { ...first, lastNoticeNotTakenAt: 8 },
+      ]);
+      expect(await readOrdersIn(store, ON_SHOP)).toStrictEqual([second]);
+      await tellOwnerIn(store, "order-1", 9);
+      expect(await readOrdersIn(store, ON_INSTALLATION)).toStrictEqual([
+        { ...first, lastNoticeNotTakenAt: 8, ownerToldAt: 9 },
+      ]);
+      await store.close();
+    });
+
     it("changes nothing in a transaction that fails halfway", async () => {
       const store = await open();
       await recordOrdersIn(store, newOrder(ON_INSTALLATION, "order-1", PAUSE));
       const cut = new Error("The process died after the orders were written.");
       const failing = store.transaction(async (tx) => {
         await tx.recordOwnerToldOfOrder(orderId("order-1"), instantOfMs(6));
+        await tx.recordNoticeOfOrderNotTaken(orderId("order-1"), instantOfMs(6));
         await tx.recordLiftOfOrder(orderId("order-1"), instantOfMs(6));
         await tx.recordOrderToHoldBack(newOrder(ON_INSTALLATION, "order-2", drainNaming()));
         expect(await tx.ordersToHoldBackOf(ON_INSTALLATION)).toEqual([
-          { ...newOrder(ON_INSTALLATION, "order-1", PAUSE), ownerToldAt: 6, liftedAt: 6 },
+          {
+            ...newOrder(ON_INSTALLATION, "order-1", PAUSE),
+            ownerToldAt: 6,
+            lastNoticeNotTakenAt: 6,
+            liftedAt: 6,
+          },
           newOrder(ON_INSTALLATION, "order-2", drainNaming()),
         ]);
         throw cut;

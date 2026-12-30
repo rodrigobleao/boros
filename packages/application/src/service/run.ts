@@ -21,9 +21,14 @@ import {
 import { tellWhatEffectLeftRunning } from "../installation/processes-left.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { originOf, stoppedOf } from "../log/history.ts";
+import { NoticesBesideWork } from "../log/notices-beside-work.ts";
 import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
 import { streamsBehindFirstInLine, waitsForTurnInLine } from "../merge/entry-line.ts";
 import { readStreamsHeldByOrders } from "../orders/streams-held-by-orders.ts";
+import {
+  endTroublesAndReadDrainNotices,
+  readNoticesOfDrainsAhead,
+} from "../orders/tell-drains-that-ended.ts";
 import type { Application, Origin, PendingEffect, WorkTransaction } from "../ports.ts";
 import { RehearsalsBesideWork, readRehearsalsAhead } from "../queue/rehearse-stopped-queue.ts";
 import {
@@ -33,7 +38,7 @@ import {
   readStoppedQueues,
   type StreamsUnderWay,
 } from "../queue/stopped-queue.ts";
-import { NoticesOfStopsBesideWork, readNoticesOfStopsAhead } from "../queue/tell-stopped-queues.ts";
+import { readNoticesOfStopsAhead, tellStopsAndReadNotices } from "../queue/tell-stopped-queues.ts";
 import { addNamedStreamsToSnapshots, parkOrResumeStreamsNamingOthers } from "../requests/after.ts";
 import { dispatch } from "./dispatch.ts";
 import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
@@ -212,7 +217,7 @@ export async function runUntilIdle(
   await releaseStranded(app);
   const underWay = new Map<StreamId, Promise<void>>();
   const rehearsals = new RehearsalsBesideWork(app);
-  const notices = new NoticesOfStopsBesideWork(app);
+  const notices = new NoticesBesideWork(app, [tellStopsAndReadNotices, endTroublesAndReadDrainNotices]);
   const listAllUnderWay = () => [
     ...underWay.values(),
     ...rehearsals.listUnderWay(),
@@ -319,7 +324,10 @@ export function nextWake(
     const disk = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
     const released = nextRelease(open, since);
     const revisits = revisitsOf(app, open, isQueueStopped).map(({ at }) => at);
-    const notices = await readNoticesOfStopsAhead(app, tx);
+    const notices = [
+      ...(await readNoticesOfStopsAhead(app, tx)),
+      ...(await readNoticesOfDrainsAhead(app, tx)),
+    ];
     const planned = [...revisits, ...rehearsals, ...notices].filter((instant) => instant > since);
     const retries = retriesIn(effects, since);
     const instants = [...(released === undefined ? [] : [released]), ...retries, ...planned, ...disk];

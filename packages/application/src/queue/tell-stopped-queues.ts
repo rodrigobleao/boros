@@ -1,13 +1,13 @@
-import { type Instant, InstantSchema, MS_PER_MINUTE, type Policy } from "@boros/kernel";
+import type { Instant, Policy } from "@boros/kernel";
+import { type NoticeAhead, noticeDueAt } from "../log/notices-beside-work.ts";
 import type { OpenTrouble } from "../log/open-troubles.ts";
-import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
+import { subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { writeInstantAsDate } from "../shared/text.ts";
 import { isQueueStopStanding, type QueueStop } from "./queue-stop.ts";
 import { writeNoticeOfQueueStop } from "./queue-stop-notice.ts";
-import { describeFailureToRecord } from "./rehearse-stopped-queue.ts";
 
 type QueueOfProject = { readonly project: ProjectConfig; readonly stop: QueueStop | undefined };
 
@@ -32,11 +32,6 @@ export function listStandingQueueStops(app: Pick<Application, "store" | "project
     const queues = await readQueuesOfProjects(app, tx);
     return queues.flatMap(({ stop }) => stop ?? []);
   });
-}
-
-function noticeDueAt({ since, lastNoticeNotTakenAt }: QueueStop, { revisit }: Policy): Instant {
-  if (lastNoticeNotTakenAt === undefined) return since;
-  return InstantSchema.parse(lastNoticeNotTakenAt + revisit.afterMinutes * MS_PER_MINUTE);
 }
 
 function listStopsToTell(queues: readonly QueueOfProject[], policy: Policy): StopToTell[] {
@@ -84,80 +79,34 @@ function tellStopsAsTroubles({ troubles }: Application, queues: readonly QueueOf
   }
 }
 
-async function sendNoticeOfStop(app: Application, { project, stop }: StopToTell): Promise<string[]> {
-  try {
-    const notice = await app.store.transaction((tx) => writeNoticeOfQueueStop(tx, stop));
-    await app.notifier.announce(project, notice);
-    return [];
-  } catch (failure) {
-    return [
-      `The notice was not taken, and is sent again at the pace of the rehearsals while the stop stands. ${saidBy(failure)}`,
-    ];
-  }
-}
-
 function keepInRecordOfStop(
-  app: Application,
   { project, stop: { id } }: StopToTell,
-  kept: KeptOfNotice,
-): Promise<void> {
-  return app.store.transaction(async (tx) => {
+  nameKept: (instant: Instant) => KeptOfNotice,
+): NoticeAhead["keepTaken"] {
+  return async (tx, instant) => {
     const stopsOfProject = await tx.queueStopsOf(originOfProject(project));
     for (const stop of stopsOfProject.filter((each) => each.id === id))
-      await tx.replaceQueueStop({ ...stop, ...kept });
-  });
+      await tx.replaceQueueStop({ ...stop, ...nameKept(instant) });
+  };
 }
 
-async function tellOwnerOfStop(app: Application, due: StopToTell): Promise<{ isRecorded: boolean }> {
-  const notTaken = await sendNoticeOfStop(app, due);
-  const at = app.clock.now();
-  const kept = notTaken.length === 0 ? { ownerToldAt: at } : { lastNoticeNotTakenAt: at };
-  const notKept = await describeFailureToRecord(keepInRecordOfStop(app, due, kept));
-  app.troubles.tell(
-    subjectThatMayWorkAgain(nameTroubleOfNotice(due.project)),
-    [...notTaken, ...notKept].map(
-      (words) =>
-        `The queue of the project ${due.project.id} was stopped, so its owner was to be told. ${words}`,
-    ),
-  );
-  return { isRecorded: notKept.length === 0 };
+function describeNoticeOfStop(due: StopToTell): NoticeAhead {
+  const { project, stop, dueAt } = due;
+  return {
+    id: stop.id,
+    dueAt,
+    project,
+    troubleSubject: nameTroubleOfNotice(project),
+    whyOwnerIsTold: `The queue of the project ${project.id} was stopped, so its owner was to be told.`,
+    whenSentAgain: "at the pace of the rehearsals while the stop stands",
+    write: (tx) => writeNoticeOfQueueStop(tx, stop),
+    keepTaken: keepInRecordOfStop(due, (ownerToldAt) => ({ ownerToldAt })),
+    keepNotTaken: keepInRecordOfStop(due, (lastNoticeNotTakenAt) => ({ lastNoticeNotTakenAt })),
+  };
 }
 
-export class NoticesOfStopsBesideWork {
-  private readonly app: Application;
-  private readonly underWay = new Map<QueueStop["id"], Promise<void>>();
-  private readonly stopsNotRecorded = new Set<QueueStop["id"]>();
-
-  constructor(app: Application) {
-    this.app = app;
-  }
-
-  listUnderWay(): readonly Promise<void>[] {
-    return [...this.underWay.values()];
-  }
-
-  async tellTroublesAndFindNoticesDue(): Promise<StopToTell[]> {
-    const underWayBeforeReading = new Set(this.underWay.keys());
-    const queues = await this.app.store.transaction((tx) => readQueuesOfProjects(this.app, tx));
-    tellStopsAsTroubles(this.app, queues);
-    const now = this.app.clock.now();
-    return listStopsToTell(queues, this.app.policy).filter(
-      ({ stop: { id }, dueAt }) =>
-        dueAt <= now && !underWayBeforeReading.has(id) && !this.stopsNotRecorded.has(id),
-    );
-  }
-
-  startNotices(due: readonly StopToTell[]): void {
-    if (this.app.closing?.hasBegun()) return;
-    for (const each of due) {
-      const { id } = each.stop;
-      const telling = tellOwnerOfStop(this.app, each).then(({ isRecorded }) => {
-        // why: a notice whose record cannot be written stays due, and would be sent again with no pause; held by "is sent once, and ends no work, when nothing of it can be recorded"
-        if (!isRecorded) this.stopsNotRecorded.add(id);
-        this.underWay.delete(id);
-      });
-      this.underWay.set(id, telling);
-      this.app.closing?.keepWorkUntilItEnds(telling);
-    }
-  }
+export async function tellStopsAndReadNotices(app: Application): Promise<NoticeAhead[]> {
+  const queues = await app.store.transaction((tx) => readQueuesOfProjects(app, tx));
+  tellStopsAsTroubles(app, queues);
+  return listStopsToTell(queues, app.policy).map(describeNoticeOfStop);
 }

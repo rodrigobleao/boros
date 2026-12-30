@@ -10,9 +10,14 @@ import {
   type ScopeOfOrder,
 } from "@boros/application";
 import { handClock, sequentialIds } from "@boros/application/testing";
-import { OrganizationIdSchema, ProjectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { InstantSchema, OrganizationIdSchema, ProjectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
-import { MIGRATIONS, SCHEMA_VERSION, THE_ORDERS_TO_HOLD_BACK } from "../schema.ts";
+import {
+  A_NOTICE_OF_AN_ORDER_NOT_TAKEN,
+  MIGRATIONS,
+  SCHEMA_VERSION,
+  THE_ORDERS_TO_HOLD_BACK,
+} from "../schema.ts";
 import { SqliteStore } from "../sqlite-store.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-orders-to-hold-back-"));
@@ -133,6 +138,34 @@ describe("a database written before the orders were kept", () => {
   });
 });
 
+describe("a database written before a notice of an order that was not taken was kept", () => {
+  it("opens with its orders as they were, and keeps such an instant from there", async () => {
+    const file = join(folder, "before-notices-not-taken.db");
+    const versionBefore = MIGRATIONS.indexOf(A_NOTICE_OF_AN_ORDER_NOT_TAKEN);
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS.slice(0, versionBefore).join("\n"));
+    old.prepare(INSERT_ROW).run("order-1", "", "", 5, JSON.stringify({ kind: "drain", streams: [] }));
+    old.exec(`pragma user_version = ${versionBefore}`);
+    old.close();
+
+    const store = new SqliteStore(file);
+    const [order] = await ordersOf(store, ON_INSTALLATION);
+    expect(order).toStrictEqual({
+      id: "order-1",
+      scope: ON_INSTALLATION,
+      since: 5,
+      kind: "drain",
+      streams: [],
+    });
+    const notTakenAt = InstantSchema.parse(7);
+    if (order) await store.transaction((tx) => tx.recordNoticeOfOrderNotTaken(order.id, notTakenAt));
+    expect(await ordersOf(store, ON_INSTALLATION)).toStrictEqual([
+      { ...order, lastNoticeNotTakenAt: notTakenAt },
+    ]);
+    store.close();
+  });
+});
+
 describe("a store on disk that is opened again", () => {
   it("finds the orders that stand and the ones that were lifted, and the same order given again changes nothing", async () => {
     const file = join(folder, "opened-again.db");
@@ -194,7 +227,7 @@ describe("the table of the orders", () => {
     expect(() => db.prepare(INSERT_ROW).run("order-2", "acme", "shop", 0, pause)).toThrow(
       "UNIQUE constraint failed",
     );
-    for (const column of ["owner_told_at", "lifted_at"])
+    for (const column of ["owner_told_at", "last_notice_not_taken_at", "lifted_at"])
       expect(() => db.exec(`update orders_to_hold_back set ${column} = -1`)).toThrow(
         "CHECK constraint failed",
       );
