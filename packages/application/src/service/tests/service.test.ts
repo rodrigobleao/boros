@@ -56,7 +56,7 @@ describe("how the work of a project stands", () => {
   });
 
   it("counts the parts of a stream that was divided, and never that stream", async () => {
-    const app = testApplication({ clock: handClock(START_MS), policy: carryingAtMost(2) });
+    const app = testApplication({ clock: handClock(START_MS), policy: carryingAtMost(1) });
     const { finish } = await workUntilFirstPartRuns(app);
     expect(await standingOf(app, TEST_PROJECT, 1)).toEqual({ underWay: 3, merged: 0 });
     expect(await serviceOf(app, RUNNING, 1)).toMatchObject({ underWay: 3, merged: 0 });

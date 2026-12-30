@@ -21,7 +21,7 @@ const quotas: Quotas = { read: async (runtime) => (runtime === "fake" ? WINDOWS 
 
 let served: Served;
 beforeEach(async () => {
-  served = await serve({ quotas, commit: COMMIT, policy: carryingAtMost(2) });
+  served = await serve({ quotas, commit: COMMIT, policy: carryingAtMost(1) });
 });
 afterEach(() => served.close());
 

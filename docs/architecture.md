@@ -502,13 +502,14 @@ Its reviewer judges it against its own steps, and the reviewer of the last part 
 Whoever plans what is left of a part again is told so too, also when the policy no longer holds the limit below that divided the request.
 
 The policy may hold `maxStepsPerStream`, the most steps that a plan may have and still be carried as one stream, from 1 to 20; left out, there is no limit and nothing is divided.
-A plan over it, written by a planner or brought by a request, ends its stream as `divided` as soon as it is recorded: the event `StreamDivided` holds the names of the parts in order, one for each step.
-The event may also say how many steps each part holds, in `stepsOfParts`, one number for each name; no decision writes it yet, and a division that does not say it is read as one step for each part.
+A plan over it, written by a planner or brought by a request, ends its stream as `divided` as soon as it is recorded: the event `StreamDivided` holds the names of the parts in order.
+The plan is cut in its order: each part holds as many steps as the limit, and the last one what is left, so 5 steps under a limit of 2 give parts of 2, 2 and 1, since every stream pays for its own review, its rounds at the remote and its turn in the line.
+The event says how many steps each part holds, in `stepsOfParts`, one number for each name; a division of an older boros does not say it, and is read as one step for each part.
 Such a stream is over and is no failure: it starts no run and no gate, holds no place, calls for no notice and takes no command but the record of processes that were ended, which changes nothing of it, and a stream that comes after it waits for its last part.
-An opening that is itself a part is never divided, and neither is a new plan of what is left.
-The planner of a request is told the limit, that a longer plan is divided, and that each step of such a plan has to stand in the trunk by itself; when the limit is 20 it is told only that a longer plan is refused, as without one.
+An opening that is itself a part is never divided, also when the limit is by then lower than its steps, and neither is a new plan of what is left.
+The planner of a request is told the limit, that a longer plan is cut in order into streams of at most that many steps, and that what each of them holds has to stand in the trunk by itself; when the limit is 20 it is told only that a longer plan is refused, as without one.
 A part is named as the original, a dash and its number, with the start cut when the longest of the names would not fit; when one of them is taken, all get the number of their set before their own, as in `books-2-1` and `books-2-2`.
-The application hands the kernel, with each command that divides a plan, the name of the stream and which of the names that its parts may get are in use anywhere in the store; without them the kernel carries the plan as one stream.
+The application hands the kernel, with each command that divides a plan, the name of the stream and which of the names that its parts may get are in use anywhere in the store, looked up for as many parts as the kernel will cut; without them the kernel carries the plan as one stream.
 In the transaction that records the division, the application opens one stream for each part, by `PlanStream`, with the next steps of the plan as its whole plan, as many as the event says and whatever the policy says by then, so a boros that dies leaves the stream undivided or with all its parts.
 When one part cannot be opened, nothing of the command is recorded: the request fails, and the report of a planner is tried again as an effect that failed.
 Each part has the words of the request as they were, so its commit refers to the same issues, the `autonomy` that the request named or none, the assumptions of the plan, and the facts that a request of boros's own rests on.

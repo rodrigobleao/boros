@@ -23,7 +23,7 @@ async function cardNamed(app: TestApplication, name: string) {
 
 describe("the card of a request that was divided", () => {
   it("names its parts in order, with no commit and no reason, and the card of a part says which part it is", async () => {
-    const app = testApplication({ policy: carryingAtMost(2) });
+    const app = testApplication({ policy: carryingAtMost(1) });
     const { finish } = await workUntilFirstPartRuns(app);
     const parts = ["shop-1", "shop-2", "shop-3"];
     const expectCardsToTellOfDivision = async (statuses: readonly string[]) => {
@@ -43,7 +43,7 @@ describe("the card of a request that was divided", () => {
   });
 
   it("has a key for neither on a stream that was carried whole", async () => {
-    const app = testApplication({ policy: carryingAtMost(2) });
+    const app = testApplication({ policy: carryingAtMost(1) });
     await plan(app, stream, oneStep);
     const keys = Object.keys(await cardNamed(app, "stream-1"));
     expect(keys).not.toContain("parts");

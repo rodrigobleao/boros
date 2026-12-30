@@ -38,7 +38,7 @@ export const StreamViewSchema = z.object({
   status: z
     .string()
     .describe(
-      "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, proving, stopping, merged, divided, parked. While it is checking, it waits for the checks at the remote of its whole change, or for a trunk that one of them refuses by itself, as the summary says. While it is proving, it waits for its last gates before the trunk. Once it is divided it is over, which is no failure: each step of its plan goes on in a stream of its own, and it has neither `commit` nor `reason`, but `parts`, the names of those streams. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit`, `reason` or `parts`.",
+      "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, proving, stopping, merged, divided, parked. While it is checking, it waits for the checks at the remote of its whole change, or for a trunk that one of them refuses by itself, as the summary says. While it is proving, it waits for its last gates before the trunk. Once it is divided it is over, which is no failure: the steps of its plan go on, in order, in other streams, each with one step or more, and it has neither `commit` nor `reason`, but `parts`, the names of those streams. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit`, `reason` or `parts`.",
     ),
   intent: IntentShownSchema.optional(),
   /** Up to which tier the request lets its change into the trunk by itself, when a person named one: the policy says it when it is missing. */
@@ -67,7 +67,7 @@ export const StreamViewSchema = z.object({
   /** The commit of the trunk that holds the work, once it is there. */
   commit: CommitIdSchema.optional(),
   parts: NamesOfPartsSchema.describe(
-    "The streams that carry out the steps of its plan, one for each step and in order. Only a divided stream has it.",
+    "The streams that carry out the steps of its plan, in order, each with one step or more. Only a divided stream has it.",
   ).optional(),
   part: PartOfRequestSchema.describe(
     "Which part of a request the stream carries out: the stream that was divided, the number of this part, counted from one, and how many there are. Only a part has it.",

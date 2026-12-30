@@ -44,7 +44,7 @@ function describeDivisionOfLongerPlan(maxStepsPerStream: number | undefined): st
   if (maxStepsPerStream === undefined || maxStepsPerStream === MAX_STEPS) return [];
   const most = countWithNoun(maxStepsPerStream, "step");
   return [
-    `A plan of more than ${most} is divided into one stream for each step, each reviewed and taken into the trunk alone and in order. So every step of such a plan has to stand in the trunk by itself.`,
+    `A plan of more than ${most} is cut in its order into streams of at most ${most}, each filled before the next one, and each reviewed and taken into the trunk alone and in order. So what each of those streams holds has to stand in the trunk by itself.`,
   ];
 }
 

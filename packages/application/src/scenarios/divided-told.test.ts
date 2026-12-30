@@ -40,7 +40,7 @@ const TAKEN_FOR_GRANTED_OF_SHOP = {
 };
 
 function dividingApplication(clock: HandClock = handClock(DIVIDED_AT), policy = TEST_POLICY) {
-  return testApplication({ clock, policy: carryingAtMost(2, policy) });
+  return testApplication({ clock, policy: carryingAtMost(1, policy) });
 }
 
 async function historiesIn(app: TestApplication) {

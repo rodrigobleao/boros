@@ -1,4 +1,5 @@
 import { chooseFreeNamesOfParts } from "../plan/names-of-parts.ts";
+import { cutStepsByLimit } from "../plan/part.ts";
 import type { Plan } from "../plan/plan.ts";
 import { forecastStreamCost } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
@@ -36,20 +37,21 @@ function findFirstPlanOfRequest({ status }: StreamState, command: StreamCommand)
   return command.outcome.plan;
 }
 
-export function findPlanToDivide(
+export function countStepsOfPartsWhenDivided(
   state: StreamState,
   command: StreamCommand,
   { maxStepsPerStream }: Policy,
-): Plan | undefined {
+): number[] | undefined {
   const plan = findFirstPlanOfRequest(state, command);
   if (plan === undefined || maxStepsPerStream === undefined) return undefined;
-  return plan.length > maxStepsPerStream ? plan : undefined;
+  return plan.length > maxStepsPerStream ? cutStepsByLimit(plan.length, maxStepsPerStream) : undefined;
 }
 
 export function dividePlanOverLimit(state: StreamState, command: StreamCommand, policy: Held): StreamEvent[] {
-  const plan = findPlanToDivide(state, command, policy);
-  if (plan === undefined || policy.streamNames === undefined) return [];
-  return [{ type: "StreamDivided", parts: chooseFreeNamesOfParts(policy.streamNames, plan.length) }];
+  const stepsOfParts = countStepsOfPartsWhenDivided(state, command, policy);
+  if (stepsOfParts === undefined || policy.streamNames === undefined) return [];
+  const parts = chooseFreeNamesOfParts(policy.streamNames, stepsOfParts.length);
+  return [{ type: "StreamDivided", parts, stepsOfParts }];
 }
 
 /** What comes of a planning: the plan of the stream, another try, or a wait for the planner. */

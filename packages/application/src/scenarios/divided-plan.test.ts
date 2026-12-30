@@ -74,7 +74,7 @@ describe.each(WAYS_TO_A_PLAN)("a plan $way", ({ askWith, before, typesBeforePlan
   });
 
   it("is carried by its parts when it is over the limit, one after the other to the trunk, and by no run, gate or notice of its own", async () => {
-    const app = testApplication({ policy: carryingAtMost(2) });
+    const app = testApplication({ policy: carryingAtMost(1) });
     expect((await askWith(app, threeSteps)).kind).toBe("accepted");
     await runUntilIdle(app);
 
@@ -89,7 +89,7 @@ describe.each(WAYS_TO_A_PLAN)("a plan $way", ({ askWith, before, typesBeforePlan
   });
 
   it("opens each part with its own step, the words of the request, its place and the part before it", async () => {
-    const app = testApplication({ policy: carryingAtMost(2) });
+    const app = testApplication({ policy: carryingAtMost(1) });
     await askWith(app, threeSteps);
     await runUntilIdle(app);
 
@@ -109,7 +109,7 @@ describe.each(WAYS_TO_A_PLAN)("a plan $way", ({ askWith, before, typesBeforePlan
   });
 
   it("opens the parts in the name of whoever asked, each by a command of its own", async () => {
-    const app = testApplication({ policy: carryingAtMost(2) });
+    const app = testApplication({ policy: carryingAtMost(1) });
     await askWith(app, threeSteps);
     await runUntilIdle(app);
 
@@ -125,14 +125,14 @@ describe.each(WAYS_TO_A_PLAN)("a plan $way", ({ askWith, before, typesBeforePlan
   });
 
   it("gives each part the autonomy that the request named", async () => {
-    const app = testApplication({ policy: carryingAtMost(2) });
+    const app = testApplication({ policy: carryingAtMost(1) });
     await askWith(app, threeSteps, { autonomy: "T3" });
     await runUntilIdle(app);
     for (const part of PARTS) expect((await bodiesOf(app, part))[0]).toMatchObject({ autonomy: "T3" });
   });
 
   it("gives its parts other names when a stream of whatever project has one of them", async () => {
-    const app = withBlogBesideShop(testApplication({ policy: carryingAtMost(2) }));
+    const app = withBlogBesideShop(testApplication({ policy: carryingAtMost(1) }));
     await planInProject(app, BLOG, secondPart);
     const ofBlog = await historyOf(app, secondPart);
     await askWith(app, threeSteps);

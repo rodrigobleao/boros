@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decide, type Rejection } from "../decide/decide.ts";
-import { findPlanToDivide } from "../decide/decide-planning.ts";
+import { countStepsOfPartsWhenDivided } from "../decide/decide-planning.ts";
 import { evolve } from "../evolve/evolve.ts";
 import { PartOfRequestSchema } from "../plan/part.ts";
 import { MAX_STEPS, type Plan } from "../plan/plan.ts";
@@ -81,15 +81,27 @@ describe.each(WAYS_TO_A_PLAN)("a plan $way", ({ plannedIn, alsoRecorded }) => {
     expect(after).toMatchObject({ status: "ready", plan });
   });
 
-  it("ends its stream as divided when it is one step over the limit, with one name for each step", () => {
-    const plan = fullPlanOf(3);
-    const turn = plannedIn(limitedTo(2), plan);
-    const parts = ["sell-books-1", "sell-books-2", "sell-books-3"];
-    expect(turn.events).toStrictEqual([plannedAsToday(plan, alsoRecorded), { type: "StreamDivided", parts }]);
-    for (const event of turn.events) expect(StreamEventSchema.parse(event)).toStrictEqual(event);
-    expect(turn.after).toStrictEqual({ status: "divided", parts });
-    expect(effectsOfTurn(turn)).toEqual([]);
-  });
+  it.each([
+    { steps: 3, limit: 2, stepsOfParts: [2, 1] },
+    { steps: 4, limit: 2, stepsOfParts: [2, 2] },
+    { steps: 5, limit: 2, stepsOfParts: [2, 2, 1] },
+    { steps: 3, limit: 1, stepsOfParts: [1, 1, 1] },
+    { steps: MAX_STEPS, limit: MAX_STEPS - 1, stepsOfParts: [19, 1] },
+  ])(
+    "ends its stream as divided, $steps steps under a limit of $limit into parts of $stepsOfParts",
+    ({ steps, limit, stepsOfParts }) => {
+      const plan = fullPlanOf(steps);
+      const turn = plannedIn(limitedTo(limit), plan);
+      const parts = ["sell-books-1", "sell-books-2", "sell-books-3"].slice(0, stepsOfParts.length);
+      expect(turn.events).toStrictEqual([
+        plannedAsToday(plan, alsoRecorded),
+        { type: "StreamDivided", parts, stepsOfParts },
+      ]);
+      for (const event of turn.events) expect(StreamEventSchema.parse(event)).toStrictEqual(event);
+      expect(turn.after).toStrictEqual({ status: "divided", parts });
+      expect(effectsOfTurn(turn)).toEqual([]);
+    },
+  );
 
   it("gives its parts other names when one is taken", () => {
     const taken = { ownStream, existingStreams: new Set([StreamIdSchema.parse("sell-books-2")]) };
@@ -129,7 +141,7 @@ describe("what is never divided", () => {
     const replanning = told(limits, brought(limits, ONE_STEP).after, start, gaveUp).after;
     expect(replanning.status).toBe("replanning");
     const { command, events, after } = told(limits, replanning, plannedAs(TWO_STEPS));
-    expect(findPlanToDivide(replanning, command, limits)).toBeUndefined();
+    expect(countStepsOfPartsWhenDivided(replanning, command, limits)).toBeUndefined();
     expect(events.map(({ type }) => type)).toEqual(["StreamReplanned"]);
     expect(after.status).toBe("ready");
   });

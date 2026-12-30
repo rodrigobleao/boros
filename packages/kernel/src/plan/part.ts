@@ -31,6 +31,13 @@ const MIN_STEPS_OF_PART = 1;
 
 export const StepsOfPartsSchema = z.array(z.number().int().min(MIN_STEPS_OF_PART)).readonly();
 
+export function cutStepsByLimit(steps: number, maxStepsPerStream: number): number[] {
+  const parts = Math.ceil(steps / maxStepsPerStream);
+  return Array.from({ length: parts }, (_, index) =>
+    Math.min(maxStepsPerStream, steps - index * maxStepsPerStream),
+  );
+}
+
 export function copyPartWhenGiven({ part }: { readonly part?: PartOfRequest | undefined }): {
   part?: PartOfRequest;
 } {

@@ -53,9 +53,9 @@ describe("the brief of the plan of a new request", () => {
     { limit: 2, most: "2 steps" },
     { limit: 19, most: "19 steps" },
   ])(
-    "says after what a stream holds that a plan of more than $most is divided, and what that asks of a step",
+    "says after what a stream holds that a plan of more than $most is cut, how, and what that asks of the steps",
     ({ limit, most }) => {
-      const divided = `A plan of more than ${most} is divided into one stream for each step, each reviewed and taken into the trunk alone and in order. So every step of such a plan has to stand in the trunk by itself.`;
+      const divided = `A plan of more than ${most} is cut in its order into streams of at most ${most}, each filled before the next one, and each reviewed and taken into the trunk alone and in order. So what each of those streams holds has to stand in the trunk by itself.`;
       expect(planBriefOf({ ...asked, maxStepsPerStream: limit })).toBe(
         planBriefWith(STREAM_HOLDS, divided, ...WHO_READS),
       );

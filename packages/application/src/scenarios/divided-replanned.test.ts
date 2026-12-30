@@ -7,11 +7,11 @@ import {
   bodiesOf,
   carryingAtMost,
   firstPart,
+  fiveSteps,
   secondPart,
   shop,
   streamsIn,
   thirdPart,
-  threeSteps,
 } from "../testing/divided.ts";
 import { TEST_POLICY, type TestApplication, testApplication } from "../testing/fakes.ts";
 import { statusOf } from "../testing/requests.ts";
@@ -24,7 +24,7 @@ const smallerSteps = (count: number) =>
 
 function makeSecondPartHard(app: TestApplication, newSteps: number): void {
   app.world.onRun = ({ instructions }) =>
-    instructions === "Expose the books."
+    instructions === "Show the books."
       ? { kind: "failed", why: "it does not build" }
       : { kind: "succeeded", summary: "done" };
   app.world.onReplan = () => ({ steps: smallerSteps(newSteps), assumptions: [] });
@@ -32,7 +32,7 @@ function makeSecondPartHard(app: TestApplication, newSteps: number): void {
 
 async function carryOutWithHardSecondPart(limit: number, newSteps: number, policy: Policy = ONE_ATTEMPT) {
   const app = testApplication({ policy: carryingAtMost(limit, policy) });
-  answerPlanning(app);
+  answerPlanning(app, fiveSteps);
   makeSecondPartHard(app, newSteps);
   await ask(app, shop);
   await runUntilIdle(app);
@@ -42,7 +42,7 @@ async function carryOutWithHardSecondPart(limit: number, newSteps: number, polic
 const openingOf = (app: TestApplication, purpose: "plan" | "replan") =>
   app.world.requests.find((asked) => asked.purpose === purpose)?.brief.opening;
 
-describe("a part whose step nothing finished", () => {
+describe("a part of two steps whose first step nothing finished", () => {
   it("is planned again within the limit and reaches the trunk, and then the part after it does", async () => {
     const app = await carryOutWithHardSecondPart(2, 2);
 
@@ -50,6 +50,8 @@ describe("a part whose step nothing finished", () => {
       "plan shop",
       "run shop-1 step 0 attempt 1",
       "commit shop-1 step 0",
+      "run shop-1 step 1 attempt 1",
+      "commit shop-1 step 1",
       "merge shop-1",
       "run shop-2 step 0 attempt 1",
       "replan shop-2",
@@ -69,7 +71,9 @@ describe("a part whose step nothing finished", () => {
   it("has both planners told the limit of the policy, and the second one which part it plans", async () => {
     const app = await carryOutWithHardSecondPart(2, 2);
 
-    expect(openingOf(app, "plan")).toContain("\nA plan of more than 2 steps is divided into one stream");
+    expect(openingOf(app, "plan")).toContain(
+      "\nA plan of more than 2 steps is cut in its order into streams of at most 2 steps",
+    );
     const replan = openingOf(app, "replan");
     expect(replan).toContain("\n\nWhat you plan again is part 2 of 3 of that request, and the other parts");
     expect(replan).toContain("\nThe stream has room for 2 more steps at most: a longer plan is refused");
@@ -78,7 +82,7 @@ describe("a part whose step nothing finished", () => {
   it("has its planner told which part it plans also when the limit was taken out after the division", async () => {
     const app = testApplication({ policy: carryingAtMost(2, ONE_ATTEMPT) });
     makeSecondPartHard(app, 3);
-    await ask(app, shop, { steps: threeSteps });
+    await ask(app, shop, { steps: fiveSteps });
     await runUntilIdle({ ...app, policy: carryingAtMost(undefined, ONE_ATTEMPT) });
 
     const replan = openingOf(app, "replan");
@@ -106,7 +110,7 @@ describe("a part whose step nothing finished", () => {
         causeLiesIn: { kind: "work" },
       },
     ]);
-    expect(await statusOf(app, secondPart)).toMatchObject({ at: { plan: [threeSteps[1]] } });
+    expect(await statusOf(app, secondPart)).toMatchObject({ at: { plan: fiveSteps.slice(2, 4) } });
     expect(await statusOf(app, thirdPart)).toMatchObject({ status: "parked", reason: "after_ended" });
     expect(await streamsIn(app)).toEqual([shop, ...PARTS]);
   });

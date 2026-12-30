@@ -2,6 +2,7 @@ import {
   CommandIdSchema,
   type CommandMeta,
   canCommandRecordPlan,
+  countStepsOfPartsWhenDivided,
   decide,
   type Effect,
   EffectIdSchema,
@@ -10,7 +11,6 @@ import {
   effectsAfter,
   eventMetaFor,
   FIRST_SEQUENCE,
-  findPlanToDivide,
   isOpen,
   isOver,
   type MergedStream,
@@ -234,8 +234,8 @@ async function takeCommand(
   const mergedStreams = canCommandRecordPlan(command)
     ? (readForOriginal ?? (await readMergedStreams(tx, meta)))
     : undefined;
-  const toDivide = findPlanToDivide(before, command, app.policy);
-  const names = toDivide && (await readTakenNamesOfParts(tx, stream, toDivide.length));
+  const stepsOfParts = countStepsOfPartsWhenDivided(before, command, app.policy);
+  const names = stepsOfParts && (await readTakenNamesOfParts(tx, stream, stepsOfParts.length));
   const held = policyOfStream(app.policy, openedAs(history), app.startConditions, mergedStreams, names);
   const decision = decide(before, command, held);
   if (!decision.ok) {

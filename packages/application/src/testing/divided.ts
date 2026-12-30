@@ -28,6 +28,11 @@ export const threeSteps: Plan = PlanSchema.parse([
   { title: "Add the page", instructions: "Show the books." },
 ]);
 export const firstTwoSteps: Plan = threeSteps.slice(0, 2);
+export const fiveSteps: Plan = PlanSchema.parse([
+  ...threeSteps,
+  { title: "Add the search", instructions: "Find a book by its title." },
+  { title: "Add the basket", instructions: "Keep the books to buy." },
+]);
 
 export const INTENT = "Sell books in the shop. Refs #7.";
 export const ASSUMPTIONS = ["Prices are in cents."];

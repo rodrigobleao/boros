@@ -1,7 +1,7 @@
 export { decide, type Rejection } from "./decide/decide.ts";
 export { isListOfJudgesFull } from "./decide/decide-change.ts";
 export { saidWithoutNewPlan } from "./decide/decide-ladder.ts";
-export { findPlanToDivide } from "./decide/decide-planning.ts";
+export { countStepsOfPartsWhenDivided } from "./decide/decide-planning.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./effects/effects.ts";
 export { type Actor, ActorSchema } from "./envelope/actor.ts";
 export type { CommandMeta } from "./envelope/command.ts";

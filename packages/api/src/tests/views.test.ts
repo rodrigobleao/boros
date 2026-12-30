@@ -272,7 +272,7 @@ describe("the document of the API", () => {
   it("tells a client that a divided stream is known by its parts, since it has neither commit nor reason", () => {
     const { description } = StreamViewSchema.shape.status;
     expect(description).toContain(
-      "Once it is divided it is over, which is no failure: each step of its plan goes on in a stream of its own, and it has neither `commit` nor `reason`, but `parts`, the names of those streams.",
+      "Once it is divided it is over, which is no failure: the steps of its plan go on, in order, in other streams, each with one step or more, and it has neither `commit` nor `reason`, but `parts`, the names of those streams.",
     );
     expect(description).toContain("tells the end of a stream by `commit`, `reason` or `parts`.");
   });
