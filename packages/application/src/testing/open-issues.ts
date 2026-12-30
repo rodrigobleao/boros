@@ -1,6 +1,12 @@
 import { InstantSchema } from "@boros/kernel";
 import type { ProjectConfig } from "../project/project.ts";
-import type { CommentOfIssue, OpenIssue, OpenIssues, OpenIssuesListed } from "../service/open-issues.ts";
+import {
+  type CommentOfIssue,
+  type OpenIssue,
+  type OpenIssues,
+  type OpenIssuesListed,
+  START_OF_MARK_OF_BOROS,
+} from "../service/open-issues.ts";
 
 export type WordsOfIssue = Partial<Pick<OpenIssue, "title" | "text" | "labels" | "page">>;
 
@@ -49,7 +55,8 @@ export class FakeOpenIssues implements OpenIssues {
   }
 
   comment(project: ProjectConfig, issue: number, by: string, text: string): void {
-    this.rewrite(project, issue, (was) => ({ ...was, comments: [...was.comments, { by, text }] }));
+    const written = { by, writtenAt: this.nextChange(), text };
+    this.rewrite(project, issue, (was) => ({ ...was, comments: [...was.comments, written] }));
   }
 
   close(project: ProjectConfig, issue: number): void {
@@ -72,6 +79,8 @@ export class FakeOpenIssues implements OpenIssues {
     this.commentsAskedOf.push(issue);
     this.onComments(issue);
     const comments = this.issuesOf(project).find(({ number }) => number === issue)?.comments ?? [];
-    return comments.filter(({ by }) => project.issues?.authors.includes(by));
+    return comments.filter(
+      ({ by, text }) => project.issues?.authors.includes(by) && !text.includes(START_OF_MARK_OF_BOROS),
+    );
   }
 }

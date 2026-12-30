@@ -12,8 +12,11 @@ export const MAX_INSTRUCTIONS_CHARS = 20_000;
 // why: a plan of one step is shown to its reviewer whole, however much that step asks; held by "is told the whole of a plan of one step that asks as much as a step may"
 export const MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS = 20_000;
 
-/** An intent is one paragraph: the result wanted, why, and the constraints. */
-export const MAX_INTENT_CHARS = 2_000;
+// why: an issue is taken whole, so this holds the longest title and text of GitHub, 65,792 characters, and twice as much again of comments; held by "holds the longest issue of GitHub with twice as much again of comments"
+export const MAX_INTENT_CHARS = 200_000;
+
+// why: nobody reads what boros asks of itself before it is worked on, so it is one paragraph; held by "is refused when boros asks it of itself in one character more than it may"
+export const MAX_OWN_REQUEST_CHARS = 2_000;
 
 /** What a run or a gate says about itself. The detail stays in a file, not in the event log. */
 export const MAX_SUMMARY_CHARS = 500;
@@ -49,6 +52,7 @@ export const PlanSchema = z.array(StepSchema).min(1).max(MAX_STEPS).readonly();
 export type Plan = z.infer<typeof PlanSchema>;
 
 export const IntentSchema = z.string().min(1).max(MAX_INTENT_CHARS);
+export const OwnRequestSchema = z.string().min(1).max(MAX_OWN_REQUEST_CHARS);
 
 /** A plan that rests on more assumptions than this was made from an intent that says too little. */
 export const MAX_ASSUMPTIONS = 10;

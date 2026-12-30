@@ -15,7 +15,8 @@ An issue is also text from the internet. In a public repository anyone opens one
   from it and keeps none in it: no board, and no label that says where the work is.
 - **An issue is a request only when it carries the label that the project names and was opened by one
   of the people that the project names.** Any other issue is ignored, and nothing is written in it.
-  The title and the text count as they are when the issue is taken. What is written later is not read.
+  The title, the text and the comments of those people count as they are when the issue is taken, whole.
+  What is written later is not read.
 - **Exactly once, by names that are derived.** The stream of issue 12 is `issue-12`, and the command
   that opens it is made from the repository and the number. An issue that is read twice, by two
   readings or after a crash, opens one stream. Whether an issue was taken is asked of the log: a

@@ -193,7 +193,7 @@ describe("what boros quotes of a command that could not run", () => {
     expect((await readOpeningOf(app, own)).evidence).toEqual(["It said nothing."]);
   });
 
-  it("fits what an intent holds with the longest names and the longest lines", async () => {
+  it("fits what boros may ask of itself with the longest names and the longest lines", async () => {
     const gate = "g".repeat(60);
     const gates = [{ name: gate, command: ["check"] }];
     const project = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "p".repeat(64), gates });

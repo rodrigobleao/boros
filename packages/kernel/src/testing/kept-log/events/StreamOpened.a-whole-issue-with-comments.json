@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "id": "book-reviews-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "book-reviews",
+    "sequence": 1,
+    "causedBy": "book-reviews-command-01",
+    "occurredAt": 1766920000000
+  },
+  "body": {
+    "type": "StreamOpened",
+    "intent": "Let readers review the books of the shop\n\nThe page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter. The page of a book shows its price and nothing of what others thought of it. Readers ask for that at the counter.\n\nIt is done when a reader can write a review of a book and the page shows it. Stars are out of it.\n\nRefs #31\n\nThe comments on this request, by people who may ask for work, the oldest first. Where one corrects what stands above it, the comment holds:\n\nowner wrote at 2026-12-28T09:15:00.000Z:\nOne review for each reader of a book is enough.\n\nhelper wrote at 2026-12-28T10:02:30.000Z:\nShow the newest first, and not the longest as the text says.",
+    "askedIn": {
+      "address": "https://forge.test/shop/issues/31",
+      "number": 31
+    }
+  }
+}

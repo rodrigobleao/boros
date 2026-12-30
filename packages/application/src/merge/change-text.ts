@@ -10,6 +10,7 @@ import {
 } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { leaveOutComments } from "../shared/comments-in-intent.ts";
 import { replaceFactsInIntent } from "./facts-in-intent.ts";
 
 /** A forge shows the title of a record on one line of a list, and a longer one is cut there anyway. */
@@ -195,7 +196,7 @@ export function recordTextOf(
     "",
     "What was asked:",
     "",
-    verbatim(clipTo(intent.trim(), MAX_ASKED_CHARS)),
+    verbatim(clipTo(leaveOutComments(intent).trim(), MAX_ASKED_CHARS)),
     "",
     ...askedByItself(history),
     "The steps:",

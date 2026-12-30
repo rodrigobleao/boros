@@ -2,6 +2,7 @@ import {
   EffectSchema,
   MAX_SUMMARY_CHARS,
   MAX_TITLE_CHARS,
+  OwnRequestSchema,
   type StreamCommand,
   StreamEventSchema,
   StreamIdSchema,
@@ -21,8 +22,9 @@ import { handClock, sequentialIds } from "../testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "../testing/deaths.ts";
 import { FakeWorld, type TestApplication, testApplication } from "../testing/fakes.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
+import { openOwn } from "../testing/own.ts";
 import { runPastPauses } from "../testing/pauses.ts";
-import { fromOwner, historyOf, oneStep, plan, statusOf, stream } from "../testing/requests.ts";
+import { fromOwner, historyOf, oneStep, open, plan, statusOf, stream } from "../testing/requests.ts";
 import { zodSays } from "../testing/zod-says.ts";
 
 const other = StreamIdSchema.parse("stream-2");
@@ -114,6 +116,30 @@ describe("an event or an effect that could not be read again", () => {
       kind: "accepted",
     });
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", detail: why });
+  });
+});
+
+describe("a request that boros makes of itself", () => {
+  const asLongAsItMayBe = "x".repeat(2_000);
+
+  it("is refused when boros asks it of itself in one character more than it may", async () => {
+    const app = testApplication({});
+    const longer = `${asLongAsItMayBe}x`;
+    const failure = await openOwn(app, stream, ["a fact"], longer).catch((thrown: unknown) => thrown);
+
+    expect(failure).toBeInstanceOf(NotRecorded);
+    expect(saidBy(failure)).toBe(
+      `The stream stream-1 cannot record what boros asks of itself: intent: ${zodSays(OwnRequestSchema, longer)}`,
+    );
+    expect(await heldBy(app)).toEqual({ events: [], effects: [], open: [] });
+    expect((await openOwn(app, stream, ["a fact"], asLongAsItMayBe)).kind).toBe("accepted");
+  });
+
+  it("is held to that length alone: a person may ask in more, and boros plans what they asked", async () => {
+    const app = testApplication({});
+    await open(app, stream, `${asLongAsItMayBe}x`);
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 });
 

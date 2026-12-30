@@ -1,5 +1,5 @@
+import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { MAX_INTENT_CHARS } from "../../requests/interview-answer.ts";
 import { issuesUnderReading, pointShown, worthDoing } from "../../testing/readings-of-issues.ts";
 
 const ONE_PART = [{ title: "Maps", trueWhenDone: "Maps are sold." }];
@@ -18,7 +18,7 @@ describe("an answer that is not in the form asked", () => {
     ["half an issue", { kind: "same_as", issue: 1.5 }, "answer.issue"],
     [
       "a request longer than an intent",
-      worthDoing({ request: "x".repeat(MAX_INTENT_CHARS + 1) }),
+      worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS + 1) }),
       "answer.request",
     ],
     ["no request", worthDoing({ request: " " }), "answer.request"],

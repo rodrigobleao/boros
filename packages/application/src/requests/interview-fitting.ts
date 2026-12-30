@@ -1,3 +1,4 @@
+import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { clipTo, type ProblemOfAnswer, refusalOf } from "../agent/ask-runtime.ts";
 import {
   COSTS_OF_CHANGE_AS_SHOWN,
@@ -6,7 +7,6 @@ import {
   MAX_EXAMINED_SENTENCE_CHARS,
   MAX_EXAMINED_SENTENCES,
   MAX_IMPROVEMENTS,
-  MAX_INTENT_CHARS,
   MAX_MARKET_ENTRIES,
   MAX_OUT_SENTENCE_CHARS,
   MAX_OUT_SENTENCES,
@@ -195,9 +195,9 @@ export function findIntentOverItsLength(
   answer: Pick<FittedInterviewAnswer, "behaviour" | "decided">,
 ): ProblemOfAnswer[] {
   const { length } = buildIntentOfUnit(unit, answer);
-  if (length <= MAX_INTENT_CHARS) return [];
+  if (length <= MAX_OWN_REQUEST_CHARS) return [];
   const name = clipTo(unit.name, MAX_TOLD_NAME_CHARS);
-  const message = `the intent of the unit ${name} has ${length} characters, and the most is ${MAX_INTENT_CHARS}`;
+  const message = `the intent of the unit ${name} has ${length} characters, and the most is ${MAX_OWN_REQUEST_CHARS}`;
   return [{ path: ["units", index], message }];
 }
 

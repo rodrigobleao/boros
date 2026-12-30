@@ -1,21 +1,34 @@
 import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { noticeOf } from "../../testing/shop.ts";
-import { markOf, overComment, TAKEN_MARK, takenComment } from "../comments.ts";
+import {
+  markOf,
+  overComment,
+  TAKEN_MARK,
+  TOO_LONG_COMMENT,
+  TOO_LONG_MARK,
+  takenComment,
+} from "../comments.ts";
 
 const stream = "issue-12";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 describe("what boros writes in an issue, word for word", () => {
+  it("says of an issue that is too long how much boros takes, that it cuts nothing, and what gets it taken", () => {
+    expect(TOO_LONG_COMMENT).toBe(
+      "boros did not take this issue: its title, its text and the comments of whoever may ask for work have more than 200,000 characters together, the most that boros takes, and it cuts no request. Once they are shorter, boros takes it by itself.",
+    );
+  });
+
   it("says that it took the issue, as which stream, and that it reads nothing written later", () => {
     expect(takenComment(StreamIdSchema.parse(stream))).toBe(
-      "boros took this issue as the stream `issue-12`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. How the work ends is said here.",
+      "boros took this issue as the stream `issue-12`. It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later. How the work ends is said here.",
     );
   });
 
   it("says up to which tier the change enters the trunk by itself, when a label of the issue named one", () => {
     expect(takenComment(StreamIdSchema.parse(stream), "T0")).toBe(
-      "boros took this issue as the stream `issue-12`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. The label `autonomy:T0` lets a change of up to T0 into the trunk by itself. How the work ends is said here.",
+      "boros took this issue as the stream `issue-12`. It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later. The label `autonomy:T0` lets a change of up to T0 into the trunk by itself. How the work ends is said here.",
     );
   });
 
@@ -92,6 +105,7 @@ describe("what boros writes in an issue, word for word", () => {
 describe("the mark of a comment of boros", () => {
   it("is a comment of the page, which whoever reads the issue does not see", () => {
     expect(TAKEN_MARK).toBe("<!-- boros:taken -->");
+    expect(TOO_LONG_MARK).toBe("<!-- boros:too-long -->");
   });
 
   it("names the notice of the end it marks, so that each end of a stream is said once", () => {

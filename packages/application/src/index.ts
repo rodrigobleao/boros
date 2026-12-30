@@ -221,6 +221,7 @@ export {
 export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
+export { cutIntentToShow, IntentShownSchema } from "./requests/intent-shown.ts";
 export type { RequestResult } from "./requests/open-request.ts";
 export { reviewBriefOf } from "./review/review-brief.ts";
 export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./runs/run-answer.ts";
@@ -243,11 +244,12 @@ export {
 } from "./service/front.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./service/inbox.ts";
 export { type Label, labelOf, type Places, placesOf } from "./service/label.ts";
-export type {
-  CommentOfIssue,
-  OpenIssue,
-  OpenIssues,
-  OpenIssuesListed,
+export {
+  type CommentOfIssue,
+  type OpenIssue,
+  type OpenIssues,
+  type OpenIssuesListed,
+  START_OF_MARK_OF_BOROS,
 } from "./service/open-issues.ts";
 export { type Passes, runUntilIdle, type WakeTimer } from "./service/run.ts";
 export {

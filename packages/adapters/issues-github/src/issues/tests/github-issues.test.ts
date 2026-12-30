@@ -1,7 +1,7 @@
 import { describeInbox } from "@boros/application/testing";
-import { StreamIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { credentialProgram } from "../../testing/credentials.ts";
+import type { FakeGitHub } from "../../testing/fake-github.ts";
 import { saidBy, timedOut } from "../../testing/runtime.ts";
 import { BLOG, REPOSITORY, shopWith, stages } from "../../testing/shop.ts";
 import { GitHubIssues } from "../github-issues.ts";
@@ -18,10 +18,14 @@ const ISSUES = `/repos/${REPOSITORY}/issues`;
 const LIST = `GET ${ISSUES}?state=open&labels=boros&sort=created&direction=desc`;
 
 const TAKEN = [
-  "boros took this issue as the stream `issue-1`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. How the work ends is said here.",
+  "boros took this issue as the stream `issue-1`. It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later. How the work ends is said here.",
   "",
   "<!-- boros:taken -->",
 ].join("\n");
+
+const countComments = (github: FakeGitHub, mark: string) =>
+  github.issuesOf(REPOSITORY).flatMap(({ comments }) => comments.filter((text) => text.endsWith(mark)))
+    .length;
 
 describeInbox("the issues of a repository of GitHub", async () => {
   const { github, project } = await stage.open();
@@ -32,7 +36,8 @@ describeInbox("the issues of a repository of GitHub", async () => {
     ask: (title, body) => {
       github.open(REPOSITORY, { title, body });
     },
-    written: () => github.issuesOf(REPOSITORY).reduce((sum, issue) => sum + issue.comments.length, 0),
+    written: () => countComments(github, "<!-- boros:taken -->"),
+    toldTooLong: () => countComments(github, "<!-- boros:too-long -->"),
   };
 });
 
@@ -68,6 +73,7 @@ describe("the issues that wait for a project", () => {
     expect(await new GitHubIssues({ api: github.url }).waiting(project)).toEqual([
       {
         stream: "issue-1",
+        number: 1,
         command: "issue-1-d21b2cdf12b74c75",
         by: "ana",
         title: "Sell books",
@@ -76,6 +82,7 @@ describe("the issues that wait for a project", () => {
       },
       {
         stream: "issue-2",
+        number: 2,
         command: "issue-2-d21b2cdf12b74c75",
         by: "ana",
         title: "Sell maps",
@@ -279,19 +286,5 @@ describe("an issue that boros took", () => {
     await issues.acknowledge(project, request);
 
     expect(issue.comments).toEqual([TAKEN]);
-  });
-
-  it("is left alone when the project names no issues, or the stream is not named after an issue", async () => {
-    const { github, project, helper } = await stage.open();
-    github.open(REPOSITORY);
-    const issues = new GitHubIssues({ api: github.url });
-    const [request] = await issues.waiting(project);
-    if (!request) throw new Error("The issue does not wait.");
-    const asked = github.calls.length;
-    const stream = StreamIdSchema.parse("books");
-
-    await issues.acknowledge(shopWith(helper.program, { issues: undefined }), request);
-    await issues.acknowledge(project, { ...request, stream });
-    expect(github.calls).toHaveLength(asked);
   });
 });

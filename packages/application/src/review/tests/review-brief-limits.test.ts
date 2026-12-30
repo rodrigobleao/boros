@@ -5,6 +5,7 @@ import {
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
   MAX_GATE_NAME_CHARS,
+  MAX_INTENT_CHARS,
   MAX_NAMED_OUTSIDE_PATHS,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
@@ -15,9 +16,9 @@ import {
 import { atItsLimits, filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
 import { BriefSchema, RunRequestSchema } from "../../agent/run-contract.ts";
+import { MAX_DESIGN_NOTE_NAME_CHARS, MAX_DESIGN_NOTES_NAMED } from "../../briefs/design-notes.ts";
 import { handleCommand } from "../../log/handle-command.ts";
 import { MAX_REVIEW_NOTE_CHARS, MAX_REVIEW_NOTES, ProjectConfigSchema } from "../../project/project.ts";
-import { MAX_INTENT_CHARS } from "../../requests/interview-answer.ts";
 import { runUntilIdle } from "../../service/run.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { DONE } from "../../testing/endings.ts";
@@ -26,7 +27,7 @@ import { fromOwner, open, statusOf, stream } from "../../testing/requests.ts";
 
 const NOTE_LIMIT_CHARS = 1_000;
 const NOTES_WITH_ROOM = 60;
-const NOTES_THAT_FIT_IN_AN_INTENT = 114;
+const NOTES_LEFT_OUT = 2;
 const MOST_JUDGES_NAMED_IN_A_LIST = 100;
 
 const withReviewer = PolicySchema.parse({
@@ -35,13 +36,11 @@ const withReviewer = PolicySchema.parse({
   maxDesignNoteChars: NOTE_LIMIT_CHARS,
 });
 
-const NAMES_OF_ONE_CHARACTER = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"];
-const SHORTEST_NOTES = [
-  ...NAMES_OF_ONE_CHARACTER,
-  ...NAMES_OF_ONE_CHARACTER.map((character) => `a${character}`),
-].map((name) => `docs/design/${name}.md`);
-const fitsInAnIntent = (count: number) => SHORTEST_NOTES.slice(0, count).join(" ").length <= MAX_INTENT_CHARS;
-const notesNamed = SHORTEST_NOTES.filter((_, index) => fitsInAnIntent(index + 1)).reverse();
+const notesInIntent = Array.from({ length: MAX_DESIGN_NOTES_NAMED + NOTES_LEFT_OUT }, (_, index) => {
+  const name = filled(`note-${index}-`, MAX_DESIGN_NOTE_NAME_CHARS - ".md".length);
+  return `docs/design/${name}.md`;
+});
+const notesNamed = notesInIntent.slice(0, MAX_DESIGN_NOTES_NAMED);
 const wordsOfNote = (path: string) => filled(`The words of ${path}.`, NOTE_LIMIT_CHARS + 1);
 const notesShown = notesNamed
   .slice(0, NOTES_WITH_ROOM)
@@ -53,7 +52,8 @@ const notesWithNoRoom = notesNamed
   .slice(NOTES_WITH_ROOM)
   .map((path) => `this brief has no room for. Read it in the file: ${path}\n\n`);
 
-const INTENT = filled(`${notesNamed.join(" ")} `, MAX_INTENT_CHARS);
+const NOTES_NOT_LISTED = `Design notes that the request names too and this brief has no room to list: ${NOTES_LEFT_OUT}.`;
+const INTENT = filled(`${notesInIntent.join(" ")} `, MAX_INTENT_CHARS);
 const GUIDANCE = filled("Leave style to the linter.", 5_000);
 const COMMENT_RULE = filled("No comments but the kinds a program reads.", 1_500);
 const NO_VERDICT = filled("The reviewer said nothing.", MAX_SUMMARY_CHARS);
@@ -119,7 +119,7 @@ async function lastReviewRequestAtEveryLimit(changedOutside = pathsOutside) {
   app.world.pathsChangedBySeal = async () => changedOutside;
   app.world.onChange = changeOfManyJudges;
   app.world.memory.repository.land("AGENTS.md", `${COMMENT_RULE}${"x".repeat(100_000)}`);
-  for (const path of notesNamed) app.world.memory.repository.land(path, wordsOfNote(path));
+  for (const path of notesInIntent) app.world.memory.repository.land(path, wordsOfNote(path));
   app.world.onRun = ({ workspace: { path } }) => {
     app.world.memory.write(path, "prices.txt", `written by the run ${app.world.requests.length}`);
     return DONE;
@@ -156,6 +156,7 @@ describe("the largest brief of a review", () => {
       ...shownOfSteps,
       ...notesShown,
       ...notesWithNoRoom,
+      `\n\n${NOTES_NOT_LISTED}\n\n`,
       ...assumptions,
       `git diff ${project.trunk}...HEAD`,
       ...gates.map((gate) => gate.name),
@@ -174,7 +175,7 @@ describe("the largest brief of a review", () => {
       ]),
       `It was refused because: ${NO_VERDICT}`,
     ];
-    expect(notesNamed).toHaveLength(NOTES_THAT_FIT_IN_AN_INTENT);
+    expect(INTENT).toHaveLength(MAX_INTENT_CHARS);
     expect(new Set([...checksNamed, ...testsNamed]).size).toBe(2 * MOST_JUDGES_NAMED_IN_A_LIST);
     expect(opening.split(shownOutside)).toHaveLength(MAX_STEPS + 1);
     expect(parts.filter((part) => !opening.includes(part))).toEqual([]);

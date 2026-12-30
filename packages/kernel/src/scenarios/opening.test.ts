@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IntentSchema, PlanSchema } from "../plan/plan.ts";
+import { OwnRequestSchema, PlanSchema } from "../plan/plan.ts";
 import { TierSchema } from "../plan/risk.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
@@ -85,13 +85,27 @@ describe("a request that boros made for itself", () => {
     expect(turn.events).toStrictEqual([{ type: "StreamOpened", intent: "Sell books." }]);
   });
 
+  it("holds the longest issue of GitHub with twice as much again of comments", () => {
+    const LONGEST_TITLE_CHARS = 256;
+    const LONGEST_TEXT_CHARS = 65_536;
+    const issue = LONGEST_TITLE_CHARS + LONGEST_TEXT_CHARS;
+    const intent = "x".repeat(issue + 2 * LONGEST_TEXT_CHARS);
+    const [opened] = apply(ABSENT, { type: "OpenStream", intent }, TEST_POLICY).events;
+    expect(StreamEventSchema.parse(opened)).toEqual({ type: "StreamOpened", intent });
+  });
+
+  it("has a shorter limit when boros asks it of itself: one character at least, and one paragraph at most", () => {
+    const isTaken = (request: string) => OwnRequestSchema.safeParse(request).success;
+    expect(isTaken("x".repeat(2_000))).toBe(true);
+    expect(isTaken("x".repeat(2_001))).toBe(false);
+    expect(isTaken("")).toBe(false);
+  });
+
   it("asks for something, like any request: an intent of one character at least and of no more than an intent holds", () => {
     const asked = (request: object) =>
       StreamCommandSchema.safeParse({ type: "OpenStream", ...request }).success;
-    const longest = IntentSchema.maxLength ?? 0;
-    expect(longest).toBeGreaterThan(0);
-    expect(asked({ intent: "x".repeat(longest) })).toBe(true);
-    expect(asked({ intent: "x".repeat(longest + 1) })).toBe(false);
+    expect(asked({ intent: "x".repeat(200_000) })).toBe(true);
+    expect(asked({ intent: "x".repeat(200_001) })).toBe(false);
     expect(asked({ intent: "" })).toBe(false);
     expect(asked({ evidence: ["a fact"] })).toBe(false);
     expect(asked({ intent: 7, evidence: ["a fact"] })).toBe(false);

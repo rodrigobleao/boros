@@ -88,7 +88,7 @@ function writing(path: string, content: string): string {
 
 const taken = (stream: string) =>
   [
-    `boros took this issue as the stream \`${stream}\`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. How the work ends is said here.`,
+    `boros took this issue as the stream \`${stream}\`. It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later. How the work ends is said here.`,
     "",
     "<!-- boros:taken -->",
   ].join("\n");
@@ -230,16 +230,17 @@ describe("a project whose work is asked in the issues of its repository", () => 
   );
 });
 
+const CALL_THAT_WRITES_COMMENT_AFTER_READING_THEM = 2;
+
 describe("with a real database and the issues of a server, the process dying as it says that it took an issue", () => {
   it.each([
-    { atCall: 1, moment: "before" as const },
-    { atCall: 1, moment: "after" as const },
+    { atCall: CALL_THAT_WRITES_COMMENT_AFTER_READING_THEM, moment: "before" as const },
+    { atCall: CALL_THAT_WRITES_COMMENT_AFTER_READING_THEM, moment: "after" as const },
   ])(
     "$moment the comment was written: a new process takes the issue once, and the issue is told so once",
     async (death) => {
       const asked = github.open(REPOSITORY, { title: writing("model.txt", "a book\n") });
       const first = compose({ ...installed, project });
-      // Reading the issues is no moment of death: the first call that counts is the comment.
       const dying = mortal(first, death);
       await Promise.race([new Readings(dying.app).read(), dying.died]);
       await dying.atRest();

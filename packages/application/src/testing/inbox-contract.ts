@@ -13,6 +13,7 @@ export type InboxUnderTest = {
   ask(title: string, body: string): void | Promise<void>;
   /** How many times that place was written that a request was taken. */
   written(): number | Promise<number>;
+  toldTooLong(): number | Promise<number>;
 };
 
 /**
@@ -45,6 +46,7 @@ export function describeInbox(name: string, make: () => InboxUnderTest | Promise
       }
       expect(new Set(waiting.map((request) => request.stream)).size).toBe(2);
       expect(new Set(waiting.map((request) => request.command)).size).toBe(2);
+      expect(waiting.map(({ number }) => number)).toEqual([1, 2]);
     });
 
     it("gives a request the same stream and the same command at every reading", async () => {
@@ -78,6 +80,23 @@ export function describeInbox(name: string, make: () => InboxUnderTest | Promise
       await inbox.acknowledge(project, maps);
       await inbox.acknowledge(project, books);
       expect(await written()).toBe(2);
+    });
+
+    it("is written once that a request is too long, however many times it is asked to say so, and that says nothing of taking it", async () => {
+      const { inbox, project, ask, written, toldTooLong } = await make();
+      await ask("Sell books", "A model for a book.");
+      await ask("Sell maps", "");
+      const [books, maps] = await inbox.waiting(project);
+      if (!books || !maps) throw new Error("The requests do not wait.");
+
+      await inbox.tellTooLong(project, books);
+      await inbox.tellTooLong(project, books);
+      expect(await toldTooLong()).toBe(1);
+      expect(await written()).toBe(0);
+      await inbox.tellTooLong(project, maps);
+      expect(await toldTooLong()).toBe(2);
+      await inbox.acknowledge(project, books);
+      expect(await written()).toBe(1);
     });
   });
 }

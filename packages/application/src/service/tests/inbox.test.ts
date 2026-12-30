@@ -1,4 +1,4 @@
-import { IntentSchema } from "@boros/kernel";
+import { EventIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { RecordedCommand, WorkStore } from "../../ports.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
@@ -9,7 +9,8 @@ import { FakeInbox, waitingRequest } from "../../testing/inbox.ts";
 import { describeInbox } from "../../testing/inbox-contract.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf } from "../../testing/requests.ts";
-import { intentOf, takeIn } from "../inbox.ts";
+import { TOO_LONG } from "../../testing/unreadable.ts";
+import { takeIn } from "../inbox.ts";
 import { runUntilIdle } from "../run.ts";
 
 const books = waitingRequest(1, "Sell books", "A model for a book.");
@@ -32,6 +33,7 @@ describeInbox("the inbox of the tests", () => {
     elsewhere: ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" }),
     ask: (title, body) => inbox.ask(TEST_PROJECT, waitingRequest(++count, title, body)),
     written: () => inbox.written.length,
+    toldTooLong: () => inbox.toldTooLong.length,
   };
 });
 
@@ -162,6 +164,23 @@ describe("a request whose stream holds other work", () => {
   );
 });
 
+describe("a request whose name has a log of which nothing can be read", () => {
+  it("is not taken when nothing can be read of a log of its name, and the others are", async () => {
+    const { app, inbox } = asked(books, maps);
+    await plan(app, pens.stream, oneStep);
+    const [first] = await historyOf(app, pens.stream);
+    if (!first) throw new Error("There is no event to spoil.");
+    const meta = { ...first.meta, id: EventIdSchema.parse("spoiled"), stream: books.stream };
+    await app.store.transaction((tx) => tx.append([{ meta, body: TOO_LONG }]));
+
+    expect(await takeIn(app, TEST_PROJECT)).toEqual({
+      opened: [maps.stream],
+      problems: [`The request ${books.stream} was not taken: a stream of that name holds other work.`],
+    });
+    expect(inbox.written).toEqual([maps.stream]);
+  });
+});
+
 describe("an inbox that fails", () => {
   it.each([
     ["an error", new Error("The place is away."), "The place is away."],
@@ -205,16 +224,18 @@ describe("an inbox that fails", () => {
 });
 
 const all = [books, maps, pens];
+const CALLS_OF_A_REQUEST = 2;
+const CALLS = all.length * CALLS_OF_A_REQUEST;
 
 describe("the process dying at any moment it tells the inbox that a request was taken", () => {
-  it("dies at every call that taking them in makes, one for each request: reading the inbox is not one", async () => {
+  it("dies at every call that taking them in makes, two for each request: its comments are read, and it is told", async () => {
     const inbox = new FakeInbox();
     inbox.ask(TEST_PROJECT, ...all);
     const calls = await callsIn(testApplication({ inbox }), (app) => takeIn(app, TEST_PROJECT));
-    expect(calls).toBe(all.length);
+    expect(calls).toBe(CALLS);
   });
 
-  it.each(everyDeath(all.length))(
+  it.each(everyDeath(CALLS))(
     "at call $atCall, $moment it took effect: a new process takes every request once, and tells each once",
     async (death) => {
       const store = new MemoryStore();
@@ -234,8 +255,8 @@ describe("the process dying at any moment it tells the inbox that a request was 
         expect(history.map((event) => event.body.type)).toEqual(["StreamOpened"]);
         expect(history[0]?.meta.causedBy).toBe(request.command);
       }
-      // The dead process had opened the stream of the request it died at, and of the ones before it.
-      expect(intake.opened).toEqual(all.slice(death.atCall).map((request) => request.stream));
+      const openedByDead = Math.floor(death.atCall / CALLS_OF_A_REQUEST);
+      expect(intake.opened).toEqual(all.slice(openedByDead).map((request) => request.stream));
 
       await runUntilIdle(survivor);
       expect(survivor.world.notices.map((notice) => notice.openedBy)).toEqual(
@@ -243,38 +264,4 @@ describe("the process dying at any moment it tells the inbox that a request was 
       );
     },
   );
-});
-
-describe("the intent of a request", () => {
-  it("is its title, a blank line and its text", () => {
-    expect(intentOf({ title: "Sell books", body: "A model for a book.\nA page that lists them." })).toBe(
-      "Sell books\n\nA model for a book.\nA page that lists them.",
-    );
-  });
-
-  it("is its title alone when it has no text, or a text of spaces", () => {
-    expect(intentOf({ title: "Sell books", body: "" })).toBe("Sell books");
-    expect(intentOf({ title: "Sell books", body: " \r\n " })).toBe("Sell books");
-  });
-
-  it("has no space around its title and its text, and ends its lines one way", () => {
-    expect(intentOf({ title: "  Sell books ", body: "\r\n A model.\r\nA page.\r\n" })).toBe(
-      "Sell books\n\nA model.\nA page.",
-    );
-  });
-
-  it("is cut where an intent ends, with a mark that says so, and left whole when it fits", () => {
-    const longest = IntentSchema.maxLength ?? 0;
-    const cut = intentOf({ title: "Sell books", body: "x".repeat(3_000) });
-    expect(cut).toHaveLength(longest);
-    expect(cut.startsWith("Sell books\n\nxxx")).toBe(true);
-    expect(cut.endsWith("xxx [cut]")).toBe(true);
-
-    const fits = "x".repeat(longest - "Sell books\n\n".length);
-    expect(intentOf({ title: "Sell books", body: fits })).toBe(`Sell books\n\n${fits}`);
-  });
-
-  it("is refused when the request says nothing at all", () => {
-    expect(() => intentOf({ title: " ", body: "" })).toThrow();
-  });
 });

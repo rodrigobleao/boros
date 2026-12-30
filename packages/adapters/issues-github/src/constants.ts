@@ -43,3 +43,6 @@ export const PAGE_SIZE = 100;
  * long list leaves out are the oldest, which were read when they were new.
  */
 export const MAX_PAGES = 10;
+
+// why: GitHub lets an issue have 2,500 comments, and a list cut short would drop the newest, which often correct the text; held by "have comments that are read past the pages of any other list, and never in part"
+export const MAX_PAGES_OF_COMMENTS = 26;

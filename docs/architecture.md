@@ -423,6 +423,10 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
   boros may come to say a status that a client does not know, and a client shows it as it is.
   A client knows that a stream is over by one of three: its `commit` once it is in the trunk, its `reason` while it is parked, and its `parts` once it was divided, which is no failure and has neither of the others.
 
+- **A card shows the start of what was asked.**
+  Its `intent` has 2,000 characters at most, cut with a mark, and so have the one in the summary, the one in a notice and the one in a line of `boros history`, by `cutIntentToShow`.
+  The first event of the stream holds it whole.
+
 - **A card says where its stream is seen outside boros,** in two parts that are there only when the log holds them: `record`, where the pull request of the stream is, once one was opened, and `askedIn`, where its issue is, when the work was asked in one.
   Each is the address of a page as the forge gave it, with the number it has there when it has one.
   An address is of the web, `http` or `https`, and of two thousand characters at most: boros makes none from parts, and one that is anything else is not kept.
@@ -1062,6 +1066,7 @@ A step may name the paths it expects to change, and the kernel answers which of 
 When boros commits such a step, it asks the workspace which paths the step changed and records with the commit how many are outside and the first of them; for a step that names none it asks and records nothing more.
 When that commit holds the work of every step, since the work was put whole on a newer trunk, a path that is already told of an earlier step is not told of the last one too.
 boros writes the message of that commit, and no agent does: the title of the step, the line `Boros-Run` that names the run, the line `Boros-Model` that says who did the work, and last each reference that the request asks for with `Refs` before the number of an issue, such as `Refs #12`, once and on a line of its own; a word that closes an issue is not carried.
+The references are looked for in the whole intent, comments too, and the first ones that fit in 2,000 characters are written.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
   A change that changes no file is the exception: it is read whatever its tier and whatever the policy says, because it claims that the trunk already does what was asked, and nothing else checks that.
@@ -1681,6 +1686,7 @@ The trunk still moves by the push of boros, as it does without one.
   The text is made by code from the log of the stream, and the same log gives the same text: what was asked, the steps, what the gates, the checks and the review said, the tier, and the sessions and tokens that the work consumed.
   It is read by whoever reads the repository.
   It never holds what a gate printed, what a reviewer wrote, who asked or a folder of the machine, and every word that boros did not choose is shown letter by letter.
+  What was asked is the start of the title and the text, without the comments of the issue, which name who wrote them.
 
 - For a stream that an issue opened, the text ends with a line that closes that issue, so GitHub shows the one in the other.
   boros still says in the issue how the stream ended and closes it: closing an issue that GitHub closed first changes nothing.
@@ -1718,18 +1724,32 @@ Record 0021 says why.
 
 A project may name the issues of a repository of GitHub as the place where its work is asked: the repository, a label, and the people who may ask.
 An issue that carries the label and was opened by one of them is a request.
-boros takes it as the stream `issue-<number>`, with its title and its text as the intent, and says so in the issue.
+boros takes it as the stream `issue-<number>`, with its title, its text and the comments of the people who may ask as the intent, and says so in the issue.
 Any other issue is ignored, and nothing is written in it.
 One that would be a request but has an empty title is ignored too, and said once on the error output.
 
 - The issue is a way to ask and to follow, and holds no state.
   Whether an issue was taken is read from the log of boros, by the command that opened the stream, and nothing that is written in the issue after it was taken is read.
+  The stream is opened before anything is written in the issue, so a boros that dies between the two has said nothing untrue, and says it at the next reading.
+
+- An issue is taken whole.
+  Its comments follow its text in the order they were written, each under who wrote it and when, and nothing is cut: `packages/application/src/shared/comments-in-intent.ts` makes one text of them.
+  They are the ones that `listCommentsOfIssue` of the port `OpenIssues` gives, which the reading of the open issues asks too: those of `authors` alone, without the ones that hold a mark of boros, whoever wrote them, since boros may write with the account of the owner.
+  They are asked once, when the stream of the issue is not there yet, and an issue whose comments cannot be read, or not all of them, is not taken without them: that is told as a trouble, and the next reading tries again.
+  A comment whose page shows no text is left out.
+
+- An intent holds `MAX_INTENT_CHARS` characters, 200,000: the longest title and text of an issue of GitHub, 65,792 together, with twice as much again of comments.
+  An issue that is longer with its comments is not taken and never cut: it is told as a trouble at each reading, and once in the issue, which is taken by itself when it is shorter.
+  A request on the command line or through the API is held to the same limit by its schema.
+
+- What boros asks of itself holds `MAX_OWN_REQUEST_CHARS`, 2,000: the work for a stopped queue, the units of an interview, the request that a reading of issues writes, and a proposal.
+  `handleCommand` refuses a longer request whose actor is the system, and records nothing of it.
 
 - The first event of the stream says where the issue is: the address of its page as GitHub gave it when the issue was read, and its number.
   The card of the stream links it.
   It is read from that event and never from the name of the stream: a stream that is only named like an issue was asked nowhere.
 
-- The text of the issue is taken as its page shows it, so that the intent holds only what a reader of the page saw.
+- The text of the issue and each comment are taken as the page shows them, so that the intent holds only what a reader of the page saw.
   Five kinds of text that the page hides are taken out: comments of the markup, characters that cannot be seen but for the two joiners, images whole with their alternative text, elements that an attribute hides with what they hold and the attributes of every tag, and entities, which are not decoded.
   A tag is read as a browser reads it, also with no space between its attributes.
   A tag that is not finished, because it reaches the end of the text, a blank line or another `<` before its `>`, or opens a quote it never closes, is text, as the page shows it.
@@ -1815,7 +1835,7 @@ The one piece of work that boros asks by itself is for a queue that stopped, as 
   When one cause stops the queue of a project, boros asks one piece of work of itself for it, in the transaction that records the stop, by `packages/application/src/queue/own-work-for-stop.ts`.
   It is a stream in the project whose file says `selfUpdate`, whatever `improve` says there, and with no such project nothing is asked and the stop is recorded all the same.
   Code writes the request, and no model: the command and the project, since when it cannot run, that streams of different work met the same, what must be true afterwards, and that no check is removed or loosened for it.
-  It quotes the first lines that the record of the stop keeps, each cut to a length that lets the whole fit an intent, and they are the facts it rests on.
+  It quotes the first lines that the record of the stop keeps, each cut to a length that lets the whole fit what boros may ask of itself, and they are the facts it rests on.
   The stream is named after the command, such as `improve-rules-cannot-run`, with a number after it when a stream has that name, and the record of the stop names it.
   One piece of work stands for one cause, also when it stops the queues of two projects: while the one asked for an earlier stop by the same command with the same first lines is neither in the trunk nor cancelled, the new stop names that one.
   A parked one stands too, since it may wait for its owner.
@@ -1857,6 +1877,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
 - **What is listed.**
   The port `OpenIssues` lists what is open with any label, where `Inbox` lists only what asks for work.
   It gives the issues opened by one of `authors` and the comments of those alone, so the text of anyone else reaches no agent.
+  A comment that holds a mark of boros is its own and is left out.
   The comments are asked for the issues that are about to be read, and once for each time that an issue with an answer moved.
   One that moved and says what it said, as after a comment of someone who is not in `authors`, is recorded by that look as `unchanged`, with its new instant of change, and no later look compares it until it moves again.
   A list longer than the adapter reads is told as not whole, and the newest issues are the ones left out.
@@ -2038,11 +2059,15 @@ The text of an interview is read with them, and whoever answers one is the route
 The JSON Schema that the answer of a run is asked with holds no limit of length, because the runtimes do not enforce one: the schema that reads the answer does.
 How long a design note named in an intent may be when it is joined to a brief is `maxDesignNoteChars` of the policy, 30,000 characters unless it says otherwise: a longer note is cut, and the cut says that the rest is in the file.
 The notes of one brief share a room of 60,000 characters, which they take in the order in which the intent names them, and a note with no room left is named, to be read in the file, and not shown.
+An intent may name more notes than a brief can list: the first `MAX_DESIGN_NOTES_NAMED` are named, and the brief says how many it leaves out.
 `packages/application/src/briefs/design-notes.ts` finds the notes that an intent names, each a file `docs/design/<name>.md` that stands alone in the text, and makes one text of them.
 The briefs of planning, implementing and review each join that text right after the step text, the one of `packages/cli/skills` for that run, and before any text of the project that comes after it.
 The use case that asks for the run reads each note with `trunkFile` of the port of the workspaces, one by one, at the commit the copy of the trunk holds at that moment: no remote is read, and what the workspace of the stream holds does not matter.
 A path that the trunk does not hold as a regular file, such as a link, is said in the brief as missing, and the run goes on.
 No event says which notes a run was given: the brief kept in the folder of the run shows them.
+
+- A brief has `MAX_BRIEF_CHARS` characters at most, 500,000, about 125,000 tokens.
+  200,000 of them are the room of the intent, which every brief of a planner, a run, a review, a diagnosis or an analyst holds whole, and the others are for every other part at its own limit, so the longest intent takes nothing from the map, the notes or the history.
 
 - The run happens in a process of its own, which goes on if boros dies.
   Its folder keeps what was asked, what it printed and its report.
@@ -2273,6 +2298,7 @@ What it does is one function, `goBackToPreviousVersion`, which is handed the fol
 It moves nothing, says why and fails when no move is recorded, when that folder is not at the commit that the move took, as when it is back at the one that it left already, or when the previous version is missing or not at the commit that it left.
 It fails too when the doctor of the previous version, which is the code in the folder of that version, does not say that it can work here, and it prints what that doctor found wrong.
 An older boros refuses a database that a newer one brought up to date, and the service would start it over and over.
+What it cannot do either is read a stream whose intent is over the 2,000 characters that an intent held before issues were taken whole: its log cannot be read there, so the stream is told as a trouble, takes no command and starts no run until a boros that reads it is back, and the other streams go on.
 That doctor is given the flags of this installation and the time limit of the doctor of a new commit, and runs in the folder that the command was asked in, so a relative path means the same to both.
 The command opens the store before that doctor looks, so the doctor judges the database as this boros leaves it.
 The boros at work goes on beside that doctor and may take a newer commit meanwhile, so the two folders are looked at again after it.

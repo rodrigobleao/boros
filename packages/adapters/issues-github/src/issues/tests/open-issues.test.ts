@@ -65,7 +65,9 @@ describe("the open issues of a project at GitHub", () => {
         changedAt: Date.parse("2026-12-28T09:00:00Z"),
       },
     ]);
-    expect(await openIssues.listCommentsOfIssue(project, 1)).toEqual([{ by: "ana", text: "Sell books." }]);
+    expect(await openIssues.listCommentsOfIssue(project, 1)).toEqual([
+      { by: "ana", writtenAt: Date.parse("1970-01-01T00:00:02Z"), text: "Sell books." },
+    ]);
   });
 
   it("hold no pull request, none of an account that is gone and none that is closed, whatever GitHub lists", async () => {
@@ -109,12 +111,27 @@ describe("the open issues of a project at GitHub", () => {
   it("have the comments of their people alone, also one with no text, and none of an account that is gone", async () => {
     const { github, project } = await stage.open();
     const body = [
-      { body: null, user: { login: "Ana" } },
-      { body: "Whose is this?", user: null },
+      { body: null, user: { login: "Ana" }, created_at: "2026-12-28T09:00:00Z" },
+      { body: "Whose is this?", user: null, created_at: "2026-12-28T09:01:00Z" },
     ];
     github.answer = () => ({ status: 200, body });
     const comments = await new GitHubOpenIssues({ api: github.url }).listCommentsOfIssue(project, 1);
-    expect(comments).toEqual([{ by: "Ana", text: "" }]);
+    expect(comments).toEqual([{ by: "Ana", writtenAt: Date.parse("2026-12-28T09:00:00Z"), text: "" }]);
+  });
+
+  it("have comments that are read past the pages of any other list, and never in part", async () => {
+    const { github, project } = await stage.open();
+    const issue = github.open(REPOSITORY);
+    const openIssues = new GitHubOpenIssues({ api: github.url, pageSize: 1, maxPages: 1 });
+    const words = Array.from({ length: 25 }, (_, index) => `Comment ${index}.`);
+    for (const text of words) github.comment(issue, "ana", text);
+    const comments = await openIssues.listCommentsOfIssue(project, issue.number);
+    expect(comments.map(({ text }) => text)).toEqual(words);
+
+    github.comment(issue, "ana", "One more.");
+    await expect(openIssues.listCommentsOfIssue(project, issue.number)).rejects.toThrow(
+      `The issue 1 of ${REPOSITORY} has more comments than boros reads.`,
+    );
   });
 
   it("cannot be read when GitHub refuses, or when the program hands over no secret that opens it", async () => {

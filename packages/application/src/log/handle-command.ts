@@ -14,6 +14,7 @@ import {
   isOpen,
   isOver,
   type MergedStream,
+  OwnRequestSchema,
   policyOfStream,
   type Rejection,
   SequenceSchema,
@@ -158,6 +159,14 @@ function mustBeReadable(
   }
 }
 
+function refuseLongRequestOfBoros(stream: StreamId, { actor }: CommandMeta, command: StreamCommand): void {
+  if (actor.kind !== "system" || !("intent" in command)) return;
+  const [refusal] = refusedIn(OwnRequestSchema, command.intent);
+  if (refusal !== undefined) {
+    throw new NotRecorded(`The stream ${stream} cannot record what boros asks of itself: intent: ${refusal}`);
+  }
+}
+
 /**
  * Gives up the notices of a stream that wait to be told, once the end they tell no longer holds:
  * the stream was taken up again. The notices and the work of the other streams stay as they are. Told later they would say nothing, and the notice that waits for
@@ -235,6 +244,7 @@ async function takeCommand(
   }
   const { events, effects, after } = record(app, meta, stream, history, before, decision.value);
   // Before the first write of this command, so that a refusal leaves nothing of it behind.
+  refuseLongRequestOfBoros(stream, meta, command);
   mustBeReadable(stream, events, effects);
   await tx.recordCommand({ meta, stream, type, disposition: "accepted" });
   await tx.append(events);

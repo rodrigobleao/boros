@@ -40,6 +40,7 @@ describe("the label by which an issue names a tier", () => {
 
       expect(request).toStrictEqual({
         stream: "issue-1",
+        number: 1,
         command: "issue-1-d21b2cdf12b74c75",
         by: "ana",
         title: "Sell books",
@@ -149,7 +150,7 @@ describe("the label by which an issue names a tier", () => {
 
     expect(github.issuesOf(REPOSITORY)[0]?.comments).toEqual([
       [
-        "boros took this issue as the stream `issue-1`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. The label `autonomy:T3` lets a change of up to T3 into the trunk by itself. How the work ends is said here.",
+        "boros took this issue as the stream `issue-1`. It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later. The label `autonomy:T3` lets a change of up to T3 into the trunk by itself. How the work ends is said here.",
         "",
         "<!-- boros:taken -->",
       ].join("\n"),

@@ -22,7 +22,14 @@ import {
 import { commandOf, issueOf, streamOf } from "../shared/names.ts";
 import { call, listOf, type Paging, type Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
-import { markOf, overComment, TAKEN_MARK, takenComment } from "./comments.ts";
+import {
+  markOf,
+  overComment,
+  TAKEN_MARK,
+  TOO_LONG_COMMENT,
+  TOO_LONG_MARK,
+  takenComment,
+} from "./comments.ts";
 import { visibleTextOf } from "./visible.ts";
 
 /**
@@ -158,7 +165,6 @@ async function say(reach: Reach & Paging, place: string, mark: string, text: str
 export class GitHubIssues implements Inbox, Notifier {
   private readonly ways: WaysToGitHub;
   private readonly troubles: Troubles | undefined;
-  /** The issues that are known to say that they were taken. GitHub is not asked about them again. */
   private readonly told = new Set<string>();
 
   constructor({ troubles, ...ways }: GitHubIssuesOptions = {}) {
@@ -187,6 +193,7 @@ export class GitHubIssues implements Inbox, Notifier {
       requests.set(issue.number, {
         stream: streamOf(issue.number),
         command: commandOf(repository, issue.number),
+        number: issue.number,
         by: ActorIdSchema.parse(by),
         title: issue.title,
         body: visibleTextOf(issue.body ?? ""),
@@ -200,18 +207,27 @@ export class GitHubIssues implements Inbox, Notifier {
   }
 
   async acknowledge(project: ProjectConfig, request: WaitingRequest): Promise<void> {
+    await this.sayOnce(project, request, TAKEN_MARK, takenComment(request.stream, request.autonomy));
+  }
+
+  async tellTooLong(project: ProjectConfig, request: WaitingRequest): Promise<void> {
+    await this.sayOnce(project, request, TOO_LONG_MARK, TOO_LONG_COMMENT);
+  }
+
+  private async sayOnce(
+    project: ProjectConfig,
+    { stream }: WaitingRequest,
+    mark: string,
+    text: string,
+  ): Promise<void> {
     const asked = project.issues;
-    const issue = issueOf(request.stream);
+    const issue = issueOf(stream);
     if (asked === undefined || issue === undefined) return;
     const place = `/repos/${asked.repository}/issues/${issue}`;
-    if (this.told.has(place)) return;
-    await say(
-      await reachIssuesOf(project, this.ways),
-      place,
-      TAKEN_MARK,
-      takenComment(request.stream, request.autonomy),
-    );
-    this.told.add(place);
+    const comment = `${place} ${mark}`;
+    if (this.told.has(comment)) return;
+    await say(await reachIssuesOf(project, this.ways), place, mark, text);
+    this.told.add(comment);
   }
 
   /**

@@ -7,6 +7,7 @@ export function waitingRequest(n: number, title = `Request ${n}`, body = ""): Wa
   return {
     stream: StreamIdSchema.parse(`asked-${n}`),
     command: CommandIdSchema.parse(`take-asked-${n}`),
+    number: n,
     by: ActorIdSchema.parse("ana"),
     title,
     body,
@@ -28,6 +29,8 @@ export class FakeInbox implements Inbox {
   readonly written: StreamId[] = [];
   /** Every time the inbox was asked to say that a request was taken, also when it had said so already. */
   readonly acknowledgements: StreamId[] = [];
+  readonly toldTooLong: StreamId[] = [];
+  onTooLong: (request: WaitingRequest) => void = () => {};
   /** How many times the inbox was read. */
   readings = 0;
   /** What reading the inbox does besides answering: nothing, unless a test makes it fail. */
@@ -50,5 +53,10 @@ export class FakeInbox implements Inbox {
     this.acknowledgements.push(request.stream);
     await this.onAcknowledge(request);
     if (!this.written.includes(request.stream)) this.written.push(request.stream);
+  }
+
+  async tellTooLong(_project: ProjectConfig, request: WaitingRequest): Promise<void> {
+    this.onTooLong(request);
+    if (!this.toldTooLong.includes(request.stream)) this.toldTooLong.push(request.stream);
   }
 }

@@ -3,7 +3,6 @@ import {
   CommitIdSchema,
   EffectIdSchema,
   InstantSchema,
-  IntentSchema,
   OrganizationIdSchema,
   ParkReasonSchema,
   ProjectIdSchema,
@@ -15,6 +14,7 @@ import { changedNothing, lastEndOf, openingOf, sessionsOf, stateOf, usageOf } fr
 import { describeParkReason } from "../merge/change-record.ts";
 import { replaceFactsInIntent } from "../merge/facts-in-intent.ts";
 import type { PendingEffect, StoredEvent } from "../ports.ts";
+import { cutIntentToShow, IntentShownSchema } from "../requests/intent-shown.ts";
 
 /**
  * What boros tells the outside when a stream is over. boros asks nobody anything, so this is how
@@ -32,7 +32,7 @@ export const NoticeSchema = z.object({
    */
   openedBy: CommandIdSchema.optional(),
   ending: z.enum(["merged", "parked"]),
-  intent: IntentSchema.optional(),
+  intent: IntentShownSchema.optional(),
   /** The commit of the trunk that holds the work, when it got there. */
   commit: CommitIdSchema.optional(),
   /**
@@ -64,7 +64,7 @@ export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]
     stream: pending.stream,
     openedBy: openingOf(history),
     ending: state.status,
-    intent: intent && replaceFactsInIntent(intent, history),
+    intent: intent && cutIntentToShow(replaceFactsInIntent(intent, history)),
     ...(state.status === "merged"
       ? { commit: state.commit, ...(changedNothing(history) ? { changedNothing: true } : {}) }
       : { reason: state.reason, detail: describeParkReason(state.reason) }),

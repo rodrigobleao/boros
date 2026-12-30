@@ -4,6 +4,14 @@ import type { ProjectConfig } from "../project/project.ts";
 // why: notes held to a limit only one by one made a brief that a run request refuses, and its run never started; held by "parses as a run request with every part of it as long as it may be"
 const MAX_DESIGN_NOTES_SHOWN_CHARS = 60_000;
 
+// why: every note that an intent names gets a line, and an intent that names thousands would make a brief too long to start; held by "names the first notes of an intent that names more than a brief has lines for, and says how many it leaves out"
+export const MAX_DESIGN_NOTES_NAMED = 120;
+
+// why: no trunk holds a file with a longer name, and a brief that repeated one as long as the intent would be too long to start; held by "are none for a name longer than the name of a file may be"
+export const MAX_DESIGN_NOTE_NAME_CHARS = 255;
+const FOLDER_OF_DESIGN_NOTES = "docs/design/";
+const MAX_DESIGN_NOTE_PATH_CHARS = FOLDER_OF_DESIGN_NOTES.length + MAX_DESIGN_NOTE_NAME_CHARS;
+
 const DESIGN_NOTE_STANDING_ALONE =
   /(?<=^|[\s"'“‘`(])docs\/design\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.md(?!\.*[\p{L}\p{N}_/-])/gu;
 
@@ -20,7 +28,8 @@ const NOT_HELD_BY_THE_TRUNK = "The request names a design note that the trunk do
 export type NamedDesignNote = { readonly path: string; readonly text: string | undefined };
 
 export function listDesignNotesNamedIn(intent: string): string[] {
-  return [...new Set(Array.from(intent.matchAll(DESIGN_NOTE_STANDING_ALONE), ([path]) => path))];
+  const named = new Set(Array.from(intent.matchAll(DESIGN_NOTE_STANDING_ALONE), ([path]) => path));
+  return [...named].filter((path) => path.length <= MAX_DESIGN_NOTE_PATH_CHARS);
 }
 
 function tellDesignNote({ path, text }: NamedDesignNote, maxShownChars: number): string {
@@ -48,8 +57,12 @@ export async function joinDesignNotesFromTrunk(
   intent: string,
 ): Promise<string> {
   const notes: NamedDesignNote[] = [];
-  for (const path of listDesignNotesNamedIn(intent)) {
+  const named = listDesignNotesNamedIn(intent);
+  for (const path of named.slice(0, MAX_DESIGN_NOTES_NAMED)) {
     notes.push({ path, text: await app.workspaces.trunkFile(project, path) });
   }
-  return joinDesignNotes(notes, app.policy.maxDesignNoteChars);
+  const told = joinDesignNotes(notes, app.policy.maxDesignNoteChars);
+  const leftOut = named.length - notes.length;
+  if (leftOut === 0) return told;
+  return `${told}\n\nDesign notes that the request names too and this brief has no room to list: ${leftOut}.`;
 }

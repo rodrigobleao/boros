@@ -1,9 +1,9 @@
+import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import {
   MAX_QUOTE_OF_ISSUE_ANSWER_CHARS,
   MAX_WORDS_OF_ISSUE_ANSWER_CHARS,
 } from "../../reports/issue-answer.ts";
-import { MAX_INTENT_CHARS } from "../../requests/interview-answer.ts";
 import {
   BOOKS_FILE,
   issuesUnderReading,
@@ -241,7 +241,7 @@ describe("what a reader says of an issue, when a proof does not hold", () => {
     ],
     [
       "a request with no room for its reference",
-      () => worthDoing({ request: "x".repeat(MAX_INTENT_CHARS) }),
+      () => worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS) }),
       "its request and the reference to the issue pass 2000 characters",
     ],
   ])("is dropped, and the issue is not known: %s", async (_what, answerAt, why) => {
@@ -257,7 +257,7 @@ describe("what a reader says of an issue, when a proof does not hold", () => {
   });
 
   it("keeps a request exactly as long as an intent may be", async () => {
-    const request = `${"x".repeat(MAX_INTENT_CHARS - "Refs #1".length)}Refs #1`;
+    const request = `${"x".repeat(MAX_OWN_REQUEST_CHARS - "Refs #1".length)}Refs #1`;
     const { first } = await readTwoIssues(() => worthDoing({ request }));
     expect(first?.answer).toMatchObject({ kind: "worth_doing", request });
   });

@@ -78,7 +78,7 @@ Text that is not seen.
 
 An issue.
 
-- `intentOf` (`inbox.ts:91`) is where five kinds of text are taken out: a comment of the markup, a character of the set above, the alternative text of an image, every attribute of a tag, an entity.
+- `visibleTextOf` (`packages/adapters/issues-github/src/issues/visible.ts`), for the text of an issue and for each of its comments, is where five kinds of text are taken out: a comment of the markup, a character of the set above, the alternative text of an image, every attribute of a tag, an entity.
 - An entity is taken out, not decoded: decoded, it could spell one of the other four.
 - The rule is "never more than the page shows", and less is accepted: a comment of the markup inside a block of code goes too.
 

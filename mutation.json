@@ -21,6 +21,7 @@
     "packages/adapters/issues-github/src/shared/tests/closing.test.ts",
     "packages/adapters/issues-github/src/issues/tests/github-issues.test.ts",
     "packages/adapters/issues-github/src/issues/tests/issue-page.test.ts",
+    "packages/adapters/issues-github/src/issues/tests/issue-too-long.test.ts",
     "packages/adapters/issues-github/src/issues/tests/issue-troubles.test.ts",
     "packages/adapters/issues-github/src/issues/tests/issue-visible-text.test.ts",
     "packages/adapters/issues-github/src/issues/tests/notifier-contract.test.ts",

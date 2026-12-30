@@ -50,8 +50,8 @@ that says a thing is safe is not a check.
   A change that rewrites what judges it is not judged by what it rewrote (record 0018).
 - The tokens of the API, `packages/api/src/access.ts`, and of the forge,
   `packages/adapters/issues-github/src/shared/token.ts`.
-- What enters from an issue, `intentOf` in `packages/application/src/service/inbox.ts`: never more than its page
-  shows.
+- What enters from an issue, its text and the comments of the people the project names, `visibleTextOf` in
+  `packages/adapters/issues-github/src/issues/visible.ts`: never more than its page shows.
 
 ### A key never leaves the machine
 

@@ -1,4 +1,6 @@
 import {
+  cutIntentToShow,
+  IntentShownSchema,
   labelOf,
   leaveOutProcessesEnded,
   openedAs,
@@ -11,7 +13,6 @@ import {
   AssumptionsSchema,
   CommitIdSchema,
   InstantSchema,
-  IntentSchema,
   NamesOfPartsSchema,
   ParkReasonSchema,
   PartOfRequestSchema,
@@ -39,7 +40,7 @@ export const StreamViewSchema = z.object({
     .describe(
       "Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, analyzing, sealing, checking, assessing, reviewing, integrating, reverifying, proving, stopping, merged, divided, parked. While it is checking, it waits for the checks at the remote of its whole change, or for a trunk that one of them refuses by itself, as the summary says. While it is proving, it waits for its last gates before the trunk. Once it is divided it is over, which is no failure: each step of its plan goes on in a stream of its own, and it has neither `commit` nor `reason`, but `parts`, the names of those streams. boros may come to say others: a client shows one it does not know as it is, and tells the end of a stream by `commit`, `reason` or `parts`.",
     ),
-  intent: IntentSchema.optional(),
+  intent: IntentShownSchema.optional(),
   /** Up to which tier the request lets its change into the trunk by itself, when a person named one: the policy says it when it is missing. */
   autonomy: TierSchema.optional(),
   /** The step the stream is at, counted from one, of how many, and the attempt at it. */
@@ -158,7 +159,7 @@ function askedOf(history: readonly StoredEvent[]): Part {
   // boros never says how far its own change may go, so a tier in the log of its own work holds it to nothing.
   const { own, autonomy } = openedAs(history);
   return {
-    ...(intent === undefined ? {} : { intent }),
+    ...(intent === undefined ? {} : { intent: cutIntentToShow(intent) }),
     ...(own || autonomy === undefined ? {} : { autonomy }),
     ...(assumptions === undefined || assumptions.length === 0 ? {} : { assumptions }),
   };

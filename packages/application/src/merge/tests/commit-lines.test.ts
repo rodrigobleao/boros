@@ -19,6 +19,13 @@ describe("the lines that an intent asks for in the commit message", () => {
     expect(commitLinesAskedIn(intent)).toEqual(lines);
   });
 
+  it("are the first ones that a message has room for when an intent asks for more", () => {
+    const fitting = 181;
+    const asked = Array.from({ length: fitting + 1 }, (_, index) => `Refs #${1_000 + index}`);
+    expect(commitLinesAskedIn(asked.slice(0, fitting).join(" "))).toEqual(asked.slice(0, fitting));
+    expect(commitLinesAskedIn(asked.join(" "))).toEqual(asked.slice(0, fitting));
+  });
+
   it.each(["Closes", "Fixes", "Resolves"])("are none for %s before the number of an issue", (word) => {
     expect(commitLinesAskedIn(`Sell books. ${word} #7.\n\n${word} #8`)).toEqual([]);
   });

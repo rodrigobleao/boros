@@ -3,6 +3,7 @@ import {
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
   MAX_GATE_NAME_CHARS,
+  MAX_INTENT_CHARS,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
@@ -11,7 +12,6 @@ import {
 import { filled, fullPlanOf } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
 import { RunRequestSchema } from "../../agent/run-contract.ts";
-import { MAX_INTENT_CHARS } from "../../requests/interview-answer.ts";
 import { runUntilIdle } from "../../service/run.ts";
 import {
   ChecksWithTrunkReadApart,

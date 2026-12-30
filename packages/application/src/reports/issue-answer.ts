@@ -1,7 +1,6 @@
-import { CommitIdSchema, InstantSchema } from "@boros/kernel";
+import { CommitIdSchema, InstantSchema, MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { z } from "zod";
 import { cutAgentWordsWithoutKeys } from "../agent/ask-runtime.ts";
-import { MAX_INTENT_CHARS } from "../requests/interview-answer.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { oneLine } from "../shared/text.ts";
 
@@ -86,7 +85,7 @@ export const WorthDoingSchema = z.object({
   comesAfter: z.array(IssueNumberSchema),
   files: z.array(z.object({ path: z.string(), isNew: z.boolean() })),
   size: z.enum(SIZES_OF_ISSUE_WORK),
-  request: z.string().trim().overwrite(replaceLinesThatHoldKeys).min(1).max(MAX_INTENT_CHARS),
+  request: z.string().trim().overwrite(replaceLinesThatHoldKeys).min(1).max(MAX_OWN_REQUEST_CHARS),
 });
 
 const NotKnownSchema = z.object({ kind: z.literal("not_known"), why: z.string() });

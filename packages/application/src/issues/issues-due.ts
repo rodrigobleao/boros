@@ -7,7 +7,7 @@ import type { AnswerOfIssue, AnswersOfIssues } from "./issues-rounds.ts";
 
 export const DAYS_BEFORE_READ_AGAIN = 7;
 
-export type IssueToRead = OpenIssue & { readonly comments: readonly CommentOfIssue[] };
+export type IssueToRead = OpenIssue & { readonly comments: readonly Omit<CommentOfIssue, "writtenAt">[] };
 
 type Finder = Pick<Application, "openIssues" | "workspaces" | "ids">;
 type AnsweredIssue = { readonly issue: OpenIssue; readonly last: AnswerOfIssue };
@@ -27,7 +27,9 @@ export async function readIssueWithComments(
   project: ProjectConfig,
   issue: OpenIssue,
 ): Promise<IssueToRead> {
-  return { ...issue, comments: await app.openIssues.listCommentsOfIssue(project, issue.number) };
+  const comments = await app.openIssues.listCommentsOfIssue(project, issue.number);
+  // why: what an issue says is known by its digest, and another field in it would have every issue read again; held by "keeps the digest that an issue had before its comments said when they were written"
+  return { ...issue, comments: comments.map(({ by, text }) => ({ by, text })) };
 }
 
 function digestIssue(app: Pick<Application, "ids">, issue: IssueToRead): string {

@@ -1,5 +1,6 @@
 import {
   countWithNoun,
+  cutIntentToShow,
   leaveOutProcessesEnded,
   oneLine,
   type StoredEvent,
@@ -119,7 +120,7 @@ function saidOfRung(event: LadderEvent): string {
 function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["body"]): string {
   switch (event.type) {
     case "StreamOpened":
-      return `stream opened by ${whoOf(actor)}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
+      return `stream opened by ${whoOf(actor)}${autonomyShown(event.autonomy)}: ${oneLine(cutIntentToShow(event.intent))}`;
     case "PlanningStarted":
       return `planning started ${byShown(event)}`;
     case "PlanningFailed":
@@ -128,7 +129,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `planning postponed, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
       // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
-      return `stream planned in ${countWithNoun(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}${forecastShown(event.forecast)}: ${oneLine(event.intent)}`;
+      return `stream planned in ${countWithNoun(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}${forecastShown(event.forecast)}: ${oneLine(cutIntentToShow(event.intent))}`;
     case "StreamDivided":
       return `stream divided in ${countWithNoun(event.parts.length, "part")}: ${event.parts.join("; ")}`;
     case "RunStarted":

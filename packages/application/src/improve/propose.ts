@@ -3,11 +3,12 @@ import {
   type Instant,
   isOver,
   MAX_EVIDENCE_LINES,
+  MAX_OWN_REQUEST_CHARS,
   MS_PER_DAY,
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { clip, refusalOf } from "../agent/ask-runtime.ts";
+import { clip, cutAgentWordsWithoutKeys, refusalOf } from "../agent/ask-runtime.ts";
 import { readDisk } from "../installation/disk.ts";
 import { ownOpening, restingOn, stateOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
@@ -21,8 +22,6 @@ import {
   recordRunThatOpenedNothing,
 } from "../rounds/rounds-of-asking.ts";
 import { recordRequest, streamsOf } from "../service/front.ts";
-import { intentOf } from "../service/inbox.ts";
-import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, OWN_STREAM_PREFIX, oneLine } from "../shared/text.ts";
 import { evidenceOf } from "./evidence.ts";
 import { readFactKey } from "./evidence-fact.ts";
@@ -99,7 +98,7 @@ function fitted(
       );
     } else {
       const stream = StreamIdSchema.parse(said);
-      const intent = intentOf({ title: replaceLinesThatHoldKeys(proposal.intent), body: "" });
+      const intent = cutAgentWordsWithoutKeys(proposal.intent, MAX_OWN_REQUEST_CHARS);
       fit.push({ stream, intent, evidence: evidence.slice(0, MAX_EVIDENCE_LINES) });
     }
   }

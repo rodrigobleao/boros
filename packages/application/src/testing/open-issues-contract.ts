@@ -1,3 +1,4 @@
+import { InstantSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { ProjectConfig } from "../project/project.ts";
 import type { OpenIssues } from "../service/open-issues.ts";
@@ -54,12 +55,34 @@ export function describeOpenIssues(name: string, make: MakeOpenIssues): void {
 
       const { issues } = await openIssues.listOpenIssues(project);
       expect(issues.map(({ number }) => number)).toEqual([books]);
-      const comments = [
-        { by: "ana", text: "Only new ones." },
-        { by: "ana", text: "And old ones." },
-      ];
+      const comments = await openIssues.listCommentsOfIssue(project, books);
+      expect(comments).toEqual([
+        { by: "ana", writtenAt: expect.any(Number), text: "Only new ones." },
+        { by: "ana", writtenAt: expect.any(Number), text: "And old ones." },
+      ]);
+      const [first, second] = comments.map(({ writtenAt }) => InstantSchema.parse(writtenAt));
+      expect(second).toBeGreaterThan(first ?? Number.POSITIVE_INFINITY);
       expect(await openIssues.listCommentsOfIssue(project, books)).toEqual(comments);
-      expect(await openIssues.listCommentsOfIssue(project, books)).toEqual(comments);
+    });
+
+    it("leaves out each comment that holds a mark of boros, whoever wrote it", async () => {
+      const { openIssues, project, open, comment } = await make({});
+      const books = open({ title: "Sell books" });
+      comment(books, "ana", "boros took this issue.\n\n<!-- boros:taken -->");
+      comment(books, "ana", "Only new ones, says boros:taken.");
+      comment(books, "ana", "<!-- boros:parked effect-1 -->");
+
+      const comments = await openIssues.listCommentsOfIssue(project, books);
+      expect(comments.map(({ text }) => text)).toEqual(["Only new ones, says boros:taken."]);
+    });
+
+    it("keeps a comment whose hidden text is no mark of boros", async () => {
+      const { openIssues, project, open, comment } = await make({});
+      const books = open({ title: "Sell books" });
+      comment(books, "ana", "Only new ones.\n\n<!-- What Ana thought of it. -->");
+
+      const comments = await openIssues.listCommentsOfIssue(project, books);
+      expect(comments.map(({ text }) => text)).toEqual([expect.stringContaining("Only new ones.")]);
     });
 
     it("tells another instant of change once the words, the labels or the comments of an issue changed", async () => {

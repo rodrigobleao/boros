@@ -1,4 +1,4 @@
-import { IntentSchema, type StreamCommand } from "@boros/kernel";
+import { MAX_OWN_REQUEST_CHARS, type StreamCommand } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "../../log/handle-command.ts";
 import { openedAs } from "../../log/history.ts";
@@ -235,13 +235,13 @@ describe("a proposal that becomes a stream", () => {
     expect(await propose(app, project)).toEqual(opened("improve-keyed"));
   });
 
-  it("asks as much as an intent holds, and is cut there with a mark", async () => {
+  it("asks as much as boros may ask of itself, and is cut there with a mark", async () => {
     const { app, project } = await measured({}, [proposal("long", [PARKED], "x".repeat(3_000))]);
     await propose(app, project);
 
     const [first] = await historyOf(app, id("improve-long"));
     const intent = first?.body.type === "StreamOpened" ? first.body.intent : "";
-    expect(intent).toHaveLength(IntentSchema.maxLength ?? 0);
+    expect(intent).toHaveLength(MAX_OWN_REQUEST_CHARS);
     expect(intent.endsWith("xxx [cut]")).toBe(true);
   });
 });

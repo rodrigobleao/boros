@@ -10,7 +10,9 @@ export type OpenIssue = {
   readonly changedAt: Instant;
 };
 
-export type CommentOfIssue = { readonly by: string; readonly text: string };
+export const START_OF_MARK_OF_BOROS = "<!-- boros:";
+
+export type CommentOfIssue = { readonly by: string; readonly writtenAt: Instant; readonly text: string };
 
 export type OpenIssuesListed = {
   readonly issues: readonly OpenIssue[];

@@ -1,19 +1,18 @@
 import {
   type ActorId,
   type CommandId,
-  IntentSchema,
+  MAX_INTENT_CHARS,
   type Place,
   PlaceSchema,
   type StreamId,
   type Tier,
 } from "@boros/kernel";
-import { clipTo } from "../agent/ask-runtime.ts";
 import { autonomyNamed } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { MAX_INTENT_CHARS } from "../requests/interview-answer.ts";
+import { joinTitleTextAndComments } from "../shared/comments-in-intent.ts";
 import { type Asker, recordRequest } from "./front.ts";
 
 /**
@@ -28,6 +27,7 @@ export type WaitingRequest = {
    */
   readonly stream: StreamId;
   readonly command: CommandId;
+  readonly number: number;
   /** Who asked, as the place names them. */
   readonly by: ActorId;
   /** What was asked: a title, which is never blank, and the rest, which may be empty. */
@@ -63,6 +63,7 @@ export interface Inbox {
    * times, as after a crash, and is written there once.
    */
   acknowledge(project: ProjectConfig, request: WaitingRequest): Promise<void>;
+  tellTooLong(project: ProjectConfig, request: WaitingRequest): Promise<void>;
 }
 
 /** What one reading of the inbox of a project came to. */
@@ -75,23 +76,6 @@ export type Intake = {
    */
   readonly problems: readonly string[];
 };
-
-/** What stands between the title of a request and the rest of it: a blank line. */
-const AFTER_TITLE = "\n\n";
-
-/** How a line ends in what a page of the web sends: a return and a new line. An intent keeps the second. */
-const RETURN_AND_NEW_LINE = "\r\n";
-
-/**
- * The intent of a request: its title, a blank line and the rest, as far as an intent goes. What
- * does not fit is cut, with a mark where it was cut.
- */
-export function intentOf(request: Pick<WaitingRequest, "title" | "body">): string {
-  const body = request.body.replaceAll(RETURN_AND_NEW_LINE, "\n").trim();
-  const title = request.title.trim();
-  const whole = body === "" ? title : `${title}${AFTER_TITLE}${body}`;
-  return IntentSchema.parse(clipTo(whole, MAX_INTENT_CHARS));
-}
 
 /**
  * Where a request was asked, as its stream will say it. The place is not taken on trust: what it
@@ -107,72 +91,107 @@ function askedInOf(request: WaitingRequest): Place | undefined {
  */
 type Standing = {
   readonly isItsStream: boolean;
-  readonly opened: boolean;
+  readonly opened?: boolean;
   readonly autonomy?: Tier | undefined;
 };
 
-/**
- * Opens the stream of a request, unless the request was taken already. Whether it was is read from
- * the log and from nowhere else: the stream is the one of this request when its first event was
- * caused by the command of the request, in this project. A stream that only has the name holds
- * other work.
- */
-async function open(
+type Taker = Pick<Application, "store" | "clock" | "ids" | "policy" | "inbox" | "openIssues">;
+
+async function readStanding(
+  tx: WorkTransaction,
+  project: ProjectConfig,
+  request: WaitingRequest,
+): Promise<Standing | undefined> {
+  const { history } = await logOf(tx, request.stream);
+  const first = history[0]?.meta;
+  if (first === undefined) return undefined;
+  const isItsStream =
+    first.causedBy === request.command &&
+    first.organization === project.organization &&
+    first.project === project.id;
+  return { isItsStream, autonomy: autonomyNamed(history) };
+}
+
+async function openStreamOfWaitingRequest(
   app: Pick<Application, "clock" | "ids" | "policy">,
   tx: WorkTransaction,
   project: ProjectConfig,
   request: WaitingRequest,
-): Promise<Standing> {
+  intent: string,
+): Promise<Standing | undefined> {
+  const { stream, autonomy } = request;
   const asker: Asker = { project, actor: { kind: "person", id: request.by } };
-  const asked = { intent: intentOf(request), stream: request.stream, autonomy: request.autonomy };
-  const placed = { ...asked, askedIn: askedInOf(request) };
-  const result = await recordRequest(app, tx, asker, request.command, placed);
-  // A stream of that name whose log cannot be read keeps the name, and the other requests are still taken.
-  const { history } = await logOf(tx, request.stream);
-  const first = history[0]?.meta;
-  const isItsStream =
-    first?.causedBy === request.command &&
-    first.organization === project.organization &&
-    first.project === project.id;
-  return { isItsStream, opened: result.kind === "accepted", autonomy: autonomyNamed(history) };
+  const asked = { intent, stream, autonomy, askedIn: askedInOf(request) };
+  const result = await recordRequest(app, tx, asker, request.command, asked);
+  const standing = await readStanding(tx, project, request);
+  return standing && { ...standing, opened: result.kind === "accepted" };
 }
 
-/**
- * Takes in what waits in the inbox of a project: each request becomes a stream, once, and is told
- * so where it was asked. A request that was taken before is not taken again, and is told again
- * only if the process died before it could say so the first time.
- *
- * A failure of the inbox stops nothing. It is answered as a problem, and the next reading tries
- * again: the stream of a request is opened before anything is written outside, so nothing that was
- * written there is ever untrue.
- */
-export async function takeIn(
-  app: Pick<Application, "store" | "clock" | "ids" | "policy" | "inbox">,
+async function tellWhereAsked(request: WaitingRequest, happened: string, tell: () => Promise<void>) {
+  try {
+    await tell();
+    return [];
+  } catch (failure) {
+    return [
+      `The request ${request.stream} was ${happened}, and that could not be said where it was asked. ${saidBy(failure)}`,
+    ];
+  }
+}
+
+async function leaveRequestTooLong(
+  app: Taker,
   project: ProjectConfig,
+  request: WaitingRequest,
+  chars: number,
 ): Promise<Intake> {
-  const opened: StreamId[] = [];
-  const problems: string[] = [];
-  let waiting: WaitingRequest[] = [];
+  const why = `The request ${request.stream} was not taken: with its title and its comments it has ${chars} characters, and boros takes ${MAX_INTENT_CHARS} at most and cuts none.`;
+  const untold = await tellWhereAsked(request, "not taken", () => app.inbox.tellTooLong(project, request));
+  return { opened: [], problems: [why, ...untold] };
+}
+
+async function takeRequest(app: Taker, project: ProjectConfig, request: WaitingRequest): Promise<Intake> {
+  const { stream, number } = request;
+  let standing = await app.store.transaction((tx) => readStanding(tx, project, request));
+  if (standing === undefined) {
+    let intent: string;
+    try {
+      const comments = await app.openIssues.listCommentsOfIssue(project, number);
+      intent = joinTitleTextAndComments({ ...request, comments });
+    } catch (failure) {
+      const why = `The request ${stream} was not taken yet: its comments could not be read. ${saidBy(failure)}`;
+      return { opened: [], problems: [why] };
+    }
+    if (intent.length > MAX_INTENT_CHARS) return leaveRequestTooLong(app, project, request, intent.length);
+    standing = await app.store.transaction((tx) =>
+      openStreamOfWaitingRequest(app, tx, project, request, intent),
+    );
+  }
+  // why: a stream of that name whose log cannot be read keeps the name, and stops no other request; held by "is not taken when nothing can be read of a log of its name, and the others are"
+  if (!standing?.isItsStream) {
+    const why = `The request ${stream} was not taken: a stream of that name holds other work.`;
+    return { opened: [], problems: [why] };
+  }
+  const problems = await tellWhereAsked(request, "taken", () =>
+    // why: the label may say another tier by now, and the stream holds the one it was opened with; held by "is told what its stream holds and not what the place says later: a tier named after it was taken changes nothing"
+    app.inbox.acknowledge(project, { ...request, autonomy: standing.autonomy }),
+  );
+  return { opened: standing.opened ? [stream] : [], problems };
+}
+
+export async function takeIn(app: Taker, project: ProjectConfig): Promise<Intake> {
+  let waiting: WaitingRequest[];
   try {
     waiting = await app.inbox.waiting(project);
   } catch (failure) {
-    problems.push(`What is asked of the project could not be read. ${saidBy(failure)}`);
+    return {
+      opened: [],
+      problems: [`What is asked of the project could not be read. ${saidBy(failure)}`],
+    };
   }
-  for (const request of waiting) {
-    const standing = await app.store.transaction((tx) => open(app, tx, project, request));
-    if (!standing.isItsStream) {
-      problems.push(`The request ${request.stream} was not taken: a stream of that name holds other work.`);
-      continue;
-    }
-    if (standing.opened) opened.push(request.stream);
-    try {
-      // What is said there is what the stream holds: a request that was read again may say otherwise by now.
-      await app.inbox.acknowledge(project, { ...request, autonomy: standing.autonomy });
-    } catch (failure) {
-      problems.push(
-        `The request ${request.stream} was taken, and that could not be said where it was asked. ${saidBy(failure)}`,
-      );
-    }
-  }
-  return { opened, problems };
+  const intakes: Intake[] = [];
+  for (const request of waiting) intakes.push(await takeRequest(app, project, request));
+  return {
+    opened: intakes.flatMap(({ opened }) => opened),
+    problems: intakes.flatMap(({ problems }) => problems),
+  };
 }

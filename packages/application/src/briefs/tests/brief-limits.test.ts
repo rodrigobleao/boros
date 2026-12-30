@@ -10,6 +10,7 @@ import {
   MAX_FINDINGS,
   MAX_GATE_NAME_CHARS,
   MAX_INSTRUCTIONS_CHARS,
+  MAX_INTENT_CHARS,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
@@ -23,8 +24,8 @@ import { BriefSchema } from "../../agent/run-contract.ts";
 import type { RunTimes } from "../../agent/run-times.ts";
 import { planBriefOf } from "../../planning/plan-brief.ts";
 import { GateSpecSchema } from "../../project/project.ts";
+import { diagnoseBriefOf } from "../../recovery/diagnose-brief.ts";
 import { replanBriefOf } from "../../recovery/replan-brief.ts";
-import { MAX_INTENT_CHARS } from "../../requests/interview-answer.ts";
 import { briefOf } from "../brief.ts";
 import { joinDesignNotes } from "../design-notes.ts";
 
@@ -87,6 +88,7 @@ describe("the largest brief with what boros does by itself in it", () => {
     const maxStepsPerStream = MAX_STEPS - 1;
     const opening = planBriefOf({ intent, designNotes, gates, guidance, map, runTimes, maxStepsPerStream });
 
+    expect(opening).toContain(intent);
     expect(opening).toContain(designNotes);
     expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
   });
@@ -111,6 +113,30 @@ describe("the largest brief with what boros does by itself in it", () => {
       runTimes,
     });
 
+    expect(opening).toContain(intent);
+    expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
+  });
+
+  it("parses for whoever finds out why a step fails, after as many attempts as a step may have", () => {
+    const why = filled("It does not build.", MAX_SUMMARY_CHARS);
+    const attempts = Array.from({ length: 100 }, (_, index) => ({
+      attempt: index + 1,
+      by: "fake",
+      stopped: { kind: "run_failed", why } as const,
+    }));
+    const opening = diagnoseBriefOf({
+      intent,
+      step: 0,
+      steps: MAX_STEPS,
+      title: filled("Add the model", MAX_TITLE_CHARS),
+      instructions: filled("Create the model.", MAX_INSTRUCTIONS_CHARS),
+      gates,
+      guidance,
+      feedback: { kind: "run_failed", why },
+      attempts,
+    });
+
+    expect(opening).toContain(intent);
     expect(BriefSchema.safeParse({ opening }).data).toEqual({ opening });
   });
 
@@ -134,6 +160,7 @@ describe("the largest brief with what boros does by itself in it", () => {
       },
     });
 
+    expect(brief.opening).toContain(intent);
     expect(brief.opening).toContain(designNotes);
     expect(BriefSchema.safeParse(brief).data).toEqual(brief);
   });

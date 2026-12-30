@@ -288,8 +288,9 @@ trunk in one session.
   it, it may read what its user can and reach the network. A run hears of it only when it refused the
   change, no rehearsal runs it, and a project that names a `container` can have none.
 - **Issues.** `"issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }`: an issue
-  with that label, opened by one of those people, becomes the stream `issue-<number>`. boros says there
-  that it took it and how it ended, and closes it when the work is in the trunk.
+  with that label, opened by one of those people, becomes the stream `issue-<number>`, taken whole with
+  its text and the comments of those people. boros says there that it took it and how it ended, and
+  closes it when the work is in the trunk. One of more than 200,000 characters is not taken, and is told so.
 - **A reading of the open issues.** `"read": { "perDay": 40 }`, inside `issues`, has an agent of
   `boros serve` read the open issues of those authors, whatever their label, up to that many a day, 40
   when left out. `boros issues` shows which are done, partly done, repeated, out of date, too large,

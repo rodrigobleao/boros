@@ -26,6 +26,7 @@ import {
 } from "../installation/installation.ts";
 import {
   changedNothing,
+  intentOfRequest,
   ownOpening,
   partOpenedBy,
   refusalsNotRepeated,
@@ -33,6 +34,7 @@ import {
   stateOf,
 } from "../log/history.ts";
 import type { StoredEvent } from "../ports.ts";
+import { cutIntentToShow } from "../requests/intent-shown.ts";
 import {
   type Look,
   LooksCountSchema,
@@ -138,10 +140,9 @@ export type WorkSummary = z.infer<typeof WorkSummarySchema>;
 
 const byTime = (a: { readonly at: number }, b: { readonly at: number }) => a.at - b.at;
 
-/** What the request said, from the first event of the stream. */
-function intentOf(history: readonly StoredEvent[]): string | undefined {
-  const first = history[0]?.body;
-  return first?.type === "StreamOpened" || first?.type === "StreamPlanned" ? first.intent : undefined;
+function tellWhatStreamAsked(history: readonly StoredEvent[]): string | undefined {
+  const intent = intentOfRequest(history);
+  return intent && cutIntentToShow(intent);
 }
 
 type Window = (event: StoredEvent) => boolean;
@@ -169,7 +170,7 @@ function trunkReadAfterEntry(history: readonly StoredEvent[]): TrunkAfter {
 }
 
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {
-  const intent = intentOf(history);
+  const intent = tellWhatStreamAsked(history);
   const nothing = changedNothing(history) ? { changedNothing: true as const } : {};
   // why: the reading belongs to the entry and may come after the window; held by "is taken from a reading recorded after the window, which belongs to the entry"
   const trunk = trunkReadAfterEntry(history);
@@ -190,7 +191,7 @@ function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummar
 }
 
 function listDivisionsInWindow(history: readonly StoredEvent[], inWindow: Window): WorkSummary["divided"] {
-  const intent = intentOf(history);
+  const intent = tellWhatStreamAsked(history);
   return history
     .filter(inWindow)
     .flatMap(({ body, meta }) =>
@@ -205,7 +206,7 @@ function listDivisionsInWindow(history: readonly StoredEvent[], inWindow: Window
  * it was planned again. The events of a plan are the ones that carry assumptions.
  */
 function assumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["assumptions"] {
-  const intent = intentOf(history);
+  const intent = tellWhatStreamAsked(history);
   return history
     .filter((event) => inWindow(event) && partOpenedBy(event) === undefined)
     .flatMap(({ body, meta }) =>
@@ -239,7 +240,7 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   const parked = parkingOf(history);
   if (state.status !== "parked" || parked === undefined || !inWindow(parked)) return {};
   const { stream: id, occurredAt: at } = parked.meta;
-  const intent = intentOf(history);
+  const intent = tellWhatStreamAsked(history);
   if (state.reason !== "needs_authorization") {
     const { reason, detail } = state;
     const gatePrinted = gateRefusalBehindPark(history)?.detail;
@@ -260,7 +261,9 @@ function proposedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
   const reason = state.status === "parked" ? { reason: state.reason } : {};
   const { stream: id, occurredAt: at } = opened.meta;
   const evidence = [...restingOn(opened)];
-  return [{ stream: id, intent: intentOf(history), evidence, status: state.status, ...reason, at }];
+  return [
+    { stream: id, intent: tellWhatStreamAsked(history), evidence, status: state.status, ...reason, at },
+  ];
 }
 
 type Changed = Map<string, { times: number; streams: Set<Group>; first: number }>;

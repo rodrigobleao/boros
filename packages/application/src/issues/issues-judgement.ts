@@ -1,4 +1,4 @@
-import type { CommitId } from "@boros/kernel";
+import { type CommitId, MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { clipTo, refusalOf } from "../agent/ask-runtime.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -10,7 +10,6 @@ import type {
   PointShown,
   ProofInFile,
 } from "../reports/issue-answer.ts";
-import { MAX_INTENT_CHARS } from "../requests/interview-answer.ts";
 import { MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
 import { IssueSaidSchema, type IssuesSaid, type SaidOfIssue } from "./issues-answer.ts";
 
@@ -109,8 +108,8 @@ async function judgeWorthDoing(
     return dropAnswer(`the file ${repeatName(path)} is not on the trunk, and is not said to be new`);
   }
   const request = endWithReferenceToIssue(answer.request, number);
-  if (request.length > MAX_INTENT_CHARS) {
-    return dropAnswer(`its request and the reference to the issue pass ${MAX_INTENT_CHARS} characters`);
+  if (request.length > MAX_OWN_REQUEST_CHARS) {
+    return dropAnswer(`its request and the reference to the issue pass ${MAX_OWN_REQUEST_CHARS} characters`);
   }
   return { ...answer, request };
 }

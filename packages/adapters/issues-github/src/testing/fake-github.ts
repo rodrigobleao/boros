@@ -16,6 +16,7 @@ export type FakeIssue = {
   /** The texts of its comments, in the order they were written. */
   readonly comments: string[];
   readonly commentedBy: Map<number, string>;
+  readonly commentedAt: Map<number, string>;
   updatedAt: string;
 };
 
@@ -124,7 +125,7 @@ export class FakeGitHub {
   /** Someone opens an issue in a repository. Answers the issue, which a test may go on changing. */
   open(
     repository: string,
-    parts: Partial<Omit<FakeIssue, "number" | "comments" | "commentedBy">> = {},
+    parts: Partial<Omit<FakeIssue, "number" | "comments" | "commentedBy" | "commentedAt">> = {},
   ): FakeIssue {
     const issues = this.repositories.get(repository) ?? [];
     const issue: FakeIssue = {
@@ -141,6 +142,7 @@ export class FakeGitHub {
       ...parts,
       comments: [],
       commentedBy: new Map(),
+      commentedAt: new Map(),
     };
     this.repositories.set(repository, [...issues, issue]);
     return issue;
@@ -157,8 +159,9 @@ export class FakeGitHub {
 
   comment(issue: FakeIssue, by: string, text: string): void {
     issue.commentedBy.set(issue.comments.length, by);
-    issue.comments.push(text);
     issue.updatedAt = this.nextInstant();
+    issue.commentedAt.set(issue.comments.length, issue.updatedAt);
+    issue.comments.push(text);
   }
 
   /** The issues of a repository, the oldest first. */
@@ -240,7 +243,8 @@ export class FakeGitHub {
         status: 200,
         body: paged([...issue.comments.entries()], asked).map(([id, body]) => {
           const login = issue.commentedBy.get(id) ?? "the-account-of-boros";
-          return { id, body, user: { login } };
+          const created_at = issue.commentedAt.get(id) ?? issue.updatedAt;
+          return { id, body, user: { login }, created_at };
         }),
       };
     }

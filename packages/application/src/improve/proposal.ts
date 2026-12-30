@@ -1,11 +1,6 @@
 import { z } from "zod";
 import { describeHowToReadTrunk } from "../rounds/trunk-told.ts";
 
-/**
- * What a proposer answers: requests for work, or none. It is read leniently and fitted afterwards:
- * the name becomes the name of a stream, the intent is cut where an intent ends, and of the
- * evidence only the facts that were really given are kept.
- */
 export const ProposalsAnswerSchema = z.object({
   proposals: z.array(
     z.object({

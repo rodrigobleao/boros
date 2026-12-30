@@ -1,19 +1,20 @@
-import { describeParkReason, type Notice } from "@boros/application";
-import type { StreamId, Tier } from "@boros/kernel";
+import { describeParkReason, type Notice, START_OF_MARK_OF_BOROS } from "@boros/application";
+import { MAX_INTENT_CHARS, type StreamId, type Tier } from "@boros/kernel";
 import { AUTONOMY_LABEL } from "../constants.ts";
 
 /**
  * The mark of the comment that says an issue was taken. Whoever reads the issue does not see it.
  * boros looks for it before it writes, and writes nothing where it is.
  */
-export const TAKEN_MARK = "<!-- boros:taken -->";
+export const TAKEN_MARK = `${START_OF_MARK_OF_BOROS}taken -->`;
+export const TOO_LONG_MARK = `${START_OF_MARK_OF_BOROS}too-long -->`;
 
 /**
  * The mark of the comment that says how a stream ended. It names the notice, not the stream: a
  * stream that is taken up again ends again, and each end is said once.
  */
 export function markOf(notice: Notice): string {
-  return `<!-- boros:${notice.ending} ${notice.id} -->`;
+  return `${START_OF_MARK_OF_BOROS}${notice.ending} ${notice.id} -->`;
 }
 
 /**
@@ -23,7 +24,7 @@ export function markOf(notice: Notice): string {
 export function takenComment(stream: StreamId, autonomy?: Tier): string {
   return [
     `boros took this issue as the stream \`${stream}\`.`,
-    "It read the title, the text and the labels as they were then, and reads nothing that is written here later.",
+    "It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later.",
     ...(autonomy === undefined
       ? []
       : [
@@ -32,6 +33,13 @@ export function takenComment(stream: StreamId, autonomy?: Tier): string {
     "How the work ends is said here.",
   ].join(" ");
 }
+
+const LONGEST_REQUEST_CHARS = MAX_INTENT_CHARS.toLocaleString("en-US");
+
+export const TOO_LONG_COMMENT = [
+  `boros did not take this issue: its title, its text and the comments of whoever may ask for work have more than ${LONGEST_REQUEST_CHARS} characters together, the most that boros takes, and it cuts no request.`,
+  "Once they are shorter, boros takes it by itself.",
+].join(" ");
 
 /**
  * What may be done with a parked stream, by why it is parked. It is said for whoever wants to do

@@ -5,6 +5,7 @@ import {
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,
   MAX_GATE_NAME_CHARS,
+  MAX_INTENT_CHARS,
   MAX_NAMED_CLASHING_PATHS,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_STEPS,
@@ -13,7 +14,6 @@ import {
 import { filled, fullPlanOf } from "@boros/kernel/testing";
 import { expect, it } from "vitest";
 import { RunRequestSchema } from "../../agent/run-contract.ts";
-import { MAX_INTENT_CHARS } from "../../requests/interview-answer.ts";
 import { MAX_ROUND_CHARS } from "../analyst-brief.ts";
 import { writeLadderEndBrief } from "../ladder-end-brief.ts";
 

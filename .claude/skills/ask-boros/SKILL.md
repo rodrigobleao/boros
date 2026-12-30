@@ -12,7 +12,10 @@ the reviewer reads the change against your words. So the request is the whole co
 
 ### What the request holds
 
-One paragraph, at most `MAX_INTENT_CHARS` (2,000 characters, `packages/kernel/src/plan/plan.ts`):
+As much as the work needs, and no more: a request file or an issue may have up to `MAX_INTENT_CHARS`
+characters (200,000, `packages/kernel/src/plan/plan.ts`), an issue with its comments. It is never cut, and
+every agent of the work reads it whole. The 2,000 of `MAX_OWN_REQUEST_CHARS` are for what boros writes by
+itself as a request, such as the work for a stopped queue. It says:
 
 - **What is wrong or missing, and what shows it.** A fact, a command and what it prints, a line of a log.
 - **What must be true when the work is done, one sentence for each thing.** Work is most often sent back for
@@ -43,7 +46,9 @@ reads the repository as it is on the day it plans.
 ### An issue is a way to ask
 
 An issue of the forge becomes a request (record 0023), and what its page does not show is to be kept out of
-the intent (`docs/design/exits.md`): write it all where the page shows it. The log stays the truth: a stream is followed with `boros status` and `boros history`, not on the
+the intent (`docs/design/exits.md`): write it all where the page shows it. The comments of the people who may
+ask are part of the request as they stand when the issue is taken, so correct the text in a comment before
+that: what is written later is not read. The log stays the truth: a stream is followed with `boros status` and `boros history`, not on the
 issue.
 
 ### Where this comes from
@@ -53,7 +58,9 @@ skill collection, and the reviews and climbs of the ladder in `docs/measurements
 
 ## What the checks hold
 
-- An intent over its length: the schema of a request, `MAX_INTENT_CHARS`.
+- An intent over its length: the schema of a request, `MAX_INTENT_CHARS`. An issue over it is not taken, and is
+  told so in a comment.
+- A request of boros's own over 2,000 characters: `handleCommand`, `MAX_OWN_REQUEST_CHARS`.
 - A plan of more steps or assumptions than its limits: `MAX_STEPS`, `MAX_ASSUMPTIONS` in
   `packages/kernel/src/plan/plan.ts`.
 

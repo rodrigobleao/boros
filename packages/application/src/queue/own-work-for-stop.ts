@@ -11,7 +11,7 @@ import type { QueueStop } from "./queue-stop.ts";
 
 type Opener = Pick<Application, "clock" | "ids" | "policy" | "projects" | "startConditions">;
 
-// why: an intent that is too long is refused with the failure that made the stop, so its words and every line it quotes have to fit together; held by "fits what an intent holds with the longest names and the longest lines"
+// why: a request of its own that is too long is refused with the failure that made the stop, so its words and every line it quotes have to fit together; held by "fits what boros may ask of itself with the longest names and the longest lines"
 const MAX_QUOTED_LINE_CHARS = 180;
 
 const SAID_NOTHING = "It said nothing.";

@@ -187,7 +187,7 @@ describe("an issue that says by a label up to which tier its change enters the t
       expect(named.state).toBe("closed");
       expect(named.comments[0]).toBe(
         [
-          "boros took this issue as the stream `issue-2`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. The label `autonomy:T3` lets a change of up to T3 into the trunk by itself. How the work ends is said here.",
+          "boros took this issue as the stream `issue-2`. It read the title, the text, the labels and the comments of whoever may ask for work, as they were then, and reads nothing that is written here later. The label `autonomy:T3` lets a change of up to T3 into the trunk by itself. How the work ends is said here.",
           "",
           "<!-- boros:taken -->",
         ].join("\n"),
