@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { clipTo, refusalOf } from "../agent/ask-runtime.ts";
-import { MAX_FETCHES, WebAddressSchema } from "../agent/run-fetches.ts";
 import { oneLine } from "../shared/text.ts";
+import { clipTo, refusalOf } from "./ask-runtime.ts";
+import { MAX_FETCHES, WebAddressSchema } from "./run-fetches.ts";
 
 // why: a claim is handed on to the run that reads the code, so it is a sentence or two and never a page; held by "cuts a claim one character over its limit with a mark, and a quote to its first characters with none"
 export const MAX_RESEARCH_CLAIM_CHARS = 300;
@@ -24,6 +24,7 @@ export const ResearchAnswerSchema = z.object({
       claim: TextOnOneLineOrBlankSchema,
       address: TextOnOneLineOrBlankSchema,
       quote: TextOnOneLineOrBlankSchema,
+      question: z.number().optional(),
     }),
   ),
 });
@@ -74,8 +75,8 @@ function hasClaimQuoteAndWebAddress(finding: ResearchFinding): boolean {
 
 function cutFindingToLimits(finding: ResearchFinding): ResearchFinding {
   return {
+    ...finding,
     claim: clipTo(finding.claim, MAX_RESEARCH_CLAIM_CHARS),
-    address: finding.address,
     quote: finding.quote.slice(0, MAX_RESEARCH_QUOTE_CHARS),
   };
 }

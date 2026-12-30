@@ -9,18 +9,23 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { isolationFor, limitsOf } from "../agent/ask-runtime.ts";
+import type { z } from "zod";
+import { clip, isolationFor, limitsOf, refusalOf } from "../agent/ask-runtime.ts";
 import { tellWhetherModelIsMissing } from "../agent/missing-model.ts";
 import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts";
-import { PROPOSING } from "../agent/work.ts";
+import { isProposing, PROPOSING } from "../agent/work.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssuesReading } from "../reports/issue-answer.ts";
 import { endingOfLook, type Look } from "../reports/look.ts";
 import type { Reading } from "../reports/reading.ts";
+import type { WeekReading } from "../reports/week-reading.ts";
+import type { ResearchOfWeek } from "../reports/week-research.ts";
 import { type Asking, askingAfterUnansweredRun } from "../rounds/propose-route.ts";
 
 const MAX_ROUND_RUNS = 2;
+
+const NO_ANSWER = "The reader ended without the findings that were asked.";
 
 // why: that run says whether the other route is held too, and takes the place of none; held by "takes one run more than a proposer of one route, and never another"
 const RUNS_ON_OTHER_ROUTE = 1;
@@ -47,6 +52,8 @@ export type LastRunOfRound = RunOfRound & {
 export type WhatLookCameTo = {
   readonly opened: readonly StreamId[];
   readonly reading?: Reading;
+  readonly week?: WeekReading;
+  readonly research?: ResearchOfWeek;
   readonly issues?: IssuesReading;
 };
 
@@ -55,6 +62,30 @@ export function readLooksOfProject(
   { organization, id }: ProjectConfig,
 ): Promise<Look[]> {
   return app.store.transaction((tx) => tx.looksOf({ organization, project: id }));
+}
+
+export async function listReadingsUnderWay(
+  app: Pick<Application, "underWay">,
+  { id }: ProjectConfig,
+): Promise<string[]> {
+  const ofRounds = StreamIdSchema.parse(id);
+  const runs = (await app.underWay.list()).filter(({ ref }) => ref.stream === ofRounds && isProposing(ref));
+  return runs.map(({ ref }) => ref.id);
+}
+
+export function isRunOfRound(run: string, round: string): boolean {
+  return run.startsWith(`${PROPOSING}${round}-`);
+}
+
+export function hasRoundHadItsRuns(
+  { policy }: Pick<Application, "policy">,
+  looks: readonly Look[],
+  round: string,
+): boolean {
+  const endings = looks.filter(({ run }) => isRunOfRound(run, round)).map(({ ending }) => ending);
+  const goesToOtherRoute = endings.includes("postponed") && proposeRoutingOf(policy).whileHeld !== undefined;
+  const most = goesToOtherRoute ? MAX_ROUND_RUNS + RUNS_ON_OTHER_ROUTE : MAX_ROUND_RUNS;
+  return endings.includes("answered") || endings.length >= most;
 }
 
 export function recordLookWithoutRun(
@@ -76,7 +107,7 @@ export function recordLookWithoutRun(
   return app.store.transaction((tx) => tx.recordLook(look));
 }
 
-function nameRunOfRound(project: ProjectConfig, round: string, attempt: number): EffectRef {
+export function nameRunOfRound(project: ProjectConfig, round: string, attempt: number): EffectRef {
   return {
     stream: StreamIdSchema.parse(project.id),
     id: EffectIdSchema.parse(`${PROPOSING}${round}-${attempt}`),
@@ -165,4 +196,33 @@ export async function askInRounds(
     await recordRunThatOpenedNothing(app, project, ran);
     asking = next.asking;
   }
+}
+
+type AskingOfReader<Answer> = {
+  readonly question: QuestionOfRound;
+  readonly schema: z.ZodType<Answer>;
+  readonly notRead: string;
+};
+
+type SaidByReader<Answer> =
+  | { readonly kind: "answered"; readonly ran: RunOfRound; readonly answer: Answer }
+  | { readonly kind: "not_read"; readonly problems: readonly string[] };
+
+export async function askReaderOfWork<Answer>(
+  app: AskerInRounds,
+  project: ProjectConfig,
+  { question, schema, notRead }: AskingOfReader<Answer>,
+): Promise<SaidByReader<Answer>> {
+  const ran = await askInRounds(app, project, question);
+  const { ending } = ran.report;
+  if (ending.kind !== "answered") {
+    await recordRunThatOpenedNothing(app, project, ran);
+    return { kind: "not_read", problems: [`${notRead} ${clip(ending.why)}`] };
+  }
+  const answer = schema.safeParse(ending.answer);
+  if (!answer.success) {
+    await recordRunThatOpenedNothing(app, project, ran);
+    return { kind: "not_read", problems: [refusalOf(NO_ANSWER, answer.error)] };
+  }
+  return { kind: "answered", ran, answer: answer.data };
 }

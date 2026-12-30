@@ -1,5 +1,6 @@
 import { PlaceSchema } from "@boros/kernel";
 import { z } from "zod";
+import { MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
 
 // why: a quote of a page is found only in the text that holds it, and a report with every fetch at this size is still a file read at once; held by "takes a fetched text as long as its limit, and refuses one longer"
 export const MAX_FETCHED_TEXT_CHARS = 20_000;
@@ -44,4 +45,14 @@ function cutFetchedTextToLimit(fetch: FetchAsSeen): Fetch {
 
 export function fitFetchesToReport(fetches: readonly FetchAsSeen[]): Fetch[] {
   return fetches.filter(isFetchOfWebAddress).slice(0, MAX_FETCHES).map(cutFetchedTextToLimit);
+}
+
+export type WordsOfPage = { readonly address: string; readonly quote: string };
+
+export function isQuoteInAnsweredFetch({ address, quote }: WordsOfPage, fetches: readonly Fetch[]): boolean {
+  if (quote.length < MIN_QUOTE_CHARS) return false;
+  return fetches.some(
+    (fetch) =>
+      fetch.status === "answered" && fetch.address === address && oneLine(fetch.text).includes(quote),
+  );
 }

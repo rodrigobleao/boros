@@ -297,6 +297,11 @@ export const ProjectConfigSchema = z
       "A project that records its changes in pull requests names the program that hands over its secret, in remote.credentials.",
     path: ["pullRequests"],
   })
+  .refine(({ improve, checks }) => improve?.weekly?.checks === undefined || checks !== undefined, {
+    message:
+      "A weekly reading that names checks asks the forge about them, so the project says where they run, in checks.",
+    path: ["improve", "weekly", "checks"],
+  })
   .refine(({ container, gates }) => container === undefined || !gates.some((gate) => gate.unheld), {
     message:
       "An unheld gate runs on this machine with nothing holding it, so a project whose gates run in a container has none: leave out the container, or `unheld`.",

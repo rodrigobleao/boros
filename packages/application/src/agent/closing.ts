@@ -65,6 +65,8 @@ export function giveUpLongWaitsOnClosing(app: Application, closing: Closing): Ap
       judge: (project, commit) => closing.waitUntilClosing(() => checks.judge(project, commit, isGivenUp)),
       judgeTrunk: (project, commit) =>
         closing.waitUntilClosing(() => checks.judgeTrunk(project, commit, isGivenUp)),
+      listScheduledChecks: (project, asked) =>
+        closing.waitUntilClosing(() => checks.listScheduledChecks(project, asked)),
     },
   };
 }

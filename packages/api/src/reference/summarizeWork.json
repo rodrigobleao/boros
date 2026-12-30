@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/summary",
   "operation": {
     "operationId": "summarizeWork",
-    "summary": "Lists what boros did over the last days: what reached the trunk, the checks that refuse the trunk by itself now and the streams that wait for it, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, and what it consumed.",
+    "summary": "Lists what boros did over the last days: what reached the trunk, the checks that refuse the trunk by itself now and the streams that wait for it, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, what the weekly readings found with what pages of the web say of how others solve it and how the checks of the week ended, and what it consumed.",
     "parameters": [
       {
         "name": "project",
@@ -908,6 +908,565 @@
                     },
                     "required": ["kind", "count"],
                     "additionalProperties": false
+                  }
+                },
+                "weeklyReadings": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "quiet"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "until": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "checks": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "told"
+                                  },
+                                  "each": {
+                                    "type": "array",
+                                    "items": {
+                                      "oneOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "passed"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "refused"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "did_not_run"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "why": {
+                                              "type": "string",
+                                              "enum": ["no_machine", "cancelled"]
+                                            }
+                                          },
+                                          "required": ["kind", "name", "why"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "not_ended"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "not_found"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": ["kind", "each"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "not_told"
+                                  },
+                                  "why": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "why"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["kind", "since", "until"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "read"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "until": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "checks": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "told"
+                                  },
+                                  "each": {
+                                    "type": "array",
+                                    "items": {
+                                      "oneOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "passed"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "refused"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "did_not_run"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "why": {
+                                              "type": "string",
+                                              "enum": ["no_machine", "cancelled"]
+                                            }
+                                          },
+                                          "required": ["kind", "name", "why"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "not_ended"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "type": "string",
+                                              "const": "not_found"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["kind", "name"],
+                                          "additionalProperties": false
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": ["kind", "each"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "not_told"
+                                  },
+                                  "why": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "why"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "streams": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "wentWorst": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "stream": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                },
+                                "timesTheMiddle": {
+                                  "type": "number"
+                                },
+                                "personActs": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["stream", "timesTheMiddle", "personActs"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "wentWell": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "stream": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                },
+                                "timesTheMiddle": {
+                                  "type": "number"
+                                },
+                                "personActs": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["stream", "timesTheMiddle", "personActs"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "streams": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "maxLength": 64,
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                  }
+                                },
+                                "happened": {
+                                  "type": "string"
+                                },
+                                "quote": {
+                                  "type": "string"
+                                },
+                                "cause": {
+                                  "type": "string"
+                                },
+                                "certainty": {
+                                  "type": "string",
+                                  "enum": ["certain", "guess"]
+                                },
+                                "belongsTo": {
+                                  "type": "string",
+                                  "enum": ["request", "plan", "project_code", "boros", "outside"]
+                                },
+                                "mended": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "none"
+                                        }
+                                      },
+                                      "required": ["kind"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "stream"
+                                        },
+                                        "stream": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                        }
+                                      },
+                                      "required": ["kind", "stream"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "commit"
+                                        },
+                                        "commit": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["kind", "commit"],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                },
+                                "proposal": {
+                                  "type": "object",
+                                  "properties": {
+                                    "change": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "string",
+                                      "enum": ["small", "large"]
+                                    },
+                                    "number": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["change", "size", "number"],
+                                  "additionalProperties": false
+                                },
+                                "mayBeWrong": {
+                                  "type": "string"
+                                },
+                                "knownFrom": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "question": {
+                                  "type": "string"
+                                },
+                                "research": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "answered"
+                                        },
+                                        "pagesSay": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "claim": {
+                                                "type": "string"
+                                              },
+                                              "quote": {
+                                                "type": "string"
+                                              },
+                                              "address": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": ["claim", "quote", "address"],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": ["kind", "pagesSay"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "failed"
+                                        },
+                                        "why": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["kind", "why"],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "not_yet"
+                                        }
+                                      },
+                                      "required": ["kind"],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "streams",
+                                "happened",
+                                "quote",
+                                "cause",
+                                "certainty",
+                                "belongsTo",
+                                "mended",
+                                "mayBeWrong"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "unexplained": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                            }
+                          },
+                          "trends": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "string",
+                                  "enum": [
+                                    "streams",
+                                    "merged",
+                                    "mergedAtFirstTry",
+                                    "parked",
+                                    "sessions",
+                                    "attempts",
+                                    "refusals",
+                                    "reviews",
+                                    "clashes",
+                                    "personActs",
+                                    "workedMs",
+                                    "waitedMs",
+                                    "costMicroUsd",
+                                    "pastForecast"
+                                  ]
+                                },
+                                "went": {
+                                  "type": "string",
+                                  "enum": ["better", "worse"]
+                                },
+                                "was": {
+                                  "type": "number"
+                                },
+                                "wasUntil": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "is": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": ["number", "went", "was", "wasUntil", "is"],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "since",
+                          "until",
+                          "streams",
+                          "wentWorst",
+                          "wentWell",
+                          "findings",
+                          "unexplained",
+                          "trends"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "readings": {
@@ -1930,6 +2489,7 @@
                 "installation",
                 "signals",
                 "signalsLeftOut",
+                "weeklyReadings",
                 "readings",
                 "consumed"
               ],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_CHECKS_OF_WEEK } from "../improve.ts";
 import { ProjectConfigSchema } from "../project.ts";
 
 const shop = { id: "shop", organization: "acme", repository: "/data/shop.git" };
@@ -32,6 +33,43 @@ describe("how much boros may ask of a project by itself", () => {
   });
 });
 
+describe("the checks that the reading of a week tells of", () => {
+  const forge = {
+    remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
+    checks: { repository: "acme/shop" },
+  };
+  const readOf = (checks: unknown, more: object = forge) =>
+    ProjectConfigSchema.safeParse({ ...shop, ...more, improve: { weekly: { checks } } });
+  const manyNames = (count: number) => Array.from({ length: count }, (_, index) => `check ${index}`);
+
+  it("are those that the project names, from one to twenty, and none when it names none", () => {
+    expect(readOf(["audit", "whole tests"]).data?.improve?.weekly?.checks).toEqual(["audit", "whole tests"]);
+    expect(readOf(manyNames(MAX_CHECKS_OF_WEEK)).success).toBe(true);
+    expect(MAX_CHECKS_OF_WEEK).toBe(20);
+    expect(improveOf({ weekly: {} }).data?.improve?.weekly).not.toHaveProperty("checks");
+  });
+
+  it.each([
+    ["no check", []],
+    ["more checks than twenty", manyNames(MAX_CHECKS_OF_WEEK + 1)],
+    ["a check with no name", [""]],
+    ["a name alone", "audit"],
+  ])("are refused when the project names %s", (_what, checks) => {
+    expect(readOf(checks).success).toBe(false);
+  });
+
+  it("are refused in a project that says nowhere where its checks run", () => {
+    const { error } = readOf(["audit"], {});
+    expect(error?.issues).toMatchObject([
+      {
+        path: ["improve", "weekly", "checks"],
+        message:
+          "A weekly reading that names checks asks the forge about them, so the project says where they run, in checks.",
+      },
+    ]);
+  });
+});
+
 describe("the hour at which the work of a project is read", () => {
   it.each(["00:00", "09:59", "19:30", "20:05", "23:59"])("is what the project says: %s", (hour) => {
     expect(improveOf({ at: hour }).data?.improve?.at).toBe(hour);
@@ -58,4 +96,37 @@ describe("the hour at which the work of a project is read", () => {
       },
     ]);
   });
+});
+
+describe("the day and the hour at which the week of a project is read", () => {
+  const weeklyOf = (weekly: unknown) => improveOf({ weekly });
+
+  it("are of no project that does not say weekly, and a Monday at no hour of its own when it says no more", () => {
+    expect(improveOf({}).data?.improve?.weekly).toBeUndefined();
+    expect(weeklyOf({}).data?.improve).toEqual({ perDay: 1, open: 1, ...HOUR, weekly: { day: "monday" } });
+  });
+
+  it.each(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"])(
+    "are what the project says: %s",
+    (day) => {
+      expect(weeklyOf({ day, at: "23:59" }).data?.improve?.weekly).toEqual({ day, at: "23:59" });
+    },
+  );
+
+  it.each([
+    ["a day that there is not", { day: "Monday" }],
+    ["a zone of its own", { zone: "UTC" }],
+    ["yes alone", true],
+  ])("are refused when it says %s", (_what, weekly) => {
+    expect(weeklyOf(weekly).success).toBe(false);
+  });
+
+  it.each(["24:00", "7:00", " 07:00"])(
+    "are refused, with how to write it, at no time of a day: %j",
+    (hour) => {
+      expect(weeklyOf({ at: hour }).error?.issues.map(({ message }) => message)).toEqual([
+        "The hour of the weekly reading is written HH:MM, on a day of 24 hours, as 07:00.",
+      ]);
+    },
+  );
 });

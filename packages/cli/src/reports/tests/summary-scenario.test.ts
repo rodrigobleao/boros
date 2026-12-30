@@ -60,9 +60,9 @@ describe("the summary of a project, asked of the command line", () => {
       const lines = day.stdout.trimEnd().split("\n");
       expect(windowOf(lines[0])).toBe(DAY_MS);
       expect(lines[1]).toBe("signals: none");
-      expect(lines[2]).toBe("daily readings: none");
-      expect(lines[3]).toBe("reached the trunk:");
-      expect(lines[4]).toMatch(
+      expect(lines.slice(2, 4)).toEqual(["weekly readings: none", "daily readings: none"]);
+      expect(lines[4]).toBe("reached the trunk:");
+      expect(lines[5]).toMatch(
         /^ {2}books \(Sell books in the shop\.\) {2}commit [0-9a-f]{10}, trunk not read after it$/,
       );
       expect(lines.at(-1)).toMatch(/^consumed: .* in 1 sessions$/);
