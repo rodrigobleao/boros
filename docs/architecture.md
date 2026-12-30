@@ -161,7 +161,7 @@ The rows are the order of the folders, from the top.
 | 4    | `runs`         | The run that carries out a step: its answer and its use case                                      |
 | 5    | `gates`        | The rounds of gates, the checks at the remote, and what each of them refused                      |
 | 6    | `briefs`       | The brief of a step, and the passages that several briefs share                                   |
-| 6    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
+| 6    | `installation` | The checkup, the disk, the places, the code and the updates of boros, the processes left behind   |
 | 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
 | 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
 | 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
@@ -2274,7 +2274,7 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps six more things beside the log, which the log does not say.
+It keeps seven more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -2307,6 +2307,12 @@ The orders of two scopes are apart, and so are an order and a stopped queue: giv
 What holds for a project is a pause when its own order or the one of the installation is one, and else each drain of the two, so a stream passes two drains only when each lets it start.
 An order that cannot be read holds as a pause and can be lifted, since leaving it out would start what the owner held back; its scope and its instants are in columns of their own, so they are known of it too.
 What an order holds back is under "The orders to drain and to pause".
+The seventh is two facts of the whole installation and of no project, in a table of their own, `facts_of_places`, by `packages/application/src/installation/kept-places.ts`: the state of the places, and the last check of this machine that ran out of time.
+The state of the places is how many are open, the last reading of the machine, since when the readings agree and when the number last moved, as `KeptPlacesSchema` of the kernel describes it; the check is its round, by its stream and its effect, and the instant.
+Each is one row that the next one replaces, and writing one leaves the other as it was.
+The round that is kept, noted again as after a crash, keeps its first instant, so that an old check does not look new.
+A fact that cannot be read is as one that was never kept.
+Nothing writes either of them yet.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

@@ -198,6 +198,13 @@ export const A_NOTICE_OF_AN_ORDER_NOT_TAKEN = `
 alter table orders_to_hold_back add column last_notice_not_taken_at integer check (last_notice_not_taken_at >= 0);
 `;
 
+export const THE_FACTS_OF_PLACES = `
+create table facts_of_places (
+  fact text primary key not null,
+  body text not null
+) strict;
+`;
+
 export const MIGRATIONS: readonly string[] = [
   FIRST_TABLES,
   WHO_ASKED_WHAT,
@@ -213,6 +220,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_OPEN_TROUBLES,
   THE_ORDERS_TO_HOLD_BACK,
   A_NOTICE_OF_AN_ORDER_NOT_TAKEN,
+  THE_FACTS_OF_PLACES,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

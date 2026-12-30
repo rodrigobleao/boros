@@ -11,6 +11,7 @@ import {
   type Origin,
   type PendingEffect,
   type PlacedEvent,
+  type PlacesKeeper,
   type QueueStop,
   type RecordedCommand,
   type RefusalOfUpdateRead,
@@ -30,6 +31,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { keepChecksOnTrunksIn } from "./checks-on-trunks.ts";
+import { keepFactsOfPlacesIn } from "./facts-of-places.ts";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { keepOrdersToHoldBackIn } from "./orders-to-hold-back.ts";
@@ -42,7 +44,7 @@ const CountRowSchema = z.object({ failures: z.number() });
 
 class SqliteTransaction
   extends OpenTroublesInDatabase
-  implements Omit<WorkTransaction, keyof (CheckOnTrunkKeeper & OrderToHoldBackKeeper)>
+  implements Omit<WorkTransaction, keyof (CheckOnTrunkKeeper & OrderToHoldBackKeeper & PlacesKeeper)>
 {
   hasCommand(id: CommandId): boolean {
     return this.db.prepare("select 1 from commands where id = ?").get(id) !== undefined;
@@ -250,7 +252,11 @@ export class SqliteStore implements WorkStore {
     return this.turns.take(async () => {
       this.db.exec("begin immediate");
       try {
-        const besideTheLog = { ...keepChecksOnTrunksIn(this.db), ...keepOrdersToHoldBackIn(this.db) };
+        const besideTheLog = {
+          ...keepChecksOnTrunksIn(this.db),
+          ...keepOrdersToHoldBackIn(this.db),
+          ...keepFactsOfPlacesIn(this.db),
+        };
         const value = await work(Object.assign(new SqliteTransaction(this.db), besideTheLog));
         this.db.exec("commit");
         return value;

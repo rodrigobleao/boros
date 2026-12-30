@@ -27,7 +27,7 @@ import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
 import type { CheckOnTrunkKeeper, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
 import type { Examinable } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
-import type { InstallationRecordKeeper } from "./installation/installation.ts";
+import type { InstallationKeeper } from "./installation/installation-keeper.ts";
 import type { Cursor, PlacedEvent } from "./log/cursor.ts";
 import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
@@ -106,7 +106,7 @@ export type Awaitable<Value> = Value | Promise<Value>;
 
 /** What the application may do to the store inside one transaction. */
 export interface WorkTransaction
-  extends InstallationRecordKeeper,
+  extends InstallationKeeper,
     QueueStopKeeper,
     CheckOnTrunkKeeper,
     OpenTroubleKeeper,

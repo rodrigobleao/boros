@@ -93,6 +93,12 @@ export {
   type StartOfBoros,
 } from "./installation/installation.ts";
 export {
+  type CheckOutOfTime,
+  CheckOutOfTimeSchema,
+  isRoundOfCheckNoted,
+  type PlacesKeeper,
+} from "./installation/kept-places.ts";
+export {
   type IssueFound,
   IssueFoundSchema,
   type IssuesFound,
