@@ -5,7 +5,7 @@ import { type Finding, type ProjectConfig, ProjectConfigSchema } from "@boros/ap
 import { ProjectIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GitCheckup } from "../checkup.ts";
-import { gitOutput } from "../shared/git.ts";
+import { gitOutput, gitOutputWithFilesAllowed } from "../shared/git.ts";
 import { createRemote, createRepository, pushedElsewhere } from "../testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-checkup-"));
@@ -58,7 +58,12 @@ describe("a look at the remote of a project", () => {
   it("says that the trunk here is behind, once the commits of the remote were read", async () => {
     const remote = await createRemote(folder, repository);
     await pushedElsewhere(folder, remote, "prices.txt", "12\n");
-    await gitOutput(repository, ["fetch", "--quiet", remote, "+refs/heads/main:refs/boros/remote/main"]);
+    await gitOutputWithFilesAllowed(repository, [
+      "fetch",
+      "--quiet",
+      remote,
+      "+refs/heads/main:refs/boros/remote/main",
+    ]);
     const [, found] = await lookAt(shop({ remote: { url: remote } }));
     expect(found).toEqual(
       remoteOk(
@@ -81,7 +86,12 @@ describe("a look at the remote of a project", () => {
   it("is wrong when each holds what the other does not, and names both commits to the command line", async () => {
     const remote = await createRemote(folder, repository);
     const theirs = await pushedElsewhere(folder, remote, "prices.txt", "12\n");
-    await gitOutput(repository, ["fetch", "--quiet", remote, "+refs/heads/main:refs/boros/remote/main"]);
+    await gitOutputWithFilesAllowed(repository, [
+      "fetch",
+      "--quiet",
+      remote,
+      "+refs/heads/main:refs/boros/remote/main",
+    ]);
     const ours = await pushedElsewhere(folder, repository, "stock.txt", "3\n");
 
     const [, found] = await lookAt(shop({ remote: { url: remote, branch: "main" } }));

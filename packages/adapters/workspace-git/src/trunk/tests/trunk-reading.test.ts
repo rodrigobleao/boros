@@ -5,7 +5,7 @@ import { type ProjectConfig, ProjectConfigSchema, type Troubles } from "@boros/a
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
-import { gitOutput } from "../../shared/git.ts";
+import { gitOutput, gitOutputWithFilesAllowed } from "../../shared/git.ts";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "../../testing/index.ts";
 import { REBASE_RETRIES } from "../rebase.ts";
 
@@ -168,12 +168,12 @@ describe("a file as the trunk has it", () => {
   it("is a program too, and never a link, which only names another place", async () => {
     const copy = join(folder, "linking");
     mkdirSync(copy);
-    await gitOutput(copy, ["clone", "--quiet", alone.repository, "."]);
+    await gitOutputWithFilesAllowed(copy, ["clone", "--quiet", alone.repository, "."]);
     chmodSync(join(copy, "prices.txt"), 0o755);
     symlinkSync("README.md", join(copy, "link.md"));
     await gitOutput(copy, ["add", "--all"]);
     await gitOutput(copy, ["commit", "--quiet", "--message", "Add a link"]);
-    await gitOutput(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+    await gitOutputWithFilesAllowed(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
 
     expect(await workspaces.trunkFile(alone, "prices.txt")).toBe("20\n");
     expect(await workspaces.trunkFile(alone, "link.md")).toBeUndefined();

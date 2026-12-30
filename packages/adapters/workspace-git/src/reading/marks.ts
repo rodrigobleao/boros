@@ -2,6 +2,7 @@ import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { MarkLeft } from "@boros/application";
 import { z } from "zod";
+import { readIfThere } from "../shared/absence.ts";
 import { type Bound, outputInside } from "../shared/git.ts";
 
 /**
@@ -62,11 +63,7 @@ export async function forgetMarked(checkout: Bound): Promise<void> {
 }
 
 async function textOf(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return undefined;
-  }
+  return readIfThere(readFile(path, "utf8"));
 }
 
 /**
@@ -94,7 +91,7 @@ async function markedIn(checkout: Bound): Promise<string[]> {
 /** The text of a file of the working tree, or nothing when it is no longer a file there. */
 async function fileText(checkout: Bound, path: string): Promise<string | undefined> {
   const file = join(checkout.workTree, path);
-  const stats = await lstat(file).catch(() => undefined);
+  const stats = await readIfThere(lstat(file));
   return stats?.isFile() ? textOf(file) : undefined;
 }
 

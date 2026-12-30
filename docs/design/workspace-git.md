@@ -59,7 +59,7 @@ Constants, in `constants.ts`, new:
 Git and its settings:
 
 - Every call gets, besides what `git.ts:33-50` and `:118-125` give today: no external diff program (`diff.external` empty), a submodule shown in a diff by its commits alone (`diff.submodule=short`), and no protocol (`protocol.allow=never`).
-- A call that reaches a remote (`runGitReachingRemote`, `remote.ts:113`, and the listing of the look, `checkup.ts:182`) is allowed `https`, `ssh` and `file` again: the forms an address may have (`packages/application/src/project/project.ts:49`).
+- A call that reaches a remote (`runGitReachingRemote`, `remote.ts:113`, and the listing of the look, `checkup.ts:182`) is allowed the protocol of the address of that remote again, and no other: `https`, `ssh` or `file`, by the forms an address may have (`packages/application/src/project/project.ts:49`).
 - A `catch` answers a value that a test can see, and answers "it is not there" only for absence: `git.ts:176`, `at-work.ts:65`, `marks.ts:67`, `checkout.ts:17`.
 
 A repository with submodules:
@@ -80,7 +80,7 @@ A repository with submodules:
 | The trunk beside a branch | Passed as its `Ref`                                                 | Two values of one brand in a row could still be swapped                                                             | `replant.ts:66-71`; `rebase.ts:165-170`     | Cheap                                                                                                  |
 | The two modules           | The orders of the port, and the checkout of a stream made ready     | They are the two things the file does; the second is 96 lines with a state of its own                               | `git-workspaces.ts:60-182`                  | Cheap                                                                                                  |
 | The queue of turns        | The application's `Turns`, one for each repository                  | The adapter wrote the same queue a second time                                                                      | `turns.ts:7-15`; `repository-turns.ts:3-10` | Cheap                                                                                                  |
-| The protocols             | None, but `https`, `ssh` and `file` on a call that reaches a remote | boros fetches and pushes, so not all can be refused; a call that reaches no remote needs none                       | Record 0021; `project.ts:49`                | Cheap                                                                                                  |
+| The protocols             | None, but the one of the address, on a call that reaches the remote | boros fetches and pushes, so not all can be refused; a call that reaches no remote needs none                       | Record 0021; `project.ts:49`                | Cheap                                                                                                  |
 | A setting left out        | No empty command for each filter and driver                         | The repository is out of reach of every run, and the look calls a repository `wrong` when its settings name one     | `checkup.ts:102-134`; record 0013           | Cheap                                                                                                  |
 | `ps` in `at-work.ts`      | Stays `/bin/ps`                                                     | It is a whole path already                                                                                          | `at-work.ts:13`                             | Cheap                                                                                                  |
 
@@ -109,8 +109,8 @@ A repository with submodules:
   Its issue names files of the command line and the charter, and whether a repository has submodules is asked of git, which a look runs only through `GitLook`, leaving no record where it is started (`checkup.ts:20-38`).
   So the finding is in `checkup.ts` of this adapter, which is T2 since the line of 2026-12-24, and the unit is T2 as its issue expects.
 - **Whether `protocol.allow=never` breaks a call that reaches no remote.**
-  Nobody ran it.
-  `#2020` has a test for each setting; a setting that breaks such a call is taken out and named in the threat model.
+  It breaks one: the clone of a bundle, by which the command line restores a backup.
+  So the git that this adapter hands to other packages is allowed `file`, and no setting is taken out.
 - **How many reasons `#2027` holds.**
   The adapter has 276 comments in its source and 197 in its tests, and by the sample of the plan one in five gives a reason; the issue names four files.
   The unit reads every file, and is cut again by file if one request cannot hold it.

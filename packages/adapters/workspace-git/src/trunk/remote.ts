@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectConfig, subjectOfMomentaryTroubles, type Troubles } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { isAncestor } from "../candidate/checkout.ts";
-import { branchRef, type GitResult, git, gitOutput } from "../shared/git.ts";
+import { allowProtocolAlone, branchRef, type GitResult, git, gitOutput } from "../shared/git.ts";
 import type { Retries } from "./rebase.ts";
 
 /** Where a project is kept besides the repository of boros: the address, and the branch that is the trunk there. */
@@ -104,6 +104,21 @@ export function lowestSpeedVariables(limits: RemoteLimits = REMOTE_LIMITS): Reco
   };
 }
 
+const PROTOCOLS_NAMED_BY_A_SCHEME = ["https", "http", "ssh", "file"];
+const NO_PROTOCOL = "";
+
+const ADDRESS_NAMING_A_HELPER = /^[A-Za-z0-9][A-Za-z0-9+.-]*::/;
+const ADDRESS_WITH_A_SCHEME = /^([A-Za-z0-9][A-Za-z0-9+.-]*):\/\//;
+const ADDRESS_OF_HOST_AND_PATH = /^[^-/:][^/:]*:/;
+
+export function protocolOfAddress(address: string): string {
+  if (ADDRESS_NAMING_A_HELPER.test(address)) return NO_PROTOCOL;
+  const scheme = ADDRESS_WITH_A_SCHEME.exec(address)?.[1];
+  if (scheme !== undefined)
+    return PROTOCOLS_NAMED_BY_A_SCHEME.find((known) => known === scheme) ?? NO_PROTOCOL;
+  return ADDRESS_OF_HOST_AND_PATH.test(address) ? "ssh" : "file";
+}
+
 /** Runs a git that works with the remote of a project. */
 function runGitReachingRemote(
   repository: string,
@@ -112,7 +127,11 @@ function runGitReachingRemote(
   limits: RemoteLimits = REMOTE_LIMITS,
 ): Promise<GitResult> {
   const settings = credentialSettings(remote);
-  const reach = { ...reachOf(process.env, limits), ...lowestSpeedVariables(limits) };
+  const reach = {
+    ...reachOf(process.env, limits),
+    ...lowestSpeedVariables(limits),
+    ...allowProtocolAlone(protocolOfAddress(remote.url)),
+  };
   // unobservable: duration: a test would wait ten minutes to see the longer time
   return git(repository, [...settings, ...args], undefined, reach, REMOTE_TIMEOUT_MS);
 }

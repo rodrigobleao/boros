@@ -5,7 +5,7 @@ import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { type CommitId, CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
-import { git, gitOutput } from "../../shared/git.ts";
+import { git, gitOutput, gitOutputWithFilesAllowed } from "../../shared/git.ts";
 import { branchesOf, commitAt, createRepository, fileAt } from "../../testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-reviewed-"));
@@ -69,7 +69,7 @@ describe("a commit that a review read", () => {
     const elsewhere = join(folder, "elsewhere.git");
     await gitOutput(folder, ["init", "--quiet", "--bare", elsewhere]);
     const wanted = [`${REVIEWED}/${rejected}:refs/heads/rejected`, `${REVIEWED}/${fix}:refs/heads/fix`];
-    await gitOutput(elsewhere, ["fetch", "--quiet", project.repository, ...wanted]);
+    await gitOutputWithFilesAllowed(elsewhere, ["fetch", "--quiet", project.repository, ...wanted]);
     expect(await commitAt(elsewhere, "rejected")).toBe(rejected);
     expect(await fileAt(elsewhere, "rejected", "model.txt")).toBe("a book");
     expect(await commitAt(elsewhere, "fix")).toBe(fix);

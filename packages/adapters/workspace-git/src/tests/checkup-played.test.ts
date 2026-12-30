@@ -119,7 +119,7 @@ describe("a look at git, with a git that a test plays", () => {
           url,
           "refs/heads/live",
         ],
-        reach: reachOf(process.env),
+        reach: { ...reachOf(process.env), GIT_ALLOW_PROTOCOL: "https" },
       },
     ]);
     const asked = git.calls.map((call) => call.args.join(" "));

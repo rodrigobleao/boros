@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { ProjectConfig } from "@boros/application";
-import { MS_PER_MINUTE } from "@boros/kernel";
+import { type ProjectConfig, saidBy } from "@boros/application";
+import { isAbsence, MS_PER_MINUTE } from "@boros/kernel";
 
 /** No git operation of boros on a local repository should take longer than this. */
 const GIT_TIMEOUT_MS = 2 * MS_PER_MINUTE;
@@ -42,12 +42,22 @@ const NO_PROGRAMS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=fal
  * of the repository of boros says so, as `reset` and `merge` then do.
  */
 const NOT_INSIDE = {
-  GIT_CONFIG_COUNT: "2",
   GIT_CONFIG_KEY_0: "diff.ignoreSubmodules",
   GIT_CONFIG_VALUE_0: "all",
   GIT_CONFIG_KEY_1: "submodule.recurse",
   // unobservable: encoding: git takes a value that was cut to nothing for a no as well
   GIT_CONFIG_VALUE_1: "false",
+};
+
+const SETTINGS_NO_FILE_OVERRIDES = {
+  GIT_CONFIG_COUNT: "5",
+  ...NOT_INSIDE,
+  GIT_CONFIG_KEY_2: "protocol.allow",
+  GIT_CONFIG_VALUE_2: "never",
+  GIT_CONFIG_KEY_3: "diff.submodule",
+  GIT_CONFIG_VALUE_3: "short",
+  GIT_CONFIG_KEY_4: "diff.external",
+  GIT_CONFIG_VALUE_4: "",
 };
 
 /** How the program is named in the folders of a `PATH`. */
@@ -124,7 +134,7 @@ function environment(
     // A repository may say that a remote holds the objects it lacks, and git then fetches one by
     // itself with the program named for that remote. The repository of boros lacks none.
     GIT_NO_LAZY_FETCH: "1",
-    ...NOT_INSIDE,
+    ...SETTINGS_NO_FILE_OVERRIDES,
     GIT_AUTHOR_NAME: AUTHOR_NAME,
     GIT_AUTHOR_EMAIL: AUTHOR_EMAIL,
     GIT_COMMITTER_NAME: AUTHOR_NAME,
@@ -152,7 +162,17 @@ export type GitResult = {
   readonly output: string;
   /** The status that git ended with when it failed. Nothing when it succeeded, or was ended before it said one. */
   readonly status: number | string | null | undefined;
+  readonly notOnRecord?: string;
 };
+
+function writeRecordAtWork(record: string): Pick<GitResult, "notOnRecord"> {
+  try {
+    writeFileSync(record, "");
+    return {};
+  } catch (failure) {
+    return isAbsence(failure) ? {} : { notOnRecord: saidBy(failure) };
+  }
+}
 
 /**
  * Runs git and answers whether it succeeded. For questions whose answer is the exit status. `more`
@@ -172,16 +192,14 @@ export function git(
   const options = { cwd, env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
     const child = execFile(program, [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
-      rmSync(record, { force: true });
+      // why: a removal from a folder that may not be entered throws, and the call would never answer; held by "answers why it is not on record when the folder of records may not be entered"
+      if (written.notOnRecord === undefined) rmSync(record, { force: true });
       const status = error?.code;
-      resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim(), status });
+      const output = error ? `${stdout}${stderr}`.trim() : stdout.trim();
+      resolve({ ok: !error, output, status, ...written });
     });
     const record = join(bound?.gitDir ?? cwd, AT_WORK, `${child.pid}${STARTED_BY}${process.pid}`);
-    try {
-      writeFileSync(record, "");
-    } catch {
-      // No folder for it: this is not a place where boros keeps what is at work.
-    }
+    const written = writeRecordAtWork(record);
   });
 }
 
@@ -195,6 +213,15 @@ export async function gitOutput(
   const result = await git(cwd, args, bound, more);
   if (!result.ok) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.output}`);
   return result.output;
+}
+
+// why: a protocol that the file of a repository allows by its name beats the setting given on every call, and no file beats this variable; held by "is reached by the protocol of its own address, and by no other that the repository puts in its place and allows"
+export function allowProtocolAlone(protocol: string): Record<string, string> {
+  return { GIT_ALLOW_PROTOCOL: protocol };
+}
+
+export function gitOutputWithFilesAllowed(cwd: string, args: readonly string[]): Promise<string> {
+  return gitOutput(cwd, args, undefined, allowProtocolAlone("file"));
 }
 
 /**

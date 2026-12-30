@@ -203,7 +203,7 @@ The rows are the order of the folders, from the top.
 | 2    | `trunk`      | The trunk and the remote: the reading of both, the rebase, the replanting and the offer               |
 | 3    | `candidate`  | What a checkout holds: the candidate the gates judge, its shelf, and the repositories inside it       |
 | 4    | `reading`    | What is read of the work: the changes, the patch, the export, the marks of a clash, the code of boros |
-| 5    | `shared`     | Small helpers of no subject: git itself, the turns of a repository, the removal of a folder           |
+| 5    | `shared`     | Small helpers of no subject: git itself, absence, the turns of a repository, the removal of a folder  |
 | none | `scenarios`  | Tests that drive several subjects together                                                            |
 | none | `testing`    | The repositories that tests make, and what a stream left in them                                      |
 | none | `tests`      | The tests of the loose files                                                                          |
@@ -1740,6 +1740,7 @@ When someone else got there first, the stream goes on top of their work and back
 boros keeps how far it knows the branch of the remote to have gone, moved when it reads the remote and when the remote takes a commit of boros.
 A trunk that is ahead of the remote is sent there, unless the remote is behind that point: then the owner moved the branch back, as to force out a bad commit, and the trunk of boros follows it back instead, which is told as a trouble once.
 The secret of the remote is handed to git by a program that the project names, and is written nowhere.
+A git that reaches the remote may use the protocol of its address and no other, and every other git of the adapter may use none.
 Record 0021 says why.
 
 ## Work that is asked in an issue
@@ -2522,9 +2523,10 @@ Everything boros knows is in the store, so the process may be killed and started
   A move that goes on being refused, or a folder that cannot follow, fails the order, and says what git said.
 
 - Every git that boros starts leaves a file for as long as it runs, in the data of the workspace or of the repository it works in, named by its process and by the boros that started it.
+  One whose file cannot be written goes on all the same, and its answer says why; a place that has no folder of those files, as one that is no repository of boros, is no such failure.
   The first time a boros works in a repository, and in each workspace, it reads those files.
   A git whose boros is gone is ended and waited for, until the system no longer knows it, and only then are the locks removed that such a git may have left.
-  One that will not end fails the order, which names the place and the process: boros does not work beside it.
+  One that will not end fails the order, which names the place and the process, and what the system said when it refused to end it: boros does not work beside it.
   A git whose boros is still there is left alone, as the one of a backup that runs meanwhile.
   The workspaces can be told, when they are built, that another boros may be at work in the same repositories: then no lock is removed on what the workspaces of a repository share, which is its packed names, its trunk and the names of reviewed commits, since a git of the other may hold it.
   A git whose boros is gone is still ended then, and the locks on a workspace and on the names of its stream are still removed.
@@ -2533,6 +2535,11 @@ Everything boros knows is in the store, so the process may be killed and started
 - That is done once for each place.
   A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.
   Only a stream that is discarded and has no workspace has the locks on its names removed each time, since no git works on the names of a stream that has none.
+
+- A failure of the system is not read as an absence.
+  A workspace, its link, the record of a replanting and a file it left marked are absent when the system says that they are not there, or that a file stands where a folder over them was, since a run may settle a clash so.
+  The list of the workspaces of a repository is absent only when it is missing.
+  Any other failure to read one of them fails the order before anything is removed, and the next order that comes finds the work that no seal took.
 
 - What changes what the workspaces of a repository share, their list or the trunk, waits for its turn in the boros that does it: one at a time for each repository, in the order they were asked.
   Work inside one workspace needs no turn.

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { whileShut } from "../../testing/shut-paths.ts";
 import { git } from "../git.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-git-call-"));
@@ -33,6 +34,21 @@ async function soon(folder: string): Promise<string[]> {
     await new Promise((done) => setTimeout(done, 5));
   }
   return readdirSync(folder);
+}
+
+async function expectReasonWhenRecordsHaveMode(mode: number): Promise<void> {
+  const { place, atWork } = keeping(`refusing-${mode}`);
+  const notOnRecord = expect.stringMatching(
+    new RegExp(`^EACCES: permission denied, open '${atWork}/[1-9][0-9]*\\.${process.pid}'$`),
+  );
+  const askGitForBoth = async () => {
+    const printed = await git(place, ["-c", "alias.both=!echo printed; echo said >&2", "both"]);
+    expect(printed).toStrictEqual({ ok: true, output: "printed", status: undefined, notOnRecord });
+    const failed = await git(place, ["-c", "alias.fail=!echo said >&2; exit 3", "fail"]);
+    expect(failed).toStrictEqual({ ok: false, output: "said", status: 3, notOnRecord });
+  };
+  await whileShut(atWork, askGitForBoth, mode);
+  expect(readdirSync(atWork)).toEqual([]);
 }
 
 describe("a call to git", () => {
@@ -83,6 +99,22 @@ describe("a call to git", () => {
     call.letGo();
     await going;
     expect(readdirSync(data.atWork)).toEqual([]);
+  });
+
+  it("answers why it is not on record when the folder of records takes no file", async () => {
+    await expectReasonWhenRecordsHaveMode(0o500);
+  });
+
+  it("answers why it is not on record when the folder of records may not be entered", async () => {
+    await expectReasonWhenRecordsHaveMode(0o000);
+  });
+
+  it("answers nothing of a record where there is no folder of records", async () => {
+    const place = join(root, "no-records");
+    mkdirSync(place);
+    const printed = await git(place, ["-c", "alias.say=!echo printed", "say"]);
+    expect(printed).toStrictEqual({ ok: true, output: "printed", status: undefined });
+    expect(readdirSync(place)).toEqual([]);
   });
 
   it("fetches by itself no object that a repository lacks, with the program that the repository names for a remote", async () => {

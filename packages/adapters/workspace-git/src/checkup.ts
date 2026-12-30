@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import type { Examinable, Finding, Installed, ProjectConfig } from "@boros/application";
 import { MS_PER_SECOND } from "@boros/kernel";
-import { branchRef, type GitResult, git } from "./shared/git.ts";
-import { credentialSettings, type Remote, reachOf, remoteOf } from "./trunk/remote.ts";
+import { allowProtocolAlone, branchRef, type GitResult, git } from "./shared/git.ts";
+import { credentialSettings, protocolOfAddress, type Remote, reachOf, remoteOf } from "./trunk/remote.ts";
 
 /**
  * The oldest git that boros works with. A stream that the trunk left behind is put on top of it
@@ -31,7 +31,7 @@ export type GitLook = (
 ) => Promise<GitResult>;
 
 const look: GitLook = (args, reach) => {
-  // unobservable: duration: the remote of a test is a folder, which needs nothing of the machine and answers at once
+  // unobservable: duration: a test would wait twenty seconds to see the shorter time
   const [more, timeoutMs] = reach === undefined ? [] : [reach, REMOTE_LOOK_TIMEOUT_MS];
   // unobservable: fence: the record that git leaves where it is started is gone when git ends, so no test sees where that was
   return git(NOWHERE, args, undefined, more, timeoutMs);
@@ -102,6 +102,14 @@ function howToMake(project: ProjectConfig): string {
 const PROGRAMS_ON_FILES =
   "^(filter\\..+\\.(clean|smudge|process)|diff\\..+\\.(textconv|command)|diff\\.external|merge\\..+\\.driver)$";
 
+const SCOPE_END = "\t";
+const GIVEN_ON_THE_CALL = `command${SCOPE_END}`;
+
+function settingsNamedByFiles(listedWithScopes: string): string {
+  const ofFiles = listedWithScopes.split("\n").filter((line) => !line.startsWith(GIVEN_ON_THE_CALL));
+  return ofFiles.map((line) => line.slice(line.indexOf(SCOPE_END) + 1)).join("\n");
+}
+
 /** Whether the bare repository of a project is there, with its trunk, and names no program to run on files. */
 async function repositoryOf(run: GitLook, project: ProjectConfig): Promise<Finding> {
   const about = { name: "repository", project: project.id, where: project.repository };
@@ -120,14 +128,14 @@ async function repositoryOf(run: GitLook, project: ProjectConfig): Promise<Findi
         "Name in `repository` a bare repository that boros owns, never the folder or the data of a working copy.",
     };
   }
-  const named = ["config", "--name-only", "--get-regexp", PROGRAMS_ON_FILES];
-  const programs = await inRepository(run, project, named);
-  if (programs.output !== "") {
+  const named = ["config", "--show-scope", "--name-only", "--get-regexp", PROGRAMS_ON_FILES];
+  const programs = settingsNamedByFiles((await inRepository(run, project, named)).output);
+  if (programs !== "") {
     return {
       ...about,
       status: "wrong",
       seen: "The configuration of the repository names a program that git runs on the files of a workspace.",
-      said: programs.output,
+      said: programs,
       advice:
         "Take those settings out of the `config` of the repository. A file of the workspace says which files go through such a program, an agent writes that file, and boros runs git outside every sandbox.",
     };
@@ -179,7 +187,8 @@ async function standing(
 async function remoteLook(run: GitLook, project: ProjectConfig, remote: Remote): Promise<Finding> {
   const about = { name: "remote", project: project.id };
   const wanted = ["ls-remote", "--", remote.url, branchRef(remote.branch)];
-  const listed = await run([...credentialSettings(remote), ...wanted], reachOf(process.env));
+  const reach = { ...reachOf(process.env), ...allowProtocolAlone(protocolOfAddress(remote.url)) };
+  const listed = await run([...credentialSettings(remote), ...wanted], reach);
   if (!listed.ok) {
     return {
       ...about,

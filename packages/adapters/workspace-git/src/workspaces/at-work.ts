@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ProjectConfig } from "@boros/application";
-import { isAbsence } from "@boros/kernel";
+import { type ProjectConfig, saidBy } from "@boros/application";
+import { failedWith, isAbsence } from "@boros/kernel";
 import { CANDIDATE_INDEX_LOCK } from "../candidate/candidate.ts";
 import { REVIEWED_PREFIX } from "../reading/reviewed.ts";
 import { AT_WORK, branchRef, STARTED_BY } from "../shared/git.ts";
@@ -18,6 +18,8 @@ const GIT = "git";
 
 /** The signal that ends a process whatever it is doing. Nobody waits for what such a git would answer. */
 const ENDED_AT_ONCE = "SIGKILL";
+
+const NO_SUCH_PROCESS_CODE = "ESRCH";
 
 /** What git adds to the name of a file while it holds it. A git that was ended leaves it behind. */
 export const LOCK_SUFFIX = ".lock";
@@ -61,16 +63,20 @@ function isGit(pid: string): Promise<boolean> {
 
 /** Ends a git that nobody waits for, and answers once the system no longer knows it. Fails when it does not go. */
 async function end(place: string, pid: string, waits: Retries): Promise<void> {
+  let refusal = "";
   try {
     process.kill(Number(pid), ENDED_AT_ONCE);
-  } catch {
-    // It ended by itself in the meantime.
+  } catch (failure) {
+    if (failedWith(failure, NO_SUCH_PROCESS_CODE)) return;
+    refusal = ` The system said: ${saidBy(failure)}`;
   }
   for (const wait of waits.pausesMs) {
     await waits.pause(wait);
     if (!(await isGit(pid))) return;
   }
-  throw new Error(`A git that an earlier boros left at work in ${place} could not be ended: process ${pid}.`);
+  throw new Error(
+    `A git that an earlier boros left at work in ${place} could not be ended: process ${pid}.${refusal}`,
+  );
 }
 
 export async function namesInFolderIfThere(folder: string): Promise<string[]> {

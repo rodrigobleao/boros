@@ -80,6 +80,66 @@ describe("a git at work in a repository where another boros may be at work", () 
   });
 });
 
+describe("a git left at work that the signal does not end", () => {
+  let orphan: ChildProcess;
+  let record: string;
+  let lock: string;
+  let waited: number[];
+
+  beforeEach(async () => {
+    await boros().trunkHead(project);
+    orphan = await startGitThatStaysAtWork();
+    record = onRecord(repository, orphan, await gone());
+    [lock = ""] = locked([join(repository, "packed-refs.lock")]);
+    waited = [];
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  function answerSignalWith(answer: () => true): void {
+    const kill = process.kill.bind(process);
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) =>
+      signal === "SIGKILL" && pid === orphan.pid ? answer() : kill(pid, signal),
+    );
+  }
+
+  function refuseSignalWith(code: string): void {
+    answerSignalWith(() => {
+      throw Object.assign(new Error(`kill ${code}`), { code, syscall: "kill" });
+    });
+  }
+
+  function borosWithShortWaits(): GitWorkspaces {
+    const pause = async (ms: number) => {
+      waited.push(ms);
+    };
+    const waits = { pausesMs: [20, 100], pause };
+    return new GitWorkspaces(join(folder, "workspaces"), undefined, undefined, waits);
+  }
+
+  it.each([
+    [
+      "with what the system said when it refused the signal",
+      () => refuseSignalWith("EPERM"),
+      " The system said: kill EPERM",
+    ],
+    ["with no more words when the system took the signal", () => answerSignalWith(() => true), ""],
+  ])("fails the order %s, and its record and the locks stay", async (_name, playSignal, added) => {
+    playSignal();
+    const stays = `A git that an earlier boros left at work in ${repository} could not be ended: process ${orphan.pid}.`;
+    await expect(borosWithShortWaits().trunkHead(project)).rejects.toThrow(new Error(`${stays}${added}`));
+    expect(waited).toEqual([20, 100]);
+    expect([record, lock].map((file) => existsSync(file))).toEqual([true, true]);
+  });
+
+  it("is no failure when the system knows no such process: the order goes on, and waits for nothing", async () => {
+    refuseSignalWith("ESRCH");
+    await borosWithShortWaits().trunkHead(project);
+    expect(waited).toEqual([]);
+    expect([record, lock].map((file) => existsSync(file))).toEqual([false, false]);
+  });
+});
+
 describe("a git that a dead boros left at work in the workspace of a stream that is discarded", () => {
   it("is ended first, also when the folder of the workspace is gone", async () => {
     const { path } = await boros().prepare(project, stream);

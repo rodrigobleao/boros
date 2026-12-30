@@ -5,7 +5,7 @@ import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
-import { gitOutput } from "../../shared/git.ts";
+import { gitOutput, gitOutputWithFilesAllowed } from "../../shared/git.ts";
 import {
   commitAt,
   createRemote,
@@ -161,7 +161,12 @@ describe("a stream of a project that is kept somewhere else", () => {
     const verified = await work("model.txt", "a book");
     const before = await commitAt(project.repository, "main");
     // As when boros died between the two moves: the remote has the commit, the trunk of boros not yet.
-    await gitOutput(project.repository, ["push", "--quiet", remote, `${verified}:refs/heads/main`]);
+    await gitOutputWithFilesAllowed(project.repository, [
+      "push",
+      "--quiet",
+      remote,
+      `${verified}:refs/heads/main`,
+    ]);
     expect(await commitAt(project.repository, "main")).toBe(before);
 
     expect(await workspaces.integrate(project, first, verified)).toEqual({

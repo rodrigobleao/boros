@@ -161,6 +161,33 @@ describe("a look at git, on this machine", () => {
     ]);
   });
 
+  const nameInItsOwnFile = (name: string) => gitOutput(repository, ["config", name, "a-program"]);
+
+  async function nameInAFileItIncludes(name: string): Promise<void> {
+    const included = join(folder, "included");
+    await gitOutput(repository, ["config", "--file", included, name, "a-program"]);
+    await gitOutput(repository, ["config", "include.path", included]);
+  }
+
+  async function nameInItsWorktreeFile(name: string): Promise<void> {
+    await gitOutput(repository, ["config", "extensions.worktreeConfig", "true"]);
+    await gitOutput(repository, ["config", "--worktree", name, "a-program"]);
+  }
+
+  it.each([
+    ["its own file", nameInItsOwnFile],
+    ["a file that it includes", nameInAFileItIncludes],
+    ["its config.worktree", nameInItsWorktreeFile],
+  ])("is wrong when %s names a program, the one that compares every file among them", async (_file, name) => {
+    const [sound] = await lookAt(shop());
+    expect(sound?.status).toBe("ok");
+
+    await name("diff.external");
+    await name("filter.planted.smudge");
+    const [found] = await lookAt(shop());
+    expect(found).toMatchObject({ status: "wrong", said: "diff.external\nfilter.planted.smudge" });
+  });
+
   it("takes an empty repository when the trunk comes from a remote, and not when it has none", async () => {
     const empty = join(folder, "empty.git");
     await gitOutput(folder, ["init", "--bare", "--quiet", "--initial-branch=main", empty]);

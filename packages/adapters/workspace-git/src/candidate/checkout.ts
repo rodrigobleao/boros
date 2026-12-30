@@ -1,7 +1,8 @@
 import { existsSync, lstatSync } from "node:fs";
 import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, isAbsence } from "@boros/kernel";
+import { readIfThere } from "../shared/absence.ts";
 import { type Bound, branchRef, git, gitOutput, outputInside } from "../shared/git.ts";
 
 /** The file that ties a workspace to its data in the repository. */
@@ -12,11 +13,7 @@ export const REGISTRY = "worktrees";
 export const LINK_PATH_FILE = "gitdir";
 
 export async function realPathIfThere(path: string): Promise<string | undefined> {
-  try {
-    return await realpath(path);
-  } catch {
-    return undefined;
-  }
+  return readIfThere(realpath(path));
 }
 
 /**
@@ -27,9 +24,13 @@ export async function checkoutAt(repository: string, path: string): Promise<Boun
   const wanted = await realPathIfThere(path);
   if (wanted === undefined) return undefined;
   const registry = join(repository, REGISTRY);
-  const names = await readdir(registry).catch(() => []);
+  const names = await readdir(registry).catch((failure: unknown): string[] => {
+    // why: a file in the place of the registry says nothing of the workspaces, and one taken for missing is made anew over its work; held by "fails the order when a file stands in the place of the registry, and keeps the work"
+    if (isAbsence(failure)) return [];
+    throw failure;
+  });
   for (const name of names) {
-    const link = (await readFile(join(registry, name, LINK_PATH_FILE), "utf8").catch(() => "")).trim();
+    const link = ((await readIfThere(readFile(join(registry, name, LINK_PATH_FILE), "utf8"))) ?? "").trim();
     if (link !== "" && (await realPathIfThere(dirname(link))) === wanted) {
       return { gitDir: join(registry, name), workTree: path };
     }

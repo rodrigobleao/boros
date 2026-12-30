@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { findGit, gitOutput } from "../shared/git.ts";
+import { findGit, gitOutput, gitOutputWithFilesAllowed } from "../shared/git.ts";
 
 /**
  * Creates a bare repository with one commit on `main` that holds the given files, the way boros
@@ -19,7 +19,7 @@ export async function createRepository(root: string, files: Record<string, strin
   }
   await gitOutput(seed, ["add", "--all"]);
   await gitOutput(seed, ["commit", "--quiet", "--message", "Start the project"]);
-  await gitOutput(root, ["clone", "--quiet", "--bare", seed, repository]);
+  await gitOutputWithFilesAllowed(root, ["clone", "--quiet", "--bare", seed, repository]);
   return repository;
 }
 
@@ -49,7 +49,7 @@ export function branchesOf(repository: string, pattern: string): Promise<string>
 /** A second bare repository that holds what the first one holds: the place where a project is kept. */
 export async function createRemote(root: string, repository: string): Promise<string> {
   const remote = join(root, "remote.git");
-  await gitOutput(root, ["clone", "--quiet", "--bare", repository, remote]);
+  await gitOutputWithFilesAllowed(root, ["clone", "--quiet", "--bare", repository, remote]);
   return remote;
 }
 
@@ -66,11 +66,11 @@ export async function pushedElsewhere(
 ): Promise<string> {
   const copy = join(root, "elsewhere");
   await rm(copy, { recursive: true, force: true });
-  await gitOutput(root, ["clone", "--quiet", "--branch", "main", remote, copy]);
+  await gitOutputWithFilesAllowed(root, ["clone", "--quiet", "--branch", "main", remote, copy]);
   await writeFile(join(copy, file), content);
   await gitOutput(copy, ["add", "--all"]);
   await gitOutput(copy, ["commit", "--quiet", "--message", `Change ${file} elsewhere`]);
-  await gitOutput(copy, ["push", "--quiet", "origin", `HEAD:refs/heads/${branch}`]);
+  await gitOutputWithFilesAllowed(copy, ["push", "--quiet", "origin", `HEAD:refs/heads/${branch}`]);
   return gitOutput(copy, ["rev-parse", "HEAD"]);
 }
 

@@ -5,7 +5,7 @@ import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
-import { git, gitOutput } from "../../shared/git.ts";
+import { git, gitOutput, gitOutputWithFilesAllowed } from "../../shared/git.ts";
 import { commitAt, commitLikeARun, createRepository, watchingGit } from "../../testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-shelf-refusals-"));
@@ -65,10 +65,10 @@ function notShelved(why: string): RegExp {
 async function withALibrary(): Promise<string> {
   const copy = join(folder, "copy");
   const at = await commitAt(project.repository, "refs/heads/main");
-  await gitOutput(folder, ["clone", "--quiet", project.repository, copy]);
+  await gitOutputWithFilesAllowed(folder, ["clone", "--quiet", project.repository, copy]);
   await gitOutput(copy, ["update-index", "--add", "--cacheinfo", `160000,${at},vendor/library`]);
   await gitOutput(copy, ["commit", "--quiet", "--message", "Add a library"]);
-  await gitOutput(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+  await gitOutputWithFilesAllowed(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
   return at;
 }
 
@@ -130,7 +130,7 @@ describe("a workspace that is not shelved, and says why", () => {
     await midway();
     // The run fetches the library where the project keeps it, at the commit the project names, and works in it.
     const library = join(path, "vendor", "library");
-    await gitOutput(path, ["clone", "--quiet", project.repository, library]);
+    await gitOutputWithFilesAllowed(path, ["clone", "--quiet", project.repository, library]);
     await gitOutput(library, ["checkout", "--quiet", "--detach", at]);
     writeFileSync(join(library, "README.md"), "changed inside, in no commit\n");
 
