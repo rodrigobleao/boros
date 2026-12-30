@@ -18,7 +18,7 @@ const EXPECTED_ANSWER = {
           intent: {
             type: "string",
             description:
-              "The request, as its owner would write it: what is wrong, where the facts show it, what must be true afterwards, and how tests hold that",
+              "The request, as its owner would write it: what is wrong, where the facts show it, what must be true afterwards, and how tests hold that. Aim at 2000 characters: passing that refuses nothing, and 8000 is the most: a longer one is dropped",
           },
           evidence: {
             type: "array",

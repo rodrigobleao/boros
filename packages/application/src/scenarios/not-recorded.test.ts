@@ -6,6 +6,7 @@ import {
   type StreamCommand,
   StreamEventSchema,
   StreamIdSchema,
+  TARGET_OWN_REQUEST_CHARS,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { handleCommand, NotRecorded } from "../log/handle-command.ts";
@@ -120,7 +121,7 @@ describe("an event or an effect that could not be read again", () => {
 });
 
 describe("a request that boros makes of itself", () => {
-  const asLongAsItMayBe = "x".repeat(2_000);
+  const asLongAsItMayBe = "x".repeat(8_000);
 
   it("is refused when boros asks it of itself in one character more than it may", async () => {
     const app = testApplication({});
@@ -133,6 +134,13 @@ describe("a request that boros makes of itself", () => {
     );
     expect(await heldBy(app)).toEqual({ events: [], effects: [], open: [] });
     expect((await openOwn(app, stream, ["a fact"], asLongAsItMayBe)).kind).toBe("accepted");
+  });
+
+  it("is taken whole when boros asks it of itself in more than it aims at", async () => {
+    const app = testApplication({});
+    const intent = "x".repeat(TARGET_OWN_REQUEST_CHARS + 1);
+    expect((await openOwn(app, stream, ["a fact"], intent)).kind).toBe("accepted");
+    expect((await historyOf(app, stream))[0]?.body).toMatchObject({ type: "StreamOpened", intent });
   });
 
   it("is held to that length alone: a person may ask in more, and boros plans what they asked", async () => {

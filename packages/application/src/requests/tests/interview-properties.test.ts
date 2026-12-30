@@ -110,12 +110,12 @@ const answersOfEverySize: fc.Arbitrary<GivenInterviewAnswer> = fc
   .map(givenInterviewAnswer);
 
 const answersWithAnIntentAroundItsLimit: fc.Arbitrary<GivenInterviewAnswer> = fc
-  .record({ statements: fc.integer({ min: 1, max: 6 }), whyChars: fc.integer({ min: 192, max: 196 }) })
+  .record({ statements: fc.integer({ min: 14, max: 26 }), whyChars: fc.integer({ min: 172, max: 176 }) })
   .map(({ statements, whyChars }) => {
     const full = "w".repeat(300);
     const work = {
       behaviour: Array.from({ length: statements }, () => full),
-      decided: Array.from({ length: 6 - statements }, () => givenInterviewPoint({ taken: full })),
+      decided: Array.from({ length: 26 - statements }, () => givenInterviewPoint({ taken: full })),
     };
     const unit = givenInterviewUnit({ why: "w".repeat(whyChars), holds: idsOf(work) });
     return givenInterviewAnswer({ ...work, units: [unit] });
@@ -159,7 +159,7 @@ function causesToRefuse(answer: GivenInterviewAnswer): string[] {
     ...(units.length === 0 && work > 0 ? ["units (an answer with no unit"] : []),
     ...units.flatMap((unit, index) => [
       ...(unit.holds.some((id) => !known.includes(id)) ? [`units.${index}.holds (the unit`] : []),
-      ...(intentExpectedOf(unit, answer).length > 2_000 ? [`units.${index} (the intent`] : []),
+      ...(intentExpectedOf(unit, answer).length > 8_000 ? [`units.${index} (the intent`] : []),
     ]),
   ];
 }
@@ -270,14 +270,14 @@ describe("the intent of any unit", () => {
         const intents = answer.units.map((unit) => buildIntentOfUnit(unit, answer));
         expect(intents).toEqual(given.units.map((unit) => intentExpectedOf(unit, given)));
         for (const intent of intents) {
-          expect(intent.length).toBeLessThanOrEqual(2_000);
+          expect(intent.length).toBeLessThanOrEqual(8_000);
           expect(intent).not.toContain(MARK_OF_WHAT_NO_INTENT_HOLDS);
           lengths.add(intent.length);
         }
       }),
       RUNS_THAT_MEET_A_FULL_INTENT,
     );
-    expect(Math.max(...lengths)).toBe(2_000);
+    expect(Math.max(...lengths)).toBe(8_000);
   });
 });
 

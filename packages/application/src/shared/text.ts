@@ -1,9 +1,11 @@
-import type { Instant } from "@boros/kernel";
+import { type Instant, MAX_OWN_REQUEST_CHARS, TARGET_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { z } from "zod";
 
 export const OWN_STREAM_PREFIX = "improve-";
 
 const MAX_FITTED_NAME_CHARS = 40;
+
+export const HOW_LONG_A_REQUEST_IS = `Aim at ${TARGET_OWN_REQUEST_CHARS} characters: passing that refuses nothing, and ${MAX_OWN_REQUEST_CHARS} is the most`;
 
 // why: a shorter quote is found in almost any text, and says nothing of which one was meant; held by "makes a judgment of a quote just under the least length, and keeps one exactly on it"
 export const MIN_QUOTE_CHARS = 12;

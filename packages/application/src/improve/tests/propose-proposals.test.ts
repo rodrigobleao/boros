@@ -1,4 +1,4 @@
-import { MAX_OWN_REQUEST_CHARS, type StreamCommand } from "@boros/kernel";
+import { MAX_OWN_REQUEST_CHARS, type StreamCommand, TARGET_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "../../log/handle-command.ts";
 import { openedAs } from "../../log/history.ts";
@@ -11,6 +11,8 @@ import { spoil } from "../../testing/unreadable.ts";
 import { zodSays } from "../../testing/zod-says.ts";
 import { ProposalsAnswerSchema } from "../proposal.ts";
 import { propose } from "../propose.ts";
+
+const END_OF_INTENT = " It is done when a test holds it.";
 
 describe("a proposal that tries to say up to which tier its change enters the trunk by itself", () => {
   it("opens a stream that names none, and is held to what boros may let in of its own work", async () => {
@@ -85,6 +87,16 @@ describe("a proposal that does not become a stream", () => {
       "The proposal improve-made-up was dropped: it quotes no fact of what boros measured.",
       "The proposal improve-vague was dropped: it quotes no fact of what boros measured.",
     ]);
+  });
+
+  it("asks one character more than boros may ask of itself, and is told with its length while another opens", async () => {
+    const tooLong = "x".repeat(MAX_OWN_REQUEST_CHARS + 1);
+    const found = await dropped([proposal("long", [PARKED], tooLong), proposal("short", [REFUSED])]);
+    expect(found.opened).toEqual([id("improve-short")]);
+    expect(found.problems).toEqual([
+      "The proposal improve-long was dropped: its request has 8001 characters, and the most is 8000.",
+    ]);
+    expect(await historyOf(found.app, id("improve-long"))).toEqual([]);
   });
 
   it("has a name that names nothing", async () => {
@@ -235,13 +247,24 @@ describe("a proposal that becomes a stream", () => {
     expect(await propose(app, project)).toEqual(opened("improve-keyed"));
   });
 
-  it("asks as much as boros may ask of itself, and is cut there with a mark", async () => {
-    const { app, project } = await measured({}, [proposal("long", [PARKED], "x".repeat(3_000))]);
-    await propose(app, project);
+  it.each([
+    ["as much as boros may ask of itself", MAX_OWN_REQUEST_CHARS],
+    ["more than a request aims at", TARGET_OWN_REQUEST_CHARS + 1],
+  ])("asks %s, and opens whole", async (_what, chars) => {
+    const intent = `${"x".repeat(chars - END_OF_INTENT.length)}${END_OF_INTENT}`;
+    const { app, project } = await measured({}, [proposal("long", [PARKED], intent)]);
+    expect(await propose(app, project)).toEqual(opened("improve-long"));
 
     const [first] = await historyOf(app, id("improve-long"));
-    const intent = first?.body.type === "StreamOpened" ? first.body.intent : "";
-    expect(intent).toHaveLength(MAX_OWN_REQUEST_CHARS);
-    expect(intent.endsWith("xxx [cut]")).toBe(true);
+    expect(first?.body).toMatchObject({ type: "StreamOpened", intent });
+  });
+
+  it("is measured after its keys are replaced, and opens when only the key made it too long", async () => {
+    const filler = "x".repeat(MAX_OWN_REQUEST_CHARS - TEXT_WITH_MARK.length);
+    const { app, project } = await measured({}, [proposal("keyed", [PARKED], `${TEXT_WITH_KEY}${filler}`)]);
+    expect(await propose(app, project)).toEqual(opened("improve-keyed"));
+
+    const [first] = await historyOf(app, id("improve-keyed"));
+    expect(first?.body).toMatchObject({ intent: `${TEXT_WITH_MARK}${filler}` });
   });
 });

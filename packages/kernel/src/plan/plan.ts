@@ -15,8 +15,11 @@ export const MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS = 20_000;
 // why: an issue is taken whole, so this holds the longest title and text of GitHub, 65,792 characters, and twice as much again of comments; held by "holds the longest issue of GitHub with twice as much again of comments"
 export const MAX_INTENT_CHARS = 200_000;
 
-// why: nobody reads what boros asks of itself before it is worked on, so it is one paragraph; held by "is refused when boros asks it of itself in one character more than it may"
-export const MAX_OWN_REQUEST_CHARS = 2_000;
+// why: a protection alone, since a request that needs more than it aims at loses nothing below this; held by "is refused when boros asks it of itself in one character more than it may"
+export const MAX_OWN_REQUEST_CHARS = 8_000;
+
+// why: advice to whoever writes a request, and no check refuses one for passing it; held by "is taken whole when boros asks it of itself in more than it aims at"
+export const TARGET_OWN_REQUEST_CHARS = 2_000;
 
 /** What a run or a gate says about itself. The detail stays in a file, not in the event log. */
 export const MAX_SUMMARY_CHARS = 500;

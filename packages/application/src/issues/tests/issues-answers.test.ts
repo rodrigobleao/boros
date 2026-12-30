@@ -1,4 +1,4 @@
-import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
+import { MAX_OWN_REQUEST_CHARS, TARGET_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import {
   MAX_QUOTE_OF_ISSUE_ANSWER_CHARS,
@@ -241,8 +241,8 @@ describe("what a reader says of an issue, when a proof does not hold", () => {
     ],
     [
       "a request with no room for its reference",
-      () => worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS) }),
-      "its request and the reference to the issue pass 2000 characters",
+      () => worthDoing({ request: "x".repeat(MAX_OWN_REQUEST_CHARS - "\n\nRefs #1".length + 1) }),
+      "its request and the reference to the issue pass 8000 characters",
     ],
   ])("is dropped, and the issue is not known: %s", async (_what, answerAt, why) => {
     const { problems, first } = await readTwoIssues(answerAt, { better: "Sell maps.", why: "So." });
@@ -256,8 +256,11 @@ describe("what a reader says of an issue, when a proof does not hold", () => {
     expect(first?.answer).toMatchObject({ kind: "out_of_date", proof: { quote: "sells a book" } });
   });
 
-  it("keeps a request exactly as long as an intent may be", async () => {
-    const request = `${"x".repeat(MAX_OWN_REQUEST_CHARS - "Refs #1".length)}Refs #1`;
+  it.each([
+    ["exactly as long as a request may be", MAX_OWN_REQUEST_CHARS],
+    ["longer than a request aims at", TARGET_OWN_REQUEST_CHARS + 1],
+  ])("keeps whole a request %s", async (_what, chars) => {
+    const request = `${"x".repeat(chars - "Refs #1".length)}Refs #1`;
     const { first } = await readTwoIssues(() => worthDoing({ request }));
     expect(first?.answer).toMatchObject({ kind: "worth_doing", request });
   });

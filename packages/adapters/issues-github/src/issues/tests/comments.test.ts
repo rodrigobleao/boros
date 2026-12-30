@@ -5,18 +5,18 @@ import {
   markOf,
   overComment,
   TAKEN_MARK,
-  TOO_LONG_COMMENT,
   TOO_LONG_MARK,
   takenComment,
+  writeTooLongComment,
 } from "../comments.ts";
 
 const stream = "issue-12";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 describe("what boros writes in an issue, word for word", () => {
-  it("says of an issue that is too long how much boros takes, that it cuts nothing, and what gets it taken", () => {
-    expect(TOO_LONG_COMMENT).toBe(
-      "boros did not take this issue: its title, its text and the comments of whoever may ask for work have more than 200,000 characters together, the most that boros takes, and it cuts no request. Once they are shorter, boros takes it by itself.",
+  it("says of an issue that is too long how long it is, how much boros takes, that it cuts nothing, and what gets it taken", () => {
+    expect(writeTooLongComment(200_001)).toBe(
+      "boros did not take this issue: its title, its text and the comments of whoever may ask for work have 200,001 characters together, the most that boros takes is 200,000, and it cuts no request. Once they are shorter, boros takes it by itself.",
     );
   });
 

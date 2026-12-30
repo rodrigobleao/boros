@@ -1,4 +1,4 @@
-import { ActorIdSchema, CommandIdSchema, StreamIdSchema } from "@boros/kernel";
+import { ActorIdSchema, CommandIdSchema, MAX_INTENT_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { ProjectConfig } from "../project/project.ts";
 import type { Inbox } from "../service/inbox.ts";
@@ -13,7 +13,7 @@ export type InboxUnderTest = {
   ask(title: string, body: string): void | Promise<void>;
   /** How many times that place was written that a request was taken. */
   written(): number | Promise<number>;
-  toldTooLong(): number | Promise<number>;
+  lengthsToldTooLong(): readonly number[] | Promise<readonly number[]>;
 };
 
 /**
@@ -82,19 +82,20 @@ export function describeInbox(name: string, make: () => InboxUnderTest | Promise
       expect(await written()).toBe(2);
     });
 
-    it("is written once that a request is too long, however many times it is asked to say so, and that says nothing of taking it", async () => {
-      const { inbox, project, ask, written, toldTooLong } = await make();
+    it("is written once that a request is too long and how long it is, also when its length changed since, and that says nothing of taking it", async () => {
+      const { inbox, project, ask, written, lengthsToldTooLong } = await make();
       await ask("Sell books", "A model for a book.");
       await ask("Sell maps", "");
       const [books, maps] = await inbox.waiting(project);
       if (!books || !maps) throw new Error("The requests do not wait.");
 
-      await inbox.tellTooLong(project, books);
-      await inbox.tellTooLong(project, books);
-      expect(await toldTooLong()).toBe(1);
+      await inbox.tellTooLong(project, books, MAX_INTENT_CHARS + 1);
+      await inbox.tellTooLong(project, books, MAX_INTENT_CHARS + 1);
+      await inbox.tellTooLong(project, books, MAX_INTENT_CHARS + 2);
+      expect(await lengthsToldTooLong()).toEqual([MAX_INTENT_CHARS + 1]);
       expect(await written()).toBe(0);
-      await inbox.tellTooLong(project, maps);
-      expect(await toldTooLong()).toBe(2);
+      await inbox.tellTooLong(project, maps, MAX_INTENT_CHARS + 3);
+      expect(await lengthsToldTooLong()).toEqual([MAX_INTENT_CHARS + 1, MAX_INTENT_CHARS + 3]);
       await inbox.acknowledge(project, books);
       expect(await written()).toBe(1);
     });

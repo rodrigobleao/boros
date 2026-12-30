@@ -14,8 +14,10 @@ the reviewer reads the change against your words. So the request is the whole co
 
 As much as the work needs, and no more: a request file or an issue may have up to `MAX_INTENT_CHARS`
 characters (200,000, `packages/kernel/src/plan/plan.ts`), an issue with its comments. It is never cut, and
-every agent of the work reads it whole. The 2,000 of `MAX_OWN_REQUEST_CHARS` are for what boros writes by
-itself as a request, such as the work for a stopped queue. It says:
+every agent of the work reads it whole. Aim at 2,000 characters (`TARGET_OWN_REQUEST_CHARS`): passing that
+refuses nothing, so keep every condition of done even when it takes more. Two limits protect, and are no size
+to aim at: `MAX_OWN_REQUEST_CHARS` (8,000) for what boros and its agents write, and `MAX_INTENT_CHARS` for
+what a person asks. A request says:
 
 - **What is wrong or missing, and what shows it.** A fact, a command and what it prints, a line of a log.
 - **What must be true when the work is done, one sentence for each thing.** Work is most often sent back for
@@ -60,7 +62,8 @@ skill collection, and the reviews and climbs of the ladder in `docs/measurements
 
 - An intent over its length: the schema of a request, `MAX_INTENT_CHARS`. An issue over it is not taken, and is
   told so in a comment.
-- A request of boros's own over 2,000 characters: `handleCommand`, `MAX_OWN_REQUEST_CHARS`.
+- A request that boros or one of its agents writes, over 8,000 characters: `handleCommand`,
+  `MAX_OWN_REQUEST_CHARS`. Nothing refuses one for passing the target.
 - A plan of more steps or assumptions than its limits: `MAX_STEPS`, `MAX_ASSUMPTIONS` in
   `packages/kernel/src/plan/plan.ts`.
 

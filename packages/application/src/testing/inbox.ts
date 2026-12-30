@@ -29,7 +29,7 @@ export class FakeInbox implements Inbox {
   readonly written: StreamId[] = [];
   /** Every time the inbox was asked to say that a request was taken, also when it had said so already. */
   readonly acknowledgements: StreamId[] = [];
-  readonly toldTooLong: StreamId[] = [];
+  readonly toldTooLong: { readonly stream: StreamId; readonly chars: number }[] = [];
   onTooLong: (request: WaitingRequest) => void = () => {};
   /** How many times the inbox was read. */
   readings = 0;
@@ -55,8 +55,9 @@ export class FakeInbox implements Inbox {
     if (!this.written.includes(request.stream)) this.written.push(request.stream);
   }
 
-  async tellTooLong(_project: ProjectConfig, request: WaitingRequest): Promise<void> {
+  async tellTooLong(_project: ProjectConfig, request: WaitingRequest, chars: number): Promise<void> {
     this.onTooLong(request);
-    if (!this.toldTooLong.includes(request.stream)) this.toldTooLong.push(request.stream);
+    const { stream } = request;
+    if (!this.toldTooLong.some((told) => told.stream === stream)) this.toldTooLong.push({ stream, chars });
   }
 }

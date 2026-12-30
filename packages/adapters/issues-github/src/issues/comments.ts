@@ -34,12 +34,13 @@ export function takenComment(stream: StreamId, autonomy?: Tier): string {
   ].join(" ");
 }
 
-const LONGEST_REQUEST_CHARS = MAX_INTENT_CHARS.toLocaleString("en-US");
-
-export const TOO_LONG_COMMENT = [
-  `boros did not take this issue: its title, its text and the comments of whoever may ask for work have more than ${LONGEST_REQUEST_CHARS} characters together, the most that boros takes, and it cuts no request.`,
-  "Once they are shorter, boros takes it by itself.",
-].join(" ");
+export function writeTooLongComment(chars: number): string {
+  const [length, most] = [chars, MAX_INTENT_CHARS].map((count) => count.toLocaleString("en-US"));
+  return [
+    `boros did not take this issue: its title, its text and the comments of whoever may ask for work have ${length} characters together, the most that boros takes is ${most}, and it cuts no request.`,
+    "Once they are shorter, boros takes it by itself.",
+  ].join(" ");
+}
 
 /**
  * What may be done with a parked stream, by why it is parked. It is said for whoever wants to do

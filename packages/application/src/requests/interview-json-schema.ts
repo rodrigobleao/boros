@@ -1,4 +1,4 @@
-import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
+import { HOW_LONG_A_REQUEST_IS } from "../shared/text.ts";
 import {
   COSTS_OF_CHANGE_AS_SHOWN,
   KINDS_OF_WORK_ASKED,
@@ -95,7 +95,7 @@ const UNIT_JSON_SCHEMA = {
     },
     holds: {
       type: "array",
-      description: `The statements and the points that the unit carries out, each named by its letter and its place, counted from 1: ${STATEMENT_ID_LETTER}1 is the first of behaviour, ${POINT_ID_LETTER}1 the first of decided. The why of the unit, its statements and what is taken for its points, a line each, have at most ${MAX_OWN_REQUEST_CHARS} characters together: an answer with a longer unit is refused`,
+      description: `The statements and the points that the unit carries out, each named by its letter and its place, counted from 1: ${STATEMENT_ID_LETTER}1 is the first of behaviour, ${POINT_ID_LETTER}1 the first of decided. The why of the unit, its statements and what is taken for its points, a line each, are its request. ${HOW_LONG_A_REQUEST_IS}: an answer with a unit past the most is refused`,
       items: { type: "string" },
     },
     after: {

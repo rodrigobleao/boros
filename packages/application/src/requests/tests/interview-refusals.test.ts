@@ -30,17 +30,26 @@ describe("an answer that is refused", () => {
   });
 
   it("has a unit whose intent is one character too long", () => {
-    const behaviour = copies(6, "x".repeat(300));
-    const holds = ["b1", "b2", "b3", "b4", "b5", "b6"];
+    const behaviour = copies(26, "x".repeat(300));
+    const holds = behaviour.map((_, index) => `b${index + 1}`);
     const units = (chars: number) => [
       givenInterviewUnit(),
       givenInterviewUnit({ name: "read-orders", why: "w".repeat(chars), holds }),
     ];
-    const whole = fittedInterviewAnswerFrom(givenInterviewAnswer({ behaviour, units: units(194) }));
-    expect(whole.units.map((unit) => buildIntentOfUnit(unit, whole).length)).toEqual([336, 2_000]);
-    expect(whyInterviewAnswerRefused(givenInterviewAnswer({ behaviour, units: units(195) }))).toBe(
-      `${REFUSED} units.1 (the intent of the unit read-orders has 2001 characters, and the most is 2000).`,
+    const whole = fittedInterviewAnswerFrom(givenInterviewAnswer({ behaviour, units: units(174) }));
+    expect(whole.units.map((unit) => buildIntentOfUnit(unit, whole).length)).toEqual([336, 8_000]);
+    expect(whyInterviewAnswerRefused(givenInterviewAnswer({ behaviour, units: units(175) }))).toBe(
+      `${REFUSED} units.1 (the intent of the unit read-orders has 8001 characters, and the most is 8000).`,
     );
+  });
+
+  it("is not refused for a unit whose intent passes what a request aims at", () => {
+    const behaviour = copies(7, "x".repeat(300));
+    const holds = behaviour.map((_, index) => `b${index + 1}`);
+    const given = givenInterviewAnswer({ behaviour, units: [givenInterviewUnit({ why: "w", holds })] });
+    const answer = fittedInterviewAnswerFrom(given);
+    expect(answer.units.map((unit) => buildIntentOfUnit(unit, answer).length)).toEqual([2_108]);
+    expect(answer.cutFields).toEqual([]);
   });
 
   it("is not refused for an intent that is too long only before its texts are cut", () => {
@@ -73,11 +82,11 @@ describe("an answer that is refused", () => {
   });
 
   it("has a unit that holds what the answer does not have and is too long without it", () => {
-    const behaviour = copies(7, "x".repeat(300));
-    const holds = ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"];
+    const behaviour = copies(27, "x".repeat(300));
+    const holds = [...behaviour.map((_, index) => `b${index + 1}`), "b28"];
     const units = [givenInterviewUnit({ why: "w", holds })];
     expect(whyInterviewAnswerRefused(givenInterviewAnswer({ behaviour, units }))).toBe(
-      `${REFUSED} units.0.holds (the unit export-orders holds b8, and no statement or point has that id); units.0 (the intent of the unit export-orders has 2108 characters, and the most is 2000).`,
+      `${REFUSED} units.0.holds (the unit export-orders holds b28, and no statement or point has that id); units.0 (the intent of the unit export-orders has 8128 characters, and the most is 8000).`,
     );
   });
 

@@ -141,7 +141,7 @@ describe("an issue longer than a request may be", () => {
     expect(await takeIn(app, project)).toEqual({ opened: [], problems: [TOO_LONG] });
 
     expect(await historyOf(app, books.stream)).toEqual([]);
-    expect(inbox.toldTooLong).toEqual([books.stream]);
+    expect(inbox.toldTooLong).toEqual([{ stream: books.stream, chars: 200_001 }]);
     expect(inbox.written).toEqual([maps.stream]);
   });
 
@@ -164,7 +164,7 @@ describe("an issue longer than a request may be", () => {
     ]);
     inbox.onTooLong = () => {};
     await takeIn(app, project);
-    expect(inbox.toldTooLong).toEqual([books.stream]);
+    expect(inbox.toldTooLong).toEqual([{ stream: books.stream, chars: 200_001 }]);
   });
 });
 

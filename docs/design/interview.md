@@ -74,7 +74,7 @@ In documents it is "the answer of an interview", and never a proposal: that word
 - The answer has no field for a question, and none for what enters the trunk by itself.
 - The intent of a unit is built by code: its `why`, then each statement it holds, then what is taken for each point it holds; no reason, no path and no quote goes into an intent, and of an improvement only its `statements`, once it is taken.
 - A text over its length is cut with the mark that `clipTo` leaves, but for the quote of a page (check 4); `said` or `out` over its count keeps the first ten, and `market` the first eight; the shown answer says what was cut.
-- `behaviour`, `decided`, `improvements`, the `statements` of an improvement, `examined`, `stages`, `units` or `unsettled` over its count is refused, and so are an improvement with no statement and a unit whose built intent passes 2,000 characters; the refusal names the field or the unit.
+- `behaviour`, `decided`, `improvements`, the `statements` of an improvement, `examined`, `stages`, `units` or `unsettled` over its count is refused, and so are an improvement with no statement and a unit whose built intent passes 8,000 characters; the refusal names the field or the unit.
 
 **What the code checks before an answer is shown**, in this order.
 Checks 1 to 3 refuse; checks 4 and 5 mark.

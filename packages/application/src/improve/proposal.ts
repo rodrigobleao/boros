@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { describeHowToReadTrunk } from "../rounds/trunk-told.ts";
+import { HOW_LONG_A_REQUEST_IS } from "../shared/text.ts";
 
 export const ProposalsAnswerSchema = z.object({
   proposals: z.array(
@@ -27,8 +28,7 @@ export const PROPOSALS_JSON_SCHEMA = {
           },
           intent: {
             type: "string",
-            description:
-              "The request, as its owner would write it: what is wrong, where the facts show it, what must be true afterwards, and how tests hold that",
+            description: `The request, as its owner would write it: what is wrong, where the facts show it, what must be true afterwards, and how tests hold that. ${HOW_LONG_A_REQUEST_IS}: a longer one is dropped`,
           },
           evidence: {
             type: "array",

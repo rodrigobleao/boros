@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OwnRequestSchema, PlanSchema } from "../plan/plan.ts";
+import { OwnRequestSchema, PlanSchema, TARGET_OWN_REQUEST_CHARS } from "../plan/plan.ts";
 import { TierSchema } from "../plan/risk.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
@@ -94,10 +94,12 @@ describe("a request that boros made for itself", () => {
     expect(StreamEventSchema.parse(opened)).toEqual({ type: "StreamOpened", intent });
   });
 
-  it("has a shorter limit when boros asks it of itself: one character at least, and one paragraph at most", () => {
+  it("has a shorter limit when boros asks it of itself, far past what it aims at, and one character at least", () => {
     const isTaken = (request: string) => OwnRequestSchema.safeParse(request).success;
-    expect(isTaken("x".repeat(2_000))).toBe(true);
-    expect(isTaken("x".repeat(2_001))).toBe(false);
+    expect(TARGET_OWN_REQUEST_CHARS).toBe(2_000);
+    expect(isTaken("x".repeat(TARGET_OWN_REQUEST_CHARS + 1))).toBe(true);
+    expect(isTaken("x".repeat(8_000))).toBe(true);
+    expect(isTaken("x".repeat(8_001))).toBe(false);
     expect(isTaken("")).toBe(false);
   });
 

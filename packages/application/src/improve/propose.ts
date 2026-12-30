@@ -8,7 +8,7 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { clip, cutAgentWordsWithoutKeys, refusalOf } from "../agent/ask-runtime.ts";
+import { clip, refusalOf } from "../agent/ask-runtime.ts";
 import { readDisk } from "../installation/disk.ts";
 import { ownOpening, restingOn, stateOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
@@ -22,6 +22,7 @@ import {
   recordRunThatOpenedNothing,
 } from "../rounds/rounds-of-asking.ts";
 import { recordRequest, streamsOf } from "../service/front.ts";
+import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, OWN_STREAM_PREFIX, oneLine } from "../shared/text.ts";
 import { evidenceOf } from "./evidence.ts";
 import { readFactKey } from "./evidence-fact.ts";
@@ -87,6 +88,7 @@ function fitted(
   for (const proposal of proposals) {
     const name = fitNameOfStream(proposal.name);
     const quotes = proposal.evidence.map(oneLine).filter((quote) => quote.length >= MIN_QUOTE_CHARS);
+    const intent = replaceLinesThatHoldKeys(proposal.intent);
     const evidence = facts.filter((fact) => quotes.some((quote) => fact.includes(quote)));
     const said = name === "" ? JSON.stringify(proposal.name) : `${OWN_STREAM_PREFIX}${name}`;
     if (name === "") problems.push(`The proposal ${said} was dropped: its name names nothing.`);
@@ -96,9 +98,12 @@ function fitted(
       problems.push(
         `The proposal ${said} was dropped: boros already asked for work that rests on the same facts.`,
       );
+    } else if (intent.length > MAX_OWN_REQUEST_CHARS) {
+      problems.push(
+        `The proposal ${said} was dropped: its request has ${intent.length} characters, and the most is ${MAX_OWN_REQUEST_CHARS}.`,
+      );
     } else {
       const stream = StreamIdSchema.parse(said);
-      const intent = cutAgentWordsWithoutKeys(proposal.intent, MAX_OWN_REQUEST_CHARS);
       fit.push({ stream, intent, evidence: evidence.slice(0, MAX_EVIDENCE_LINES) });
     }
   }

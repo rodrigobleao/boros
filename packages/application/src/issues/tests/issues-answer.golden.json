@@ -332,7 +332,7 @@
                   },
                   "request": {
                     "type": "string",
-                    "description": "The issue written again as a request that boros can carry out, 2000 characters at most, ending with the reference to the issue, as Refs #12"
+                    "description": "The issue written again as a request that boros can carry out, ending with the reference to the issue, as Refs #12. Aim at 2000 characters: passing that refuses nothing, and 8000 is the most, the reference counted"
                   }
                 },
                 "required": ["kind", "work", "worth", "trouble", "comesAfter", "files", "size", "request"],

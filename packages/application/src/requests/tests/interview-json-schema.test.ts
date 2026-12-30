@@ -146,7 +146,7 @@ const EXPECTED_UNIT = {
     holds: {
       ...texts,
       description:
-        "The statements and the points that the unit carries out, each named by its letter and its place, counted from 1: b1 is the first of behaviour, d1 the first of decided. The why of the unit, its statements and what is taken for its points, a line each, have at most 2000 characters together: an answer with a longer unit is refused",
+        "The statements and the points that the unit carries out, each named by its letter and its place, counted from 1: b1 is the first of behaviour, d1 the first of decided. The why of the unit, its statements and what is taken for its points, a line each, are its request. Aim at 2000 characters: passing that refuses nothing, and 8000 is the most: an answer with a unit past the most is refused",
     },
     after: {
       ...texts,

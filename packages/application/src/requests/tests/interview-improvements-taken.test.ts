@@ -119,10 +119,13 @@ describe("an improvement that the owner takes", () => {
 
 describe("improvements that cannot be taken", () => {
   it("make the intent of a unit one character too long, and fit when it is exactly full", () => {
+    const behaviour = Array.from({ length: 21 }, () => "x".repeat(300));
+    const holds = behaviour.map((_, index) => `b${index + 1}`);
     const answerWith = (chars: number) =>
       givenInterviewAnswer({
+        behaviour,
         decided: [],
-        units: [givenInterviewUnit({ why: "w".repeat(chars) })],
+        units: [givenInterviewUnit({ why: "w".repeat(chars), holds })],
         improvements: [
           givenInterviewImprovement({ statements: Array.from({ length: 4 }, () => "x".repeat(300)) }),
           givenInterviewImprovement({ replaces: [], statements: ["y".repeat(300)], unit: "export-orders" }),
@@ -130,11 +133,11 @@ describe("improvements that cannot be taken", () => {
         ],
       });
     const ids = ["i1", "i2", "i3"];
-    expect(intentsOnceTaken(answerWith(195), ids).map(({ length }) => length)).toEqual([2_000]);
-    expect(whyNotTaken(answerWith(196), ids)).toBe(
-      `${NOT_TAKEN} units.0 (the intent of the unit export-orders has 2001 characters, and the most is 2000).`,
+    expect(intentsOnceTaken(answerWith(175), ids).map(({ length }) => length)).toEqual([8_000]);
+    expect(whyNotTaken(answerWith(176), ids)).toBe(
+      `${NOT_TAKEN} units.0 (the intent of the unit export-orders has 8001 characters, and the most is 8000).`,
     );
-    expect(intentsOnceTaken(answerWith(196), ["i1", "i2"])).toHaveLength(1);
+    expect(intentsOnceTaken(answerWith(176), ["i1", "i2"]).map(({ length }) => length)).toEqual([7_701]);
   });
 
   it("are not of the answer, and nothing is taken for the ones that are", () => {

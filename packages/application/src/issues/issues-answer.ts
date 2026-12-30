@@ -1,4 +1,3 @@
-import { MAX_OWN_REQUEST_CHARS } from "@boros/kernel";
 import { z } from "zod";
 import {
   KINDS_OF_ISSUE_WORK,
@@ -13,6 +12,7 @@ import {
   WordsOfAnswerSchema,
   WorthDoingSchema,
 } from "../reports/issue-answer.ts";
+import { HOW_LONG_A_REQUEST_IS } from "../shared/text.ts";
 
 const SaidDoneSchema = z.object({
   kind: z.literal("done"),
@@ -165,7 +165,7 @@ const WORTH_DOING = describeKind(
     ),
     size: { type: "string", enum: SIZES_OF_ISSUE_WORK },
     request: describeText(
-      `The issue written again as a request that boros can carry out, ${MAX_OWN_REQUEST_CHARS} characters at most, ending with the reference to the issue, as Refs #12`,
+      `The issue written again as a request that boros can carry out, ending with the reference to the issue, as Refs #12. ${HOW_LONG_A_REQUEST_IS}, the reference counted`,
     ),
   },
   ["harm"],

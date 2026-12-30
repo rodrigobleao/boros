@@ -27,6 +27,12 @@ const countComments = (github: FakeGitHub, mark: string) =>
   github.issuesOf(REPOSITORY).flatMap(({ comments }) => comments.filter((text) => text.endsWith(mark)))
     .length;
 
+const readLengthsToldTooLong = (github: FakeGitHub) =>
+  github
+    .issuesOf(REPOSITORY)
+    .flatMap(({ comments }) => comments.filter((text) => text.endsWith("<!-- boros:too-long -->")))
+    .map((text) => Number(/ have ([\d,]+) characters /.exec(text)?.[1]?.replaceAll(",", "")));
+
 describeInbox("the issues of a repository of GitHub", async () => {
   const { github, project } = await stage.open();
   return {
@@ -37,7 +43,7 @@ describeInbox("the issues of a repository of GitHub", async () => {
       github.open(REPOSITORY, { title, body });
     },
     written: () => countComments(github, "<!-- boros:taken -->"),
-    toldTooLong: () => countComments(github, "<!-- boros:too-long -->"),
+    lengthsToldTooLong: () => readLengthsToldTooLong(github),
   };
 });
 

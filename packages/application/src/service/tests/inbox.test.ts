@@ -33,7 +33,7 @@ describeInbox("the inbox of the tests", () => {
     elsewhere: ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" }),
     ask: (title, body) => inbox.ask(TEST_PROJECT, waitingRequest(++count, title, body)),
     written: () => inbox.written.length,
-    toldTooLong: () => inbox.toldTooLong.length,
+    lengthsToldTooLong: () => inbox.toldTooLong.map(({ chars }) => chars),
   };
 });
 

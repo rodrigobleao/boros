@@ -63,7 +63,7 @@ export interface Inbox {
    * times, as after a crash, and is written there once.
    */
   acknowledge(project: ProjectConfig, request: WaitingRequest): Promise<void>;
-  tellTooLong(project: ProjectConfig, request: WaitingRequest): Promise<void>;
+  tellTooLong(project: ProjectConfig, request: WaitingRequest, chars: number): Promise<void>;
 }
 
 /** What one reading of the inbox of a project came to. */
@@ -145,7 +145,9 @@ async function leaveRequestTooLong(
   chars: number,
 ): Promise<Intake> {
   const why = `The request ${request.stream} was not taken: with its title and its comments it has ${chars} characters, and boros takes ${MAX_INTENT_CHARS} at most and cuts none.`;
-  const untold = await tellWhereAsked(request, "not taken", () => app.inbox.tellTooLong(project, request));
+  const untold = await tellWhereAsked(request, "not taken", () =>
+    app.inbox.tellTooLong(project, request, chars),
+  );
   return { opened: [], problems: [why, ...untold] };
 }
 

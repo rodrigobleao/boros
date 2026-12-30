@@ -95,6 +95,7 @@ export {
   PlanSchema,
   StepPathsSchema,
   SummarySchema,
+  TARGET_OWN_REQUEST_CHARS,
 } from "./plan/plan.ts";
 export {
   type Change,

@@ -26,9 +26,9 @@ import {
   markOf,
   overComment,
   TAKEN_MARK,
-  TOO_LONG_COMMENT,
   TOO_LONG_MARK,
   takenComment,
+  writeTooLongComment,
 } from "./comments.ts";
 import { visibleTextOf } from "./visible.ts";
 
@@ -210,8 +210,8 @@ export class GitHubIssues implements Inbox, Notifier {
     await this.sayOnce(project, request, TAKEN_MARK, takenComment(request.stream, request.autonomy));
   }
 
-  async tellTooLong(project: ProjectConfig, request: WaitingRequest): Promise<void> {
-    await this.sayOnce(project, request, TOO_LONG_MARK, TOO_LONG_COMMENT);
+  async tellTooLong(project: ProjectConfig, request: WaitingRequest, chars: number): Promise<void> {
+    await this.sayOnce(project, request, TOO_LONG_MARK, writeTooLongComment(chars));
   }
 
   private async sayOnce(

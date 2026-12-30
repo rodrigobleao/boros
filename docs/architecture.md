@@ -1780,10 +1780,12 @@ One that would be a request but has an empty title is ignored too, and said once
   A comment whose page shows no text is left out.
 
 - An intent holds `MAX_INTENT_CHARS` characters, 200,000: the longest title and text of an issue of GitHub, 65,792 together, with twice as much again of comments.
-  An issue that is longer with its comments is not taken and never cut: it is told as a trouble at each reading, and once in the issue, which is taken by itself when it is shorter.
+  An issue that is longer with its comments is not taken and never cut: it is told as a trouble at each reading, and once in the issue, with how long it is and what the limit is, and it is taken by itself when it is shorter.
   A request on the command line or through the API is held to the same limit by its schema.
 
-- What boros asks of itself holds `MAX_OWN_REQUEST_CHARS`, 2,000: the work for a stopped queue, the units of an interview, the request that a reading of issues writes, and a proposal.
+- A request that boros or an agent writes aims at `TARGET_OWN_REQUEST_CHARS`, 2,000 characters: every text and schema that asks an agent for one says so, and passing it refuses nothing.
+  It holds `MAX_OWN_REQUEST_CHARS`, 8,000, which is a protection alone: the work for a stopped queue, the units of an interview, the request that a reading of issues writes, and a proposal.
+  None is cut to fit: a proposal that is longer once its keys are replaced opens no stream, and is told as a problem with its length and the limit.
   `handleCommand` refuses a longer request whose actor is the system, and records nothing of it.
 
 - The first event of the stream says where the issue is: the address of its page as GitHub gave it when the issue was read, and its number.
@@ -2368,6 +2370,7 @@ It moves nothing, says why and fails when no move is recorded, when that folder 
 It fails too when the doctor of the previous version, which is the code in the folder of that version, does not say that it can work here, and it prints what that doctor found wrong.
 An older boros refuses a database that a newer one brought up to date, and the service would start it over and over.
 What it cannot do either is read a stream whose intent is over the 2,000 characters that an intent held before issues were taken whole: its log cannot be read there, so the stream is told as a trouble, takes no command and starts no run until a boros that reads it is back, and the other streams go on.
+An older boros also shows an answer about an issue whose request passes 2,000 characters as one that it cannot read.
 That doctor is given the flags of this installation and the time limit of the doctor of a new commit, and runs in the folder that the command was asked in, so a relative path means the same to both.
 The command opens the store before that doctor looks, so the doctor judges the database as this boros leaves it.
 The boros at work goes on beside that doctor and may take a newer commit meanwhile, so the two folders are looked at again after it.
