@@ -165,9 +165,9 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
     "read_issues",
     [
       stepText("issues"),
-      ...inApplication("issues/issues-reading", "rounds/rounds-of-asking", "issues/issues-brief"),
-      ...inApplication("issues/issues-counts", "issues/issues-answer", "rounds/trunk-told"),
-      ...inApplication("rounds/streams-told", "reports/issue-answer"),
+      ...inApplication("issues/issues-reading", "rounds/rounds-of-asking", "issues/issues-requests-again"),
+      ...inApplication("issues/issues-brief", "issues/issues-counts", "issues/issues-answer"),
+      ...inApplication("rounds/trunk-told", "rounds/streams-told", "reports/issue-answer"),
       inKernel("plan/plan"),
       ...inApplication("shared/text", "agent/ask-runtime"),
     ],

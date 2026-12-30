@@ -73,7 +73,7 @@ export const NeedsDecisionSchema = z.object({
   wouldChoose: WordsOfAnswerSchema,
 });
 
-const RequestOfReaderSchema = z.string().trim().overwrite(replaceLinesThatHoldKeys).min(1);
+export const RequestOfReaderSchema = z.string().trim().overwrite(replaceLinesThatHoldKeys).min(1);
 
 const LengthOfRequestSchema = z.number().int().positive();
 

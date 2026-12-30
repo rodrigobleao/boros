@@ -5,6 +5,7 @@ import {
   OutOfDateSchema,
   PartlyDoneSchema,
   ProofInFileSchema,
+  RequestOfReaderSchema,
   SaidWorthDoingSchema,
   SameAsSchema,
   SIZES_OF_ISSUE_WORK,
@@ -40,6 +41,8 @@ export const IssuesSaidSchema = z.object({
   issues: z.array(z.looseObject({ number: z.number() })),
 });
 export type IssuesSaid = z.infer<typeof IssuesSaidSchema>;
+
+export const RequestSaidSchema = z.object({ request: RequestOfReaderSchema });
 
 type JsonSchema = Readonly<Record<string, unknown>>;
 
@@ -143,6 +146,10 @@ const TROUBLE: JsonSchema = {
   ],
 };
 
+const REQUEST = describeText(
+  `The issue written again as a request that boros can carry out, ending with the reference to the issue, as Refs #12. ${HOW_LONG_A_REQUEST_IS}, the reference counted`,
+);
+
 const WORTH_DOING = describeKind(
   "worth_doing",
   {
@@ -164,9 +171,7 @@ const WORTH_DOING = describeKind(
       }),
     ),
     size: { type: "string", enum: SIZES_OF_ISSUE_WORK },
-    request: describeText(
-      `The issue written again as a request that boros can carry out, ending with the reference to the issue, as Refs #12. ${HOW_LONG_A_REQUEST_IS}, the reference counted`,
-    ),
+    request: REQUEST,
   },
   ["harm"],
 );
@@ -188,5 +193,15 @@ export const ISSUES_JSON_SCHEMA: JsonSchema = describeObject({
       },
       ["suggestion"],
     ),
+  ),
+});
+
+export const REQUESTS_JSON_SCHEMA: JsonSchema = describeObject({
+  issues: describeList(
+    "One entry for each issue whose request was too long",
+    describeObject({
+      number: { type: "integer", description: "The number of the issue" },
+      request: REQUEST,
+    }),
   ),
 });

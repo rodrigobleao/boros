@@ -13,6 +13,7 @@ import {
   askInRounds,
   type LastRunOfRound,
   type QuestionOfRound,
+  type RunOfRound,
   readLooksOfProject,
   recordLookWithoutRun,
   recordRunOfLook,
@@ -25,6 +26,7 @@ import { ISSUES_JSON_SCHEMA, IssuesSaidSchema } from "./issues-answer.ts";
 import { describeIssuesToRead, writeIssuesBrief } from "./issues-brief.ts";
 import { findIssuesDue, type IssueToRead, nameIssueAsAsked, readIssueWithComments } from "./issues-due.ts";
 import { judgeAnswersOfIssues, leaveIssueNotKnown } from "./issues-judgement.ts";
+import { askAgainForRequestsTooLong } from "./issues-requests-again.ts";
 import {
   countIssuesReadInLastDay,
   findIssuesThatAwaitEachOther,
@@ -139,11 +141,17 @@ async function recordAnswers(
   project: ProjectConfig,
   { round, commit }: IssuesAsked,
   ran: LastRunOfRound,
-  issues: IssueRead[],
+  answers: readonly IssueRead[],
+  again?: RunOfRound,
 ): Promise<string[]> {
-  await app.store.transaction((tx) =>
-    recordRunOfLook(app, tx, project, ran, { opened: [], issues: { kind: "read", round, commit, issues } }),
-  );
+  const issues = [...answers];
+  await app.store.transaction(async (tx) => {
+    await recordRunOfLook(app, tx, project, ran, {
+      opened: [],
+      issues: { kind: "read", round, commit, issues },
+    });
+    if (again !== undefined) await recordRunOfLook(app, tx, project, again, { opened: [] });
+  });
   return issues.flatMap(({ number, answer }) =>
     answer.kind === "not_known" ? [`What was said of the issue #${number} was dropped: ${answer.why}`] : [],
   );
@@ -198,8 +206,13 @@ async function askAboutRound(app: ReaderOfIssues, project: ProjectConfig, round:
   }
   const open = new Set(listed.issues.map(({ number }) => number));
   const judged = await judgeAnswersOfIssues(app, project, asked, open, said.data);
-  const dropped = await recordAnswers(app, project, asked, ran, judged);
-  return [...dropped, ...(await tellIssuesThatAwaitEachOther(app, project, open))];
+  const { answers, again, problems } = await askAgainForRequestsTooLong(app, project, {
+    ...round,
+    ran,
+    judged,
+  });
+  const dropped = await recordAnswers(app, project, asked, ran, answers, again);
+  return [...dropped, ...problems, ...(await tellIssuesThatAwaitEachOther(app, project, open))];
 }
 
 function describeListCutShort({ issues, isWhole }: OpenIssuesListed): string[] {

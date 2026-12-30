@@ -90,6 +90,17 @@ export function issuesUnderReading({
   };
 }
 
+export const isSecondQuestion = ({ run }: Pick<RunRequest, "run">): boolean => run.id.endsWith("-again");
+
+export function answerTwice(
+  { app }: IssuesUnderReading,
+  first: Readonly<Record<number, unknown>>,
+  second: (request: RunRequest) => unknown,
+): void {
+  const issues = Object.entries(first).map(([number, answer]) => ({ number: Number(number), answer }));
+  app.world.onPropose = (request) => (isSecondQuestion(request) ? second(request) : { issues });
+}
+
 export async function readUntilNoneIsDue({ read, clock, asked }: IssuesUnderReading): Promise<number> {
   const before = asked().length;
   for (let runs = -1; runs !== asked().length; ) {

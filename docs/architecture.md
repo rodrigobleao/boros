@@ -996,7 +996,7 @@ Some things go wrong and stop no work:
 
 - a daily reading that could not be taken, and each finding of one that was dropped
 
-- a reading of the open issues that could not be taken, each answer of one that was dropped, and a list of issues longer than boros reads
+- a reading of the open issues that could not be taken, each answer of one that was dropped, a second question about requests that were too long that brought no answer, and a list of issues longer than boros reads
 
 - a pull request that could not be opened
 
@@ -1989,7 +1989,7 @@ What an agent or the log said is shown there without what commands a terminal, e
 
 In a project whose file says `read` in its `issues`, an agent reads the open issues, some a day, and says which are still worth carrying out.
 Nothing outside is changed by it: no issue is closed, labelled, commented or opened, and no stream is opened.
-`packages/application/src/issues/issues-reading.ts` takes one run at each call, and one run goes at a time for a project.
+`packages/application/src/issues/issues-reading.ts` takes one round at each call, and one run goes at a time for a project.
 It answers what went wrong and each answer that was dropped, and its caller tells them as a trouble of its own.
 
 - **When it runs.**
@@ -2010,11 +2010,15 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   The ones with no answer come first, the oldest first, and then the ones whose answer is out of date, the one read longest ago first.
   An answer is out of date at once when the title, the text, the labels or a comment that counts changed, which a digest kept with it tells.
   It is out of date after `DAYS_BEFORE_READ_AGAIN` days when the trunk changed a file that it names as proof or as one to touch, and an answer `done` never is for that cause.
+  An answer `not_known` is out of date after as many days, but for one that an older boros dropped because its request was too long, which is out of date at once.
+  It is known by its reason, in either of the two forms that such a boros wrote, and is read again so once: no later boros writes them, so the usual rules hold for the answer that takes its place, whatever it is.
   A run reads `MAX_ISSUES_OF_A_RUN` at most, and the issues read in the last 24 hours, counted from the log, are never more than `perDay`.
 
 - **What survives a kill.**
   Before its run starts, a round records which issues it asks about, with their digests, and the commit of the trunk that is read.
   So a boros that starts again finds the run by its name and judges its answer against that commit, wherever the trunk went since.
+  The run that asks for shorter requests has one fixed name in the round, `-again` after it, so it is found again in the same way and never started twice.
+  What both runs consumed and the answers are recorded in one transaction, which ends the round: until then the next boros takes both answers from their runs.
 
 - **What the agent is told.**
   Each issue as one line of JSON, said to be data; the trunk at that commit; the other open issues by number and title; the streams that are open; and what the log counts in `DAYS_COUNTED_FOR_ISSUES` days.
@@ -2025,6 +2029,11 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   An answer that fails one of these is recorded as `not_known` with the reason, and so is an issue that the agent said nothing of: it counts as read, and is read again after `DAYS_BEFORE_READ_AGAIN` days.
   A `worth_doing` whose only fault is that its request passes `MAX_OWN_REQUEST_CHARS`, once its keys are replaced and with the reference to the issue, is kept with all else that it said.
   In place of the request it holds `requestTooLong`, how long the request was and what the limit is, and no part of the request is recorded: whoever takes the issue uses the issue's own text.
+  Before that is recorded, the session that answered is asked once more, by `packages/application/src/issues/issues-requests-again.ts`: in one run, on the route of the run that answered, for the requests of all such issues of the round and nothing else.
+  It is told how long each request was, the target and the limit, and to leave out no condition of done; a runtime that lost the session starts a new one, which is given the issues again.
+  A request that fits then, its keys replaced and the reference counted, completes its answer, and each issue is judged alone.
+  One that is too long again, empty or missing leaves its answer without a request, with the length of the first one, and so does a run that failed, was put off or answered in another form, which is told as a trouble.
+  None of these drops the answer, asks a third time or puts the round off.
   It stands and goes out of date as any other answer, and is not told as dropped.
   A `done` with a point that has no proof is recorded as `partly_done`.
   A run that failed is asked once more, and then its issues are `not_known`; one that its runtime put off counts for no issue, and a new round asks once the wait is over.
@@ -2039,7 +2048,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   It records nothing, so an issue that moved is compared at each request until a look of `boros serve` has compared it.
   When the list cannot be read, every answer is shown and the output says so; when only what changed since cannot be read, no answer is said to stand.
   A project whose file does not ask for the reading has the forge asked nothing.
-  What the readings consumed is counted over `DAYS_OF_READINGS_COUNTED` days, from every run that was asked.
+  What the readings consumed is counted over `DAYS_OF_READINGS_COUNTED` days, from every run that was asked, the ones that asked for shorter requests included.
   `packages/cli/src/reports/issues-found.ts` prints it without what commands a terminal, each text cut to a line in the list and whole for one issue, and ends by saying that nothing was closed or sent and that the owner decides.
   The digest that an answer is compared by is not shown.
 

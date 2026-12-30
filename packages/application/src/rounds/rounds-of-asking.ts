@@ -9,10 +9,12 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { isolationFor, limitsOf } from "../agent/ask-runtime.ts";
+import { clip, isolationFor, limitsOf } from "../agent/ask-runtime.ts";
+import { WaitGivenUp } from "../agent/closing.ts";
 import { tellWhetherModelIsMissing } from "../agent/missing-model.ts";
 import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { PROPOSING } from "../agent/work.ts";
+import { saidBy } from "../log/troubles.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssuesReading } from "../reports/issue-answer.ts";
@@ -24,6 +26,8 @@ const MAX_ROUND_RUNS = 2;
 
 // why: that run says whether the other route is held too, and takes the place of none; held by "takes one run more than a proposer of one route, and never another"
 const RUNS_ON_OTHER_ROUTE = 1;
+
+const PLACE_OF_SECOND_QUESTION = "again";
 
 export type AskerInRounds = Pick<
   Application,
@@ -37,9 +41,12 @@ export type QuestionOfRound = {
   readonly answer: RunRequest["answer"];
 };
 
+export type SecondQuestionOfRound = QuestionOfRound & { readonly followUp: string };
+
 export type RunOfRound = { readonly run: EffectRef; readonly report: RunReport };
 
 export type LastRunOfRound = RunOfRound & {
+  readonly route: Route;
   readonly isRoundSpent?: boolean;
   readonly heldUntil?: Instant | undefined;
 };
@@ -76,10 +83,14 @@ export function recordLookWithoutRun(
   return app.store.transaction((tx) => tx.recordLook(look));
 }
 
-function nameRunOfRound(project: ProjectConfig, round: string, attempt: number): EffectRef {
+function nameRunOfRound(
+  project: ProjectConfig,
+  round: string,
+  place: number | typeof PLACE_OF_SECOND_QUESTION,
+): EffectRef {
   return {
     stream: StreamIdSchema.parse(project.id),
-    id: EffectIdSchema.parse(`${PROPOSING}${round}-${attempt}`),
+    id: EffectIdSchema.parse(`${PROPOSING}${round}-${place}`),
   };
 }
 
@@ -153,7 +164,7 @@ export async function askInRounds(
     const request = buildRequestOfRound(app, project, question, run, attempt, asking.route);
     const report = earlier ?? (await app.runtime.start(request));
     if (earlier === undefined) tellWhetherModelIsMissing(app, asking.route, report.ending);
-    const ran = { run, report };
+    const ran = { run, report, route: asking.route };
     if (report.ending.kind === "answered") return ran;
     const next = askingAfterUnansweredRun(asking, report.ending, whileHeld);
     const toOther = next.moved?.standsInFor !== undefined;
@@ -165,4 +176,41 @@ export async function askInRounds(
     await recordRunThatOpenedNothing(app, project, ran);
     asking = next.asking;
   }
+}
+
+async function startRunOfSecondQuestion(app: AskerInRounds, request: RunRequest): Promise<RunReport> {
+  try {
+    const report = await app.runtime.start(request);
+    tellWhetherModelIsMissing(app, request.route, report.ending);
+    return report;
+  } catch (failure) {
+    if (failure instanceof WaitGivenUp) throw failure;
+    return { ending: { kind: "failed", why: clip(saidBy(failure)) }, usage: NO_USAGE };
+  }
+}
+
+export async function findRunOfSecondQuestion(
+  app: AskerInRounds,
+  project: ProjectConfig,
+  round: string,
+): Promise<RunOfRound | undefined> {
+  const run = nameRunOfRound(project, round, PLACE_OF_SECOND_QUESTION);
+  const report = await app.runtime.resume(run);
+  return report === undefined ? undefined : { run, report };
+}
+
+export async function askSecondQuestionOfRound(
+  app: AskerInRounds,
+  project: ProjectConfig,
+  question: SecondQuestionOfRound,
+  { route, report: { session } }: LastRunOfRound,
+): Promise<RunOfRound> {
+  const { round, opening, followUp } = question;
+  const run = nameRunOfRound(project, round, PLACE_OF_SECOND_QUESTION);
+  const request: RunRequest = {
+    ...buildRequestOfRound(app, project, question, run, FIRST_ATTEMPT, route),
+    brief: { opening, followUp },
+    ...(session === undefined ? {} : { session }),
+  };
+  return { run, report: await startRunOfSecondQuestion(app, request) };
 }

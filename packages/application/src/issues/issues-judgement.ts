@@ -93,6 +93,16 @@ function endWithReferenceToIssue(request: string, number: number): string {
   return request.endsWith(reference) ? request : `${request}\n\n${reference}`;
 }
 
+type RequestOrItsLength =
+  | { readonly request: string }
+  | { readonly requestTooLong: { readonly chars: number; readonly limit: number } };
+
+export function judgeLengthOfRequest(written: string, number: number): RequestOrItsLength {
+  const request = endWithReferenceToIssue(written, number);
+  if (request.length <= MAX_OWN_REQUEST_CHARS) return { request };
+  return { requestTooLong: { chars: request.length, limit: MAX_OWN_REQUEST_CHARS } };
+}
+
 async function judgeWorthDoing(
   against: JudgedAgainst,
   number: number,
@@ -108,9 +118,7 @@ async function judgeWorthDoing(
     return dropAnswer(`the file ${repeatName(path)} is not on the trunk, and is not said to be new`);
   }
   const { request: written, ...rest } = answer;
-  const request = endWithReferenceToIssue(written, number);
-  if (request.length <= MAX_OWN_REQUEST_CHARS) return { ...rest, request };
-  return { ...rest, requestTooLong: { chars: request.length, limit: MAX_OWN_REQUEST_CHARS } };
+  return { ...rest, ...judgeLengthOfRequest(written, number) };
 }
 
 async function judgeAnswer(

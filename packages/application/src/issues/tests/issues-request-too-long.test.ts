@@ -82,11 +82,12 @@ describe("an answer about an issue whose request is too long", () => {
     clock.advance(DAYS_BEFORE_READ_AGAIN * MS_PER_DAY);
     expect(await showFirst()).toMatchObject({ state: "stands", answer: withoutRequest(8_010) });
     await read();
-    expect(numbersAsked()).toEqual([[1, 2]]);
+    const firstReading = [[1, 2], [1]];
+    expect(numbersAsked()).toEqual(firstReading);
     app.world.memory.repository.land(BOOKS_FILE, "export const price = 13;\n");
     expect(await showFirst()).toMatchObject({ state: "waits" });
     await read();
-    expect(numbersAsked()).toEqual([[1, 2], [1]]);
+    expect(numbersAsked()).toEqual([...firstReading, [1], [1]]);
   });
 
   it("is compared with the other issues that say what comes first", async () => {

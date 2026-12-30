@@ -42,6 +42,14 @@ const JUDGING_OF_THE_ANSWERS_OF_ISSUES = {
   path: inApplication("issues/issues-judgement"),
   name: "judgeAnswersOfIssues",
 };
+const JUDGING_OF_THE_LENGTH_OF_A_REQUEST = {
+  path: inApplication("issues/issues-judgement"),
+  name: "judgeLengthOfRequest",
+};
+const REASONS_LOOKED_FOR_IN_OLD_ANSWERS_OF_ISSUES = nameWords(
+  "REASONS_OF_ANSWERS_DROPPED_FOR_LENGTH",
+  inApplication("issues/issues-due"),
+);
 const JUDGING_OF_THE_ANSWER_OF_THE_READER = {
   path: inApplication("improve/reading-findings"),
   name: "judgeReadingAnswer",
@@ -103,8 +111,9 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     reachedAndToldToNoAgent: [
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+      REASONS_LOOKED_FOR_IN_OLD_ANSWERS_OF_ISSUES,
     ],
-    toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWERS_OF_ISSUES],
+    toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWERS_OF_ISSUES, JUDGING_OF_THE_LENGTH_OF_A_REQUEST],
   },
 };
 

@@ -7,6 +7,15 @@ import type { AnswerOfIssue, AnswersOfIssues } from "./issues-rounds.ts";
 
 export const DAYS_BEFORE_READ_AGAIN = 7;
 
+const LIMITS_THAT_DROPPED_AN_ANSWER_CHARS = [2_000, 8_000];
+
+const REASONS_OF_ANSWERS_DROPPED_FOR_LENGTH: ReadonlySet<string> = new Set(
+  LIMITS_THAT_DROPPED_AN_ANSWER_CHARS.flatMap((limit) => [
+    `its request and the reference to the issue pass ${limit} characters`,
+    `it is not in the form asked. What was wrong: answer.request (Too big: expected string to have <=${limit} characters).`,
+  ]),
+);
+
 export type IssueToRead = OpenIssue & { readonly comments: readonly Omit<CommentOfIssue, "writtenAt">[] };
 
 type Finder = Pick<Application, "openIssues" | "workspaces" | "ids">;
@@ -62,6 +71,7 @@ async function isAnswerLeftBehind(
   now: Instant,
   listPathsChangedSince: ListPathsChangedSince,
 ): Promise<boolean> {
+  if (answer.kind === "not_known" && REASONS_OF_ANSWERS_DROPPED_FOR_LENGTH.has(answer.why)) return true;
   if (readAt > now - DAYS_BEFORE_READ_AGAIN * MS_PER_DAY) return false;
   if (answer.kind === "not_known") return true;
   const files = listFilesThatOutdateAnswer(answer);
