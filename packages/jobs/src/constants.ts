@@ -46,7 +46,7 @@ export const HEARTBEAT_MS = 2 * MS_PER_SECOND;
 export const ORPHAN_MARGIN_MS = HEARTBEAT_MS + 2 * MS_PER_SECOND;
 
 /** How long a job has to name itself after it was spawned. A cold start of Node takes a fraction of this. */
-export const STARTUP_GRACE_MS = 10 * MS_PER_SECOND;
+export const STARTUP_GRACE_MS = 60 * MS_PER_SECOND;
 
 /** How long to wait for the processes of a job to disappear after they were killed. */
 export const REAP_TIMEOUT_MS = 10 * MS_PER_SECOND;
