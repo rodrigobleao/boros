@@ -21,7 +21,7 @@ describe("boros summary, of a trunk that a check refuses by itself", () => {
     breakTrunk(world);
     await workOnRequests(app, books, maps, prices);
     const summary = async () => summaryLines(await summaryOver(app, project, 1));
-    expect((await summary()).slice(3, 6)).toEqual([
+    expect((await summary()).slice(4, 7)).toEqual([
       "reached the trunk: nothing",
       `The trunk of the project shop is red at ${world.trunk} for the check verify, which has refused it without the change of any stream since 1970-01-01T00:00:01.000Z. Streams that wait for it: 3. They go on by themselves once it moves or the check passes there, and a request that mends it is judged as usual. The check reported: The check verify refused the work: build.txt:1 the build does not start`,
       "stopped: nothing",
@@ -30,7 +30,7 @@ describe("boros summary, of a trunk that a check refuses by itself", () => {
     world.memory.repository.land("build.txt", "works again\n");
     await workAfter({ app, clock }, MS_PER_MINUTE);
     const mended = await summary();
-    expect(mended.slice(3, 8)).toEqual([
+    expect(mended.slice(4, 9)).toEqual([
       "reached the trunk:",
       expect.stringMatching(/^ {2}books /),
       expect.stringMatching(/^ {2}maps /),

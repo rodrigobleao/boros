@@ -46,6 +46,7 @@ import {
 import { ReadingSchema } from "./reading.ts";
 import { SignalSchema, SignalsLeftOutSchema } from "./signal.ts";
 import { findSignalsOfDays } from "./signals.ts";
+import { showWeeksOfLooks, WeekShownSchema } from "./week-shown.ts";
 
 const count = z.number().int().nonnegative();
 const stream = StreamIdSchema;
@@ -132,8 +133,8 @@ export const WorkSummarySchema = z.object({
   installation: InstallationSummarySchema.default(EMPTY_INSTALLATION_SUMMARY),
   signals: z.array(SignalSchema).default([]),
   signalsLeftOut: z.array(SignalsLeftOutSchema).default([]),
+  weeklyReadings: z.array(WeekShownSchema).default([]),
   readings: z.array(ReadingSchema).default([]),
-  /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
 export type WorkSummary = z.infer<typeof WorkSummarySchema>;
@@ -148,7 +149,6 @@ function tellWhatStreamAsked(history: readonly StoredEvent[]): string | undefine
 type Window = (event: StoredEvent) => boolean;
 type Group = z.infer<typeof stream>;
 
-/** The events of a stream that carry what a session consumed, inside the window. */
 function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["consumed"] {
   let usage = NO_USAGE;
   let sessions = 0;
@@ -253,7 +253,6 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   return { aboveAutonomy: { stream: id, intent, ...change, detail: state.detail, at } };
 }
 
-/** A stream that boros opened for itself inside the window, with what it rests on and what became of it. */
 function proposedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["proposed"] {
   const opened = ownOpening(history);
   if (opened === undefined || !inWindow(opened) || partOpenedBy(opened) !== undefined) return [];
@@ -317,6 +316,7 @@ export function summaryOf(
     looks,
     installation: summarizeInstallation(installationRecords, since, until),
     ...findSignalsOfDays(histories, { since, until }),
+    weeklyReadings: showWeeksOfLooks(recorded, isRecordedInWindow),
     readings: listReadingsOfLooks(recorded.filter(isRecordedInWindow)),
     consumed: {
       usage: consumed.reduce((total, each) => addUsage(total, each.usage), NO_USAGE),

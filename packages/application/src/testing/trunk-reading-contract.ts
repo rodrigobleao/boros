@@ -47,6 +47,19 @@ export function describeReadingTheTrunk(name: string, make: MakeWorkspaces): voi
       expect(await under.read(path, "README.md")).toBe("A shop of books.\n");
     });
 
+    it("lists every file that the trunk holds, in every folder, and none that only a workspace holds", async () => {
+      const under = await make({ "README.md": "A shop.\n", "docs/old maps/é.txt": "a map\n" });
+      const { workspaces, project } = under;
+      await workspaces.trunkHead(project);
+      await sealed(under, first, { "model.txt": "a book\n" });
+      const held = ["README.md", "docs/old maps/é.txt"];
+      expect([...(await workspaces.listFilesOfTrunk(project))].sort()).toEqual(held);
+      await under.moveTrunk("new.txt", "a page\n");
+      await workspaces.trunkHead(project);
+      expect([...(await workspaces.listFilesOfTrunk(project))].sort()).toEqual([...held, "new.txt"]);
+      expect([...(await workspaces.listFilesOfTrunk(project))].sort()).toEqual([...held, "new.txt"]);
+    });
+
     it("finds a commit that is on the trunk by its whole id, and no other", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

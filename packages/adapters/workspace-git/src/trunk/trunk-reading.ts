@@ -4,6 +4,7 @@ import { branchHead } from "../candidate/checkout.ts";
 import { gitOutput, trunkOf } from "../shared/git.ts";
 import { followRemoteOfProject, type RemoteReading, remoteOf } from "./remote.ts";
 
+const PATH_END = "\0";
 const REGULAR_FILE_ENTRY = /100\d{3} (.+)/;
 
 export async function readTrunkHead(project: ProjectConfig, reading: RemoteReading): Promise<CommitId> {
@@ -38,4 +39,15 @@ export async function readTrunkFile(
   ]);
   const blob = REGULAR_FILE_ENTRY.exec(entry)?.[1];
   return blob === undefined ? undefined : readWholeTextOfBlob(repository, blob);
+}
+
+export async function listTrunkFiles(project: ProjectConfig): Promise<string[]> {
+  const listed = await gitOutput(project.repository, [
+    "ls-tree",
+    "-r",
+    "-z",
+    "--name-only",
+    trunkOf(project),
+  ]);
+  return listed.split(PATH_END).filter((path) => path !== "");
 }

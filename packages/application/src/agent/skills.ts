@@ -6,4 +6,6 @@ export type Skills = {
   readonly diagnose: string;
   readonly interview: string;
   readonly issues: string;
+  readonly week: string;
+  readonly research: string;
 };

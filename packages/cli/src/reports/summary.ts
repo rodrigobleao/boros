@@ -15,6 +15,7 @@ import { costShown, looksShown, shortened, tokensShown } from "../shared/format.
 import { describeRefusedMove } from "../updates/refused-update.ts";
 import { listLinesOfReadings } from "./summary-readings.ts";
 import { listLinesOfSignals } from "./summary-signals.ts";
+import { listLinesOfWeeks } from "./summary-weeks.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -117,6 +118,7 @@ export function summaryLines(found: WorkSummary): string[] {
   return [
     `summary of ${instant(since)} to ${instant(until)}`,
     ...section("signals", "none", listLinesOfSignals(found)),
+    ...section("weekly readings", "none", listLinesOfWeeks(found.weeklyReadings)),
     ...section("daily readings", "none", listLinesOfReadings(found.readings)),
     ...section("reached the trunk", "nothing", merged),
     ...found.checksThatRefuseTheTrunk.map(describeRedTrunkToOwner),

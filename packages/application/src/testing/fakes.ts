@@ -91,6 +91,8 @@ export function testApplication(parts: {
       diagnose: "Say the cause, and show it.",
       interview: "Answer with how it would be.",
       issues: "Take each issue apart.",
+      week: "Say what the week shows that no day shows.",
+      research: "Say what the pages say.",
     },
     isolation: IsolationSchema.parse({}),
     parts: [],

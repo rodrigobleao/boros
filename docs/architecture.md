@@ -147,30 +147,31 @@ The rows are the order of the folders, from the top.
 Each file of `packages/application/src` is in the folder of its subject, and only `index.ts`, `ports.ts` and `platform.d.ts` are loose.
 The rows are the order of the folders, from the top.
 
-| Row  | Folder         | What lives there                                                                                  |
-| ---- | -------------- | ------------------------------------------------------------------------------------------------- |
-| 1    | `improve`      | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
-| 1    | `issues`       | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
-| 2    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
-| 3    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
-| 3    | `rounds`       | The runs of no stream, asked in rounds, and what each of them is told of the trunk and streams    |
-| 4    | `planning`     | The run that plans a request: its brief, its answer and its use case                              |
-| 4    | `queue`        | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
-| 4    | `reports`      | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
-| 4    | `review`       | The run that reviews a change: its brief and its use case                                         |
-| 4    | `runs`         | The run that carries out a step: its answer and its use case                                      |
-| 5    | `gates`        | The rounds of gates, the checks at the remote, and what each of them refused                      |
-| 6    | `briefs`       | The brief of a step, and the passages that several briefs share                                   |
-| 6    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind |
-| 6    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change               |
-| 6    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research     |
-| 7    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up  |
-| 8    | `orders`       | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
-| 9    | `log`          | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
-| 9    | `project`      | The project file: its schema and its defaults                                                     |
-| 9    | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
-| none | `scenarios`    | Tests that drive several subjects together                                                        |
-| none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                           |
+| Row  | Folder         | What lives there                                                                                   |
+| ---- | -------------- | -------------------------------------------------------------------------------------------------- |
+| 1    | `weekly`       | The weekly reading: its table, its streams, its answer, its questions and its checks, and its turn |
+| 2    | `improve`      | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use       |
+| 2    | `issues`       | The reading of the open issues: which are due, what the agent is told, and what judges its answer  |
+| 3    | `service`      | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects    |
+| 4    | `recovery`     | What follows a step that keeps failing: the diagnosis, the new plan and the analyst                |
+| 4    | `rounds`       | The runs of no stream, asked in rounds, and what each of them is told of the trunk and streams     |
+| 5    | `planning`     | The run that plans a request: its brief, its answer and its use case                               |
+| 5    | `queue`        | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it   |
+| 5    | `reports`      | What the owner reads: the report, the summary, the notice of an ended stream, the quota            |
+| 5    | `review`       | The run that reviews a change: its brief and its use case                                          |
+| 5    | `runs`         | The run that carries out a step: its answer and its use case                                       |
+| 6    | `gates`        | The rounds of gates, the checks at the remote, and what each of them refused                       |
+| 7    | `briefs`       | The brief of a step, and the passages that several briefs share                                    |
+| 7    | `installation` | The checkup, the disk, the code and the updates of boros, and the processes that work left behind  |
+| 7    | `merge`        | The way into the trunk: the seal, the line of streams, and the record of the change                |
+| 7    | `requests`     | What is asked of boros: opening a request, naming another stream, the interview, the research      |
+| 8    | `agent`        | How any agent is asked: a run, its isolation, its fetches, its times; the waits closing gives up   |
+| 9    | `orders`       | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end     |
+| 10   | `log`          | The log of a stream, its history, the names of streams, the troubles, the notices beside the work  |
+| 10   | `project`      | The project file: its schema and its defaults                                                      |
+| 10   | `shared`       | Small helpers of no subject: text, the median, the last days, the lines that hold a key            |
+| none | `scenarios`    | Tests that drive several subjects together                                                         |
+| none | `testing`      | The world in memory, the suites of the ports, and what else helps tests                            |
 
 ## The folders of the command line
 
@@ -955,7 +956,9 @@ Some things go wrong and stop no work:
 
 - a place where work is asked that could not be read
 
-- a daily reading that could not be taken, and each finding of one that was dropped
+- a daily or a weekly reading that could not be taken, and each finding, each trend and each question of one that was dropped
+
+- a research for a weekly reading that failed, and how many of its answers were left out because no fetched page says them
 
 - a reading of the open issues that could not be taken, each answer of one that was dropped, and a list of issues longer than boros reads
 
@@ -1017,7 +1020,7 @@ One that cannot be read is said on the error output, after the state of the serv
 A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
 The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
-While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst, daily reading or reading of issues starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
+While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst, daily or weekly reading or reading of issues starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
 Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out, and so is the wait for the checks at the remote.
 When the first of a line has its gates to run on top of the trunk, they wait for room, and the streams behind it wait with it.
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
@@ -1202,7 +1205,7 @@ Of the rounds of a stream, boros forgets by itself only the last one before the 
 A round that something ended while a gate of it was under way, or between two of its gates, as a boros that starts or that order does, or that whoever asked for it waits for no more, fails with `RoundCutShort`, so whoever asked for it tells that from a gate that failed and from a container that cannot be run.
 
 What a gate printed is recorded with each line that holds a key of a known format replaced by a mark that names its kind, such as `[a key: npm token]`.
-The same is done, before anything is cut, to what a setup or a check at the remote printed and to what an agent said: the summary of a run, why it did not end well, the findings of a review and of a daily reading, the answers about open issues, and the words of a diagnosis, an analyst and a planner.
+The same is done, before anything is cut, to what a setup or a check at the remote printed and to what an agent said: the summary of a run, why it did not end well, the findings of a review and of a daily or a weekly reading, the answers about open issues, and the words of a diagnosis, an analyst and a planner.
 Words with no key are recorded as they came, and `docs/threat-model.md` says what is left.
 
 ## Rehearsing the gates on the trunk
@@ -1329,7 +1332,7 @@ Under a drain no stream starts that has not started, but for the ones that the d
   A stream that is held back stays as it is: nothing is written in its log, it is not parked, it holds no place and it keeps no other stream from one.
   One that comes after a stream that ended elsewhere is parked for that, and taken up again, as with no drain.
   A request and a labelled issue are taken in, and wait.
-  No daily reading and no reading of the open issues starts for the project, and one that is under way as the drain is given goes on to its end.
+  No daily or weekly reading, no research for a weekly one and no reading of the open issues starts for the project, and one that is under way as the drain is given goes on to its end.
 
 - **What is over once the last stream ended.**
   A rehearsal of the stopped queue of the project starts only while a stream goes on: one that is not held back and has work ahead of it, or that is parked and has a turn left to be taken up by boros itself.
@@ -1845,6 +1848,56 @@ The one piece of work that boros asks by itself is for a queue that stopped, as 
   It opens no stream and no issue, and wakes no work.
   A reading that fails stops neither those of the other projects nor the work, and is told as a trouble, as is each finding that was dropped.
 
+- **The weekly reading.**
+  A project whose `improve` says `weekly` is also read once a week, for what one day cannot show.
+  Its week ends on `day`, or `DEFAULT_DAY_OF_WEEKLY_READING`, at its own `at` or else that of `improve`, by the clock of `zone`, and begins where the last one ended, at the most 14 days earlier; the first is of 7 days (`SPAN_OF_WEEKLY_READING`).
+  The same looks find it due: `packages/application/src/weekly/readings-due.ts` takes the daily one first, and the week waits until that one is recorded or its runs are spent, so that the week holds it.
+  A run of either that is under way keeps the other waiting.
+  Neither the reading nor its research starts while an order to drain or to pause reaches the project, and the first look after it takes what waited.
+
+- **The table of the week.**
+  `packages/application/src/weekly/week-table.ts` makes it from the log at each reading, and nothing keeps it.
+  It has a line for each stream with an event in the week: how it ended or where it stands, its steps and tier, the time it worked and waited, and for what, its sessions, attempts, refusals, reviews and clashes, how often a person acted, its cost beside the forecast of its first plan, and the size of its request.
+  A line counts the whole life of the stream up to the end of the week.
+  The sums count only what happened in the week, and in each of up to `MOST_WEEKS_BEFORE` spans as long before it.
+  Over `MAX_TABLE_OF_WEEK_CHARS` the streams nearest to the middle are left out and counted.
+
+- **Which streams of the week are read closely.**
+  `packages/application/src/weekly/week-choice.ts` compares each with the median of the streams of the table with as many steps: the larger of what it cost and what it took, over that median.
+  The `MOST_STREAMS_THAT_WENT_WELL` with the lowest ratio are picked first, from those that entered at the first try with a change that is not empty.
+  Of the rest, the `MOST_STREAMS_THAT_WENT_WORST` with the highest sum of that ratio and of the times a person acted went worst; a tie goes to the one that cost more, then to the first name.
+  A week in which nothing happened asks no agent, and is recorded as quiet.
+
+- **What a program does with the answer of the week.**
+  `packages/application/src/weekly/week-judgement.ts` keeps `MAX_FINDINGS_OF_WEEK` findings and `MAX_TRENDS_OF_WEEK` trends at most.
+  A finding is dropped when it names a stream that is not in the table, or when its quote is not in a history that the agent was given.
+  One that a daily reading already told says the end of that reading, in `knownFrom`, which has to be one of those that the agent was shown.
+  A trend names a number of the sums, and is dropped when what it was, what it is or which way it went does not agree with them.
+  The table tells the way for each number of `IS_MORE_BETTER`; for the others, such as the sessions, more is neither better nor worse, and the way is what the reader says.
+  What holds is recorded with the look, as `week`.
+
+- **What the weekly reading may ask of others.**
+  A finding may hold one `question`, on how others solve the same, and a reading `MAX_QUESTIONS_OF_WEEK` of them.
+  `packages/application/src/weekly/week-questions.ts` drops one that is not one line of at most `MAX_QUESTION_CHARS`, that holds a key or an address, or that names the project, its repository, a stream, a file of the trunk or a person who may ask for work; the finding stands, and the drop is told as a trouble.
+  The people are those that `issues` lets ask, and whoever acted in a history that the agent was given.
+  When those names cannot be read, no question is asked.
+
+- **The run that looks for how others solve it.**
+  Once the reading is recorded, `packages/application/src/weekly/week-research.ts` starts one run for all its questions, with `access: "web"` and the route of the readings.
+  It is told the questions and `packages/cli/skills/research.md`, and nothing else, and has its own limit of time, `RESEARCH_OF_WEEK_TIMEOUT_MS`.
+  What it says is kept when the page was fetched and answered, and the text that the fetch gave holds the quote: `isQuoteInAnsweredFetch`, which an interview uses too, reads the fetches as the runtime saw them.
+  `MAX_PAGES_OF_QUESTION` pages are kept for a question, cut, without keys and without what commands a terminal.
+  The run is a look of its own, whose `research` names the week by its end, so a boros that dies between the two keeps the reading and asks only for the research.
+  A run that failed is recorded with why, and is not made again; one that could not start is tried at the next look.
+  No brief is made from a page: what it says is shown, and reaches no other run.
+
+- **The checks that run by themselves.**
+  `checks`, in `weekly`, names checks that the forge runs on the trunk on a schedule, and the project has to name its checks at the remote.
+  `packages/application/src/weekly/week-checks.ts` asks for them with `listScheduledChecks`, of the port of the checks, which starts nothing.
+  The newest run of each that ended in the days of the week answers: it passed, it refused, or it did not run, because no machine was given or because it was cancelled.
+  One that only goes on still says that it has not ended, and one with no run that week was not found.
+  They are recorded with the reading, also with a quiet one; a forge that does not answer is recorded in their place, and the reading goes on.
+
 - **The fences.**
   A stream that boros opened for itself is read by the reviewer before the trunk, whatever its tier.
   A change of it that touches what decides how a change is checked, or what tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner lets it in.
@@ -1874,9 +1927,14 @@ The facts stay in the log: they may quote a reviewer or name a folder of the mac
 A line of the request that is one of its facts, as in the request for a stopped queue, is replaced there and in the notice of the stream by words that say it is kept in the log.
 
 The summary holds the daily readings that were recorded in its days, both ends included, each as it was recorded: the days it read, its signals and how many were known, its findings, and the signals it could not explain.
-`boros summary` prints them right after the signals, from `packages/cli/src/reports/summary-readings.ts`: one line for each reading with its counts, then each of its findings with the cause first, and each signal that was not explained.
+`boros summary` prints them after the signals and the weekly readings, from `packages/cli/src/reports/summary-readings.ts`: one line for each reading with its counts, then each of its findings with the cause first, and each signal that was not explained.
 A quiet reading is that one line, which says that no agent was asked.
 What an agent or the log said is shown there without what commands a terminal, each text on one line and cut at `MAX_SUMMARY_CHARS`; `--json` and the API give it whole, in `readings`.
+
+The weekly readings recorded in those days are apart from the daily ones and before them, in `weeklyReadings`, which `packages/application/src/reports/week-shown.ts` makes from the looks.
+Under a finding with a question stands what became of it: what each page says, with its words and its address, that no page answers it, that it was not looked up and why, or that it was not looked up yet.
+`packages/cli/src/reports/summary-weeks.ts` prints the week and its counts, the trends, the findings, the streams that were read closely and why each, those that were not explained, and the checks.
+It marks the words of a page as what a page says, which proves nothing of the project, and cleans and cuts them as the rest.
 
 `docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and what is not built.
 
@@ -1891,7 +1949,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   `boros serve` looks every `ISSUES_LOOK_EVERY_MS` whether a project has issues to read, by `packages/cli/src/service/issue-readings.ts`, and `boros run` never does.
   A look runs beside the work and holds no place of the policy, so no stream waits for it, and no command and no route starts one.
   While an order to drain or to pause reaches the project, a look asks the forge nothing and starts no run.
-  In a project that has both, the daily reading and this one go one at a time, by `packages/cli/src/service/readings-in-turn.ts`: a look that finds the other under way, also in a run left by a boros that died, starts nothing and tells nothing, and the next look asks again.
+  In a project that has both, the daily or weekly reading and this one go one at a time, by `packages/cli/src/service/readings-in-turn.ts`: a look that finds the other under way, also in a run left by a boros that died, starts nothing and tells nothing, and the next look asks again.
 
 - **What is listed.**
   The port `OpenIssues` lists what is open with any label, where `Inbox` lists only what asks for work.
@@ -2197,7 +2255,7 @@ The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
 It keeps six more things beside the log, which the log does not say.
-One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
+One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, what a daily or a weekly reading found in the run that answered, and what the pages said of the questions of a week.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
 A look is no stream, so its runs are no events of one.

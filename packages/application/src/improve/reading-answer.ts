@@ -18,7 +18,7 @@ const MendedAnswerSchema = z.discriminatedUnion("kind", [
 ]);
 export type MendedAnswer = z.infer<typeof MendedAnswerSchema>;
 
-const FindingAnswerSchema = z.object({
+export const FindingAnswerSchema = z.object({
   signals: z.array(z.string()),
   happened: WordsSchema,
   quote: z.string(),
@@ -61,7 +61,7 @@ const MENDED_JSON_SCHEMA = {
   ],
 } as const;
 
-const PROPOSAL_JSON_SCHEMA = {
+export const PROPOSAL_JSON_SCHEMA = {
   type: "object",
   description:
     "What to change. Leave it out when something mends the cause already, or when you know of none",
@@ -77,7 +77,7 @@ const PROPOSAL_JSON_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-const FINDING_JSON_SCHEMA = {
+export const FINDING_JSON_SCHEMA = {
   type: "object",
   properties: {
     signals: {

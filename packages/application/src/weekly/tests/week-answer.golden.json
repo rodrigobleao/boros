@@ -1,0 +1,181 @@
+{
+  "type": "object",
+  "properties": {
+    "findings": {
+      "type": "array",
+      "description": "What the week shows, one entry for each cause, 5 at most. Empty when it shows nothing that a day did not",
+      "items": {
+        "type": "object",
+        "properties": {
+          "streams": {
+            "type": "array",
+            "description": "The streams of the table that it rests on, by their names, with one at least whose history is given",
+            "items": {
+              "type": "string"
+            }
+          },
+          "happened": {
+            "type": "string",
+            "description": "What happened, in one or two sentences"
+          },
+          "quote": {
+            "type": "string",
+            "description": "What shows it, copied word for word from the history of one of these streams. A finding whose quote is not in a history that is given is dropped, also when it is in the table"
+          },
+          "cause": {
+            "type": "string",
+            "description": "Why it happened"
+          },
+          "certainty": {
+            "type": "string",
+            "enum": ["certain", "guess"],
+            "description": "certain when you read what shows the cause, guess otherwise"
+          },
+          "belongsTo": {
+            "type": "string",
+            "enum": ["request", "plan", "project_code", "boros", "outside"],
+            "description": "Where the cause is: in what was asked, in the plan of it, in the code of the project, in boros, the program that gives the work to agents and judges it, or outside them all, as in the machine or at a vendor"
+          },
+          "mended": {
+            "description": "What mends the cause already, as you found it in the list of streams or in the history of the trunk: a stream by its name, a commit by its id, or none",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["none"]
+                  }
+                },
+                "required": ["kind"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["stream"]
+                  },
+                  "stream": {
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "stream"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["commit"]
+                  },
+                  "commit": {
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "commit"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "proposal": {
+            "type": "object",
+            "description": "What to change. Leave it out when something mends the cause already, or when you know of none",
+            "properties": {
+              "change": {
+                "type": "string",
+                "description": "What must be true once it is changed, and not how to do it"
+              },
+              "size": {
+                "type": "string",
+                "enum": ["small", "large"]
+              },
+              "number": {
+                "type": "string",
+                "description": "Which number of the sums, or of which stream, should move once it is changed, and to what"
+              }
+            },
+            "required": ["change", "size", "number"],
+            "additionalProperties": false
+          },
+          "mayBeWrong": {
+            "type": "string",
+            "description": "Why this finding may be wrong"
+          },
+          "knownFrom": {
+            "type": "string",
+            "description": "Only when a daily reading told this cause and it came back after that: the toldAt of that finding, as it is written. Without it, a finding that a daily reading told is dropped"
+          },
+          "question": {
+            "type": "string",
+            "description": "Only for a finding that others outside this project have too, and for 2 findings at most: a question on how they solve it, for a run that searches the web and knows nothing of this project. One line of at most 200 characters. It leaves this machine: one that holds a name of the project, of its repository, of a stream, of a file or of a person, or an address, is dropped"
+          }
+        },
+        "required": [
+          "streams",
+          "happened",
+          "quote",
+          "cause",
+          "certainty",
+          "belongsTo",
+          "mended",
+          "mayBeWrong"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "unexplained": {
+      "type": "array",
+      "description": "The names of the streams, of those whose history is given, whose course you could not explain",
+      "items": {
+        "type": "string"
+      }
+    },
+    "trends": {
+      "type": "array",
+      "description": "What got better or worse, 5 at most, each from the sums. One whose numbers are not in the sums, or do not go the way that it says, is dropped",
+      "items": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "enum": [
+              "streams",
+              "merged",
+              "mergedAtFirstTry",
+              "parked",
+              "sessions",
+              "attempts",
+              "refusals",
+              "reviews",
+              "clashes",
+              "personActs",
+              "workedMs",
+              "waitedMs",
+              "costMicroUsd",
+              "pastForecast"
+            ]
+          },
+          "went": {
+            "type": "string",
+            "enum": ["better", "worse"]
+          },
+          "was": {
+            "type": "number",
+            "description": "What it was in one of the weeks before, as the sums write it"
+          },
+          "is": {
+            "type": "number",
+            "description": "What it is in the week that you read, as the sums write it"
+          }
+        },
+        "required": ["number", "went", "was", "is"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["findings", "unexplained", "trends"],
+  "additionalProperties": false
+}

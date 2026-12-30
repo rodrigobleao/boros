@@ -33,7 +33,7 @@ describe("how a summary shows the trunk after an entry", () => {
       checksThatChangedTheirMind: [],
       consumed: { usage, sessions: 0 },
     });
-    expect(summaryLines(found).slice(3, 6)).toEqual([
+    expect(summaryLines(found).slice(4, 7)).toEqual([
       "reached the trunk:",
       "  books  commit aaaaaaaaaa, trunk green after it",
       "  maps  commit aaaaaaaaaa, trunk green after it, stands on an earlier run at https://forge.test/shop/runs/41",

@@ -152,6 +152,16 @@ capabilities:
       what is behind the new ones, with a quote that the program looks for, and the owner decides. Nothing
       is opened from it. A metric for each change and an automatic revert are not built.
 
+  - id: weekly-retrospective
+    capability: Looks back at a week of work, to find what repeats and what to change in how it is done.
+    status: reshaped
+    becomes: >-
+      A reading that a project turns on, once a week: a program makes the table of its streams and picks
+      the ones to read closely, a model says what is behind them, with quotes that the program looks for, and
+      a run that holds nothing of the project may look up how others solve two of its findings at most. It
+      says too whether the checks that run by themselves each week ran. boros summary shows it, and nothing
+      is opened from it: the owner decides.
+
   - id: open-issues-read
     capability: Goes through what is asked and not done yet, to find what is done, repeated or out of date.
     status: reshaped

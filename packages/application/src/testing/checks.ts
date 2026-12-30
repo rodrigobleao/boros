@@ -2,7 +2,9 @@ import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from
 import { clipTo } from "../agent/ask-runtime.ts";
 import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
 import type { RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
+import type { ScheduleAskedAbout, ScheduledCheck } from "../gates/scheduled-checks.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { type RanOnSchedule, tellScheduledChecks } from "./scheduled-checks.ts";
 
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }
@@ -70,6 +72,7 @@ export class FakeChecks implements RemoteChecks {
   readonly judged: CommitId[] = [];
   /** What the checks say of each commit they were not told the checks of. They pass unless a test says otherwise. */
   onChecks: (commit: CommitId) => GateOutcome = () => ({ kind: "passed" });
+  readonly scheduled: RanOnSchedule[] = [];
   earlierRunOfTrunk: (commit: CommitId) => Place | undefined = () => undefined;
   private readonly runs = new Map<CommitId, readonly RanCheck[]>();
   /** How many of the next questions are to be held, and the way to let each held one go. */
@@ -103,6 +106,10 @@ export class FakeChecks implements RemoteChecks {
     }
     const checks = this.runs.get(commit);
     return checks === undefined ? this.onChecks(commit) : tellOutcomeOfRanChecks(commit, checks);
+  }
+
+  async listScheduledChecks(_project: ProjectConfig, asked: ScheduleAskedAbout): Promise<ScheduledCheck[]> {
+    return tellScheduledChecks(this.scheduled, asked);
   }
 
   async judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {

@@ -5,6 +5,8 @@ import {
   isCheckCoveredByCertainName,
   type ProjectConfig,
   type RemoteChecks,
+  type ScheduleAskedAbout,
+  type ScheduledCheck,
   shareDetailAmongRefusingChecks,
   type TrunkJudgement,
 } from "@boros/application";
@@ -13,6 +15,7 @@ import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "../constants
 import type { Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
 import { fetchAnnotationNamingTimeLimit } from "./annotations.ts";
+import { answeringRunOfEachCheck, CANCELLED_CONCLUSION, NOT_JUDGED, PASSING } from "./answering-runs.ts";
 import { fetchEveryRunOfCommit, type Run } from "./check-runs.ts";
 import {
   findAwaitedCheck,
@@ -38,28 +41,13 @@ import {
   whereOf,
 } from "./refusal-words.ts";
 import { askForRerunUnlessGivenUp } from "./rerun.ts";
+import { fetchScheduledChecks } from "./scheduled-checks.ts";
 import { type AnsweringChecks, answeringChecksOfTrunk, fetchSuitesOfBranch } from "./trunk-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
 const POLL_MS = 15 * MS_PER_SECOND;
 
-/** The ways a check ends that do not refuse the work. */
-const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
-
-const CANCELLED_CONCLUSION = "cancelled";
-
-/**
- * The ways a check ends that say nothing of the work: the forge ended it, or never ran it. The
- * work is not refused for them: the forge is asked to run the check again.
- */
-const NOT_JUDGED: ReadonlySet<string | null> = new Set([CANCELLED_CONCLUSION, "startup_failure", "stale"]);
-
 const ENDED_FOR_TIME_CONCLUSION = "timed_out";
-
-const SKIPPED_RUN_WEIGHT = 0;
-const ENDED_RUN_WEIGHT = 1;
-const UNFINISHED_RUN_WEIGHT = 2;
-const REFUSING_RUN_WEIGHT = 3;
 
 export type GitHubChecksOptions = {
   /** Where the API of GitHub is. A test names a server of its own. */
@@ -72,24 +60,6 @@ export type GitHubChecksOptions = {
   readonly now?: () => number;
   readonly pause?: (ms: number) => Promise<unknown>;
 };
-
-function weightOfRun(run: Run): number {
-  if (run.status !== "completed") return UNFINISHED_RUN_WEIGHT;
-  if (run.conclusion === "skipped") return SKIPPED_RUN_WEIGHT;
-  return PASSING.has(run.conclusion) || NOT_JUDGED.has(run.conclusion)
-    ? ENDED_RUN_WEIGHT
-    : REFUSING_RUN_WEIGHT;
-}
-
-function answeringRunOfEachCheck(runs: readonly Run[]): Run[] {
-  const byName = new Map<string, Run>();
-  // GitHub numbers the runs as it makes them, so the one that comes last by number is the newest.
-  for (const run of [...runs].sort((one, other) => one.id - other.id)) {
-    const kept = byName.get(run.name);
-    if (!kept || weightOfRun(run) >= weightOfRun(kept)) byName.set(run.name, run);
-  }
-  return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
-}
 
 /**
  * The name that a check has as a gate: its own when a gate name holds it, and otherwise its start,
@@ -159,6 +129,15 @@ async function fetchAnsweringChecks(look: Look): Promise<AnsweringChecks> {
   const listed = await fetchEveryRunOfCommit(reach, asked.repository, commit);
   const ofTrunk = answeringChecksOfTrunk(listed, suites, asked.repository);
   return ofTrunk ?? { every: isPastTimeToListChecks(waitedMs, asked) ? listed : [] };
+}
+
+function branchOfTrunkAtRemote({ remote, trunk }: ProjectConfig): string {
+  return remote?.branch ?? trunk;
+}
+
+function checksNamedBy({ id, checks }: ProjectConfig): NonNullable<ProjectConfig["checks"]> {
+  if (checks === undefined) throw new Error(`The project ${id} names no checks at its remote.`);
+  return checks;
 }
 
 export class GitHubChecks implements RemoteChecks {
@@ -286,9 +265,15 @@ export class GitHubChecks implements RemoteChecks {
   }
 
   judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement> {
-    return this.judgeChecksOf(project, commit, {
-      trunkBranch: project.remote?.branch ?? project.trunk,
-      isGivenUp,
+    return this.judgeChecksOf(project, commit, { trunkBranch: branchOfTrunkAtRemote(project), isGivenUp });
+  }
+
+  async listScheduledChecks(project: ProjectConfig, asked: ScheduleAskedAbout): Promise<ScheduledCheck[]> {
+    const { repository } = checksNamedBy(project);
+    return fetchScheduledChecks(await this.reach(project), {
+      ...asked,
+      repository,
+      branch: branchOfTrunkAtRemote(project),
     });
   }
 
@@ -297,8 +282,7 @@ export class GitHubChecks implements RemoteChecks {
     commit: CommitId,
     question: Pick<Look, "trunkBranch" | "isGivenUp">,
   ): Promise<TrunkJudgement> {
-    const asked = project.checks;
-    if (asked === undefined) throw new Error(`The project ${project.id} names no checks at its remote.`);
+    const asked = checksNamedBy(project);
     const started = this.now();
     const kept = {
       rerunAskedMs: new Map<number, number>(),

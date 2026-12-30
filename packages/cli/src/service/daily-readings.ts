@@ -1,4 +1,4 @@
-import { type Application, isReadingOfIssuesUnderWay, takeDailyReading } from "@boros/application";
+import { type Application, isReadingOfIssuesUnderWay, takeReadingsDue } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { atAPace, type Paced } from "../shared/readings.ts";
 import type { ReadingsInTurn } from "./readings-in-turn.ts";
@@ -24,7 +24,7 @@ export class DailyReadings {
       isOtherUnderWay: (project) => isReadingOfIssuesUnderWay(this.app, project),
       subject: "the daily reading",
       notRead: "The days were not read.",
-      take: (project) => takeDailyReading(this.app, project),
+      take: (project) => takeReadingsDue(this.app, project),
     });
     return NO_STREAM_OPENED;
   }

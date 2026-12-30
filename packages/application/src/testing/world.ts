@@ -9,6 +9,7 @@ import {
 } from "@boros/kernel";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
+import type { Fetch } from "../agent/run-fetches.ts";
 import { refuseUnheldGateInContainer } from "../gates/gate-request.ts";
 import type { EndingOfRound, GateRunner } from "../gates/gate-runner.ts";
 import type {
@@ -59,7 +60,6 @@ export class FakeWorld
   readonly processesLeft = new FakeProcessesLeft();
   /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
-  /** Every round of gates, as it was asked for. */
   readonly rounds: GateRequest[] = [];
   /** How each workspace was opened for a run: `prepare` discards loose work, `reopen` keeps it. */
   readonly opened: string[] = [];
@@ -76,15 +76,14 @@ export class FakeWorld
   onMap: (request: CodeMapRequest) => string = (request) => this.memory.mapOf(request);
   onSession: (request: RunRequest) => RunEnding | undefined = () => undefined;
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => DONE;
-  /** What a reviewer answers, or how its run ends when it does not answer. */
   onReview: (request: RunRequest) => ReviewVerdict | Exclude<RunEnding, { kind: "answered" }> = () =>
     APPROVED;
-  /** What a planner answers, or how its run ends when it does not answer. */
   onPlan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
   /** What a proposer answers, or how its run ends when it does not answer: no proposal, unless a test says otherwise. */
   onPropose: (request: RunRequest) => unknown = () => ({ proposals: [] });
   onInterview: (request: RunRequest) => unknown = () => ({});
-  /** What whoever diagnoses a step answers, or how its run ends when it does not answer. */
+  onResearch: (request: RunRequest) => unknown = () => ({ findings: [] });
+  onFetch: (request: RunRequest) => Fetch[] = () => [];
   onDiagnose: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => DIAGNOSED;
   /** What a planner answers when it plans again what is left of a stream: one step, unless a test says otherwise. */
   onReplan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
@@ -109,7 +108,6 @@ export class FakeWorld
   onShelve: (stream: StreamId) => void = () => {};
   /** The marks of a clash that are left, when a test says so in place of the files of the workspace. */
   onMarksLeft: ((stream: StreamId) => MarkLeft[]) | undefined = undefined;
-  /** What every run consumes. */
   usage: RunUsage = { ...NO_USAGE, inputTokens: 1_000, outputTokens: 100, costMicroUsd: 10_000, turns: 3 };
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
@@ -124,7 +122,6 @@ export class FakeWorld
     return MemoryRepository.idOf(n);
   }
 
-  /** The commit that the trunk is at. */
   get trunk(): CommitId {
     return this.memory.repository.trunk;
   }
@@ -169,6 +166,7 @@ export class FakeWorld
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
+  listFilesOfTrunk = async () => [...this.memory.repository.filesOf(this.trunk).keys()];
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
   offerTrunk: Workspaces["offerTrunk"] = async (_, trunk, round) => this.trunkOffers.offerTrunk(trunk, round);
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
@@ -193,7 +191,8 @@ export class FakeWorld
     );
     try {
       const ending = await Promise.race([this.endingOf(request), stopped]);
-      const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
+      const fetched = request.purpose === "research" ? { fetched: this.onFetch(request) } : {};
+      const report = { ending, usage: this.usage, session: `session-of-${request.run.id}`, ...fetched };
       this.reports.set(keyOf(request.run), report);
       return report;
     } finally {
@@ -236,6 +235,7 @@ export class FakeWorld
     if (request.purpose === "plan") return this.planning(request);
     if (request.purpose === "propose") return this.answerWith(this.onPropose, request, request.run.id);
     if (request.purpose === "interview") return this.answerWith(this.onInterview, request, request.run.id);
+    if (request.purpose === "research") return this.answerWith(this.onResearch, request, request.run.id);
     if (request.purpose === "diagnose") return this.answerWith(this.onDiagnose, request);
     if (request.purpose === "replan") return this.answerWith(this.onReplan, request);
     if (request.purpose === "analyze") return this.answerWith(this.onAnalyze, request);

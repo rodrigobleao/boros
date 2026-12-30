@@ -3,7 +3,6 @@ import { clipTo } from "../agent/ask-runtime.ts";
 import type { StoredEvent } from "../ports.ts";
 import { describeRounds, listLatestOfKind } from "../recovery/analyst-brief.ts";
 import { listRoundsOfWork } from "../recovery/rounds.ts";
-import type { Signal } from "../reports/signal.ts";
 import { countWithNoun, keepFirstTextsThatFit, oneLine, writeInstantAsDate } from "../shared/text.ts";
 
 export const MAX_ROUNDS_OF_STREAM_CHARS = 12_000;
@@ -63,13 +62,12 @@ function tellHistoryOfStream(stream: StreamId, history: History, since: Instant)
   return { stream, text: parts.join("\n\n") };
 }
 
-export function tellHistoriesOfSignals(
+export function tellHistoriesOfStreams(
   histories: readonly History[],
-  signals: readonly Signal[],
+  streams: Iterable<StreamId>,
   since: Instant,
 ): HistoriesTold {
-  const named = [...new Set(signals.flatMap(({ streams }) => streams.named))];
-  const all = named.map((stream) =>
+  const all = [...streams].map((stream) =>
     tellHistoryOfStream(
       stream,
       histories.flatMap((history) => history.filter(({ meta }) => meta.stream === stream)),
@@ -81,11 +79,9 @@ export function tellHistoriesOfSignals(
   return { told: all.slice(0, fitting), leftOut: all.length - fitting };
 }
 
-export function describeHistories({ told, leftOut }: HistoriesTold): string {
+export function describeHistories(heading: string, { told, leftOut }: HistoriesTold): string {
   const others = `The history of ${countWithNoun(leftOut, "more stream")} is left out, for these to fit.`;
-  return [
-    "The history of each stream that the signals name, in their order.",
-    ...told.map(({ text }) => text),
-    ...(leftOut === 0 ? [] : [others]),
-  ].join(BETWEEN_HISTORIES);
+  return [heading, ...told.map(({ text }) => text), ...(leftOut === 0 ? [] : [others])].join(
+    BETWEEN_HISTORIES,
+  );
 }

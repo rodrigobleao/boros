@@ -2,6 +2,7 @@ import { describeRemoteChecks, type RanCheck } from "@boros/application/testing"
 import { CommitIdSchema, MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach } from "vitest";
 import type { FakeAnswer } from "../../testing/fake-github.ts";
+import { playSchedule } from "../../testing/played-schedule.ts";
 import { REPOSITORY, shopWith, stages } from "../../testing/shop.ts";
 import { GitHubChecks } from "../checks.ts";
 
@@ -82,7 +83,10 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
     listed.push({ id: runs, check, suite, madeMs: clock });
     return runs;
   };
+  const scheduled = playSchedule();
   github.answer = (call) => {
+    const ofSchedule = scheduled.answer(call.path);
+    if (ofSchedule) return ofSchedule;
     const listed = listings.get(call.path);
     if (listed) {
       const check_runs = listed.map((run) => listRunAsGitHubDoes(run, clock));
@@ -134,6 +138,7 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
     trunkThatRan: (checks) => commitWith(checks, TRUNK_SUITE),
     trunkThatStood: (checks) =>
       commitWith([...checks, { kind: "ended-well", name: "stands on run 41" }], TRUNK_SUITE),
+    ranOnSchedule: scheduled.ran,
     startedOver: () => github.calls.filter((call) => call.method !== "GET").length,
   };
 });

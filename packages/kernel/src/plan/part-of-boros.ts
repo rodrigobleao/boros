@@ -3,7 +3,7 @@ import { CommitIdSchema } from "./plan.ts";
 
 export const MAX_PART_OF_BOROS_NAME_CHARS = 120;
 export const MAX_PART_OF_BOROS_PATH_CHARS = 400;
-export const MAX_PART_OF_BOROS_PATHS = 20;
+export const MAX_PART_OF_BOROS_PATHS = 30;
 
 export const PartOfBorosSchema = z
   .object({
