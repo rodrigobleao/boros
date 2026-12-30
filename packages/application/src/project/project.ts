@@ -114,6 +114,8 @@ export const ProjectGateSchema = GateSpecSchema.unwrap()
   .extend({ unheld: z.boolean().default(false) })
   .readonly();
 
+const WrongChangesCheckSchema = GateSpecSchema.unwrap().omit({ certain: true });
+
 /** The longest name of an image, with its registry, its tag and its digest. */
 const MAX_IMAGE_CHARS = 300;
 
@@ -267,6 +269,7 @@ export const ProjectConfigSchema = z
         reruns: z.number().int().nonnegative().max(MAX_CHECK_RERUNS).default(DEFAULT_CHECK_RERUNS),
         certain: z.array(GateNameSchema).max(MAX_GATES).default([]),
         everyStep: z.boolean().default(false),
+        wrongChanges: WrongChangesCheckSchema.optional(),
       })
       .optional(),
     /**

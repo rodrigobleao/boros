@@ -1,4 +1,5 @@
 import { LINE_THAT_OPENS_REFUSED_LINES } from "@boros/kernel";
+import { isLineReplacedForKeys } from "../shared/lines-that-hold-keys.ts";
 
 export type RefusedLine = { readonly place: string; readonly wrongs: readonly string[] };
 
@@ -8,29 +9,35 @@ export type GatheredLists<Check> = {
   readonly aroundListsOfFirst: string;
 };
 
-type PlacedText = { readonly place: string; readonly wrong: string };
+export type PlacedText = { readonly place: string; readonly wrong: string };
 
-type OutputParts = { readonly listed: readonly PlacedText[]; readonly around: readonly string[] };
+export type OutputParts = {
+  readonly listed: readonly PlacedText[];
+  readonly around: readonly string[];
+  readonly isListBrokenByKey: boolean;
+};
 
 const PLACE_AT_LINE_START = /^[^\s:]+:[1-9]\d*(?= |$)/;
 
-function readPlacedText(line: string): PlacedText | undefined {
+export function readPlacedText(line: string): PlacedText | undefined {
   const place = PLACE_AT_LINE_START.exec(line)?.[0];
   return place === undefined ? undefined : { place, wrong: line.slice(place.length).trim() };
 }
 
-function partListsFromRest(printed: string): OutputParts {
+export function partListsFromRest(printed: string): OutputParts {
   const listed: PlacedText[] = [];
   const around: string[] = [];
   let isInList = false;
+  let isListBrokenByKey = false;
   for (const line of printed.split("\n").map((text) => text.replace(/\r$/, ""))) {
     const isOpening = line === LINE_THAT_OPENS_REFUSED_LINES;
     const entry: PlacedText | undefined = isInList ? readPlacedText(line) : undefined;
     if (entry !== undefined) listed.push(entry);
     else if (!isOpening) around.push(line);
+    if (isInList && isLineReplacedForKeys(line)) isListBrokenByKey = true;
     isInList = isOpening || entry !== undefined;
   }
-  return { listed, around };
+  return { listed, around, isListBrokenByKey };
 }
 
 function gatherWrongsOfEachPlace(outputs: readonly OutputParts[]): Map<string, string[]> {

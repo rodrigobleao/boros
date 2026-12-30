@@ -46,6 +46,7 @@ describe("the log of a check, as GitHub hands it over", () => {
       tail: "3 tests failed\n",
       ranOutOfTime: false,
       couldTellNothing: false,
+      refusedLists: "",
     });
     expect(asked).toEqual([`${API}/repos/shop/books/actions/jobs/7/logs`, SIGNED]);
   });
@@ -57,6 +58,7 @@ describe("the log of a check, as GitHub hands it over", () => {
       tail: "",
       ranOutOfTime: false,
       couldTellNothing: false,
+      refusedLists: "",
     });
   });
 

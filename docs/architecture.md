@@ -1489,6 +1489,16 @@ When all of it does not fit in the same 6,000 characters, what is wrong at the l
 Then the last checks lose their ends and are only named, and the places give way last: none is cut, and a sentence says how many are not told.
 A refusal in which no check printed such a list is told without any of this.
 
+A project may name, in `wrongChanges` under `checks`, the check at its remote that makes wrong changes, the command that makes named ones again on this machine and its time limit.
+Then a refusal in which that check, or a job of its matrix, is among the refusing ones carries `unnoticedChanges`, in the report and in `GatesFailed`, since the detail is prose that is cut.
+It says one of four things: `lines`, each with its path, its number and what went unnoticed there; `too_many_lines`, with how many, when they are more than the 20 that the log holds; `not_alone`, when any other check refused, ended badly, had not ended, was dropped, ran out of time or left a log that could not be read; or `unreadable`.
+The adapter hands over which checks refused and whether every other one passed, since it alone sees them all, and `packages/application/src/gates/unnoticed-changes.ts` reads the lines from what the checks printed, before the detail is cut and with every line that holds a key replaced as there.
+The lists are kept while the whole log is read, apart from the end of it that the detail is made of, since the job that sums the shards up prints more than that end holds.
+The lists of the shards and of the job that sums them up are one list, with each wrong change of a line once.
+The lines are `unreadable` when one of those checks left no list, when a list tells a line without what is wrong or breaks off at a line that held a key, when the output says that lines were left out, when a line excuses itself wrongly, which no test mends, when a line is longer than the log holds, and when the lists of one check are longer than the 30,000 characters that are kept of them.
+How many lines there are is told first: more than 20 are `too_many_lines` also when what is wrong at some is not told.
+Nothing decides anything by the field yet, and the command is not run.
+
 A check has two times, both under `checks` in the project file, so that the queue of the forge is not charged to the work.
 `timeoutMinutes` is the time it has to end, counted from the moment the forge says that it started, however short a time boros has waited.
 `startTimeoutMinutes` is the time it has to be started, counted from the first look of the judgement that found it listed and not started.

@@ -3,6 +3,7 @@ import { InstantSchema } from "../shared/instant.ts";
 import { ClashingSchema } from "./clashing-paths.ts";
 import { partNamedFields } from "./part-of-boros.ts";
 import { CommitIdSchema, GateNameSchema, MAX_STEPS, StepIndexSchema, SummarySchema } from "./plan.ts";
+import { UnnoticedChangesSchema } from "./unnoticed.ts";
 
 /** Names travel in files and logs, so they stay short. */
 const MAX_NAME_CHARS = 80;
@@ -168,7 +169,10 @@ export const ChangeFailureSchema = GateFailureSchema.extend({
 
 const JUDGED_ON_TRUNK = { trunkUnder: CommitIdSchema.optional() };
 
-export const RefusalInRoundSchema = ChangeFailureSchema.extend(JUDGED_ON_TRUNK);
+export const RefusalInRoundSchema = ChangeFailureSchema.extend({
+  ...JUDGED_ON_TRUNK,
+  unnoticedChanges: UnnoticedChangesSchema.optional(),
+});
 export const DoubtInRoundSchema = GateFailureSchema.extend(JUDGED_ON_TRUNK);
 
 export const MAX_PASSED_GATES = 100;

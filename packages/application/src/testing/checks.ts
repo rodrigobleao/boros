@@ -2,6 +2,7 @@ import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from
 import { clipTo } from "../agent/ask-runtime.ts";
 import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
 import type { RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
+import { tellUnnoticedChanges } from "../gates/unnoticed-changes.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
 export type RanCheck =
@@ -23,6 +24,14 @@ function gateOf(check: RanCheck): string {
   return clipTo(check.name, MAX_GATE_NAME_CHARS);
 }
 
+function isRefusing(check: RanCheck): check is Extract<RanCheck, { readonly why: string }> {
+  return check.kind === "refused" || check.kind === "refuses-later";
+}
+
+function didCheckPass({ kind }: RanCheck): boolean {
+  return kind === "ended-well" || kind === "starts-late";
+}
+
 function nameChecksWithoutEnd(checks: readonly RanCheck[]): string[] {
   const namesOf = (kind: RanCheck["kind"]) =>
     checks.filter((check) => check.kind === kind).map((check) => check.name);
@@ -39,11 +48,15 @@ function nameChecksWithoutEnd(checks: readonly RanCheck[]): string[] {
  * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
  * not judged fails the question at once: the double has no forge to ask for another run.
  */
-export function tellOutcomeOfRanChecks(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
+export function tellOutcomeOfRanChecks(
+  commit: CommitId,
+  checks: readonly RanCheck[],
+  asked?: ProjectConfig["checks"],
+): GateOutcome {
   if (checks.length === 0) throw notJudged(commit, "no check was started for it.");
   // The adapter reads the checks in the order of their names, so the one named is the first by name.
   const named = [...checks].sort((one, other) => one.name.localeCompare(other.name));
-  const refusing = named.filter((check) => check.kind === "refused" || check.kind === "refuses-later");
+  const refusing = named.filter(isRefusing);
   const [first] = refusing;
   if (first) {
     const told = refusing.map(({ name, why }) => ({
@@ -52,11 +65,21 @@ export function tellOutcomeOfRanChecks(commit: CommitId, checks: readonly RanChe
       printed: why,
     }));
     const detail = shareDetailAmongRefusingChecks(told, nameChecksWithoutEnd(named));
-    return { kind: "failed", gate: gateOf(first), detail };
+    const didEveryOtherCheckPass = named.every((check) => didCheckPass(check) || isRefusing(check));
+    const unnoticed = tellUnnoticedChanges(asked, {
+      refusing: refusing.map(({ name, why }) => ({ name, printedLists: why })),
+      didEveryOtherCheckPass,
+    });
+    return { kind: "failed", gate: gateOf(first), detail, ...unnoticed };
   }
   const endless = named.find((check) => check.kind === "never-ends");
-  if (endless)
-    return { kind: "failed", gate: gateOf(endless), detail: `The check ${endless.name} never ended.` };
+  if (endless) {
+    const didEveryOtherCheckPass = named.every((check) => check === endless || didCheckPass(check));
+    const refusing = [{ name: endless.name, printedLists: "" }];
+    const unnoticed = tellUnnoticedChanges(asked, { refusing, didEveryOtherCheckPass });
+    const detail = `The check ${endless.name} never ended.`;
+    return { kind: "failed", gate: gateOf(endless), detail, ...unnoticed };
+  }
   const unstarted = named.find((check) => check.kind === "never-starts");
   if (unstarted) throw notJudged(commit, `the check ${unstarted.name} was never started.`);
   const dropped = named.find((check) => check.kind === "not-judged");
@@ -95,14 +118,16 @@ export class FakeChecks implements RemoteChecks {
     for (const answer of this.held) answer();
   }
 
-  async judge(_project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
+  async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
     this.judged.push(commit);
     if (this.toHold > 0) {
       this.toHold -= 1;
       await new Promise<void>((answer) => this.held.push(answer));
     }
     const checks = this.runs.get(commit);
-    return checks === undefined ? this.onChecks(commit) : tellOutcomeOfRanChecks(commit, checks);
+    return checks === undefined
+      ? this.onChecks(commit)
+      : tellOutcomeOfRanChecks(commit, checks, project.checks);
   }
 
   async judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {

@@ -35,6 +35,7 @@ describe("a check that refused the work, as it is told", () => {
       tail: "3 tests failed\n",
       ranOutOfTime: false,
       couldTellNothing: false,
+      refusedLists: "",
     } as const;
     expect(tellRefusingRun({ run: ranAs("verify", "failure", SEEN), log })).toEqual({
       name: "verify",
@@ -46,7 +47,7 @@ describe("a check that refused the work, as it is told", () => {
   it.each([
     { kind: "absent" },
     { kind: "unreadable", why: "GitHub gave no answer" },
-    { kind: "read", tail: "", ranOutOfTime: false, couldTellNothing: false },
+    { kind: "read", tail: "", ranOutOfTime: false, couldTellNothing: false, refusedLists: "" },
   ] as const)("is its heading alone when its log is $kind and holds nothing", (log) => {
     expect(tellRefusingRun({ run: ranAs("audit", "timed_out"), log })).toEqual({
       name: "audit",

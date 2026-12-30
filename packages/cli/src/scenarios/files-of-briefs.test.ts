@@ -28,7 +28,7 @@ const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("planOf", inApplication("planning/carry-out-planning")),
 ];
 const MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG = [
-  nameWords("replaceLineThatHoldsKey", inApplication("shared/lines-that-hold-keys")),
+  nameWords("START_OF_KEY_MARK", inApplication("shared/lines-that-hold-keys")),
   nameWords("KEY_KINDS", "packages/kernel/src/keys/formats.ts"),
   nameWords("PATTERN_OF_KEY_KIND", "packages/kernel/src/keys/formats.ts"),
 ];

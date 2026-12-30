@@ -77,6 +77,7 @@ export type Said = {
   readonly startTimeoutMinutes?: number;
   readonly reruns?: number;
   readonly certain?: readonly string[];
+  readonly wrongChanges?: { readonly name: string; readonly command: readonly string[] };
 };
 
 /**
@@ -117,8 +118,15 @@ export function checksOf(
       clock += ms;
     },
   });
-  const { timeoutMinutes = 10, startTimeoutMinutes = 5, reruns, certain } = said;
-  const ofChecks = { repository: REPOSITORY, timeoutMinutes, startTimeoutMinutes, reruns, certain };
+  const { timeoutMinutes = 10, startTimeoutMinutes = 5, reruns, certain, wrongChanges } = said;
+  const ofChecks = {
+    repository: REPOSITORY,
+    timeoutMinutes,
+    startTimeoutMinutes,
+    reruns,
+    certain,
+    wrongChanges,
+  };
   const project = shopWith(helper.program, { checks: ofChecks });
   /** The calls that changed something at GitHub, each as its method and its path. */
   const changed = () => github.asked().filter((call) => !call.startsWith("GET "));

@@ -4,6 +4,7 @@ import {
   VARIABLE_OF_WRONG_CHANGES,
   WORDS_OF_EXCUSE_BEYOND_LIMIT,
   WORDS_OF_EXCUSE_WITHOUT_KIND,
+  WORDS_OF_LINES_LEFT_OUT,
   WrongChangesToTryAgainSchema,
 } from "../../index.ts";
 
@@ -21,6 +22,12 @@ describe("the words for a line that excuses itself wrongly", () => {
     expect(WORDS_OF_EXCUSE_BEYOND_LIMIT).toBe(
       "is one of too many lines that say no test can see them go wrong",
     );
+  });
+});
+
+describe("the words for refused lines that had no room", () => {
+  it("are the ones that the mutation tool prints before its list", () => {
+    expect(WORDS_OF_LINES_LEFT_OUT).toBe("left out of the list below for want of room");
   });
 });
 

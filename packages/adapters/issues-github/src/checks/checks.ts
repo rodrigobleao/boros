@@ -1,14 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  clipTo,
   type IsWaitGivenUp,
   isCheckCoveredByCertainName,
   type ProjectConfig,
   type RemoteChecks,
-  shareDetailAmongRefusingChecks,
   type TrunkJudgement,
 } from "@boros/application";
-import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, MS_PER_SECOND } from "@boros/kernel";
+import { type CommitId, type GateOutcome, MS_PER_SECOND } from "@boros/kernel";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "../constants.ts";
 import type { Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
@@ -27,14 +25,21 @@ import {
   sortFailedRunsByLog,
   tellFirstRunThatRefusedNothing,
 } from "./failed-runs.ts";
-import { hasLogOfTimeLimit, type LogOfCheck } from "./log-tail.ts";
+import { hasLogOfTimeLimit } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
+import {
+  CANCELLED_CONCLUSION,
+  ENDED_FOR_TIME_CONCLUSION,
+  isRunEndedForTime,
+  NOT_JUDGED,
+  nameCheckAsGate,
+  outcomeOfEndlessCheck,
+  outcomeOfRefusingRuns,
+} from "./refusal-outcome.ts";
 import {
   nameChecksNotEndedWell,
   nameOtherUnendedChecks,
   nameUnendedChecks,
-  type RunWithLog,
-  tellRefusingRun,
   whereOf,
 } from "./refusal-words.ts";
 import { askForRerunUnlessGivenUp } from "./rerun.ts";
@@ -45,16 +50,6 @@ const POLL_MS = 15 * MS_PER_SECOND;
 
 /** The ways a check ends that do not refuse the work. */
 const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
-
-const CANCELLED_CONCLUSION = "cancelled";
-
-/**
- * The ways a check ends that say nothing of the work: the forge ended it, or never ran it. The
- * work is not refused for them: the forge is asked to run the check again.
- */
-const NOT_JUDGED: ReadonlySet<string | null> = new Set([CANCELLED_CONCLUSION, "startup_failure", "stale"]);
-
-const ENDED_FOR_TIME_CONCLUSION = "timed_out";
 
 const SKIPPED_RUN_WEIGHT = 0;
 const ENDED_RUN_WEIGHT = 1;
@@ -91,41 +86,11 @@ function answeringRunOfEachCheck(runs: readonly Run[]): Run[] {
   return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
 }
 
-/**
- * The name that a check has as a gate: its own when a gate name holds it, and otherwise its start,
- * with a mark where it was cut. A job of a matrix has a name longer than that, and a name that the
- * log of a stream does not hold could never be read again. The detail says the name whole.
- */
-function gateOf(run: Run): string {
-  return clipTo(run.name, MAX_GATE_NAME_CHARS);
-}
-
 function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): Run[] {
   const isCertain = (run: Run) =>
     run.conclusion !== ENDED_FOR_TIME_CONCLUSION &&
-    certain.some((name) => isCheckCoveredByCertainName(gateOf(run), name));
+    certain.some((name) => isCheckCoveredByCertainName(nameCheckAsGate(run), name));
   return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
-}
-
-function isRunEndedForTime(run: Run, log: LogOfCheck, limitAnnotation?: string): boolean {
-  if (run.conclusion === ENDED_FOR_TIME_CONCLUSION) return true;
-  return NOT_JUDGED.has(run.conclusion) && (hasLogOfTimeLimit(log) || limitAnnotation !== undefined);
-}
-
-function outcomeOfRefusingRuns(
-  first: RunWithLog,
-  others: readonly RunWithLog[],
-  closing: readonly string[],
-  limitAnnotation?: string,
-): Extract<GateOutcome, { kind: "failed" }> {
-  const annotated = limitAnnotation === undefined ? [] : [`GitHub says of it: ${limitAnnotation}`];
-  const told = [first, ...others].map(tellRefusingRun);
-  return {
-    kind: "failed",
-    gate: gateOf(first.run),
-    detail: shareDetailAmongRefusingChecks(told, [...annotated, ...closing]),
-    ...(isRunEndedForTime(first.run, first.log, limitAnnotation) ? { certain: false } : {}),
-  };
 }
 
 /**
@@ -215,7 +180,15 @@ export class GitHubChecks implements RemoteChecks {
         : undefined;
       const beside = [...undecided.unread.map((each) => each.run), ...dropped.filter((each) => each !== run)];
       if (isRunEndedForTime(run, log, annotation))
-        return outcomeOfRefusingRuns({ run, log }, [], nameChecksNotEndedWell(beside), annotation);
+        return outcomeOfRefusingRuns(
+          [{ run, log }],
+          {
+            asked,
+            closing: nameChecksNotEndedWell(beside),
+            didEveryOtherCheckPass: beside.length + undecided.blind.length === 0,
+          },
+          annotation,
+        );
     }
     if (inUnendedRun) {
       const everyEndedMs = noteMomentFirstFound(look.firstEveryEndedMs, every.length, look.nowMs);
@@ -254,13 +227,19 @@ export class GitHubChecks implements RemoteChecks {
     const { refusing, blind, unread } = await sortFailedRunsByLog(reach, repository, failed);
     const unreadRuns = unread.map(({ run }) => run);
     const [first, ...others] = refusing;
+    const notEndedWell = [...blind, ...unreadRuns, ...dropped];
     if (first) {
-      const notEndedWell = nameChecksNotEndedWell([...blind, ...unreadRuns, ...dropped]);
-      return outcomeOfRefusingRuns(first, others, [
-        ...notEndedWell,
+      const closing = [
+        ...nameChecksNotEndedWell(notEndedWell),
         ...nameUnendedChecks(endless, timeoutMinutes),
         ...nameOtherUnendedChecks(unended.filter((run) => !endless.includes(run))),
-      ]);
+      ];
+      const didEveryOtherCheckPass = notEndedWell.length + unended.length === 0;
+      return outcomeOfRefusingRuns([first, ...others], {
+        asked: look.asked,
+        closing,
+        didEveryOtherCheckPass,
+      });
     }
     // Nothing judged a commit that no check was started for, however little time the project gives.
     if (runs.length === 0 && isPastTimeToListChecks(look.waitedMs, look.asked)) {
@@ -268,9 +247,9 @@ export class GitHubChecks implements RemoteChecks {
     }
     const [slow] = endless;
     if (slow) {
-      const told = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
-      const detail = [told, ...nameChecksNotEndedWell(unreadRuns)].join("\n");
-      return { kind: "failed", gate: gateOf(slow), detail };
+      const closing = nameChecksNotEndedWell(unreadRuns);
+      const didEveryOtherCheckPass = notEndedWell.length + unended.length === 1;
+      return outcomeOfEndlessCheck(slow, { asked: look.asked, closing, didEveryOtherCheckPass });
     }
     const [unstarted] = neverStarted;
     if (unstarted) {

@@ -2,6 +2,7 @@ import {
   LINE_THAT_OPENS_REFUSED_LINES,
   WORDS_OF_EXCUSE_BEYOND_LIMIT,
   WORDS_OF_EXCUSE_WITHOUT_KIND,
+  WORDS_OF_LINES_LEFT_OUT,
 } from "@boros/kernel";
 import { MAX_CLOSING_CHARS, MAX_GROWN_CLOSING_CHARS } from "../constants.ts";
 import type { Mutant } from "../mutants/mutant.ts";
@@ -64,7 +65,7 @@ export function listRefusedLines({ unnoticed, unkinded, excused, mayBeExcused }:
 function sayHowManyAreLeftOut(count: number): string[] {
   if (count === 0) return [];
   return [
-    `${countWithOneOrMany(count, "refused line is", "refused lines are")} left out of the list below for want of room: the list further up in the output has all of them.`,
+    `${countWithOneOrMany(count, "refused line is", "refused lines are")} ${WORDS_OF_LINES_LEFT_OUT}: the list further up in the output has all of them.`,
   ];
 }
 

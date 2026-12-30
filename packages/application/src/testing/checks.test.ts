@@ -1,5 +1,6 @@
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 import { FakeChecks, type RanCheck } from "./checks.ts";
 import { describeRemoteChecks } from "./checks-contract.ts";
 import { TEST_PROJECT } from "./projects.ts";
@@ -20,7 +21,7 @@ describeRemoteChecks("the checks in memory", () => {
   };
   return {
     checks,
-    project: TEST_PROJECT,
+    project: PROJECT_CHECKED_ONCE_WHOLE,
     commit: commitWith,
     earlierRun,
     trunkThatRan: commitWith,

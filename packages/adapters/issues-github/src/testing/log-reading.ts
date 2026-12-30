@@ -25,6 +25,7 @@ export function wholly(log: string): LogReading {
       (line) => line.startsWith("##[error]") && line.includes("exceeded the maximum execution time"),
     ),
     couldTellNothing: text.split(/\r?\n/).some((line) => LINES_THAT_TELL_NOTHING.includes(line)),
+    refusedLists: "",
   };
 }
 

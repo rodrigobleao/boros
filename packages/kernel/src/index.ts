@@ -132,13 +132,8 @@ export {
   type StepFailure,
   totalTokens,
 } from "./plan/run.ts";
-export {
-  changedPathsOutsideStep,
-  MAX_NAMED_OUTSIDE_PATHS,
-  MAX_SEALED_PATH_PATTERNS,
-  type Outside,
-  OutsideSchema,
-} from "./plan/step-paths.ts";
+export { changedPathsOutsideStep, MAX_NAMED_OUTSIDE_PATHS, type Outside } from "./plan/step-paths.ts";
+export { type UnnoticedChanges, UnnoticedChangesSchema } from "./plan/unnoticed.ts";
 export {
   listWrittenRiskPatterns,
   type RiskPatternSetting,
@@ -238,6 +233,7 @@ export {
   VARIABLE_OF_WRONG_CHANGES,
   WORDS_OF_EXCUSE_BEYOND_LIMIT,
   WORDS_OF_EXCUSE_WITHOUT_KIND,
+  WORDS_OF_LINES_LEFT_OUT,
   type WrongChangesToTryAgain,
   WrongChangesToTryAgainSchema,
 } from "./shared/refused-lines.ts";

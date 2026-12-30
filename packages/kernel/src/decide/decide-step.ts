@@ -143,6 +143,10 @@ export function copyTrunkUnderWhenNamed({ trunkUnder }: Pick<GateRefusal, "trunk
   return trunkUnder === undefined ? {} : { trunkUnder };
 }
 
+export function copyUnnoticedChangesWhenTold({ unnoticedChanges }: Pick<GateRefusal, "unnoticedChanges">) {
+  return unnoticedChanges === undefined ? {} : { unnoticedChanges };
+}
+
 export function gatesPassedAsReported(
   purpose: GatePurpose,
   { commit, gates, remote, trunkUnder }: Extract<GateOutcome, { readonly kind: "passed" }>,
@@ -177,7 +181,14 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
   const again = askedAgain(state, "step", command.outcome, policy);
   if (again.length > 0) return accept(again);
   return accept([
-    { type: "GatesFailed", purpose: "step", gate, detail, ...copyTrunkUnderWhenNamed(command.outcome) },
+    {
+      type: "GatesFailed",
+      purpose: "step",
+      gate,
+      detail,
+      ...copyTrunkUnderWhenNamed(command.outcome),
+      ...copyUnnoticedChangesWhenTold(command.outcome),
+    },
     ...takeNextRung(state, policy, { kind: "gate_failed", gate, detail }),
   ]);
 }

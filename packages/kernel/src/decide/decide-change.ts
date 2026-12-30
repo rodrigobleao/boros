@@ -21,6 +21,7 @@ import type { StreamState } from "../state/state.ts";
 import {
   askedAgain,
   copyTrunkUnderWhenNamed,
+  copyUnnoticedChangesWhenTold,
   gatesPassedAsReported,
   parkWhenGateCouldNotRun,
 } from "./decide-step.ts";
@@ -224,7 +225,13 @@ export function onGatesOfCommittedChange(
   const { gate, detail, writtenBySteps } = outcome;
   const refused = { gate, detail, ...(writtenBySteps === undefined ? {} : { writtenBySteps }) };
   return accept([
-    { type: "GatesFailed", purpose, ...refused, ...copyTrunkUnderWhenNamed(outcome) },
+    {
+      type: "GatesFailed",
+      purpose,
+      ...refused,
+      ...copyTrunkUnderWhenNamed(outcome),
+      ...copyUnnoticedChangesWhenTold(outcome),
+    },
     ...takeNextRung(state, policy, { kind: refusedAs, ...refused }),
   ]);
 }

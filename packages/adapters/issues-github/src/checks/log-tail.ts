@@ -1,4 +1,11 @@
-import { dropPartOfKeyAtStart, MAX_PART_OF_KEY_CHARS, replaceLinesThatHoldKeys } from "@boros/application";
+import {
+  dropPartOfKeyAtStart,
+  keepLineOfRefusedLists,
+  MAX_PART_OF_KEY_CHARS,
+  NO_LISTS_YET,
+  readKeptLists,
+  replaceLinesThatHoldKeys,
+} from "@boros/application";
 import { LINES_THAT_TELL_NOTHING } from "../constants.ts";
 
 /** How much of the end of a log is brought back. What a report keeps of it is decided elsewhere. */
@@ -53,6 +60,7 @@ export type LogReading = {
   readonly ranOutOfTime: boolean;
   /** Whether a line of its own says that the gate it ran could tell nothing. */
   readonly couldTellNothing: boolean;
+  readonly refusedLists: string;
 };
 
 export type UnreadableLog = { readonly kind: "unreadable"; readonly why: string };
@@ -101,6 +109,8 @@ export class LogCutter {
   /** The end of what was printed so far, and that end as it was after the last line that says an error. */
   private kept = "";
   private lineBeingRead = "";
+  private wasStartOfLineCut = false;
+  private lists = NO_LISTS_YET;
   private atError: string | undefined;
   private outOfTime = false;
   private blind = false;
@@ -123,7 +133,9 @@ export class LogCutter {
   /** How many characters it holds. */
   get held(): number {
     const pending = (this.stamp?.length ?? 0) + (this.style?.length ?? 0);
-    return this.kept.length + this.lineBeingRead.length + this.start.length + this.window.length + pending;
+    const lists = readKeptLists(this.lists).length;
+    const line = this.lineBeingRead.length + this.start.length + this.window.length;
+    return this.kept.length + lists + line + pending;
   }
 
   push(text: string): void {
@@ -140,7 +152,8 @@ export class LogCutter {
     this.said(this.stamp ?? this.style ?? "");
     this.lineEnd(false);
     const tail = replaceLinesThatHoldKeys(this.atError ?? this.kept).slice(-LOG_TAIL_CHARS);
-    return { kind: "read", tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind };
+    const refusedLists = replaceLinesThatHoldKeys(readKeptLists(this.lists));
+    return { kind: "read", tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind, refusedLists };
   }
 
   private stampFrom(text: string, position: number): number {
@@ -200,13 +213,17 @@ export class LogCutter {
     const seen = this.window + piece;
     this.timed = this.timed || seen.includes(TIME_LIMIT_WORDS);
     this.window = seen.slice(-(TIME_LIMIT_WORDS.length - 1));
-    this.lineBeingRead = keepEndOfGrowingLine(this.lineBeingRead + piece);
+    const line = this.lineBeingRead + piece;
+    this.lineBeingRead = keepEndOfGrowingLine(line);
+    this.wasStartOfLineCut = this.wasStartOfLineCut || this.lineBeingRead.length < line.length;
   }
 
   /** The end of a line: what it said is kept, and the next one starts. The last line of a log ends with no newline. */
   private lineEnd(newline: boolean): void {
     this.kept += this.lineBeingRead;
+    this.lists = keepLineOfRefusedLists(this.lists, this.wasStartOfLineCut ? undefined : this.lineBeingRead);
     this.lineBeingRead = "";
+    this.wasStartOfLineCut = false;
     if (this.start === ERROR_MARK) {
       this.outOfTime = this.outOfTime || this.timed;
       this.atError = `${this.kept}\n`;

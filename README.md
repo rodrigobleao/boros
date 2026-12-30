@@ -296,7 +296,11 @@ trunk in one session.
   again, twice unless `"reruns"` there says otherwise, and then stops the stream without charging the
   work. To have a job run again, a token whose rights are set repository by repository needs the right
   to write Actions, and a token of the older kind the scope `repo`. Without it nothing is run again,
-  and the stream stops with what GitHub answered.
+  and the stream stops with what GitHub answered. `"wrongChanges"` there names the check that makes wrong
+  changes, such as `{ "name": "mutation", "command": ["pnpm", "mutation", "--again"], "timeoutMs": 600000 }`:
+  its `name` at the forge, the `command` that makes named wrong changes again on this machine, and its time
+  limit, five minutes when left out. With it, the log says which lines had a wrong change that no test
+  noticed when that check alone refused a change. Nothing runs the command yet.
 - **A gate that nothing holds.** `"unheld": true` in one of the `gates`, false when left out, is for a check
   that cannot run in a sandbox. It is asked last, after the forge and the reviewer let the change
   through, right before the trunk, of a clean copy of the commit that boros made. With no sandbox around

@@ -49,6 +49,7 @@ export {
   RoundCutShort,
   type TimeOfGate,
 } from "./gates/gate-runner.ts";
+export { keepLineOfRefusedLists, NO_LISTS_YET, readKeptLists } from "./gates/kept-refused-lists.ts";
 export {
   describeRedTrunkAsFirstTold,
   describeRedTrunkToOwner,
@@ -65,6 +66,7 @@ export {
   type RemoteChecks,
   type TrunkJudgement,
 } from "./gates/remote-checks.ts";
+export { type RefusalByChecks, tellUnnoticedChanges } from "./gates/unnoticed-changes.ts";
 export { takeDailyReading } from "./improve/daily-reading.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";

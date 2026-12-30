@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { describeChecksThatPrintKeys } from "./checks-print-keys-contract.ts";
 import { describeChecksStartedLate } from "./checks-started-late-contract.ts";
 import { failureOf, type MakeChecks, refusalOf, WHY } from "./checks-under-test.ts";
+import { describeChecksThatTellUnnoticedChanges } from "./checks-unnoticed-changes-contract.ts";
 
 const WHY_OF_LATER_REFUSAL = "a flaw was found in a package";
 
@@ -289,4 +290,5 @@ export function describeRemoteChecks(name: string, make: MakeChecks): void {
 
   describeChecksStartedLate(name, make);
   describeChecksThatPrintKeys(name, make);
+  describeChecksThatTellUnnoticedChanges(name, make);
 }

@@ -7,6 +7,8 @@ export const WORDS_OF_EXCUSE_WITHOUT_KIND =
 
 export const WORDS_OF_EXCUSE_BEYOND_LIMIT = "is one of too many lines that say no test can see them go wrong";
 
+export const WORDS_OF_LINES_LEFT_OUT = "left out of the list below for want of room";
+
 export const VARIABLE_OF_WRONG_CHANGES = "BOROS_WRONG_CHANGES";
 
 const LineRefusedBeforeSchema = z.strictObject({

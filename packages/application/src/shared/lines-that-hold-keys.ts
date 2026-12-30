@@ -2,6 +2,8 @@ import { type KeyKind, kindsOfKeysInText } from "@boros/kernel";
 
 export const MAX_PART_OF_KEY_CHARS = 1_000;
 
+const START_OF_KEY_MARK = "[a key: ";
+
 const ESCAPE = String.fromCharCode(27);
 const TERMINAL_STYLE = new RegExp(`${ESCAPE}\\[[\\d;]*m`, "g");
 const LINE_END = /(\r?\n)/;
@@ -15,7 +17,7 @@ function findKindsOfPrintedKeys(printed: string): KeyKind[] {
 
 function replaceLineThatHoldsKey(line: string, kind: KeyKind): string {
   const kinds = findKindsOfPrintedKeys(line);
-  return kinds.includes(kind) ? kinds.map((held) => `[a key: ${held}]`).join(" ") : line;
+  return kinds.includes(kind) ? kinds.map((held) => `${START_OF_KEY_MARK}${held}]`).join(" ") : line;
 }
 
 function replaceLinesThatHoldKind(text: string, kind: KeyKind): string {
@@ -25,6 +27,10 @@ function replaceLinesThatHoldKind(text: string, kind: KeyKind): string {
 
 export function replaceLinesThatHoldKeys(text: string): string {
   return findKindsOfPrintedKeys(text).reduce(replaceLinesThatHoldKind, text);
+}
+
+export function isLineReplacedForKeys(line: string): boolean {
+  return line.startsWith(START_OF_KEY_MARK);
 }
 
 export function dropPartOfKeyAtStart(cutText: string): string {

@@ -15,6 +15,7 @@
     "packages/adapters/issues-github/src/checks/tests/checks-trunk.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-unjudged.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-unread-log.test.ts",
+    "packages/adapters/issues-github/src/checks/tests/checks-unnoticed-changes.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks.test.ts",
     "packages/adapters/issues-github/src/tests/checkup-refused.test.ts",
     "packages/adapters/issues-github/src/tests/checkup.test.ts",
