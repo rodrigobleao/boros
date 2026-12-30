@@ -3,6 +3,7 @@ import {
   type CommandId,
   type CommitId,
   evolve,
+  isRefusalThereClashWithTrunk,
   type ParkReason,
   type Place,
   PlaceSchema,
@@ -168,7 +169,8 @@ export function closingOf(reason: ParkReason): string {
  */
 function parkedFor(state: Extract<StreamState, { status: "parked" }>): ParkReason {
   const refused = state.at.status === "integrating" && state.reason !== "effect_failed";
-  return refused ? "conflict" : state.reason;
+  const clashed = state.reason === "attempts_exhausted" && isRefusalThereClashWithTrunk(state.at);
+  return refused || clashed ? "conflict" : state.reason;
 }
 
 /** Whether the trunk was ever asked to take a stream, which is when its record is opened. */

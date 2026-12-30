@@ -1,5 +1,6 @@
-import type { Answer, CommitId, StreamId } from "@boros/kernel";
+import type { Answer, CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { stateOf } from "../log/history.ts";
+import type { PutOnTrunkOutcome } from "../merge/way-onto-trunk.ts";
 import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { cutDetailToReportLength, nameStepsThatWroteRefusedLines, withCertainty } from "./carry-out-gates.ts";
@@ -24,32 +25,40 @@ export function havePassedAtEntry(
   );
 }
 
-export async function areEntryGatesDue(
-  app: Pick<Application, "store">,
-  project: ProjectConfig,
-  stream: StreamId,
-  commit: CommitId,
-): Promise<boolean> {
-  const unheld = listUnheldGates(project);
-  if (unheld.length === 0) return false;
-  const names = unheld.map(({ name }) => name);
-  return !havePassedAtEntry(await readHistory(app, stream), commit, names);
+function sayNotSealedByBoros(stream: StreamId, found: CommitId): Error {
+  return new Error(
+    `The branch of the stream ${stream} is at the commit ${found}. boros did not seal it as the change that enters the trunk, so no unheld gate was started.`,
+  );
 }
 
-async function findSealedHeadToEnter(
+async function putSealedHeadOnTrunk(
+  { workspaces }: Pick<Application, "workspaces">,
+  project: ProjectConfig,
+  stream: StreamId,
+  { head, history }: { readonly head: CommitId; readonly history: readonly StoredEvent[] },
+): Promise<PutOnTrunkOutcome> {
+  if (!isSealedByBoros(history, head)) throw sayNotSealedByBoros(stream, head);
+  const standing = await workspaces.putOnTopOfTrunk(project, stream, head);
+  if (standing.kind === "rebased" && standing.onto === undefined)
+    throw sayNotSealedByBoros(stream, standing.head);
+  if (standing.kind !== "on_top" || !project.checks) return standing;
+  if (await workspaces.hasFilesPassedByRemoteChecks(project, stream, head)) return standing;
+  return { kind: "rebased", head, onto: await workspaces.trunkCommitUnder(project, stream) };
+}
+
+export async function answerBeforeLastGates(
   app: Pick<Application, "store" | "workspaces">,
   project: ProjectConfig,
   stream: StreamId,
-): Promise<CommitId> {
+  head: CommitId,
+): Promise<IntegrationOutcome | undefined> {
+  const names = listUnheldGates(project).map(({ name }) => name);
+  if (names.length === 0) return undefined;
   const history = await readHistory(app, stream);
-  const state = stateOf(history);
-  if (state.status !== "proving")
-    throw new Error(`The stream ${stream} no longer waits for its last gates before the trunk.`);
-  const found = await app.workspaces.streamHead(project, stream);
-  if (found === state.head && isSealedByBoros(history, found)) return found;
-  throw new Error(
-    `The branch of the stream ${stream} is at the commit ${found}. boros did not seal it as the change that enters the trunk, so no unheld gate was started.`,
-  );
+  if (havePassedAtEntry(history, head, names)) return undefined;
+  const standing = await putSealedHeadOnTrunk(app, project, stream, { head, history });
+  if (standing.kind === "in_trunk") return undefined;
+  return standing.kind === "on_top" ? { kind: "gates_next" } : standing;
 }
 
 export async function carryOutEntryGates(
@@ -62,7 +71,14 @@ export async function carryOutEntryGates(
   const ref = { stream, id };
   // why: forgetting takes away the mark of a round that was told to stop, so the log is read after it; held by "never starts them for a stream that is told to stop while its round is made ready"
   await app.gates.forgetRound(ref);
-  const commit = await findSealedHeadToEnter(app, project, stream);
+  const history = await readHistory(app, stream);
+  const state = stateOf(history);
+  if (state.status !== "proving")
+    throw new Error(`The stream ${stream} no longer waits for its last gates before the trunk.`);
+  const { head: commit } = state;
+  const standing = await putSealedHeadOnTrunk(app, project, stream, { head: commit, history });
+  if (standing.kind === "in_trunk") return { type: "ReportGates", outcome: { kind: "passed", gates: [] } };
+  if (standing.kind !== "on_top") return { type: "ReportIntegration", outcome: standing };
   const path = await app.workspaces.export(project, stream, commit);
   const request = requestUnheldGatesInCopy(project, { ref, workspace: { stream, path } });
   const ending = await app.gates.runRound(request);

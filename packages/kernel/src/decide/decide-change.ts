@@ -229,12 +229,17 @@ export function onGatesOfCommittedChange(
   ]);
 }
 
+function isAnswerOfMovedTrunk({ outcome }: CommandOf<"ReportIntegration">): boolean {
+  return outcome.kind === "rebased" || outcome.kind === "conflict";
+}
+
 export function onIntegrationReport(
   state: StreamState,
   command: CommandOf<"ReportIntegration">,
   policy: Held,
 ): Decision {
-  if (state.status !== "integrating") return reject(state, "stale_report");
+  const isLeftBehindBeforeLastGates = state.status === "proving" && isAnswerOfMovedTrunk(command);
+  if (state.status !== "integrating" && !isLeftBehindBeforeLastGates) return reject(state, "stale_report");
   switch (command.outcome.kind) {
     case "merged":
       return accept([{ type: "StreamMerged", commit: command.outcome.commit }]);

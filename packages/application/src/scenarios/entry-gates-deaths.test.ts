@@ -9,7 +9,7 @@ import {
 } from "../testing/calls.ts";
 import { sequentialIds } from "../testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "../testing/deaths.ts";
-import { benchWithEntryGate, type EntryBench } from "../testing/entry-gates.ts";
+import { beforeNextLastRound, benchWithEntryGate, type EntryBench } from "../testing/entry-gates.ts";
 import { testApplication } from "../testing/fakes.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
 import { namesOfGatesIn } from "../testing/rehearsals.ts";
@@ -23,10 +23,19 @@ const WORKSPACE_CLEARED = 1;
 const REVIEWER_RUN = 1;
 const CALLS_OF_A_REVIEW = WORKSPACE_CLEARED + CALLS_OF_LOOKING_FOR_A_GUIDE + REVIEWER_RUN;
 const ROUND_FORGOTTEN = 1;
-const HEAD_ASKED = 1;
+const STREAM_PUT_ON_THE_TRUNK = 1;
+const PASSED_FILES_COMPARED = 1;
+const TRUNK_UNDER_HEAD_ASKED = 1;
+const CALLS_THAT_LOOK_BEFORE_THE_LAST_GATES = STREAM_PUT_ON_THE_TRUNK + PASSED_FILES_COMPARED;
 const COPY_WRITTEN = 1;
 const GATES_RUN = 1;
-const CALLS_OF_THE_LAST_ROUND = ROUND_FORGOTTEN + HEAD_ASKED + COPY_WRITTEN + GATES_RUN;
+const CALLS_OF_THE_LAST_ROUND =
+  CALLS_THAT_LOOK_BEFORE_THE_LAST_GATES +
+  ROUND_FORGOTTEN +
+  CALLS_THAT_LOOK_BEFORE_THE_LAST_GATES +
+  COPY_WRITTEN +
+  GATES_RUN;
+const CALLS_OF_GOING_BACK = CALLS_OF_A_LOCAL_ROUND + CALLS_OF_A_REMOTE_PASS;
 const CHANGE_OFFERED = 1;
 const RECORD_OPENED = 1;
 const REBASED = 1;
@@ -49,6 +58,21 @@ function moveTrunkOnceUnderLastRound({ app: { world } }: EntryBench): void {
     if (gate.name === "sandbox" && !repository.filesOf(repository.trunk).has("notes.txt"))
       repository.land("notes.txt", "from elsewhere\n");
     return onGate(gate, seen, request);
+  };
+}
+
+function landNotesOnce({ app: { world } }: EntryBench): void {
+  const { repository } = world.memory;
+  if (!repository.filesOf(repository.trunk).has("notes.txt"))
+    repository.land("notes.txt", "from elsewhere\n");
+}
+
+function whenReviewedFirst({ app: { world } }: EntryBench, act: () => void): void {
+  const onReview = world.onReview;
+  world.onReview = (request) => {
+    world.onReview = onReview;
+    act();
+    return onReview(request);
   };
 }
 
@@ -77,6 +101,43 @@ const lives: readonly Life[] = [
       CALLS_OF_THE_ENTRY,
     answers: [],
     play: moveTrunkOnceUnderLastRound,
+  },
+  {
+    that: "passes, on a trunk that moved before the turn of the stream",
+    calls:
+      CALLS_UP_TO_THE_APPROVAL +
+      STREAM_PUT_ON_THE_TRUNK +
+      CALLS_OF_GOING_BACK +
+      CALLS_OF_THE_LAST_ROUND +
+      CALLS_OF_THE_ENTRY,
+    answers: [],
+    play: (bench) => whenReviewedFirst(bench, () => landNotesOnce(bench)),
+  },
+  {
+    that: "passes, on a trunk that moved once its round was next",
+    calls:
+      CALLS_UP_TO_THE_APPROVAL +
+      CALLS_THAT_LOOK_BEFORE_THE_LAST_GATES +
+      ROUND_FORGOTTEN +
+      STREAM_PUT_ON_THE_TRUNK +
+      CALLS_OF_GOING_BACK +
+      CALLS_OF_THE_LAST_ROUND +
+      CALLS_OF_THE_ENTRY,
+    answers: [],
+    play: (bench) => beforeNextLastRound(bench.app, () => landNotesOnce(bench)),
+  },
+  {
+    that: "passes, of files that the remote had not passed",
+    calls:
+      CALLS_UP_TO_THE_APPROVAL +
+      CALLS_THAT_LOOK_BEFORE_THE_LAST_GATES +
+      TRUNK_UNDER_HEAD_ASKED +
+      CALLS_OF_GOING_BACK +
+      CALLS_OF_THE_LAST_ROUND +
+      CALLS_OF_THE_ENTRY,
+    answers: [],
+    play: (bench) =>
+      whenReviewedFirst(bench, () => bench.app.world.memory.passedFiles.forgetPassedCommit(stream)),
   },
 ];
 

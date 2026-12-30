@@ -1,6 +1,6 @@
 import type { GatePurpose } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
-import { type EventOf, from, type StateIn, towardsTheTrunk } from "../state/evolution.ts";
+import { type EventOf, from, inconsistent, isIn, type StateIn, towardsTheTrunk } from "../state/evolution.ts";
 import {
   movementAfterEntryRoundPassed,
   movementAfterGatesOfMachine,
@@ -50,6 +50,17 @@ function afterEntryGatesAwaited(state: StreamState, event: EventOf<"EntryGatesAw
     head: integrating.head,
     doubts: [],
   }));
+}
+
+export function afterStreamRebased(state: StreamState, event: EventOf<"StreamRebased">): StreamState {
+  if (!isIn(state, "integrating") && !isIn(state, "proving")) return inconsistent(state, event);
+  return {
+    ...progressWithoutStatusFields(state),
+    status: "reverifying",
+    head: event.head,
+    awaits: "gates",
+    doubts: [],
+  };
 }
 
 /** The gates of this machine passed: from here on the stream waits only for the checks at the remote. */

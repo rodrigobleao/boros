@@ -20,6 +20,7 @@ import {
   givingPlaceAt,
   heldAt,
   integrationReportsAt,
+  lastGatesReportsAt,
   partOfBorosNamedAt,
   runPastLimitAt,
   runsStoppedOutsideAt,
@@ -28,7 +29,7 @@ import {
   usageAt,
   WALKED,
 } from "./walk-conditions.ts";
-import { CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
+import { ANOTHER_COMMIT, CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
 
 /**
@@ -138,8 +139,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "reverifying":
       return gatesReportsAt(turn, ask, commitNumber(turn), state.awaits);
     case "checking":
-    case "proving":
       return gatesReportsAt(turn, ask, commitNumber(turn), "checks");
+    case "proving":
+      return lastGatesReportsAt(turn, ask, commitNumber(turn), commitNumber(turn + 1));
     case "sealing":
       return [sealReportAt(turn, ask, commitNumber(turn))];
     case "assessing":
@@ -182,9 +184,6 @@ function lateAnswers(state: StreamState, turn: number, plan: Plan): StreamComman
   if (!("ask" in state) || state.ask <= 1) return [];
   return answers({ ...state, ask: state.ask - 1 }, turn, plan);
 }
-
-/** A commit that no walk ever seals: what someone names when they looked at another change. */
-const ANOTHER_COMMIT = CommitIdSchema.parse("f".repeat(40));
 
 /**
  * What whoever answers for the work may tell a stream at any moment: stop, go on, enter the trunk,

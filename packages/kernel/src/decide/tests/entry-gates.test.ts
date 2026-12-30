@@ -176,8 +176,9 @@ describe("a change that its last gates before the trunk refused", () => {
       { type: "AnalystAskedAtLadderEnd", step: 0, feedback: CHANGE_REFUSED },
     ]);
     expect(asked.after).toMatchObject({ reviewRound: 0 });
+    const doneAgain = { status: "ready", attempt: 1, interrupted: false, feedback: CHANGE_REFUSED };
     const goneOn = told(oneAttempt, asked.after, saidGoOnAnew).after;
-    expect(goneOn).toMatchObject({ status: "ready", attempt: 1, feedback: CHANGE_REFUSED });
+    expect(goneOn).toMatchObject(doneAgain);
     const stopped = told(oneAttempt, asked.after, saidStop).after;
     expect(stopped).toMatchObject({ status: "parked", reason: "attempts_exhausted" });
     const unanswered = told(oneAttempt, asked.after, noAnalysis).after;
@@ -187,7 +188,7 @@ describe("a change that its last gates before the trunk refused", () => {
     });
     for (const parked of [stopped, unanswered]) {
       const resumed = told(oneAttempt, parked, resume).after;
-      expect(resumed).toMatchObject({ status: "ready", attempt: 1, feedback: CHANGE_REFUSED });
+      expect(resumed).toMatchObject(doneAgain);
     }
   });
 });

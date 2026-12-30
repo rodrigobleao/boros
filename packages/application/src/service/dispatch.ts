@@ -15,7 +15,7 @@ import {
   type TrunkOutcome,
 } from "@boros/kernel";
 import { WaitGivenUp } from "../agent/closing.ts";
-import { areEntryGatesDue, carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
+import { answerBeforeLastGates, carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates, cutDetailToReportLength } from "../gates/carry-out-gates.ts";
 import { type NextOfWaitForTrunk, settleWaitForTrunk, type WaitForTrunk } from "../gates/wait-for-trunk.ts";
 import { type CommandResult, handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
@@ -202,8 +202,8 @@ async function carryOutEffect(
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
     case "Integrate": {
-      if (await areEntryGatesDue(app, project, stream, effect.head))
-        return { type: "ReportIntegration", outcome: { kind: "gates_next" } };
+      const beforeEntry = await answerBeforeLastGates(app, project, stream, effect.head);
+      if (beforeEntry) return { type: "ReportIntegration", outcome: beforeEntry };
       const record = await recordChange(app, project, stream, effect.head);
       if (record) await noteRecord(app, pending, record);
       return {

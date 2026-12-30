@@ -898,7 +898,15 @@ Lines of different projects do not wait for each other, and a boros that died an
 The integration of a stream may answer that one last round of gates is due before it enters the trunk.
 The kernel does not know the gates of a project, so it takes that from the answer: `ReportIntegration` says `gates_next`, the log says `EntryGatesAwaited`, and the stream waits in the status `proving`, with the head it had, for a `RunGates` whose purpose is `entry`.
 The application gives that answer when the project has an unheld gate, one whose entry in `gates` says `"unheld": true`, and the log holds no `GatesPassed` of that purpose for the commit to enter that names every such gate.
-It looks before it opens the record of the change and before anything touches the trunk, so the order is the checks at the remote, the review, the word of the owner where one is needed, this round, and the trunk.
+Before it does, it puts the stream on top of the trunk with `putOnTopOfTrunk`, which enters nothing, so no unheld gate starts on a commit that is not on top of the trunk.
+
+- On top already: the answer is `gates_next`.
+- Put there now: the answer is `rebased`, with the new head and the trunk commit it was put `onto`, and the stream goes through the gates of this machine and the checks at the remote as after any rebase.
+- A clash: the answer is `conflict`, as from the trunk itself.
+- On top, in a project that names checks at the remote, which passed no commit with these files: the answer is `rebased` too, with the head it has, so no commit gets in with no pass of the remote.
+- In the trunk already: nothing is left to enter, no unheld gate starts, and the integration goes on as in a project with none.
+
+All of that comes before the record of the change is opened and before anything enters the trunk, so the order is the checks at the remote, the review, the word of the owner where one is needed, the place on top of the trunk, this round, and the trunk.
 A rebase makes a new commit, which has its checks and then this round again.
 An unheld gate runs in no other round of a stream, and none of those names it as passed; the briefs of a plan, a run, a diagnosis, a new plan and a review do not list it.
 The outline of the project names it, and a file that its command runs is one of those that judge a change.
@@ -908,6 +916,10 @@ The round is carried out by `packages/application/src/gates/carry-out-entry-gate
 - It starts only while the stream waits for it, with its branch at the head that waits to enter, and only when the log says that boros sealed that commit: it is the commit of a `StepSealed`, or the head of a `StreamRebased` that says the trunk it was put `onto` and that came from a sealed head.
   The log is folded in order, so what a rebase made of a commit that boros did not seal is not sealed either.
   Otherwise no copy is written and no command starts: the effect fails with a sentence that names the commit found and says that boros did not seal it, and the stream is parked as `effect_failed` with those words.
+  The integration looks at the same before it puts the stream on top of the trunk, and fails with the same sentence.
+- Right before each start it asks again what the integration asked, since the trunk may be moved from outside while the round waits for a place, for the disk or for a boros that died.
+  When the stream is no longer on top, or the remote passed no commit with its files, no copy is written and no command starts: the effect answers `rebased` or `conflict` in place of the round.
+  When the trunk holds the branch by then, it answers a pass that names no gate, and the integration finds the stream in the trunk.
 - It runs in a copy of the files of that commit, written by `Workspaces.export`, and never in the workspace.
   The commands of the setup run first in that copy, held as in any round, since a copy has no installed packages, and then the unheld gates.
 - The round is forgotten before the copy is written, so a boros that died and started again never takes a setup as done in a copy that was written anew.
@@ -916,6 +928,7 @@ The round is carried out by `packages/application/src/gates/carry-out-entry-gate
 When its gates pass, the stream is `integrating` again with the same head, and its `Integrate` is asked again.
 A refusal that is not certain is asked again as in any other round, and one that counts goes to the agent as `change_refused`, as a refusal of the whole change by the checks at the remote does.
 After one that counts the rounds of review start over and an earlier word of the owner holds no longer, since the review had approved and what comes next is a change that nobody read.
+A stream that is `proving` and was put on top of the trunk goes to `reverifying` with the new head and spends no attempt, and one that clashes there gets the tries, the words, the park and the way back of a clash found while `integrating`.
 A round that could not run parks the stream as `could_not_run`, and a stream parked or cancelled while it waits for the round asks for the same round once it is taken up again.
 The round runs on this machine, so a stream that waits for it holds a place.
 

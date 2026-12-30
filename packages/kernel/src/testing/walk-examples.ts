@@ -1,5 +1,5 @@
 import type { PartOfBoros } from "../plan/part-of-boros.ts";
-import type { Plan } from "../plan/plan.ts";
+import { CommitIdSchema, type Plan } from "../plan/plan.ts";
 import type { Change } from "../plan/risk.ts";
 
 /** What the streams of a walk change, and what the agents asked about them answer. */
@@ -44,3 +44,5 @@ export const DIAGNOSIS = {
   evidence: "src/model.ts:12 multiplies by 100 and the test at src/model.test.ts:30 expects 5.02.",
   advice: "Keep the price in cents from the first line, and convert only where it is shown.",
 };
+
+export const ANOTHER_COMMIT = CommitIdSchema.parse("f".repeat(40));

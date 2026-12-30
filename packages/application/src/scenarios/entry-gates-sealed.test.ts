@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { isSealedByBoros } from "../gates/sealed-commit.ts";
 import { runUntilIdle } from "../service/run.ts";
 import {
+  beforeNextLastRound,
   benchWithEntryGate,
   commitBesideBoros,
   type EntryBench,
@@ -53,6 +54,7 @@ describe("the last round before the trunk, for a branch that boros did not leave
     expect(world.memory.filesIn("memory://stream-1/tree")).toBeUndefined();
     expect(bench.records.asked).toEqual([]);
     expect(world.trunk).toBe(started);
+    expect((await historyOf(app, stream)).map(({ body }) => body.type)).not.toContain("StreamRebased");
 
     await tell(app, stream, { type: "ResumeStream" });
     await runUntilIdle(app);
@@ -79,6 +81,26 @@ describe("the last round before the trunk, for a branch that boros did not leave
     expect(foldersOfUnheldGate).toHaveLength(1);
     expect(lastRoundsAsked(bench)).toBe(1);
     expect(world.trunk).toBe(started);
+  });
+
+  it("starts nothing for a commit put there once the round was next, also when the trunk moved, and the stream stops saying which", async () => {
+    const bench = benchWithEntryGate();
+    const { app, foldersOfUnheldGate } = bench;
+    const { memory } = app.world;
+    let planted: CommitId | undefined;
+    beforeNextLastRound(app, () => {
+      planted = commitBesideBoros(app);
+      memory.repository.land("notes.txt", "from elsewhere\n");
+    });
+    await workOnTwoSteps(app);
+
+    if (planted === undefined) throw new Error("Nothing was put on the branch.");
+    const history = (await historyOf(app, stream)).map(({ body }) => body);
+    expect(history.at(-1)).toMatchObject({ type: "StreamParked", detail: sayNotSealed(planted) });
+    expect(history.map(({ type }) => type)).not.toContain("StreamRebased");
+    expect(memory.headOf(stream)).toBe(planted);
+    expect(foldersOfUnheldGate).toEqual([]);
+    expect(lastRoundsAsked(bench)).toBe(0);
   });
 
   it("starts no gate for a branch that was moved back to the commit of an earlier step", async () => {

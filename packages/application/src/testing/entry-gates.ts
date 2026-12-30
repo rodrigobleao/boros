@@ -1,8 +1,10 @@
 import { type CommitId, type Policy, PolicySchema } from "@boros/kernel";
+import type { GateRequest } from "../ports.ts";
 import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
-import { TEST_POLICY, type TestApplication, testApplication } from "./fakes.ts";
+import { type FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./fakes.ts";
 import type { FakeGate } from "./gate-rounds.ts";
+import { changeBetween } from "./memory-repository.ts";
 import { FakeRecords } from "./records.ts";
 import { stream } from "./requests.ts";
 
@@ -47,6 +49,34 @@ export function commitBesideBoros(app: TestApplication): CommitId {
   return planted;
 }
 
+function refuseLastRoundOffTrunk({ memory }: FakeWorld, { gates, workspace }: GateRequest): void {
+  if (!gates.some(({ unheld }) => unheld)) return;
+  const { repository } = memory;
+  const head = memory.headOf(workspace.stream);
+  if (!repository.isAncestor(repository.trunk, head))
+    throw new Error(`An unheld gate was started on the commit ${head}, which is not on top of the trunk.`);
+  const held = memory.filesIn(workspace.path) ?? new Map();
+  if (changeBetween(repository.filesOf(head), held).paths.length > 0)
+    throw new Error(`An unheld gate was started in a folder that does not hold the commit ${head}.`);
+}
+
+function watchStartsOfLastRounds(world: FakeWorld): void {
+  const runRound = world.runRound.bind(world);
+  world.runRound = async (request, isGivenUp) => {
+    refuseLastRoundOffTrunk(world, request);
+    return runRound(request, isGivenUp);
+  };
+}
+
+export function beforeNextLastRound({ world }: TestApplication, act: () => void): void {
+  const forgetRound = world.forgetRound;
+  world.forgetRound = async (ref) => {
+    world.forgetRound = forgetRound;
+    act();
+    await forgetRound(ref);
+  };
+}
+
 export type EntryBench = {
   readonly app: TestApplication;
   readonly checks: ChecksWithTrunkReadApart;
@@ -68,6 +98,7 @@ export function benchWithEntryGate(
     ...more,
   });
   const { world } = app;
+  watchStartsOfLastRounds(world);
   const foldersOfUnheldGate: string[] = [];
   records.onOpen = () => world.log.push("record");
   checks.onChecks = () => {

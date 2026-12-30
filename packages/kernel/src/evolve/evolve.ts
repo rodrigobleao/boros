@@ -10,7 +10,7 @@ import { progressWithoutStatusFields } from "../state/progress.ts";
 import { isInFlight, type StreamState } from "../state/state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
-import { afterGates } from "./evolve-gates.ts";
+import { afterGates, afterStreamRebased } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterPlaceGiven, afterToldToGivePlace } from "./evolve-place.ts";
 import {
@@ -233,13 +233,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "ReviewPostponed":
       return afterReview(state, event);
     case "StreamRebased":
-      return from(state, "integrating", event, (integrating) => ({
-        ...progressWithoutStatusFields(integrating),
-        status: "reverifying",
-        head: event.head,
-        awaits: "gates",
-        doubts: [],
-      }));
+      return afterStreamRebased(state, event);
     case "StreamMerged":
       return afterEntry(state, event);
     case "StreamStopping":

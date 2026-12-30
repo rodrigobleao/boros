@@ -60,6 +60,15 @@ describe("a log that says something of the last gates before the trunk", () => {
     }
   });
 
+  it("is inconsistent where a stream that is not on its way into the trunk was put on top of it", () => {
+    const body = { type: "StreamRebased", head: commitNumber(9) };
+    for (const state of elsewhere) expectInconsistentAfter(state, body);
+    for (const state of [integrating, tellUpToEntryGates()]) {
+      const after = evolve(state, StreamEventSchema.parse(body));
+      expect(after).toMatchObject({ status: "reverifying", head: commitNumber(9) });
+    }
+  });
+
   it("never says that the checks at the remote are next for them, since they run on this machine alone", () => {
     const [awaited, asked] = [
       { type: "ChecksAwaited", purpose: "entry" },

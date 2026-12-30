@@ -73,6 +73,17 @@ function goOnFromAnalyst(
   return reason === "effect_failed" ? { ...stopped, failures: 0 } : stopped;
 }
 
+export function isRefusalThereClashWithTrunk(stopped: Steady): boolean {
+  if (stopped.status === "integrating") return true;
+  // why: the last gates that refuse leave the round they refused, and a trunk that takes the same lines leaves none; held by "is told of the clash, and not of an older refusal, once it is taken up again"
+  return stopped.status === "proving" && stopped.refusedRound === undefined;
+}
+
+function repairOnWayIntoTrunk(stopped: Extract<Steady, { status: "integrating" | "proving" }>): Steady {
+  if (!isRefusalThereClashWithTrunk(stopped)) return anew(stopped, false);
+  return anew({ ...stopped, feedback: { kind: "conflict" } }, false);
+}
+
 /** A stream with no plan waits to be planned, with the tries it had left or with all of them. */
 function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afresh: boolean): Steady {
   if (at.status === "queued" && !afresh) return at;
@@ -117,7 +128,6 @@ export function resumeParkedStream(parked: WhereAndWhyParked, repair?: boolean):
     case "verifying":
     case "checking":
     case "reverifying":
-    case "proving":
     case "diagnosing":
     case "replanning":
       // Refused by its gates, also on top of the trunk, or stopped on a rung that only asks: with
@@ -130,8 +140,8 @@ export function resumeParkedStream(parked: WhereAndWhyParked, repair?: boolean):
       if (refused) return anew(at, false);
       return afresh ? { ...at, failures: 0, hold: undefined } : at;
     case "integrating":
-      // A stream that the trunk was asked to take is judged by it in one way: it clashes with the trunk.
-      return refused ? anew({ ...at, feedback: { kind: "conflict" } }, false) : at;
+    case "proving":
+      return refused ? repairOnWayIntoTrunk(at) : at;
     case "sealing":
     case "assessing":
       return at;

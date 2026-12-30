@@ -264,6 +264,19 @@ export function integrationReportsAt(
   ];
 }
 
+export function lastGatesReportsAt(
+  turn: number,
+  ask: number,
+  commit: CommitId,
+  trunk: CommitId,
+): StreamCommand[] {
+  const commits = { merged: commit, rebased: commit, trunk };
+  const ofMovedTrunk = integrationReportsAt(ask, turn, commits).filter(
+    ({ outcome }) => outcome.kind === "rebased" || outcome.kind === "conflict",
+  );
+  return [...gatesReportsAt(turn, ask, commit, "checks"), ...ofMovedTrunk];
+}
+
 export function runPastLimitAt(ran: Omit<RunReport, "outcome">, turn: number): RunReport {
   const commandsMs = [undefined, 2_340_000, 1_260_000][turn % 3];
   const usage = { ...ran.usage, durationMs: 3_600_000, ...(commandsMs === undefined ? {} : { commandsMs }) };

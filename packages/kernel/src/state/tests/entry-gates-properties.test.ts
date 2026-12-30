@@ -4,7 +4,7 @@ import { plan, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts
 import { cancel, effectsOfTurn, resume, told } from "../../testing/telling.ts";
 import { askOf, instantAt, type Turn, walk } from "../../testing/walk.ts";
 import type { StreamEvent } from "../events.ts";
-import { isInFlight, isUnfinished, wantsPlace } from "../state.ts";
+import { isInFlight, isUnfinished, type StreamState, wantsPlace } from "../state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const drawnWalks = (
@@ -29,6 +29,25 @@ function countMergesByWhatWasOwed(turns: readonly Turn[], merges: Map<Owed, numb
   for (const event of turns.flatMap(({ events }) => events)) {
     owed = whatIsOwedAfter(owed, event);
     if (event.type === "StreamMerged") merges.set(owed, (merges.get(owed) ?? 0) + 1);
+  }
+}
+
+function attemptOf(state: StreamState): number | undefined {
+  return "attempt" in state ? state.attempt : undefined;
+}
+
+function expectAnswerOfMovedTrunkTaken({ before, events, after }: Turn): void {
+  const [event] = events;
+  if (event?.type === "StreamRebased") {
+    expect(after).toMatchObject({ status: "reverifying", head: event.head, awaits: "gates", doubts: [] });
+    expect(attemptOf(after)).toBe(attemptOf(before));
+  }
+  if (event?.type === "StepRetryGranted") {
+    expect(event.feedback.kind).toBe("conflict");
+    expect(after).toMatchObject({ status: "ready", reviewRound: 0, feedback: { kind: "conflict" } });
+  }
+  if (event?.type === "AnalystAskedAtLadderEnd") {
+    expect(after).toMatchObject({ status: "analyzing", failure: { kind: "conflict" } });
   }
 }
 
@@ -72,6 +91,24 @@ describe("a stream that was answered that its last gates are next, whatever else
     }
   });
 
+  it("never has a log that is inconsistent once the trunk moved before they started, whatever comes after", () => {
+    const movedBeforeThem = drawnWalks.flatMap(({ turns }) => {
+      const moved = turns.findIndex(
+        ({ before, command, events }) =>
+          before.status === "proving" && command.type === "ReportIntegration" && events.length > 0,
+      );
+      return moved === -1 ? [] : [turns.slice(moved)];
+    });
+    const answers = new Set<string>();
+    for (const [answered, ...later] of movedBeforeThem) {
+      if (answered?.command.type !== "ReportIntegration") throw new Error("No answer of the trunk.");
+      answers.add(answered.command.outcome.kind);
+      expectAnswerOfMovedTrunkTaken(answered);
+      for (const { after } of [answered, ...later]) expect(after.status).not.toBe("inconsistent");
+    }
+    expect([...answers].sort()).toEqual(["conflict", "rebased"]);
+  });
+
   it("leaves them for the trunk with the same head when they pass, and is read from the first when they refuse", () => {
     const answered = drawnWalks
       .flatMap(({ turns }) => turns)
@@ -79,11 +116,14 @@ describe("a stream that was answered that its last gates are next, whatever else
     const seen = new Set(answered.map(({ events }) => events[0]?.type));
     for (const turn of answered) expectAnswerTaken(turn);
     expect([...seen].sort()).toEqual([
+      "AnalystAskedAtLadderEnd",
       "GatesAskedAgain",
       "GatesCouldNotRun",
       "GatesFailed",
       "GatesPassed",
+      "StepRetryGranted",
       "StreamParked",
+      "StreamRebased",
     ]);
   });
 });

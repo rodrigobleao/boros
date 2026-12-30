@@ -160,6 +160,7 @@ export {
   routesNamedByPolicy,
 } from "./policy/routing.ts";
 export { describeStepFailure } from "./retry/ladder.ts";
+export { isRefusalThereClashWithTrunk } from "./retry/resume.ts";
 export { findLastPartOfDivided, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
 export {
   followNamesOfDrain,
