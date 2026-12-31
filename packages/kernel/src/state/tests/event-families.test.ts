@@ -48,6 +48,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "StepRetryGranted",
     "StepSealed",
     "ProcessesEnded",
+    "WorkStartLost",
   ],
   ladder: [
     "DiagnosisStarted",

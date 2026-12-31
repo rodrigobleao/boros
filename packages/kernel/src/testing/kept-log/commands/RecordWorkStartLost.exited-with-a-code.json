@@ -1,0 +1,12 @@
+{
+  "type": "RecordWorkStartLost",
+  "work": "run",
+  "effect": "search-box-effect-03",
+  "ending": {
+    "kind": "exit_code",
+    "exitCode": 1
+  },
+  "lastAliveAt": 1766801180000,
+  "ranForMs": 3420000,
+  "outputEnd": "The session could not go on.\nThe agent ended without a report.\n"
+}

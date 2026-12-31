@@ -1,0 +1,11 @@
+{
+  "type": "RecordWorkStartLost",
+  "work": "run",
+  "effect": "search-box-effect-03",
+  "ending": {
+    "kind": "signal",
+    "signal": "SIGKILL"
+  },
+  "lastAliveAt": 1766801180000,
+  "ranForMs": 95000
+}

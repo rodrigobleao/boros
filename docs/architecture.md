@@ -632,12 +632,20 @@ What could not be ended is said as a trouble, stops neither the start of boros n
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
 The command `RecordProcessesEnded` gives that event.
 A stream takes it whatever it is doing, also stopping, parked, merged or divided, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
-Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent` and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
+Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent`, the event of a start that was lost and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
 `boros history` says it in one line.
 
 The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
 Work of no stream, as a daily reading or a rehearsal, has its processes ended and is told to nobody.
 So has the work of a stream whose log cannot be read, and that stream is told at the first start of boros after its log is mended.
+
+A start of a run or of a round of gates is lost when its process is gone and left no result.
+The log can say so in one `WorkStartLost` for each such start, which the command `RecordWorkStartLost` gives; nothing in boros gives that command yet.
+It holds the work and the id of its effect, and how the process ended: with an exit code, by a signal, by boros, or `not_known` when boros was not there to see it.
+When they are known, it also holds the instant the start was last alive, how long it had run and the end of what it printed; what is not known is left out.
+A stream takes it as it takes `ProcessesEnded`: in the same statuses, with nothing of the stream changed, and left out by whatever leaves that event out.
+`boros history` says in one line which run or round of gates it was, how it ended and each of the other facts that the event holds, and says that boros does not know how it ended when nobody saw it.
+What the start printed is put on that line without what could command a terminal, and is left out when nothing of it can be seen.
 
 ## A step that keeps failing
 

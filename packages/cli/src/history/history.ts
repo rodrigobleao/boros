@@ -35,6 +35,7 @@ import {
   shortCommitShown,
   whoOf,
 } from "./history-words.ts";
+import { describeWorkStartLost } from "./history-work-start-lost.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -204,6 +205,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${shortCommitShown(event.commit)}`;
     case "ProcessesEnded":
       return describeProcessesEnded(event);
+    case "WorkStartLost":
+      return describeWorkStartLost(event);
     case "ChangeAssessed": {
       const size = `${countWithNoun(event.files, "file")}, ${countWithNoun(event.lines, "line")}`;
       const reviewer = event.reviewer ? `, reviewer ${routeShown(event.reviewer)}` : "";

@@ -41,7 +41,7 @@ import { streamParkedSchema } from "./events-parked.ts";
 import { placeEventSchemas, ranFields, setupCouldNotRunSchema, startConditionFields } from "./events-run.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
-import { ProcessesEndedSchema } from "./processes-ended.ts";
+import { processEventSchemas } from "./processes-ended.ts";
 
 /**
  * What every event about work that a runtime could not take says: which runtime, until when and
@@ -169,7 +169,7 @@ export const stepEventSchemas = [
     commit: CommitIdSchema,
     outside: OutsideSchema.optional(),
   }),
-  z.object({ type: z.literal("ProcessesEnded"), ...ProcessesEndedSchema.shape }),
+  ...processEventSchemas,
 ] as const;
 export const ladderEventSchemas = [
   /** The attempts at a step are over, and someone is asked why before anyone else tries it. */

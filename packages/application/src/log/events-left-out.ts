@@ -8,6 +8,7 @@ const EVENTS_BESIDE_WORK: ReadonlySet<StoredEvent["body"]["type"]> = new Set([
   "ChecksSent",
   "UrgencySaid",
   "UrgencyTakenBack",
+  "WorkStartLost",
 ]);
 
 export function leaveOutEventsBesideWork(history: readonly StoredEvent[]): readonly StoredEvent[] {

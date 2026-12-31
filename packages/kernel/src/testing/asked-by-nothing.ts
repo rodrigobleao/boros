@@ -1,6 +1,8 @@
 import type { Place } from "../plan/place.ts";
 import { CommitIdSchema, NOTHING_ASKED, type PurposeReachingRemote } from "../plan/plan.ts";
 import { EffectIdSchema } from "../shared/ids.ts";
+import { InstantSchema } from "../shared/instant.ts";
+import { MS_PER_SECOND } from "../shared/units.ts";
 import type { StreamCommand } from "../state/commands.ts";
 import { findChecksAwaitedBy } from "../state/evolution.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
@@ -13,6 +15,10 @@ export function recordAt(turn: number): StreamCommand {
 }
 
 const URGENCY_IN_A_WALK_EVERY = 4;
+const BESIDE_WORK_IN_A_WALK_REPEATS_EVERY = 8;
+const CHECKS_SENT_OUT_OF_PLACE_IN_A_WALK_EVERY = 16;
+const FIRST_TURN_OF_CHECKS_SENT_OUT_OF_PLACE = 4;
+const TURNS_THAT_LOSE_A_START: ReadonlySet<number> = new Set([2, 3, 6]);
 const PROCESSES_LEFT_AT_MOST_IN_A_WALK = 3;
 
 function processesEndedAt(turn: number): StreamCommand {
@@ -23,7 +29,6 @@ function processesEndedAt(turn: number): StreamCommand {
     : { ...told, work: "gates", effect: EffectIdSchema.parse(`effect-${turn}-setup`) };
 }
 
-const CHECKS_SENT_OUT_OF_PLACE_IN_A_WALK_EVERY = 8;
 const COMMIT_SENT_IN_A_WALK = CommitIdSchema.parse("5e".repeat(20));
 const PURPOSE_OF_CHECKS_WHILE: Partial<Record<StreamStatus, PurposeReachingRemote>> = {
   checking: "change",
@@ -40,16 +45,43 @@ function sendChecksAt(turn: number, state: StreamState): StreamCommand {
   };
 }
 
+type StartLost = Extract<StreamCommand, { type: "RecordWorkStartLost" }>;
+
+const ENDINGS_OF_LOST_STARTS: readonly StartLost["ending"][] = [
+  { kind: "not_known" },
+  { kind: "exit_code", exitCode: 1 },
+  { kind: "signal", signal: "SIGKILL" },
+  { kind: "ended_by_boros" },
+];
+
+function workStartLostAt(turn: number): StreamCommand {
+  const number = Math.floor(turn / BESIDE_WORK_IN_A_WALK_REPEATS_EVERY);
+  const [ending = { kind: "not_known" }] = ENDINGS_OF_LOST_STARTS.slice(
+    number % ENDINGS_OF_LOST_STARTS.length,
+  );
+  return {
+    type: "RecordWorkStartLost",
+    work: turn % 2 === 0 ? "run" : "gates",
+    effect: EffectIdSchema.parse(`effect-${turn}`),
+    ending,
+    ...(turn % 3 === 0 ? {} : { lastAliveAt: InstantSchema.parse(turn * MS_PER_SECOND) }),
+    ...(turn % 5 === 0 ? {} : { ranForMs: turn * MS_PER_SECOND }),
+    ...(turn % 7 < 3 ? {} : { outputEnd: `the last line at turn ${turn}` }),
+  };
+}
+
 export function besideWorkAt(turn: number, state: StreamState): StreamCommand {
   const isUrgencySaid = turn % URGENCY_IN_A_WALK_EVERY === 1;
-  const isOutOfPlace = turn % CHECKS_SENT_OUT_OF_PLACE_IN_A_WALK_EVERY === 2;
+  const isOutOfPlace =
+    turn % CHECKS_SENT_OUT_OF_PLACE_IN_A_WALK_EVERY === FIRST_TURN_OF_CHECKS_SENT_OUT_OF_PLACE;
   const areChecksSent = findChecksAwaitedBy(state) !== undefined || isOutOfPlace;
+  if (TURNS_THAT_LOSE_A_START.has(turn % BESIDE_WORK_IN_A_WALK_REPEATS_EVERY)) return workStartLostAt(turn);
   if (!isUrgencySaid) return areChecksSent ? sendChecksAt(turn, state) : processesEndedAt(turn);
   return { type: "SayUrgency", urgent: Math.floor(turn / URGENCY_IN_A_WALK_EVERY) % 2 === 0 };
 }
 
 export function isToldBesideWork({ type }: StreamCommand): boolean {
-  return type === "RecordProcessesEnded" || type === "RecordChecksSent" || type === "SayUrgency";
+  return ["RecordProcessesEnded", "RecordWorkStartLost", "RecordChecksSent", "SayUrgency"].includes(type);
 }
 
 export function leaveOutUrgency({ urgent: _urgent, ...rest }: StreamState): StreamState {

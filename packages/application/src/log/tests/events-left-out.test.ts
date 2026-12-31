@@ -37,6 +37,16 @@ const START = InstantSchema.parse(0);
 const LATER = InstantSchema.parse(MS_PER_MINUTE * 100_000);
 
 const processesEnded = { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 };
+const startLost = {
+  type: "WorkStartLost",
+  work: "run",
+  effect: "effect-3",
+  ending: { kind: "signal", signal: "SIGKILL" },
+  lastAliveAt: 1_000,
+  ranForMs: 500,
+  outputEnd: "It was cut short.",
+};
+const BESIDE_WORK: ReadonlySet<string> = new Set([processesEnded.type, startLost.type]);
 const resumed = { type: "StreamResumed" };
 const started = { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "fake" } };
 const sealed = { type: "StepSealed", step: 0, commit: SEALED };
@@ -120,7 +130,7 @@ const READINGS: Readonly<Record<string, Reading>> = {
   recordOfChange: (history) => recordTextOf(TEST_PROJECT, BOOKS, history),
 };
 
-describe("what is read of a stream in which processes left by its work were ended", () => {
+describe("what is read of a stream in which processes left by its work were ended and starts of its work were lost", () => {
   const lives = fc.tuple(anyPlan, anyPolicy, fc.array(fc.nat(), { maxLength: 60 }));
   const places = fc.array(fc.nat(), { maxLength: 6 });
 
@@ -128,9 +138,10 @@ describe("what is read of a stream in which processes left by its work were ende
     await fc.assert(
       fc.property(lives, places, ([steps, limits, picks], putAt) => {
         const bodies: unknown[] = walk(steps, limits, picks, true).flatMap(({ events }) => events);
-        for (const place of putAt) bodies.splice(1 + (place % bodies.length), 0, processesEnded);
-        const history = minuteByMinute(...bodies, processesEnded);
-        const without = history.filter(({ body }) => body.type !== "ProcessesEnded");
+        for (const place of putAt)
+          bodies.splice(1 + (place % bodies.length), 0, place % 2 === 0 ? processesEnded : startLost);
+        const history = minuteByMinute(...bodies, processesEnded, startLost);
+        const without = history.filter(({ body }) => !BESIDE_WORK.has(body.type));
         expect(read(history)).toEqual(read(without));
       }),
     );
@@ -208,6 +219,9 @@ describe("what is read of a stream in which processes left by its work were ende
     expect(asksRepeated(...stopped, processesEnded)).toEqual([]);
     expect(asksRepeated(...stopped, resumed)).toEqual([asTakenUp]);
     expect(asksRepeated(...stopped, processesEnded, resumed)).toEqual([asTakenUp]);
+    expect(asksRepeated(...stopped, startLost)).toEqual([]);
+    expect(asksRepeated(...stopped, startLost, resumed)).toEqual([asTakenUp]);
+    expect(asksRepeated(...stopped, resumed, startLost)).toEqual([asTakenUp]);
     expect(asksRepeated(...stopped, resumed, processesEnded, said, takenBack)).toEqual([asTakenUp]);
     expect(asksRepeated(...stopped, resumed, passed)).toEqual([asTakenUp]);
     const sentBeforeItStopped = [...stopped.slice(0, -1), checksSentFor("step"), gaveUp];
@@ -220,6 +234,8 @@ describe("what is read of a stream in which processes left by its work were ende
       isFirstWaitForSealedCommit(minuteByMinute(planned(), ...bodies), SEALED);
     expect(isFirstWait(sealed, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, processesEnded, awaited)).toBe(true);
+    expect(isFirstWait(sealed, awaited, startLost)).toBe(true);
+    expect(isFirstWait(sealed, awaited, startLost, awaited)).toBe(false);
     expect(isFirstWait(sealed, awaited, said, takenBack)).toBe(true);
     expect(isFirstWait(sealed, awaited, checksSent)).toBe(true);
     expect(isFirstWait(sealed, awaited, checksSent, awaited, checksSent)).toBe(false);
@@ -230,7 +246,7 @@ describe("what is read of a stream in which processes left by its work were ende
 
   it("is how long it took to its merge, also when they were ended after it", () => {
     const entered = [planned(), processesEnded, ...upToTheTrunk];
-    const endedLater = [...entered, processesEnded, processesEnded];
+    const endedLater = [...entered, processesEnded, startLost];
     expect(reportOf([minuteByMinute(...entered)]).msToMerge).toBe(7 * MS_PER_MINUTE);
     expect(reportOf([minuteByMinute(...endedLater)]).msToMerge).toBe(7 * MS_PER_MINUTE);
   });
@@ -240,6 +256,7 @@ describe("what is read of a stream in which processes left by its work were ende
       stored(BOOKS, 1, 1, planned()),
       stored(BOOKS, 2, 2, processesEnded, false),
       stored(BOOKS, 3, 3, processesEnded, true),
+      stored(BOOKS, 4, 4, startLost, false),
     ];
     expect(reportOf([history]).owner).toEqual({ resumed: 0, authorized: 0, cancelled: 0, streams: 0 });
   });
@@ -252,6 +269,7 @@ describe("what is read of a stream in which processes left by its work were ende
     };
     expect(await updatedAtOf(planned(), processesEnded)).toBe(MS_PER_MINUTE);
     expect(await updatedAtOf(planned(), started, processesEnded, processesEnded)).toBe(2 * MS_PER_MINUTE);
+    expect(await updatedAtOf(planned(), started, startLost)).toBe(2 * MS_PER_MINUTE);
     expect(await updatedAtOf(planned(), processesEnded, started)).toBe(3 * MS_PER_MINUTE);
   });
 });

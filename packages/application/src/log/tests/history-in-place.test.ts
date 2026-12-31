@@ -47,6 +47,7 @@ const eventsThatEndNoSession = [
   rescued,
   { type: "StepSealed", step: 0, commit: head },
   { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 },
+  { type: "WorkStartLost", work: "run", effect: "effect-7", ending: { kind: "not_known" } },
   { type: "EntryGatesAwaited" },
   { type: "StreamRebased", head },
   { type: "StreamMerged", commit: head },

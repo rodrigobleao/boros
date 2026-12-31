@@ -1,4 +1,4 @@
-import { countWithNoun, oneLine } from "@boros/application";
+import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
 import type { Actor, ChangeEvent, Clashing, Feedback, Judges, Place } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "../constants.ts";
 
@@ -42,6 +42,13 @@ export const FAILURE_IN_WORDS: Readonly<Record<Feedback["kind"], string>> = {
   broken_after_rebase: "a trunk that moved under the work and broke it",
   change_refused: "a whole change that its checks refused",
   asked_by_analyst: "its analyst asked for it",
+};
+
+type KindOfWork = Extract<StoredEvent["body"], { type: "ProcessesEnded" | "WorkStartLost" }>["work"];
+
+export const WORK_IN_WORDS: Readonly<Record<KindOfWork, string>> = {
+  run: "the run",
+  gates: "the round of gates",
 };
 
 function describeClashingFiles(clashing: Clashing | undefined): string {

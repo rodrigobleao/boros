@@ -43,6 +43,7 @@ import type {
   RunOutcome,
   StreamCommand,
 } from "../state/commands.ts";
+import { MAX_LOST_OUTPUT_END_CHARS, MAX_SIGNAL_NAME_CHARS } from "../state/processes-ended.ts";
 import type { TrunkOutcome } from "../state/trunk.ts";
 import { fullUnnoticedChanges } from "./walk-mends.ts";
 
@@ -228,6 +229,18 @@ function withFullSession<Command extends { readonly session?: string | undefined
   return session === undefined ? command : { ...command, session: filled(session, MAX_SESSION_CHARS) };
 }
 
+type StartLost = Extract<StreamCommand, { type: "RecordWorkStartLost" }>;
+
+function fullStartLost({ effect, ending, outputEnd, ...told }: StartLost): StartLost {
+  const signal = ending.kind === "signal" ? { signal: ending.signal.padEnd(MAX_SIGNAL_NAME_CHARS, "X") } : {};
+  return {
+    ...told,
+    effect: EffectIdSchema.parse(filled(effect, ID_MAX_CHARS)),
+    ending: { ...ending, ...signal },
+    ...(outputEnd === undefined ? {} : { outputEnd: filled(outputEnd, MAX_LOST_OUTPUT_END_CHARS) }),
+  };
+}
+
 /**
  * The same command with everything it says made as long as it may be. A request also says what it
  * rests on and where it was asked, as long as those may be. The steps of a plan are left as they
@@ -282,6 +295,8 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, effect: EffectIdSchema.parse(filled(command.effect, ID_MAX_CHARS)) };
     case "RecordChecksSent":
       return { ...command, round: EffectIdSchema.parse(filled(command.round, ID_MAX_CHARS)) };
+    case "RecordWorkStartLost":
+      return fullStartLost(command);
     case "ReportSeal":
       return command.outside === undefined ? command : { ...command, outside: fullOutside(command.outside) };
     case "ReportIntegration":

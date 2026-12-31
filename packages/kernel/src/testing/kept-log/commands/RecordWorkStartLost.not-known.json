@@ -1,0 +1,8 @@
+{
+  "type": "RecordWorkStartLost",
+  "work": "run",
+  "effect": "search-box-effect-03",
+  "ending": {
+    "kind": "not_known"
+  }
+}

@@ -28,17 +28,11 @@ const REASON_OF_A_PARK_ON_TOP_OF_ANOTHER: Partial<Record<StreamCommand["type"], 
   AfterEnded: "after_ended",
 };
 
-const CHANGES_NOTHING: ReadonlySet<StreamCommand["type"]> = new Set([
-  "ReplaceAfter",
-  "RecordProcessesEnded",
-  "SayUrgency",
-]);
-
 function expectMoveOfParkedStream({ before, command, after }: Turn): void {
   expect(before.status).toBe("parked");
   const reason = REASON_OF_A_PARK_ON_TOP_OF_ANOTHER[command.type];
   if (reason !== undefined) expect(after).toMatchObject({ status: "parked", reason });
-  else if (CHANGES_NOTHING.has(command.type))
+  else if (command.type === "ReplaceAfter" || isToldBesideWork(command))
     expect(leaveOutUrgency(after)).toStrictEqual(leaveOutUrgency(before));
   else expect(["ResumeStream", "AuthorizeStream"]).toContain(command.type);
 }
@@ -48,6 +42,7 @@ const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set([
   "ReplaceAfter",
   "RecordProcessesEnded",
   "RecordChecksSent",
+  "RecordWorkStartLost",
 ]);
 
 const TURNS_OF_A_STEP_THAT_AN_ANALYST_LETS_GO_ON = 6;
@@ -139,7 +134,7 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
           if (turn.before.status !== "merged" || turn.events.length === 0) continue;
-          expect(["ReportTrunk", "RecordProcessesEnded"]).toContain(turn.command.type);
+          expect(["ReportTrunk", "RecordProcessesEnded", "RecordWorkStartLost"]).toContain(turn.command.type);
           expect(turn.after).toMatchObject({ status: "merged", commit: turn.before.commit });
         }
       }),

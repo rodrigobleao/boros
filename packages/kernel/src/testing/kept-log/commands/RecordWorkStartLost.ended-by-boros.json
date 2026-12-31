@@ -1,0 +1,9 @@
+{
+  "type": "RecordWorkStartLost",
+  "work": "gates",
+  "effect": "search-box-effect-07",
+  "ending": {
+    "kind": "ended_by_boros"
+  },
+  "outputEnd": "Test 14 of 90 passed.\n"
+}

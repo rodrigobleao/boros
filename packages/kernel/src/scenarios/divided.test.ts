@@ -149,7 +149,10 @@ describe("what is never divided", () => {
 
 const usage = NO_USAGE;
 const ask = 1;
-type RefusedWhenDivided = Exclude<StreamCommand["type"], "RecordProcessesEnded" | "SayUrgency">;
+type RefusedWhenDivided = Exclude<
+  StreamCommand["type"],
+  "RecordProcessesEnded" | "RecordWorkStartLost" | "SayUrgency"
+>;
 const EVERY_COMMAND: { readonly [Type in RefusedWhenDivided]: Extract<StreamCommand, { type: Type }> } = {
   OpenStream: { type: "OpenStream", intent: INTENT },
   PlanStream: { type: "PlanStream", intent: INTENT, plan: TWO_STEPS },

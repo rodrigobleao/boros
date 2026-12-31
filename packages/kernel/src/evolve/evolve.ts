@@ -5,7 +5,7 @@ import type { StreamEvent } from "../state/events.ts";
 import { type EventOf, from, holdOf, inconsistent, isIn, towardsTheTrunk } from "../state/evolution.ts";
 import { afterRequestCalledInvalid } from "../state/invalid-request.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
-import { afterProcessesEnded } from "../state/processes-ended.ts";
+import { keepStateOfOpenedStream } from "../state/processes-ended.ts";
 import { progressWithoutStatusFields, WITH_NO_SESSION_BEFORE } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
@@ -235,7 +235,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "StepSealed":
       return afterStepSealed(state, event);
     case "ProcessesEnded":
-      return afterProcessesEnded(state, event);
+    case "WorkStartLost":
+      return keepStateOfOpenedStream(state, event);
     case "ChangeAssessed":
       return afterChangeAssessed(state, event);
     case "ReviewPassed":

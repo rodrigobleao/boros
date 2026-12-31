@@ -15,7 +15,7 @@ import {
   type Start,
   startAmong,
 } from "../state/held.ts";
-import { onProcessesEnded } from "../state/processes-ended.ts";
+import { onProcessesEnded, onWorkStartLost } from "../state/processes-ended.ts";
 import { canWaitOnNamedStreams, hasReadingGivenPlace, type StreamState } from "../state/state.ts";
 import { onTrunkReport } from "../state/trunk.ts";
 import { askAnalystPastForecast, onAnalysisReport, parkWithoutAnswer } from "./decide-analyst.ts";
@@ -207,6 +207,8 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onRecord(state, command);
     case "RecordProcessesEnded":
       return onProcessesEnded(state, command);
+    case "RecordWorkStartLost":
+      return onWorkStartLost(state, command);
     case "ReportTrunk":
       return onTrunkReport(state, command);
   }

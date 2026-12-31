@@ -40,11 +40,10 @@ function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
   return state.status !== "parked" || !REASONS_NEWER_THAN_THE_CHANGE.has(state.reason);
 }
 
+const KINDS_BESIDE_WORK: ReadonlySet<string> = new Set(["ProcessesEnded", "WorkStartLost", "ChecksSent"]);
+
 const isKindFromBeforeTheChange = ({ type }: { type: string }) =>
-  !type.startsWith("Trunk") &&
-  !type.startsWith("Urgency") &&
-  type !== "ProcessesEnded" &&
-  type !== "ChecksSent";
+  !type.startsWith("Trunk") && !type.startsWith("Urgency") && !KINDS_BESIDE_WORK.has(type);
 
 describe("the change of the tables that fills the open streams", () => {
   it("says of every stream what the rule of the kernel says of its events", async () => {

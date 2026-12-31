@@ -19,7 +19,6 @@ import {
 import type { Origin, StoredEvent } from "../ports.ts";
 import { ranBy } from "./who-ran.ts";
 
-/** The state of a stream is its events applied in order. */
 export function stateOf(history: readonly StoredEvent[]): StreamState {
   return history.reduce((state, event) => evolve(state, event.body), ABSENT);
 }
@@ -145,6 +144,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StepRetryGranted":
     case "StepSealed":
     case "ProcessesEnded":
+    case "WorkStartLost":
     case "StepDiagnosed":
     case "DiagnosisFailed":
     case "StreamReplanned":

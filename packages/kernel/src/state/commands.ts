@@ -33,7 +33,7 @@ import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { ChecksSentSchema } from "./events-beside-work.ts";
 import { InvalidRequestSchema } from "./invalid-request.ts";
-import { ProcessesEndedSchema } from "./processes-ended.ts";
+import { ProcessesEndedSchema, WorkStartLostSchema } from "./processes-ended.ts";
 import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
 
 /**
@@ -291,6 +291,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
   z.object({ type: z.literal("RecordChecksSent"), ...answering, ...ChecksSentSchema.shape }),
+  z.object({ type: z.literal("RecordWorkStartLost"), ...WorkStartLostSchema.shape }),
   z.object({
     type: z.literal("ReportTrunk"),
     commit: CommitIdSchema,
