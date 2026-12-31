@@ -57,6 +57,7 @@
     "packages/api/src/tests/feed.test.ts",
     "packages/api/src/tests/host.test.ts",
     "packages/api/src/tests/issues-found.test.ts",
+    "packages/api/src/tests/on-trial.test.ts",
     "packages/api/src/tests/places.test.ts",
     "packages/api/src/tests/problems.test.ts",
     "packages/api/src/tests/reads.test.ts",

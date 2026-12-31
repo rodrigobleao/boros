@@ -35,6 +35,7 @@ const PROBLEM_KINDS = [
   },
   { kind: "boros-failed", status: INTERNAL_ERROR, title: "boros failed" },
   { kind: "too-many-followers", status: SERVICE_UNAVAILABLE, title: "Too many clients follow the work" },
+  { kind: "version-on-trial", status: SERVICE_UNAVAILABLE, title: "This version is still proving itself" },
 ] as const;
 
 /** The problem that every failed request is answered with. Its `type` names the kind of problem, the same every time. */
@@ -73,6 +74,11 @@ const BODY_PROBLEMS: readonly (readonly [number, string])[] = [
 
 /** What a feed answers besides, when as many clients as it serves follow already. */
 const FEED_PROBLEM = [SERVICE_UNAVAILABLE, "As many clients as boros serves follow already."] as const;
+
+const RECORDING_PROBLEM = [
+  SERVICE_UNAVAILABLE,
+  "This version of boros is still proving itself, and nothing was recorded. Retry-After says in how many seconds to send the same request again.",
+] as const;
 
 const MESSAGE =
   "One message of the feed. On the line it is `id: <cursor>`, then `data: <the event as one line of JSON>`, then an empty line. A line that starts with a colon is a comment that carries nothing: it says the line is alive.";
@@ -140,7 +146,12 @@ function contentOf(route: Route): unknown {
 }
 
 function operationOf(route: Route): unknown {
-  const told = [...PROBLEMS, ...(route.body ? BODY_PROBLEMS : []), ...(route.feed ? [FEED_PROBLEM] : [])];
+  const told = [
+    ...PROBLEMS,
+    ...(route.body ? BODY_PROBLEMS : []),
+    ...(route.feed ? [FEED_PROBLEM] : []),
+    ...(route.records ? [RECORDING_PROBLEM] : []),
+  ];
   const problems = told.map(([status, description]) => [
     String(status),
     { description, content: { [PROBLEM_TYPE]: { schema: { $ref: "#/components/schemas/Problem" } } } },

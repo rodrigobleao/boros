@@ -78,6 +78,7 @@ export type Setting = {
   readonly commit?: string;
   /** When the last pass of the work ended, as the entry point would tell it at each request. */
   readonly lastPassEndedAt?: () => Instant | undefined;
+  readonly takesOrders?: () => boolean;
 };
 
 /** An API over an application in memory, listening on a port of this machine that the system chose. */
@@ -88,6 +89,7 @@ export async function serve({
   quotas,
   commit,
   lastPassEndedAt,
+  takesOrders,
 }: Setting = {}): Promise<Served> {
   const base = testApplication({
     ...(startMs === undefined ? {} : { clock: tickingClock(startMs) }),
@@ -108,6 +110,7 @@ export async function serve({
     since: app.clock.now(),
     ...(commit === undefined ? {} : { commit }),
     ...(lastPassEndedAt ? { lastPassEndedAt } : {}),
+    ...(takesOrders ? { takesOrders } : {}),
     ...(pause ? { pause } : {}),
     onWork: () => {
       woken += 1;

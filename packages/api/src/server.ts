@@ -24,6 +24,7 @@ import {
   tooLarge,
   unknownCaller,
   unreadable,
+  versionOnTrial,
   wrongMethod,
 } from "./problem.ts";
 import type { Call, Reply, Route } from "./route.ts";
@@ -40,6 +41,7 @@ export type ApiParts = {
   readonly since: Instant;
   /** When the last pass of the work ended, asked at each request. Nothing before the first one did. */
   readonly lastPassEndedAt?: () => Instant | undefined;
+  readonly takesOrders?: () => boolean;
   /** The wait between two readings of the store by a feed. A timer, unless a test hands in its own. */
   readonly pause?: Pause;
   /** Called when a request left something to do. */
@@ -132,6 +134,7 @@ async function serve(parts: ApiParts, request: IncomingMessage, url: URL): Promi
   const named = params["project"];
   const project = parts.app.projects.all().find((each) => each.id === named);
   if (named !== undefined && !project) throw notFound("project");
+  if (route.records && parts.takesOrders?.() === false) throw versionOnTrial();
   const call: Call = {
     app: parts.app,
     caller,
@@ -202,10 +205,12 @@ export function createApi(parts: ApiParts): Server {
     } catch (error) {
       const problem = problemOf(parts, error);
       const headers = problem.status === unknownCaller().status ? { "www-authenticate": "Bearer" } : {};
+      const { retryAfterSeconds } = problem;
       response.writeHead(problem.status, {
         "content-type": `${PROBLEM_TYPE}; charset=utf-8`,
         "cache-control": "no-store",
         ...headers,
+        ...(retryAfterSeconds === undefined ? {} : { "retry-after": String(retryAfterSeconds) }),
       });
       response.end(JSON.stringify(problem.body()));
     }

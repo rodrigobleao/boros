@@ -48,5 +48,6 @@ export type Route = {
   readonly answers: z.ZodType;
   /** Said of a route that answers a feed. `answers` is then the shape of what each message carries. */
   readonly feed?: true;
+  readonly records?: true;
   readonly handle: (call: Call) => Reply | Promise<Reply>;
 };

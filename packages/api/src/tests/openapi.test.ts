@@ -81,15 +81,18 @@ describe("the document of the API", () => {
     expect(statusesOf("/v1/projects/{project}/streams/{stream}/resume", "post")).toEqual([
       "200",
       ...readOnly,
+      "503",
     ]);
-    expect(statusesOf("/v1/projects/{project}/requests", "post")).toEqual(["202", ...withBody]);
+    expect(statusesOf("/v1/projects/{project}/requests", "post")).toEqual(["202", ...withBody, "503"]);
     expect(statusesOf("/v1/projects/{project}/streams/{stream}/cancel", "post")).toEqual([
       "200",
       ...withBody,
+      "503",
     ]);
     expect(statusesOf("/v1/projects/{project}/streams/{stream}/authorize", "post")).toEqual([
       "200",
       ...withBody,
+      "503",
     ]);
     expect(document).toMatchObject({
       paths: {
@@ -140,6 +143,7 @@ describe("the document of the API", () => {
               kind("misdirected-request", 421, "The request is addressed to another host"),
               kind("boros-failed", 500, "boros failed"),
               kind("too-many-followers", 503, "Too many clients follow the work"),
+              kind("version-on-trial", 503, "This version is still proving itself"),
             ],
           },
         },
@@ -168,7 +172,7 @@ describe("the document of the API", () => {
     }
   });
 
-  it("answers JSON, and no 503, on every route that is not a feed", () => {
+  it("answers JSON on every route that is not a feed, and a 503 only on those that record something", () => {
     const feeds = ROUTES.filter((route) => route.feed).map((route) => route.id);
     expect(feeds).toEqual(["followProject"]);
     for (const route of ROUTES.filter((each) => !each.feed)) {
@@ -181,6 +185,7 @@ describe("the document of the API", () => {
           },
         },
       });
+      if (route.records) continue;
       expect(document).not.toMatchObject({
         paths: { [`/v1${route.path}`]: { [route.method.toLowerCase()]: { responses: { "503": {} } } } },
       });

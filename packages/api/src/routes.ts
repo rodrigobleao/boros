@@ -82,6 +82,7 @@ export const ROUTES: readonly Route[] = [
     body: WorkRequestSchema,
     status: ACCEPTED,
     answers: SubmittedSchema,
+    records: true,
     handle: submitWork,
   },
   {
@@ -133,6 +134,7 @@ export const ROUTES: readonly Route[] = [
     body: CancelSchema,
     status: OK,
     answers: StreamViewSchema,
+    records: true,
     handle: cancelStream,
   },
   {
@@ -143,6 +145,7 @@ export const ROUTES: readonly Route[] = [
       "Takes a parked stream up again from where it stopped, whatever it spent. Not one whose change is above what its request lets into the trunk, which authorize lets in.",
     status: OK,
     answers: StreamViewSchema,
+    records: true,
     handle: resumeStream,
   },
   {
@@ -154,6 +157,7 @@ export const ROUTES: readonly Route[] = [
     body: AuthorizeSchema,
     status: OK,
     answers: StreamViewSchema,
+    records: true,
     handle: authorizeStream,
   },
   {

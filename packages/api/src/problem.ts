@@ -7,6 +7,7 @@ import {
   NOT_FOUND,
   PAYLOAD_TOO_LARGE,
   PROBLEM_KIND_PREFIX,
+  RETRY_AFTER_ON_TRIAL_SECONDS,
   SERVICE_UNAVAILABLE,
   UNAUTHORIZED,
   UNSUPPORTED_MEDIA_TYPE,
@@ -22,12 +23,14 @@ export class Problem extends Error {
   readonly status: number;
   readonly kind: string;
   readonly title: string;
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(status: number, kind: string, title: string, detail: string) {
+  constructor(status: number, kind: string, title: string, detail: string, retryAfterSeconds?: number) {
     super(detail);
     this.status = status;
     this.kind = kind;
     this.title = title;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 
   body(): { type: string; title: string; status: number; detail: string } {
@@ -105,4 +108,13 @@ export const tooManyFollowers = () =>
     "too-many-followers",
     "Too many clients follow the work",
     "As many clients as boros serves at once follow the work already. Close one, or come back later.",
+  );
+
+export const versionOnTrial = () =>
+  new Problem(
+    SERVICE_UNAVAILABLE,
+    "version-on-trial",
+    "This version is still proving itself",
+    "This version of boros is still proving itself, and until it has, it takes nothing that it would have to record. Nothing was recorded. Send the same request again in some minutes.",
+    RETRY_AFTER_ON_TRIAL_SECONDS,
   );

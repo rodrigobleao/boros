@@ -1,4 +1,4 @@
-import { MS_PER_SECOND } from "@boros/kernel";
+import { MS_PER_SECOND, SECONDS_PER_MINUTE } from "@boros/kernel";
 
 /** The versions of the HTTP protocol status codes that this API answers with. */
 export const OK = 200;
@@ -20,6 +20,8 @@ export const MAX_BODY_BYTES = 1_048_576;
 /** How long a client has to send its headers, and its whole request, before the connection is dropped. */
 export const HEADERS_TIMEOUT_MS = 10 * MS_PER_SECOND;
 export const REQUEST_TIMEOUT_MS = 30 * MS_PER_SECOND;
+
+export const RETRY_AFTER_ON_TRIAL_SECONDS = 2 * SECONDS_PER_MINUTE;
 
 /** A key that makes a request safe to send twice is a short text chosen by the client. */
 export const MAX_IDEMPOTENCY_KEY_CHARS = 200;

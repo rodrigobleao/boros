@@ -131,6 +131,16 @@
             }
           }
         }
+      },
+      "503": {
+        "description": "This version of boros is still proving itself, and nothing was recorded. Retry-After says in how many seconds to send the same request again.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
       }
     }
   }

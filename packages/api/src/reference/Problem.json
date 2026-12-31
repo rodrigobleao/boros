@@ -149,6 +149,19 @@
           "const": 503
         }
       }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "urn:boros:problem:version-on-trial"
+        },
+        "title": {
+          "const": "This version is still proving itself"
+        },
+        "status": {
+          "const": 503
+        }
+      }
     }
   ]
 }

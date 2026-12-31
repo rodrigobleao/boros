@@ -437,6 +437,10 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
   The `type` is a name to tell the kinds apart by, not an address.
   `/v1/openapi.json` lists every kind, each with its status and its title, in its shape `Problem`, and each operation lists by status the problems it may be answered with.
 
+- **A boros that is told to hold its work takes no order through the API.**
+  Whoever creates the API may hand it `takesOrders`, which is asked at each request: while it answers no, every operation that the list of routes says `records` something is answered 503, of the kind `version-on-trial`, with `Retry-After` and nothing recorded, once who is asking and the project are known.
+  Every reading, the feed, `/healthz` and the document answer as always, and the same request is taken as soon as orders are; left out, they always are.
+
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the program of the vendor.
   Readings asked together share one program, and one that the program does not answer in half a minute fails, and that program and everything it started are ended.
   `/service` counts the streams as the first line of `boros status` does.
