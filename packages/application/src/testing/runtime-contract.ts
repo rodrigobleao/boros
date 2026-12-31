@@ -1,6 +1,6 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { IsolationSchema, RunReportSchema, type RunRequest } from "../agent/run-contract.ts";
+import { type EffectRef, IsolationSchema, RunReportSchema, type RunRequest } from "../agent/run-contract.ts";
 import type { AgentRuntime } from "../ports.ts";
 import { RUN_VERDICT_JSON_SCHEMA } from "../runs/run-answer.ts";
 
@@ -41,6 +41,8 @@ export type RuntimeWithWaiterHeldUp = {
   readonly timesCarriedOut: (request: RunRequest) => number;
 };
 
+export type TemporaryFolderFound = { readonly path: string; readonly names: readonly string[] };
+
 export type RuntimeUnderTest = {
   readonly runtime: AgentRuntime;
   /** A request that this runtime carries out to a good end, under the given name. */
@@ -51,6 +53,8 @@ export type RuntimeUnderTest = {
    */
   readonly unopened?: (id: string) => RunRequest;
   readonly waiterHeldUp?: RuntimeWithWaiterHeldUp;
+  readonly temporaryFolderFoundThenUsedBy: (run: EffectRef) => TemporaryFolderFound;
+  readonly isTemporaryFolderThere: (path: string) => boolean;
 };
 
 /**
@@ -137,6 +141,30 @@ export function describeAgentRuntime(
       expect(await runtime.resume(first.run)).toEqual(report);
       const found = await runtime.resume(second.run);
       if (found !== undefined) expect(found).toEqual(own);
+    });
+
+    it("gives each run a temporary folder of its own, empty, that is gone once the run ended", async () => {
+      const { runtime, request, temporaryFolderFoundThenUsedBy, isTemporaryFolderThere } = await make();
+      const one = request("temporary-folder");
+      const atOnce = [one, inAnotherStream(one), request("other-temporary-folder")];
+      await Promise.all(atOnce.map((each) => runtime.start(each)));
+
+      const found = atOnce.map(({ run }) => temporaryFolderFoundThenUsedBy(run));
+      expect(new Set(found.map(({ path }) => path)).size).toBe(atOnce.length);
+      expect(found.flatMap(({ names }) => names)).toEqual([]);
+      expect(found.filter(({ path }) => isTemporaryFolderThere(path))).toEqual([]);
+    });
+
+    it("gives a run that is carried out again an empty temporary folder, gone once it ended and was looked for", async () => {
+      const { runtime, request, temporaryFolderFoundThenUsedBy, isTemporaryFolderThere } = await make();
+      const asked = request("temporary-folder-again");
+      await runtime.start(asked);
+      await runtime.start(asked);
+      await runtime.resume(asked.run);
+
+      const { names, path } = temporaryFolderFoundThenUsedBy(asked.run);
+      expect(names).toEqual([]);
+      expect(isTemporaryFolderThere(path)).toBe(false);
     });
   });
 }

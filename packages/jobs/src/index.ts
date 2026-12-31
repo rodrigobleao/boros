@@ -1,7 +1,6 @@
-export { MARKS_VARIABLE, OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
+export { MARKS_VARIABLE, OUTPUT_FILE, OWNER_ONLY_FOLDER_MODE, RESULT_FILE } from "./constants.ts";
 export {
   endJobForNow,
-  endWhatLostJobLeft,
   type JobCommand,
   type JobEnd,
   markStopped,
@@ -48,4 +47,12 @@ export {
   refuseWhatIsNoRealFolder,
 } from "./places-of-paths.ts";
 export { killGroup, ownStart } from "./process-table.ts";
+export {
+  letOwnerRemoveFolder,
+  makeEmptyTemporaryFolderOfJob,
+  removeTemporaryFolderOfEndedJob,
+  removeTemporaryFolderOfJob,
+  TemporaryFolderRefused,
+  temporaryFolderOfJob,
+} from "./temporary-folder-of-job.ts";
 export { inspectJob, isUnderWay, type JobStatus } from "./where-job-is.ts";

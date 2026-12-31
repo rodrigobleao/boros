@@ -12,10 +12,9 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GateOfRound, GateRequest } from "@boros/application";
 import { RecordedTroubles } from "@boros/application/testing";
-import { isUnderWay, nodeJob, startJob, startOf } from "@boros/jobs";
+import { isUnderWay, letOwnerRemoveFolder, nodeJob, startJob, startOf } from "@boros/jobs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandGates } from "../command-gates.ts";
-import { letOwnerRemoveFolder } from "../gate-folder.ts";
 import { gateOfNode, makeTemporaryFolder, roundOfGates } from "../testing/rounds-of-gates.ts";
 import {
   leaveTemporaryFolderOf,

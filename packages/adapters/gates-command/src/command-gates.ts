@@ -25,10 +25,12 @@ import {
   foldersOfJobsUnderWay,
   isUnderWay,
   type LeftByEndedJob,
+  letOwnerRemoveFolder,
   OUTPUT_FILE,
   processesEndedAfterJobs,
   runCommand,
   stopMarkOf,
+  TemporaryFolderRefused,
 } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import {
@@ -43,14 +45,12 @@ import {
   removeTemporaryFoldersLeftInRound,
   runInFoldersOfUnheldGate,
   subjectOfTemporaryFoldersOfRound,
-  TemporaryFolderRefused,
 } from "./folders-of-unheld-gate.ts";
 import { outcomeUnlessGatePassed } from "./gate-ending.ts";
 import { gatherEvidence } from "./gate-evidence.ts";
 import {
   ASKED_FILE,
   findFailedGate,
-  letOwnerRemoveFolder,
   listWhatFoldersAreAsked,
   nameFolderOfGate,
   nameFolderOfProbe,

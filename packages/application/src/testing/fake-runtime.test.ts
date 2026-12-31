@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { RunRequest } from "../agent/run-contract.ts";
+import type { Work } from "../ports.ts";
 import { DONE, type FakeEnding } from "./endings.ts";
 import { FakeWorld } from "./fakes.ts";
 import { letWorkSettle } from "./requests.ts";
-import { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
+import {
+  describeAgentRuntime,
+  type RuntimeUnderTest,
+  runRequest,
+  type TemporaryFolderFound,
+} from "./runtime-contract.ts";
 
 /** A world whose runtime cannot be started for the runs asked of it under these instructions. */
 const UNOPENED = "Open a runtime that is not there.";
@@ -11,9 +18,14 @@ const OUTLAST_THE_HOLD_UP = "Go on until whoever waits is no longer held up.";
 
 function worldWithRuntimes(): RuntimeUnderTest {
   const fake = new FakeWorld();
+  const { temporaryFolders } = fake;
+  const found = new Map<string, TemporaryFolderFound>();
   const endOfHoldUp = Promise.withResolvers<FakeEnding>();
-  fake.onRun = ({ instructions }) => {
+  fake.onRun = ({ instructions, run }) => {
     if (instructions === UNOPENED) return { kind: "postponed", why: "spawn claude ENOENT", unopened: true };
+    const path = temporaryFolders.folderOf(run);
+    found.set(path, { path, names: z.array(z.string()).parse(temporaryFolders.namesIn(path)) });
+    temporaryFolders.leaveFileIn(path, "left-by-run");
     return instructions === OUTLAST_THE_HOLD_UP ? endOfHoldUp.promise : DONE;
   };
   const request = (id: string, parts: Partial<RunRequest> = {}) =>
@@ -22,6 +34,9 @@ function worldWithRuntimes(): RuntimeUnderTest {
     runtime: fake,
     request: (id) => request(id),
     unopened: (id) => request(id, { instructions: UNOPENED }),
+    temporaryFolderFoundThenUsedBy: (run) =>
+      found.get(temporaryFolders.folderOf(run)) ?? { path: "", names: ["none was found"] },
+    isTemporaryFolderThere: (path) => temporaryFolders.namesIn(path) !== undefined,
     waiterHeldUp: {
       runtimeOfBorosStartedAnew: fake,
       outlastingTheHoldUp: (id) => request(id, { instructions: OUTLAST_THE_HOLD_UP }),
@@ -35,6 +50,24 @@ function worldWithRuntimes(): RuntimeUnderTest {
 }
 
 describeAgentRuntime("the world in memory", worldWithRuntimes);
+
+describe("the temporary folder of a run in the world in memory", () => {
+  it.each([
+    ["stopped", (fake: FakeWorld, work: Work) => fake.stop(work)],
+    ["ended for now", (fake: FakeWorld, work: Work) => fake.endForNow(work)],
+  ])("is there while the run goes on, and is gone once it was %s", async (_how, end) => {
+    const fake = new FakeWorld();
+    fake.onRun = () => new Promise(() => {});
+    const request = runRequest({ path: "memory://stream-1" });
+    const folder = fake.temporaryFolders.folderOf(request.run);
+    const waited = fake.start(request).catch(String);
+    expect(fake.temporaryFolders.namesIn(folder)).toEqual([]);
+
+    await end(fake, { kind: "run", ref: request.run });
+    expect(fake.temporaryFolders.namesIn(folder)).toBeUndefined();
+    await waited;
+  });
+});
 
 describe("an interview in the world in memory", () => {
   const path = "memory://shop";

@@ -111,7 +111,12 @@ export {
   twoSteps,
   until,
 } from "./requests.ts";
-export { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
+export {
+  describeAgentRuntime,
+  type RuntimeUnderTest,
+  runRequest,
+  type TemporaryFolderFound,
+} from "./runtime-contract.ts";
 export { endStopOfQueue, stopQueue } from "./stopped-queues.ts";
 export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";

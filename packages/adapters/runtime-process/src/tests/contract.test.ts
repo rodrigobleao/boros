@@ -7,6 +7,7 @@ import { nodeJob } from "@boros/jobs";
 import { holdUpLoopOnceLookBegan } from "@boros/jobs/testing";
 import { afterAll } from "vitest";
 import { ProcessRuntime } from "../process-runtime.ts";
+import { readTemporaryFolderFoundBy } from "../testing/notes-of-run.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-runs-contract-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -27,8 +28,10 @@ describeAgentRuntime("a runtime in a process of its own", () => {
     runRequest({ path, id: `contract-${id}-${++cases}`, instructions });
   return {
     runtime: runtimeOfBorosStartedAnew(),
-    request: requestTo("nothing"),
+    request: requestTo("look"),
     unopened: requestTo("unopened"),
+    temporaryFolderFoundThenUsedBy: (run) => readTemporaryFolderFoundBy({ run, workspace: { path } }),
+    isTemporaryFolderThere: existsSync,
     waiterHeldUp: {
       runtimeOfBorosStartedAnew: runtimeOfBorosStartedAnew(),
       outlastingTheHoldUp: (id) => ({

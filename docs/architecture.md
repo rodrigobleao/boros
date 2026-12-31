@@ -1058,6 +1058,8 @@ Some things go wrong and stop no work:
 
 - a session, or the setup before it, that was told to end for its place and could not be ended
 
+- a temporary folder of a run that could not be taken away
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
@@ -1070,9 +1072,9 @@ A subject that this boros looks at again may work again: its trouble lasts until
 A refused commit is one: each look at the trunk tells it again while the trunk is at that commit, and it is over when the trunk is back at the commit that runs, or when a newer commit is ready to run.
 A trunk that a check refuses by itself is one too: each pass tells it while streams wait for it, and the end of that wait is told once, by the pass that finds it, and is over at the pass after.
 That end is the one good news that is told there, since the owner may be at work on what broke the trunk.
-A subject that ended may have no later moment at which it works: an effect that was given up, a run that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, the temporary folder of a round that was stopped, and the work that could not be ended for its place.
+A subject that ended may have no later moment at which it works: an effect that was given up, a run that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, the temporary folder of a round that was stopped, the work that could not be ended for its place, and the temporary folder of a run.
 So are a check that could not be asked about the trunk by itself, which is asked again only while streams wait for it or at the next refusal that fits, and the trunk that streams wait for when it could not be read, since that wait may end without another reading.
-Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report, or the next question about that check or that trunk is answered.
+Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report, a later removal of the temporary folder of that run goes well, or the next question about that check or that trunk is answered.
 A subject of momentary troubles has each of them over as soon as it is told, and the next one is another: a request that the API failed to serve, and a branch of a remote that was moved back, which the trunk of boros follows at once.
 Each is said every time it is told, even in the same words, and is shown for one day from then, beside the others of its subject that happened meanwhile; one that comes again in the same words is shown once, for a day from the last time.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
@@ -1312,6 +1314,7 @@ Only the last round of a stream before the trunk has such a gate, for one that t
 - Other users of the machine may write where the temporary folder is, so boros looks at what has its name, without following it, each time before it makes, empties or removes it.
   A link, a folder of another user or anything else that is no folder of this user fails the round with an error that names the path, and is left as it is until a person takes it away.
   One that appears between the look and the making fails it too, since the folder is only ever made anew.
+  Naming, making, looking at and removing the temporary folder of a job are in `packages/jobs/src/temporary-folder-of-job.ts`, since every adapter that starts jobs may import it, and whoever asks says whose folder it is, so that the error can say it.
 - The temporary folder is taken away once the gate ended, however it ended, after its processes and before the round answers; the home stays with the evidence.
   What a boros that died left of it goes when the same round is asked for again, is stopped or is forgotten, also when the round no longer has the gate, asks something else of it or has it held now.
   A round that is stopped has all its gates ended first, so a folder that boros refuses to touch leaves none of them running.
@@ -2378,6 +2381,14 @@ No event says which notes a run was given: the brief kept in the folder of the r
 
 - The run happens in a process of its own, which goes on if boros dies.
   Its folder keeps what was asked, what it printed and its report.
+
+- The process of a run is started with `TMPDIR` naming a temporary folder of that run alone, whatever the environment of boros says.
+  It is made, named and looked at as the one of a gate that nothing holds, from the path of the folder of the run, so no other run, stream or data folder has it.
+  It is made empty right before the process starts, once all that an earlier start left running has ended, so a run that was lost and is started again finds it empty, and one that is still under way when boros looks for it again keeps it as it is.
+  It is taken away after the processes of the run are gone and before `start` or `resume` answers or fails, however the run ended: answered, failed, past its time limit, lost without a report, or with a report that cannot be read.
+  It is gone too once `stop` or `endForNow` answers, so what a boros that died left of it goes with the next of these four that is asked about that run.
+  A link, a file or a folder of another user that has its name keeps the run from starting, with an error that names the path, and is left as it is and not followed.
+  A folder that cannot be taken away is told as a trouble and fails nothing: the report is still answered, and a stop still ends the run.
 
 - A run or a round of gates that is under way is ended in one of two ways, both of the port `UnderWay`, and each with everything that it started.
   `stop` is for good: it leaves a mark, a run is given a moment to say what it consumed, and what has that mark never starts again under that name.

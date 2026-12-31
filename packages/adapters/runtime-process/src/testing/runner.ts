@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "../run-as-job.ts";
+import { actInTemporaryFolder } from "./temporary-words.ts";
 
 const SLEEPER = ["-e", "setTimeout(() => {}, 60000)"];
 
@@ -16,6 +17,7 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
     writeFileSync(inWorkspace("child.pid"), String(child.pid));
   }
   while (word === "until-told" && !existsSync(inWorkspace("go"))) await sleep(20);
+  await actInTemporaryFolder(word, request);
   if (word === "slow") await sleep(1_500);
   if (word === "hang") await sleep(60_000);
   if (word === "obey" || word === "refused")

@@ -1,10 +1,9 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectJob, nodeJob, reapJob, startJob } from "@boros/jobs";
+import { inspectJob, letOwnerRemoveFolder, nodeJob, reapJob, startJob } from "@boros/jobs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CommandGates } from "../command-gates.ts";
-import { letOwnerRemoveFolder } from "../gate-folder.ts";
 import { gateOfNode, makeTemporaryFolder, roundOfGates } from "../testing/rounds-of-gates.ts";
 import { leaveTemporaryFolderOf, makeShortTemporaryFolder } from "../testing/temporary-folders.ts";
 

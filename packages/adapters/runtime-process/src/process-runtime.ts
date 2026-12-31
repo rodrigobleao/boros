@@ -16,15 +16,20 @@ import {
   endProcessesLeftByEndedJobs,
   foldersOfJobsUnderWay,
   type JobCommand,
+  type JobEnd,
   type LeftByEndedJob,
   processesEndedAfterJobs,
-  startJob,
   stopJob,
   waitForJob,
 } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { writeRequestAllAtOnce } from "./run-folder.ts";
+import {
+  type FolderOfRun,
+  removeTemporaryFolderOfEndedRun,
+  startRunInOwnTemporaryFolder,
+} from "./temporary-folder-of-run.ts";
 
 const RUN_DEPTH = 2;
 const THE_FOLDER_ITSELF = 0;
@@ -63,8 +68,20 @@ export class ProcessRuntime implements AgentRuntime {
     return join(this.runsDir, run.stream, run.id);
   }
 
+  private describeFolder(run: EffectRef): FolderOfRun {
+    return { run, dir: this.folderOfRun(run), troubles: this.troubles };
+  }
+
+  private async waitUntilRunLeftNothing(run: EffectRef): Promise<JobEnd> {
+    try {
+      return await waitForJob(this.folderOfRun(run), this.pollMs);
+    } finally {
+      await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
+    }
+  }
+
   async resume(run: EffectRef): Promise<RunReport | undefined> {
-    const end = await waitForJob(this.folderOfRun(run), this.pollMs);
+    const end = await this.waitUntilRunLeftNothing(run);
     if (end.state === "ended") return reportLeftByEndedRun(end.result, this.folderOfRun(run));
     if (end.state === "lost")
       this.troubles?.tell(subjectOfLostRun(run), [describeRunLostWithoutReport(run, this.folderOfRun(run))]);
@@ -73,10 +90,12 @@ export class ProcessRuntime implements AgentRuntime {
 
   async stop(run: EffectRef): Promise<void> {
     await stopJob(this.folderOfRun(run));
+    await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
   }
 
   async endForNow(run: EffectRef): Promise<void> {
     await endJobForNow(this.folderOfRun(run));
+    await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
   }
 
   private runsNamedByFolder(folder: string): EffectRef[] {
@@ -118,8 +137,8 @@ export class ProcessRuntime implements AgentRuntime {
     const dir = this.folderOfRun(request.run);
     mkdirSync(dir, { recursive: true });
     writeRequestAllAtOnce(join(dir, REQUEST_FILE), request);
-    await startJob(dir, this.runner(dir));
-    const end = await waitForJob(dir, this.pollMs);
+    await startRunInOwnTemporaryFolder(this.describeFolder(request.run), this.runner(dir));
+    const end = await this.waitUntilRunLeftNothing(request.run);
     if (end.state !== "ended") throw new Error(`The run ended without a report. Its folder is ${dir}.`);
     this.troubles?.tell(subjectOfLostRun(request.run), []);
     return reportLeftByEndedRun(end.result, dir);

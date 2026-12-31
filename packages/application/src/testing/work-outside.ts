@@ -2,6 +2,7 @@ import type { EffectRef, RunEnding, RunReport } from "../agent/run-contract.ts";
 import type { LeftByWork } from "../agent/work.ts";
 import { RoundCutShort } from "../gates/gate-runner.ts";
 import type { Work } from "../ports.ts";
+import { FakeTemporaryFolders } from "./fake-temporary-folders.ts";
 
 type RunInFlight = {
   readonly run: EffectRef;
@@ -22,6 +23,7 @@ export function textWrittenByRun({ id }: EffectRef): string {
 }
 
 export class RunsInFlight {
+  readonly temporaryFolders = new FakeTemporaryFolders();
   private readonly flights = new Map<string, RunInFlight>();
   private readonly reports = new Map<string, RunReport>();
 
@@ -30,12 +32,14 @@ export class RunsInFlight {
     const { promise: report, resolve: tellReport } = Promise.withResolvers<RunReport | undefined>();
     const flight = { run, ended, say, kill, report, tellReport };
     this.flights.set(nameOfRun(run), flight);
+    this.temporaryFolders.makeEmptyFor(run);
     return flight;
   }
 
   takeOut(run: EffectRef): RunInFlight | undefined {
     const flight = this.flights.get(nameOfRun(run));
     this.flights.delete(nameOfRun(run));
+    this.temporaryFolders.removeOf(run);
     return flight;
   }
 

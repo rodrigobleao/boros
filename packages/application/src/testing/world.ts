@@ -115,8 +115,8 @@ export class FakeWorld
   readonly answered = new RememberedGates(this.processesLeft);
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
-  /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
   private readonly inFlight = new RunsInFlight();
+  readonly temporaryFolders = this.inFlight.temporaryFolders;
 
   static commit(n: number): CommitId {
     return MemoryRepository.idOf(n);

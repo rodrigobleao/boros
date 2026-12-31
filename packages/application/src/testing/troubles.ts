@@ -17,6 +17,8 @@ const TROUBLES_OF_DRAINS = "the notice of the drain of ";
 
 const TROUBLES_OF_LOGS = "the log of the stream ";
 
+const TROUBLES_OF_TEMPORARY_FOLDERS = "the temporary folder of the run ";
+
 type Telling = { readonly about: string; readonly wrong: readonly string[] };
 
 /**
@@ -36,6 +38,7 @@ export class RecordedTroubles implements TroublesOfBoros {
   readonly ofProcessesLeft: Telling[] = [];
   readonly ofModels: Telling[] = [];
   readonly ofLogsThatRead: Telling[] = [];
+  readonly ofTemporaryFoldersGone: Telling[] = [];
   readonly kindOfEachSubject = new Map<string, SubjectOfTrouble["kind"]>();
   private readonly everyTelling: Telling[] = [];
   private readonly hearers = new HearersOfTroubles();
@@ -47,6 +50,7 @@ export class RecordedTroubles implements TroublesOfBoros {
     if (about.startsWith(TROUBLE_SUBJECT_OF_PROCESSES_LEFT)) return this.ofProcessesLeft;
     if (about.startsWith(TROUBLE_SUBJECT_OF_A_MODEL)) return this.ofModels;
     if (isAllWell && about.startsWith(TROUBLES_OF_LOGS)) return this.ofLogsThatRead;
+    if (isAllWell && about.startsWith(TROUBLES_OF_TEMPORARY_FOLDERS)) return this.ofTemporaryFoldersGone;
     return about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told;
   }
 

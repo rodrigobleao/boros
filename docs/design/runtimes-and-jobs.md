@@ -96,13 +96,13 @@ The jobs:
   The leader still ends its own group when it exits, after it wrote its result, so no ending loses or changes a result.
 - There are two endings, told apart by name.
   The one asked for on purpose ends a living leader with its whole group: `stopJob`, `endJobForNow` and `reapJob`, which `boros stop` calls, and `waitForJob` once the job left its result, since its work is over.
-  The one of what a lost job left, `endWhatLostJobLeft`, never signals a living leader, nor anything of its group or its marks: it is the ending inside `waitForJob` for a job judged lost, inside `startJob` before the next start, inside `endProcessesLeftByEndedJobs`, and the one before the temporary folder of a gate that ended is taken away.
+  The one of what a lost job left, `endWhatLostJobLeft`, never signals a living leader, nor anything of its group or its marks: it is the ending inside `waitForJob` for a job judged lost, inside `startJob` before the next start, inside `endProcessesLeftByEndedJobs`, and the one before the temporary folder of a gate or of a run that ended is taken away.
 - Each round of the ending of a lost job looks at the leader first, and when the leader is alive the ending stops there and says so (`leader_is_alive`).
   A list of the machine that shows the leader, though the look took it for gone, is believed too.
   Then nothing says that boros ended the leader, the ending is not complete and no record of a lost start is written, so one wrong judgment costs no work.
 - `waitForJob` then goes back to waiting and answers with the result that the job leaves, also when the result came while what the job left was being ended.
   `startJob` starts nothing and leaves the folder as it is, so there is still one job in it, and whoever waits gets its result.
-  `endProcessesLeftByEndedJobs` passes over the job, as over one under way, and the gates adapter leaves the temporary folder where it is.
+  `endProcessesLeftByEndedJobs` passes over the job, as over one under way, and the temporary folder of the job, a gate or a run, is left where it is.
 - A job that had not named itself in time and names itself while what it left is being ended is alive from then on, and is waited for.
   Before it names itself, what carries only its mark is ended.
 - In an ending on purpose the group goes first, as a whole while the leader lives and one by one after.

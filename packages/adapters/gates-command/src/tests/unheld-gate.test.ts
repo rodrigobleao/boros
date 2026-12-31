@@ -1,10 +1,15 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ContainerSchema, type GateOfRound, type GateRequest, RoundCutShort } from "@boros/application";
-import { type ExecSpec, ExecSpecSchema, type ExecWrapper, MARKS_VARIABLE } from "@boros/jobs";
+import {
+  type ExecSpec,
+  ExecSpecSchema,
+  type ExecWrapper,
+  letOwnerRemoveFolder,
+  MARKS_VARIABLE,
+} from "@boros/jobs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandGates, type GateOptions } from "../command-gates.ts";
-import { letOwnerRemoveFolder } from "../gate-folder.ts";
 import { gateOfNode, heldByShell, makeTemporaryFolder, roundOfGates } from "../testing/rounds-of-gates.ts";
 import {
   leaveTemporaryFolderOf,
