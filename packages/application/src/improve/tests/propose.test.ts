@@ -66,6 +66,7 @@ describe("a project that lets boros ask work of it", () => {
         },
         limits: { costUsd: 10, timeoutMs: 30 * 60_000 },
         isolation: { ...app.isolation, protectedPaths: ["/repositories/shop.git"] },
+        knownPlaces: { places: {}, recordOfPlaces: {} },
         environment: {},
         access: "read",
         answer: PROPOSALS_JSON_SCHEMA,

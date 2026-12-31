@@ -89,7 +89,7 @@ async function requestOf(
     instructions,
     ...briefSessionThatOnlyReads(opening, effect),
     limits: limitsOf(app),
-    isolation: isolationFor(app, project),
+    ...isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer: DIAGNOSIS_JSON_SCHEMA,

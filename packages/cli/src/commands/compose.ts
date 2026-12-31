@@ -7,6 +7,8 @@ import {
   type Clock,
   type Isolation,
   isTroubleStillShown,
+  type KnownPlacesOfRun,
+  NO_PLACE_KNOWN,
   type OpenTrouble,
   type ProjectConfig,
   type Troubles,
@@ -97,6 +99,7 @@ type WorkspacesAndGates = {
   readonly workspaces: GitWorkspaces;
   readonly gates: CommandGates;
   readonly isolation: Isolation;
+  readonly knownPlaces: KnownPlacesOfRun;
 };
 
 export function makeWorkspacesOfDataFolder({
@@ -125,6 +128,12 @@ function chooseHoldersOfCommands(isolation: Isolation, home: string, kept: Place
   return { inSandbox: sandboxFor(isolation, home, process.platform, kept), inContainer: containerFor };
 }
 
+function placesToCarryInRequests(kept: PlacesKept): KnownPlacesOfRun {
+  if (kept.kind === "unusable") return NO_PLACE_KNOWN;
+  const { places, recordOfPlaces } = kept;
+  return { places, recordOfPlaces };
+}
+
 export function makeWorkspacesAndGates(
   { dataDir, projects, isolationOfPolicy, troubles, otherBoros }: DataFolderToWorkIn,
   machine: Machine = { home: homedir(), execPath: process.execPath },
@@ -148,6 +157,7 @@ export function makeWorkspacesAndGates(
       troubles,
     }),
     isolation,
+    knownPlaces: placesToCarryInRequests(kept),
   };
 }
 
@@ -165,7 +175,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
   // One for all: the troubles of the issues and of the runs are said on the error output with the others, each once.
   const troubles = new TroublesSaidOnce();
-  const { workspaces, gates, isolation } = makeWorkspacesAndGates({
+  const { workspaces, gates, isolation, knownPlaces } = makeWorkspacesAndGates({
     dataDir,
     projects,
     isolationOfPolicy: tuned,
@@ -208,6 +218,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
       issues: skill("issues"),
     },
     isolation,
+    knownPlaces,
     parts: partsOf(dataDir, listen ?? DEFAULT_LISTEN),
   };
 }

@@ -13,6 +13,7 @@ const parts = {
   environment: ORDINARY,
   guide: undefined,
   resume: undefined,
+  explainWhyNoCommandStarts: undefined,
   workingFolder: "/data/workspaces/books",
 };
 const inJob = { ...parts, environment: { ...ORDINARY, BOROS_JOB_MARKS: MARKS } };

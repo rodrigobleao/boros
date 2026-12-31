@@ -1,4 +1,4 @@
-import { MAX_SUMMARY_CHARS, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
+import { MAX_SUMMARY_CHARS, MS_PER_MINUTE, NO_USAGE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "../service/run.ts";
 import { CALLS_OF_A_RUN } from "../testing/calls.ts";
@@ -41,6 +41,25 @@ describe("a run whose runtime did not open", () => {
     const types = (await historyOf(app, stream)).map((event) => event.body.type);
     expect(types).toContain("RunPostponed");
     expect(types).not.toContain("RunFailed");
+  });
+
+  it("spends no attempt when it was put off midway for a folder that leads elsewhere, and counts what it consumed", async () => {
+    const world = new FakeWorld();
+    const troubles = new RecordedTroubles();
+    const why = "/caches/pnpm: put the folder back at /caches/pnpm.";
+    world.onRun = () => ({ kind: "postponed", why, unopened: true });
+    world.usage = { ...NO_USAGE, turns: 1, costMicroUsd: 4_200 };
+    const app = testApplication({ clock: handClock(), world, troubles });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "ready", attempt: 1 });
+    expect((await historyOf(app, stream)).map(({ body }) => body)).toContainEqual(
+      expect.objectContaining({ type: "RunPostponed", why, usage: world.usage }),
+    );
+    expect(troubles.ofRuntimes).toEqual([
+      { about: ABOUT, wrong: [`The runtime fake could not be opened, and its runs wait: ${why}`] },
+    ]);
   });
 
   it("is tried again with the same hands, and the ladder does not climb", async () => {

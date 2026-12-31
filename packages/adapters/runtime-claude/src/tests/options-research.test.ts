@@ -23,6 +23,7 @@ const parts = {
   environment: { PATH: "/usr/bin", HOME: "/home/ana" },
   guide: undefined,
   resume: undefined,
+  explainWhyNoCommandStarts: undefined,
   workingFolder: "/data/workspaces/books",
 };
 

@@ -152,7 +152,7 @@ async function requestOf(
     instructions: opening,
     ...briefSessionThatOnlyReads(opening, effect),
     limits: limitsOf(app),
-    isolation: isolationFor(app, project),
+    ...isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer: REVIEW_VERDICT_JSON_SCHEMA,

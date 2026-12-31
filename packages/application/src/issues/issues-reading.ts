@@ -52,6 +52,7 @@ type ReaderOfIssues = Pick<
   | "runtime"
   | "skills"
   | "isolation"
+  | "knownPlaces"
   | "disk"
   | "openIssues"
   | "workspaces"

@@ -31,7 +31,7 @@ const PLACE_OF_SECOND_QUESTION = "again";
 
 export type AskerInRounds = Pick<
   Application,
-  "store" | "clock" | "policy" | "runtime" | "isolation" | "troubles"
+  "store" | "clock" | "policy" | "runtime" | "isolation" | "knownPlaces" | "troubles"
 >;
 
 export type QuestionOfRound = {
@@ -139,7 +139,7 @@ function buildRequestOfRound(
     instructions,
     brief: { opening },
     limits: limitsOf(app),
-    isolation: isolationFor(app, project),
+    ...isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer,

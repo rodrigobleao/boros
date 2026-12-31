@@ -36,13 +36,18 @@ export type { LostStart } from "./lost-starts.ts";
 export { lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export {
+  findPlaceHeldForPath,
   followPathToItsPlace,
   goesThroughAnyFolder,
   type KnownPlaces,
   learnPlacesOfPaths,
   liesInFolder,
+  liesInWorkspaceByItsName,
+  listReadingsOfName,
   type PathHeldToPlace,
   PathLeadsElsewhere,
+  type PlaceHeld,
+  type PlacesOnRecord,
   refusePathThatLeadsElsewhere,
   refuseWhatIsNoRealFolder,
 } from "./places-of-paths.ts";

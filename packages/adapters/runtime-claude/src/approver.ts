@@ -1,7 +1,7 @@
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import type { RunRequest } from "@boros/application";
+import { followPathToItsPlace } from "@boros/jobs";
 import { z } from "zod";
 import { WEB_TOOLS, WORKSPACE_LINK } from "./constants.ts";
 
@@ -51,27 +51,23 @@ const NOT_FOR_A_RUN: PermissionResult = {
   message: "This call is not allowed in a run, and nobody can approve it while the run goes on.",
 };
 
-/**
- * The real place of a path, links followed, also when its last parts do not exist yet. A file about
- * to be created has no real path of its own: its place is that of the nearest folder that exists.
- */
-function realPlace(path: string): string {
-  if (existsSync(path)) return realpathSync(path);
-  const parent = dirname(path);
-  return parent === path ? path : join(realPlace(parent), basename(path));
+export type WorkspaceAtStart = { readonly path: string; readonly place: string | null };
+
+export function learnWorkspaceAtStart(path: string): WorkspaceAtStart {
+  return { path, place: followPathToItsPlace(path).place };
 }
 
-/** Whether a path is inside the workspace and is not the link to its repository, nor under it. */
-export function isWorkOf(workspace: string, path: string): boolean {
-  const root = realPlace(workspace);
-  const inside = relative(root, realPlace(resolve(workspace, path)));
+export function isWorkOf(workspace: WorkspaceAtStart, path: string): boolean {
+  const { place } = followPathToItsPlace(resolve(workspace.path, path));
+  if (workspace.place === null || place === null) return false;
+  const inside = relative(workspace.place, place);
   if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return false;
   return inside.split(sep)[0] !== WORKSPACE_LINK;
 }
 
 /** The answer of boros to one call of a tool that Claude Code would ask a person about. */
 export function answerFor(
-  workspace: string,
+  workspace: WorkspaceAtStart,
   tool: string,
   input: unknown,
   access: RunRequest["access"],
@@ -86,7 +82,7 @@ export function answerFor(
 }
 
 function answerForRunOfCode(
-  workspace: string,
+  workspace: WorkspaceAtStart,
   tool: string,
   input: unknown,
   access: Exclude<RunRequest["access"], "web">,
@@ -106,5 +102,6 @@ function answerForRunOfCode(
 
 /** What Claude Code calls in the place of a person, for a run in this workspace. */
 export function approverFor(workspace: string, access: RunRequest["access"]): CanUseTool {
-  return async (tool, input) => answerFor(workspace, tool, input, access);
+  const workspaceAtStart = learnWorkspaceAtStart(workspace);
+  return async (tool, input) => answerFor(workspaceAtStart, tool, input, access);
 }

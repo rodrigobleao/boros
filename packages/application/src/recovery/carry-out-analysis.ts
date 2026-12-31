@@ -96,7 +96,7 @@ async function requestAnalysis<Read>(
     instructions: effect.instructions,
     ...briefSessionThatOnlyReads(opening, effect),
     limits: limitsOf(app),
-    isolation: isolationFor(app, project),
+    ...isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer: question.jsonSchema,

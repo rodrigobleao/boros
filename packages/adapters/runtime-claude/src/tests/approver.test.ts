@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { answerFor, approverFor, isWorkOf } from "../approver.ts";
+import { answerFor, approverFor, isWorkOf, learnWorkspaceAtStart } from "../approver.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-approver-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -16,8 +16,10 @@ writeFileSync(join(outside, "target.txt"), "not yours");
 symlinkSync(outside, join(workspace, "way-out"));
 symlinkSync(join(outside, "target.txt"), join(workspace, "linked.txt"));
 
+const atStart = learnWorkspaceAtStart(workspace);
+
 const approved = (tool: string, input: unknown) =>
-  answerFor(workspace, tool, input, "write").behavior === "allow";
+  answerFor(atStart, tool, input, "write").behavior === "allow";
 
 describe("the answer of boros to a tool call that Claude Code would ask about", () => {
   it("approves every shell command, which the sandbox holds", () => {
@@ -55,15 +57,27 @@ describe("the answer of boros to a tool call that Claude Code would ask about", 
   it("does not approve a change that a link in the workspace would carry outside", () => {
     expect(approved("Write", { file_path: join(workspace, "way-out", "escaped.txt") })).toBe(false);
     expect(approved("Edit", { file_path: join(workspace, "linked.txt") })).toBe(false);
-    expect(isWorkOf(workspace, join(workspace, "way-out", "deeper", "new.txt"))).toBe(false);
+    expect(isWorkOf(atStart, join(workspace, "way-out", "deeper", "new.txt"))).toBe(false);
+  });
+
+  it("does not approve a new file that a link to a name not there yet would make outside", () => {
+    symlinkSync(join(outside, "not-there-yet.txt"), join(workspace, "dangling.txt"));
+    expect(approved("Write", { file_path: join(workspace, "dangling.txt") })).toBe(false);
+  });
+
+  it("does not approve a change where nothing can tell what a path leads to, nor in a workspace that had no place", () => {
+    symlinkSync("circle", join(workspace, "circle"));
+    expect(approved("Write", { file_path: join(workspace, "circle", "new.txt") })).toBe(false);
+    const circular = learnWorkspaceAtStart(join(workspace, "circle"));
+    expect(isWorkOf(circular, join(workspace, "src", "model.ts"))).toBe(false);
   });
 
   it("refuses a tool that a run does not have, and a call it cannot read, saying why", () => {
-    expect(answerFor(workspace, "WebFetch", { url: "https://example.com" }, "write")).toMatchObject({
+    expect(answerFor(atStart, "WebFetch", { url: "https://example.com" }, "write")).toMatchObject({
       behavior: "deny",
       message: expect.stringContaining("not allowed in a run"),
     });
-    expect(answerFor(workspace, "Edit", { path: "no file_path here" }, "write")).toMatchObject({
+    expect(answerFor(atStart, "Edit", { path: "no file_path here" }, "write")).toMatchObject({
       behavior: "deny",
       message: expect.stringContaining("only inside its own workspace"),
     });
@@ -75,12 +89,12 @@ describe("the answer of boros to a tool call that Claude Code would ask about", 
 describe("the answer of boros in a run that only reads", () => {
   it("approves a shell command, which the sandbox keeps from writing, and no change to a file", () => {
     const file = { file_path: join(workspace, "src", "model.ts") };
-    expect(answerFor(workspace, "Bash", { command: "git diff main...HEAD" }, "read").behavior).toBe("allow");
-    expect(answerFor(workspace, "Edit", file, "read")).toMatchObject({
+    expect(answerFor(atStart, "Bash", { command: "git diff main...HEAD" }, "read").behavior).toBe("allow");
+    expect(answerFor(atStart, "Edit", file, "read")).toMatchObject({
       behavior: "deny",
       message: expect.stringContaining("only reads"),
     });
-    expect(answerFor(workspace, "Write", file, "read").behavior).toBe("deny");
+    expect(answerFor(atStart, "Write", file, "read").behavior).toBe("deny");
   });
 });
 
@@ -92,11 +106,11 @@ describe("the answer of boros in a run that reaches the web", () => {
   };
 
   it("approves a search of the web and the fetch of a page", () => {
-    expect(answerFor(workspace, "WebSearch", { query: "how others sell books" }, "web")).toEqual({
+    expect(answerFor(atStart, "WebSearch", { query: "how others sell books" }, "web")).toEqual({
       behavior: "allow",
     });
     expect(
-      answerFor(workspace, "WebFetch", { url: "https://example.com", prompt: "Quote it." }, "web"),
+      answerFor(atStart, "WebFetch", { url: "https://example.com", prompt: "Quote it." }, "web"),
     ).toEqual({ behavior: "allow" });
   });
 
@@ -110,7 +124,7 @@ describe("the answer of boros in a run that reaches the web", () => {
     ["the change of a notebook", "NotebookEdit", { notebook_path: join(workspace, "analysis.ipynb") }],
     ["a tool nobody knows", "Teleport", { to: "anywhere" }],
   ])("refuses %s, saying why", (_call, tool, input) => {
-    expect(answerFor(workspace, tool, input, "web")).toEqual(webOnly);
+    expect(answerFor(atStart, tool, input, "web")).toEqual(webOnly);
   });
 
   it.each(["write", "read"] as const)("refuses the web tools to a run with the access %s", (access) => {
@@ -118,8 +132,8 @@ describe("the answer of boros in a run that reaches the web", () => {
       behavior: "deny",
       message: "This call is not allowed in a run, and nobody can approve it while the run goes on.",
     };
-    expect(answerFor(workspace, "WebSearch", { query: "books" }, access)).toEqual(notForRun);
-    expect(answerFor(workspace, "WebFetch", { url: "https://example.com" }, access)).toEqual(notForRun);
+    expect(answerFor(atStart, "WebSearch", { query: "books" }, access)).toEqual(notForRun);
+    expect(answerFor(atStart, "WebFetch", { url: "https://example.com" }, access)).toEqual(notForRun);
   });
 });
 
@@ -131,5 +145,18 @@ describe("what Claude Code calls in the place of a person", () => {
     expect(await ask("Write", { file_path: join(outside, "escaped.txt") }, options)).toMatchObject({
       behavior: "deny",
     });
+  });
+
+  it("judges a file by the place that the workspace had when the run started, once a link is there", async () => {
+    const [replaced, elsewhere] = [join(root, "replaced"), join(root, "elsewhere")];
+    for (const made of [replaced, elsewhere]) mkdirSync(made);
+    const options = { signal: new AbortController().signal, toolUseID: "tool-2", requestId: "request-2" };
+    const ask = approverFor(replaced, "write");
+    const file = { file_path: join(replaced, "new.txt") };
+    expect(await ask("Write", file, options)).toEqual({ behavior: "allow" });
+    rmSync(replaced, { recursive: true });
+    symlinkSync(elsewhere, replaced);
+    expect(await ask("Write", file, options)).toMatchObject({ behavior: "deny" });
+    expect(await ask("Write", { file_path: "relative.txt" }, options)).toMatchObject({ behavior: "deny" });
   });
 });

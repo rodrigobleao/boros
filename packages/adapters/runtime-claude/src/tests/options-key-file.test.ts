@@ -16,6 +16,7 @@ const parts = {
   abort: new AbortController(),
   guide: undefined,
   resume: undefined,
+  explainWhyNoCommandStarts: undefined,
   workingFolder: "/data/workspaces/books",
 };
 

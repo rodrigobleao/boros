@@ -168,7 +168,7 @@ async function requestOf(
     brief,
     ...(continues?.session === undefined ? {} : { session: continues.session }),
     limits: limitsOf(app),
-    isolation: isolationFor(app, project),
+    ...isolationFor(app, project),
     environment: project.environment,
     access: "write",
     answer: RUN_VERDICT_JSON_SCHEMA,

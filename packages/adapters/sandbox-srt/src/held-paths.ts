@@ -1,13 +1,16 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { foldPathName, type Isolation } from "@boros/application";
 import {
+  findPlaceHeldForPath,
   followPathToItsPlace,
   goesThroughAnyFolder,
   type KnownPlaces,
   learnPlacesOfPaths,
   liesInFolder,
+  listReadingsOfName,
   type PathHeldToPlace,
+  type PlaceHeld,
   refusePathThatLeadsElsewhere,
   refuseWhatIsNoRealFolder,
 } from "@boros/jobs";
@@ -33,7 +36,6 @@ export type KnownBeforeAnyCommand = {
 };
 
 type PathToJudge = Omit<PathHeldToPlace, "place" | "record">;
-type HeldPlace = Pick<PathHeldToPlace, "place" | "record">;
 
 function bothNamesNow(path: string): string[] {
   try {
@@ -84,17 +86,9 @@ export class HeldPaths {
     }
   }
 
-  private placeHeldFor(path: string): HeldPlace | undefined {
-    const above = [...this.places]
-      .flatMap(([name, place]) => {
-        const record = this.recordOfPlaces[name];
-        return [{ name, place, record }, ...(place === null ? [] : [{ name: place, place, record }])];
-      })
-      .filter(({ name }) => liesInFolder(path, name))
-      .toSorted((one, other) => other.name.length - one.name.length)[0];
-    if (above === undefined) return undefined;
-    const { name, place, record } = above;
-    return { place: place && join(place, relative(name, path)), record };
+  private placeHeldFor(path: string): PlaceHeld | undefined {
+    const places = Object.fromEntries(this.places);
+    return findPlaceHeldForPath(path, { places, recordOfPlaces: this.recordOfPlaces });
   }
 
   private namesHeldFor(path: string): string[] {
@@ -109,14 +103,9 @@ export class HeldPaths {
     workspace: string,
     namedIn: PathHeldToPlace["namedIn"] = "the policy",
   ): PathToJudge[] {
-    return paths.flatMap((named) => {
-      const name = foldPathName(named, this.home);
-      const fromWorkspace = resolve(workspace, name);
-      // why: the runtime reads a relative path from the workspace, which is opened already, and a link that a command left at that name would open what it leads to; held by "reads a relative path from the workspace too, and opens nothing more for one that lies in it"
-      const beside = liesInFolder(fromWorkspace, workspace) ? [] : [fromWorkspace];
-      const inEachReading = name.startsWith("/") ? [name] : [resolve(name), ...beside];
-      return inEachReading.map((path) => ({ named, path, namedIn }));
-    });
+    return paths.flatMap((named) =>
+      listReadingsOfName(foldPathName(named, this.home), workspace).map((path) => ({ named, path, namedIn })),
+    );
   }
 
   private refuseWritablePathsMoved(paths: readonly PathToJudge[]): void {

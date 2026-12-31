@@ -6,7 +6,7 @@ import type { ProjectConfig } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { oneLine } from "../shared/text.ts";
 import { tellWhetherModelIsMissing } from "./missing-model.ts";
-import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
+import type { RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
 import { recordThatAgentBegins, refuseRunToldToEnd } from "./start-of-agent.ts";
 
 /**
@@ -96,9 +96,12 @@ export function postponedBy(
  * project kept out of reach. An agent reads the history through its workspace and never writes it:
  * the commits of a stream are made by boros, and so is every move of the trunk.
  */
-export function isolationFor(app: Pick<Application, "isolation">, project: ProjectConfig): Isolation {
-  const protectedPaths = [...new Set([...app.isolation.protectedPaths, project.repository])];
-  return { ...app.isolation, protectedPaths };
+export function isolationFor(
+  { isolation, knownPlaces }: Pick<Application, "isolation" | "knownPlaces">,
+  project: ProjectConfig,
+): Pick<RunRequest, "isolation" | "knownPlaces"> {
+  const protectedPaths = [...new Set([...isolation.protectedPaths, project.repository])];
+  return { isolation: { ...isolation, protectedPaths }, knownPlaces };
 }
 
 export function limitsOf(app: Pick<Application, "policy">): RunLimits {

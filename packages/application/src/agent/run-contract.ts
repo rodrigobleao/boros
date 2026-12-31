@@ -114,6 +114,18 @@ export const IsolationSchema = isolationSchemaOnMachine({
 });
 export type Isolation = z.infer<typeof IsolationSchema>;
 
+const WholePathSchema = z.string().startsWith("/");
+
+export const KnownPlacesOfRunSchema = z
+  .object({
+    places: z.record(WholePathSchema, WholePathSchema.nullable()),
+    recordOfPlaces: z.record(WholePathSchema, WholePathSchema),
+  })
+  .readonly();
+export type KnownPlacesOfRun = z.infer<typeof KnownPlacesOfRunSchema>;
+
+export const NO_PLACE_KNOWN: KnownPlacesOfRun = { places: {}, recordOfPlaces: {} };
+
 /** What the agent is told: `opening` to a session that starts now, `followUp` to one picked up again. */
 export const BriefSchema = z
   .object({
@@ -155,6 +167,7 @@ export const RunRequestSchema = z
     session: SessionRefSchema.optional(),
     limits: RunLimitsSchema,
     isolation: IsolationSchema,
+    knownPlaces: KnownPlacesOfRunSchema.optional(),
     /** Variables of the project that the agent gets on top of what its runtime passes on. */
     environment: z.record(z.string(), z.string()).default({}),
     /**
@@ -180,16 +193,6 @@ export const RunRequestSchema = z
   .readonly();
 export type RunRequest = z.infer<typeof RunRequestSchema>;
 
-/**
- * How a run ended, as its runtime tells it. `answered` carries what the agent answered, in the
- * shape that was asked: what the answer means is for the application to read, not for the runtime.
- * `postponed` means the runtime could not take the work, with the instant it takes work again when
- * the runtime knows it. `unopened` says why: the program of the runtime could not be started, or it
- * ended before it said anything, and `why` is what the system said. Without it, the runtime opened
- * and refused the work, as it does when it is out of quota. `model` says that only that model of the
- * runtime is held, spelled as the route of the request spells it, while its other models still take
- * work. Without it, the whole runtime is held.
- */
 export const RunEndingSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("answered"), answer: z.unknown() }),
   z.object({ kind: z.literal("failed"), why: EndingTextSchema, cause: z.literal("time_limit").optional() }),

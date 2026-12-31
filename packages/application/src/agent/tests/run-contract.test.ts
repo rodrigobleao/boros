@@ -25,6 +25,26 @@ const deletedComment = {
 };
 const keptReason = { ...deletedComment, reasonKeptIn: "src/model.test.ts" };
 
+describe("the known places in the request of a run", () => {
+  const requestWith = (knownPlaces?: unknown) =>
+    RunRequestSchema.safeParse({ ...runRequest({ path: "/workspaces/stream-1" }), knownPlaces });
+
+  it("may be left out, as an older boros did", () => {
+    const { data, success } = requestWith();
+    expect(success).toBe(true);
+    expect(data?.knownPlaces).toBeUndefined();
+  });
+
+  it.each([
+    ["a name that is not whole", { places: { cache: "/caches" }, recordOfPlaces: {} }],
+    ["a place that is not whole", { places: { "/caches": "caches" }, recordOfPlaces: {} }],
+    ["a record of a name that is not whole", { places: {}, recordOfPlaces: { cache: "/data/a.json" } }],
+    ["a record that is not whole", { places: {}, recordOfPlaces: { "/caches": "a.json" } }],
+  ])("are refused with %s", (_what, knownPlaces) => {
+    expect(requestWith(knownPlaces).success).toBe(false);
+  });
+});
+
 describe("the verdict of a reviewer", () => {
   it.each([
     ["a problem", [finding]],

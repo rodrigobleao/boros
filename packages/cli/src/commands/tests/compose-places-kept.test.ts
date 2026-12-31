@@ -120,6 +120,15 @@ describe("a folder that became a link between two starts of boros", () => {
     expect(await askNextBorosForGate()).toEqual(refusalOf(store));
   });
 
+  it("is handed to the runs of the next boros with the place it had, and with the record to remove", async () => {
+    const { places, recordOfPlaces } = await withNextBoros(async (app) => app.knownPlaces);
+    expect(places).toMatchObject({
+      [store]: store,
+      [join(dataDir, "workspaces")]: join(dataDir, "workspaces"),
+    });
+    expect(recordOfPlaces[store]).toBe(recordOf(store));
+  });
+
   it("costs the stream no attempt: it waits for its owner, and enters the trunk with its first run once the gates start", async () => {
     await withNextBoros(async ({ gates: held }) => {
       const app = { ...testApplication({ project }), gates: held };
@@ -222,6 +231,10 @@ describe("a record that cannot be read", () => {
     expect(await askNextBorosForGate([store], { ref })).toMatchObject(named());
     const command = join(dataDir, "evidence", stream, ref.id, "1-lint", "command.json");
     expect(JSON.parse(readFileSync(command, "utf8"))).toMatchObject({ program: "true", args: [] });
+  });
+
+  it("hands no place to the runs, whose folders then have to be where their names say", async () => {
+    expect(await withNextBoros(async (app) => app.knownPlaces)).toEqual({ places: {}, recordOfPlaces: {} });
   });
 
   it("starts no gate held in a container either", async () => {

@@ -1,5 +1,5 @@
 import { lstatSync, readlinkSync, type Stats } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { failedWith } from "@boros/kernel";
 
 const MOST_LINKS_ON_ONE_WAY = 40;
@@ -81,6 +81,40 @@ export type PathHeldToPlace = {
   readonly namedIn?: "the policy" | "the project file" | "the policy or the project file" | undefined;
   readonly record?: string | undefined;
 };
+
+export type PlaceHeld = Pick<PathHeldToPlace, "place" | "record">;
+
+export type PlacesOnRecord = {
+  readonly places: KnownPlaces;
+  readonly recordOfPlaces: Readonly<Record<string, string>>;
+};
+
+export function findPlaceHeldForPath(
+  path: string,
+  { places, recordOfPlaces }: PlacesOnRecord,
+): PlaceHeld | undefined {
+  const above = Object.entries(places)
+    .flatMap(([name, place]) => {
+      const record = recordOfPlaces[name];
+      return [{ name, place, record }, ...(place === null ? [] : [{ name: place, place, record }])];
+    })
+    .filter(({ name }) => liesInFolder(path, name))
+    .toSorted((one, other) => other.name.length - one.name.length)[0];
+  if (above === undefined) return undefined;
+  const { name, place, record } = above;
+  return { place: place && join(place, relative(name, path)), record };
+}
+
+export function liesInWorkspaceByItsName(name: string, workspace: string): boolean {
+  return !isAbsolute(name) && liesInFolder(resolve(workspace, name), workspace);
+}
+
+export function listReadingsOfName(name: string, workspace: string): string[] {
+  if (isAbsolute(name)) return [name];
+  // why: the runtime reads a relative path from the workspace, which is opened already, and a link that a command left at that name would open what it leads to; held by "reads a relative path from the workspace too, and opens nothing more for one that lies in it"
+  const beside = liesInWorkspaceByItsName(name, workspace) ? [] : [resolve(workspace, name)];
+  return [resolve(name), ...beside];
+}
 
 type RemediesOfPath = Pick<PathHeldToPlace, "namedIn" | "record">;
 

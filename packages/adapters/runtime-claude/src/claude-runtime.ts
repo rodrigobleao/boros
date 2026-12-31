@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Options, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { INTERRUPT_GRACE_MS, RESEARCH_FOLDER_PREFIX } from "./constants.ts";
+import { type ExplainWhyNoCommandStarts, watchFoldersOfRun } from "./folders-of-run.ts";
 import { guideIn } from "./guide.ts";
 import { RunObserver } from "./observer.ts";
 import { optionsFor } from "./options.ts";
@@ -71,10 +72,15 @@ function consumedNothing(report: RunReport): boolean {
   return inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens === 0;
 }
 
+function putOffForFolder(report: RunReport, why: string): RunReport {
+  return { ...report, ending: { kind: "postponed", why, unopened: true } };
+}
+
 type SessionPlace = {
   readonly workingFolder: string;
   readonly guide?: string | undefined;
   readonly before?: SessionRef | undefined;
+  readonly explainWhyNoCommandStarts?: ExplainWhyNoCommandStarts | undefined;
 };
 
 /**
@@ -110,6 +116,7 @@ export class ClaudeRuntime implements VendorRuntime {
     const place = {
       workingFolder: workspace,
       guide: request.purpose === "review" ? undefined : guideIn(workspace),
+      explainWhyNoCommandStarts: watchFoldersOfRun(request),
     };
     const report = await this.session(request, { ...place, before }, stop);
     // A session that could not be picked up left nothing. The run starts over in a new one, told everything.
@@ -137,24 +144,35 @@ export class ClaudeRuntime implements VendorRuntime {
   /** One session from its first message to its result. `before` is the session it picks up, if any. */
   private async session(
     request: RunRequest,
-    { before, guide, workingFolder }: SessionPlace,
+    { before, guide, workingFolder, explainWhyNoCommandStarts }: SessionPlace,
     stop: AbortSignal | undefined,
   ): Promise<RunReport> {
     const abort = new AbortController();
     const told = before ? (request.brief.followUp ?? request.brief.opening) : request.brief.opening;
     const input = new OneMessage(told);
     const observer = new RunObserver(before, this.now(), request.limits, request.access, request.route.model);
+    const whyNeverStarted = explainWhyNoCommandStarts?.();
+    if (whyNeverStarted !== undefined) return putOffForFolder(observer.report(this.now()), whyNeverStarted);
+
+    let whyCallRefused: string | undefined;
     const options = optionsFor(request, {
       abort,
       environment: this.environment,
       guide,
       resume: before?.id,
       workingFolder,
+      explainWhyNoCommandStarts:
+        explainWhyNoCommandStarts &&
+        (() => {
+          whyCallRefused = explainWhyNoCommandStarts();
+          return whyCallRefused;
+        }),
     });
     const session = opened(() => this.startSession({ prompt: input, options }));
 
     let lastResort: NodeJS.Timeout | undefined;
     const end = () => {
+      if (lastResort !== undefined) return;
       // Asked to end, the session still says what it consumed. One that does not answer is ended.
       observer.stop(this.now());
       void session.interrupt().catch(() => undefined);
@@ -167,6 +185,8 @@ export class ClaudeRuntime implements VendorRuntime {
     try {
       for await (const message of session) {
         if (observer.see(message, this.now()) === "ended") break;
+        // why: the refusal of a call reaches Claude Code before the order to stop, which may cut the hook short; held by "refuses the call before it tells the session to end"
+        if (whyCallRefused !== undefined) end();
       }
     } catch (error) {
       observer.broke(error);
@@ -176,6 +196,7 @@ export class ClaudeRuntime implements VendorRuntime {
       input.close();
       session.close();
     }
-    return observer.report(this.now());
+    const report = observer.report(this.now());
+    return whyCallRefused === undefined ? report : putOffForFolder(report, whyCallRefused);
   }
 }

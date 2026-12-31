@@ -1062,7 +1062,13 @@ Some things go wrong and stop no work:
 - a temporary folder of a run that could not be taken away
 
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
-A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
+A runtime that did not open is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and why is told as a trouble of that runtime until a run opens it again.
+The report of such a run is `postponed` with `unopened`, which means one of two things.
+The program of the runtime could not be started, or ended before it said anything, and the reason is what the system said.
+Or a folder that the run may write leads elsewhere, before the session or in the middle of it, and the reason names that folder and what to do; what the session had consumed by then is reported and counts.
+A run that is `postponed` without `unopened` was opened and refused, as when the runtime is out of quota, with the instant it takes work again when the runtime knows it.
+With a `model`, spelled as the route of the request spells it, only that model of the runtime is held and its other models still take work; without one the whole runtime is.
+A run that is `answered` carries what the agent answered, in the shape that was asked, and what it means is for the application to read.
 A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
 That one is over only when a run on that model was answered, so a hold that ends and is renewed does not say it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
@@ -2477,13 +2483,30 @@ The places last from one boros to the next: they are on record in the folder `kn
 - A file is written whole beside its name and then linked to it, which fails when the name is taken: of two processes the first to write wins and both use its place, and one that dies midway leaves no half-written record.
 - A place is compared with what is closed before it is written, so a name that is refused leaves no record.
 - An owner who moved a folder names its real path in the policy, which is a new name, or removes the file that the refusal names and keeps the old one.
-- A record that cannot be read or written starts no held command, in the sandbox or in a container, and the round ends as one that could not run and names the file.
+- A record that cannot be read or written starts no command of a gate or a setup, in the sandbox or in a container, and the round ends as one that could not run and names the file.
+  A run is then handed no place, and starts only when each folder it may write is where its name says.
   Everything else goes on, so `boros status` and `boros stop` work then, as they do when a folder has changed.
 - The folder is a protected path of gates and runs, so a policy that opens it to write, or a folder that holds it, is refused.
 - `boros doctor` reads the record to compare the places and writes none, and a backup does not hold it: a restored installation takes each folder as it finds it.
 
 At the very first start, and for each new name, boros trusts what it finds.
-Finding a place and judging a folder are in `packages/jobs/src/places-of-paths.ts`, since every adapter that holds a command may import it, and whatever holds commands answers one suite, `describeHolderOfCommands`: after a command changed a folder, the next is refused by the name of that folder, or given exactly what the first was.
+Finding a place and judging a folder are in `packages/jobs/src/places-of-paths.ts`, since every adapter that holds a command may import it, and whatever holds commands, the runtime of Claude included, answers one suite, `describeHolderOfCommands`: after a command changed a folder, the next is refused by the name of that folder, or given exactly what the first was.
+
+The commands of a run are held to the same places, though the sandbox they run in is the one of its vendor, which follows each name anew for every command.
+
+- The request of a run carries the places that are on record, beside its isolation and not in it: they are no key of the policy, and a policy file that names them is refused.
+  `isolationFor` puts both in the request of every kind of run.
+- `packages/adapters/runtime-claude/src/folders-of-run.ts` judges them with the functions that the sandbox of the gates uses: the folders opened to write, every path to read, denied or protected that goes through one, and the workspace, which must be a real folder.
+  A round of asking works in the repository of the project, which no command may write, so that one may be a link of its owner.
+- It judges before the session starts, for a run that writes and for one that only reads, and again before each call of any tool, in the hook that Claude Code asks then.
+  Claude Code approves a shell command by itself and never asks `canUseTool` about it, so the hook is the one place to refuse; a hook that fails refuses the call too.
+- When a folder leads elsewhere the call is refused, then the session is told to end, and the run is put off as one that did not open.
+  From there on every call of that session is refused, also when the folder was put back meanwhile.
+- A folder with no place on record, as in the request of an older boros, is accepted only when its name is its real path, or when it is not there yet and no link is on the way to it.
+- A relative path of the policy that lies in the workspace is not handed to Claude Code, since the workspace is opened already and a link left at that name would open what it leads to.
+- The file tools are judged by the place that the workspace had when the run started, and not by where its name leads at the call.
+- A run of research opens no folder and is asked nothing.
+
 With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
 Whether this machine can hold a gate in the sandbox is found out by one probe, `probeSandbox` in `packages/adapters/sandbox-srt/src/sandbox-probe.ts`, which holds six commands there as a gate is held, all at the same time.

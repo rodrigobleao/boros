@@ -1,5 +1,5 @@
 import type { Policy, StartConditions } from "@boros/kernel";
-import { IsolationSchema } from "../agent/run-contract.ts";
+import { IsolationSchema, type KnownPlacesOfRun, NO_PLACE_KNOWN } from "../agent/run-contract.ts";
 import type { RemoteChecks } from "../gates/remote-checks.ts";
 import type { Examinable } from "../installation/checkup.ts";
 import type { CodeOfBoros } from "../installation/code-of-boros.ts";
@@ -60,6 +60,7 @@ export function testApplication(parts: {
   disk?: Disk;
   rehearsalTurns?: FakeRehearsalTurns;
   codeOfBoros?: CodeOfBoros;
+  knownPlaces?: KnownPlacesOfRun;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   return {
@@ -93,6 +94,7 @@ export function testApplication(parts: {
       issues: "Take each issue apart.",
     },
     isolation: IsolationSchema.parse({}),
+    knownPlaces: parts.knownPlaces ?? NO_PLACE_KNOWN,
     parts: [],
     world,
   };

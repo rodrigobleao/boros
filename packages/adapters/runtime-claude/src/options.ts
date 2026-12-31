@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import type { HookJSONOutput, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { RunRequest } from "@boros/application";
 import { MARKS_VARIABLE } from "@boros/jobs";
 import { approverFor } from "./approver.ts";
@@ -16,6 +16,7 @@ import {
   WEB_TOOLS,
   WORKSPACE_LINK,
 } from "./constants.ts";
+import { type ExplainWhyNoCommandStarts, leaveOutPathsInsideWorkspace } from "./folders-of-run.ts";
 
 export type SessionParts = {
   /** Ends the process of the agent when it is aborted. */
@@ -27,6 +28,7 @@ export type SessionParts = {
   /** The session to pick up, when the run goes on from another. */
   readonly resume: string | undefined;
   readonly workingFolder: string;
+  readonly explainWhyNoCommandStarts: ExplainWhyNoCommandStarts | undefined;
 };
 
 /** The part of the environment of boros that the process of the agent gets. */
@@ -89,7 +91,7 @@ function writableFor(request: RunRequest, folder: string): { allowWrite: string[
   switch (request.access) {
     case "write":
       return {
-        allowWrite: [folder, ...request.isolation.writablePaths],
+        allowWrite: [folder, ...leaveOutPathsInsideWorkspace(request, request.isolation.writablePaths)],
         denyWrite: [join(folder, WORKSPACE_LINK), ...never],
       };
     case "read":
@@ -105,10 +107,11 @@ function writableFor(request: RunRequest, folder: string): { allowWrite: string[
  * can be written and not read is of no use.
  */
 function readableFor(request: RunRequest): string[] {
+  const { readablePaths, writablePaths } = request.isolation;
   switch (request.access) {
     case "write":
     case "read":
-      return [...new Set([...request.isolation.readablePaths, ...request.isolation.writablePaths])];
+      return [...new Set(leaveOutPathsInsideWorkspace(request, [...readablePaths, ...writablePaths]))];
     case "web":
       return [];
   }
@@ -135,6 +138,26 @@ function modelKeyFilesIn(
 ): string[] {
   const keyFile = environment[MODEL_KEY_FILE_VARIABLE];
   return keyFile === undefined || keyFile === "" ? [] : [resolve(workingFolder, keyFile)];
+}
+
+function answerBeforeCallOfTool(explain: ExplainWhyNoCommandStarts): HookJSONOutput {
+  const why = explain();
+  if (why === undefined) return {};
+  return {
+    continue: false,
+    stopReason: why,
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: why,
+    },
+  };
+}
+
+function askBeforeEachCallOfTool(explain: ExplainWhyNoCommandStarts | undefined): Pick<Options, "hooks"> {
+  if (explain === undefined) return {};
+  const hooks = [async () => answerBeforeCallOfTool(explain)];
+  return { hooks: { PreToolUse: [{ hooks, onFailure: "block" }] } };
 }
 
 /**
@@ -164,6 +187,7 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
     // What would be asked of a person is asked of boros. Nothing is left to the session to decide.
     permissionMode: "default",
     canUseTool: approverFor(parts.workingFolder, request.access),
+    ...askBeforeEachCallOfTool(parts.explainWhyNoCommandStarts),
     settings: {
       autoContinueAtUsageLimit: false,
       permissions: {

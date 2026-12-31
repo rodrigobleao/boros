@@ -51,7 +51,7 @@ async function requestOf(
     instructions: intent,
     ...briefSessionThatOnlyReads(opening, effect),
     limits,
-    isolation: isolationFor(app, project),
+    ...isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer: PLAN_JSON_SCHEMA,

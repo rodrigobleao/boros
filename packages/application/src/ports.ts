@@ -17,7 +17,7 @@ import type {
   StreamId,
 } from "@boros/kernel";
 import type { Closing } from "./agent/closing.ts";
-import type { EffectRef, Isolation, RunReport, RunRequest } from "./agent/run-contract.ts";
+import type { EffectRef, Isolation, KnownPlacesOfRun, RunReport, RunRequest } from "./agent/run-contract.ts";
 import type { Skills } from "./agent/skills.ts";
 import type { EnderOfProcessesLeft, EnderOfWorkForNow } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
@@ -426,8 +426,8 @@ export type Application = {
   /** How much room is left on the disk of the data folder. */
   readonly disk: Disk;
   readonly skills: Skills;
-  /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;
+  readonly knownPlaces: KnownPlacesOfRun;
   /** The parts of the installation that can look at themselves, in the order their findings are told. */
   readonly parts: readonly Examinable[];
   readonly closing?: Closing;
