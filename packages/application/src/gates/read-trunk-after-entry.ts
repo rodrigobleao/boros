@@ -2,16 +2,27 @@ import {
   type CommitId,
   type Effect,
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
+  PlaceSchema,
   type TrunkOutcome,
 } from "@boros/kernel";
+import { z } from "zod";
 import { WaitGivenUp } from "../agent/closing.ts";
 import type { GiveUpIfPaused } from "../agent/waits-under-pause.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { saidBy } from "../log/troubles.ts";
-import type { Application, PendingEffect } from "../ports.ts";
+import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { keepBeginningOfFailure } from "../shared/lines-that-hold-keys.ts";
 import { cutDetailToReportLength } from "./carry-out-gates.ts";
+
+export const TrunkAfterSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("green"), standsOn: PlaceSchema.optional() }),
+  z.object({ kind: z.literal("red"), gate: z.string(), detail: z.string() }),
+  z.object({ kind: z.literal("unread") }),
+]);
+type TrunkAfter = z.infer<typeof TrunkAfterSchema>;
+
+export const TRUNK_NOT_READ = { kind: "unread" } as const;
 
 async function judgeTrunkAtCommit(
   app: Application,
@@ -46,4 +57,13 @@ export async function readTrunkAfterEntry(
     await handleCommand(app, tx, meta, pending.stream, { type: "ReportTrunk", commit, reading, outcome });
   });
   return undefined;
+}
+
+export function findTrunkReadAfterEntry(history: readonly StoredEvent[]): TrunkAfter {
+  const read = history.findLast(
+    ({ body }) => body.type === "TrunkPassed" || body.type === "TrunkFailed",
+  )?.body;
+  if (read?.type === "TrunkFailed") return { kind: "red", gate: read.gate, detail: read.detail };
+  if (read?.type !== "TrunkPassed") return TRUNK_NOT_READ;
+  return { kind: "green", ...(read.standsOn === undefined ? {} : { standsOn: read.standsOn }) };
 }

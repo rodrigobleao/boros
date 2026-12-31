@@ -1,6 +1,6 @@
 import type { Actor, Place } from "@boros/kernel";
 import { titleOf } from "../merge/change-text.ts";
-import type { StreamReading } from "./front.ts";
+import type { StreamReading } from "./streams-read.ts";
 
 /** What stands for a stream in a list, before anyone opens it: a line that names it, and who asked. */
 export type Label = {

@@ -1,8 +1,9 @@
-import { listStandingQueueStops, type WaitingForOwner } from "@boros/application";
+import { listStandingQueueStops, summaryOf, type WaitingForOwner } from "@boros/application";
 import { stopQueue, testApplication } from "@boros/application/testing";
 import { InstantSchema, ProjectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { COMMIT } from "../../testing/stored-events.ts";
+import { summaryLines } from "../summary.ts";
 import { listLinesOfOtherWaits, listLinesOfStoppedQueues } from "../waiting-for-owner.ts";
 import { describeStoppedQueueForStatus } from "../why-queue-stopped.ts";
 
@@ -60,5 +61,34 @@ describe("the line of a thing that waits for the owner", () => {
     expect(listLinesOfStoppedQueues([{ project, waiting: [] }], stops)).toEqual([]);
     const another: WaitingForOwner = { kind: "update_refused", key: "stop-of-shop", since, commit: COMMIT };
     expect(listLinesOfStoppedQueues([{ project, waiting: [another] }], stops)).toEqual([]);
+  });
+});
+
+describe("what waits for the owner, in the summary of one project", () => {
+  const linesOfSummary = (waitingForOwner: WaitingForOwner[]) =>
+    summaryLines(summaryOf([], since, since, [], [], [], [], waitingForOwner)).slice(1, 8);
+
+  it("is its first section, with each kind on a line that names no project, in the order that it is given", () => {
+    expect(
+      linesOfSummary([
+        ofStop,
+        { kind: "update_refused", key: "k", since, commit: COMMIT },
+        { kind: "authorization", key: "k", since, stream: books, commit: COMMIT },
+        { kind: "parked", key: "k", since, stream: books, reason: "conflict" },
+        { kind: "decision", key: "k", since, issue: { number: 7, page: "https://example.com/7" } },
+      ]),
+    ).toEqual([
+      "waiting for you:",
+      `  the queue of the project, stopped ${SINCE}: boros status says which command could not run, and boros goes on by itself once the trunk passes a rehearsal`,
+      `  the commit 0123456789, a new version of boros that was refused ${SINCE}: boros summary says why when --days reaches back to then, and a newer commit of the trunk is tried by itself`,
+      `  the change of the stream books at 0123456789, above what its request lets in, ${SINCE}: let it in with boros authorize books, or drop it with boros cancel books`,
+      `  the stream books, parked as conflict ${SINCE}: take it up again with boros resume books, or drop it with boros cancel books`,
+      `  the issue #7, which needs a decision ${SINCE}: read the question with boros issues 7, and answer it in the issue at https://example.com/7`,
+      "signals: none",
+    ]);
+  });
+
+  it("is one line when nothing waits", () => {
+    expect(linesOfSummary([]).slice(0, 2)).toEqual(["waiting for you: nothing", "signals: none"]);
   });
 });

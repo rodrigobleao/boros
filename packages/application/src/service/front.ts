@@ -7,20 +7,17 @@ import {
   type Instant,
   IntentSchema,
   PlanSchema,
-  type RunUsage,
   type StreamId,
   StreamIdSchema,
-  type StreamState,
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
 import { listRedTrunksOf } from "../gates/red-trunk.ts";
 import { readDisk } from "../installation/disk.ts";
 import { endStraysAndWhatWorkLeft } from "../installation/processes-left.ts";
-import { leaveOutEventsBesideWork } from "../log/events-left-out.ts";
 import type { CommandResult } from "../log/handle-command.ts";
-import { originOf, sessionsOf, usageOf } from "../log/history.ts";
-import { type Log, logOf } from "../log/log.ts";
+import { originOf } from "../log/history.ts";
+import { logOf } from "../log/log.ts";
 import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -34,6 +31,12 @@ import { letWorkUnderWayEndAfter, TROUBLE_SUBJECT_OF_THE_WORK } from "./end-of-w
 import { takeUpStreamsAfterNewVersion } from "./new-version.ts";
 import { nextWake, type Passes, runUntilIdle, type WakeTimers } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
+import {
+  readStreamsAndWhatWaits,
+  readStreamsOfProject,
+  type StreamReading,
+  tellWhatLogsHold,
+} from "./streams-read.ts";
 
 /**
  * The front of the application: what an entry point does for whoever asks. The command line, the
@@ -162,39 +165,6 @@ export async function tellStream(
   return steer(app, envelopeOf(app, asker, id), stream, order);
 }
 
-/**
- * A stream as its events tell it. It is made from them at each reading, so it never says what the
- * log does not.
- */
-export type StreamReading = {
-  readonly id: StreamId;
-  /** Every event of the stream, in order. There is at least one. */
-  readonly history: readonly StoredEvent[];
-  readonly state: StreamState;
-  /** How many sessions of an agent the stream had that are over, and what they consumed. */
-  readonly sessions: number;
-  readonly usage: RunUsage;
-  readonly createdAt: Instant;
-  readonly updatedAt: Instant;
-};
-
-/**
- * What each log tells of its stream. A log with no event that was read is of no stream that
- * anything is known of, and tells nothing. One that could be read only to an event tells what the
- * events before that one do, and its state says that the log makes no sense.
- */
-function readingsOf(logs: readonly Log[]): StreamReading[] {
-  return logs.flatMap(({ history, state }) => {
-    const [first, ...later] = history;
-    if (!first) return [];
-    // The last event of a stream that has one event is its first.
-    const last = leaveOutEventsBesideWork(later).at(-1) ?? first;
-    const told = { state, sessions: sessionsOf(history), usage: usageOf(history) };
-    const times = { createdAt: first.meta.occurredAt, updatedAt: last.meta.occurredAt };
-    return [{ id: first.meta.stream, history, ...told, ...times }];
-  });
-}
-
 /** Whether a stream is one of a project: its first event says where it belongs. */
 function isOf(project: ProjectConfig, { history }: StreamReading): boolean {
   const origin = originOf(history);
@@ -207,7 +177,7 @@ export async function streamOf(
   project: ProjectConfig,
   stream: StreamId,
 ): Promise<StreamReading | undefined> {
-  const [reading] = readingsOf([await app.store.transaction((tx) => logOf(tx, stream, app.troubles))]);
+  const [reading] = tellWhatLogsHold([await app.store.transaction((tx) => logOf(tx, stream, app.troubles))]);
   return reading && isOf(project, reading) ? reading : undefined;
 }
 
@@ -216,12 +186,7 @@ export async function streamOf(
  * them as far as it was read, and stops the reading of no other.
  */
 export function streamsOf(app: Reader, project: ProjectConfig): Promise<StreamReading[]> {
-  const origin = { organization: project.organization, project: project.id };
-  return app.store.transaction(async (tx) => {
-    const logs: Log[] = [];
-    for (const stream of await tx.streamsOf(origin)) logs.push(await logOf(tx, stream, app.troubles));
-    return readingsOf(logs);
-  });
+  return app.store.transaction((tx) => readStreamsOfProject(tx, project, app.troubles));
 }
 
 async function historiesOf(app: Reader, project: ProjectConfig): Promise<(readonly StoredEvent[])[]> {
@@ -251,17 +216,17 @@ export async function reportOn(
 
 /** What boros did in a project over the last days, for a person to read. */
 export async function summaryOver(
-  app: Pick<Application, "store" | "clock">,
+  app: Pick<Application, "store" | "clock" | "policy">,
   project: ProjectConfig,
   days: number,
 ): Promise<WorkSummary> {
   const now = app.clock.now();
-  const histories = await historiesOf(app, project);
+  const { histories, waiting } = await readStreamsAndWhatWaits(app, project);
   const records = await app.store.transaction((tx) => tx.installationRecords());
   const { looks, runsOfInterviews } = await readSessionsOfNoStream(app, project);
   const redTrunks = await listRedTrunksOf(app, project);
   const since = startOfLastDays(now, days);
-  return summaryOf(histories, since, now, looks, records, redTrunks, runsOfInterviews);
+  return summaryOf(histories, since, now, looks, records, redTrunks, runsOfInterviews, waiting);
 }
 
 /** What an entry point hands to the work: the application has no timer, and does not know when to end. */

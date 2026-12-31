@@ -53,13 +53,13 @@ function parseSummaryWithSignals(signals: unknown[], signalsLeftOut: unknown[] =
 
 function showSectionOfSignals(signals: unknown[], signalsLeftOut: unknown[] = []): string[] {
   const lines = summaryLines(parseSummaryWithSignals(signals, signalsLeftOut));
-  return lines.slice(1, lines.indexOf("daily readings: none"));
+  return lines.slice(2, lines.indexOf("daily readings: none"));
 }
 
 describe("the signals of a summary, as a person reads them", () => {
-  it("come right after its first line, one line for each, with the numbers first", () => {
-    expect(summaryLines(parseSummaryWithSignals([waited, parked, costly, refused])).slice(0, 7)).toEqual([
-      "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
+  it("come right after what waits for the owner, one line for each, with the numbers first", () => {
+    expect(summaryLines(parseSummaryWithSignals([waited, parked, costly, refused])).slice(1, 8)).toEqual([
+      "waiting for you: nothing",
       "signals:",
       "  10.4 hours waited for a person, in 3 streams, parked as attempts_exhausted: The gate mutation shard 2 refused the whole change  (trunk-rehearsal, spend-analyst, remote-checks-once)",
       "  3 streams parked 4 times as effect_failed, with 14 other streams parked behind: The push was refused.  (books, maps, pens)",
@@ -150,9 +150,9 @@ describe("the signals of a summary, as a person reads them", () => {
     ]);
   });
 
-  it("are named first among what the usage text says of the command", () => {
+  it("are named right after what waits for the owner in the usage text of the command", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "summary [--days <n>] [--json] list what boros did over the last days (one by default): the signals of what a person should look at, what the daily readings found behind them, what reached the trunk, the checks that refuse the trunk by itself, what stopped, what ended above what its request lets into the trunk, what the planners took for granted, what boros asked for by itself, which boros runs, its starts and the updates of it that were refused, and what it consumed history <stream>",
+      "summary [--days <n>] [--json] list what waits for you now, whatever the days, and then what boros did over the last days (one by default): the signals of what a person should look at, what the daily readings found behind them, what reached the trunk, the checks that refuse the trunk by itself, what stopped, what ended above what its request lets into the trunk, what the planners took for granted, what boros asked for by itself, which boros runs, its starts and the updates of it that were refused, and what it consumed history <stream>",
     );
   });
 });

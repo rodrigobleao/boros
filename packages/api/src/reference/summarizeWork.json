@@ -3,7 +3,7 @@
   "path": "/v1/projects/{project}/summary",
   "operation": {
     "operationId": "summarizeWork",
-    "summary": "Lists what boros did over the last days: what reached the trunk, the checks that refuse the trunk by itself now and the streams that wait for it, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, and what it consumed.",
+    "summary": "Lists first what waits for the owner of a project now, whatever the days, and then what boros did over the last days: what reached the trunk, the checks that refuse the trunk by itself now and the streams that wait for it, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, which boros runs, its starts and the updates of it that were refused, the signals of what a person should look at, what the daily readings found behind them, and what it consumed.",
     "parameters": [
       {
         "name": "project",
@@ -51,6 +51,164 @@
                   },
                   "required": ["since", "until"],
                   "additionalProperties": false
+                },
+                "waitingForOwner": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "authorization"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "stream": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                          },
+                          "commit": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                          }
+                        },
+                        "required": ["kind", "key", "since", "stream", "commit"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "parked"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "stream": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "attempts_exhausted",
+                              "runs_without_turn",
+                              "out_of_reach",
+                              "could_not_run",
+                              "blocked_outside",
+                              "vendor_refused_request",
+                              "conflict",
+                              "broken_after_rebase",
+                              "effect_failed",
+                              "budget_exhausted",
+                              "ended_by_analyst",
+                              "planning_failed",
+                              "review_not_converging",
+                              "review_failed",
+                              "needs_authorization",
+                              "cancelled",
+                              "after_ended"
+                            ]
+                          }
+                        },
+                        "required": ["kind", "key", "since", "stream", "reason"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "decision"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "issue": {
+                            "type": "object",
+                            "properties": {
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "page": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["number"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": ["kind", "key", "since", "issue"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "update_refused"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "commit": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                          }
+                        },
+                        "required": ["kind", "key", "since", "commit"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "queue_stopped"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["kind", "key", "since"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
                 },
                 "merged": {
                   "type": "array",
@@ -1918,6 +2076,7 @@
               },
               "required": [
                 "window",
+                "waitingForOwner",
                 "merged",
                 "checksThatRefuseTheTrunk",
                 "stopped",

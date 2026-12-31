@@ -1,7 +1,8 @@
 import type { Cursor, PlacedEvent } from "../log/cursor.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { type StreamReading, streamsOf } from "./front.ts";
+import { streamsOf } from "./front.ts";
+import type { StreamReading } from "./streams-read.ts";
 
 /**
  * What an entry point reads to show the work of a project as it goes: the streams as they are, and

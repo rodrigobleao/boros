@@ -2,6 +2,7 @@ import {
   type QueueStop,
   type WaitingForOwner,
   type WaitingInProject,
+  type WorkSummary,
   writeInstantAsDate,
 } from "@boros/application";
 import { shortCommitShown } from "../history/history-words.ts";
@@ -17,8 +18,15 @@ function describeWayOutOfPark({ stream, reason }: ParkedWait): string {
     : `take it up again with boros resume ${stream}, or drop it with ${cancel}`;
 }
 
-function describeWait(waiting: WaitWithNoLineOfItsOwn, project: WaitingInProject["project"]): string {
-  const since = `since ${writeInstantAsDate(waiting.since)}`;
+type WordsOfPlace = { readonly ofProject: string; readonly whereRefusalIsTold: string };
+
+const describeSince = ({ since }: WaitingForOwner): string => `since ${writeInstantAsDate(since)}`;
+
+function describeWait(
+  waiting: WaitWithNoLineOfItsOwn,
+  { ofProject, whereRefusalIsTold }: WordsOfPlace,
+): string {
+  const since = describeSince(waiting);
   switch (waiting.kind) {
     case "authorization": {
       const { stream, commit } = waiting;
@@ -29,10 +37,10 @@ function describeWait(waiting: WaitWithNoLineOfItsOwn, project: WaitingInProject
     case "decision": {
       const { number, page } = waiting.issue;
       const where = page === undefined ? "" : ` at ${joinVisibleLines(page)}`;
-      return `the issue #${number} of the project ${project}, which needs a decision ${since}: read the question with boros issues ${number}, and answer it in the issue${where}`;
+      return `the issue #${number}${ofProject}, which needs a decision ${since}: read the question with boros issues ${number}, and answer it in the issue${where}`;
     }
     case "update_refused":
-      return `the commit ${shortCommitShown(waiting.commit)} of the project ${project}, a new version of boros that was refused ${since}: boros summary says why, and a newer commit of the trunk is tried by itself`;
+      return `the commit ${shortCommitShown(waiting.commit)}${ofProject}, a new version of boros that was refused ${since}: ${whereRefusalIsTold}, and a newer commit of the trunk is tried by itself`;
   }
 }
 
@@ -49,9 +57,23 @@ export function listLinesOfStoppedQueues(
 }
 
 export function listLinesOfOtherWaits(projects: readonly WaitingInProject[]): string[] {
-  return projects.flatMap(({ project, waiting }) =>
-    waiting.flatMap((each) =>
-      each.kind === "queue_stopped" ? [] : [`waiting for you: ${describeWait(each, project)}`],
-    ),
+  return projects.flatMap(({ project, waiting }) => {
+    const words = { ofProject: ` of the project ${project}`, whereRefusalIsTold: "boros summary says why" };
+    return waiting.flatMap((each) =>
+      each.kind === "queue_stopped" ? [] : [`waiting for you: ${describeWait(each, words)}`],
+    );
+  });
+}
+
+const WORDS_IN_SUMMARY: WordsOfPlace = {
+  ofProject: "",
+  whereRefusalIsTold: "boros summary says why when --days reaches back to then",
+};
+
+export function listLinesOfWaitsInSummary(waiting: WorkSummary["waitingForOwner"]): string[] {
+  return waiting.map((each) =>
+    each.kind === "queue_stopped"
+      ? `the queue of the project, stopped ${describeSince(each)}: boros status says which command could not run, and boros goes on by itself once the trunk passes a rehearsal`
+      : describeWait(each, WORDS_IN_SUMMARY),
   );
 }

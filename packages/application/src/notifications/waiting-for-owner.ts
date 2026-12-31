@@ -1,15 +1,13 @@
 import {
   type CommitId,
   findCommitKeptForAuthorization,
-  type Instant,
   isWaitingForOwner,
-  type ParkReason,
   type Policy,
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
 import type { InstallationRecord } from "../installation/installation.ts";
-import { logOf } from "../log/log.ts";
+import { type Log, logOf } from "../log/log.ts";
 import { willBeTakenUpAgain } from "../log/open-streams.ts";
 import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
@@ -17,20 +15,7 @@ import type { ProjectConfig } from "../project/project.ts";
 import { isQueueStopStanding, type QueueStop } from "../queue/queue-stop.ts";
 import type { Look } from "../reports/look.ts";
 import { listNewestAnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
-
-type OneWait = { readonly key: string; readonly since: Instant };
-
-export type WaitingForOwner = OneWait &
-  (
-    | { readonly kind: "authorization"; readonly stream: StreamId; readonly commit: CommitId }
-    | { readonly kind: "parked"; readonly stream: StreamId; readonly reason: ParkReason }
-    | {
-        readonly kind: "decision";
-        readonly issue: { readonly number: number; readonly page?: string | undefined };
-      }
-    | { readonly kind: "update_refused"; readonly commit: CommitId }
-    | { readonly kind: "queue_stopped" }
-  );
+import type { WaitingForOwner } from "../reports/signal.ts";
 
 export type WaitingInProject = {
   readonly project: ProjectConfig["id"];
@@ -42,7 +27,11 @@ type ReaderOfWhatWaits = Pick<
   "eventsOf" | "looksOf" | "queueStopsOf" | "installationRecords"
 >;
 
-type StreamsToJudge = { readonly streams: readonly StreamId[]; readonly policy: Policy };
+type StreamsToJudge = {
+  readonly streams: readonly StreamId[];
+  readonly policy: Policy;
+  readonly logsAlreadyRead?: ReadonlyMap<StreamId, Log>;
+};
 
 type LastPark = {
   readonly meta: StoredEvent["meta"];
@@ -63,12 +52,13 @@ function describeWaitOfStream(state: StreamState, { meta, body }: LastPark): Wai
 
 async function listStreamsThatWait(
   tx: ReaderOfWhatWaits,
-  { streams, policy }: StreamsToJudge,
+  { streams, policy, logsAlreadyRead }: StreamsToJudge,
   isQueueOfProjectStopped: boolean,
 ): Promise<WaitingForOwner[]> {
+  const findLog = async (stream: StreamId) => logsAlreadyRead?.get(stream) ?? (await logOf(tx, stream));
   const waiting: WaitingForOwner[] = [];
   for (const stream of streams) {
-    const { history, state } = await logOf(tx, stream);
+    const { history, state } = await findLog(stream);
     const park = findLastPark(history);
     if (park === undefined) continue;
     const { cameAfter } = park.body;
@@ -77,7 +67,7 @@ async function listStreamsThatWait(
       state,
       willBeTakenUpAgain: willBeTakenUpAgain(history, policy),
       isQueueOfProjectStopped,
-      cameAfter: cameAfter && (await logOf(tx, cameAfter)).state,
+      cameAfter: cameAfter && (await findLog(cameAfter)).state,
     });
     if (isWaiting) waiting.push(describeWaitOfStream(state, park));
   }

@@ -42,7 +42,6 @@ describe("what the summary says of a stream that is parked", () => {
       },
     ]);
     expect(WorkSummarySchema.parse(summary).aboveAutonomy).toStrictEqual(summary.aboveAutonomy);
-    // It is over, like any parked stream: a later summary reminds nobody of it.
     const later = summaryOf(histories, at(5_001), FAR_AWAY);
     expect(later).toMatchObject({ stopped: [], aboveAutonomy: [] });
     expect(summaryOf(histories, BEGINNING, at(4_999)).aboveAutonomy).toEqual([]);

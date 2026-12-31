@@ -10,7 +10,8 @@ import { z } from "zod";
 import { listTroublesToShow, OpenTroubleSchema } from "../log/open-troubles.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { type StreamReading, streamsOf, summaryOver } from "./front.ts";
+import { streamsOf, summaryOver } from "./front.ts";
+import type { StreamReading } from "./streams-read.ts";
 
 const count = z.number().int().nonnegative();
 
@@ -65,7 +66,7 @@ function isStreamUnderWay({ state }: StreamReading): boolean {
 }
 
 export async function standingOf(
-  app: Pick<Application, "store" | "clock">,
+  app: Pick<Application, "store" | "clock" | "policy">,
   project: ProjectConfig,
   days: number,
 ): Promise<Standing> {

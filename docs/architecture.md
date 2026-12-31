@@ -323,9 +323,12 @@ It does four things, and each rule below is written there once.
 
 - **Read.**
   One stream of a project or all of them, each with its events, its state, its sessions and what they consumed, and the report and the summary of a project.
+  A stream is worked out from its events at each reading, so it never says what the log does not; one whose log can be read only as far as an event tells what the events before that one do, and its state says that the log makes no sense.
   A number of days is counted back from now in one place.
   In files of their own, beside `front.ts` where no folder is named:
   - the streams of a project with the cursor to follow them from and the events after a cursor (`follow.ts`)
+
+  - what the logs of the streams of a project tell of each, and what waits for its owner, from one reading of them (`streams-read.ts`)
 
   - the title of a stream and who asked (`label.ts`)
 
@@ -1148,12 +1151,18 @@ It is given facts and reads nothing, and whoever shows what waits asks it, so th
 - A refused version of boros waits in the project that says `selfUpdate`: only the newest refusal, not when that one is of the stage `putBack`, and until a start is recorded after it on a known commit other than the one that ran when it was refused.
 
 `listWhatWaitsForOwner`, in `packages/application/src/notifications/waiting-for-owner.ts`, lists what waits in a project from the store alone, and judges only the streams that its caller names.
+The shape of the list is `WaitingForOwnerSchema`, in `packages/application/src/reports/signal.ts`.
 Each has its kind, since when, what it is about by fields, and a key of that one wait: the event that last parked the stream, the digest of the issue, the id of the stop or the commit that was tried.
 A stream that is parked again only to name another one it comes after has a new key and a new instant, since another stream is then what its owner has to look at.
 It holds no words of a gate or an agent.
 
 `boros status` says each on one line before the streams, for every project it lists, with what to do about it, and says nothing when nothing waits.
 The line of a stopped queue is the one told of just above, right after the counts, and the others come after the trunks that a check refuses.
+
+The summary of a project gives the same list in `waitingForOwner`, whatever the days it covers, and `boros summary` prints it as its first section, with one line that says that nothing waits when nothing does.
+`readStreamsAndWhatWaits`, in `packages/application/src/service/streams-read.ts`, reads the streams for it once: it hands the logs that it read to `listWhatWaitsForOwner`, in the same transaction, and the summary decides nothing by itself.
+There a stopped queue is said without the words that its command printed, and `boros status` gives them.
+A summary written before the field has an empty list.
 
 ## Before the trunk
 
@@ -1200,7 +1209,7 @@ The references are looked for in the whole intent, comments too, and the first o
 
 - What enters the trunk by itself is said before the work, never during it: a request may name the tier with `autonomy`, lower or higher than the policy, and `risk.autonomy` of the policy says it for a request that names none.
   A change above that is done, read by the reviewer when its tier asks for one, and kept on its branch, and its stream ends parked.
-  Nobody is asked and nothing waits for it: it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it for the days it ended in, with the command that lets it in.
+  Nobody is asked and no work waits for it: it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it for the days it ended in, with the command that lets it in, and among what waits for the owner until it is let in or dropped.
   The owner may let that commit in afterwards, or ask again with a request that names the tier.
 
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.

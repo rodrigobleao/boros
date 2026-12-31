@@ -142,7 +142,6 @@ export type { ClashWithTrunk, PutOnTrunkOutcome, RebasedStream, RoundOwed } from
 export {
   listWhatWaitsForOwner,
   listWhatWaitsInEveryProject,
-  type WaitingForOwner,
   type WaitingInProject,
 } from "./notifications/waiting-for-owner.ts";
 export { type DrainEndedNotice, DrainEndedNoticeSchema } from "./orders/drain-notice.ts";
@@ -229,6 +228,7 @@ export {
 } from "./reports/quota.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
+export type { WaitingForOwner } from "./reports/signal.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
 export { cutIntentToShow, IntentShownSchema } from "./requests/intent-shown.ts";
 export * from "./requests/interview-home.ts";
@@ -252,7 +252,6 @@ export {
   type Once,
   reportOn,
   type Shift,
-  type StreamReading,
   streamOf,
   streamsOf,
   summaryOver,
@@ -280,6 +279,7 @@ export {
   standingOf,
 } from "./service/service.ts";
 export type { Steering } from "./service/steer.ts";
+export type { StreamReading } from "./service/streams-read.ts";
 export {
   dropPartOfKeyAtEnd,
   dropPartOfKeyAtStart,

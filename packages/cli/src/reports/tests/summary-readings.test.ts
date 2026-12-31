@@ -45,8 +45,9 @@ function showSectionOfReadings(readings: unknown[]): string[] {
     consumed: { usage: NO_USAGE, sessions: 0 },
   });
   const lines = summaryLines(summary);
-  expect(lines[1]).toBe("signals: none");
-  return lines.slice(2, lines.indexOf("reached the trunk: nothing"));
+  expect(lines[1]).toBe("waiting for you: nothing");
+  expect(lines[2]).toBe("signals: none");
+  return lines.slice(3, lines.indexOf("reached the trunk: nothing"));
 }
 
 const showFinding = (told: object = {}) =>

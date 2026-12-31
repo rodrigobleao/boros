@@ -9,7 +9,6 @@ import {
   NamesOfPartsSchema,
   NO_USAGE,
   ParkReasonSchema,
-  PlaceSchema,
   RunUsageSchema,
   StreamIdSchema,
   type StreamState,
@@ -17,6 +16,11 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { gateRefusalBehindPark } from "../gates/gate-refusal-behind-park.ts";
+import {
+  findTrunkReadAfterEntry,
+  TRUNK_NOT_READ,
+  TrunkAfterSchema,
+} from "../gates/read-trunk-after-entry.ts";
 import { type RedTrunk, RedTrunkSchema } from "../gates/red-trunk.ts";
 import {
   EMPTY_INSTALLATION_SUMMARY,
@@ -45,24 +49,16 @@ import {
   NO_RECORDED_LOOKS,
 } from "./look.ts";
 import { ReadingSchema } from "./reading.ts";
-import { SignalSchema, SignalsLeftOutSchema } from "./signal.ts";
+import { SignalSchema, SignalsLeftOutSchema, type WaitingForOwner, WaitingForOwnerSchema } from "./signal.ts";
 import { findSignalsOfDays } from "./signals.ts";
 
 const count = z.number().int().nonnegative();
 const stream = StreamIdSchema;
 const intent = z.string().optional();
 
-const TrunkAfterSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("green"), standsOn: PlaceSchema.optional() }),
-  z.object({ kind: z.literal("red"), gate: z.string(), detail: z.string() }),
-  z.object({ kind: z.literal("unread") }),
-]);
-type TrunkAfter = z.infer<typeof TrunkAfterSchema>;
-
-const TRUNK_NOT_READ = { kind: "unread" } as const;
-
 export const WorkSummarySchema = z.object({
   window: z.object({ since: InstantSchema, until: InstantSchema }),
+  waitingForOwner: z.array(WaitingForOwnerSchema).default([]),
   /**
    * The streams that reached the trunk inside the window, and at which commit. `changedNothing` is
    * on the ones whose change changes no file: the request already held, and nothing was changed.
@@ -89,11 +85,6 @@ export const WorkSummarySchema = z.object({
       at: InstantSchema,
     }),
   ),
-  /**
-   * The streams that ended inside the window with a change above what their request lets into the
-   * trunk by itself, and are parked so now: the commit that each one keeps, and its tier. Nothing
-   * waits for them. Whoever answers for the work lets one in afterwards, or leaves it.
-   */
   aboveAutonomy: z.array(
     z.object({
       stream,
@@ -160,20 +151,11 @@ function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
   return { usage, sessions };
 }
 
-function trunkReadAfterEntry(history: readonly StoredEvent[]): TrunkAfter {
-  const read = history.findLast(
-    ({ body }) => body.type === "TrunkPassed" || body.type === "TrunkFailed",
-  )?.body;
-  if (read?.type === "TrunkFailed") return { kind: "red", gate: read.gate, detail: read.detail };
-  if (read?.type !== "TrunkPassed") return TRUNK_NOT_READ;
-  return { kind: "green", ...(read.standsOn === undefined ? {} : { standsOn: read.standsOn }) };
-}
-
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {
   const intent = tellWhatStreamAsked(history);
   const nothing = changedNothing(history) ? { changedNothing: true as const } : {};
   // why: the reading belongs to the entry and may come after the window; held by "is taken from a reading recorded after the window, which belongs to the entry"
-  const trunk = trunkReadAfterEntry(history);
+  const trunk = findTrunkReadAfterEntry(history);
   return history.filter(inWindow).flatMap((event) =>
     event.body.type === "StreamMerged"
       ? [
@@ -230,11 +212,6 @@ function parkingOf(history: readonly StoredEvent[]): StoredEvent | undefined {
   return parking;
 }
 
-/**
- * A stream that is parked now and stopped inside the window: among the stopped, or apart when its
- * change is above what its request lets into the trunk. Such a stream is over like any other parked
- * one, so it is told in the window it ended in and not again: a summary reminds nobody of it.
- */
 function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   const state = stateOf(history);
   const parked = parkingOf(history);
@@ -292,6 +269,7 @@ export function summaryOf(
   installationRecords = NO_INSTALLATION_RECORDS,
   checksThatRefuseTheTrunk: RedTrunk[] = [],
   runsOfInterviews = NO_RUNS_OF_INTERVIEWS,
+  waitingForOwner: WaitingForOwner[] = [],
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
@@ -303,6 +281,7 @@ export function summaryOf(
   ];
   return {
     window: { since, until },
+    waitingForOwner,
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
     checksThatRefuseTheTrunk,
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),

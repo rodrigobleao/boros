@@ -15,6 +15,7 @@ import { costShown, looksShown, shortened, tokensShown } from "../shared/format.
 import { describeRefusedMove } from "../updates/refused-update.ts";
 import { listLinesOfReadings } from "./summary-readings.ts";
 import { listLinesOfSignals } from "./summary-signals.ts";
+import { listLinesOfWaitsInSummary } from "./waiting-for-owner.ts";
 import { showWhyParked } from "./why-parked.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -116,6 +117,7 @@ export function summaryLines(found: WorkSummary): string[] {
   const { usage, sessions } = found.consumed;
   return [
     `summary of ${instant(since)} to ${instant(until)}`,
+    ...section("waiting for you", "nothing", listLinesOfWaitsInSummary(found.waitingForOwner)),
     ...section("signals", "none", listLinesOfSignals(found)),
     ...section("daily readings", "none", listLinesOfReadings(found.readings)),
     ...section("reached the trunk", "nothing", merged),

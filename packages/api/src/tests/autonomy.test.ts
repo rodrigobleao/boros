@@ -154,6 +154,7 @@ describe("what the API says of a change that ended above what its request lets i
     );
     expect(summary.stopped).toEqual([]);
     expect(summary.aboveAutonomy).toMatchObject([{ stream: "plain", intent, head, tier: "T3" }]);
+    expect(summary.waitingForOwner).toMatchObject([{ kind: "authorization", stream: "plain", commit: head }]);
   });
 
   it("says so in the words of each operation that speaks of it", async () => {
@@ -167,6 +168,9 @@ describe("what the API says of a change that ended above what its request lets i
     );
     expect(summaryOf("/streams/{stream}/authorize", "post")).toBe(
       "Lets into the trunk, afterwards, a change that ended above what its request lets in. When a commit is named, only if it is the one that the stream keeps. boros never waits for this.",
+    );
+    expect(summaryOf("/summary", "get")).toContain(
+      "Lists first what waits for the owner of a project now, whatever the days, and then what boros did over the last days: what reached the trunk",
     );
     expect(summaryOf("/summary", "get")).toContain(
       "what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted",
