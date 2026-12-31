@@ -369,6 +369,14 @@ trunk in one session.
   and that is said. A service installed before this was there needs one new `boros service install`, with
   the same options: until then nothing goes back by itself, and `boros doctor` warns of it. A boros started
   by hand is not judged.
+- **What a version on trial does not do yet.** One that changed the tables of the database records no work
+  before it proved itself, since the version before could not read it: only its start and what troubles
+  it. Its API answers readings, and refuses an order with 503 and `Retry-After`. It starts no work, reads
+  no issue, sends no notice, takes no backup and looks for no newer commit; in place of a pass, it reads
+  the work that waits. The runs and gates that were under way go on. Once it proved itself, the same
+  process works and takes orders, and the order that was refused can be sent again. The log of the service
+  says when this begins and ends. A command such as `boros submit` is not held: what it records during a
+  trial is written at once.
 - **Going back from an update.** `boros put-back --project <project.json>`, with the `--data` and
   `--policy` of the installation, puts the folder of boros back at the commit that its last update left.
   The `boros doctor` of that version looks at the installation first: when it finds that it cannot work

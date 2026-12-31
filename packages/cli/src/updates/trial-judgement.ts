@@ -1,6 +1,6 @@
 import { type Clock, countWithNoun, saidBy } from "@boros/application";
-import { MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
-import { EXIT_OK } from "../constants.ts";
+import { type CommitId, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
+import { EXIT_FAILED, EXIT_OK } from "../constants.ts";
 import { visibleLinesPrinted } from "../history/history.ts";
 import { shortCommitShown } from "../history/history-words.ts";
 import { commitOf } from "./commit.ts";
@@ -8,11 +8,13 @@ import type { LookAtVersion } from "./looks-at-version.ts";
 import type { EndOfGoingBack } from "./put-back.ts";
 import { describeRefusedMove } from "./refused-update.ts";
 import type { EndOfServe, ServedVersion } from "./served-version.ts";
-import { keepUnprovenVersion } from "./unproven-version.ts";
+import { readTrialOrWhyUnread } from "./standing-of-version.ts";
+import { keepUnprovenVersionOrDescribeFailure } from "./unproven-version.ts";
 import {
   changeOpenTrialOf,
   closeOpenTrialOf,
   readTrialOfUpdate,
+  removeTrialWhateverItHolds,
   type TrialOfUpdate,
 } from "./update-trial.ts";
 
@@ -36,11 +38,16 @@ type Judgement =
   | { readonly kind: "ended"; readonly end: EndOfServe }
   | { readonly kind: "toldToEnd" };
 
-function describeEndOfTrial({ left, taken }: TrialOfUpdate, end: EndOfGoingBack, why: string): string {
+function describeEndOfTrial(
+  { left, taken }: TrialOfUpdate,
+  end: EndOfGoingBack,
+  why: string,
+  whyNotKept: string,
+): string {
   const wrong = `What was wrong with it:\n${visibleLinesPrinted(why).join("\n")}`;
   if (end.kind === "nothingMoved") {
     const kept = `commit ${shortCommitShown(taken)} was taken and did not prove itself, and it stays the version that runs, since the previous one could not be put back`;
-    return `boros: ${kept}: ${end.why}\n${wrong}`;
+    return `boros: ${kept}: ${end.why}${whyNotKept}\n${wrong}`;
   }
   const refused = describeRefusedMove({ tried: taken, running: left, stage: "trial" });
   return `boros: ${refused}${end.kind === "wentBack" ? "" : `; ${end.why}`}\n${wrong}`;
@@ -56,16 +63,21 @@ async function finishGoingBack(
   { dataDir, folder, clock, goBack, say }: JudgeOfVersion,
   trial: TrialOfUpdate,
   why: string,
-): Promise<EndOfGoingBack["kind"]> {
+  endVersionServed: () => Promise<unknown>,
+): Promise<void> {
   const isBackAlready = commitOf(folder) === trial.left;
   const end = isBackAlready ? ({ kind: "wentBack" } as const) : await goBack(trial, why);
+  let whyNotKept = "";
   if (end.kind === "nothingMoved") {
-    // why: a judge that dies between the two writes leaves the verdict or the mark, never neither; held by "leaves the verdict in the trial when the mark cannot be written"
-    keepUnprovenVersion(dataDir, { commit: trial.taken, why, whyNotPutBack: end.why, since: clock.now() });
+    const unproven = { commit: trial.taken, why, whyNotPutBack: end.why, since: clock.now() };
+    // why: a judge that dies between the two writes leaves the verdict or the mark, never neither; held by "leaves the verdict beside the mark when it is killed between the two"
+    whyNotKept = keepUnprovenVersionOrDescribeFailure(dataDir, unproven);
+  } else {
+    // why: a version that is held takes the closing of its trial for leave to work; held by "is ended before its trial is closed, so that it never works on what goes back"
+    await endVersionServed();
   }
   closeOpenTrialOf(trial.taken, dataDir);
-  say(describeEndOfTrial(trial, end, why));
-  return end.kind;
+  say(describeEndOfTrial(trial, end, why, whyNotKept));
 }
 
 function closeTrialOfVersionReplaced({ dataDir, folder }: JudgeOfVersion, { taken }: TrialOfUpdate): void {
@@ -80,7 +92,7 @@ async function settleTrialBeforeStart(judge: JudgeOfVersion): Promise<TrialOfUpd
   if (read.kind === "unreadable") throw new Error("the file of its trial does not read as one");
   const { trial } = read;
   if (trial.givenUp !== undefined) {
-    await finishGoingBack(judge, trial, trial.givenUp.why);
+    await finishGoingBack(judge, trial, trial.givenUp.why, async () => {});
     return undefined;
   }
   closeTrialOfVersionReplaced(judge, trial);
@@ -156,7 +168,10 @@ async function giveVersionUp(
 ): Promise<void> {
   const givenUp = changeOpenTrialOf(trial.taken, judge.dataDir, (open) => ({ ...open, givenUp: { why } }));
   if (givenUp === undefined) return;
-  if ((await finishGoingBack(judge, givenUp, why)) !== "nothingMoved") served.endInTime();
+  await finishGoingBack(judge, givenUp, why, () => {
+    served.endInTime();
+    return served.ended;
+  });
 }
 
 async function judgeServedVersion(
@@ -182,31 +197,63 @@ async function judgeServedVersion(
   }
 }
 
-async function judgeOrSayWhyNot<Judged>(
-  { say }: JudgeOfVersion,
-  judging: () => Promise<Judged>,
-): Promise<Judged | undefined> {
+function removeTrialUnlessOfAnotherCommit(dataDir: string, judged: CommitId | undefined): void {
+  const read = readTrialOrWhyUnread(dataDir);
+  if (judged !== undefined && read.kind === "open" && read.trial.taken !== judged) return;
+  removeTrialWhateverItHolds(dataDir);
+}
+
+function stopJudgingWithoutTrial(
+  { dataDir, say }: JudgeOfVersion,
+  failure: unknown,
+  judged?: CommitId,
+): boolean {
+  const why = `boros: the version that starts is not judged: ${saidBy(failure)}`;
   try {
-    return await judging();
-  } catch (failure) {
-    say(`boros: the version that starts is not judged: ${saidBy(failure)}`);
-    return undefined;
+    removeTrialUnlessOfAnotherCommit(dataDir, judged);
+    say(why);
+    return true;
+  } catch (kept) {
+    say(
+      `${why}; its trial could not be removed, so the version is ended for the service to start it again: ${saidBy(kept)}`,
+    );
+    return false;
   }
 }
 
+async function judgeOrStopWithoutTrial(
+  judge: JudgeOfVersion,
+  trial: TrialOfUpdate,
+  served: ServedVersion,
+): Promise<void> {
+  try {
+    await judgeServedVersion(judge, trial, served);
+  } catch (failure) {
+    if (!stopJudgingWithoutTrial(judge, failure, trial.taken)) served.endInTime();
+  }
+}
+
+async function settleTrialAndCountStart(judge: JudgeOfVersion): Promise<TrialOfUpdate | undefined> {
+  const settled = await settleTrialBeforeStart(judge);
+  if (settled === undefined || judge.toldToEnd.aborted) return undefined;
+  return changeOpenTrialOf(settled.taken, judge.dataDir, (open) => ({
+    ...open,
+    judgeBegan: true,
+    timesStarted: open.timesStarted + 1,
+  }));
+}
+
 export async function serveUnderJudgement(judge: JudgeOfVersion): Promise<number> {
-  const settled = await judgeOrSayWhyNot(judge, () => settleTrialBeforeStart(judge));
+  let trial: TrialOfUpdate | undefined;
+  try {
+    trial = await settleTrialAndCountStart(judge);
+  } catch (failure) {
+    if (!stopJudgingWithoutTrial(judge, failure)) return EXIT_FAILED;
+  }
   if (judge.toldToEnd.aborted) return EXIT_OK;
-  const countStart = async () =>
-    settled &&
-    changeOpenTrialOf(settled.taken, judge.dataDir, (open) => ({
-      ...open,
-      timesStarted: open.timesStarted + 1,
-    }));
-  const trial = await judgeOrSayWhyNot(judge, countStart);
   const served = judge.startServe();
   judge.toldToEnd.addEventListener("abort", served.tellToEnd);
-  if (trial !== undefined) await judgeOrSayWhyNot(judge, () => judgeServedVersion(judge, trial, served));
+  if (trial !== undefined) await judgeOrStopWithoutTrial(judge, trial, served);
   const { exitCode } = await served.ended;
   return exitCode;
 }

@@ -1,6 +1,7 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CommitIdSchema } from "@boros/kernel";
+import { SCHEMA_VERSION } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { waitOnTheClockUntil } from "../../testing/clock-wait.ts";
 import { type JudgeBench, prepareJudgeOf } from "../../testing/judge-bench.ts";
@@ -8,6 +9,8 @@ import { openTrialBench, type TrialBench } from "../../testing/trial-bench.ts";
 import { closeTrialOfUpdate, openTrialOfUpdate, replaceTrialOfUpdate } from "../update-trial.ts";
 
 const FAILED = { exitCode: 1, how: "it ended with exit code 1", lastPrinted: "no such module" };
+const NOT_REMOVED =
+  /^boros: the version that starts is not judged: EACCES[^;]*; its trial could not be removed, so the version is ended for the service to start it again: EACCES[^;]*$/;
 const NEWER = CommitIdSchema.parse("c".repeat(40));
 
 let bench: TrialBench;
@@ -37,7 +40,18 @@ function changeTrial(change: object): void {
 function openTrialOfNewerCommit(): void {
   const { dataDir, folder, taken } = bench;
   const limits = { proveWithinMinutes: 3, maxEndsBeforeProof: 0 };
-  openTrialOfUpdate(dataDir, { folder, left: taken, taken: NEWER, limits });
+  openTrialOfUpdate(dataDir, { folder, left: taken, taken: NEWER, limits, tablesOfLeft: 14 });
+}
+
+async function judgeWithLookThatFailsAfter(change: () => void): Promise<number> {
+  const lookThatFails = () => {
+    change();
+    return Promise.reject(new Error("The look broke."));
+  };
+  const running = judging.judge({ looksFromCheapest: [lookThatFails] });
+  await waitOnTheClockUntil(() => judging.told.length === 1);
+  judging.end(FAILED);
+  return running;
 }
 
 const WHY_AFTER_TWO = [
@@ -54,6 +68,8 @@ describe("a version on trial that ends before it proved itself", () => {
       left: bench.left,
       taken: bench.taken,
       limits: { proveWithinMinutes: 7, maxEndsBeforeProof: 1 },
+      tablesOfLeft: SCHEMA_VERSION,
+      judgeBegan: true,
       timesStarted: 1,
       endOfLastStart: { how: "it ended with exit code 1", lastPrinted: "no such module" },
     });
@@ -187,7 +203,7 @@ describe("a trial that cannot be judged", () => {
     expect(bench.trial()).toBeUndefined();
   });
 
-  it("is told and left as it is when its file does not read as a trial, and the version is served", async () => {
+  it("is told and removed when its file does not read as a trial, and the version is served", async () => {
     writeFileSync(file, "{}");
     const running = judging.judge();
     await waitOnTheClockUntil(() => judging.startsCounted.length === 1);
@@ -197,11 +213,11 @@ describe("a trial that cannot be judged", () => {
     expect(judging.told).toEqual([
       "boros: the version that starts is not judged: the file of its trial does not read as one",
     ]);
-    expect(readFileSync(file, "utf8")).toBe("{}");
+    expect(existsSync(file)).toBe(false);
     expect(judging.looked).toEqual([]);
   });
 
-  it("is told when the system does not let its file be read, and the version is served", async () => {
+  it("is told and removed when the system does not let it be read, and the version is served", async () => {
     rmSync(file);
     mkdirSync(file);
     const running = judging.judge();
@@ -212,6 +228,63 @@ describe("a trial that cannot be judged", () => {
     expect(judging.told).toEqual([
       expect.stringMatching(/^boros: the version that starts is not judged: EISDIR/),
     ]);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("is removed when it can be deleted and not written, as on a full disk, so that nothing is held", async () => {
+    mkdirSync(`${file}.${process.pid}.tmp`);
+    const running = judging.judge();
+    await waitOnTheClockUntil(() => judging.startsCounted.length === 1);
+    judging.end({ ...FAILED, exitCode: 8 });
+
+    expect(await running).toBe(8);
+    expect(judging.told).toEqual([
+      expect.stringMatching(/^boros: the version that starts is not judged: EISDIR[^;]*$/),
+    ]);
+    expect(existsSync(file)).toBe(false);
+    expect(judging.looked).toEqual([]);
+  });
+
+  it("starts nothing when it can be neither written nor removed, for the service to start the judge again", async () => {
+    chmodSync(bench.dataDir, 0o500);
+
+    expect(await judging.judge()).toBe(1);
+
+    expect(judging.calls).toEqual([]);
+    expect(judging.told).toEqual([expect.stringMatching(NOT_REMOVED)]);
+    expect(bench.trial()).toMatchObject({ timesStarted: 0 });
+  });
+
+  it("has the version ended when its proof can be neither written nor told by removing it", async () => {
+    judging.wrong.pass = undefined;
+    judging.onLook = () => chmodSync(bench.dataDir, 0o500);
+
+    expect(await judging.judge()).toBe(0);
+
+    expect(judging.calls).toEqual(["started", "ended in time"]);
+    expect(judging.told).toEqual([expect.stringMatching(NOT_REMOVED)]);
+    expect(bench.trial()).toMatchObject({ timesStarted: 1, judgeBegan: true });
+  });
+
+  it("is removed when a look fails outright, and the version goes on", async () => {
+    expect(await judgeWithLookThatFailsAfter(() => {})).toBe(1);
+
+    expect(judging.told).toEqual(["boros: the version that starts is not judged: The look broke."]);
+    expect(judging.calls).toEqual(["started"]);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("is not missed when it was closed by then, and the version goes on", async () => {
+    await judgeWithLookThatFailsAfter(() => closeTrialOfUpdate(bench.dataDir));
+
+    expect(judging.told).toEqual(["boros: the version that starts is not judged: The look broke."]);
+    expect(judging.calls).toEqual(["started"]);
+  });
+
+  it("is left when it is by then the one of a newer commit that the version took", async () => {
+    await judgeWithLookThatFailsAfter(openTrialOfNewerCommit);
+
+    expect(bench.trial()).toMatchObject({ taken: NEWER });
   });
 
   it("is told when it can no longer be written, and the program ends with the code of the version", async () => {
@@ -222,8 +295,6 @@ describe("a trial that cannot be judged", () => {
 
     expect(await judging.judge()).toBe(1);
 
-    expect(judging.told).toEqual([
-      expect.stringMatching(/^boros: the version that starts is not judged: EACCES/),
-    ]);
+    expect(judging.told).toEqual([expect.stringMatching(NOT_REMOVED)]);
   });
 });

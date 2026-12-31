@@ -39,9 +39,11 @@ const TAKING = {
   left: LEFT,
   taken: TAKEN,
   limits: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
+  tablesOfLeft: 14,
 };
 const GIVEN_UP = {
   ...TAKING,
+  judgeBegan: true as const,
   timesStarted: 3,
   endOfLastStart: { how: "it ended with exit code 1", lastPrinted: "no such module\n" },
   givenUp: { why: "It ended 3 times before it proved itself." },
@@ -109,6 +111,15 @@ describe("the trial of an update", () => {
   });
 });
 
+describe("a trial that an older boros wrote", () => {
+  it("is read without the version of the tables and the mark of the judge", () => {
+    const { tablesOfLeft: _tables, judgeBegan: _mark, ...older } = GIVEN_UP;
+    writeFileSync(file, JSON.stringify(older));
+
+    expect(readTrialOfUpdate(dataDir)).toEqual({ kind: "open", trial: older });
+  });
+});
+
 describe("a process that dies as it writes the trial", () => {
   it.each(["the write", "the rename"] as const)("before %s leaves the old one whole", (call) => {
     replaceTrialOfUpdate(dataDir, GIVEN_UP);
@@ -157,6 +168,9 @@ describe("a file that does not read as a trial", () => {
       "allows part of an end",
       JSON.stringify({ ...written, limits: { ...written.limits, maxEndsBeforeProof: 0.5 } }),
     ],
+    ["names no version of the tables", JSON.stringify({ ...written, tablesOfLeft: 0 })],
+    ["names part of a version of the tables", JSON.stringify({ ...written, tablesOfLeft: 1.5 })],
+    ["says that no judge began", JSON.stringify({ ...written, judgeBegan: false })],
     ["does not say how often it was started", JSON.stringify(withoutStarts)],
     ["was started less than no times", JSON.stringify({ ...written, timesStarted: -1 })],
     ["was started part of a time", JSON.stringify({ ...written, timesStarted: 0.5 })],

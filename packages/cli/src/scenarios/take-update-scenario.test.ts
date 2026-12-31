@@ -8,6 +8,7 @@ import {
   ProjectConfigSchema,
   ServiceSchema,
 } from "@boros/application";
+import { SCHEMA_VERSION } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, submit } from "../commands/commands.ts";
 import { compose } from "../commands/compose.ts";
@@ -172,6 +173,7 @@ describe("a boros that serves and follows its own trunk", () => {
           left: running,
           taken: tried,
           limits: { proveWithinMinutes: 20, maxEndsBeforeProof: 4 },
+          tablesOfLeft: SCHEMA_VERSION,
           timesStarted: 0,
         },
       });

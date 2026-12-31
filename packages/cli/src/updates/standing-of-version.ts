@@ -12,7 +12,7 @@ export type StandingOfVersion =
 type TrialOrWhyUnread =
   Exclude<TrialRead, { kind: "unreadable" }> | { readonly kind: "unreadable"; readonly why: string };
 
-function readTrialOrWhyUnread(dataDir: string): TrialOrWhyUnread {
+export function readTrialOrWhyUnread(dataDir: string): TrialOrWhyUnread {
   try {
     const read = readTrialOfUpdate(dataDir);
     if (read.kind !== "unreadable") return read;

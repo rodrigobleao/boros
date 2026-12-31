@@ -1,19 +1,24 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { Server as HttpServer } from "node:http";
 import { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type FakeEnding,
+  FakeInbox,
   oneStep,
   plan,
   stream,
   TEST_POLICY,
+  TEST_PROJECT,
   type TestApplication,
   testApplication,
+  waitingRequest,
 } from "@boros/application/testing";
 import { PolicySchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOCK } from "../../commands/compose.ts";
+import { READING_EVERY_MS } from "../../shared/readings.ts";
 import { readWhenLastPassEndedWell } from "../last-good-pass.ts";
 import { type Serving, serve } from "../serve.ts";
 import { Wakes } from "../wakes.ts";
@@ -106,5 +111,47 @@ describe("the passes of a boros that serves, when nothing is asked and nothing i
     expect(wake).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(lastGoodPassAfterStart()).toBe(PACE_MS);
+  });
+});
+
+describe("a boros that serves, by a clock that the test moves", () => {
+  it("works at once on what a reading took in, before anything else wakes it", async () => {
+    const inbox = new FakeInbox();
+    const app = testApplication({ clock: CLOCK, inbox });
+    serving = await serve(
+      app,
+      dataDir,
+      { tokens: [] },
+      "127.0.0.1:0",
+      READING_EVERY_MS,
+      undefined,
+      10 * READING_EVERY_MS,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
+
+    await vi.advanceTimersByTimeAsync(READING_EVERY_MS - 1);
+    expect(app.world.requests).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.world.requests).not.toEqual([]);
+  });
+
+  it("is closed only once its server let go of every connection", async () => {
+    vi.spyOn(HttpServer.prototype, "close").mockImplementation(function (this: HttpServer, onClosed) {
+      setTimeout(() => onClosed?.(), PACE_MS);
+      return this;
+    });
+    const { open } = await serveUnderLimit();
+    let isClosed = false;
+    const closing = open.close().then(() => {
+      isClosed = true;
+    });
+    serving = undefined;
+
+    await vi.advanceTimersByTimeAsync(PACE_MS - 1);
+    expect(isClosed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await closing;
+    expect(isClosed).toBe(true);
   });
 });

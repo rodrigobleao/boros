@@ -160,31 +160,49 @@ describe("a version given up when nothing can move", () => {
     },
   );
 
-  it("leaves the verdict in the trial when the mark cannot be written", async () => {
+  it("has its trial closed also when that cannot be kept, and the owner is told all of it", async () => {
     rmSync(bench.previous, { recursive: true });
-    const mark = join(bench.dataDir, "unproven-version.json");
-    mkdirSync(mark);
+    mkdirSync(join(bench.dataDir, "unproven-version.json"));
     const running = judging.judge();
     await waitOnTheClockUntil(() => judging.told.length === 1);
-    judging.end(FAILED);
-    await running;
 
-    expect(judging.told).toEqual([
-      expect.stringMatching(/^boros: the version that starts is not judged: EISDIR/),
-    ]);
-    expect(bench.trial()?.givenUp).toEqual({ why: "It did not prove itself in 7 minutes.\nNo pass." });
-
-    rmSync(mark, { recursive: true });
-    const again = judging.judge();
-    await waitOnTheClockUntil(() => judging.startsCounted.length === 2);
-    judging.end(FAILED);
-    await again;
-
-    expect(judging.calls).toEqual(["started", "went back", "went back", "started"]);
     expect(bench.trial()).toBeUndefined();
-    expect(readUnprovenVersion(bench.dataDir)).toMatchObject({
-      kind: "kept",
-      unproven: { commit: bench.taken },
+    expect(judging.calls).toEqual(["started", "went back"]);
+    const [first = "", ...others] = judging.told.join("").split("\n");
+    expect(first).toMatch(
+      /^boros: commit .* could not be put back: .* can read now; that it did not prove itself could not be kept in the data folder: EISDIR/,
+    );
+    expect(others).toEqual([
+      "What was wrong with it:",
+      "  It did not prove itself in 7 minutes.",
+      "  No pass.",
+    ]);
+    judging.end(FAILED);
+    expect(await running).toBe(1);
+  });
+});
+
+describe("a version given up for the previous one", () => {
+  it("is ended before its trial is closed, so that it never works on what goes back", async () => {
+    const ended = Promise.withResolvers<typeof FAILED>();
+    const verdictsOnceTold: unknown[] = [];
+
+    await judging.judge({
+      startServe: () => ({
+        pid: 4_000_001,
+        ended: ended.promise,
+        tellToEnd: () => {},
+        endInTime: () => {
+          setImmediate(() => {
+            verdictsOnceTold.push(bench.trial()?.givenUp);
+            ended.resolve(FAILED);
+          });
+        },
+      }),
     });
+
+    expect(verdictsOnceTold).toEqual([{ why: "It did not prove itself in 7 minutes.\nNo pass." }]);
+    expect(bench.trial()).toBeUndefined();
+    expect(judging.told).toHaveLength(1);
   });
 });

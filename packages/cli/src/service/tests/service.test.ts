@@ -271,7 +271,10 @@ describe("service remove", () => {
     run("install");
     bench.said = [];
     expect(run("remove")).toBe(EXIT_OK);
-    expect(bench.calls().at(-1)).toBe(`bootout gui/${UID}/${SERVICE_LABEL}`);
+    expect(bench.calls().slice(-2)).toEqual([
+      `bootout gui/${UID}/${SERVICE_LABEL}`,
+      `print gui/${UID}/${SERVICE_LABEL}`,
+    ]);
     expect(existsSync(AGENT())).toBe(false);
     expect(bench.said).toEqual(["the service is removed"]);
     bench.said = [];

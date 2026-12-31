@@ -76,6 +76,7 @@
     "packages/cli/src/doctor/tests/doctor-parts.test.ts",
     "packages/cli/src/commands/tests/doctor-rehearse-scenario.test.ts",
     "packages/cli/src/scenarios/flaky-gate-scenario.test.ts",
+    "packages/cli/src/scenarios/held-version-scenario.test.ts",
     "packages/cli/src/history/tests/history-scenario.test.ts",
     "packages/cli/src/scenarios/improve-scenario.test.ts",
     "packages/cli/src/installation/tests/issues-scenario.test.ts",

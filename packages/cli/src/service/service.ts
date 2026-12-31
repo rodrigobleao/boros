@@ -15,7 +15,7 @@ import {
   copyLauncherInto,
   isStartedThroughLauncher,
 } from "./service-launcher-copy.ts";
-import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
+import { listenAddressOf, logFileOf, propertyList, serviceFilesOf, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
@@ -106,9 +106,10 @@ function target(machine: Machine): string {
   return `gui/${machine.uid}/${SERVICE_LABEL}`;
 }
 
-/** Asks launchd to unload the agent, and answers what it said. */
-function unload(machine: Machine): Run {
-  return launchctl(machine, ["bootout", target(machine)]);
+function unloadAgentUntilForgotten(machine: Machine): Run {
+  const unloaded = launchctl(machine, ["bootout", target(machine)]);
+  if (unloaded.status === 0) waitUntilForgotten(machine);
+  return unloaded;
 }
 
 /** Whether launchd refused to unload. An agent that was not loaded is what a first install and a second removal find. */
@@ -203,10 +204,8 @@ function install(machine: Machine, settings: ServiceSettings): number {
       logFile: join(dataDir, SERVICE_LOG_FILE),
     }),
   );
-  const unloaded = unload(machine);
+  const unloaded = unloadAgentUntilForgotten(machine);
   if (refused(unloaded)) return fail(machine, "could not unload the service", unloaded);
-  // Only an agent that was there can still be ending.
-  if (unloaded.status === 0) waitUntilForgotten(machine);
   closeTrialOfUpdate(dataDir);
   forgetUnprovenVersion(dataDir);
   const failedToLoad = load(machine, file);
@@ -215,11 +214,12 @@ function install(machine: Machine, settings: ServiceSettings): number {
   return EXIT_OK;
 }
 
-function remove(machine: Machine): number {
+function removeService(machine: Machine, settings: ServiceSettings): number {
   const file = agentFile(machine);
-  const unloaded = unload(machine);
+  const unloaded = unloadAgentUntilForgotten(machine);
   if (refused(unloaded)) return fail(machine, "could not unload the service", unloaded);
   const was = existsSync(file);
+  closeTrialOfUpdate(was ? serviceFilesOf(readFileSync(file, "utf8")).dataDir : resolve(settings.dataDir));
   rmSync(file, { force: true });
   machine.say(was ? "the service is removed" : "there was nothing to remove");
   return EXIT_OK;
@@ -298,5 +298,5 @@ export function service(action: string | undefined, settings: ServiceSettings, m
     return EXIT_FAILED;
   }
   if (action === "install") return install(machine, settings);
-  return action === "remove" ? remove(machine) : status(machine);
+  return action === "remove" ? removeService(machine, settings) : status(machine);
 }

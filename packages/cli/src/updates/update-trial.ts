@@ -23,6 +23,8 @@ const TrialOfUpdateSchema = z
     left: CommitIdSchema,
     taken: CommitIdSchema,
     limits: LimitsOfTrialSchema,
+    tablesOfLeft: z.number().int().positive().optional(),
+    judgeBegan: z.literal(true).optional(),
     timesStarted: z.number().int().nonnegative(),
     endOfLastStart: EndOfLastStartSchema.optional(),
     givenUp: VerdictToGiveUpSchema.optional(),
@@ -45,7 +47,7 @@ export function replaceTrialOfUpdate(dataDir: string, trial: TrialOfUpdate): voi
 
 export function openTrialOfUpdate(
   dataDir: string,
-  taking: Pick<TrialOfUpdate, "folder" | "left" | "taken" | "limits">,
+  taking: Required<Pick<TrialOfUpdate, "folder" | "left" | "taken" | "limits" | "tablesOfLeft">>,
 ): void {
   replaceTrialOfUpdate(dataDir, { ...taking, timesStarted: 0 });
 }
@@ -85,4 +87,8 @@ export function changeOpenTrialOf(
 
 export function closeOpenTrialOf(taken: CommitId, dataDir: string): void {
   if (findOpenTrialOf(taken, dataDir) !== undefined) closeTrialOfUpdate(dataDir);
+}
+
+export function removeTrialWhateverItHolds(dataDir: string): void {
+  rmSync(pathOfTrialIn(dataDir), { recursive: true, force: true });
 }

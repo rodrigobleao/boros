@@ -269,7 +269,7 @@ export {
   type OpenIssuesListed,
   START_OF_MARK_OF_BOROS,
 } from "./service/open-issues.ts";
-export { type Passes, runUntilIdle, type WakeTimer } from "./service/run.ts";
+export { type Passes, readWorkAsPassWould, runUntilIdle, type WakeTimer } from "./service/run.ts";
 export {
   type Running,
   type Service,

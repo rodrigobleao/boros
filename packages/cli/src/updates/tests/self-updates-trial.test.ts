@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type WorkStore, workUntilTold } from "@boros/application";
 import { handClock, testApplication } from "@boros/application/testing";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import { SCHEMA_VERSION } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UPDATE_TRIAL_FILE } from "../../constants.ts";
 import { openUpdateBench, putFileAt, type UpdateBench } from "../../testing/update-bench.ts";
@@ -96,6 +97,7 @@ function trialOf(taken: CommitId) {
     left: running,
     taken,
     limits: { proveWithinMinutes: 7, maxEndsBeforeProof: 1 },
+    tablesOfLeft: SCHEMA_VERSION,
     timesStarted: 0,
   };
 }
@@ -119,7 +121,7 @@ function stagesOfTaking(taken: CommitId) {
 }
 
 describe("the trial that a taking opens", () => {
-  it("holds the folder, both commits and the limits of the policy, and says that it was never started", async () => {
+  it("holds the folder, both commits, the limits of the policy and the version of the tables, and says that it was never started", async () => {
     const { tried, updates } = await leaveCopyReady();
     expect(readTrialOfUpdate(bench.dataDir)).toEqual({ kind: "none" });
 
@@ -145,6 +147,7 @@ describe("the trial that a taking opens", () => {
     const { tried, updates } = await leaveCopyReady();
     replaceTrialOfUpdate(bench.dataDir, {
       ...trialOf(UNRELATED),
+      judgeBegan: true,
       timesStarted: 2,
       endOfLastStart: { how: "it ended with exit code 1", lastPrinted: "no such module" },
       givenUp: { why: "It ended 2 times before it proved itself." },

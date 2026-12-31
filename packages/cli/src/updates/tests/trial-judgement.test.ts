@@ -211,6 +211,19 @@ describe("a look at a version on trial", () => {
 });
 
 describe("a signal to end", () => {
+  it("in the first start leaves the mark that a judge began, which was there before the version", async () => {
+    judging.wrong.api = "No answer.";
+    judging.onLook = () => {
+      expect(bench.trial()).toMatchObject({ judgeBegan: true, timesStarted: 1 });
+      judging.tellToEnd();
+    };
+
+    expect(await judging.judge()).toBe(0);
+
+    expect(judging.looked.length).toBeGreaterThan(0);
+    expect(bench.trial()).toMatchObject({ judgeBegan: true, timesStarted: 0 });
+  });
+
   it("is handed to the version, whose ending is kept and not counted, whatever the starts before", async () => {
     judging.wrong.api = "No answer.";
     endAtWait(1, 1);
@@ -225,6 +238,7 @@ describe("a signal to end", () => {
     expect(judging.startsCounted).toEqual([1, 2]);
     expect(judging.calls).toEqual(["started", "started", "told to end"]);
     expect(bench.trial()).toMatchObject({
+      judgeBegan: true,
       timesStarted: 1,
       endOfLastStart: { how: "it ended with exit code 0", lastPrinted: "closed" },
     });
@@ -248,5 +262,6 @@ describe("a signal to end", () => {
 
     expect(judging.calls).toEqual([]);
     expect(bench.trial()).toMatchObject({ timesStarted: 0 });
+    expect(bench.trial()?.judgeBegan).toBeUndefined();
   });
 });

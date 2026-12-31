@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type InstallationRecord, recordMoveOfRuntime } from "@boros/application";
 import { type CommitId, CommitIdSchema, InstantSchema } from "@boros/kernel";
-import { SqliteStore } from "@boros/store-sqlite";
+import { SCHEMA_VERSION, SqliteStore } from "@boros/store-sqlite";
 import { DATABASE_FILE, UPDATE_TRIAL_FILE } from "../constants.ts";
 import { DATA_FOLDER_MODE } from "../installation/folders.ts";
 import type { InstallationNamed } from "../installation/installation-flags.ts";
@@ -80,7 +80,7 @@ export async function openTrialBench(
   const store = openStore();
   await recordMoveOfRuntime({ store }, { left, taken, at: MOVED_AT });
   store.close();
-  openTrialOfUpdate(dataDir, { folder, left, taken, limits });
+  openTrialOfUpdate(dataDir, { folder, left, taken, limits, tablesOfLeft: SCHEMA_VERSION });
   return {
     root,
     dataDir,

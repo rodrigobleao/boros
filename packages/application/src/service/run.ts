@@ -228,6 +228,16 @@ export async function runUntilIdle(
   return ROOM;
 }
 
+export function readWorkAsPassWould({
+  store,
+  troubles,
+}: Pick<Application, "store" | "troubles">): Promise<void> {
+  return store.transaction(async (tx) => {
+    const open = await readOpenStreams(tx, troubles);
+    await readWhatMayGoOn(tx, open, NOTHING_UNDER_WAY);
+  });
+}
+
 function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: EffectsUnderWay) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {

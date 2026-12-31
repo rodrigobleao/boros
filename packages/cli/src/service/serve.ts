@@ -8,15 +8,17 @@ import {
   Closing,
   giveUpLongWaitsOnClosing,
   recordStartOfBoros,
+  type Shift,
   saidBy,
   subjectOfMomentaryTroubles,
   workUntilTold,
 } from "@boros/application";
-import { InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
+import { type CommitId, InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "../backups/daily-backups.ts";
 import { EXIT_TO_RUN_TAKEN_UPDATE, VERSION } from "../constants.ts";
-import { READING_EVERY_MS, Readings } from "../shared/readings.ts";
+import { type Paced, READING_EVERY_MS, Readings } from "../shared/readings.ts";
+import { findTrialThatHoldsVersion } from "../updates/held-version.ts";
 import {
   followTrunkWhileServing,
   type TakenUpdate,
@@ -26,6 +28,7 @@ import {
 import { DAILY_READING_LOOK_EVERY_MS, DailyReadings } from "./daily-readings.ts";
 import { takeDataFolderToWork } from "./data-folder-at-work.ts";
 import { recordFirstPassThatEndedWell } from "./first-pass.ts";
+import { workOnceTrialCloses } from "./hold-on-trial.ts";
 import { ISSUES_LOOK_EVERY_MS, IssueReadings } from "./issue-readings.ts";
 import { keepWhenLastPassEndedWell } from "./last-good-pass.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
@@ -141,12 +144,15 @@ export async function serve(
   followedTrunk?: TrunkFollowedWhileServing,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
+  const running = composed.startConditions?.borosCommit;
+  const trial = findTrialThatHoldsVersion(running, dataDir);
+  let isHeld = trial !== undefined;
   const dataFolder = await takeDataFolderToWork(composed, dataDir);
   const closing = new Closing();
   const app = giveUpLongWaitsOnClosing(composed, closing);
   const wakes = new Wakes();
   const watch = new Watch(app, watching);
-  const start = { version: VERSION, commit: app.startConditions?.borosCommit, at: app.clock.now() };
+  const start = { version: VERSION, commit: running, at: app.clock.now() };
   const server = createApi({
     app,
     access: new TokenAccess(access, app.clock),
@@ -154,6 +160,7 @@ export async function serve(
     commit: start.commit,
     since: start.at,
     lastPassEndedAt: () => watch.passesSoFar().lastEndedAt,
+    takesOrders: () => !isHeld,
     onWork: () => wakes.wake(),
     // Whoever asked is told nothing of why, so each request that failed is said: its trouble is
     // over as soon as it is answered, and the next one is another.
@@ -163,7 +170,7 @@ export async function serve(
   });
   const shelvings = new Shelvings(app);
   const door = Promise.withResolvers<Serving>();
-  const runtimeServed = { running: start.commit, dataDir };
+  const runtimeServed = { running, dataDir };
   const following = followedTrunk && followTrunkWhileServing(app, runtimeServed, followedTrunk);
   const restartToRunTakenCopy = async ({ whyBorosEnds }: TakenUpdate): Promise<undefined> => {
     const { close } = await door.promise;
@@ -171,54 +178,50 @@ export async function serve(
     // why: closing waits for the work to end, and the work waits for this moment of it; held by "ends when it takes a new version, once its work ended and the lock is free"
     void close().finally(() => watching.ending.end(EXIT_TO_RUN_TAKEN_UPDATE));
   };
-  const working: Promise<void> = workUntilTold(app, {
-    // The door opens once what a boros that died left under way is ended, and before the work.
-    before: async () => {
-      await recordStartOfBoros(app, start);
-      const url = await listening(server, host, port);
-      // What is asked of the projects outside boros is read now and then, and wakes the work.
-      const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
-      const turns = new ReadingsInTurn(app);
-      const dailyReadings = new DailyReadings(app, turns).lookEvery(dailyReadingLookEveryMs);
-      const issueReadings = new IssueReadings(app, turns).lookEvery(issuesLookEveryMs);
-      // And what another process wrote to the store, which nothing else would tell this one.
-      const logWatch = watchTheLog(app, watchingEveryMs, () => wakes.wake());
-      const { keepCount } = app.policy.backup;
-      const backups =
-        keepCount > 0 ? new DailyBackups(app, dataDir, keepCount).every(backupLookEveryMs) : undefined;
-      const trunkLooks = following?.startLooks(() => wakes.wake());
-      const stopWakesWithinHealthLimit = startWakesWithinHealthLimit(wakes, app.policy.health.passMinutes);
-      // The watch of the passes starts with the work: what the start of boros waits for is not a pass.
-      watch.start();
-      door.resolve({
-        url,
-        passes: () => watch.passesSoFar(),
-        close: async () => {
-          closing.beginClosing();
-          stopWakesWithinHealthLimit();
-          const endings = [
-            working,
-            readings.stop(),
-            dailyReadings.stop(),
-            issueReadings.stop(),
-            logWatch.stop(),
-            backups?.stop(),
-            trunkLooks?.stop(),
-            new Promise((resolve) => server.close(resolve)),
-          ];
-          wakes.close();
-          server.closeAllConnections();
-          try {
-            await Promise.all(endings);
-          } finally {
-            await Promise.allSettled(endings);
-            await dataFolder.giveBack();
-            // Last, since what closing waits for may be stuck too, and then only the watch ends the process.
-            watch.stop();
-          }
-        },
-      });
-    },
+  let besideWork: readonly Paced[] = [];
+  let stopWakesWithinHealthLimit = () => {};
+  const startUsualWork = () => {
+    if (closing.hasBegun()) return;
+    isHeld = false;
+    const wakeWork = () => wakes.wake();
+    const turns = new ReadingsInTurn(app);
+    const { keepCount } = app.policy.backup;
+    besideWork = [
+      new Readings(app).every(readingEveryMs, wakeWork),
+      new DailyReadings(app, turns).lookEvery(dailyReadingLookEveryMs),
+      new IssueReadings(app, turns).lookEvery(issuesLookEveryMs),
+      watchTheLog(app, watchingEveryMs, wakeWork),
+      ...(keepCount > 0 ? [new DailyBackups(app, dataDir, keepCount).every(backupLookEveryMs)] : []),
+      ...(following ? [following.startLooks(wakeWork)] : []),
+    ];
+    stopWakesWithinHealthLimit = startWakesWithinHealthLimit(wakes, app.policy.health.passMinutes);
+    watch.start();
+  };
+  const closeOnceWorkEnded = async () => {
+    closing.beginClosing();
+    stopWakesWithinHealthLimit();
+    const serverClosed = new Promise((resolve) => server.close(resolve));
+    const endings = [working, ...besideWork.map((paced) => paced.stop()), serverClosed];
+    wakes.close();
+    server.closeAllConnections();
+    try {
+      await Promise.all(endings);
+    } finally {
+      await Promise.allSettled(endings);
+      await dataFolder.giveBack();
+      // why: what closing waits for may be stuck too, and then only the watch ends the process; held by "goes on watching while it closes, so that a boros stuck as it closes ends itself too"
+      watch.stop();
+    }
+  };
+  const openApi = async (): Promise<Serving> => {
+    await recordStartOfBoros(app, start);
+    return {
+      url: await listening(server, host, port),
+      passes: () => watch.passesSoFar(),
+      close: closeOnceWorkEnded,
+    };
+  };
+  const shiftOfUsualWork: Omit<Shift, "before"> = {
     wait: (ms) => wakes.wait(ms),
     asked: () => wakes.asked(),
     startWakeTimer,
@@ -228,9 +231,28 @@ export async function serve(
       app,
       dataDir,
     ),
-    // A boros that serves goes on after a failure of its work, which is told as a trouble.
     afterFailure: "goesOn",
-  });
+  };
+  const workFromTheStart = () =>
+    workUntilTold(app, {
+      ...shiftOfUsualWork,
+      before: async () => {
+        const serving = await openApi();
+        startUsualWork();
+        door.resolve(serving);
+      },
+    });
+  const workOnTrial = async (commit: CommitId) => {
+    door.resolve(await openApi());
+    const { ending } = watching;
+    const waitForNextLook = (ms: number) => wakes.wait(ms);
+    const { holder } = dataFolder;
+    const version = { app, closing, running: commit, dataDir, holder, ending, waitForNextLook };
+    await workOnceTrialCloses(version, () =>
+      workUntilTold(app, { ...shiftOfUsualWork, before: startUsualWork }),
+    );
+  };
+  const working: Promise<void> = trial === undefined ? workFromTheStart() : workOnTrial(trial.taken);
   working.catch(door.reject);
   try {
     return await door.promise;

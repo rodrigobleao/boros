@@ -30,6 +30,15 @@ export function keepUnprovenVersion(dataDir: string, unproven: UnprovenVersion):
   writeWhole(pathOfUnprovenVersionIn(dataDir), unproven);
 }
 
+export function keepUnprovenVersionOrDescribeFailure(dataDir: string, unproven: UnprovenVersion): string {
+  try {
+    keepUnprovenVersion(dataDir, unproven);
+    return "";
+  } catch (failure) {
+    return `; that it did not prove itself could not be kept in the data folder: ${saidBy(failure)}`;
+  }
+}
+
 export function forgetUnprovenVersion(dataDir: string): void {
   rmSync(pathOfUnprovenVersionIn(dataDir), { force: true });
 }

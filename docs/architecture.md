@@ -340,6 +340,7 @@ It does four things, and each rule below is written there once.
 
 - **Work until told to stop.**
   boros ends what a boros that died left under way and the processes that jobs that are over left running, then takes up again the streams that a part of boros stopped and that this version changed, as "Stopping a stream, and taking it up again" says, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
+  A `boros serve` that is held by the trial of its version opens its door first, and all of this comes once the trial is closed.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
   The entry point also hands in the timer of the next wake, which ends a wait on effects under way too: a stream that stopped for a reason outside its work is taken up again at its instant, also while the run of another stream goes on.
   A timer whose wait ended for another reason is let go, so that none keeps the process alive once the work is over.
@@ -448,6 +449,7 @@ The port in the header is not compared, and a proxy in front of boros sends a ho
 - **A boros that is told to hold its work takes no order through the API.**
   Whoever creates the API may hand it `takesOrders`, which is asked at each request: while it answers no, every operation that the list of routes says `records` something is answered 503, of the kind `version-on-trial`, with `Retry-After` and nothing recorded, once who is asking and the project are known.
   Every reading, the feed, `/healthz` and the document answer as always, and the same request is taken as soon as orders are; left out, they always are.
+  `boros serve` hands it, and answers no while a version on trial is held, as the paragraphs on the updates of boros say.
 
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the program of the vendor.
   Readings asked together share one program, and one that the program does not answer in half a minute fails, and that program and everything it started are ended.
@@ -2658,8 +2660,8 @@ So a record may be of a move that did not happen, since boros died before the re
 Trying again records again, and each move is a record of its own.
 A look at the trunk may go on while the record is written: when it leaves no copy of that same commit ready, nothing is renamed.
 Then the trial of the new version is opened: it is written, before the first rename, in the file `update-trial.json` of the data folder, so that no version just taken can run in the folder of boros without its trial.
-It holds that folder, the commit that is left, the one that is taken, the two limits of `updateTrial` as the policy gave them at that moment, and how many times that version was started, which is none.
-It has room for two facts that come later: how the last start ended, with the last of what it printed, and the verdict that the version is to be given up, with why.
+It holds that folder, the commit that is left, the one that is taken, the two limits of `updateTrial` as the policy gave them at that moment, the version of the tables of the store that the commit left reads, and how many times that version was started, which is none.
+It has room for three facts that come later: that a judge began on the version, how the last start ended, with the last of what it printed, and the verdict that the version is to be given up, with why.
 The two limits are `proveWithinMinutes`, the minutes that a version just taken has to prove itself after a start, fifteen unless the policy says otherwise and from one to a day, and `maxEndsBeforeProof`, how many times its process may end before it did, two unless the policy says otherwise and from none to ten.
 The trial is a file and not a record of the store, since the new version may have changed the store, and it holds the limits so that whoever judges that version has no policy file to read.
 Only the launcher of the service and the judge of a version on trial, both below, act on it, so of a boros that was started by hand, or by a service installed before there was a launcher, no version is judged, whatever the two limits say.
@@ -2701,19 +2703,20 @@ It is given the folder of boros and the flags of `serve`.
 It starts `serve` of that folder with them, as its child, passes on what that prints, hands it a signal to end as `SIGTERM`, and ends with its exit code, or with the one that a shell gives when a signal ended it.
 Once the version ended, the judge waits for its output to close for no longer than a second, since a process that the version left running may hold it open.
 Everything that the judge needs to go on is in the trial, since it may be killed at any point.
-Before it starts the version it counts the start there, and when the version ends it keeps there how it ended and the last that it printed, at most `MAX_LAST_PRINTED_CHARS` characters, with a mark in place of a line that holds a key.
+Before it starts the version it counts the start there and marks that a judge began, and when the version ends it keeps there how it ended and the last that it printed, at most `MAX_LAST_PRINTED_CHARS` characters, with a mark in place of a line that holds a key.
 The version proved itself when three things hold in one look of one same start: the file `first-pass.json` names the child, `GET /healthz` answers at the address of `serve`, and the version's own `boros doctor --json`, given the flags of `serve`, ends with 0 with an answer that can be read and finds nothing wrong.
 It looks every ten seconds, from the cheapest of the three on, so the doctor runs only when the other two hold.
 The trial is then closed, and the judge only waits for the child from there on: a version that proved itself is never given up, whenever it ends.
 When `proveWithinMinutes` have passed since this start, the judge looks once more, at all three, before it gives the version up: a machine that slept past the limit gave the version no time.
 When the version ends before it proved itself, the judge ends too, for the service to start it again, and gives the version up when its starts are more than `maxEndsBeforeProof`.
-An end that a signal to the judge asked for takes its start back from the count; any other end counts, as when `boros stop` ends the version.
+An end that a signal to the judge asked for takes its start back from the count, and leaves the mark that a judge began; any other end counts, as when `boros stop` ends the version.
 Giving up writes the verdict in the trial first, with what was wrong: which of the three did not hold, with the findings of the doctor, or how the version ended and the last that it printed.
-Then the judge goes back with `goBackToPreviousVersion`, at the stage `trial`, closes the trial, says on its error output which commit was given up, which one runs again and what was wrong, and ends the child.
+Then the judge goes back with `goBackToPreviousVersion`, at the stage `trial`, ends the child, closes the trial once it ended, and says on its error output which commit was given up, which one runs again and what was wrong.
+The child ends before the trial is closed, since a version that is held, below, takes the closing for leave to work.
 The runs and the gates under way are not touched, and the next boros finds them again.
 When nothing can move, as when the previous version is missing or at another commit, when its doctor refuses, when it cannot open the store as the new version left it, or when a rename fails, the version on trial stays the one that runs; that is said once, with both reasons, and the trial is closed.
 Right before the trial is closed, the judge then keeps in another file of the data folder, `unproven-version.json`, that this commit did not prove itself and still runs: the commit, what was wrong with it, why the previous version could not be put back, and since when.
-The mark is written first, so a judge that dies between the two leaves the verdict in the trial, for the next start to settle, or the mark, and never neither; when the mark cannot be written, the trial stays given up.
+The mark is written first, so a judge that dies between the two leaves the verdict in the trial, for the next start to settle, or the mark, and never neither; when the mark cannot be written, the trial is closed all the same and why is said with the two reasons.
 It is no trial, so the launcher and the judge do not read it, and the next start neither judges that version again nor tries to go back.
 It speaks of that one commit and says nothing of any other that runs later, and it is kept until another version has taken its place, with a trial of its own, or until `boros service install`.
 Opening that trial does not clear it, and only the end of the renames does: when a rename fails, or boros dies before them, the version marked goes on running and its mark stays.
@@ -2726,8 +2729,25 @@ A judge that is started with no launcher before it, and finds the folder gone, f
 The trial is closed right before the owner is told, so nothing is told twice, and of a judge that is killed between the two only the summary knows, as with a refusal.
 A trial of a commit that the folder is no longer at, with no verdict, is closed without a word, as after `boros put-back`; a folder whose commit cannot be read is judged on.
 The judge writes over no trial of another commit: the version on trial may itself take a newer one, which opens a new trial, and end with 5.
-When the trial cannot be read or written, the judge says so and leaves the file, and the version is served all the same without a judgement.
+A judge that stops judging, for whatever failure, as when the trial cannot be read or written, says so and removes the trial, whatever its file holds unless that is by then the trial of a newer commit, and the version is served all the same without a judgement.
+When it cannot remove it either, it ends the version, or does not start it, for the service to start it again: a version that is held would else wait for a judge that is gone.
 Its rules are in `trial-judgement.ts` of `packages/cli/src/updates`, which is handed the looks, the child and the clock.
+
+A version on trial that changed the tables of the store takes no order and starts no work before it proved itself.
+What is recorded on changed tables cannot be kept if the previous version comes back, since an older boros refuses a newer database, so nothing is taken before the proof and there is nothing to lose; the closing of the trial is one step on the disk that parts the two.
+A version is held while the trial that is open is its own, a judge began on it, and it names tables older than the ones this version reads: `findTrialThatHoldsVersion`, in `packages/cli/src/updates/held-version.ts`, is the one that says so.
+A trial of an older boros, which names no tables, holds nothing, and neither does one that no judge began, as of a boros started by hand, nor an update that changed no table, which works at once.
+The tables of the database are not asked, since they are new already when the version is started again during its trial, and it is held then too.
+A held `boros serve` opens the store, takes the lock of the data folder, records its start and opens its API, which answers readings and refuses orders.
+It does nothing else: it carries out no effect, ends no run or gate left under way, takes up no stream, reads no issue and no check outside, sends no notice, takes no daily reading and no backup, and does not look at the trunk; the store gets its start and its open troubles alone.
+In place of a pass it reads the open streams and the effects that wait, as a pass would, and then writes `first-pass.json`, so the three looks of the judge are the same, also of a judge of an earlier version.
+When that reading fails the file is not written, why is told as a trouble, and it is read again a second later.
+It looks at the trial every second, and once the trial is closed, which says that it proved itself or that nothing goes back, the same process begins its usual work and then takes orders; a verdict to give it up keeps it held.
+Work that cannot begin by then ends the process, for the service to start it again with no trial.
+A trial that cannot be read is not taken for one that is closed: a held version stays held, and a boros that starts and cannot read whether it is on trial does not start, and says why.
+When the hold begins and when it ends is said once on the error output, and the hold is no pass, so the watch of the passes does not count it.
+A held version that is told to end closes like any other.
+Only the API is held: a command such as `boros submit` writes to the store past it, also during a trial.
 
 What launchd starts is neither boros nor the judge, but the launcher of the service, one small file that `boros service install` copies from `packages/cli/src/service/service-launcher.ts` into the data folder, as `service-launcher.mts`.
 It is the part that stands outside the code that was taken, and it is in the data folder and not in the folder of boros because launchd starts a path: while the folder of boros is replaced that path is gone for a moment, and a kill right then would leave nothing to start.
@@ -2745,6 +2765,7 @@ A `SIGTERM` or a `SIGINT` to the launcher is handed to the program it started, a
 The launcher is replaced whole, by a rename, since launchd may start the old one meanwhile.
 The copy in a data folder is older than the versions it starts, since only `boros service install` replaces it: the path and the arguments of the judge, the path of the command line and the name of the trial file are a promise between versions, and `packages/cli/src/service/tests/service-launcher.test.ts` holds them as written text.
 `boros service install` also closes a trial that is open, and clears the mark of a version that did not prove itself, once the old service has ended: the owner chose the version it is run from.
+`boros service remove` closes it too, in the data folder that the service names, once the old service has ended: no judge is started after it, and a version held by that trial would wait for ever when it is started by hand.
 A service that was installed before there was a launcher goes on as it did, with nothing that goes back by itself, until `boros service install` is run again with the same options.
 `boros doctor` warns of it and never calls it wrong, since a doctor that finds something wrong would refuse every update of such an installation.
 
@@ -2960,6 +2981,7 @@ A pass that failed does not count, also when only its idle moment or its reading
 One that ends as boros closes does not count either, so a boros that is told to close before a pass of its work ended well leaves no such file.
 The file is replaced whole, and one that an earlier process left names that process, so it is never taken for the one of the boros that serves now.
 When it cannot be written, that is told as a trouble and stops no work, and the next pass that ends well tries again.
+A version that is held by its trial makes no pass, and writes the file once it has read the work that waits.
 It is for whoever judges from outside whether a version just taken works, with no token for `GET /v1/service`; `/healthz`, which every program of the machine may ask, says nothing of the passes.
 That judge may be an older boros than the one that writes the file, so its name and its text are a promise between versions, and `packages/cli/src/service/tests/first-pass.test.ts` holds both as written text.
 The judge of a version on trial reads it, as the paragraphs on the updates of boros say.

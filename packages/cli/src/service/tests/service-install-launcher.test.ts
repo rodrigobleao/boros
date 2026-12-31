@@ -13,6 +13,14 @@ import { logFileOf, programArgumentsOf, serviceFilesOf } from "../service-plist.
 
 const SOURCE_OF_LAUNCHER = join(import.meta.dirname, "..", "service-launcher.ts");
 
+const TAKING = {
+  folder: "/boros",
+  left: CommitIdSchema.parse("a".repeat(40)),
+  taken: CommitIdSchema.parse("b".repeat(40)),
+  limits: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
+  tablesOfLeft: 14,
+};
+
 const service = serviceBench();
 const folderOfData = () => join(service.folder, "data");
 const installedLauncher = () => join(folderOfData(), "service-launcher.mts");
@@ -75,12 +83,7 @@ describe("the launcher that service install puts in the data folder", () => {
 describe("a trial that is open when the service is installed", () => {
   beforeEach(() => {
     mkdirSync(folderOfData());
-    openTrialOfUpdate(folderOfData(), {
-      folder: "/boros",
-      left: CommitIdSchema.parse("a".repeat(40)),
-      taken: CommitIdSchema.parse("b".repeat(40)),
-      limits: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
-    });
+    openTrialOfUpdate(folderOfData(), TAKING);
   });
 
   it("is closed, since the owner chose the version that the service is installed from", () => {
@@ -100,6 +103,31 @@ describe("a trial that is open when the service is installed", () => {
 
     expect(readTrialOfUpdate(folderOfData()).kind).toBe("open");
     expect(existsSync(installedLauncher())).toBe(false);
+  });
+
+  it("is closed when the service is removed, once the old one ended, in the folder that the service names", () => {
+    service.run("install");
+    openTrialOfUpdate(folderOfData(), TAKING);
+    const ending = { code: 0, out: "state = not running" };
+
+    const settings = { dataDir: join(service.folder, "elsewhere") };
+    expect(service.run("remove", settings, { print: [ending, ending, { code: 113 }] })).toBe(EXIT_OK);
+
+    expect(service.paused).toHaveLength(2);
+    expect(readTrialOfUpdate(folderOfData())).toEqual({ kind: "none" });
+    expect(existsSync(service.agent())).toBe(false);
+  });
+
+  it("is closed in the folder that is given when there is no service to remove", () => {
+    expect(service.run("remove", {}, { bootout: { code: 113 } })).toBe(EXIT_OK);
+
+    expect(readTrialOfUpdate(folderOfData())).toEqual({ kind: "none" });
+  });
+
+  it("stays when launchd refuses to unload the service that is to be removed", () => {
+    expect(service.run("remove", {}, { bootout: { code: 5, err: "denied" } })).toBe(EXIT_FAILED);
+
+    expect(readTrialOfUpdate(folderOfData()).kind).toBe("open");
   });
 });
 

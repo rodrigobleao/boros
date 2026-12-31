@@ -6,14 +6,10 @@ import type { Holder } from "../installation/instance-lock.ts";
 
 const SUBJECT_OF_FIRST_PASS = subjectThatMayWorkAgain("the file of the first pass of the work");
 
-export function recordFirstPassThatEndedWell(
-  passes: Passes,
-  troubles: Troubles,
-  dataDir: string,
-  holder: Holder,
-): Passes {
+export function firstPassFileWriter(troubles: Troubles, dataDir: string, holder: Holder): () => void {
   let isRecorded = false;
-  const writeFirstPassFile = () => {
+  return () => {
+    if (isRecorded) return;
     const wrong: string[] = [];
     try {
       writeWhole(join(dataDir, FIRST_PASS_FILE), { pid: holder.pid, startedAt: holder.startedAt });
@@ -25,11 +21,20 @@ export function recordFirstPassThatEndedWell(
     }
     troubles.tell(SUBJECT_OF_FIRST_PASS, wrong);
   };
+}
+
+export function recordFirstPassThatEndedWell(
+  passes: Passes,
+  troubles: Troubles,
+  dataDir: string,
+  holder: Holder,
+): Passes {
+  const writeFirstPassFileOnce = firstPassFileWriter(troubles, dataDir, holder);
   return {
     ...passes,
     ended: (end) => {
       passes.ended(end);
-      if (end === "well" && !isRecorded) writeFirstPassFile();
+      if (end === "well") writeFirstPassFileOnce();
     },
   };
 }

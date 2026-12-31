@@ -1,7 +1,9 @@
+import { rmSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { DeathAtDiskCall } from "../testing/dies-at-disk-call.ts";
 import { startEntryOnTrial } from "../testing/entry-on-trial.ts";
 import { openTrialBench, type TrialBench } from "../testing/trial-bench.ts";
+import { readUnprovenVersion } from "../updates/unproven-version.ts";
 
 vi.setConfig({ testTimeout: 60_000, maxConcurrency: 3 });
 
@@ -29,6 +31,25 @@ async function startUntilPreviousServes(bench: TrialBench, death: DeathAtDiskCal
   }
   return { ends, output, errors };
 }
+
+describe("a program that judges a version that nothing can replace", () => {
+  it("leaves the verdict beside the mark when it is killed between the two", async () => {
+    const bench = await openTrialBench({ taken: FAILS }, LIMITS);
+    try {
+      rmSync(bench.previous, { recursive: true });
+      const { ended } = startEntryOnTrial(bench, { death: "after 4" });
+
+      expect(await ended).toBe("SIGKILL");
+      expect(bench.trial()?.givenUp?.why).toContain("It was started 1 time and did not prove itself");
+      expect(readUnprovenVersion(bench.dataDir)).toMatchObject({
+        kind: "kept",
+        unproven: { commit: bench.taken },
+      });
+    } finally {
+      bench.remove();
+    }
+  });
+});
 
 describe("a program that judges a version and is killed as it goes back", () => {
   it.concurrent.each<[string, DeathAtDiskCall, (number | string)[], number]>([

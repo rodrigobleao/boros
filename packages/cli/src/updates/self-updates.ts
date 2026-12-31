@@ -10,6 +10,7 @@ import {
   recordRefusedUpdate,
 } from "@boros/application";
 import { type CommitId, CommitIdSchema, failedWith, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
+import { SCHEMA_VERSION } from "@boros/store-sqlite";
 import { gitOutput, isAncestor, trunkOf } from "@boros/workspace-git";
 import { shortCommitShown } from "../history/history-words.ts";
 import { EXIT_TIMEOUT_MS } from "../installation/stop.ts";
@@ -170,7 +171,8 @@ export class SelfUpdates {
     if (this.ready?.tried !== taken) return undefined;
     const { dataDir } = this.followed;
     const limits = this.app.policy.updateTrial;
-    openTrialOfUpdate(dataDir, { folder: this.runtime.folder, left, taken, limits });
+    const tablesOfLeft = SCHEMA_VERSION;
+    openTrialOfUpdate(dataDir, { folder: this.runtime.folder, left, taken, limits, tablesOfLeft });
     const refusal = this.swapRuntimeForReadyCopy();
     if (refusal === undefined) {
       this.followed = { ...this.followed, running: update.tried };

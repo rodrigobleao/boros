@@ -62,7 +62,7 @@ function keepMarkAndCloseTrial(): void {
 function openTrialOfNewerCommit(): void {
   const { dataDir, folder, taken } = bench;
   const limits = { proveWithinMinutes: 3, maxEndsBeforeProof: 0 };
-  openTrialOfUpdate(dataDir, { folder, left: taken, taken: NEWER, limits });
+  openTrialOfUpdate(dataDir, { folder, left: taken, taken: NEWER, limits, tablesOfLeft: 14 });
 }
 
 function standingOf(commit = bench.taken) {
