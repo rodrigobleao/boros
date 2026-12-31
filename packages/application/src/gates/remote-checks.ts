@@ -1,4 +1,4 @@
-import type { CommitId, EffectId, GateOutcome, Place, StreamId } from "@boros/kernel";
+import type { CommitId, EffectId, GateOutcome, JobsOfSentRound, Place, StreamId } from "@boros/kernel";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Awaitable, Origin } from "../ports.ts";
@@ -8,10 +8,14 @@ export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 
 export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Place } | GateRefusal;
 
+export type JobsOfCommit = { readonly kind: Exclude<JobsOfSentRound["kind"], "forge_could_not_say"> };
+
 export interface RemoteChecks {
   judge(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<GateOutcome>;
 
   judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement>;
+
+  readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit>;
 }
 
 export interface TrunkOfferer {

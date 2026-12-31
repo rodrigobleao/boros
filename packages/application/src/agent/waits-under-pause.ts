@@ -32,6 +32,7 @@ export function giveUpLongWaitsOnPause(app: Application, giveUpIfPaused: GiveUpI
     checks: {
       judge: (project, commit) => waitUnlessPaused(() => checks.judge(project, commit)),
       judgeTrunk: (project, commit) => waitUnlessPaused(() => checks.judgeTrunk(project, commit)),
+      readJobsOfCommit: (project, commit) => waitUnlessPaused(() => checks.readJobsOfCommit(project, commit)),
     },
   };
 }

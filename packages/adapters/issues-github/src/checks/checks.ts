@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type IsWaitGivenUp,
   isCheckCoveredByCertainName,
+  type JobsOfCommit,
   type ProjectConfig,
   type RemoteChecks,
   type TrunkJudgement,
@@ -25,6 +26,7 @@ import {
   sortFailedRunsByLog,
   tellFirstRunThatRefusedNothing,
 } from "./failed-runs.ts";
+import { fetchJobsOfCommit } from "./jobs-of-commit.ts";
 import { hasLogOfTimeLimit } from "./log-tail.ts";
 import { fetchLogOfActionsJob } from "./logs.ts";
 import {
@@ -99,6 +101,12 @@ function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): R
  */
 function notJudged(commit: CommitId, how: string): Error {
   return new Error(`The checks at the remote did not judge the commit ${commit}: ${how}`);
+}
+
+function findChecksNamedBy(project: ProjectConfig): NonNullable<ProjectConfig["checks"]> {
+  if (project.checks === undefined)
+    throw new Error(`The project ${project.id} names no checks at its remote.`);
+  return project.checks;
 }
 
 /** One look at the checks of a commit: what it needs, and what the judgement it is part of keeps. */
@@ -271,13 +279,17 @@ export class GitHubChecks implements RemoteChecks {
     });
   }
 
+  async readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit> {
+    const { repository } = findChecksNamedBy(project);
+    return fetchJobsOfCommit(await this.reach(project), repository, commit);
+  }
+
   private async judgeChecksOf(
     project: ProjectConfig,
     commit: CommitId,
     question: Pick<Look, "trunkBranch" | "isGivenUp">,
   ): Promise<TrunkJudgement> {
-    const asked = project.checks;
-    if (asked === undefined) throw new Error(`The project ${project.id} names no checks at its remote.`);
+    const asked = findChecksNamedBy(project);
     const started = this.now();
     const kept = {
       rerunAskedMs: new Map<number, number>(),

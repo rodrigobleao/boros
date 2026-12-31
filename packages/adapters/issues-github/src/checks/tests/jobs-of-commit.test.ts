@@ -1,0 +1,116 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { credentialProgram } from "../../testing/credentials.ts";
+import { COMMIT, RUNS, type Run, run } from "../../testing/judging.ts";
+import { API } from "../../testing/log-reading.ts";
+import { BLOG, REPOSITORY, shopWith } from "../../testing/shop.ts";
+import { GitHubChecks } from "../checks.ts";
+
+const folders: string[] = [];
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+const SECRET = "a-secret-of-the-test";
+
+function askWhatJobsDo(answer: (signal: AbortSignal) => Response | Promise<Response>, timeoutMs = 5_000) {
+  const asked: { address: string; init: RequestInit }[] = [];
+  vi.stubGlobal("fetch", async (address: unknown, init: RequestInit & { signal: AbortSignal }) => {
+    asked.push({ address: String(address), init });
+    return answer(init.signal);
+  });
+  const folder = mkdtempSync(join(tmpdir(), "boros-jobs-"));
+  folders.push(folder);
+  const { program } = credentialProgram(folder, SECRET);
+  const project = shopWith(program, { checks: { repository: REPOSITORY } });
+  const pause = vi.fn(async () => {});
+  const jobs = new GitHubChecks({ api: API, timeoutMs, pause }).readJobsOfCommit(project, COMMIT);
+  return { jobs, asked, pause };
+}
+
+const readJobsListedAs = (check_runs: readonly Run[]) =>
+  askWhatJobsDo(() => Response.json({ check_runs })).jobs;
+
+const ended = run("lint", "completed", "success", 1);
+const going = run("verify", "in_progress", null, 2);
+const queued = run("mutation", "queued", null, 3);
+
+describe("what the jobs of a commit do now, asked of GitHub", () => {
+  it("is asked in one call that changes nothing, with the secret that the credential program hands over", async () => {
+    const { jobs, asked, pause } = askWhatJobsDo(() => Response.json({ check_runs: [queued] }));
+
+    expect(await jobs).toStrictEqual({ kind: "job_waits" });
+    expect(asked.map(({ address }) => address)).toEqual([`${API}${RUNS}`]);
+    expect(asked[0]?.init).toMatchObject({ method: "GET", headers: { authorization: `Bearer ${SECRET}` } });
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it("is that no job is listed yet when GitHub lists none", async () => {
+    expect(await readJobsListedAs([])).toStrictEqual({ kind: "not_listed" });
+  });
+
+  it.each([
+    ["first", [queued, going, ended]],
+    ["last", [ended, going, queued]],
+  ])("is that a job waits when the one that is queued is listed %s among others", async (_, listed) => {
+    expect(await readJobsListedAs(listed)).toStrictEqual({ kind: "job_waits" });
+  });
+
+  it("is that none waits when every job is in progress or ended, however it ended", async () => {
+    const refused = run("audit", "completed", "failure", 4);
+    const cancelled = run("build", "completed", "cancelled", 5);
+    expect(await readJobsListedAs([ended, going, refused, cancelled])).toStrictEqual({
+      kind: "no_job_waits",
+    });
+  });
+
+  it.each([
+    ["had ended well", ended],
+    ["was cancelled", run("lint", "completed", "cancelled", 1)],
+  ])("is that a job waits when the new run of one that %s is queued", async (_, before) => {
+    const again = run("lint", "queued", null, 9);
+    expect(await readJobsListedAs([again, before])).toStrictEqual({ kind: "job_waits" });
+    expect(await readJobsListedAs([before, again])).toStrictEqual({ kind: "job_waits" });
+  });
+
+  it.each(["waiting", "pending", "requested"])(
+    "is that none waits for a machine when one is %s, which is to wait for something else",
+    async (status) => {
+      expect(await readJobsListedAs([ended, run("deploy", status)])).toStrictEqual({ kind: "no_job_waits" });
+    },
+  );
+});
+
+describe("a GitHub that does not say what the jobs of a commit do", () => {
+  it("fails the question when it refuses the call", async () => {
+    const { jobs } = askWhatJobsDo(() => Response.json({ message: "Not for you" }, { status: 403 }));
+    await expect(jobs).rejects.toThrow(new Error(`GitHub answered 403 to GET ${RUNS}: Not for you`));
+  });
+
+  it.each([
+    ["is no JSON", "<html>"],
+    ["holds no list of runs", JSON.stringify({ message: "Not what was asked" })],
+    ["lists a run with no status", JSON.stringify({ check_runs: [ended, { ...going, status: undefined }] })],
+  ])("fails the question when its answer %s", async (_, body) => {
+    await expect(askWhatJobsDo(() => new Response(body)).jobs).rejects.toThrow();
+  });
+
+  it("fails the question when no answer comes in the time that a call has", async () => {
+    const neverAnswer = (signal: AbortSignal) =>
+      new Promise<Response>((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    await expect(askWhatJobsDo(neverAnswer, 50).jobs).rejects.toThrow(
+      `GitHub gave no answer to GET ${RUNS}: `,
+    );
+  });
+
+  it("is not asked about a project that names no checks: the question fails", async () => {
+    await expect(new GitHubChecks({ api: API }).readJobsOfCommit(BLOG, COMMIT)).rejects.toThrow(
+      new Error("The project blog names no checks at its remote."),
+    );
+  });
+});

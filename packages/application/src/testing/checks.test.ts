@@ -179,4 +179,29 @@ describe("the checks in memory", () => {
     expect(await held).toEqual({ kind: "passed" });
     expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({ kind: "passed" });
   });
+
+  it("say that no job of a commit waits unless a test says otherwise, and write down every question", async () => {
+    const checks = new FakeChecks();
+    expect(await checks.readJobsOfCommit(TEST_PROJECT, commitOf(1))).toEqual({ kind: "no_job_waits" });
+    expect(await checks.readJobsOfCommit(TEST_PROJECT, commitOf(2))).toEqual({ kind: "no_job_waits" });
+    expect(checks.askedForJobs).toEqual([commitOf(1), commitOf(2)]);
+    expect(checks.judged).toEqual([]);
+  });
+
+  it("say what a test tells them that the jobs of each commit do, change it when told, and fail when told", async () => {
+    const checks = new FakeChecks();
+    const ask = (n: number) => checks.readJobsOfCommit(TEST_PROJECT, commitOf(n));
+    checks.ran(commitOf(1), [{ kind: "ended-well", name: "verify" }]);
+    checks.ran(commitOf(2), []);
+    checks.onJobs = (commit) => (commit === commitOf(1) ? { kind: "job_waits" } : undefined);
+    expect([await ask(1), await ask(2)]).toEqual([{ kind: "job_waits" }, { kind: "not_listed" }]);
+
+    checks.onJobs = () => ({ kind: "no_job_waits" });
+    expect([await ask(1), await ask(2)]).toEqual([{ kind: "no_job_waits" }, { kind: "no_job_waits" }]);
+
+    checks.onJobs = () => {
+      throw new Error("The forge is away.");
+    };
+    await expect(ask(1)).rejects.toThrow(new Error("The forge is away."));
+  });
 });

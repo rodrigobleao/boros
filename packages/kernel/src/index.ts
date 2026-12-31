@@ -270,7 +270,12 @@ export {
   type StreamEvent,
   StreamEventSchema,
 } from "./state/events.ts";
-export { areBothRoundsAwaited, isUnheldRoundBesideChecks, unreadable } from "./state/evolution.ts";
+export {
+  areBothRoundsAwaited,
+  findChecksAwaitedBy,
+  isUnheldRoundBesideChecks,
+  unreadable,
+} from "./state/evolution.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./state/held.ts";
 export { hasAnythingMoved, type Moved } from "./state/movement.ts";
 export { canGoOnPastForecast } from "./state/progress.ts";
@@ -284,6 +289,7 @@ export {
   isOver,
   isParkedAsAfterEnded,
   isUnfinished,
+  isUrgent,
   isWaitingAfterGivingPlace,
   isWhereLadderEnds,
   type StreamState,

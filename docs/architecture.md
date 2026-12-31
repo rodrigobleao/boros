@@ -923,7 +923,9 @@ The round of a stream that enters the trunk, whose purpose is `integration`, is 
 Of the line that rule sends the first alone, and none while a job of a round already sent waits for a machine at the forge, or while a round just sent has no job listed.
 A round whose jobs are still not listed three minutes after it was sent, or that the clock says was sent later than now, holds back no other, so a push that the forge ignored does not stop the line; and when the forge cannot say what waits, the first is sent.
 A round at the forge is never cancelled to make room: the rule has no such answer.
-Nothing calls the two rules yet, so every round is still sent as soon as it is asked.
+`readLineOfRounds`, in `packages/application/src/gates/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
+A round that waits for a refused trunk, or for its next try after a failure, is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream.
+Nothing calls `readLineOfRounds` or `chooseRoundsToSendNow` yet, so every round is still sent as soon as it is asked.
 
 The integration of a stream may answer that one last round of gates is due before it enters the trunk.
 The kernel does not know the gates of a project, so it takes that from the answer: `ReportIntegration` says `gates_next`, the log says `EntryGatesAwaited`, and the stream waits in the status `proving`, with the head it had, for a `RunGates` whose purpose is `entry`.
@@ -2982,6 +2984,11 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the turns to rehearse: `describeRehearsalTurns`
 
 - the checks at the remote: `describeRemoteChecks`
+  Its part `describeJobsOfCommit` holds `readJobsOfCommit`, which asks what the jobs of a commit that boros sent do at that moment: no job is listed yet, at least one waits for a machine, or jobs are listed and none waits.
+  It answers at once, starts nothing and changes nothing at the forge, so it may be asked any number of times.
+  When the forge gives no answer, refuses the call or answers something that cannot be read, the question fails, and never says that none waits.
+  At GitHub a job waits for a machine when its check run is `queued`, also when it is a new run of a job that had ended, and one that waits for something else, such as an approval, does not.
+  Nothing asks it yet.
 
 - what is under way: `describeUnderWay`
 

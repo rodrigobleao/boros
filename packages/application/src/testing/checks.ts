@@ -1,7 +1,7 @@
 import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
 import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
-import type { RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
+import type { JobsOfCommit, RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
 import { tellUnnoticedChanges } from "../gates/unnoticed-changes.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
@@ -94,6 +94,8 @@ export class FakeChecks implements RemoteChecks {
   /** What the checks say of each commit they were not told the checks of. They pass unless a test says otherwise. */
   onChecks: (commit: CommitId) => GateOutcome = () => ({ kind: "passed" });
   earlierRunOfTrunk: (commit: CommitId) => Place | undefined = () => undefined;
+  readonly askedForJobs: CommitId[] = [];
+  onJobs: (commit: CommitId) => JobsOfCommit | undefined = () => undefined;
   private readonly runs = new Map<CommitId, readonly RanCheck[]>();
   /** How many of the next questions are to be held, and the way to let each held one go. */
   private toHold = 0;
@@ -135,5 +137,18 @@ export class FakeChecks implements RemoteChecks {
     if (outcome.kind === "could_not_run") throw notJudged(commit, outcome.detail);
     const standsOn = this.earlierRunOfTrunk(commit);
     return outcome.kind === "failed" || standsOn === undefined ? outcome : { kind: "passed", standsOn };
+  }
+
+  async readJobsOfCommit(_project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit> {
+    this.askedForJobs.push(commit);
+    const told = this.onJobs(commit);
+    if (told !== undefined) return told;
+    const checks = this.runs.get(commit);
+    if (checks?.length === 0) return { kind: "not_listed" };
+    const wasJudged = this.judged.includes(commit);
+    const doesJobWait = checks?.some(
+      ({ kind }) => kind === "never-starts" || (kind === "starts-late" && !wasJudged),
+    );
+    return { kind: doesJobWait ? "job_waits" : "no_job_waits" };
   }
 }

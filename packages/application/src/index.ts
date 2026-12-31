@@ -58,6 +58,7 @@ export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./gates/refu
 export {
   type CheckOnTrunkKeeper,
   isCheckCoveredByCertainName,
+  type JobsOfCommit,
   type RemoteChecks,
   type TrunkJudgement,
 } from "./gates/remote-checks.ts";
