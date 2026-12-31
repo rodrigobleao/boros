@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "id": "gift-cards-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 13,
+    "causedBy": "gift-cards-command-11",
+    "occurredAt": 1798600000000
+  },
+  "body": {
+    "type": "MendWent",
+    "way": {
+      "kind": "whole",
+      "why": {
+        "kind": "unreadable"
+      }
+    }
+  }
+}

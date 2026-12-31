@@ -18,6 +18,7 @@ import type { StreamEvent } from "../state/events.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Assessed, LetIn } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
+import { openShortMendUnlessRefused } from "./decide-mend.ts";
 import {
   askedAgain,
   copyTrunkUnderWhenNamed,
@@ -237,6 +238,7 @@ export function onGatesOfCommittedChange(
       ...copyTrunkUnderWhenNamed(outcome),
       ...copyUnnoticedChangesWhenTold(outcome),
     },
+    ...openShortMendUnlessRefused(state, outcome, policy),
     ...takeNextRung(state, policy, { kind: refusedAs, ...refused }),
   ]);
 }

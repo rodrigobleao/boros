@@ -151,6 +151,29 @@ describe("the rounds of a change that the checks and the last gates judge at the
     ]);
   });
 
+  it.each([
+    [
+      {
+        type: "ShortMendOpened",
+        commit: "b".repeat(40),
+        lines: [{ path: "src/a.ts", line: 3, wrong: "`<=` for `<`" }],
+      },
+      "No test noticed a wrong change at 1 line, few enough for tests alone to mend.",
+    ],
+    [
+      { type: "MendWent", way: { kind: "whole", why: { kind: "not_alone" } } },
+      "The refusal of the whole change is mended with every check again: another check did not pass either.",
+    ],
+  ])(
+    "say how a refusal by the checks is mended under those checks, and not under the last gates",
+    (event, line) => {
+      expect(roundsAfter(SAID_BY_CHECKS.refused, event).slice(2)).toEqual([
+        { title: TITLE_OF_CHECKS, lines: [expect.stringContaining("static refused the work"), line] },
+        { title: TITLE_OF_LAST_GATES, lines: [] },
+      ]);
+    },
+  );
+
   it("put what is said once the trunk moved again under the new place on top of it, and not under those checks", () => {
     const again = [{ type: "StreamRebased", head: "c".repeat(40) }, SAID_BY_CHECKS.doubted];
     expect(roundsAfter(...again).slice(2)).toEqual([

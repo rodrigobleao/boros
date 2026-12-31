@@ -44,14 +44,22 @@ const ROUNDS = [
 ] as const;
 
 describe.each(ROUNDS)("the unnoticed wrong changes of a refusal for the $purpose", ({ purpose, judged }) => {
-  it("are kept with the refusal, and change nothing of what comes after it", () => {
+  it("are kept with the refusal, and open a short mend at most, with nothing else changed", () => {
     const withLines = told(TEST_POLICY, judged, reportOf({ unnoticedChanges }));
     const without = told(TEST_POLICY, judged, reportOf({}));
     const kept = { type: "GatesFailed", purpose, ...refusal };
     expect(withLines.events[0]).toStrictEqual({ ...kept, unnoticedChanges });
     expect(without.events[0]).toStrictEqual(kept);
-    expect(withLines.events.slice(1)).toStrictEqual(without.events.slice(1));
-    expect(withLines.after).toStrictEqual(without.after);
+    const opened = withLines.events.filter(({ type }) => type === "ShortMendOpened");
+    const commit = "head" in judged ? judged.head : undefined;
+    expect(opened).toStrictEqual(
+      purpose === "step" ? [] : [{ type: "ShortMendOpened", commit, lines: [LINE] }],
+    );
+    expect(withLines.events.slice(1 + opened.length)).toStrictEqual(without.events.slice(1));
+    expect({ ...withLines.after, openMend: undefined }).toStrictEqual({
+      ...without.after,
+      openMend: undefined,
+    });
   });
 });
 

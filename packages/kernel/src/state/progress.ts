@@ -3,6 +3,7 @@ import type { PartOfBoros } from "../plan/part-of-boros.ts";
 import type { Assumptions, AttemptSchema, CommitId, Plan, StepIndexSchema } from "../plan/plan.ts";
 import type { Judges, Tier } from "../plan/risk.ts";
 import type { Diagnosis, GateFailure, Route, RuntimeName, StepFailure } from "../plan/run.ts";
+import type { OpenMend } from "../plan/short-mend.ts";
 import type { Outside } from "../plan/step-paths.ts";
 import { type Forecast, forecastOfPolicy } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
@@ -107,6 +108,7 @@ export type Progress = {
    */
   readonly letIn: LetIn | undefined;
   readonly refusedRound: RefusedRound | undefined;
+  readonly openMend: OpenMend | undefined;
 } & Asked &
   Aside;
 
@@ -160,8 +162,8 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, otherHolds, faultOutside, forecast } =
     state;
-  const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid, refusedRound } =
-    state;
+  const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
+  const { refusedRound, openMend } = state;
   return {
     intent,
     plan,
@@ -192,6 +194,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     assessed,
     letIn,
     refusedRound,
+    openMend,
     ask: lastNumberGiven(state),
     otherHolds,
   };

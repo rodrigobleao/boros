@@ -133,6 +133,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     outsideOfSteps: state.outsideOfSteps.slice(0, event.step),
     letIn: undefined,
     refusedRound: undefined,
+    openMend: undefined,
     hold: state.holdOfRun,
   };
 }

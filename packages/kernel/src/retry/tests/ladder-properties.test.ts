@@ -13,6 +13,7 @@ import { isGivenEveryRungAnew } from "../../testing/rungs-anew.ts";
 import { runsSeenIn, runtimeAndModelOf, turnsUntilAllSealed } from "../../testing/runs-seen.ts";
 import { addressed, pastLimit, refusedAtOnceBy, saidStop } from "../../testing/telling.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../../testing/walk.ts";
+import { leaveOutEventsOfMends } from "../../testing/walk-mends.ts";
 import { describeStepFailure } from "../ladder.ts";
 
 /** The same policy with money to spare, for properties that are not about the budget. */
@@ -271,13 +272,12 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
     command.outcome.kind === "rejected" &&
     state.status === "reviewing"
   ) {
-    const { findings } = command.outcome;
     const rounds = {
       left: state.reviewRound < limits.review.maxRounds,
       attempt: FIRST_ATTEMPT,
       reason: "review_not_converging",
     } as const;
-    return before(state, limits, { kind: "review_rejected", findings }, rounds);
+    return before(state, limits, { kind: "review_rejected", findings: command.outcome.findings }, rounds);
   }
   return undefined;
 }
@@ -295,7 +295,7 @@ describe("the ladder, under a policy that names nothing new and plans nothing ag
           expect(
             comparable.map((event) => ("clean" in event && event.rescue ? { ...event, ...GOES_ON } : event)),
           ).toEqual(expected);
-          expect(turn.events.length - expected.length).toBeLessThanOrEqual(1);
+          expect(leaveOutEventsOfMends(turn.events).length - expected.length).toBeLessThanOrEqual(1);
         }
       }),
     );

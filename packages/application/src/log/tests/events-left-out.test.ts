@@ -50,10 +50,15 @@ type Reading = (history: readonly StoredEvent[]) => unknown;
 
 const said = { type: "UrgencySaid" };
 const takenBack = { type: "UrgencyTakenBack" };
+const isOfMend = ({ type }: { readonly type: string }) => type === "ShortMendOpened" || type === "MendWent";
 const isOfUrgency = ({ type }: { readonly type: string }) => type.startsWith("Urgency");
 
 function leaveOutUrgencyOfState(history: readonly StoredEvent[]): unknown {
   return { ...readings.stateOf(history), urgent: undefined };
+}
+
+function leaveOutMendOfState(history: readonly StoredEvent[]): unknown {
+  return { ...readings.stateOf(history), openMend: undefined };
 }
 
 const READINGS: Readonly<Record<string, Reading>> = {
@@ -124,6 +129,22 @@ describe("what is read of a stream in which processes left by its work were ende
           const history = minuteByMinute(...told);
           const without = history.filter(({ body }) => !isOfUrgency(body));
           expect(history.length).toBe(without.length + saidAt.length);
+          expect(read(history)).toEqual(read(without));
+        }),
+      );
+    },
+  );
+
+  const { rounds: _roundsTellOfMends, ...otherReadings } = READINGS;
+
+  it.each(Object.entries({ ...otherReadings, state: leaveOutMendOfState }))(
+    "is the same without the events that say how a refusal is mended: %s",
+    async (_name, read) => {
+      await fc.assert(
+        fc.property(lives, ([steps, limits, picks]) => {
+          const bodies = walk(steps, limits, picks, true).flatMap(({ events }) => events);
+          const history = minuteByMinute(...bodies);
+          const without = history.filter(({ body }) => !isOfMend(body));
           expect(read(history)).toEqual(read(without));
         }),
       );

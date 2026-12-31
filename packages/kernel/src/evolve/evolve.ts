@@ -12,6 +12,7 @@ import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates, afterStreamRebased } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
+import { afterMendWent, afterShortMendOpened } from "./evolve-mend.ts";
 import { afterPlaceGiven, afterPlaceTakenAgain, afterToldToGivePlace } from "./evolve-place.ts";
 import {
   afterDivided,
@@ -214,6 +215,10 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "GatesCouldNotRun":
     case "EntryGatesAwaited":
       return afterGates(state, event);
+    case "ShortMendOpened":
+      return afterShortMendOpened(state, event);
+    case "MendWent":
+      return afterMendWent(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
     case "DiagnosisStarted":

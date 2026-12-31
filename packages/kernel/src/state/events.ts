@@ -32,12 +32,13 @@ import {
   StepFailureSchema,
   TimeWentToSchema,
 } from "../plan/run.ts";
+import { mendEventSchemas } from "../plan/short-mend.ts";
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { ForecastSchema } from "../policy/forecast.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema } from "./events-parked.ts";
-import { placeEventSchemas, ranFields, startConditionFields } from "./events-run.ts";
+import { placeEventSchemas, ranFields, setupCouldNotRunSchema, startConditionFields } from "./events-run.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
@@ -129,12 +130,7 @@ export const stepEventSchemas = [
     timeWentTo: TimeWentToSchema,
   }),
   z.object({ type: z.literal("RunBlockedOutside"), ...ranFields, why: SummarySchema }),
-  z.object({
-    type: z.literal("SetupCouldNotRun"),
-    step: StepIndexSchema,
-    attempt: AttemptSchema,
-    ...GateFailureSchema.shape,
-  }),
+  setupCouldNotRunSchema,
   z.object({
     type: z.literal("RunPostponed"),
     ...ranFields,
@@ -152,6 +148,7 @@ export const stepEventSchemas = [
    */
   z.object({ type: z.literal("GatesAskedAgain"), purpose: GatePurposeSchema, ...DoubtInRoundSchema.shape }),
   z.object({ type: z.literal("GatesCouldNotRun"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
+  ...mendEventSchemas,
   z.object({
     type: z.literal("StepRetryGranted"),
     step: StepIndexSchema,

@@ -44,6 +44,7 @@ import type {
   StreamCommand,
 } from "../state/commands.ts";
 import type { TrunkOutcome } from "../state/trunk.ts";
+import { fullUnnoticedChanges } from "./walk-mends.ts";
 
 /**
  * Commands whose every text is as long as its field holds, and whose lists are as long as theirs
@@ -198,7 +199,8 @@ function fullGates(outcome: GateOutcome): GateOutcome {
     const longest = every(MAX_PASSED_GATES, (index) => filled(`gate-${index}`, MAX_GATE_NAME_CHARS));
     return { ...outcome, gates: longest };
   }
-  return { ...outcome, ...fullGateFailure(outcome) };
+  if (outcome.kind === "could_not_run") return { ...outcome, ...fullGateFailure(outcome) };
+  return { ...outcome, ...fullGateFailure(outcome), ...fullUnnoticedChanges(outcome) };
 }
 
 function fullTrunk(outcome: TrunkOutcome): TrunkOutcome {

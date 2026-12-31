@@ -1,0 +1,13 @@
+{
+  "type": "ReportGates",
+  "ask": 11,
+  "outcome": {
+    "kind": "passed",
+    "mendWent": {
+      "kind": "whole",
+      "why": {
+        "kind": "could_not_be_tried"
+      }
+    }
+  }
+}

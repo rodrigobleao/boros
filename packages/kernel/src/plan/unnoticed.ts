@@ -10,11 +10,13 @@ const LineWithUnnoticedChangesSchema = z.object({
   wrong: z.string().min(1).max(MAX_WRONG_AT_LINE_CHARS),
 });
 
+export const LinesWithUnnoticedChangesSchema = z
+  .array(LineWithUnnoticedChangesSchema)
+  .min(1)
+  .max(MAX_LINES_WITH_UNNOTICED_CHANGES);
+
 export const UnnoticedChangesSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("lines"),
-    lines: z.array(LineWithUnnoticedChangesSchema).min(1).max(MAX_LINES_WITH_UNNOTICED_CHANGES),
-  }),
+  z.object({ kind: z.literal("lines"), lines: LinesWithUnnoticedChangesSchema }),
   z.object({
     kind: z.literal("too_many_lines"),
     count: z.int().min(MAX_LINES_WITH_UNNOTICED_CHANGES + 1),

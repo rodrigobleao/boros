@@ -2,12 +2,14 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { CommitId } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
+import type { UnnoticedChanges } from "../plan/unnoticed.ts";
 import type { Policy } from "../policy/policy.ts";
 import { describeStepFailure, takeNextRung } from "../retry/ladder.ts";
 import { StreamEventSchema } from "../state/events.ts";
 import type { StreamState } from "../state/state.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { answers, apply, lastState, type Turn, walk } from "../testing/walk.ts";
+import { leaveOutEventsOfMends } from "../testing/walk-mends.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -45,6 +47,7 @@ type Broken = {
   readonly state: Reverifying;
   readonly feedback: Extract<Feedback, { kind: "broken_after_rebase" }>;
   readonly trunkUnder: CommitId | undefined;
+  readonly unnoticedChanges: UnnoticedChanges | undefined;
 };
 
 /** The turns of a walk in which the gates refused a stream put on top of the trunk, and the refusal counted. */
@@ -53,8 +56,10 @@ function brokenIn(turns: readonly Turn[]): Broken[] {
     const { before: state, command, events } = turn;
     if (state.status !== "reverifying" || command.type !== "ReportGates") return [];
     if (command.outcome.kind !== "failed" || events[0]?.type !== "GatesFailed") return [];
-    const { gate, detail, trunkUnder } = command.outcome;
-    return [{ turn, state, feedback: { kind: "broken_after_rebase", gate, detail }, trunkUnder }];
+    const { gate, detail, ...told } = command.outcome;
+    const { trunkUnder, unnoticedChanges } = told;
+    const feedback = { kind: "broken_after_rebase", gate, detail } as const;
+    return [{ turn, state, feedback, trunkUnder, unnoticedChanges }];
   });
 }
 
@@ -93,10 +98,10 @@ describe("a stream that its gates refuse once it was put on top of a trunk that 
   });
 
   it("climbs the ladder as a committed change, told that the trunk moved under the work", async () => {
-    await eachBroken(({ turn, state, feedback, trunkUnder }, limits) => {
+    await eachBroken(({ turn, state, feedback, trunkUnder, unnoticedChanges }, limits) => {
       const { gate, detail } = feedback;
-      expect(turn.events).toEqual([
-        { type: "GatesFailed", purpose: "integration", gate, detail, trunkUnder },
+      expect(leaveOutEventsOfMends(turn.events)).toEqual([
+        { type: "GatesFailed", purpose: "integration", gate, detail, trunkUnder, unnoticedChanges },
         ...takeNextRung(state, limits, feedback),
       ]);
     });
@@ -125,7 +130,7 @@ describe("a stream that its gates refuse once it was put on top of a trunk that 
   it("is parked as broken after a rebase, with what its gate did, when no rung is left", async () => {
     await eachBroken(({ turn, state, feedback }, limits) => {
       if (hasRung(state, limits)) return;
-      expect(turn.events[1]).toEqual({
+      expect(leaveOutEventsOfMends(turn.events)[1]).toEqual({
         type: "StreamParked",
         reason: "broken_after_rebase",
         detail: describeStepFailure(feedback),

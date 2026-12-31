@@ -28,6 +28,7 @@ export {
 export type { VendorRuntime } from "./agent/vendor-runtime.ts";
 export type { LeftByWork } from "./agent/work.ts";
 export { GUIDE_FILES } from "./briefs/comment-rule.ts";
+export { describeWhyMendWentWhole } from "./briefs/failures-told.ts";
 export { type Candidate, CandidateRefused } from "./gates/candidate.ts";
 export { gateRefusalBehindPark } from "./gates/gate-refusal-behind-park.ts";
 export { refuseUnheldGateInContainer } from "./gates/gate-request.ts";

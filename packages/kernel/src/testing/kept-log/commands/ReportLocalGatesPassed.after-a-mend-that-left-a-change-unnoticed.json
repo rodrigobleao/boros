@@ -1,0 +1,10 @@
+{
+  "type": "ReportLocalGatesPassed",
+  "ask": 11,
+  "mendWent": {
+    "kind": "whole",
+    "why": {
+      "kind": "still_unnoticed"
+    }
+  }
+}

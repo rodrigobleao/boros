@@ -50,6 +50,22 @@ describe("the time that a long stream took", () => {
     ]);
   });
 
+  it("counts the minutes of gates after which it was said how a mend went", () => {
+    const minutes = (count: number) => SINCE + count * MS_PER_MINUTE;
+    const mended = historyOfBodies("mended", [
+      [SINCE, planned()],
+      [minutes(1), ran],
+      [minutes(2), ran],
+      [minutes(3), ran],
+      [minutes(4), ran],
+      [minutes(9), { type: "MendWent", way: { kind: "short" } }],
+      [minutes(9), { type: "GatesPassed", purpose: "step" }],
+    ]);
+    expect(ofKind("long", mended)).toEqual([
+      "long: mended » took 4 sessions and 9 minutes for 1 step, and is inconsistent",
+    ]);
+  });
+
   it("counts the minutes that gates took before it was known that they could not run", () => {
     const minutes = (count: number) => SINCE + count * MS_PER_MINUTE;
     const notRun = historyOfBodies("not-run", [

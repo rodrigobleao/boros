@@ -15,6 +15,7 @@ import {
 } from "../../testing/both-rounds.ts";
 import { cancel, resume, told } from "../../testing/telling.ts";
 import { instantAt, type Turn, walkFrom } from "../../testing/walk.ts";
+import { leaveOutEventsOfMends } from "../../testing/walk-mends.ts";
 import type { StreamEvent } from "../events.ts";
 import { isUnheldRoundBesideChecks } from "../evolution.ts";
 import { lastNumberGiven } from "../progress.ts";
@@ -100,6 +101,8 @@ describe("a stream with the checks at the remote and the unheld gates under way,
       "checks, GatesCouldNotRun",
       "checks, GatesFailed",
       "checks, GatesPassed",
+      "checks, MendWent",
+      "checks, ShortMendOpened",
       "checks, StepRetryGranted",
       "checks, StreamParked",
       "unheld gates, AnalystAskedAtLadderEnd",
@@ -147,8 +150,10 @@ describe("a stream with the checks at the remote and the unheld gates under way,
       const { before, events, after } = turn;
       if (events[0]?.type !== "GatesFailed" || !("attempt" in before)) continue;
       refusals += 1;
-      expect(events).toHaveLength(2);
-      if (events[1]?.type === "StepRetryGranted") expect(events[1].attempt).toBe(before.attempt + 1);
+      const [, next, ...others] = leaveOutEventsOfMends(events);
+      expect(next).toBeDefined();
+      expect(others).toEqual([]);
+      if (next?.type === "StepRetryGranted") expect(next.attempt).toBe(before.attempt + 1);
       for (const side of SIDES) {
         expect(reportsOfEitherSideTakenUnder(numberOf(side, before), after)).toEqual([]);
       }

@@ -3,6 +3,7 @@ import { MAX_STEPS } from "../plan/plan.ts";
 import { RiskSchema, TierSchema } from "../plan/risk.ts";
 import { RouteSchema } from "../plan/run.ts";
 import { HealthSchema } from "./health.ts";
+import { ShortMendLinesSchema } from "./short-mend.ts";
 import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
@@ -154,6 +155,7 @@ const GatesSchema = z
   .strictObject({
     /** How many times gates that refuse the work are asked again, on the same work, before that counts. */
     rerunsOnFailure: z.number().int().min(MIN_GATE_RERUNS).max(MAX_GATE_RERUNS).default(DEFAULT_GATE_RERUNS),
+    shortMendLines: ShortMendLinesSchema,
   })
   .readonly();
 

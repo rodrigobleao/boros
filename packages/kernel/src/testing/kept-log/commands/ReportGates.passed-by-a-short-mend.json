@@ -1,0 +1,12 @@
+{
+  "type": "ReportGates",
+  "ask": 11,
+  "outcome": {
+    "kind": "passed",
+    "commit": "dddddddddddddddddddddddddddddddddddddddd",
+    "gates": ["types", "tests"],
+    "mendWent": {
+      "kind": "short"
+    }
+  }
+}

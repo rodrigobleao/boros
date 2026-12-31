@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AttemptSchema, CommitIdSchema, StepIndexSchema } from "../plan/plan.ts";
-import { RunUsageSchema, SessionRefSchema, StartSchema } from "../plan/run.ts";
+import { GateFailureSchema, RunUsageSchema, SessionRefSchema, StartSchema } from "../plan/run.ts";
 import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { WorkOfRequestSchema } from "./progress.ts";
 
@@ -16,6 +16,13 @@ export const ranFields = {
   session: SessionRefSchema.optional(),
   base: CommitIdSchema.optional(),
 };
+
+export const setupCouldNotRunSchema = z.object({
+  type: z.literal("SetupCouldNotRun"),
+  step: StepIndexSchema,
+  attempt: AttemptSchema,
+  ...GateFailureSchema.shape,
+});
 
 const WorkThatReadsSchema = WorkOfRequestSchema.exclude(["run"]);
 

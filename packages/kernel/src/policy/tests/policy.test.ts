@@ -23,7 +23,7 @@ describe("the policy", () => {
       revisit: { times: 2, afterMinutes: 10 },
       effectTries: { firstPauseSeconds: 60, maxPauseSeconds: 900 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
-      gates: { rerunsOnFailure: 1 },
+      gates: { rerunsOnFailure: 1, shortMendLines: 5 },
       review: { fromTier: "T2", maxRounds: 2 },
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
@@ -57,6 +57,9 @@ describe("the policy", () => {
     refuses({ gates: { rerunsOnFailure: -1 } });
     refuses({ gates: { rerunsOnFailure: 4 } });
     refuses({ gates: { rerunsOnFailure: 0.5 } });
+    refuses({ gates: { shortMendLines: -1 } });
+    refuses({ gates: { shortMendLines: 21 } });
+    refuses({ gates: { shortMendLines: 1.5 } });
     refuses({ gates: { reruns: 1 } });
     refuses({ replan: { times: -1 } });
     refuses({ replan: { times: 2 } });
@@ -119,6 +122,8 @@ describe("the policy", () => {
     accepts({ quota: { longestHoldMinutes: 1_440 } });
     accepts({ gates: { rerunsOnFailure: 0 } });
     accepts({ gates: { rerunsOnFailure: 3 } });
+    accepts({ gates: { shortMendLines: 0 } });
+    accepts({ gates: { shortMendLines: 20 } });
     accepts({ replan: { times: 0 } });
     accepts({ replan: { times: 1 } });
     accepts({ backup: { keepCount: 0 } });

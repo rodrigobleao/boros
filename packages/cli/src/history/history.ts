@@ -13,6 +13,7 @@ import { autonomyShown } from "./history-autonomy.ts";
 import { consumptionShown } from "./history-consumption.ts";
 import { forecastShown } from "./history-forecast.ts";
 import { describeRequestCalledInvalid } from "./history-invalid-request.ts";
+import { describeMendOfRefusal } from "./history-mends.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
 import { describeGivingOfPlace } from "./history-place.ts";
@@ -169,6 +170,9 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `gates failed (${event.purpose}), gate ${event.gate}, asked again`;
     case "GatesCouldNotRun":
       return `gates could not run (${event.purpose}), gate ${event.gate}`;
+    case "ShortMendOpened":
+    case "MendWent":
+      return describeMendOfRefusal(event);
     case "StepRetryGranted":
       return `retry granted, ${stepShown(event.step, event.attempt)}, after ${withoutTerminalSequences(describeFailureBeforeRetry(event.feedback))}${handedTo(event)}`;
     case "DiagnosisStarted":

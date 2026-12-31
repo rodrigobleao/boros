@@ -41,6 +41,8 @@ const eventsThatEndNoSession = [
   { type: "SetupCouldNotRun", step: 0, attempt: 1, gate: "install", detail: "no" },
   { type: "StreamGivingPlace", step: 0, attempt: 1 },
   { type: "PlaceGiven", step: 0, attempt: 1, agentBegan: false },
+  { type: "ShortMendOpened", commit: head, lines: [{ path: "src/a.ts", line: 3, wrong: "`<=` for `<`" }] },
+  { type: "MendWent", way: { kind: "short" } },
   rescued,
   { type: "StepSealed", step: 0, commit: head },
   { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 },

@@ -1,0 +1,37 @@
+import type { TriedMendWent } from "../plan/short-mend.ts";
+import type { Policy } from "../policy/policy.ts";
+import type { GateRefusal } from "../state/commands.ts";
+import type { StateIn } from "../state/decision.ts";
+import type { StreamEvent } from "../state/events.ts";
+import type { Progress } from "../state/progress.ts";
+
+export function openShortMendUnlessRefused(
+  { status, head: commit }: StateIn<"checking" | "reverifying" | "proving">,
+  { unnoticedChanges }: Pick<GateRefusal, "unnoticedChanges">,
+  { gates: { shortMendLines: limit } }: Pick<Policy, "gates">,
+): StreamEvent[] {
+  if (status === "proving" || unnoticedChanges === undefined) return [];
+  if (limit === 0) return [{ type: "MendWent", way: { kind: "whole", why: { kind: "turned_off" } } }];
+  switch (unnoticedChanges.kind) {
+    case "lines": {
+      const { lines } = unnoticedChanges;
+      if (lines.length <= limit) return [{ type: "ShortMendOpened", commit, lines }];
+      const why = { kind: "too_many_lines", count: lines.length, limit } as const;
+      return [{ type: "MendWent", way: { kind: "whole", why } }];
+    }
+    case "too_many_lines": {
+      const why = { kind: "too_many_lines", count: unnoticedChanges.count, limit } as const;
+      return [{ type: "MendWent", way: { kind: "whole", why } }];
+    }
+    case "not_alone":
+    case "unreadable":
+      return [{ type: "MendWent", way: { kind: "whole", why: { kind: unnoticedChanges.kind } } }];
+  }
+}
+
+export function recordHowOpenMendWent(
+  { openMend }: Pick<Progress, "openMend">,
+  way: TriedMendWent | undefined,
+): StreamEvent[] {
+  return openMend === undefined || way === undefined ? [] : [{ type: "MendWent", way }];
+}

@@ -24,6 +24,7 @@ import { progressWithoutStatusFields } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
 import { recordRefusedRound } from "../state/refused-round.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
+import { closeOpenMend } from "./evolve-mend.ts";
 import {
   leaveChecksAlone,
   openUnheldRoundBesideChecks,
@@ -120,6 +121,7 @@ function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): St
       feedback,
       movement: rememberRefusalOfStep(movement, refusal),
       refusedRound: recordRefusedRound(judged, gate),
+      openMend: purpose === "step" ? judged.openMend : undefined,
     };
     return purpose === "entry" ? { ...refused, reviewRound: 0, letIn: undefined } : refused;
   });
@@ -205,9 +207,9 @@ export function afterGates(
 ): StreamState {
   switch (event.type) {
     case "ChecksAwaited":
-      return afterChecksAwaited(state, event);
+      return closeOpenMend(afterChecksAwaited(state, event));
     case "GatesPassed":
-      return afterGatesPassed(state, event);
+      return closeOpenMend(afterGatesPassed(state, event));
     case "GatesFailed":
       return afterGatesFailed(state, event);
     case "GatesAskedAgain":

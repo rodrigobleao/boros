@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "gift-cards-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 13,
+    "causedBy": "gift-cards-command-11",
+    "occurredAt": 1798600000000
+  },
+  "body": {
+    "type": "ShortMendOpened",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "lines": [
+      {
+        "path": "src/gift-card.ts",
+        "line": 12,
+        "wrong": "`total < limit` with `<=` for `<`; `return total;` left out"
+      },
+      {
+        "path": "src/voucher.ts",
+        "line": 4,
+        "wrong": "`spend();` left out"
+      }
+    ]
+  }
+}

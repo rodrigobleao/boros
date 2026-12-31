@@ -134,7 +134,7 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
   it("are never asked again when the policy says that a refusal counts at once", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        const strict = { ...limits, gates: { rerunsOnFailure: 0 } };
+        const strict = { ...limits, gates: { ...limits.gates, rerunsOnFailure: 0 } };
         for (const { events } of walk(steps, strict, picks, true)) {
           expect(events.map((event) => event.type)).not.toContain("GatesAskedAgain");
         }

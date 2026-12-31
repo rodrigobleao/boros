@@ -1570,7 +1570,16 @@ The lists are kept while the whole log is read, apart from the end of it that th
 The lists of the shards and of the job that sums them up are one list, with each wrong change of a line once.
 The lines are `unreadable` when one of those checks left no list, when a list tells a line without what is wrong or breaks off at a line that held a key, when the output says that lines were left out, when a line excuses itself wrongly, which no test mends, when a line is longer than the log holds, and when the lists of one check are longer than the 30,000 characters that are kept of them.
 How many lines there are is told first: more than 20 are `too_many_lines` also when what is wrong at some is not told.
-Nothing decides anything by the field yet, and the command is not run.
+
+A refusal of the whole change that carries the field and counts, in its own round or in the one after a rebase, is recorded with the way that its mend goes, in an event between `GatesFailed` and what the ladder gives.
+`ShortMendOpened` holds the commit that was refused and the lines, when these are no more than `gates.shortMendLines` of the policy: a whole number from 0 to 20, 5 when left out, and 0 turns it off.
+Otherwise `MendWent` says the way `whole` and why: `turned_off`, which is told before any other reason, `too_many_lines`, with how many and the limit, `not_alone` or `unreadable`.
+A refusal without the field records neither.
+The stream keeps the open mend in `openMend` through the tries, a rescue, a park and an answer of its analyst, until the gates of this machine pass, a new plan replaces the work, or the whole change is refused again, by the last gates before the trunk too.
+The report that these gates passed may say in `mendWent` how the open mend went, and the decision records it as `MendWent` before the event of the pass.
+It is `short`, which only a `ReportGates` of a step may say, or `whole` with why: `not_only_tests`, `loosens_test`, `still_unnoticed` or `could_not_be_tried`.
+With no mend open that word counts for nothing, and a pass that says nothing of an open mend closes it without the event.
+Neither event changes the rung, the attempt, the feedback or what comes next, no report fills `mendWent` yet, and the command is not run.
 
 A check has two times, both under `checks` in the project file, so that the queue of the forge is not charged to the work.
 `timeoutMinutes` is the time it has to end, counted from the moment the forge says that it started, however short a time boros has waited.

@@ -42,6 +42,8 @@ const MEMBERS_OF_EACH_FAMILY = {
     "GatesFailed",
     "GatesAskedAgain",
     "GatesCouldNotRun",
+    "ShortMendOpened",
+    "MendWent",
     "StepRetryGranted",
     "StepSealed",
     "ProcessesEnded",

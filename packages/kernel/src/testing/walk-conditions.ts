@@ -24,6 +24,7 @@ import {
   OUTSIDE_OF_A_STEP,
   PARTS_OF_BOROS,
 } from "./walk-examples.ts";
+import { mendWentAt, mendWentWholeAt, unnoticedChangesAt } from "./walk-mends.ts";
 
 // why: a walk whose runs all cost little seldom passes its forecast, and one whose runs all cost a lot does little else; held by "usually cost little, and now and then a lot"
 const COSTLY_EVERY = 6;
@@ -86,6 +87,7 @@ function passedAt(turn: number, commit: CommitId): GateOutcome {
     ...(gates === undefined ? {} : { gates }),
     ...(turn % 7 < 3 ? {} : { remote: true }),
     ...trunkUnderAt(turn, commit),
+    ...mendWentAt(turn),
   };
 }
 
@@ -123,7 +125,13 @@ export function diagnosedAt(turn: number): DiagnosisOutcome {
 
 function refusedAt(turn: number, commit: CommitId): GateOutcome {
   const detail = `1 test failed at turn ${turn}`;
-  return { kind: "failed", gate: "tests", detail, ...trunkUnderAt(turn, commit) };
+  return {
+    kind: "failed",
+    gate: "tests",
+    detail,
+    ...trunkUnderAt(turn, commit),
+    ...unnoticedChangesAt(turn),
+  };
 }
 
 function couldNotRunAt(turn: number): GateOutcome {
@@ -139,7 +147,8 @@ export function gatesReportsAt(
   const ofTheRound = [passedAt(turn, commit), refusedAt(turn, commit), couldNotRunAt(turn)].map(
     (outcome) => ({ type: "ReportGates", ask, outcome }) as const,
   );
-  return awaits === "checks" ? ofTheRound : [...ofTheRound, { type: "ReportLocalGatesPassed", ask }];
+  if (awaits === "checks") return ofTheRound;
+  return [...ofTheRound, { type: "ReportLocalGatesPassed", ask, ...mendWentWholeAt(turn) }];
 }
 
 export const CALLED_INVALID = {

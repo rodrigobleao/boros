@@ -27,6 +27,7 @@ import {
   RunUsageSchema,
   SessionRefSchema,
 } from "../plan/run.ts";
+import { TriedMendWentSchema, TriedMendWentWholeSchema } from "../plan/short-mend.ts";
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
@@ -66,7 +67,11 @@ export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 export type SetupThatCouldNotRun = Extract<RunOutcome, { readonly kind: "setup_could_not_run" }>;
 
 const GateOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("passed"), ...GatePassSchema.shape }),
+  z.object({
+    kind: z.literal("passed"),
+    ...GatePassSchema.shape,
+    mendWent: TriedMendWentSchema.optional(),
+  }),
   z.object({
     kind: z.literal("failed"),
     ...RefusalInRoundSchema.shape,
@@ -248,6 +253,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("ReportLocalGatesPassed"),
     ...answering,
     entryGatesNext: z.literal(true).optional(),
+    mendWent: TriedMendWentWholeSchema.optional(),
   }),
   z.object({
     type: z.literal("ReportSeal"),

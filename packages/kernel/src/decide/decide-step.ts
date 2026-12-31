@@ -23,6 +23,7 @@ import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Progress } from "../state/progress.ts";
 import { readOutsideCause } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
+import { recordHowOpenMendWent } from "./decide-mend.ts";
 
 /**
  * The rules of a step: its runs, its gates and its commit. What a step that failed gets next is
@@ -173,7 +174,13 @@ export function parkWhenGateCouldNotRun(
 
 export function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, policy: Held): Decision {
   if (state.status !== "verifying") return reject(state, "stale_report");
-  if (command.outcome.kind === "passed") return accept([gatesPassedAsReported("step", command.outcome)]);
+  if (command.outcome.kind === "passed") {
+    const { mendWent } = command.outcome;
+    return accept([
+      ...recordHowOpenMendWent(state, mendWent),
+      gatesPassedAsReported("step", command.outcome),
+    ]);
+  }
   if (command.outcome.kind === "could_not_run") {
     return accept(parkWhenGateCouldNotRun("step", command.outcome));
   }
@@ -199,13 +206,14 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
  */
 export function onLocalGatesPassed(
   state: StreamState,
-  { entryGatesNext }: CommandOf<"ReportLocalGatesPassed">,
+  { entryGatesNext, mendWent }: CommandOf<"ReportLocalGatesPassed">,
 ): Decision {
   const isJudged = state.status === "verifying" || state.status === "reverifying";
   if (!isJudged || state.awaits === "checks") return reject(state, "stale_report");
-  if (state.status === "verifying") return accept([{ type: "ChecksAwaited", purpose: "step" }]);
+  const went = recordHowOpenMendWent(state, mendWent);
+  if (state.status === "verifying") return accept([...went, { type: "ChecksAwaited", purpose: "step" }]);
   const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration" };
-  return accept(entryGatesNext ? [awaited, { type: "EntryGatesAwaited" }] : [awaited]);
+  return accept([...went, awaited, ...(entryGatesNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
 }
 
 export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">): Decision {

@@ -9,7 +9,7 @@ import {
   type StreamState,
 } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
-import { describeRefusal, listPartsOfDiagnosis } from "../briefs/failures-told.ts";
+import { describeRefusal, describeWhyMendWentWhole, listPartsOfDiagnosis } from "../briefs/failures-told.ts";
 import { ranBy } from "../log/who-ran.ts";
 import type { StoredEvent } from "../ports.ts";
 import { countWithNoun, oneLine } from "../shared/text.ts";
@@ -126,6 +126,12 @@ const WORD_OF_PASSED_ROUND: Readonly<Record<BodyOf<"GatesPassed">["purpose"], st
   entry: "The last gates before the trunk passed the whole change.",
 };
 
+function describeWayOfMend({ way }: BodyOf<"MendWent">): string {
+  return way.kind === "short"
+    ? "Tests alone mended what the checks had refused, and every wrong change was noticed then."
+    : `The refusal of the whole change is mended with every check again: ${describeWhyMendWentWhole(way.why)}.`;
+}
+
 function describeWordOfChecks(event: StoredEvent, { standing }: ToldBesideRounds): string | undefined {
   const { body } = event;
   switch (body.type) {
@@ -139,6 +145,10 @@ function describeWordOfChecks(event: StoredEvent, { standing }: ToldBesideRounds
       return `The check ${body.gate} refused the work, and was asked again on the same work before that counted.`;
     case "GatesCouldNotRun":
       return `The check ${body.gate} could not run. What was said of it:\n${body.detail}`;
+    case "ShortMendOpened":
+      return `No test noticed a wrong change at ${countWithNoun(body.lines.length, "line")}, few enough for tests alone to mend.`;
+    case "MendWent":
+      return describeWayOfMend(body);
     default:
       return undefined;
   }
@@ -252,6 +262,7 @@ function openRoundOfChecksBeside(state: StreamState): RoundBeingTold | undefined
 }
 
 function isSaidOfIntegration(body: Body): boolean {
+  if (body.type === "ShortMendOpened" || body.type === "MendWent") return true;
   return "purpose" in body && body.purpose === "integration";
 }
 

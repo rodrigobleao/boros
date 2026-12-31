@@ -56,7 +56,8 @@ function reportWithoutConditions(command: StreamCommand): StreamCommand {
     return bare;
   }
   if (command.type === "ReportGates" && command.outcome.kind === "passed") {
-    return { ...command, outcome: { kind: "passed" } };
+    const { mendWent } = command.outcome;
+    return { ...command, outcome: { kind: "passed", ...(mendWent === undefined ? {} : { mendWent }) } };
   }
   if (command.type === "ReportGates" && command.outcome.kind === "failed") {
     const { trunkUnder: _, ...outcome } = command.outcome;

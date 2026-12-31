@@ -3,6 +3,8 @@ import type { StoredEvent } from "../ports.ts";
 
 const EVENTS_BESIDE_WORK: ReadonlySet<StoredEvent["body"]["type"]> = new Set([
   "ProcessesEnded",
+  "ShortMendOpened",
+  "MendWent",
   "UrgencySaid",
   "UrgencyTakenBack",
 ]);
