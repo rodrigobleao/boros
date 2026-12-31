@@ -1,12 +1,13 @@
 import type { AddedLine, CommitId, EffectId, IntegrationOutcome, NamedLine, StreamId } from "@boros/kernel";
 import type { PutOnTrunkOutcome, WayOntoTrunk } from "../merge/way-onto-trunk.ts";
-import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef } from "../ports.ts";
+import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef, Workspaces } from "../ports.ts";
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
 import { compareStreamsWithTrunkInMemory } from "./memory-comparison-with-trunk.ts";
 import { putFileInFolder, takeFileFromFolder } from "./memory-file-modes.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
+import { listMarkedInCommits, putWorkOnTrunkInMemory, replantInMemory } from "./memory-put-on-trunk.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
 import { putBranchOnTrunkInMemory } from "./memory-trunk-entry.ts";
 import { listPathsOfSealInMemory } from "./paths-of-seal.ts";
@@ -139,7 +140,7 @@ export class MemoryWorkspaces {
   prepare(stream: StreamId): WorkspaceRef {
     const workspace = this.opened(stream);
     this.hold(stream, this.repository.filesOf(workspace.head));
-    workspace.marked = [];
+    workspace.marked = listMarkedInCommits(this.repository, workspace);
     return MemoryWorkspaces.refOf(stream);
   }
 
@@ -156,15 +157,16 @@ export class MemoryWorkspaces {
   }
 
   replant(stream: StreamId): WorkspaceRef {
-    const workspace = this.opened(stream);
-    const { repository } = this;
-    if (!repository.isAncestor(workspace.head, repository.trunk)) workspace.replanted = workspace.head;
-    const { files, clashing } = repository.onTop(workspace.replanted ?? repository.trunk);
-    workspace.head = repository.trunk;
-    workspace.marked = clashing;
-    this.hold(stream, files);
+    this.hold(stream, replantInMemory(this.repository, this.opened(stream)));
     return MemoryWorkspaces.refOf(stream);
   }
+
+  putOnTrunk: Workspaces["putOnTrunk"] = async ({ generated }, stream) => {
+    const ref = this.reopen(stream);
+    const work = { branch: this.branchOf(stream), held: this.heldIn(ref.path), generated };
+    this.hold(stream, putWorkOnTrunkInMemory(this.repository, work));
+    return ref;
+  };
 
   marksLeft(stream: StreamId): MarkLeft[] {
     const { marked } = this.existing(stream);

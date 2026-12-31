@@ -1,12 +1,20 @@
+import type { ProjectConfig, SealLabel } from "@boros/application";
 import type { CommitId, StreamId } from "@boros/kernel";
 import { forget, treeKept } from "../candidate/candidate.ts";
 import { commitWhereCheckoutLeftTrunk, headOf } from "../candidate/checkout.ts";
-import { type Bound, git, gitOutput, outputInside } from "../shared/git.ts";
-import { ownMark } from "./seal-message.ts";
+import { readMarkOfSeal, sealedRef } from "../candidate/mark-of-seal.ts";
+import { type Bound, git, gitOutput, outputInside, trunkOf } from "../shared/git.ts";
+import { messageOf, ownMark, trailerOf } from "./seal-message.ts";
 
 export const ENTRY_END = "\0";
 
 export const COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE = "--format=%H%n%B%x00";
+
+type StreamToSeal = {
+  readonly project: ProjectConfig;
+  readonly stream: StreamId;
+  readonly branch: string;
+};
 
 /** Where the commit of a step goes, and what it says. */
 export type Sealing = {
@@ -17,34 +25,11 @@ export type Sealing = {
 };
 
 /**
- * Where the repository keeps the mark of a seal that left no commit, one for each branch. Outside
- * the branches, so that no stream and no command about branches takes it for one.
- */
-const MARK_PREFIX = "refs/boros/sealed/";
-
-/** The name under which the mark of a branch is kept. */
-export function sealedRef(branch: string): string {
-  return `${MARK_PREFIX}${branch}`;
-}
-
-/**
- * The mark that is kept of a branch: the commit it stands on, and the lines of its message. A step
- * that changed nothing has no commit to say that it was sealed, so a commit that is part of no
- * branch says it: it stands on the commit where the step ended, and bears the message that the
- * commit of the step would have borne. With no mark kept, it stands on nothing and says nothing.
- */
-async function markOf(repository: string, branch: string) {
-  const asked = ["for-each-ref", "--format=%(parent)%0a%(contents)", sealedRef(branch)];
-  const [on, ...message] = (await gitOutput(repository, asked)).split("\n");
-  return { on, message };
-}
-
-/**
  * Whether the last seal of a branch left no commit on it: the mark of that seal stands on the
  * commit that the branch is at.
  */
 export async function sealedNothing(repository: string, branch: string, head: string): Promise<boolean> {
-  return (await markOf(repository, branch)).on === head;
+  return (await readMarkOfSeal(repository, branch)).on === head;
 }
 
 /** Forgets the mark that is kept of a branch. There may be none: it may be asked twice. */
@@ -90,7 +75,7 @@ export async function isSealed(
   // The last commit as git keeps it: what it stands on, who made it, and then its message.
   const last = await outputInside(checkout, ["cat-file", "commit", "HEAD"]);
   if (last.split("\n").includes(trailer)) return true;
-  const mark = await markOf(repository, branch);
+  const mark = await readMarkOfSeal(repository, branch);
   return mark.message.includes(trailer) && mark.on === (await headOf(checkout));
 }
 
@@ -113,7 +98,7 @@ export async function settled(checkout: Bound, repository: string, branch: strin
   await outputInside(checkout, ["clean", "-ffd"]);
   await forget(repository, branch);
   const head = await headOf(checkout);
-  if ((await markOf(repository, branch)).on !== head) await forgetSealed(repository, branch);
+  if ((await readMarkOfSeal(repository, branch)).on !== head) await forgetSealed(repository, branch);
   return head;
 }
 
@@ -147,4 +132,16 @@ export async function sealOn(checkout: Bound, repository: string, sealing: Seali
   await outputInside(checkout, ["reset", unchanged ? base : made]);
   await gitOutput(repository, ["update-ref", sealedRef(branch), made]);
   return settled(checkout, repository, branch);
+}
+
+export async function sealStep(
+  checkout: Bound,
+  { project, stream, branch }: StreamToSeal,
+  label: SealLabel,
+): Promise<CommitId> {
+  const { repository } = project;
+  const trailer = trailerOf(stream, label);
+  if (await isSealed(checkout, repository, branch, trailer)) return settled(checkout, repository, branch);
+  const base = await baseOfStepCommit(checkout, trunkOf(project), stream, label.step);
+  return sealOn(checkout, repository, { branch, base, message: messageOf(label, trailer) });
 }

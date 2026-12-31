@@ -33,6 +33,8 @@ const ENTRY_END = "\0";
 /** What separates the name of a file from what git says about it before. */
 const PATH_START = "\t";
 
+const LINE_NAMING_MARKED = "Boros-Marked: ";
+
 /** What the record holds: the paths of those files. */
 export const MarkedSchema = z.array(z.string());
 
@@ -55,6 +57,16 @@ export function pathsOfIndexEntries(listed: string): string[] {
 /** Writes which files a replanting left marked. Written again, it says the same. */
 export async function recordMarked(checkout: Bound, paths: readonly string[]): Promise<void> {
   await writeFile(await recordOf(checkout), JSON.stringify(paths));
+}
+
+export function writeLineNamingMarked(paths: readonly string[]): string {
+  return `${LINE_NAMING_MARKED}${JSON.stringify(paths)}`;
+}
+
+export async function recordMarkedNamedIn(checkout: Bound, message: readonly string[]): Promise<void> {
+  const line = message.find((each) => each.startsWith(LINE_NAMING_MARKED));
+  if (line === undefined) return;
+  await recordMarked(checkout, MarkedSchema.parse(JSON.parse(line.slice(LINE_NAMING_MARKED.length))));
 }
 
 /** Forgets the files that a replanting left marked: the step that it was for is over. */
@@ -95,6 +107,20 @@ async function fileText(checkout: Bound, path: string): Promise<string | undefin
   return stats?.isFile() ? textOf(file) : undefined;
 }
 
+async function listMarkLines(checkout: Bound, path: string): Promise<[number, string][]> {
+  const text = await fileText(checkout, path);
+  const lines = [...(text ?? "").split("\n").entries()];
+  return lines.filter(([, line]) => MARK_LINE.test(line));
+}
+
+export async function listMarkedPathsStillHoldingMarks(checkout: Bound): Promise<string[]> {
+  const holding: string[] = [];
+  for (const path of await markedIn(checkout)) {
+    if ((await listMarkLines(checkout, path)).length > 0) holding.push(path);
+  }
+  return holding;
+}
+
 /**
  * The lines that still start with a mark, in the files the last replanting left marked. Only those
  * files are read: a file that holds such lines on purpose is never looked at unless it clashed.
@@ -102,9 +128,7 @@ async function fileText(checkout: Bound, path: string): Promise<string | undefin
 export async function marksLeftIn(checkout: Bound): Promise<MarkLeft[]> {
   const perFile: MarkLeft[][] = [];
   for (const path of await markedIn(checkout)) {
-    const text = await fileText(checkout, path);
-    const lines = [...(text ?? "").split("\n").entries()];
-    const marked = lines.filter(([, line]) => MARK_LINE.test(line));
+    const marked = await listMarkLines(checkout, path);
     perFile.push(
       marked.map(([index, line]) => ({
         path,

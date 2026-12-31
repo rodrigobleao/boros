@@ -201,8 +201,8 @@ The rows are the order of the folders, from the top.
 | ---- | ------------ | ----------------------------------------------------------------------------------------------------- |
 | 1    | `workspaces` | The end of a stream's workspace: its release, its names, and the programs still at work in it         |
 | 2    | `seal`       | The commit of a step: the seal and its message, the paths it changed, the step behind each line       |
-| 2    | `trunk`      | The trunk and the remote: their reading, the comparison, the rebase, the replanting and the offer     |
-| 3    | `candidate`  | What a checkout holds: the candidate the gates judge, its shelf, and the repositories inside it       |
+| 2    | `trunk`      | The trunk and the remote: reading, comparing, rebasing, replanting, moving all the work, offering     |
+| 3    | `candidate`  | What a checkout holds: the candidate the gates judge, its shelf, a mark of a seal, inner repositories |
 | 4    | `reading`    | What is read of the work: the changes, the patch, the export, the marks of a clash, the code of boros |
 | 5    | `shared`     | Small helpers of no subject: git itself, absence, the turns of a repository, the removal of a folder  |
 | none | `scenarios`  | Tests that drive several subjects together                                                            |
@@ -2812,7 +2812,7 @@ Everything boros knows is in the store, so the process may be killed and started
   Only a stream that is discarded and has no workspace has the locks on its names removed each time, since no git works on the names of a stream that has none.
 
 - A failure of the system is not read as an absence.
-  A workspace, its link, the record of a replanting and a file it left marked are absent when the system says that they are not there, or that a file stands where a folder over them was, since a run may settle a clash so.
+  A workspace, its link, the record of the files left marked and such a file are absent when the system says that they are not there, or that a file stands where a folder over them was, since a run may settle a clash so.
   The list of the workspaces of a repository is absent only when it is missing.
   Any other failure to read one of them fails the order before anything is removed, and the next order that comes finds the work that no seal took.
 
@@ -2828,6 +2828,18 @@ Everything boros knows is in the store, so the process may be killed and started
 
 - A stream that was put on top of the trunk again holds its work in its folder until it is sealed.
   If it then seals nothing, none of that work is in a commit of its branch, and the order to enter the trunk fails instead of answering that it entered: the commits it had are still kept aside.
+
+- `putOnTrunk` puts everything a stream has on top of the trunk as it is now, read from the remote first, where a replanting is for work that is all committed.
+  Each sealed step stays one commit, made again beside the branch as a rebase makes it, and one that brings nothing the trunk lacks is left out; what was loose is loose again on top of them.
+  Where the trunk changed the same lines, the file holds both versions between marks, also in the commit of a sealed step, so a clean start loses no step, and `marksLeft` goes on naming the files whose marks a commit holds after that clean start.
+  From the first step that clashes on, each is compared again from before the clash, so no marks lie inside others.
+  A file that is not text takes no marks, and keeps the version of the stream.
+  Work that already stands on that trunk is left as it is.
+
+- That move is worked out beside the branch and the folder, and then named in one step, as a commit under `refs/boros/put-on-trunk/` that holds the files as they must end and stands on the new commits, on the loose work as it was and on the old head.
+  A boros that dies before that name is there moved nothing, and one that dies after it left all that ends the move.
+  Every order that needs the folder ends such a move first, a clean start too, so none takes half-moved work for whole, and the comparison with the trunk reads that commit in place of the folder.
+  The name goes last, after the marks are written down, the mark of a step that sealed nothing is on the new head, and the candidate of the older trunk is forgotten.
 
 - A stream with no commit of its own, and none kept aside from before, has no work to put on top of the trunk.
   Its branch and its folder are left at the trunk as it is now, with nothing loose and no file marked, and if it then seals nothing it enters the trunk as any stream that changed nothing does.
@@ -2901,6 +2913,7 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the workspaces: `describeWorkspaces`
   Its part `describePuttingOnTrunk` holds `putOnTopOfTrunk`, which reads the trunk from the remote and puts the branch of a stream on top of it without entering: the trunk stays where the remote has it, the workspace stays with the stream, and nothing is sent to the remote or withdrawn from it.
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
+  Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
 The repository in memory is simpler than git in two things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.

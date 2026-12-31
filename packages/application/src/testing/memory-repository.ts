@@ -46,7 +46,11 @@ export function changeBetween(before: Files, after: Files): Change {
   return { paths, lines, tookFrom: paths.filter((path) => removed(path) > 0) };
 }
 
-function putChangeOnTopOf(ours: Files, base: Files, theirs: Files): { files: Files; clashing: string[] } {
+export function putChangeOnTopOf(
+  ours: Files,
+  base: Files,
+  theirs: Files,
+): { files: Files; clashing: string[] } {
   const files = new Map(ours);
   const clashing: string[] = [];
   for (const path of new Set([...theirs.keys(), ...base.keys()])) {

@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
-import type { AddedLine, CommitId, EffectId, StreamId } from "@boros/kernel";
+import type { CommitId, EffectId, StreamId } from "@boros/kernel";
 import { candidateOf, keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
@@ -10,13 +10,12 @@ import { compareWithApprovedCommit } from "./reading/approved-change.ts";
 import { changeSince } from "./reading/changes.ts";
 import { exportOf, exportTree } from "./reading/export.ts";
 import { listFilesChangedSince } from "./reading/files-changed.ts";
-import { forgetMarked, marksLeftIn } from "./reading/marks.ts";
+import { marksLeftIn } from "./reading/marks.ts";
 import { isTreeOfPassedFiles, keepPassedFiles } from "./reading/passed-files.ts";
 import { addedLinesOf, patchBeside, writePatch } from "./reading/patch.ts";
 import { keepReviewedCommit } from "./reading/reviewed.ts";
 import { trackedFiles } from "./reading/tracked.ts";
-import { baseOfStepCommit, isSealed, sealOn, settled } from "./seal/seal.ts";
-import { messageOf, trailerOf } from "./seal/seal-message.ts";
+import { sealStep } from "./seal/seal.ts";
 import { listPathsChangedBySeal } from "./seal/step-paths.ts";
 import { findStepsBehindLines } from "./seal/steps-of-lines.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./shared/git.ts";
@@ -25,6 +24,7 @@ import { queueOperationsByRepository } from "./shared/repository-turns.ts";
 import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
 import { offerTo, offerTrunkAnew } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
+import { endMoveLeftHalfDone, forgetMarksNotCommitted, putWorkOnTrunk } from "./trunk/put-work-on-trunk.ts";
 import { REBASE_RETRIES, type Retries } from "./trunk/rebase.ts";
 import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./trunk/remote.ts";
 import { replantedWhole, replantOn } from "./trunk/replant.ts";
@@ -124,11 +124,15 @@ export class GitWorkspaces implements Workspaces {
    */
   private async found(project: ProjectConfig, stream: StreamId): Promise<Bound | undefined> {
     const { checkout: left, ...shelf } = await this.findAsLeft(project, stream);
-    if (!(await isShelved(shelf))) return left;
+    if (!(await isShelved(shelf))) return left && this.movedWhole(project, stream, left);
     const remake = () => this.create(project, stream, this.pathOf(stream));
     await this.inTurn(project.repository, () => bringBack(shelf, remake));
-    return checkoutAt(project.repository, this.pathOf(stream));
+    const back = await checkoutAt(project.repository, this.pathOf(stream));
+    return back && this.movedWhole(project, stream, back);
   }
+
+  private movedWhole = (project: ProjectConfig, stream: StreamId, checkout: Bound) =>
+    endMoveLeftHalfDone({ checkout, project, branch: `${BRANCH_PREFIX}${stream}` }, this.inTurn);
 
   /** The workspace of a stream as an existing checkout, where nothing of an earlier boros is at work. */
   private async existing(project: ProjectConfig, stream: StreamId): Promise<Bound> {
@@ -148,7 +152,7 @@ export class GitWorkspaces implements Workspaces {
     await restoreLink(checkout);
     // A rebase that an older boros left half done. Nothing to abort is the usual case.
     await inside(checkout, ["rebase", "--abort"]);
-    return checkout;
+    return this.movedWhole(project, stream, checkout);
   }
 
   async prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
@@ -156,8 +160,7 @@ export class GitWorkspaces implements Workspaces {
     await outputInside(checkout, ["reset", "--hard", "--quiet", "HEAD"]);
     // Twice forced: a repository that a run created inside the workspace goes too.
     await outputInside(checkout, ["clean", "-ffd", "--quiet"]);
-    // The first run of a step opens here: what a replanting of the step before left marked is over.
-    await forgetMarked(checkout);
+    await forgetMarksNotCommitted(checkout, trunkOf(project));
     return { stream, path: checkout.workTree };
   }
 
@@ -172,6 +175,14 @@ export class GitWorkspaces implements Workspaces {
     await replantedWhole(checkout, project, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
     return { stream, path: checkout.workTree };
   }
+
+  putOnTrunk: Workspaces["putOnTrunk"] = async (project, stream) => {
+    const trunk = await this.trunkHead(project);
+    const workspace = await this.reopen(project, stream);
+    const checkout = await this.existing(project, stream);
+    await putWorkOnTrunk({ checkout, project, branch: `${BRANCH_PREFIX}${stream}` }, trunk, this.inTurn);
+    return workspace;
+  };
 
   async replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const checkout = await this.opened(project, stream);
@@ -194,16 +205,8 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => branchHead(project.repository, `${BRANCH_PREFIX}${stream}`));
 
   seal: Workspaces["seal"] = async (project, stream, label) => {
-    const checkout = await this.existing(project, stream);
-    const branch = `${BRANCH_PREFIX}${stream}`;
-    const trailer = trailerOf(stream, label);
-    // The boros that sealed it may have died right after, before it left the workspace as a seal does.
-    const done = await isSealed(checkout, project.repository, branch, trailer);
-    if (done) return settled(checkout, project.repository, branch);
-    // A step ends in one commit, which boros makes, where the step began: a commit that the run made
-    // by itself is folded in, and so is the commit of this same step from before a review.
-    const base = await baseOfStepCommit(checkout, trunkOf(project), stream, label.step);
-    return sealOn(checkout, project.repository, { branch, base, message: messageOf(label, trailer) });
+    const place = { project, stream, branch: `${BRANCH_PREFIX}${stream}` };
+    return sealStep(await this.existing(project, stream), place, label);
   };
 
   async candidate(project: ProjectConfig, stream: StreamId, round: EffectId) {
@@ -214,16 +217,14 @@ export class GitWorkspaces implements Workspaces {
     return { commit, patch };
   }
 
-  async keptCandidate(project: ProjectConfig, stream: StreamId): Promise<CommitId | undefined> {
-    return keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
-  }
+  keptCandidate: Workspaces["keptCandidate"] = async (project, stream) =>
+    keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
 
   renewCandidate: Workspaces["renewCandidate"] = async (project, stream, round) =>
     renewedOf(await this.existing(project, stream), project.repository, `${BRANCH_PREFIX}${stream}`, round);
 
-  async added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]> {
-    return addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
-  }
+  added: Workspaces["added"] = async (project, stream, candidate) =>
+    addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
 
   async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {
     const into = exportOf(this.workspacesDir, stream);
@@ -272,9 +273,8 @@ export class GitWorkspaces implements Workspaces {
    * question of the port: whatever makes the map of a project asks it, through the entry point.
    * It reads only, so it waits for no turn.
    */
-  async tracked(project: ProjectConfig, stream: StreamId): Promise<string[]> {
-    return trackedFiles(await this.existing(project, stream));
-  }
+  tracked = async (project: ProjectConfig, stream: StreamId): Promise<string[]> =>
+    trackedFiles(await this.existing(project, stream));
 
   changes: Workspaces["changes"] = (project, _stream, head) =>
     this.repositoryReady(project).then(() => changeSince(project.repository, trunkOf(project), head));

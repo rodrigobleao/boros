@@ -89,6 +89,19 @@ describe("a stream that is put on top of the trunk while another order moves the
   });
 });
 
+describe("the folder of a stream that is asked for while another order moves the same repository", () => {
+  it("waits for no turn: it is found while the trunk is read", async () => {
+    await sealFile(second, "endpoint.txt", "GET /books\n");
+    const lost = ProjectConfigSchema.parse({ ...alone, remote: { url: join(folder, "nowhere.git") } });
+    const ended: string[] = [];
+    const pause = () => patient.locate(alone, second).then(() => ended.push("found"));
+    const patient = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, { pausesMs: [0], pause });
+
+    await patient.trunkHead(lost).catch(() => ended.push("reading"));
+    expect(ended).toEqual(["found", "reading"]);
+  });
+});
+
 describe("a stream that is put on top of a trunk that the remote does not hold yet", () => {
   it("sends the remote nothing and leaves both trunks where they are, until the stream enters", async () => {
     const verified = await sealFile(second, "endpoint.txt", "GET /books\n");

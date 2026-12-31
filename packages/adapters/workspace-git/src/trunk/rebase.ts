@@ -33,12 +33,21 @@ const ENTRY_END = "\0";
 const AS_WRITTEN = "--format=%H%n%aI%n%cI%n%an%n%ae%n%B%x00";
 
 /** How `git merge-tree` ends when both sides changed the same lines. It ends otherwise when it could not work. */
-const CLASH_STATUS = 1;
+export const CLASH_STATUS = 1;
 
 const MERGE_NAMING_CLASHING_PATHS = ["merge-tree", "--name-only", "-z", "--no-messages"];
 
 const ATTRIBUTES_FOLDER_PREFIX = "boros-attributes-";
 const EVERY_ATTRIBUTES_FILE = ":(glob)**/.gitattributes";
+
+type WrittenCommit = {
+  readonly commit: string;
+  readonly written: string;
+  readonly committed: string;
+  readonly name: string;
+  readonly email: string;
+  readonly message: string;
+};
 
 type Clashed = { readonly kind: "clashed"; readonly paths: readonly string[] };
 
@@ -89,6 +98,32 @@ export async function mustBeOnBranch(checkout: Bound, branch: string): Promise<v
   }
 }
 
+export async function listCommitsAsWritten(
+  checkout: Bound,
+  from: string,
+  trunk: string,
+): Promise<WrittenCommit[]> {
+  const fork = await outputInside(checkout, ["merge-base", from, trunk]);
+  const listed = ["log", "--reverse", "--first-parent", AS_WRITTEN, `${fork}..${from}`];
+  return (await outputInside(checkout, listed)).split(ENTRY_END).flatMap((entry) => {
+    const lines = entry.trim().split("\n");
+    const [commit = "", written = "", committed = "", name = "", email = "", ...message] = lines;
+    // why: the list ends with an empty entry, which names no commit to make again; held by "leaves a stream with no work at the trunk as it is now, with nothing loose"
+    if (commit === "") return [];
+    return [{ commit, written, committed, name, email, message: message.join("\n") }];
+  });
+}
+
+export function makeWrittenCommitAgain(
+  checkout: Bound,
+  { written, committed, name, email, message }: WrittenCommit,
+  { tree, onto }: { readonly tree: string; readonly onto: string },
+): Promise<string> {
+  const by = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: written };
+  const same = ["commit-tree", tree, "-p", onto, "-m", message];
+  return gitOutput(checkout.workTree, same, checkout, { ...by, GIT_COMMITTER_DATE: committed });
+}
+
 /**
  * A commit is the change from its first parent, whatever else it grew from. Git merges it into what
  * was made so far through a commit of that parent which holds the files made so far: the parent is
@@ -104,29 +139,22 @@ async function madeAgain(
   from: string,
   trunk: string,
 ): Promise<{ readonly kind: "made"; readonly head: string } | Clashed> {
-  const fork = await outputInside(checkout, ["merge-base", from, trunk]);
-  const listed = ["log", "--reverse", "--first-parent", AS_WRITTEN, `${fork}..${from}`];
   let onto = trunk;
   let held = await outputInside(checkout, ["rev-parse", `${trunk}^{tree}`]);
-  for (const entry of (await outputInside(checkout, listed)).split(ENTRY_END)) {
-    const lines = entry.trim().split("\n");
-    const [commit = "", written = "", committed = "", name = "", email = "", ...message] = lines;
-    // The list ends with an empty entry.
-    if (commit === "") continue;
+  for (const written of await listCommitsAsWritten(checkout, from, trunk)) {
+    const { commit } = written;
     const ours = await outputInside(checkout, ["commit-tree", held, "-p", `${commit}^`, "-m", commit]);
     const failed = `The commit ${commit} could not be made again on ${onto}`;
     const merged = await mergedTree(checkout.workTree, checkout, { ours, theirs: commit }, failed);
     if (merged.kind !== "merged") return merged;
     if (merged.tree === held) continue;
-    const by = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: written };
-    const same = ["commit-tree", merged.tree, "-p", onto, "-m", message.join("\n")];
-    onto = await gitOutput(checkout.workTree, same, checkout, { ...by, GIT_COMMITTER_DATE: committed });
+    onto = await makeWrittenCommitAgain(checkout, written, { tree: merged.tree, onto });
     held = merged.tree;
   }
   return { kind: "made", head: onto };
 }
 
-async function mergeByAttributesOfCommit<Merged>(
+export async function mergeByAttributesOfCommit<Merged>(
   checkout: Bound,
   commit: string,
   merge: (merging: Bound) => Promise<Merged>,

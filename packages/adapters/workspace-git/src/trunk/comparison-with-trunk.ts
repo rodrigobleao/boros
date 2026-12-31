@@ -1,8 +1,9 @@
 import type { ComparisonWithTrunk, EntryOfTrunk } from "@boros/application";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { headOf } from "../candidate/checkout.ts";
-import { isShelved, shelfRef } from "../candidate/shelf.ts";
+import { shelfRef } from "../candidate/shelf.ts";
 import { type Bound, branchRef, git, gitOutput, outputInside } from "../shared/git.ts";
+import { moveRef } from "./put-work-on-trunk.ts";
 
 const ENTRY_END = "\0";
 
@@ -19,12 +20,13 @@ type PlaceOfWork = {
 type Work = { readonly tip: CommitId; readonly folder: Bound | undefined };
 
 async function findWorkOfStream({ repository, branch, checkout }: PlaceOfWork): Promise<Work | undefined> {
-  const shelved = await isShelved({ repository, branch });
-  const name = shelved ? shelfRef(branch) : branchRef(branch);
-  const tip = await gitOutput(repository, ["for-each-ref", "--format=%(objectname)", name]);
-  if (tip === "") return undefined;
-  // why: what is left of the folder of a shelved stream is half removed, and its missing files are no work; held by "reads the shelf alone while part of the folder is still there"
-  return { tip: CommitIdSchema.parse(tip), folder: shelved ? undefined : checkout };
+  for (const name of [moveRef(branch), shelfRef(branch), branchRef(branch)]) {
+    const tip = await gitOutput(repository, ["for-each-ref", "--format=%(objectname)", name]);
+    // why: what is left of the folder of a shelved stream is half removed, and its missing files are no work; held by "reads the shelf alone while part of the folder is still there"
+    const folder = name === branchRef(branch) ? checkout : undefined;
+    if (tip !== "") return { tip: CommitIdSchema.parse(tip), folder };
+  }
+  return undefined;
 }
 
 async function outputUnlessGitSaysNo(

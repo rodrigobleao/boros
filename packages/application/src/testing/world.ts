@@ -134,6 +134,7 @@ export class FakeWorld
   prepare = async (_project: ProjectConfig, stream: StreamId) => this.openWorkspaceBy("prepare", stream);
   reopen = async (_project: ProjectConfig, stream: StreamId) => this.openWorkspaceBy("reopen", stream);
   replant = async (_project: ProjectConfig, stream: StreamId) => this.openWorkspaceBy("replant", stream);
+  putOnTrunk = this.memory.putOnTrunk;
   clearAndKeepReviewed = (project: ProjectConfig, stream: StreamId, reviewed: CommitId) =>
     this.prepare(project, stream).then(() => this.memory.keepReviewed(reviewed));
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -6,7 +6,7 @@ import { StreamIdSchema } from "@boros/kernel";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
 import { gitOutput } from "../../shared/git.ts";
-import { commitAt, createRepository, watchingGit } from "../../testing/index.ts";
+import { commitAt, commitLikeARun, createRepository, watchingGit } from "../../testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-replant-no-work-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -84,5 +84,52 @@ describe("a stream with no commit of its own, put on top of the trunk", () => {
 
     await workspaces.replant(project, stream);
     await expectCleanAt(path, entered);
+  });
+});
+
+describe("a stream whose work was replanted, and whose trunk moves again", () => {
+  async function sealFiles(files: Record<string, string>): Promise<string> {
+    const { path } = await workspaces.prepare(project, stream);
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(path, name), content);
+    await workspaces.seal(project, stream, { ask: 1, step: 0, attempt: 1, title: "Lower the price" });
+    return path;
+  }
+
+  async function moveTrunk(name: string, content: string): Promise<string> {
+    const { path } = await workspaces.prepare(project, other);
+    await gitOutput(path, ["reset", "--hard", TRUNK]);
+    writeFileSync(join(path, name), content);
+    await commitLikeARun(path, `Change ${name}`);
+    await gitOutput(path, ["update-ref", TRUNK, "HEAD"]);
+    return commitAt(project.repository, TRUNK);
+  }
+
+  it("has a replanting that did not end done first when all its work is put on the trunk, and loses none", async () => {
+    const path = await sealFiles({ "prices.txt": "8\n", "notes.txt": "cheaper\n" });
+    await moveTrunk("prices.txt", "12\n");
+    watchBefore(`case "$*" in *"merge --squash "*) echo "fatal: no room left" >&2; exit 128 ;; esac`);
+    await expect(workspaces.replant(project, stream)).rejects.toThrow(/no room left/);
+    unwatch();
+    const trunk = await moveTrunk("maps.txt", "a map\n");
+    await workspaces.putOnTrunk(project, stream);
+
+    expect(await commitAt(project.repository, `refs/heads/boros/${stream}`)).toBe(trunk);
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("cheaper\n");
+    expect(readFileSync(join(path, "maps.txt"), "utf8")).toBe("a map\n");
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toMatch(/^<{7} [^\n]*\n12\n={7}\n8\n>{7} /);
+  });
+
+  it("has none of its files named once it is made ready again, also where the trunk shows marks, and is replanted when it goes on", async () => {
+    const shown = "<<<<<<< how a clash looks\n";
+    const path = await sealFiles({ "prices.txt": "8\n" });
+    await moveTrunk("prices.txt", shown);
+    await workspaces.replant(project, stream);
+    expect(await workspaces.marksLeft(project, stream)).not.toEqual([]);
+    await workspaces.prepare(project, stream);
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe(shown);
+    expect(await workspaces.marksLeft(project, stream)).toEqual([]);
+
+    await workspaces.reopen(project, stream);
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toContain("=======\n8\n");
   });
 });

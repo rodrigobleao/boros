@@ -37,6 +37,7 @@ const counted: [string, Call][] = [
   ["making a workspace ready", (app) => app.workspaces.prepare(TEST_PROJECT, stream)],
   ["opening a workspace again", (app) => app.workspaces.reopen(TEST_PROJECT, stream)],
   ["replanting a stream", (app) => app.workspaces.replant(TEST_PROJECT, stream)],
+  ["putting all the work of a stream on the trunk", (app) => app.workspaces.putOnTrunk(TEST_PROJECT, stream)],
   [
     "asking which commit of the trunk is under a workspace",
     (app) => app.workspaces.trunkCommitUnder(TEST_PROJECT, stream),

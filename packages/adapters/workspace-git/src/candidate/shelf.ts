@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { MarkedSchema, markedRecord, recordMarked } from "../reading/marks.ts";
+import { markedRecord, recordMarkedNamedIn, writeLineNamingMarked } from "../reading/marks.ts";
 import { AT_WORK, type Bound, gitOutput, outputInside } from "../shared/git.ts";
 import { removeFolder } from "../shared/remove.ts";
 import { heldBy } from "./candidate.ts";
@@ -13,14 +13,6 @@ import { branchHead } from "./checkout.ts";
  * takes it for one.
  */
 const SHELF_PREFIX = "refs/boros/shelved/";
-
-/**
- * What starts the line, in the message of a shelf, that names the files the last replanting left
- * marked. The record of them is in the data of the workspace, which goes with the folder. A shelf
- * without the line is of a workspace that had no record, which is how a replanting that began and
- * did not end is told: brought back, it has none either, and is done again as before.
- */
-const MARKED_LINE = "Boros-Marked: ";
 
 /**
  * What git keeps in the data of a workspace while something is half done in its folder, a merge, a
@@ -139,7 +131,7 @@ async function keep({ repository, branch }: Shelf, checkout: Bound): Promise<voi
   }
   const head = await branchHead(repository, branch);
   const marked = await markedRecord(checkout);
-  const record = marked === undefined ? [] : ["-m", `${MARKED_LINE}${JSON.stringify(marked)}`];
+  const record = marked === undefined ? [] : ["-m", writeLineNamingMarked(marked)];
   const made = ["commit-tree", tree, "-p", head, "-m", `The shelf of ${branch}`, ...record];
   const commit = await gitOutput(repository, durably(made));
   if ((await heldDurably(checkout)) !== tree) {
@@ -226,9 +218,6 @@ export async function bringBack(shelf: Shelf, remake: () => Promise<Bound>): Pro
   // The files and the index become the ones of the shelf, and then the index alone goes back to the branch.
   await outputInside(checkout, ["read-tree", "--reset", "-u", kept]);
   await outputInside(checkout, ["reset"]);
-  const marked = message.find((line) => line.startsWith(MARKED_LINE));
-  if (marked !== undefined) {
-    await recordMarked(checkout, MarkedSchema.parse(JSON.parse(marked.slice(MARKED_LINE.length))));
-  }
+  await recordMarkedNamedIn(checkout, message);
   await gitOutput(repository, ["update-ref", "-d", shelfRef(branch)]);
 }

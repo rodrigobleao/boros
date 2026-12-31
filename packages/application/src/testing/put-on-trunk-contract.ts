@@ -1,5 +1,6 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { describePuttingWorkOnTrunk } from "./work-on-trunk-contract.ts";
 import {
   first,
   type MakeWorkspaces,
@@ -32,6 +33,7 @@ async function readPlaceOfStream(under: WorkspacesUnderTest, stream: StreamId) {
 }
 
 export function describePuttingOnTrunk(name: string, make: MakeWorkspaces): void {
+  describePuttingWorkOnTrunk(name, make);
   describe(`${name}, putting a stream on top of the trunk without entering it`, () => {
     it("says that the verified commit is on top already when the trunk did not move, and changes nothing", async () => {
       const under = await make(STARTING_FILES);

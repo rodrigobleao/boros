@@ -237,11 +237,7 @@ export interface Workspaces extends ReaderOfChanges, WayOntoTrunk, TrunkOfferer 
    */
   reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
-  /**
-   * The lines that still start with a conflict mark of git, in the files that the last replanting
-   * of this step left marked, and in no other file. Nothing when this step was not replanted or
-   * nothing clashed. It changes nothing and can be asked again.
-   */
+  putOnTrunk(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]>;
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
