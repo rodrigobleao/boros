@@ -157,6 +157,21 @@ describe("the store on disk, over a row of the log that was written past it", ()
     },
   );
 
+  it.each(ROWS)("says past %s whether it was ever said that the stream is urgent", async (_, meta, body) => {
+    const file = newFile();
+    const wasSaid = async () => {
+      const store = new SqliteStore(file);
+      const answer = await store.transaction((tx) => tx.wasUrgencyEverSaid(spoiled));
+      store.close();
+      return answer;
+    };
+    expect(await wasSaid()).toBe(false);
+    write(file, "stream-a", 1, meta, body);
+    expect(await wasSaid()).toBe(false);
+    good(file, "stream-a", 2, { type: "UrgencySaid" });
+    expect(await wasSaid()).toBe(true);
+  });
+
   it("changes nothing of the row: it is there, as it was written, for a person to look at", async () => {
     const file = newFile();
     new SqliteStore(file).close();

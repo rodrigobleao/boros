@@ -4,7 +4,8 @@ import { NamesOfPartsSchema } from "../../plan/part.ts";
 import { type StreamId, StreamIdSchema } from "../../shared/ids.ts";
 import type { StreamState } from "../../state/state.ts";
 import { MERGED, parkedFor, QUEUED, READY } from "../../testing/named-streams.ts";
-import { followNamesOfDrain, type StreamInReach, streamsHeldByDrains } from "../drain.ts";
+import { streamsHeldByDrains } from "../drain.ts";
+import { followNamesAndParts, type StreamInReach } from "../reach-of-names.ts";
 
 type StreamAsked = StreamInReach & { readonly id: StreamId; readonly hasStarted: boolean };
 
@@ -23,7 +24,7 @@ const divided = (id: string, parts: string[], comesAfter: string[] = []): Stream
 const readAll = (streams: readonly StreamAsked[]) => new Map(streams.map((stream) => [stream.id, stream]));
 
 function heldUnder(streams: readonly StreamAsked[], ...drains: (readonly StreamId[])[]): StreamId[] {
-  const reaches = drains.map((names) => followNamesOfDrain(names, readAll(streams)).reached);
+  const reaches = drains.map((names) => followNamesAndParts(names, readAll(streams)).reached);
   return streamsHeldByDrains(streams, reaches);
 }
 
@@ -133,11 +134,11 @@ describe("what a drain holds back", () => {
 describe("the names of a drain, followed over the streams that were read", () => {
   it("say each stream whose log is still to be read, once, and go on from it when it is", () => {
     const read = readAll([asked("three", ["two", "other"]), asked("other", ["two"])]);
-    const first = followNamesOfDrain(idsNamed("three"), read);
+    const first = followNamesAndParts(idsNamed("three"), read);
     expect(first.notRead).toEqual(["two"]);
     expect([...first.reached]).toEqual(["three", "two", "other"]);
 
-    const then = followNamesOfDrain(
+    const then = followNamesAndParts(
       idsNamed("three"),
       new Map([...read, ...readAll([asked("two", ["one"])])]),
     );
@@ -146,7 +147,7 @@ describe("the names of a drain, followed over the streams that were read", () =>
 
   it("come to an end when two streams each wait for the other", () => {
     const circle = readAll([asked("one", ["two"]), asked("two", ["one"])]);
-    expect(followNamesOfDrain(idsNamed("one"), circle)).toEqual({
+    expect(followNamesAndParts(idsNamed("one"), circle)).toEqual({
       reached: new Set(["one", "two"]),
       notRead: [],
     });

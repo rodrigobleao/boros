@@ -28,7 +28,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { insertInstallationRecord } from "./installation-records.ts";
-import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
+import { AN_EVENT_THAT_SAYS_URGENCY, OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { type KeeperOfRecordsBesideTheLog, keepRecordsBesideTheLogIn } from "./records-beside-the-log.ts";
 import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
@@ -72,6 +72,10 @@ class SqliteTransaction
       events.push(read.event);
     }
     return events;
+  }
+
+  wasUrgencyEverSaid(stream: StreamId): boolean {
+    return this.db.prepare(AN_EVENT_THAT_SAYS_URGENCY).get(stream) !== undefined;
   }
 
   append(events: readonly StoredEvent[]): void {

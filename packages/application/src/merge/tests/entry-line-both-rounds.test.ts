@@ -60,6 +60,6 @@ describe("the second stream in the line, with one of its two rounds begun", () =
     });
     const tx = { checksOnTrunkOf: async () => [passed] };
 
-    expect(await streamsBehindFirstInLine(tx, open, [begun])).toEqual(new Set([behind]));
+    expect(await streamsBehindFirstInLine(tx, open, [begun], new Set())).toEqual(new Set([behind]));
   });
 });

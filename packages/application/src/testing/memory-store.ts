@@ -161,6 +161,8 @@ function transactionOver(draft: Tables): WorkTransaction {
       draft.commands.set(command.meta.id, command);
     },
     eventsOf: (stream) => eventsIn(draft.events, stream),
+    wasUrgencyEverSaid: (stream) =>
+      draft.events.some(({ meta, body }) => meta.stream === stream && body.type === "UrgencySaid"),
     append: (events) => {
       for (const event of events) {
         const { stream, sequence } = event.meta;

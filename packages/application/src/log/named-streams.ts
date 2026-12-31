@@ -1,6 +1,13 @@
-import { findLastPartOfDivided, type StreamId } from "@boros/kernel";
-import type { StoredEvent } from "../ports.ts";
-import type { Log } from "./log.ts";
+import {
+  findLastPartOfDivided,
+  findUrgentStreams,
+  type ReachOfNames,
+  type StreamId,
+  type StreamInReach,
+  type StreamsRead,
+} from "@boros/kernel";
+import type { StoredEvent, WorkTransaction } from "../ports.ts";
+import { type Log, logOf } from "./log.ts";
 
 type OpeningThatMayName = { readonly type: string; readonly after?: readonly StreamId[] | undefined };
 
@@ -25,6 +32,49 @@ export function streamsNamedUntilFirstStart(history: readonly StoredEvent[]): re
 
 export type LogOfStream = Log & { readonly id: StreamId };
 export type ReadLog = (id: StreamId) => Promise<Log>;
+
+export function readEachLogOnce(
+  tx: Pick<WorkTransaction, "eventsOf">,
+  streamsRead: readonly LogOfStream[] = [],
+): ReadLog {
+  const logs = new Map<StreamId, Log>(streamsRead.map((stream) => [stream.id, stream]));
+  return async (id) => {
+    const log = logs.get(id) ?? (await logOf(tx, id));
+    logs.set(id, log);
+    return log;
+  };
+}
+
+function placeLogInReach({ history, state }: Log): StreamInReach {
+  return { state, comesAfter: streamsNamedUntilFirstStart(history) };
+}
+
+export async function readWholeReach(
+  findReach: (streamsRead: StreamsRead) => ReachOfNames,
+  readLog: ReadLog,
+  readBefore: StreamsRead = new Map(),
+): Promise<ReadonlySet<StreamId>> {
+  const streamsRead = new Map(readBefore);
+  for (;;) {
+    const { reached, notRead } = findReach(streamsRead);
+    if (notRead.length === 0) return reached;
+    for (const id of notRead) streamsRead.set(id, placeLogInReach(await readLog(id)));
+  }
+}
+
+export async function readUrgentStreams(
+  tx: Pick<WorkTransaction, "wasUrgencyEverSaid">,
+  streams: readonly LogOfStream[],
+  readLog: ReadLog,
+): Promise<ReadonlySet<StreamId>> {
+  const streamsRead = new Map(streams.map((stream) => [stream.id, placeLogInReach(stream)]));
+  const originals = new Set(streams.flatMap(({ state }) => state.part?.original ?? []));
+  for (const original of originals) {
+    if (!streamsRead.has(original) && (await tx.wasUrgencyEverSaid(original)))
+      streamsRead.set(original, placeLogInReach(await readLog(original)));
+  }
+  return readWholeReach(findUrgentStreams, readLog, streamsRead);
+}
 
 export async function readStreamBehindName(name: StreamId, readLog: ReadLog): Promise<LogOfStream> {
   const { history, state } = await readLog(name);

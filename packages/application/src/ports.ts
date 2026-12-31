@@ -118,6 +118,7 @@ export interface WorkTransaction
    * before it: `logOf` reads a stream so that this stops no other.
    */
   eventsOf(stream: StreamId): Awaitable<StoredEvent[]>;
+  wasUrgencyEverSaid(stream: StreamId): Awaitable<boolean>;
   /**
    * Adds events at the end of their streams. Refuses a sequence number that is already taken. A
    * stream that gets an event is open, until `setOpen` says otherwise: a stream that is wrongly

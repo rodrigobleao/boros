@@ -5,6 +5,7 @@ import {
   type StreamId,
   type StreamWithLog,
 } from "@boros/kernel";
+import { type LogOfStream, readEachLogOnce, readUrgentStreams } from "../log/named-streams.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import { findStreamsAwayForTrunk } from "./check-on-trunk.ts";
 import { isRoundOfUnheldGates } from "./sides-of-entry.ts";
@@ -47,6 +48,7 @@ async function readEntryLines(
   tx: Pick<WorkTransaction, "checksOnTrunkOf">,
   streamsAsCreated: readonly StreamWithLog[],
   pending: readonly PendingEffect[],
+  urgent: ReadonlySet<StreamId>,
 ): Promise<EntryLine[]> {
   const { waiting, returned } = await findStreamsAwayForTrunk(tx, pending);
   const inLine = streamsAsCreated.filter(({ id }) => !waiting.has(id));
@@ -56,15 +58,16 @@ async function readEntryLines(
   const begun = pending
     .filter((each) => hasIntegrationBegun(each) && !isLeftFromBeforeWait(each))
     .map(({ stream }) => stream);
-  return linesOfStreamsReadyToEnter(inLine, new Set(begun), returned);
+  return linesOfStreamsReadyToEnter(inLine, new Set(begun), returned, urgent);
 }
 
 export async function streamsBehindFirstInLine(
   tx: Pick<WorkTransaction, "checksOnTrunkOf">,
   open: readonly StreamWithLog[],
   pending: readonly PendingEffect[],
+  urgent: ReadonlySet<StreamId>,
 ): Promise<ReadonlySet<StreamId>> {
-  const lines = await readEntryLines(tx, open, pending);
+  const lines = await readEntryLines(tx, open, pending, urgent);
   return new Set(lines.flatMap(({ behind }) => behind));
 }
 
@@ -80,8 +83,9 @@ export async function readWhatEntryLineHolds(
   open: readonly StreamWithLog[],
   pending: readonly PendingEffect[],
   underWay: Pick<ReadonlySet<StreamId>, "has">,
+  urgent: ReadonlySet<StreamId>,
 ): Promise<HeldByEntryLine> {
-  const behind = await streamsBehindFirstInLine(tx, open, pending);
+  const behind = await streamsBehindFirstInLine(tx, open, pending, urgent);
   const { waiting: away } = await findStreamsAwayForTrunk(tx, pending);
   const lastRounds = pending.filter(isRoundOfUnheldGates);
   const heldForTrunk = lastRounds.filter(({ stream }) => away.has(stream));
@@ -97,11 +101,12 @@ export async function readWhatEntryLineHolds(
 
 export async function positionsInEntryLine(
   app: Pick<Application, "store">,
-  streamsAsCreated: readonly StreamWithLog[],
+  streamsAsCreated: readonly LogOfStream[],
 ): Promise<ReadonlyMap<StreamId, PositionInEntryLine>> {
-  const lines = await app.store.transaction(async (tx) =>
-    readEntryLines(tx, streamsAsCreated, await tx.pendingEffects()),
-  );
+  const lines = await app.store.transaction(async (tx) => {
+    const urgent = await readUrgentStreams(tx, streamsAsCreated, readEachLogOnce(tx));
+    return readEntryLines(tx, streamsAsCreated, await tx.pendingEffects(), urgent);
+  });
   return new Map(
     lines.flatMap(({ first, behind }) => {
       const inTurn = [first, ...behind];

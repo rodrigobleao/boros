@@ -899,15 +899,17 @@ When that number falls under the streams whose work is under way, each keeps its
 How many are open, from the readings of the machine and between a lowest and a highest number, is the rule of `keepPlacesAfterReading`, in `packages/kernel/src/scheduling/open-places.ts`; nothing reads the machine or obeys that rule yet.
 
 The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
-A stream is in the line while it is `integrating`, `proving` or `reverifying`: it joins at the event that brings it to one of the three from any other status, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end.
-The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, unless the caller says that it came back after it waited outside the line, then the one whose integration the caller says is under way, then the one ready at the earliest instant, then the one created first.
+A stream is in the line while it is `integrating`, `proving` or `reverifying`: it joins at the event that brings it to one of the three from any other status, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end, or among the urgent ones when it is urgent.
+The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, unless the caller says that it came back after it waited outside the line, then the one whose integration the caller says is under way, then the urgent ones in the order they were created, then the one ready at the earliest instant, then the one created first.
+An urgent stream so stands right behind the one whose entry is under way, which is never disturbed, and before every one whose entry did not begin; with none urgent the line is the one it was before there was urgency.
+Which streams are urgent the caller says too: the work loop and `boros status` both take them from the one reading that "Stopping a stream, and taking it up again" describes.
 A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
 Only the first of each line is put on top of the trunk and checked there.
 The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, and its `RunGates` whose purpose is `entry`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
 A stream whose way in waits for a check that refuses the trunk by itself is out of the line while it waits, so the ones behind it, which may hold the mend, enter before it.
 When that stream also waits for its unheld gates, their round does not start meanwhile and takes no place, and one already under way ends, holds its place until then, and its answer counts.
-When its wait ends it comes back as one whose integration did not begin, whatever its log shows: behind the one whose integration is under way, and among the others by the instant it became ready.
+When its wait ends it comes back as one whose integration did not begin, whatever its log shows: behind the one whose integration is under way, and among the others by the instant it became ready, or by its age among the urgent ones.
 A round of its unheld gates that began before the wait does not make its integration one that is under way, and what is left of the two waits for its turn.
 So no other stream of boros enters between the moment the first is put on top of the trunk and the moment it ends, and the next is put on the trunk that the first left, once, unless someone outside boros moves it.
 A first that is refused there, clashes, is parked or is cancelled leaves the line, and the next goes on in the pass that follows, while an agent repairs the one that left.
@@ -1438,7 +1440,7 @@ Under a drain no stream starts that has not started, but for the ones that the d
   Its parts, when its plan divides it, are streams that have not started.
 
 - **What a name lets start.**
-  The rule is `followNamesOfDrain` and `streamsHeldByDrains`, in `packages/kernel/src/scheduling/drain.ts`, over what `packages/application/src/orders/streams-held-by-orders.ts` reads.
+  The rule is `streamsHeldByDrains`, in `packages/kernel/src/scheduling/drain.ts`, over what `packages/application/src/orders/streams-held-by-orders.ts` reads, and names and parts are followed by `followNamesAndParts`, in `reach-of-names.ts` beside it, as they are for the streams that are urgent.
   A name lets start its stream and every stream that this one waits for, since it could not start without them.
   The name of a stream that was divided stands for all its parts, whether it was named before or after the division, and a named part takes the ones before it along and no later one.
   Under a drain of the project and one of the installation, a stream starts when each of the two lets it.
@@ -2216,7 +2218,16 @@ A stream may be said to be urgent, and that may be taken back, by the command `S
 The state keeps the last word through whatever comes after, as it keeps where the record of its change is seen, and a log with neither event is of a stream that is not urgent.
 A stream with work ahead, a parked one and a divided one take the command, and one that is merged, absent or inconsistent refuses it; saying what already holds records nothing.
 It changes nothing else: nothing is asked, no attempt is spent, and the stream goes on in the state it was in.
-No entry point gives the command yet, and nothing reads the urgency.
+No entry point gives the command yet.
+
+Which streams are urgent now is the rule of `findUrgentStreams`, in `packages/kernel/src/scheduling/urgent-streams.ts`, over the logs that `readUrgentStreams`, in `packages/application/src/log/named-streams.ts`, reads; of the work, only the line to the trunk goes by it yet.
+
+- They are the streams of which it was said, what each of them still waits for, however far back, and the parts of one that was divided, whether it was said before or after the division; none is in the trunk.
+- What a stream comes after is urgent only while that stream waits: not once it started, nor while it is parked or cancelled.
+  A name that was replaced counts as the new one, and the name of a divided stream stands for its parts.
+- Nothing of it is recorded: it is worked out at each reading, so taking the word back ends at once all that followed from it.
+- A divided stream is not among the open ones, so of the one that an open part came from the store is asked whether it was ever said to be urgent, with `wasUrgencyEverSaid`, and its log is read only then.
+  So a pass with nothing urgent reads no more logs than one that knows no urgency.
 
 A stream whose run, planning, diagnosis, planning of what is left, analyst or review is under way may be told, by the command `GivePlace`, to give its place to other work.
 The log says so as `StreamGivingPlace`, and until the last word of that session the stream keeps its status under the same ask and still wants its place, so nobody counts the place free too soon.
@@ -2510,7 +2521,7 @@ The work starts what is ready, releases what is stranded and takes up again what
 Stranded is a stream that waits for an answer that no pending effect will give, or for one of its two rounds before the trunk with no effect of that round pending: it is parked as `effect_failed`, in place of waiting for ever.
 The store records a report and the next effect together, so none should ever be.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
-So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
+So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names and the divided ones that are urgent.
 Open are a stream with work ahead of it, one that stopped for a reason outside its work that a pass takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.
 One that a part of boros stopped is not open, since no pass takes it up: a boros that starts looks for it once, among every stream of its projects.
 Whoever makes the brief of a plan or of a new plan reads every stream of the project besides, once for each brief, for how long its runs took lately.

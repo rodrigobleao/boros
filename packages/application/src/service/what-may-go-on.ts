@@ -1,3 +1,4 @@
+import { readEachLogOnce, readUrgentStreams } from "../log/named-streams.ts";
 import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
 import { readWhatEntryLineHolds } from "../merge/entry-line.ts";
 import { findWhatPausesHold, readPausedProjects } from "../orders/pauses-of-project.ts";
@@ -22,8 +23,10 @@ export async function readWhatMayGoOn(
   const held = findWhatStoppedQueuesHold(isQueueStopped, open, pending, underWay);
   const isPaused = await readPausedProjects(tx, [...open, ...pending]);
   const heldByPauses = findWhatPausesHold(isPaused, open, pending, underWay);
-  const heldByLine = await readWhatEntryLineHolds(tx, open, pending, underWay);
-  const heldByOrders = await readStreamsHeldByOrders(tx, open);
+  const readLog = readEachLogOnce(tx, open);
+  const urgent = await readUrgentStreams(tx, open, readLog);
+  const heldByLine = await readWhatEntryLineHolds(tx, open, pending, underWay, urgent);
+  const heldByOrders = await readStreamsHeldByOrders(tx, open, readLog);
   return {
     isQueueStopped,
     isPaused,

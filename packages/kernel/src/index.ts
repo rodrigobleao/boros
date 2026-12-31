@@ -147,13 +147,7 @@ export {
 export { describeStepFailure } from "./retry/ladder.ts";
 export { isRefusalThereClashWithTrunk } from "./retry/resume.ts";
 export { findLastPartOfDivided, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
-export {
-  followNamesOfDrain,
-  type ReachOfDrain,
-  type StreamInReach,
-  type StreamThatMayBeHeld,
-  streamsHeldByDrains,
-} from "./scheduling/drain.ts";
+export { type StreamThatMayBeHeld, streamsHeldByDrains } from "./scheduling/drain.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export {
   type EntryLine,
@@ -174,6 +168,12 @@ export {
   MachineReadingSchema,
   type WhatHoldsPlacesDown,
 } from "./scheduling/open-places.ts";
+export {
+  followNamesAndParts,
+  type ReachOfNames,
+  type StreamInReach,
+  type StreamsRead,
+} from "./scheduling/reach-of-names.ts";
 export {
   eventsSinceProgress,
   type Happened,
@@ -200,6 +200,7 @@ export {
   type SharedCause,
 } from "./scheduling/shared-cause.ts";
 export { isTrunkSuspected, type RemoteRefusal } from "./scheduling/suspected-trunk.ts";
+export { findUrgentStreams } from "./scheduling/urgent-streams.ts";
 export { findCommitKeptForAuthorization, isWaitingForOwner } from "./scheduling/waits-for-owner.ts";
 export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {

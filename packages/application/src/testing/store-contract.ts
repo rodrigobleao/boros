@@ -23,6 +23,7 @@ import { describeOpenTroubles } from "./store-open-troubles-contract.ts";
 import { describeOrdersToHoldBack } from "./store-orders-to-hold-back-contract.ts";
 import { describeQueueStops } from "./store-queue-stops-contract.ts";
 import { describeUnreadable } from "./store-unreadable-contract.ts";
+import { describeUrgencyInStore } from "./store-urgency-contract.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
 const project = ProjectIdSchema.parse("shop");
@@ -105,6 +106,7 @@ export function describeWorkStore(
     describeOrdersToHoldBack,
     describeKeptPlaces,
     describeInterviews,
+    describeUrgencyInStore,
   ])
     part(name, open, again);
 

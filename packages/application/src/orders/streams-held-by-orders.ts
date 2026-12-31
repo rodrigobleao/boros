@@ -1,13 +1,11 @@
 import {
-  followNamesOfDrain,
+  followNamesAndParts,
   isUnfinished,
   type Policy,
   type StreamId,
-  type StreamInReach,
   streamsHeldByDrains,
 } from "@boros/kernel";
-import { logOf } from "../log/log.ts";
-import { hasStreamStarted, streamsNamedUntilFirstStart } from "../log/named-streams.ts";
+import { hasStreamStarted, type ReadLog, readEachLogOnce, readWholeReach } from "../log/named-streams.ts";
 import { type OpenStream, readOpenStreams, willBeTakenUpAgain } from "../log/open-streams.ts";
 import type { Origin, WorkTransaction } from "../ports.ts";
 import { nameProjectWithOrganization } from "../project/origin-of-project.ts";
@@ -26,31 +24,24 @@ function listNamesInEachOrder(holding: WhatHoldsBackProject): readonly (readonly
   }
 }
 
-export async function readReachOfNames(
-  tx: Pick<WorkTransaction, "eventsOf">,
+export function readReachOfNames(
   names: readonly StreamId[],
+  readLog: ReadLog,
 ): Promise<ReadonlySet<StreamId>> {
-  const streamsRead = new Map<StreamId, StreamInReach>();
-  for (;;) {
-    const { reached, notRead } = followNamesOfDrain(names, streamsRead);
-    if (notRead.length === 0) return reached;
-    for (const id of notRead) {
-      const { history, state } = await logOf(tx, id);
-      streamsRead.set(id, { state, comesAfter: streamsNamedUntilFirstStart(history) });
-    }
-  }
+  return readWholeReach((streamsRead) => followNamesAndParts(names, streamsRead), readLog);
 }
 
 export async function readStreamsHeldByOrders(
-  tx: ReaderOfOrders,
+  tx: Pick<WorkTransaction, "ordersToHoldBackOf">,
   open: readonly OpenStream[],
+  readLog: ReadLog,
 ): Promise<ReadonlySet<StreamId>> {
   const projects = new Map(open.map(({ origin }) => [nameProjectWithOrganization(origin), origin]));
   const held = new Set<StreamId>();
   for (const [name, origin] of projects) {
     const reachOfEachOrder: ReadonlySet<StreamId>[] = [];
     for (const names of listNamesInEachOrder(await readWhatHoldsBackProject(tx, origin)))
-      reachOfEachOrder.push(await readReachOfNames(tx, names));
+      reachOfEachOrder.push(await readReachOfNames(names, readLog));
     const ofProject = open
       .filter((stream) => nameProjectWithOrganization(stream.origin) === name)
       .map(({ id, history }) => ({ id, hasStarted: hasStreamStarted(history) }));
@@ -71,7 +62,7 @@ export async function mayRehearsalStartUnderOrders(
   const { kind } = await readWhatHoldsBackProject(tx, origin);
   if (kind !== "drain") return kind === "nothing";
   const open = await readOpenStreams(tx);
-  const held = await readStreamsHeldByOrders(tx, open);
+  const held = await readStreamsHeldByOrders(tx, open, readEachLogOnce(tx));
   const name = nameProjectWithOrganization(origin);
   return open
     .filter((stream) => nameProjectWithOrganization(stream.origin) === name && !held.has(stream.id))

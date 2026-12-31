@@ -24,6 +24,7 @@ type StreamInLine = {
   readonly joined: HappenedInProject["meta"];
   readonly integrationWentOn: boolean;
   readonly integrationIsUnderWay: boolean;
+  readonly isUrgentAndNotBegun: boolean;
 };
 
 const NO_STREAMS: ReadonlySet<StreamId> = new Set();
@@ -55,7 +56,8 @@ function compareTurnsInLine(one: StreamInLine, other: StreamInLine): number {
   return (
     Number(other.integrationWentOn) - Number(one.integrationWentOn) ||
     Number(other.integrationIsUnderWay) - Number(one.integrationIsUnderWay) ||
-    one.joined.occurredAt - other.joined.occurredAt
+    Number(other.isUrgentAndNotBegun) - Number(one.isUrgentAndNotBegun) ||
+    (one.isUrgentAndNotBegun ? 0 : one.joined.occurredAt - other.joined.occurredAt)
   );
 }
 
@@ -67,6 +69,7 @@ export function linesOfStreamsReadyToEnter(
   streamsAsCreated: readonly StreamWithLog[],
   integrationsUnderWay: ReadonlySet<StreamId>,
   backAfterWaitOutsideLine: ReadonlySet<StreamId> = NO_STREAMS,
+  urgent: ReadonlySet<StreamId> = NO_STREAMS,
 ): EntryLine[] {
   const inTurn = streamsAsCreated
     .flatMap(({ id, state, history }): StreamInLine[] => {
@@ -77,7 +80,8 @@ export function linesOfStreamsReadyToEnter(
       );
       const integrationWentOn = wentOnSinceJoining && !backAfterWaitOutsideLine.has(id);
       const integrationIsUnderWay = integrationsUnderWay.has(id);
-      return [{ id, joined: joining.meta, integrationWentOn, integrationIsUnderWay }];
+      const isUrgentAndNotBegun = urgent.has(id) && !integrationWentOn && !integrationIsUnderWay;
+      return [{ id, joined: joining.meta, integrationWentOn, integrationIsUnderWay, isUrgentAndNotBegun }];
     })
     .toSorted(compareTurnsInLine);
   return inTurn.flatMap((stream) => {
