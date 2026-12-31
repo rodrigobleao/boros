@@ -7,6 +7,13 @@ export type EntryOfTrunk = {
   readonly paths: readonly string[];
 };
 
+export type FilesOfTrunk = {
+  readonly commit: CommitId;
+  readonly paths: readonly string[];
+};
+
+export type FileMove = { readonly from: string; readonly to: string };
+
 export type ComparisonWithTrunk =
   | { readonly kind: "nothing-to-compare-from" }
   | {
@@ -20,6 +27,8 @@ export type ComparisonWithTrunk =
 export interface ReaderOfTrunk {
   trunkHead(project: ProjectConfig): Promise<CommitId>;
   trunkFile(project: ProjectConfig, path: string, commit?: CommitId): Promise<string | undefined>;
+  listFilesOfTrunk(project: ProjectConfig, commit?: CommitId): Promise<FilesOfTrunk>;
+  listMovesOldestFirst(project: ProjectConfig, upTo: CommitId): Promise<readonly FileMove[]>;
   findCommitOnTrunk(project: ProjectConfig, named: string, trunk: CommitId): Promise<CommitId | undefined>;
   listPathsChangedOnTrunk(
     project: ProjectConfig,

@@ -10,6 +10,7 @@ import {
 import type { ReaderOfTrunk } from "../merge/reader-of-trunk.ts";
 import type { RebasedStream } from "../merge/way-onto-trunk.ts";
 import { compareLinesOfTexts } from "./line-diff.ts";
+import { answerFilesOfTrunkInMemory, answerMovesInMemory } from "./memory-files-of-trunk.ts";
 
 /** What each file of a folder or of a commit says, by its path. */
 export type Files = ReadonlyMap<string, string> & { readonly modes?: ReadonlyMap<string, string> };
@@ -124,6 +125,9 @@ export class MemoryRepository {
   isAncestor(ancestor: CommitId, descendant: CommitId): boolean {
     return this.known(descendant).line.includes(ancestor);
   }
+
+  listFilesOfTrunk = answerFilesOfTrunkInMemory(this);
+  listMovesOldestFirst = answerMovesInMemory(this);
 
   findCommitOnTrunk: ReaderOfTrunk["findCommitOnTrunk"] = async (_, named, trunk) => {
     if (!SHORTENED_COMMIT_ID.test(named)) return undefined;

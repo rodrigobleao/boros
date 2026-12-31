@@ -22,14 +22,14 @@ import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } 
 import { removeFolder } from "./shared/remove.ts";
 import { queueOperationsByRepository } from "./shared/repository-turns.ts";
 import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
+import { answerFromHeldTrunk } from "./trunk/held-trunk.ts";
 import { offerTo, offerTrunkAnew } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
 import { endMoveLeftHalfDone, forgetMarksNotCommitted, putWorkOnTrunk } from "./trunk/put-work-on-trunk.ts";
 import { REBASE_RETRIES, type Retries } from "./trunk/rebase.ts";
 import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./trunk/remote.ts";
 import { replantedWhole, replantOn } from "./trunk/replant.ts";
-import { findCommitInHistory, listPathsChangedInHistory } from "./trunk/trunk-history.ts";
-import { readTrunkFile, readTrunkHead } from "./trunk/trunk-reading.ts";
+import { readTrunkHead } from "./trunk/trunk-reading.ts";
 import type { OtherBoros } from "./workspaces/at-work.ts";
 import { ENDING_WAITS, makeRepositoryReady, makeWorkspaceReady, Readied } from "./workspaces/at-work.ts";
 import { discardStream, leftoversOf } from "./workspaces/release.ts";
@@ -54,6 +54,7 @@ export class GitWorkspaces implements Workspaces {
   private readonly readied = new Readied();
   private readonly otherBoros: OtherBoros | undefined;
   private readonly inTurn = queueOperationsByRepository();
+  private readonly heldTrunk = answerFromHeldTrunk((project) => this.repositoryReady(project));
 
   /**
    * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
@@ -250,12 +251,11 @@ export class GitWorkspaces implements Workspaces {
     await this.repositoryReady(project);
     return this.inTurn(project.repository, () => readTrunkHead(project, this.remoteReading));
   };
-  trunkFile: Workspaces["trunkFile"] = (project, path, commit) =>
-    this.repositoryReady(project).then(() => readTrunkFile(project, path, commit));
-  findCommitOnTrunk: Workspaces["findCommitOnTrunk"] = (project, named, trunk) =>
-    this.repositoryReady(project).then(() => findCommitInHistory(project, named, trunk));
-  listPathsChangedOnTrunk: Workspaces["listPathsChangedOnTrunk"] = (project, since, trunk) =>
-    this.repositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk));
+  trunkFile = this.heldTrunk.trunkFile;
+  listFilesOfTrunk = this.heldTrunk.listFilesOfTrunk;
+  listMovesOldestFirst = this.heldTrunk.listMovesOldestFirst;
+  findCommitOnTrunk = this.heldTrunk.findCommitOnTrunk;
+  listPathsChangedOnTrunk = this.heldTrunk.listPathsChangedOnTrunk;
   compareWithApprovedChange: Workspaces["compareWithApprovedChange"] = (project, commits) =>
     this.repositoryReady(project).then(() => compareWithApprovedCommit(project, commits));
   filesChangedSince: Workspaces["filesChangedSince"] = (project, commits) =>

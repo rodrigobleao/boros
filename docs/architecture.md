@@ -3140,11 +3140,12 @@ These ports each have one contract suite, which the adapter and the fake of the 
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
   Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
   Its part `describeRoundOwedBeforeTrunk` holds the order that lets a stream in only when its very files passed.
+  Its part `describeReadingTheTrunk` holds `listFilesOfTrunk` and `listMovesOldestFirst`, which say from the repository of boros alone, with no remote read and no workspace, which files a commit holds and where files moved in the history that the trunk took; a git that fails is a failure there and never an empty list, and no use case calls them yet.
 
 One more suite belongs to no port: `describeHolderOfCommands`, for whatever holds a command, which says that the next command is given what the first was after that one changed its folders, or is refused by the name of the folder.
 Three adapters pass it: `sandbox-srt`, by the settings it writes and in the real sandbox; `runtime-claude`, in two runs and in one session; and `container-docker`, by the arguments that Docker is given, in one round and in two.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
-The repository in memory is simpler than git in two things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.
+The repository in memory is simpler than git in three things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, a file moved there only when it says the same at its new path, where git also takes one that says nearly the same, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

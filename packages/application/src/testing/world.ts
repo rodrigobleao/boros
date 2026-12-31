@@ -118,9 +118,7 @@ export class FakeWorld
   private readonly inFlight = new RunsInFlight();
   readonly temporaryFolders = this.inFlight.temporaryFolders;
 
-  static commit(n: number): CommitId {
-    return MemoryRepository.idOf(n);
-  }
+  static readonly commit = MemoryRepository.idOf;
 
   /** The commit that the trunk is at. */
   get trunk(): CommitId {
@@ -169,6 +167,8 @@ export class FakeWorld
     this.memory.passedFiles.keepPassedCommit(stream, commit);
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
+  listFilesOfTrunk = this.memory.repository.listFilesOfTrunk;
+  listMovesOldestFirst = this.memory.repository.listMovesOldestFirst;
   findCommitOnTrunk = this.memory.repository.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
   compareWithTrunk = this.memory.compareWithTrunk;
