@@ -30,9 +30,10 @@ What it means.
 Where it is written.
 
 - `WorkRequestSchema` (`front.ts:43`) gains `after`: one to eight stream names, none twice; `MAX_AFTER_STREAMS` is a constant of the kernel, eight because an accepted answer opens at most eight units.
-- It gains `replaces` too: the name of one stream that was cancelled and that the request asks again under a new name; no event of the new stream holds it, and it is not `corrects`, which has another meaning.
+- It gains `replaces` too: the name of one stream that was cancelled and that the request asks again under a new name; the first event of the new stream holds it, and it is not `corrects`, which has another meaning.
 - `OpenStream` and `PlanStream` (`state/commands.ts:115-127`) and their first events, `StreamOpened` and `StreamPlanned` (`state/events.ts:41-70`), gain the optional `after`, and `decide` copies it as it copies `autonomy` (`decide/decide.ts:62-77`).
 - A `StreamPlanned` that a planner wrote never carries it: a stream that boros plans says it on `StreamOpened`.
+- They gain the optional `replaces` by the same rules, and no part of a divided stream carries it; it only records what the request said, and no rule of a stream reads it.
 - `StreamParked` gains an optional `cameAfter`, the X that ended elsewhere, present only with the new reason `after_ended` of `ParkReasonSchema` (`plan/plan.ts:110`).
 - `StreamParked` gains an optional `chainRoot` too, beside `cameAfter`: the first stream of the chain, which ended for a reason of its own, when X is itself parked as `after_ended`; it is absent when X is that stream, and in every park written before the field.
 - The new command `AfterEnded { cameAfter, how, chainRoot }`, where `how` is `parked`, `cancelled`, `above_tier` or `unreadable`, comes from the work as `StartWork` does; it is accepted in `queued`, in `ready` and in a park as `after_ended`, and decides one `StreamParked` whose detail names X and how it ended; `chainRoot` is optional and holds the name of the first of the chain and how that one ended, which the detail says as well when it is not X.

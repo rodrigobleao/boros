@@ -199,6 +199,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     corrects: StreamIdSchema.optional(),
     after: AfterSchema.optional(),
     urgent: z.literal(true).optional(),
+    replaces: StreamIdSchema.optional(),
   }),
   z.object({
     type: z.literal("PlanStream"),
@@ -209,6 +210,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     autonomy: TierSchema.optional(),
     corrects: StreamIdSchema.optional(),
     after: AfterSchema.optional(),
+    replaces: StreamIdSchema.optional(),
     part: PartOfRequestSchema.optional(),
     urgent: z.literal(true).optional(),
   }),

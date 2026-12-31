@@ -113,7 +113,7 @@ describe("a request that says which cancelled stream it replaces", () => {
     expect((await bodiesOf(app, waiting)).at(-1)).toStrictEqual(replaced);
   });
 
-  it("gives the command for each stream that waits, in the name of whoever asked, and says nothing in its own", async () => {
+  it("gives the command for each stream that waits, in the name of whoever asked", async () => {
     const { app, commands } = applicationThatKeepsCommands();
     await askNamedAndWaiting(app);
     await askStreamAfter(app, other, [named]);
@@ -131,7 +131,7 @@ describe("a request that says which cancelled stream it replaces", () => {
     const [, change] = await historyOf(app, waiting);
     expect(change?.meta.actor).toStrictEqual({ kind: "person", id: "bia" });
     expect(await bodiesOf(app, again)).toStrictEqual([
-      { type: "StreamPlanned", intent, plan: oneStep, forecast: FORECAST_OF_TEST_POLICY },
+      { type: "StreamPlanned", intent, plan: oneStep, replaces: named, forecast: FORECAST_OF_TEST_POLICY },
     ]);
   });
 

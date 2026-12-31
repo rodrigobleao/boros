@@ -14,14 +14,14 @@ export const COMMANDS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "command",
     line: { type: "OpenStream", intent: INTENT },
     inOutcome: false,
-    fields: ["corrects"],
+    fields: ["corrects", "replaces"],
   },
   {
     name: "PlanStream",
     read: "command",
     line: { type: "PlanStream", intent: INTENT, plan: PLAN },
     inOutcome: false,
-    fields: ["corrects"],
+    fields: ["corrects", "replaces"],
   },
   {
     name: "ResumeStream",
