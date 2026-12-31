@@ -24,7 +24,6 @@ import { type Log, logOf } from "../log/log.ts";
 import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import type { Look } from "../reports/look.ts";
 import { reportOf, type WorkReport } from "../reports/report.ts";
 import { summaryOf, type WorkSummary } from "../reports/summary.ts";
 import { openStreamOfRequest, type RequestResult } from "../requests/open-request.ts";
@@ -229,10 +228,12 @@ async function historiesOf(app: Reader, project: ProjectConfig): Promise<(readon
   return (await streamsOf(app, project)).map((reading) => reading.history);
 }
 
-/** The looks at a project that boros took by itself, in the order they were recorded. */
-function looksOf(app: Reader, project: ProjectConfig): Promise<Look[]> {
+function readSessionsOfNoStream(app: Reader, project: ProjectConfig) {
   const origin = { organization: project.organization, project: project.id };
-  return app.store.transaction((tx) => tx.looksOf(origin));
+  return app.store.transaction(async (tx) => ({
+    looks: await tx.looksOf(origin),
+    runsOfInterviews: await tx.runsOfInterviews(origin),
+  }));
 }
 
 /** How the work of a project went, over the last days when a number of them is given. */
@@ -244,7 +245,8 @@ export async function reportOn(
   const now = app.clock.now();
   const since = days === undefined ? undefined : startOfLastDays(now, days);
   const histories = await historiesOf(app, project);
-  return reportOf(histories, since, app.policy.routes.compete.length, await looksOf(app, project));
+  const { looks, runsOfInterviews } = await readSessionsOfNoStream(app, project);
+  return reportOf(histories, since, app.policy.routes.compete.length, looks, runsOfInterviews);
 }
 
 /** What boros did in a project over the last days, for a person to read. */
@@ -256,9 +258,10 @@ export async function summaryOver(
   const now = app.clock.now();
   const histories = await historiesOf(app, project);
   const records = await app.store.transaction((tx) => tx.installationRecords());
-  const looks = await looksOf(app, project);
+  const { looks, runsOfInterviews } = await readSessionsOfNoStream(app, project);
   const redTrunks = await listRedTrunksOf(app, project);
-  return summaryOf(histories, startOfLastDays(now, days), now, looks, records, redTrunks);
+  const since = startOfLastDays(now, days);
+  return summaryOf(histories, since, now, looks, records, redTrunks, runsOfInterviews);
 }
 
 /** What an entry point hands to the work: the application has no timer, and does not know when to end. */

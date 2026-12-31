@@ -205,6 +205,19 @@ create table facts_of_places (
 ) strict;
 `;
 
+export const THE_INTERVIEWS = `
+create table interviews (
+  position integer primary key autoincrement,
+  organization text not null,
+  project text not null,
+  kind text not null,
+  name text not null,
+  interview text not null,
+  body text not null,
+  unique (organization, project, kind, name)
+) strict;
+`;
+
 export const MIGRATIONS: readonly string[] = [
   FIRST_TABLES,
   WHO_ASKED_WHAT,
@@ -221,6 +234,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_ORDERS_TO_HOLD_BACK,
   A_NOTICE_OF_AN_ORDER_NOT_TAKEN,
   THE_FACTS_OF_PLACES,
+  THE_INTERVIEWS,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

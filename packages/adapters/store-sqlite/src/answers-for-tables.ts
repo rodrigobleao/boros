@@ -52,6 +52,11 @@ const RowOfProjectSchema = z.object({ organization: z.string(), project: z.strin
 const RowOfLookSchema = RowOfProjectSchema.extend({ run: z.string() });
 const RowOfCheckSchema = RowOfProjectSchema.extend({ trunk: z.string(), gate: z.string() });
 const RowOfOrderSchema = RowOfProjectSchema.extend({ lifted_at: z.number().nullable(), body: z.string() });
+const RowOfInterviewSchema = RowOfProjectSchema.extend({
+  kind: z.string(),
+  name: z.string(),
+  interview: z.string(),
+});
 const RowOfRecordSchema = z.object({ name: z.string().nullable(), body: z.string() });
 const OrderNamedSchema = z.object({ kind: z.enum(["drain", "pause"]) });
 const EffectNamedSchema = z.object({ kind: z.string() });
@@ -124,6 +129,21 @@ function describeOrderToHoldBack(row: unknown): string {
   return `${what} ${whom}${liftedAt === null ? "" : ", and that it was lifted"}`;
 }
 
+function describeEntryOfInterview(row: unknown): string {
+  const { kind, name, interview, ...origin } = RowOfInterviewSchema.parse(row);
+  const ofInterview = `of the interview "${interview}" of ${nameProject(origin)}`;
+  switch (kind) {
+    case "run":
+      return `what the run "${name}" ${ofInterview} consumed`;
+    case "answer":
+      return `the answer ${ofInterview}, with the command as it was typed`;
+    case "acceptance":
+      return `the acceptance of the answer ${ofInterview}`;
+    default:
+      return `an entry that this boros cannot read ${ofInterview}`;
+  }
+}
+
 export const ANSWER_FOR_EACH_TABLE: ReadonlyMap<string, AnswerForTable> = new Map<string, AnswerForTable>([
   ["commands", { counts: true, comparedOn: ["id"], describe: describeCommands }],
   ["events", { counts: true, comparedOn: ["stream", "sequence"], describe: describeEvents }],
@@ -194,5 +214,13 @@ export const ANSWER_FOR_EACH_TABLE: ReadonlyMap<string, AnswerForTable> = new Ma
   [
     "facts_of_places",
     { counts: false, why: "the facts of the places are readings of the machine, which it soon gives again" },
+  ],
+  [
+    "interviews",
+    {
+      counts: true,
+      comparedOn: ["organization", "project", "kind", "name"],
+      describe: (rows) => rows.map(describeEntryOfInterview),
+    },
   ],
 ]);

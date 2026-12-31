@@ -91,12 +91,7 @@ export {
   recordStartOfBoros,
   type StartOfBoros,
 } from "./installation/installation.ts";
-export {
-  type CheckOutOfTime,
-  CheckOutOfTimeSchema,
-  isRoundOfCheckNoted,
-  type PlacesKeeper,
-} from "./installation/kept-places.ts";
+export * from "./installation/kept-places.ts";
 export {
   type IssueFound,
   IssueFoundSchema,
@@ -236,6 +231,7 @@ export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
 export { cutIntentToShow, IntentShownSchema } from "./requests/intent-shown.ts";
+export * from "./requests/interview-home.ts";
 export type { RequestResult } from "./requests/open-request.ts";
 export {
   type ChangeBesideLines,

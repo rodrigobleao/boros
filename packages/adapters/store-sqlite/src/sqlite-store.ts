@@ -1,17 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
-  type CheckOnTrunkKeeper,
   type Cursor,
   type InstallationRecord,
   isAnotherQueueStopStanding,
   isQueueStopStanding,
   type Look,
-  type OrderToHoldBackKeeper,
   type Origin,
   type PendingEffect,
   type PlacedEvent,
-  type PlacesKeeper,
   type QueueStop,
   type RecordedCommand,
   type RefusalOfUpdateRead,
@@ -30,12 +27,10 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { keepChecksOnTrunksIn } from "./checks-on-trunks.ts";
-import { keepFactsOfPlacesIn } from "./facts-of-places.ts";
 import { insertInstallationRecord } from "./installation-records.ts";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
-import { keepOrdersToHoldBackIn } from "./orders-to-hold-back.ts";
+import { type KeeperOfRecordsBesideTheLog, keepRecordsBesideTheLogIn } from "./records-beside-the-log.ts";
 import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING } from "./schema.ts";
 import { bringTablesUpToDate } from "./tables-up-to-date.ts";
@@ -45,7 +40,7 @@ const CountRowSchema = z.object({ failures: z.number() });
 
 class SqliteTransaction
   extends OpenTroublesInDatabase
-  implements Omit<WorkTransaction, keyof (CheckOnTrunkKeeper & OrderToHoldBackKeeper & PlacesKeeper)>
+  implements Omit<WorkTransaction, keyof KeeperOfRecordsBesideTheLog>
 {
   hasCommand(id: CommandId): boolean {
     return this.db.prepare("select 1 from commands where id = ?").get(id) !== undefined;
@@ -250,11 +245,7 @@ export class SqliteStore implements WorkStore {
     return this.turns.take(async () => {
       this.db.exec("begin immediate");
       try {
-        const besideTheLog = {
-          ...keepChecksOnTrunksIn(this.db),
-          ...keepOrdersToHoldBackIn(this.db),
-          ...keepFactsOfPlacesIn(this.db),
-        };
+        const besideTheLog = keepRecordsBesideTheLogIn(this.db);
         const value = await work(Object.assign(new SqliteTransaction(this.db), besideTheLog));
         this.db.exec("commit");
         return value;

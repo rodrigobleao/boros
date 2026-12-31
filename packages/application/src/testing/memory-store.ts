@@ -26,7 +26,9 @@ import type {
 } from "../ports.ts";
 import type { QueueStop } from "../queue/queue-stop.ts";
 import { type Look, LookSchema } from "../reports/look.ts";
+import type { InterviewEntry } from "../requests/interview-home.ts";
 import { keepChecksOnTrunkIn } from "./memory-checks-on-trunk.ts";
+import { keepInterviewsIn } from "./memory-interviews.ts";
 import { type FactsOfPlaces, keepFactsOfPlacesIn } from "./memory-kept-places.ts";
 import { keepOpenTroublesIn, type PlacedTrouble } from "./memory-open-troubles.ts";
 import { type KeptOrder, keepOrdersToHoldBackIn } from "./memory-orders-to-hold-back.ts";
@@ -53,6 +55,7 @@ type Tables = {
   openTroubles: readonly PlacedTrouble[];
   ordersToHoldBack: readonly KeptOrder[];
   factsOfPlaces: FactsOfPlaces;
+  interviewEntries: readonly InterviewEntry[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -68,6 +71,7 @@ function copyOf(tables: Tables): Tables {
     openTroubles: tables.openTroubles,
     ordersToHoldBack: tables.ordersToHoldBack,
     factsOfPlaces: tables.factsOfPlaces,
+    interviewEntries: tables.interviewEntries,
   };
 }
 
@@ -212,6 +216,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     ...keepOpenTroublesIn(draft),
     ...keepOrdersToHoldBackIn(draft),
     ...keepFactsOfPlacesIn(draft),
+    ...keepInterviewsIn(draft),
   };
 }
 
@@ -232,6 +237,7 @@ export class MemoryStore implements WorkStore {
     openTroubles: [],
     ordersToHoldBack: [],
     factsOfPlaces: {},
+    interviewEntries: [],
   };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;
