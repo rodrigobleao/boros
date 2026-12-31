@@ -31,6 +31,7 @@ import { TriedMendWentSchema, TriedMendWentWholeSchema } from "../plan/short-men
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
+import { ChecksSentSchema } from "./events-beside-work.ts";
 import { InvalidRequestSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
 import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
@@ -289,6 +290,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("GivePlace"), toldAt: InstantSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
+  z.object({ type: z.literal("RecordChecksSent"), ...answering, ...ChecksSentSchema.shape }),
   z.object({
     type: z.literal("ReportTrunk"),
     commit: CommitIdSchema,
@@ -304,7 +306,10 @@ export function canCommandRecordPlan(command: StreamCommand): boolean {
 }
 
 /** The answer to one thing a stream asked of the outside world. */
-export type Report = Extract<StreamCommand, { readonly ask: number }>;
+export type Report = Exclude<
+  Extract<StreamCommand, { readonly ask: number }>,
+  { readonly type: "RecordChecksSent" }
+>;
 
 type Unaddressed<Command> = Command extends unknown ? Omit<Command, "ask"> : never;
 

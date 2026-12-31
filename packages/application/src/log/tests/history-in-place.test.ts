@@ -34,6 +34,7 @@ const eventsThatEndNoSession = [
   planned(),
   { type: "StreamDivided", parts: ["books-1", "books-2"] },
   { type: "ChecksAwaited", purpose: "step" },
+  { type: "ChecksSent", purpose: "step", commit: head, round: "effect-4" },
   { type: "GatesPassed", purpose: "step" },
   refused("tests"),
   { type: "GatesAskedAgain", purpose: "step", gate: "tests", detail: "no" },

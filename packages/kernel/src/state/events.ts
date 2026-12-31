@@ -36,7 +36,7 @@ import { mendEventSchemas } from "../plan/short-mend.ts";
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { ForecastSchema } from "../policy/forecast.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
-import { steeringBesideWorkSchemas } from "./events-beside-work.ts";
+import { ChecksSentSchema, steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema } from "./events-parked.ts";
 import { placeEventSchemas, ranFields, setupCouldNotRunSchema, startConditionFields } from "./events-run.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
@@ -140,6 +140,7 @@ export const stepEventSchemas = [
   requestCalledInvalidSchema,
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
   z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema }),
+  z.object({ type: z.literal("ChecksSent"), ...ChecksSentSchema.shape }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema, ...GatePassSchema.shape }),
   z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...RefusalInRoundSchema.shape }),
   /**

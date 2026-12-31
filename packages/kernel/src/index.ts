@@ -182,6 +182,18 @@ export {
   type Stopped,
 } from "./scheduling/revisit.ts";
 export {
+  chooseRoundsToSendNow,
+  type EntryRound,
+  type JobsOfSentRound,
+  type NextOfLine,
+  type OrderOfRounds,
+  orderRoundsToSend,
+  type RoundInLine,
+  type RoundsToSendNow,
+  type RoundToSend,
+  TIME_TO_LIST_JOBS_OF_ROUND_MS,
+} from "./scheduling/round-line.ts";
+export {
   holdsInForce,
   nextRelease,
   type StreamSnapshot,

@@ -2,6 +2,7 @@ import type { GatePurpose } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
 import {
   type EventOf,
+  findChecksAwaitedBy,
   from,
   inconsistent,
   isIn,
@@ -191,6 +192,10 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
       return { ...state, ...settled, unheld: { ...state.unheld, hasPassed: true } };
     }
   }
+}
+
+export function afterChecksSent(state: StreamState, event: EventOf<"ChecksSent">): StreamState {
+  return findChecksAwaitedBy(state)?.purpose === event.purpose ? state : inconsistent(state, event);
 }
 
 /** What an event of a round of gates makes of the state. */

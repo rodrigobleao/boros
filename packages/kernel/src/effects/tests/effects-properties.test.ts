@@ -11,6 +11,7 @@ import {
   type StreamStatus,
 } from "../../state/state.ts";
 import { plan, policy, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
+import { isToldBesideWork } from "../../testing/asked-by-nothing.ts";
 import { awaitingBothRounds } from "../../testing/both-rounds.ts";
 import { askOf, type Turn, walk, walkFrom } from "../../testing/walk.ts";
 import { type AskedEffect, type Effect, effectsAfter } from "../effects.ts";
@@ -61,7 +62,7 @@ function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[
   const [first] = events;
   if (first === undefined) return [...pending];
   if (command.type === "CancelStream") return after.status === "parked" ? [] : [...pending];
-  if (!("ask" in command)) return [...pending, ...askedAfter(turn)];
+  if (!("ask" in command) || isToldBesideWork(command)) return [...pending, ...askedAfter(turn)];
   const isOtherLeft = LEAVES_THE_OTHER_ROUND_UNDER_WAY.includes(first.type);
   const waiting = isOtherLeft ? pending.filter(({ ask }) => ask !== command.ask) : [];
   return [...waiting, ...askedAfter(turn)];

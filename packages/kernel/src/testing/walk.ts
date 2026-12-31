@@ -233,7 +233,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     { type: "ReportLocalGatesPassed", ask },
     recordAt(turn),
-    besideWorkAt(turn),
+    besideWorkAt(turn, state),
     { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),

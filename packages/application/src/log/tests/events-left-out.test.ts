@@ -1,4 +1,14 @@
-import { CommitIdSchema, InstantSchema, MS_PER_MINUTE, NO_USAGE, StreamIdSchema } from "@boros/kernel";
+import {
+  ABSENT,
+  CommitIdSchema,
+  evolve,
+  InstantSchema,
+  MS_PER_MINUTE,
+  NO_USAGE,
+  type StreamEvent,
+  StreamEventSchema,
+  StreamIdSchema,
+} from "@boros/kernel";
 import { plan as anyPlan, policy as anyPolicy, walk } from "@boros/kernel/testing";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -31,6 +41,9 @@ const resumed = { type: "StreamResumed" };
 const started = { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "fake" } };
 const sealed = { type: "StepSealed", step: 0, commit: SEALED };
 const awaited = { type: "ChecksAwaited", purpose: "change" };
+const checksSentFor = (purpose: string) =>
+  StreamEventSchema.parse({ type: "ChecksSent", purpose, commit: "5e".repeat(20), round: "effect-9" });
+const checksSent = checksSentFor("change");
 const upToTheTrunk = [
   started,
   { type: "RunSucceeded", step: 0, attempt: 1, usage: NO_USAGE, summary: "Done." },
@@ -59,6 +72,17 @@ function leaveOutUrgencyOfState(history: readonly StoredEvent[]): unknown {
 
 function leaveOutMendOfState(history: readonly StoredEvent[]): unknown {
   return { ...readings.stateOf(history), openMend: undefined };
+}
+
+function putChecksSentWhereTaken(bodies: readonly StreamEvent[]): StreamEvent[] {
+  let state = ABSENT;
+  return bodies.flatMap((body) => {
+    state = evolve(state, body);
+    const sent = ["step", "change", "integration"]
+      .map(checksSentFor)
+      .filter((event) => evolve(state, event).status !== "inconsistent");
+    return [body, ...sent];
+  });
 }
 
 const READINGS: Readonly<Record<string, Reading>> = {
@@ -151,6 +175,26 @@ describe("what is read of a stream in which processes left by its work were ende
     },
   );
 
+  it.each(Object.entries(READINGS))(
+    "is the same without the events that say its checks were sent: %s",
+    async (_name, read) => {
+      let told = 0;
+      await fc.assert(
+        fc.property(lives, ([steps, limits, picks]) => {
+          const bodies = walk(steps, limits, picks, true)
+            .flatMap(({ events }) => events)
+            .filter(({ type }) => type !== "ChecksSent");
+          const history = minuteByMinute(...putChecksSentWhereTaken(bodies));
+          const without = history.filter(({ body }) => body.type !== "ChecksSent");
+          expect(without.map(({ body }) => body)).toEqual(bodies);
+          expect(read(history)).toEqual(read(without));
+          told += history.length - without.length;
+        }),
+      );
+      expect(told).toBeGreaterThan(0);
+    },
+  );
+
   it("is that the same work was asked again when the stream was taken up, and not of what it asked before or after", () => {
     const [asOfTheRun, asOfTheGates, asOfTheChecks, asTakenUp, asOfTheSeal] = [1, 2, 3, 4, 5];
     const [ran, passed] = upToTheTrunk.slice(1, 3);
@@ -166,6 +210,9 @@ describe("what is read of a stream in which processes left by its work were ende
     expect(asksRepeated(...stopped, processesEnded, resumed)).toEqual([asTakenUp]);
     expect(asksRepeated(...stopped, resumed, processesEnded, said, takenBack)).toEqual([asTakenUp]);
     expect(asksRepeated(...stopped, resumed, passed)).toEqual([asTakenUp]);
+    const sentBeforeItStopped = [...stopped.slice(0, -1), checksSentFor("step"), gaveUp];
+    expect(asksRepeated(...sentBeforeItStopped)).toEqual([]);
+    expect(asksRepeated(...sentBeforeItStopped, resumed)).toEqual([asTakenUp]);
   });
 
   it("is that it waits for the checks of its sealed commit for the first time, and for the second", () => {
@@ -174,6 +221,8 @@ describe("what is read of a stream in which processes left by its work were ende
     expect(isFirstWait(sealed, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, processesEnded, awaited)).toBe(true);
     expect(isFirstWait(sealed, awaited, said, takenBack)).toBe(true);
+    expect(isFirstWait(sealed, awaited, checksSent)).toBe(true);
+    expect(isFirstWait(sealed, awaited, checksSent, awaited, checksSent)).toBe(false);
     expect(isFirstWait(sealed, processesEnded, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited)).toBe(false);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited, processesEnded)).toBe(false);

@@ -632,7 +632,7 @@ What could not be ended is said as a trouble, stops neither the start of boros n
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
 The command `RecordProcessesEnded` gives that event.
 A stream takes it whatever it is doing, also stopping, parked, merged or divided, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
-Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
+Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent` and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
 `boros history` says it in one line.
 
 The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
@@ -909,6 +909,13 @@ That it began is recorded in the store in the transaction that takes the effect 
 So the starts, the wait for a place, the next wake and `boros status` all find the same line, whichever process asks: a stream whose assessment, review or notice is just ending does not count among those under way, and neither does one whose integration was given up by a cancel.
 Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the store.
 `boros status` says, after the status of each stream in a line, its position there and how many are in it, as `integrating, 2 of 3 in the line to the trunk`, and works it out at each reading from the logs and the effects that wait, by the rule of the work loop.
+
+The order in which the rounds of remote checks of one project are sent to the forge is the rule of `orderRoundsToSend`, in `packages/kernel/src/scheduling/round-line.ts`: those of urgent streams first, and among equals the one asked first.
+The round of a stream that enters the trunk, whose purpose is `integration`, is never in that line, and `chooseRoundsToSendNow`, beside it, always sends it at once.
+Of the line that rule sends the first alone, and none while a job of a round already sent waits for a machine at the forge, or while a round just sent has no job listed.
+A round whose jobs are still not listed three minutes after it was sent, or that the clock says was sent later than now, holds back no other, so a push that the forge ignored does not stop the line; and when the forge cannot say what waits, the first is sent.
+A round at the forge is never cancelled to make room: the rule has no such answer.
+Nothing calls the two rules yet, so every round is still sent as soon as it is asked.
 
 The integration of a stream may answer that one last round of gates is due before it enters the trunk.
 The kernel does not know the gates of a project, so it takes that from the answer: `ReportIntegration` says `gates_next`, the log says `EntryGatesAwaited`, and the stream waits in the status `proving`, with the head it had, for a `RunGates` whose purpose is `entry`.
@@ -1611,6 +1618,13 @@ A check that the forge ended for time, at a limit of the forge or of the job, is
 The adapter says so with the refusal, since it alone knows how the check ended, and the name does not change what it said.
 The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each other's checks until they are ready to enter the trunk, and a stream that waits for its own holds no place of the policy.
 The wait is an effect of its own, asked for once the gates of this machine passed: a boros that died during it asks the checks about the same commit again, and runs no gate again.
+
+The log can also say when such a round left for the forge, in the event `ChecksSent`: what the round is for (`step`, `change` or `integration`), the commit that goes there, and `round`, the id of an effect that names the round.
+The command `RecordChecksSent` gives that event, and names the ask that it is about.
+A stream takes it only while it waits for the checks at the remote for that purpose and under that very ask, and refuses it as a stale report otherwise, so a stream that was parked, cancelled or changed meanwhile sends nothing.
+The event changes nothing of the stream: the ask keeps its number, so the answer of the round still counts, nothing is asked, no attempt and no doubt is counted, and an unheld round beside it stays as it was.
+`boros history` says it in one line.
+Nothing gives the command yet.
 
 The report of a seal says, in `checksNext`, that the checks of the whole change are next, whenever the project names checks.
 After the seal of the last step such a stream waits for those checks, in the status `checking`, and its change is assessed, and so reviewed, only once they passed.

@@ -1,3 +1,4 @@
+import type { PurposeReachingRemote } from "../plan/plan.ts";
 import type { Route } from "../plan/run.ts";
 import type { StreamEvent } from "./events.ts";
 import { holdOn, rememberLatestHold } from "./held.ts";
@@ -66,6 +67,17 @@ export function leaveUnheldRoundAlone(
 ): StateIn<"proving"> {
   const { doubts } = state.status === "proving" ? state : state.unheld;
   return { ...progressWithoutStatusFields(state), status: "proving", head: state.head, doubts };
+}
+
+type ChecksAwaitedNow = { readonly purpose: PurposeReachingRemote; readonly ask: number };
+
+export function findChecksAwaitedBy(state: StreamState): ChecksAwaitedNow | undefined {
+  if (state.status === "checking") return { purpose: "change", ask: state.ask };
+  if (state.status === "verifying" && state.awaits === "checks") return { purpose: "step", ask: state.ask };
+  if (state.status === "reverifying" && state.awaits === "checks") {
+    return { purpose: "integration", ask: state.ask };
+  }
+  return undefined;
 }
 
 /**

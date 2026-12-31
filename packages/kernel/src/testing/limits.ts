@@ -280,6 +280,8 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, record: fullPlace(command.record) };
     case "RecordProcessesEnded":
       return { ...command, effect: EffectIdSchema.parse(filled(command.effect, ID_MAX_CHARS)) };
+    case "RecordChecksSent":
+      return { ...command, round: EffectIdSchema.parse(filled(command.round, ID_MAX_CHARS)) };
     case "ReportSeal":
       return command.outside === undefined ? command : { ...command, outside: fullOutside(command.outside) };
     case "ReportIntegration":

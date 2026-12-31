@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "search-box-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 8,
+    "causedBy": "search-box-command-07",
+    "occurredAt": 1767186480000
+  },
+  "body": {
+    "type": "ChecksSent",
+    "purpose": "step",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "round": "search-box-effect-04"
+  }
+}

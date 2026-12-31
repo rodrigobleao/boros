@@ -9,7 +9,7 @@ import { type Policy, PolicySchema } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { isOpen } from "../scheduling/open.ts";
 import { selectStartable } from "../scheduling/schedule.ts";
-import { StreamIdSchema } from "../shared/ids.ts";
+import { EffectIdSchema, StreamIdSchema } from "../shared/ids.ts";
 import type { StreamCommand } from "../state/commands.ts";
 import { type StreamEvent, StreamEventSchema } from "../state/events.ts";
 import { ABSENT, isInFlight, isOver, isUnfinished, type StreamState, wantsPlace } from "../state/state.ts";
@@ -167,6 +167,13 @@ const EVERY_COMMAND: { readonly [Type in RefusedWhenDivided]: Extract<StreamComm
   ReportReview: { type: "ReportReview", ask, usage, outcome: { kind: "approved" } },
   ReportIntegration: { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: SEALED } },
   ReportEffectFailure: { type: "ReportEffectFailure", ask, why: "the adapter failed" },
+  RecordChecksSent: {
+    type: "RecordChecksSent",
+    ask,
+    purpose: "change",
+    commit: SEALED,
+    round: EffectIdSchema.parse("effect-7"),
+  },
   CancelStream: { type: "CancelStream" },
   ResumeStream: { type: "ResumeStream" },
   AuthorizeStream: { type: "AuthorizeStream" },

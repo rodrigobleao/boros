@@ -5,6 +5,7 @@ import { effectsAfter } from "../../effects/effects.ts";
 import type { CommitId } from "../../plan/plan.ts";
 import type { Policy } from "../../policy/policy.ts";
 import { policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
+import { isToldBesideWork } from "../../testing/asked-by-nothing.ts";
 import {
   awaitingBothRounds,
   numberOf,
@@ -97,6 +98,7 @@ describe("a stream with the checks at the remote and the unheld gates under way,
         : [],
     );
     expect([...new Set(seen)].sort()).toEqual([
+      "checks, ChecksSent",
       "checks, GatesAskedAgain",
       "checks, GatesCouldNotRun",
       "checks, GatesFailed",
@@ -119,7 +121,7 @@ describe("a stream with the checks at the remote and the unheld gates under way,
   it("takes each report once, and one that comes back late changes nothing", () => {
     for (const { limits, turn } of drawnTurns) {
       const { command, events, after } = turn;
-      if (!("ask" in command) || events.length === 0) continue;
+      if (!("ask" in command) || isToldBesideWork(command) || events.length === 0) continue;
       expect(decide(after, command, limits)).toMatchObject({
         ok: false,
         refusal: { reason: "stale_report" },

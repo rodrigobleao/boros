@@ -135,6 +135,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "PlaceGiven":
     case "RequestCalledInvalid":
     case "ChecksAwaited":
+    case "ChecksSent":
     case "GatesPassed":
     case "GatesFailed":
     case "GatesAskedAgain":

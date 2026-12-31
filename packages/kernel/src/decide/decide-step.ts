@@ -19,6 +19,7 @@ import {
   type StateIn,
 } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { findChecksAwaitedBy } from "../state/evolution.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Progress } from "../state/progress.ts";
 import { readOutsideCause } from "../state/refused-round.ts";
@@ -214,6 +215,13 @@ export function onLocalGatesPassed(
   if (state.status === "verifying") return accept([...went, { type: "ChecksAwaited", purpose: "step" }]);
   const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration" };
   return accept([...went, awaited, ...(entryGatesNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
+}
+
+export function onChecksSent(state: StreamState, command: CommandOf<"RecordChecksSent">): Decision {
+  const { ask, purpose, commit, round } = command;
+  const awaited = findChecksAwaitedBy(state);
+  if (awaited?.ask !== ask || awaited.purpose !== purpose) return reject(state, "stale_report");
+  return accept([{ type: "ChecksSent", purpose, commit, round }]);
 }
 
 export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">): Decision {

@@ -38,7 +38,7 @@ import {
   onSayUrgency,
   sayUrgencyOfRequest,
 } from "./decide-steering.ts";
-import { onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
+import { onChecksSent, onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 
 export type { Rejection } from "../state/decision.ts";
 
@@ -139,6 +139,7 @@ function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Dec
  * A pure function. It reads no clock and calls nothing, so the same input always decides the same.
  */
 export function decide(state: StreamState, command: StreamCommand, policy: Held): Decision {
+  if (command.type === "RecordChecksSent") return onChecksSent(state, command);
   const round = "ask" in command ? roundAnsweredBy(state, command.ask) : state;
   if (round === undefined) return reject(state, "stale_report");
   if ("ask" in command && state.status === "stopping") return onLastWord(state, command);

@@ -65,6 +65,7 @@ const REPEATED = [
   "StreamRebased",
   "RunStarted",
   "ProcessesEnded",
+  "ChecksSent",
   "UrgencySaid",
   "UrgencyTakenBack",
 ] as const;

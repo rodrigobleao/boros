@@ -18,7 +18,12 @@ import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
 import { describeGivingOfPlace } from "./history-place.ts";
 import { describeProcessesEnded } from "./history-processes-ended.ts";
-import { describeChecksThatAreNext, describePassedRound, describeRefusedRound } from "./history-rounds.ts";
+import {
+  describeChecksThatAreNext,
+  describeChecksThatWereSent,
+  describePassedRound,
+  describeRefusedRound,
+} from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepShown } from "./history-steps.ts";
 import {
@@ -162,6 +167,8 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "ChecksAwaited":
     case "EntryGatesAwaited":
       return describeChecksThatAreNext(event);
+    case "ChecksSent":
+      return describeChecksThatWereSent(event);
     case "GatesPassed":
       return describePassedRound(event);
     case "GatesFailed":

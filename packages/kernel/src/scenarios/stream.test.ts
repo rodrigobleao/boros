@@ -17,7 +17,7 @@ import {
   TEST_POLICY,
   withDefaultRules,
 } from "../testing/arbitraries.ts";
-import { leaveOutUrgency } from "../testing/asked-by-nothing.ts";
+import { isToldBesideWork, leaveOutUrgency } from "../testing/asked-by-nothing.ts";
 import { answers, apply, askOf, lastState, type Turn, usageAt, walk } from "../testing/walk.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
@@ -47,6 +47,7 @@ const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set([
   "AfterEnded",
   "ReplaceAfter",
   "RecordProcessesEnded",
+  "RecordChecksSent",
 ]);
 
 const TURNS_OF_A_STEP_THAT_AN_ANALYST_LETS_GO_ON = 6;
@@ -85,7 +86,7 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("stays as it was when the same command arrives a second time, and refuses it, but for the end of a stream it was to come after, another name for one and what it left running", async () => {
+  it("stays as it was when the same command arrives a second time, and refuses it, but for the end of a stream it was to come after, another name for one, what it left running and that its checks were sent", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {
@@ -102,9 +103,9 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     await fc.assert(
       fc.property(plan, policyWithLadderSoonAtItsEnd, choices, (steps, limits, picks) => {
         const accepted: StreamCommand[] = [];
-        for (const turn of walk(steps, limits, picks, true)) {
-          if (turn.events.length > 0 && "ask" in turn.command) accepted.push(turn.command);
-          for (const earlier of accepted) expect(apply(turn.after, earlier, limits).events).toEqual([]);
+        for (const { command, events, after } of walk(steps, limits, picks, true)) {
+          if (events.length > 0 && "ask" in command && !isToldBesideWork(command)) accepted.push(command);
+          for (const earlier of accepted) expect(apply(after, earlier, limits).events).toEqual([]);
         }
       }),
       ENOUGH_WALKS_TO_END_A_LADDER,

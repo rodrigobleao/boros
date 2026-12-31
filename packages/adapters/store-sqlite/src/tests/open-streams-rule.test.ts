@@ -41,7 +41,10 @@ function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
 }
 
 const isKindFromBeforeTheChange = ({ type }: { type: string }) =>
-  !type.startsWith("Trunk") && !type.startsWith("Urgency") && type !== "ProcessesEnded";
+  !type.startsWith("Trunk") &&
+  !type.startsWith("Urgency") &&
+  type !== "ProcessesEnded" &&
+  type !== "ChecksSent";
 
 describe("the change of the tables that fills the open streams", () => {
   it("says of every stream what the rule of the kernel says of its events", async () => {

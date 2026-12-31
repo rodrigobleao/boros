@@ -12,6 +12,12 @@ export function describeChecksThatAreNext(event: ChecksNext): string {
     : `gates of this machine passed (${event.purpose}), ${CHECKS_AT_REMOTE} are next`;
 }
 
+type ChecksSent = Extract<StoredEvent["body"], { type: "ChecksSent" }>;
+
+export function describeChecksThatWereSent({ purpose, commit, round }: ChecksSent): string {
+  return `${CHECKS_AT_REMOTE} were sent (${purpose}) at ${shortCommitShown(commit)}, round ${round}`;
+}
+
 type RoundRefused = Extract<StoredEvent["body"], { type: "GatesFailed" }>;
 
 export function describeRefusedRound({ purpose, gate, writtenBySteps = [] }: RoundRefused): string {
