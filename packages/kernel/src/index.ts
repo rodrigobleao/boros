@@ -181,18 +181,7 @@ export {
   revisitsSinceProgress,
   type Stopped,
 } from "./scheduling/revisit.ts";
-export {
-  chooseRoundsToSendNow,
-  type EntryRound,
-  type JobsOfSentRound,
-  type NextOfLine,
-  type OrderOfRounds,
-  orderRoundsToSend,
-  type RoundInLine,
-  type RoundsToSendNow,
-  type RoundToSend,
-  TIME_TO_LIST_JOBS_OF_ROUND_MS,
-} from "./scheduling/round-line.ts";
+export * from "./scheduling/round-line.ts";
 export {
   holdsInForce,
   nextRelease,
@@ -266,7 +255,12 @@ export {
   type StreamCommand,
   StreamCommandSchema,
 } from "./state/commands.ts";
-export { dollarsAndCents, hasSessionThatMayGivePlace, holdOfPostponedRoute } from "./state/decision.ts";
+export {
+  dollarsAndCents,
+  hasSessionThatMayGivePlace,
+  holdOfPostponedRoute,
+  isWaitingForLastWord,
+} from "./state/decision.ts";
 export {
   type ChangeEvent,
   type LadderEvent,

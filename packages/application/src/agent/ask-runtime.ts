@@ -7,6 +7,7 @@ import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { oneLine } from "../shared/text.ts";
 import { tellWhetherModelIsMissing } from "./missing-model.ts";
 import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
+import { recordThatAgentBegins, refuseRunToldToEnd } from "./start-of-agent.ts";
 
 /**
  * What the two kinds of work that an agent does have in common: a run of a step and a review of a
@@ -136,7 +137,18 @@ export async function reportOf(
   request: () => Promise<RunRequest>,
 ): Promise<RunReport> {
   const earlier = await findReportOfEarlierRun(app, pending);
-  return earlier ?? startRunAndTellOpening(app, await request());
+  if (earlier !== undefined) return earlier;
+  await refuseRunToldToEnd(app, pending);
+  return startRunOfEffect(app, pending, await request());
+}
+
+export async function startRunOfEffect(
+  app: Application,
+  pending: PendingEffect,
+  request: RunRequest,
+): Promise<RunReport> {
+  await recordThatAgentBegins(app, pending);
+  return startRunAndTellOpening(app, request);
 }
 
 export function findReportOfEarlierRun(

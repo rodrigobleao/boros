@@ -1036,6 +1036,8 @@ Some things go wrong and stop no work:
 
 - a temporary folder of an unheld gate that could not be taken away when its round was stopped
 
+- a session, or the setup before it, that was told to end for its place and could not be ended
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
 A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
@@ -1048,7 +1050,7 @@ A subject that this boros looks at again may work again: its trouble lasts until
 A refused commit is one: each look at the trunk tells it again while the trunk is at that commit, and it is over when the trunk is back at the commit that runs, or when a newer commit is ready to run.
 A trunk that a check refuses by itself is one too: each pass tells it while streams wait for it, and the end of that wait is told once, by the pass that finds it, and is over at the pass after.
 That end is the one good news that is told there, since the owner may be at work on what broke the trunk.
-A subject that ended may have no later moment at which it works: an effect that was given up, a run that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, and the temporary folder of a round that was stopped.
+A subject that ended may have no later moment at which it works: an effect that was given up, a run that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, the temporary folder of a round that was stopped, and the work that could not be ended for its place.
 So are a check that could not be asked about the trunk by itself, which is asked again only while streams wait for it or at the next refusal that fits, and the trunk that streams wait for when it could not be read, since that wait may end without another reading.
 Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report, or the next question about that check or that trunk is answered.
 A subject of momentary troubles has each of them over as soon as it is told, and the next one is another: a request that the API failed to serve, and a branch of a remote that was moved back, which the trunk of boros follows at once.
@@ -1105,7 +1107,7 @@ A stream that waits for one of these stays as it is: that wait writes nothing in
 What reaches neither the setup nor the gates goes on: a planning, a diagnosis, a new plan, an analyst that was asked, a review, a seal, an integration, the wait for the checks at the remote and a notice.
 A stream that is ready and past its forecast waits as any that is ready does, and its analyst is asked, or the run that its owner ordered starts, once the stop is over.
 What this boros already has under way is left to end, holds its place until then, and its report is taken.
-A stream that was told to stop is not held: its effect is carried out, with no wait for a place, since only the last word of its work ends it, and work that was told to stop never starts.
+A stream that was told to stop or to give its place is not held: its effect is carried out, with no wait for a place, since only the last word of its work ends it, and work that was told to end never starts.
 The streams parked as `could_not_run` are not taken up by the clock while the stop stands, and those parked for another reason are.
 When the first of a line has its gates to run on top of the trunk, it waits, and the streams behind it wait with it.
 What a stop holds back wakes nobody: neither the next try of a held effect, nor the revisit of a stream parked as `could_not_run`, nor a stream that may start again since its runtime takes work.
@@ -1470,7 +1472,7 @@ Under a pause nothing of the project goes on, whatever a drain of the other scop
 
 - **What waits.**
   No stream starts, no step does, and no stopped stream is taken up by the clock or parked, or taken up again, for the end of one that it comes after.
-  No effect is carried out, whatever its kind, but for two: the last word of a stream that was told to stop, and the notice that a stream is over, which is tried again at its usual pace.
+  No effect is carried out, whatever its kind, but for two: the last word of a stream that was told to stop or to give its place, and the notice that a stream is over, which is tried again at its usual pace.
   So a stream may be cancelled under a pause.
   The notices of a stopped queue and of a drain that ended its work are of no stream, and are still sent.
   A new version of boros still takes up the streams that a part of it had stopped, and they wait then.
@@ -2154,7 +2156,7 @@ There are three orders, on the command line and in the API.
   A log written before says neither, and its stream keeps nothing: its word holds for that commit alone.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later either.
-A boros that starts ends whatever no pending effect waits for.
+A boros that starts ends whatever no pending effect waits for, and the work of a stream that was told to stop or to give its place (`stopStrays`).
 It then ends what jobs that are over left running, the ones it just ended included, before it does any other work, and `boros history` says how many processes there were.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
@@ -2209,11 +2211,21 @@ A run that ends by itself with an answer (done, out of reach, stopped outside, p
 The next start goes on from the folder, as after a run that was cut short, in the session just left and by the route the run had, unless that route is on hold: then it goes where any run of the step would.
 `PlaceGiven` says in `agentBegan` whether an agent may have worked.
 It is false when a setup command was cut short, when the session ended with no turn, and when a `ReportEffectFailure` says `agentNotBegun`; one that does not say it counts as an agent that may have worked, so that no work is put aside.
+The application says `agentNotBegun` unless the store holds that the agent of that effect began, which it records right before it starts one, as an instant of the next try that is long past (`start-of-agent.ts`).
 When no agent began, the stream waits for exactly what it waited for before: a clean start stays clean, a clash is still put on the trunk, and its session and its holds are the ones it had.
 The next start is that run and not its analyst, also past the forecast of the stream, which is read after the run, as if it had not been cut.
 The scheduler and the decision read both from the same functions, `forecastThatHoldsNextRun` and `routingOfNextRun`.
 `isWaitingAfterGivingPlace` answers for all six kinds that a stream waits because it gave its place, until it starts again; a next run whose setup could not run leaves it as if that run had never been asked for.
 A cancel before the last word stops the stream as any other, and one after it parks the stream at once, and taken up again it goes on in the same session.
+
+`endSessionForItsPlace`, in `packages/application/src/service/give-place.ts`, is the one use case that ends a session for its place, and the work loop does not call it yet.
+It records the order in one transaction, and only then stops the work of the pending effect: its session, and the setup of its workspace.
+It stops them with `stop` and not with `endForNow`, since only `stop` lets the session say what it consumed and which session it leaves; the stream asks for its next session under a new effect, so the mark on the old one holds nothing back.
+An order that comes after the session ended by itself and was recorded is refused, and nothing is stopped; a session that ends between the order and the stop has its answer count.
+A stop that fails is told as a trouble, the rest of the work is stopped all the same, and the order stands, so it can be given again.
+A stream told to give its place gets its last word through wherever one told to stop does, and `isWaitingForLastWord`, of the kernel, answers for both: neither a stopped queue nor a pause holds its effect, a first failure of the effect is that last word, and an effect that waits for its next try is tried at once.
+Work that was told to end is never started: when it left no report, no workspace is opened for it and no setup runs, since opening the folder again may put aside what an agent left there.
+An order that comes during the setup is reported as a run whose agent did not begin, which parks nothing and does not count toward stopping the queue.
 
 The five sessions that only read give their place under the same rules, and what differs is where the stream waits.
 Their events say in `work` which session it was, and those of a run say none; a planning has no step and no attempt.
@@ -2225,7 +2237,7 @@ The session also goes on when the runtime put the same work off, and when the wo
 A stream that is taken up after it gave its place waits for the scheduler again, as before the cancel.
 When the effect names a session, the application names it in the request of the run too, and the brief has a follow-up for it: it was cut short to make room, nothing it did was judged, and it goes on and answers in the form that was asked.
 The opening stays the whole brief, since a session that can no longer be found starts over in a new one; what the session may touch is what it was, and an effect with no session makes the request of a first one.
-Nothing gives this command yet, and the reports of these five do not yet name the session they left, so no effect names one yet.
+No work loop gives this command yet, and the reports of these five do not yet name the session they left, so no effect names one yet.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.
@@ -2308,6 +2320,7 @@ No event says which notes a run was given: the brief kept in the folder of the r
 
 - A run or a round of gates that is under way is ended in one of two ways, both of the port `UnderWay`, and each with everything that it started.
   `stop` is for good: it leaves a mark, a run is given a moment to say what it consumed, and what has that mark never starts again under that name.
+  A cancel uses it, and so does an order to give a place, as "Stopping a stream, and taking it up again" says.
   `endForNow` leaves no mark and gives no such moment, as `boros stop` does: asked for again under the same name, the run starts anew, and the round goes on from the gate that was ended, with the answers of the gates before it.
   A result that was already there is kept by both, and is the answer when the work is asked for again.
   `endForNow` ends what runs at that moment and nothing after it: whoever still waits for a round gives that wait up first, or the round may start its next gate when the one before ended by itself.

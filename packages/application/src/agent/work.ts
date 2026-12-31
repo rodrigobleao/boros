@@ -1,4 +1,4 @@
-import { EffectIdSchema } from "@boros/kernel";
+import { EffectIdSchema, isWaitingForLastWord } from "@boros/kernel";
 import { logOf } from "../log/log.ts";
 import type { Application, PendingEffect, Work } from "../ports.ts";
 import type { EffectRef } from "./run-contract.ts";
@@ -51,27 +51,21 @@ function nameOf(work: Work): string {
   return `${work.kind} ${work.ref.stream} ${work.ref.id}`;
 }
 
-/**
- * Ends what a boros that died while it stopped a stream left going, and answers how much that was:
- * the work that no pending effect waits for, and the work of a stream that was told to stop. The
- * next boros to start does this before anything else, so that a stream never has two pieces of work
- * in its workspace, and one that was told to stop does stop.
- */
 export async function stopStrays(app: Pick<Application, "store" | "underWay">): Promise<number> {
-  const { pending, stopping } = await app.store.transaction(async (tx) => {
+  const { pending, toldToEnd } = await app.store.transaction(async (tx) => {
     const pending = await tx.pendingEffects();
-    const stopping: PendingEffect[] = [];
+    const toldToEnd: PendingEffect[] = [];
     for (const each of pending) {
       // Read so that a log that cannot be read stops no start of boros: such a stream is not stopping.
-      if ((await logOf(tx, each.stream)).state.status === "stopping") stopping.push(each);
+      if (isWaitingForLastWord((await logOf(tx, each.stream)).state)) toldToEnd.push(each);
     }
-    return { pending, stopping };
+    return { pending, toldToEnd };
   });
   const waitedFor = new Set(pending.flatMap(workOf).map(nameOf));
   // A run in which boros proposes work is of no stream and writes nowhere: the next reading finds it again.
   const ofStreams = (await app.underWay.list()).filter((work) => !isProposing(work.ref));
   const strays = ofStreams.filter((work) => !waitedFor.has(nameOf(work)));
-  const toStop = [...strays, ...stopping.flatMap(workOf)];
+  const toStop = [...strays, ...toldToEnd.flatMap(workOf)];
   for (const work of toStop) await app.underWay.stop(work);
   return toStop.length;
 }

@@ -106,6 +106,10 @@ export function isToldToGivePlace(state: AtWork): boolean {
   return state.status === "running" ? state.isToldToGivePlace : state.givingPlace === "told";
 }
 
+export function isWaitingForLastWord(state: StreamState): boolean {
+  return state.status === "stopping" || (isAtWork(state) && isToldToGivePlace(state));
+}
+
 export function hasSessionThatMayGivePlace(state: StreamState, now?: Instant): state is AtWork {
   if (!isAtWork(state)) return false;
   const hold = holdWaitedOutBy(state);

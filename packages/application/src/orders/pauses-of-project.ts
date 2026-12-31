@@ -1,4 +1,10 @@
-import { isInFlight, type StreamId, type StreamSnapshot, type StreamState } from "@boros/kernel";
+import {
+  isInFlight,
+  isWaitingForLastWord,
+  type StreamId,
+  type StreamSnapshot,
+  type StreamState,
+} from "@boros/kernel";
 import { logOf } from "../log/log.ts";
 import type { Origin, PendingEffect, WorkTransaction } from "../ports.ts";
 import { nameProjectWithOrganization } from "../project/origin-of-project.ts";
@@ -29,8 +35,8 @@ export async function readPausedProjects(
   return ({ origin }) => paused.has(nameProjectWithOrganization(origin));
 }
 
-function isLetEndUnderPause({ effect }: PendingEffect, status: StreamState["status"] | undefined): boolean {
-  return effect.kind === "Announce" || status === "stopping";
+function isLetEndUnderPause({ effect }: PendingEffect, state: StreamState | undefined): boolean {
+  return effect.kind === "Announce" || (state !== undefined && isWaitingForLastWord(state));
 }
 
 export function findWhatPausesHold(
@@ -39,14 +45,14 @@ export function findWhatPausesHold(
   pending: readonly PendingEffect[],
   underWay: Pick<ReadonlySet<StreamId>, "has">,
 ): HeldByPauses {
-  const statuses = new Map(open.map(({ id, state }) => [id, state.status]));
+  const states = new Map(open.map(({ id, state }) => [id, state]));
   const isWorkGoingOn = ({ id, state }: StreamSnapshot) => isInFlight(state) && underWay.has(id);
   return {
     streamsTakingNoPlace: open
       .filter((stream) => isPaused(stream) && !isWorkGoingOn(stream))
       .map(({ id }) => id),
     effects: new Set(
-      pending.filter((each) => isPaused(each) && !isLetEndUnderPause(each, statuses.get(each.stream))),
+      pending.filter((each) => isPaused(each) && !isLetEndUnderPause(each, states.get(each.stream))),
     ),
   };
 }
@@ -55,7 +61,7 @@ async function readWhetherLetEndUnderPause(
   tx: Pick<WorkTransaction, "eventsOf">,
   pending: PendingEffect,
 ): Promise<boolean> {
-  return isLetEndUnderPause(pending, (await logOf(tx, pending.stream)).state.status);
+  return isLetEndUnderPause(pending, (await logOf(tx, pending.stream)).state);
 }
 
 export async function isEffectHeldByPause(tx: ReaderOfStream, pending: PendingEffect): Promise<boolean> {

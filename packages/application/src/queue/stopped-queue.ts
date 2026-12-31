@@ -1,4 +1,4 @@
-import type { Stopped, StreamId, StreamSnapshot } from "@boros/kernel";
+import { isWaitingForLastWord, type Stopped, type StreamId, type StreamSnapshot } from "@boros/kernel";
 import { workOf } from "../agent/work.ts";
 import { logOf } from "../log/log.ts";
 import type { Origin, PendingEffect, WorkTransaction } from "../ports.ts";
@@ -44,10 +44,10 @@ export function findWhatStoppedQueuesHold(
   const effects = pending.filter((each) => reachesSetupOrGates(each) && isQueueStopped(each));
   const notUnderWay = effects.filter(({ stream }) => !underWay.has(stream)).map(({ stream }) => stream);
   const ready = open.filter((stream) => stream.state.status === "ready" && isQueueStopped(stream));
-  const stopping = new Set(open.filter(({ state }) => state.status === "stopping").map(({ id }) => id));
+  const toldToEnd = new Set(open.filter(({ state }) => isWaitingForLastWord(state)).map(({ id }) => id));
   return {
     streamsTakingNoPlace: [...ready.map(({ id }) => id), ...notUnderWay],
-    effects: new Set(effects.filter(({ stream }) => !stopping.has(stream))),
+    effects: new Set(effects.filter(({ stream }) => !toldToEnd.has(stream))),
   };
 }
 
@@ -57,7 +57,7 @@ export async function isHeldByStoppedQueue(
 ): Promise<boolean> {
   if (!reachesSetupOrGates(pending)) return false;
   const isQueueStopped = await readStoppedQueues(tx, [pending]);
-  return isQueueStopped(pending) && (await logOf(tx, pending.stream)).state.status !== "stopping";
+  return isQueueStopped(pending) && !isWaitingForLastWord((await logOf(tx, pending.stream)).state);
 }
 
 export function isRevisitHeldByStoppedQueue(

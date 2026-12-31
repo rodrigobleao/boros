@@ -14,10 +14,11 @@ import {
   limitsOf,
   postponedBy,
   refusalOf,
-  startRunAndTellOpening,
+  startRunOfEffect,
 } from "../agent/ask-runtime.ts";
 import { reportPartOfBorosNamedIn } from "../agent/part-of-boros-answer.ts";
 import type { RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
+import { refuseRunToldToEnd } from "../agent/start-of-agent.ts";
 import { setupOf } from "../agent/work.ts";
 import { briefOf } from "../briefs/brief.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
@@ -183,6 +184,7 @@ export async function carryOutRun(
 ): Promise<Answer> {
   const earlier = await findReportOfEarlierRun(app, pending);
   if (earlier !== undefined) return answerWithReportOfRun(app, project, pending, earlier);
+  await refuseRunToldToEnd(app, pending);
   const { stream } = pending;
   const { continues } = effect;
   const needsCurrentTrunk = continues !== undefined && (await isCurrentTrunkNeeded(app, stream, continues));
@@ -196,7 +198,7 @@ export async function carryOutRun(
     };
   }
   const request = await requestOf(app, project, pending, effect, { workspace, needsCurrentTrunk });
-  return answerWithReportOfRun(app, project, pending, await startRunAndTellOpening(app, request));
+  return answerWithReportOfRun(app, project, pending, await startRunOfEffect(app, pending, request));
 }
 
 async function answerWithReportOfRun(

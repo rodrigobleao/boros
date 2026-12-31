@@ -4,6 +4,7 @@ import {
   type CommitId,
   type Effect,
   isCouldNotRun,
+  isWaitingForLastWord,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   nextEffectTryAt,
@@ -12,6 +13,7 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import { WaitGivenUp } from "../agent/closing.ts";
+import { hasAgentBegun } from "../agent/start-of-agent.ts";
 import { type GiveUpIfPaused, giveUpLongWaitsOnPause, giveUpWhen } from "../agent/waits-under-pause.ts";
 import { answerBeforeLastGates, carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates } from "../gates/carry-out-gates.ts";
@@ -199,11 +201,17 @@ async function attemptEffect(
 }
 
 /** The report that an effect is answered with. Nothing for an effect that asked nothing, such as an announcement. */
-function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | undefined {
+function makeReportOfEffect(
+  pending: PendingEffect,
+  result: Attempt,
+  agentBegan: boolean,
+): StreamCommand | undefined {
   const { effect } = pending;
   if (!("ask" in effect)) return undefined;
   if (result.kind === "done") return result.answer && { ...result.answer, ask: effect.ask };
-  return { type: "ReportEffectFailure", ask: effect.ask, why: keepBeginningOfFailure(result.why) };
+  const why = keepBeginningOfFailure(result.why);
+  const failure = { type: "ReportEffectFailure", ask: effect.ask, why } as const;
+  return agentBegan ? failure : { ...failure, agentNotBegun: true };
 }
 
 function describeLostEffect(pending: PendingEffect): string {
@@ -276,13 +284,13 @@ function settleEffect(
       const failures = await tx.countEffectFailure(pending.id);
       // A stream told to stop waits only for a last word, and its work was told never to start again.
       // Its log is read so that one with an event that cannot be read fails this effect alone.
-      const stopping = (await logOf(tx, pending.stream)).state.status === "stopping";
-      if (failures < MAX_EFFECT_ATTEMPTS && !stopping) {
+      const isToldToEnd = isWaitingForLastWord((await logOf(tx, pending.stream)).state);
+      if (failures < MAX_EFFECT_ATTEMPTS && !isToldToEnd) {
         await tx.postponeEffect(pending.id, nextEffectTryAt(failures, app.clock.now(), app.policy));
         return;
       }
     }
-    const report = reportOf(pending, result);
+    const report = makeReportOfEffect(pending, result, await hasAgentBegun(tx, pending));
     if (report) await recordReport(app, tx, pending, report);
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);

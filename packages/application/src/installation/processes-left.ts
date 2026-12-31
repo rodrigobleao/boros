@@ -60,7 +60,7 @@ export async function endStraysAndWhatWorkLeft(app: Teller): Promise<void> {
   await tellWhatWasLeft(app, ALL_ENDED_WORK, app.underWay.endProcessesLeftByEndedWork());
 }
 
-function nameWorkInTrouble({ kind, ref }: Work): string {
+export function nameWorkInTrouble({ kind, ref }: Work): string {
   return `the ${kind} ${ref.id} of the stream ${ref.stream}`;
 }
 

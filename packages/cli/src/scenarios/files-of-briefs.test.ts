@@ -15,6 +15,10 @@ const TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ = [
   nameWords("UnreadableLog", inApplication("log/log")),
   nameWords("subjectOfLogOfStream", inApplication("log/log")),
 ];
+const REFUSAL_TO_START_A_RUN_TOLD_TO_END = [
+  nameWords("throwIfRunToldToEnd", inApplication("agent/start-of-agent")),
+  ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+];
 const TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN = [
   nameWords("TROUBLE_SUBJECT_OF_A_MODEL", inApplication("agent/missing-model")),
   nameWords("describeMissingModel", inApplication("agent/missing-model")),
@@ -65,16 +69,22 @@ type FollowedWork = {
 const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>> = {
   review: {
     askedBy: inApplication("review/carry-out-review"),
-    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    reachedAndToldToNoAgent: [
+      ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
   },
   implement: {
     askedBy: inApplication("runs/carry-out-run"),
-    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    reachedAndToldToNoAgent: [
+      ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
   },
   plan: {
     askedBy: inApplication("planning/carry-out-planning"),
     reachedAndToldToNoAgent: [
-      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
     ],
   },
@@ -82,18 +92,24 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     askedBy: inApplication("recovery/carry-out-replanning"),
     reachedAndToldToNoAgent: [
       ...REFUSAL_OF_THE_PLAN_THAT_CAME_BACK,
-      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
     ],
   },
   diagnose: {
     askedBy: inApplication("recovery/carry-out-diagnosis"),
-    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    reachedAndToldToNoAgent: [
+      ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
   },
   analyze: {
     askedBy: inApplication("recovery/carry-out-analysis"),
     otherQuestionWrittenBy: inApplication("recovery/carry-out-ladder-end-analysis"),
-    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    reachedAndToldToNoAgent: [
+      ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
   },
   propose: {
     askedBy: inApplication("rounds/rounds-of-asking"),
