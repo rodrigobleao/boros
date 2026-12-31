@@ -1,5 +1,5 @@
-import type { AddedLine, CommitId, EffectId, IntegrationOutcome, NamedLine, StreamId } from "@boros/kernel";
-import type { PutOnTrunkOutcome, WayOntoTrunk } from "../merge/way-onto-trunk.ts";
+import type { AddedLine, CommitId, EffectId, NamedLine, StreamId } from "@boros/kernel";
+import type { PutOnTrunkOutcome, RoundOwed, WayOntoTrunk } from "../merge/way-onto-trunk.ts";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef, Workspaces } from "../ports.ts";
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
@@ -281,12 +281,15 @@ export class MemoryWorkspaces {
     this.folders.delete(MemoryWorkspaces.folderOfCopy(stream));
   }
 
-  integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {
+  integrate<Owed extends RoundOwed>(stream: StreamId, verified: CommitId, roundOwed?: Owed) {
     const outcome = this.moveBranchOnTrunk(stream, verified);
     if (outcome.kind === "rebased" || outcome.kind === "conflict") return outcome;
+    const havePassed = this.passedFiles.isSameAsPassedFiles(stream, verified);
+    if (outcome.kind === "on_top" && roundOwed && !havePassed) return roundOwed;
     if (outcome.kind === "on_top") this.repository.trunk = verified;
     this.discard(stream);
-    return { kind: "merged", commit: outcome.kind === "in_trunk" ? outcome.commit : verified };
+    const commit = outcome.kind === "in_trunk" ? outcome.commit : verified;
+    return { kind: "merged" as const, commit };
   }
 
   putOnTopOfTrunk: WayOntoTrunk["putOnTopOfTrunk"] = async (_, stream, verified) =>

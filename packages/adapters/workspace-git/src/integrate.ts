@@ -1,4 +1,10 @@
-import type { ClashWithTrunk, ProjectConfig, PutOnTrunkOutcome, RebasedStream } from "@boros/application";
+import type {
+  ClashWithTrunk,
+  ProjectConfig,
+  PutOnTrunkOutcome,
+  RebasedStream,
+  RoundOwed,
+} from "@boros/application";
 import {
   type CommitId,
   countAndNameClashingPaths,
@@ -6,6 +12,7 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import { branchHead, isAncestor } from "./candidate/checkout.ts";
+import { isTreeOfPassedFiles } from "./reading/passed-files.ts";
 import { sealedNothing } from "./seal/seal.ts";
 import { type Bound, branchRef, git, gitOutput } from "./shared/git.ts";
 import { offeredBranch } from "./trunk/offer.ts";
@@ -69,22 +76,29 @@ async function inTheTrunk(at: Integration, commit: CommitId): Promise<Integratio
  * Moves the trunk from where it was read to a commit that grew from there, and answers whether it
  * did. Without a remote, it does not when someone else moved the trunk first.
  */
-async function advance(at: Integration, head: CommitId, trunk: string): Promise<boolean> {
-  const { repository, remote } = at;
-  const trunkRef = branchRef(at.trunk);
+async function moveTrunkToVerified<Owed extends RoundOwed>(
+  integration: Integration,
+  head: CommitId,
+  trunk: string,
+  roundOwed: Owed | undefined,
+): Promise<boolean | Owed> {
+  const { repository, remote } = integration;
+  if (roundOwed && !(await isTreeOfPassedFiles(repository, integration.leftovers.branch, head)))
+    return roundOwed;
+  const trunkRef = branchRef(integration.trunk);
   // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
   // unobservable: fence: only another process moves the trunk between the reading and this line
   if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
   const sent = await publish(repository, head, remote);
   if (!sent.ok) {
-    await followRemoteOfProject(at.project, remote, at.remoteReading);
+    await followRemoteOfProject(integration.project, remote, integration.remoteReading);
     if ((await gitOutput(repository, ["rev-parse", trunkRef])) !== trunk) return false;
     throw new Error(
-      `The remote did not take the commit of the stream ${at.stream}. Git said: ${sent.output}`,
+      `The remote did not take the commit of the stream ${integration.stream}. Git said: ${sent.output}`,
     );
   }
   // why: a trunk that moved before the mark would be sent again if the owner forced the commit out right then; held by "moves the mark of the remote before the trunk, so a boros that dies between follows a later moving back"
-  await markRemoteBranchAt(repository, at.trunk, head);
+  await markRemoteBranchAt(repository, integration.trunk, head);
   await gitOutput(repository, ["update-ref", trunkRef, head]);
   return true;
 }
@@ -177,15 +191,19 @@ async function rebaseStreamOnTrunk(
   return { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) };
 }
 
-export async function integrateStream(
+export async function integrateStream<Owed extends RoundOwed = never>(
   integration: Integration,
   verified: CommitId,
-): Promise<IntegrationOutcome> {
-  const standing = await judgeStreamAgainstTrunk(integration, verified, followRemoteOfProject);
+  roundOwed?: Owed,
+): Promise<IntegrationOutcome | Owed> {
+  const readRemote = roundOwed ? readRemoteAndSendNothing : followRemoteOfProject;
+  const standing = await judgeStreamAgainstTrunk(integration, verified, readRemote);
   if (standing.kind === "in_trunk") return inTheTrunk(integration, standing.commit);
   if (standing.kind === "rebased") return standing;
-  if (standing.kind === "on_top" && (await advance(integration, verified, standing.trunk))) {
-    return inTheTrunk(integration, verified);
+  if (standing.kind === "on_top") {
+    const moved = await moveTrunkToVerified(integration, verified, standing.trunk, roundOwed);
+    if (moved === true) return inTheTrunk(integration, verified);
+    if (moved !== false) return moved;
   }
   return rebaseStreamOnTrunk(integration, standing.checkout, verified);
 }

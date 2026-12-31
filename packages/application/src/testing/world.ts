@@ -11,6 +11,7 @@ import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { refuseUnheldGateInContainer } from "../gates/gate-request.ts";
 import type { EndingOfRound, GateRunner } from "../gates/gate-runner.ts";
+import type { AnswerToIntegrate, OrderToIntegrate, RoundOwed } from "../merge/way-onto-trunk.ts";
 import type {
   AgentRuntime,
   CodeMap,
@@ -306,11 +307,11 @@ export class FakeWorld
     return commit;
   }
 
-  async integrate(_: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
-    const scripted = this.onIntegrate(stream);
+  async integrate<Owed extends RoundOwed = never>(...order: OrderToIntegrate<Owed>): AnswerToIntegrate<Owed> {
+    const [, stream, verified, roundOwed] = order;
+    const [scripted, before] = [this.onIntegrate(stream), this.trunk];
     if (scripted) return scripted;
-    const before = this.trunk;
-    const outcome = this.memory.integrate(stream, verified);
+    const outcome = this.memory.integrate(stream, verified, roundOwed);
     if (this.trunk !== before) this.log.push(`merge ${stream}`);
     return outcome;
   }

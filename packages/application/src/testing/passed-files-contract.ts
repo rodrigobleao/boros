@@ -1,5 +1,6 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { describeRoundOwedBeforeTrunk } from "./round-owed-contract.ts";
 import {
   first,
   labelOf,
@@ -114,4 +115,5 @@ export function describeFilesPassedByRemoteChecks(name: string, make: MakeWorksp
       expect(await workspaces.hasFilesPassedByRemoteChecks(project, first, commit)).toBe(false);
     });
   });
+  describeRoundOwedBeforeTrunk(name, make);
 }

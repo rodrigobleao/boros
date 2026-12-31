@@ -2828,6 +2828,12 @@ Everything boros knows is in the store, so the process may be killed and started
 - Only the commit that passed the gates may enter the trunk.
   If the branch moved after it was verified, the gates run again.
 
+- `integrate` can be asked to let a stream in only when the checks at the remote passed exactly the files of the commit that enters.
+  They are compared right before the trunk moves, after it was read from the remote, with the ones that boros keeps as passed for that stream, by their content and not by their commit.
+  When they are not those, it answers `round_owed`, and the trunk, its remote and the branch of the stream stay as they were.
+  A stream that the trunk left behind is put on top of it or clashes first, and one that the trunk holds already merged, so neither is answered that a round is owed.
+  An order given so puts nothing in the trunk of the remote but a stream that enters, with what the trunk of boros holds under it; no use case gives one yet.
+
 - A git that boros started may still be at work a moment after boros died, beside the boros that took its place.
   So boros gives git no work that goes on for long with a state of its own.
   A stream that the trunk left behind is put on top of it without `git rebase`: its commits are made again beside its branch, each as the change it was, and the branch goes to them in one move, which git refuses when the branch is not where it was read.
@@ -2958,6 +2964,7 @@ These ports each have one contract suite, which the adapter and the fake of the 
   Its part `describePuttingOnTrunk` holds `putOnTopOfTrunk`, which reads the trunk from the remote and puts the branch of a stream on top of it without entering: the trunk stays where the remote has it, the workspace stays with the stream, and nothing is sent to the remote or withdrawn from it.
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
   Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
+  Its part `describeRoundOwedBeforeTrunk` holds the order that lets a stream in only when its very files passed.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
 The repository in memory is simpler than git in two things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.

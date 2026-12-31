@@ -8,7 +8,6 @@ import type {
   EffectId,
   EventMeta,
   Instant,
-  IntegrationOutcome,
   OrganizationId,
   Policy,
   ProjectId,
@@ -32,7 +31,7 @@ import type { Cursor, PlacedEvent } from "./log/cursor.ts";
 import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
-import type { WayOntoTrunk } from "./merge/way-onto-trunk.ts";
+import type { IntegrateStream, WayOntoTrunk } from "./merge/way-onto-trunk.ts";
 import type { DrainEndedNotice } from "./orders/drain-notice.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopKeeper } from "./queue/queue-stop.ts";
@@ -300,7 +299,7 @@ export interface Workspaces extends ReaderOfChanges, WayOntoTrunk, TrunkOfferer 
    * died right after rebasing it, the answer is `rebased` and the gates run again. A stream that
    * entered gives its workspace back: it never works again, and can no longer be located.
    */
-  integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome>;
+  integrate: IntegrateStream;
   /**
    * Gives back the folder of the workspace of a stream that stopped for long, and loses nothing: what
    * the folder held that sealing would commit is kept, and every other operation that needs the folder

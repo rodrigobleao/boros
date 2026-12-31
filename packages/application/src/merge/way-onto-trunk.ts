@@ -11,6 +11,21 @@ export type PutOnTrunkOutcome =
   | ClashWithTrunk
   | { readonly kind: "in_trunk"; readonly commit: CommitId };
 
+export type RoundOwed = { readonly kind: "round_owed" };
+
+export type OrderToIntegrate<Owed extends RoundOwed> = readonly [
+  project: ProjectConfig,
+  stream: StreamId,
+  verified: CommitId,
+  answerUnlessFilesPassedRemoteChecks?: Owed,
+];
+
+export type AnswerToIntegrate<Owed extends RoundOwed> = Promise<IntegrationOutcome | NoInfer<Owed>>;
+
+export type IntegrateStream = <Owed extends RoundOwed = never>(
+  ...order: OrderToIntegrate<Owed>
+) => AnswerToIntegrate<Owed>;
+
 export interface WayOntoTrunk extends ReaderOfTrunk {
   putOnTopOfTrunk(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<PutOnTrunkOutcome>;
 }

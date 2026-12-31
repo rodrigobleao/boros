@@ -300,8 +300,8 @@ export class GitWorkspaces implements Workspaces {
     });
   }
 
-  integrate: Workspaces["integrate"] = (project, stream, verified) =>
-    this.moveInTurn(project, stream, (integration) => integrateStream(integration, verified));
+  integrate: Workspaces["integrate"] = (project, stream, verified, roundOwed) =>
+    this.moveInTurn(project, stream, (integration) => integrateStream(integration, verified, roundOwed));
   putOnTopOfTrunk: Workspaces["putOnTopOfTrunk"] = (project, stream, verified) =>
     this.moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified));
 
