@@ -44,7 +44,7 @@ function written(path: string): Holder | undefined {
   return HolderSchema.safeParse(parsedJson(text)).data;
 }
 
-function parsedJson(text: string): unknown {
+export function parsedJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

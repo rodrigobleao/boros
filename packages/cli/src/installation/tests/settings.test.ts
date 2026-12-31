@@ -255,7 +255,7 @@ describe("what a run may touch", () => {
     try {
       expect(app.isolation.readablePaths).toEqual(readableOnThisMachine(process.execPath, homedir()));
       expect(app.isolation.deniedReadPaths).toEqual(deniedOnThisMachine(homedir(), dataDir));
-      expect(app.isolation.protectedPaths).toEqual(["/nowhere.git"]);
+      expect(app.isolation.protectedPaths).toEqual([join(dataDir, "known-places"), "/nowhere.git"]);
     } finally {
       await app.store.close();
     }

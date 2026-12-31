@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { ProjectConfigSchema } from "@boros/application";
@@ -263,6 +263,19 @@ describe("reading the policy file", () => {
       expect(found.installed.projects.map((project) => project.id)).toEqual(["shop", "blog"]);
     },
   );
+
+  it("says that a folder opened to write leads to a closed path, and writes no record of where it leads", () => {
+    const { folder, at } = folderWith({ "shop.json": SHOP });
+    symlinkSync("/repositories", at("cache"));
+    writeFileSync(at("open.yaml"), `isolation:\n  writablePaths: ["${at("cache")}"]\n`);
+    const files = { dataDir: join(folder, "data"), policyFile: at("open.yaml") };
+    expect(readFiles({ ...files, projectFiles: [at("shop.json")] }, MACHINE).findings[1]).toMatchObject({
+      status: "wrong",
+      said: `writablePaths: ${at("cache")} cannot be opened to write: where links lead, it is, holds or lies in /repositories/shop.git, which no run may write.`,
+    });
+    expect(readFiles({ ...files, projectFiles: [] }, MACHINE).findings[1]).toMatchObject({ status: "ok" });
+    expect(readdirSync(join(folder, "data"))).toEqual([]);
+  });
 
   it("reads a policy that opens to write a folder where no project that is named has its repository", () => {
     const { folder, at } = folderWith({ "open.yaml": "isolation:\n  writablePaths: [/repositories]\n" });

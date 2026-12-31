@@ -13,6 +13,7 @@ export const DATABASE_FILE = "boros.db";
 export const WORKSPACES_FOLDER = "workspaces";
 export const EVIDENCE_FOLDER = "evidence";
 export const RUNS_FOLDER = "runs";
+export const KNOWN_PLACES_FOLDER = "known-places";
 export const LOCK_FILE = "run.lock";
 export const REHEARSAL_LOCK_FILE = "rehearsal.lock";
 export const UPDATE_TRIAL_FILE = "update-trial.json";
@@ -125,7 +126,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           those of a stream are: it reads the remote, as the start of a stream
                           does, and makes a workspace of the trunk; it takes minutes, spends no
                           model, stops at the first command of a project that does not pass, works
-                          beside a boros serve, and leaves nothing behind
+                          beside a boros serve, and leaves nothing behind but the record of where
+                          the folders that commands may write lead, known-places in the data
+                          folder
   serve                   serve the API and work on what it is asked, until it is told to end
                             [--listen <host:port>] [--access <access.yaml>]
                             --project may be given several times, once for each project

@@ -2,7 +2,7 @@ export const HOME_AS_WRITTEN_IN_PATH = "~";
 
 const HOME_THAT_BEGINS_PATH = /^~(?=\/|$)/;
 
-function foldAbsolutePath(path: string): string {
+export function foldAbsolutePath(path: string): string {
   const names: string[] = [];
   for (const name of path.split("/")) {
     if (name === "..") names.pop();
@@ -28,4 +28,14 @@ export function listNamesOfPath(
   const name = foldPathName(path, home);
   if (name === "" || name.startsWith("/")) return [name];
   return [name, ...foldersRelativePathsStartIn.map((start) => foldAbsolutePath(`${start}/${name}`))];
+}
+
+function leaveOutLastSlashes(path: string): string {
+  return path.replace(/\/+$/, "");
+}
+
+export function doPathsOverlap(one: string, other: string): boolean {
+  const first = leaveOutLastSlashes(one);
+  const second = leaveOutLastSlashes(other);
+  return first === second || first.startsWith(`${second}/`) || second.startsWith(`${first}/`);
 }

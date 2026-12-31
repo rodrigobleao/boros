@@ -1,19 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { IsolationSchema, isolationSchemaOnMachine, overlap } from "../run-contract.ts";
+import { doPathsOverlap } from "../path-names.ts";
+import { IsolationSchema, isolationSchemaOnMachine } from "../run-contract.ts";
 
 describe("two paths", () => {
   it("overlap when they are the same, or one holds the other", () => {
-    expect(overlap("/home/ana/.nvm", "/home/ana/.nvm")).toBe(true);
-    expect(overlap("/home/ana/.nvm", "/home/ana/.nvm/versions")).toBe(true);
-    expect(overlap("/home/ana/.nvm/versions", "/home/ana/.nvm")).toBe(true);
-    expect(overlap("/home/ana/.nvm/", "/home/ana/.nvm")).toBe(true);
-    expect(overlap("/home/ana/.nvm", "/home/ana/.nvm//")).toBe(true);
+    expect(doPathsOverlap("/home/ana/.nvm", "/home/ana/.nvm")).toBe(true);
+    expect(doPathsOverlap("/home/ana/.nvm", "/home/ana/.nvm/versions")).toBe(true);
+    expect(doPathsOverlap("/home/ana/.nvm/versions", "/home/ana/.nvm")).toBe(true);
+    expect(doPathsOverlap("/home/ana/.nvm/", "/home/ana/.nvm")).toBe(true);
+    expect(doPathsOverlap("/home/ana/.nvm", "/home/ana/.nvm//")).toBe(true);
   });
 
   it("do not overlap because one name starts with the other", () => {
-    expect(overlap("/home/ana/.nvm", "/home/ana/.nvmrc")).toBe(false);
-    expect(overlap("/home/ana", "/home/anabel")).toBe(false);
-    expect(overlap("/home/ana/.nvm", "/home/ana/.ssh")).toBe(false);
+    expect(doPathsOverlap("/home/ana/.nvm", "/home/ana/.nvmrc")).toBe(false);
+    expect(doPathsOverlap("/home/ana", "/home/anabel")).toBe(false);
+    expect(doPathsOverlap("/home/ana/.nvm", "/home/ana/.ssh")).toBe(false);
   });
 });
 
@@ -173,5 +174,63 @@ describe("what a policy may open to write on a machine", () => {
       "~/blog.git/hooks cannot be opened to write: it is, holds or lies in /home/ana/blog.git, which no run may write.",
     ]);
     expect(onMachine.parse({ protectedPaths: ["/srv/kept"] }).protectedPaths).toEqual(["/srv/kept"]);
+  });
+});
+
+describe("what a policy may open to write where the links of a machine lead", () => {
+  const places = new Map<string, string | null>([
+    ["/links/ssh", "/home/ana/.ssh/old"],
+    ["/links/root", "/"],
+    ["/links/homes", "/real/homes/"],
+    ["/links/circle", null],
+    ["/project/links/shop", "/real/shop.git"],
+    ["/home/ana", "/real/homes/ana"],
+    ["/repositories/shop.git", "/real/shop.git"],
+    ["/srv/kept", "/caches/kept"],
+    ["/links/config", "/srv/config"],
+    ["/srv/config/keys", "/far/keys"],
+  ]);
+  const machine = {
+    home: "/home/ana",
+    foldersRelativePathsStartIn: ["/project"],
+    repositories: ["/repositories/shop.git"],
+  };
+  const closed = { deniedReadPaths: ["/home/ana/.ssh", "/srv/config/keys"], protectedPaths: ["/srv/kept"] };
+  const placeOf = (name: string) => {
+    if (!name.startsWith("/")) throw new Error(`The place of ${name} was asked, which is no whole name.`);
+    const place = places.get(name);
+    return place === undefined ? name : place;
+  };
+  const saidWhereLinksLead = (path: string) =>
+    isolationSchemaOnMachine({ ...machine, placeOf })
+      .safeParse({ writablePaths: [path], ...closed })
+      .error?.issues.map(({ message }) => message);
+
+  it.each([
+    ["/links/ssh", "holds or lies in /home/ana/.ssh, which no run may read"],
+    ["/links/config", "holds or lies in /srv/config/keys, which no run may read"],
+    ["/links/root", "or holds, the home of the user, /home/ana"],
+    ["/links/homes", "or holds, the home of the user, /home/ana"],
+    ["/real/homes", "or holds, the home of the user, /home/ana"],
+    ["links/shop", "holds or lies in /repositories/shop.git, which no run may write"],
+    ["/real/shop.git", "holds or lies in /repositories/shop.git, which no run may write"],
+    ["/caches", "holds or lies in /srv/kept, which no run may write"],
+  ])("may not be %s, whose place or that of what is closed would open it", (path, why) => {
+    expect(saidWhereLinksLead(path)).toEqual([
+      `${path} cannot be opened to write: where links lead, it is, ${why}.`,
+    ]);
+    const byNameAlone = isolationSchemaOnMachine(machine).safeParse({ writablePaths: [path], ...closed });
+    expect(byNameAlone.success).toBe(true);
+  });
+
+  it("is told by its name alone when that is enough", () => {
+    expect(saidWhereLinksLead("/home/ana/.ssh")).toEqual([
+      "/home/ana/.ssh cannot be opened to write: it is, holds or lies in /home/ana/.ssh, which no run may read.",
+    ]);
+  });
+
+  it("may be a folder that leads beside what is closed, or whose place could not be told", () => {
+    for (const path of ["/links/circle", "/real/homes/ana/.cache", "/caches/store", "links", "~/.cache"])
+      expect(saidWhereLinksLead(path), path).toBeUndefined();
   });
 });

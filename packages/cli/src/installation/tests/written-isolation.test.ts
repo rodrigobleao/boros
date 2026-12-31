@@ -65,7 +65,12 @@ describe("the paths of the isolation that a policy file marks as to come", () =>
     const held = heldBy(WITH_MARKS);
     expect(held).toStrictEqual(heldBy(PLAIN));
     expect(held.deniedReadPaths).toContain("/srv/tokens");
-    expect(held.protectedPaths).toEqual(["/srv/kept", "/srv/held", "/repositories/shop.git"]);
+    expect(held.protectedPaths).toEqual([
+      "/srv/kept",
+      "/srv/held",
+      join(folder, "known-places"),
+      "/repositories/shop.git",
+    ]);
   });
 
   it("are read from the YAML of a policy file, and are none in one that names no path", () => {

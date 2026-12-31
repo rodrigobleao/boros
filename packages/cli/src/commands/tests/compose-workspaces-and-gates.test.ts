@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -104,9 +105,13 @@ describe("the isolation that the workspaces and the gates of a data folder are h
     );
   });
 
-  it("protects from writes the repository of every project that is given", () => {
+  it("protects from writes the record of the places and the repository of every project that is given", () => {
     const { isolation } = makeOnChosenMachine(isolationWritten());
-    expect(isolation.protectedPaths).toEqual(["/repositories/shop.git", "/repositories/blog.git"]);
+    expect(isolation.protectedPaths).toEqual([
+      join(dataDir, "known-places"),
+      "/repositories/shop.git",
+      "/repositories/blog.git",
+    ]);
   });
 
   it("keeps what the policy says beside what the machine and the projects add", () => {
@@ -124,7 +129,12 @@ describe("the isolation that the workspaces and the gates of a data folder are h
       readablePaths: ["/home/ana/.nodes/24", "/home/ana/.pyenv"],
       writablePaths: ["/cache"],
       deniedReadPaths: expect.arrayContaining(["/home/ana/.ssh", "/srv/keys"]),
-      protectedPaths: ["/srv/kept", "/repositories/shop.git", "/repositories/blog.git"],
+      protectedPaths: [
+        "/srv/kept",
+        join(dataDir, "known-places"),
+        "/repositories/shop.git",
+        "/repositories/blog.git",
+      ],
       allowedDomains: ["registry.npmjs.org"],
       localPorts: true,
       gates: "open",
@@ -155,9 +165,9 @@ describe("the gates of a data folder", () => {
     expect(gates.folderOf(ref)).toBe(join(dataDir, "evidence", "stream-1", "round-1"));
   });
 
-  it("are made with no data folder and no database, and make neither", () => {
+  it("are made with no data folder and no database, and make a folder that holds the record of the places alone", () => {
     makeOnChosenMachine(isolationWritten());
-    expect(existsSync(dataDir)).toBe(false);
+    expect(readdirSync(dataDir)).toEqual(["known-places"]);
   });
 
   it("tell where they are told to of a temporary folder that they could not remove", async () => {

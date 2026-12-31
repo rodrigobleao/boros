@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { acquireInstanceLock } from "../../installation/instance-lock.ts";
 import { waitOnTheClockUntil } from "../../testing/clock-wait.ts";
-import { readEverythingIn } from "../../testing/everything-in.ts";
+import { readEverythingButKnownPlaces, readEverythingIn } from "../../testing/everything-in.ts";
 import {
   installTestProject,
   requestOf,
@@ -54,7 +54,7 @@ async function readRepositoryAndDataFolder() {
   const { repository } = installed.project;
   const names = await gitOutput(repository, ["for-each-ref", "--format=%(refname) %(objectname)"]);
   const worktrees = await gitOutput(repository, ["worktree", "list", "--porcelain"]);
-  return { names, worktrees, dataFolder: readEverythingIn(installed.dataDir) };
+  return { names, worktrees, dataFolder: readEverythingButKnownPlaces(installed.dataDir) ?? {} };
 }
 
 const sharedLockOf = ({ repository }: ProjectConfig) => join(repository, "packed-refs.lock");
@@ -159,9 +159,9 @@ describe.each(ENDINGS)("a rehearsal that ends by $ending", ({ ending, whatFollow
     return { foundLock };
   }
 
-  it("leaves all as it was where no boros works, and removes at its start a shared lock that was left there", async () => {
+  it("leaves all as it was where no boros works but for the record of the places, and removes at its start a shared lock that was left there", async () => {
     expect(await rehearseWithSharedLock()).toEqual({ foundLock: false });
-    expect(existsSync(installed.dataDir)).toBe(false);
+    expect(readdirSync(installed.dataDir)).toEqual(["known-places"]);
   });
 
   it("leaves all as it was beside a boros that works, whose shared lock stays until its git ends", async () => {
@@ -198,7 +198,7 @@ describe("a rehearsal of two projects that is told to stop during the first", ()
       }),
     ]);
     expect(readEverythingIn(repository)).toEqual(before);
-    expect(existsSync(installed.dataDir)).toBe(false);
+    expect(readdirSync(installed.dataDir)).toEqual(["known-places"]);
   });
 });
 
@@ -237,7 +237,7 @@ describe("a rehearsal beside a boros that works", () => {
     const blog = shopWith({ id: "blog", repository, gates, environment });
 
     expect(await rehearse([shop, blog])).toStrictEqual([PASSED, { ...PASSED, project: "blog" }]);
-    expect(readEverythingIn(installed.dataDir)).toEqual({ "run.lock": holder });
+    expect(readEverythingButKnownPlaces(installed.dataDir)).toEqual({ "run.lock": holder });
   });
 });
 
@@ -248,7 +248,7 @@ describe("what a rehearsal does not take away or keep to itself", () => {
     const project = shopWith({ gates: [nodeCommand("writes", write)], environment: { KEPT: kept } });
     expect(await rehearse([project])).toStrictEqual([PASSED]);
     expect(readFileSync(kept, "utf8")).toBe("of the gate");
-    expect(readdirSync(installed.dataDir)).toEqual(["evidence"]);
+    expect(readdirSync(installed.dataDir).sort()).toEqual(["evidence", "known-places"]);
     expect(readdirSync(join(installed.dataDir, "evidence"))).toEqual(["kept.txt"]);
   });
 

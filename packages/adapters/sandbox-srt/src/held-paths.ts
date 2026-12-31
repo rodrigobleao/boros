@@ -1,10 +1,12 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { foldPathName, type Isolation } from "@boros/application";
 import {
   followPathToItsPlace,
+  goesThroughAnyFolder,
   type KnownPlaces,
   learnPlacesOfPaths,
+  liesInFolder,
   type PathHeldToPlace,
   refusePathThatLeadsElsewhere,
   refuseWhatIsNoRealFolder,
@@ -26,10 +28,12 @@ export type PathsOpenedForJob = Readonly<
 
 export type KnownBeforeAnyCommand = {
   readonly places?: KnownPlaces;
+  readonly recordOfPlaces?: Readonly<Record<string, string>>;
   readonly foldersRelativePathsStartIn?: readonly string[];
 };
 
-type PathToJudge = Omit<PathHeldToPlace, "place">;
+type PathToJudge = Omit<PathHeldToPlace, "place" | "record">;
+type HeldPlace = Pick<PathHeldToPlace, "place" | "record">;
 
 function bothNamesNow(path: string): string[] {
   try {
@@ -40,11 +44,6 @@ function bothNamesNow(path: string): string[] {
   }
 }
 
-function liesInFolder(path: string, folder: string): boolean {
-  const way = relative(folder, path);
-  return way !== ".." && !way.startsWith(`..${sep}`);
-}
-
 function makeFolderIfNothingIsThere(folder: string): void {
   if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) mkdirSync(folder, { recursive: true });
 }
@@ -53,12 +52,14 @@ export class HeldPaths {
   private readonly isolation: Isolation;
   private readonly home: string;
   private readonly places: Map<string, string | null>;
+  private readonly recordOfPlaces: Readonly<Record<string, string>>;
 
   constructor(
     isolation: Isolation,
     home: string,
-    { places, foldersRelativePathsStartIn = [resolve()] }: KnownBeforeAnyCommand,
+    { places, recordOfPlaces = {}, foldersRelativePathsStartIn = [resolve()] }: KnownBeforeAnyCommand,
   ) {
+    this.recordOfPlaces = recordOfPlaces;
     this.isolation = isolation;
     this.home = home;
     const { writablePaths, readablePaths, deniedReadPaths, protectedPaths } = isolation;
@@ -78,23 +79,28 @@ export class HeldPaths {
   private learnPathsThatCommandsMayMove(paths: readonly string[]): void {
     const changeable = [...this.places].flat().filter((folder) => folder !== null);
     for (const path of paths) {
-      const { place, locations } = followPathToItsPlace(path);
-      const isChangeable = locations.some((each) => changeable.some((folder) => liesInFolder(each, folder)));
-      if (isChangeable && !this.places.has(path)) this.places.set(path, place);
+      const way = followPathToItsPlace(path);
+      if (goesThroughAnyFolder(way, changeable) && !this.places.has(path)) this.places.set(path, way.place);
     }
   }
 
-  private placeHeldFor(path: string): string | null | undefined {
+  private placeHeldFor(path: string): HeldPlace | undefined {
     const above = [...this.places]
-      .flatMap(([name, place]) => [{ name, place }, ...(place === null ? [] : [{ name: place, place }])])
+      .flatMap(([name, place]) => {
+        const record = this.recordOfPlaces[name];
+        return [{ name, place, record }, ...(place === null ? [] : [{ name: place, place, record }])];
+      })
       .filter(({ name }) => liesInFolder(path, name))
       .toSorted((one, other) => other.name.length - one.name.length)[0];
-    return above?.place && join(above.place, relative(above.name, path));
+    if (above === undefined) return undefined;
+    const { name, place, record } = above;
+    return { place: place && join(place, relative(name, path)), record };
   }
 
   private namesHeldFor(path: string): string[] {
-    const place = this.placeHeldFor(path);
-    if (place === undefined) return bothNamesNow(path);
+    const held = this.placeHeldFor(path);
+    if (held === undefined) return bothNamesNow(path);
+    const { place } = held;
     return place === null || place === path ? [path] : [path, place];
   }
 
@@ -115,20 +121,25 @@ export class HeldPaths {
 
   private refuseWritablePathsMoved(paths: readonly PathToJudge[]): void {
     for (const each of paths)
-      refusePathThatLeadsElsewhere({ ...each, place: this.placeHeldFor(each.path) ?? null });
+      refusePathThatLeadsElsewhere({ ...each, ...(this.placeHeldFor(each.path) ?? { place: null }) });
   }
 
   private refuseHeldPathsMoved(paths: readonly PathToJudge[]): void {
     for (const each of paths) {
-      const place = this.placeHeldFor(each.path);
-      if (place !== undefined) refusePathThatLeadsElsewhere({ ...each, place });
+      const held = this.placeHeldFor(each.path);
+      if (held !== undefined) refusePathThatLeadsElsewhere({ ...each, ...held });
     }
   }
 
   private refuseFoldersOfJobMoved({ workspace, temp }: PathsOfJob): void {
-    refuseWhatIsNoRealFolder(workspace, this.placeHeldFor(workspace));
+    this.refuseFolderOfBorosMoved(workspace);
     makeFolderIfNothingIsThere(temp);
-    refuseWhatIsNoRealFolder(temp, this.placeHeldFor(temp));
+    this.refuseFolderOfBorosMoved(temp);
+  }
+
+  private refuseFolderOfBorosMoved(folder: string): void {
+    const held = this.placeHeldFor(folder);
+    refuseWhatIsNoRealFolder(folder, held?.place, held?.record);
   }
 
   private pathsToClose({ workspace, repository, patch }: PathsOfJob): PathToJudge[] {

@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -14,7 +13,7 @@ import { join, relative } from "node:path";
 import { FindingSchema, type Installed, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFiles } from "../../installation/doctor-files.ts";
-import { readEverythingIn } from "../../testing/everything-in.ts";
+import { readEverythingButKnownPlaces, readEverythingIn } from "../../testing/everything-in.ts";
 import { rehearseProjectsOnTheirTrunk } from "../trunk-rehearsals.ts";
 
 const { startsOfLivingProcesses, whenLockIsTaken } = vi.hoisted(() => ({
@@ -132,7 +131,7 @@ describe("a rehearsal while another is under way", () => {
     const [first, second] = await Promise.all([rehearse(installed), rehearse(installed)]);
     expect(first).toStrictEqual([{ ...ABSENT, project: "shop" }]);
     expect(second).toStrictEqual([underWayIn(process.pid)]);
-    expect(existsSync(dataDir)).toBe(false);
+    expect(readdirSync(dataDir)).toEqual(["known-places"]);
   });
 });
 
@@ -161,7 +160,7 @@ describe("a rehearsal in a data folder that it cannot work in", () => {
     expect(await rehearse(installed)).toStrictEqual([
       { ...REFUSED, where: dataDir, said: expect.stringContaining("EACCES") },
     ]);
-    expect(readdirSync(dataDir)).toEqual(["run.lock"]);
+    expect(readdirSync(dataDir).sort()).toEqual(["known-places", "run.lock"]);
   });
 
   it.runIf(mayBeRefused)("answers what it found and why a folder that it made could not go", async () => {
@@ -171,19 +170,20 @@ describe("a rehearsal in a data folder that it cannot work in", () => {
       { ...ABSENT, project: "shop" },
       { ...REFUSED, where: dataDir, said: expect.stringContaining("EACCES") },
     ]);
-    expect(readdirSync(dataDir)).toEqual([]);
+    expect(readdirSync(dataDir)).toEqual(["known-places"]);
   });
 });
 
 describe("the data folder of a rehearsal", () => {
-  it("is gone again when it was not there, with the folders above it that were not there", async () => {
+  it("keeps the record of the places alone when it was not there", async () => {
     const installed = readInstallation([projectNamed("shop"), projectNamed("blog")]);
-    const before = readEverythingIn(folder);
     expect(await rehearse(installed, join(folder, "homes", "ana", "data"))).toStrictEqual([
       { ...ABSENT, project: "shop" },
       { ...ABSENT, project: "blog" },
     ]);
-    expect(readEverythingIn(folder)).toEqual(before);
+    const deep = join(folder, "homes", "ana", "data");
+    expect(readEverythingButKnownPlaces(deep)).toEqual({});
+    expect(readdirSync(join(deep, "known-places"))).not.toEqual([]);
   });
 
   it("holds the lock of the rehearsal while it lasts, and keeps the lock of a boros that is gone", async () => {
@@ -196,25 +196,25 @@ describe("the data folder of a rehearsal", () => {
     });
     expect(await rehearse(installed)).toStrictEqual([{ ...ABSENT, project: "shop" }]);
     lookAtFolder.mockRestore();
-    expect(seen).toEqual([["rehearsal.lock", "run.lock"]]);
-    expect(readEverythingIn(dataDir)).toEqual({ "run.lock": JSON.stringify(OTHER_HOLDER) });
+    expect(seen).toEqual([["known-places", "rehearsal.lock", "run.lock"]]);
+    expect(readEverythingButKnownPlaces(dataDir)).toEqual({ "run.lock": JSON.stringify(OTHER_HOLDER) });
   });
 
-  it("holds what it held when it was there, its empty folders included", async () => {
+  it("holds what it held when it was there, its empty folders included, and the record of the places", async () => {
     const installed = readInstallation([projectNamed("shop")]);
     mkdirSync(join(dataDir, "workspaces", ".exports"), { recursive: true });
     mkdirSync(join(dataDir, "evidence"));
     writeFileSync(join(dataDir, "boros.db"), "the work");
     const before = readEverythingIn(folder);
     expect(await rehearse(installed)).toStrictEqual([{ ...ABSENT, project: "shop" }]);
-    expect(readEverythingIn(folder)).toEqual(before);
+    expect(readEverythingButKnownPlaces(folder)).toEqual(before);
   });
 
-  it("stays, though empty, when it was there", async () => {
+  it("stays, with nothing but the record of the places, when it was there and empty", async () => {
     const installed = readInstallation([projectNamed("shop")]);
     mkdirSync(dataDir);
     expect(await rehearse(installed)).toStrictEqual([{ ...ABSENT, project: "shop" }]);
-    expect(readdirSync(dataDir)).toEqual([]);
+    expect(readdirSync(dataDir)).toEqual(["known-places"]);
   });
 
   it("keeps a file that something else wrote there meanwhile, and the folders above it", async () => {
@@ -222,7 +222,7 @@ describe("the data folder of a rehearsal", () => {
     const deep = join(folder, "homes", "data");
     whenLockIsTaken.act = () => writeFileSync(join(deep, "notes.txt"), "of the owner");
     expect(await rehearse(installed, deep)).toStrictEqual([{ ...ABSENT, project: "shop" }]);
-    expect(readEverythingIn(join(folder, "homes"))).toEqual({
+    expect(readEverythingButKnownPlaces(join(folder, "homes"))).toEqual({
       data: "a folder",
       "data/notes.txt": "of the owner",
     });
@@ -244,7 +244,7 @@ describe("the projects that a rehearsal had not come to when it was told to stop
     const before = readEverythingIn(folder);
     const findings = await rehearse(installed, dataDir, Promise.resolve());
     expect(findings).toStrictEqual(["shop", "blog", "wiki"].map((project) => ({ ...notBegun, project })));
-    expect(readEverythingIn(folder)).toEqual(before);
+    expect(readEverythingButKnownPlaces(folder)).toEqual({ ...before, data: "a folder" });
   });
 
   it("are left alone also when the order comes while a boros is looked for, which is not asked again", async () => {
@@ -263,7 +263,7 @@ describe("the projects that a rehearsal had not come to when it was told to stop
     ]);
     expect(lookForBoros.mock.calls).toEqual([[OTHER_HOLDER.pid]]);
     lookForBoros.mockRestore();
-    expect(readEverythingIn(folder)).toEqual(before);
+    expect(readEverythingButKnownPlaces(folder)).toEqual(before);
   });
 });
 
@@ -286,7 +286,7 @@ describe("a rehearsal of a project whose repository is not there", () => {
       { ...missing, said: `The reason:\nThere is no bare repository at ${shop.repository}.` },
       { ...ABSENT, project: "blog" },
     ]);
-    expect(readEverythingIn(folder)).toEqual(before);
+    expect(readEverythingButKnownPlaces(folder)).toEqual({ ...before, data: "a folder" });
   });
 
   it("says the reason in lines that command no terminal", async () => {

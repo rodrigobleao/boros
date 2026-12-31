@@ -1,11 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Isolation, isolationSchemaOnMachine, overlap } from "@boros/application";
+import { doPathsOverlap, type Isolation, isolationSchemaOnMachine } from "@boros/application";
 import { type Policy, PolicySchema } from "@boros/kernel";
 import { listFilesOfEveryStore } from "@boros/store-sqlite";
 import { parse } from "yaml";
 import { z } from "zod";
-import { BACKUPS_FOLDER, DATABASE_FILE, POLICY_FILE, WORKSPACES_FOLDER } from "../constants.ts";
+import {
+  BACKUPS_FOLDER,
+  DATABASE_FILE,
+  KNOWN_PLACES_FOLDER,
+  POLICY_FILE,
+  WORKSPACES_FOLDER,
+} from "../constants.ts";
 import { type IsolationPathsToCome, readWrittenIsolation } from "./written-isolation.ts";
 
 /**
@@ -119,6 +125,7 @@ export type MachineIsolation = {
   readonly denied: readonly string[];
   /** What a run may read besides its workspace, unless something denies it. */
   readonly readable: readonly string[];
+  readonly placeOf?: ((wholeName: string) => string | null) | undefined;
 };
 
 /**
@@ -128,7 +135,34 @@ export type MachineIsolation = {
  */
 export function isolationOn(policy: Isolation, machine: MachineIsolation): Isolation {
   const deniedReadPaths = [...new Set([...machine.denied, ...policy.deniedReadPaths])];
-  const offered = machine.readable.filter((path) => !deniedReadPaths.some((denied) => overlap(path, denied)));
+  const offered = machine.readable.filter(
+    (path) => !deniedReadPaths.some((denied) => doPathsOverlap(path, denied)),
+  );
   const readablePaths = [...new Set([...offered, ...policy.readablePaths])];
   return isolationSchemaOnMachine(machine).parse({ ...policy, deniedReadPaths, readablePaths });
+}
+
+export type InstallationToIsolate = {
+  readonly dataDir: string;
+  readonly machine: { readonly home: string; readonly execPath: string };
+  readonly repositories: readonly string[];
+  readonly placeOf?: MachineIsolation["placeOf"];
+};
+
+export function isolationOfInstallation(
+  policy: Isolation,
+  { dataDir, machine: { home, execPath }, repositories, placeOf }: InstallationToIsolate,
+): Isolation {
+  const protectedPaths = [...new Set([...policy.protectedPaths, join(dataDir, KNOWN_PLACES_FOLDER)])];
+  return isolationOn(
+    { ...policy, protectedPaths },
+    {
+      home,
+      foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
+      repositories,
+      denied: deniedOnThisMachine(home, dataDir),
+      readable: readableOnThisMachine(execPath, home),
+      placeOf,
+    },
+  );
 }

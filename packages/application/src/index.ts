@@ -1,14 +1,13 @@
 export { clipTo } from "./agent/ask-runtime.ts";
 export { Closing, giveUpLongWaitsOnClosing, type IsWaitGivenUp, WaitGivenUp } from "./agent/closing.ts";
 export { FILES_OF_EACH_BRIEF } from "./agent/files-of-briefs.ts";
-export { foldPathName } from "./agent/path-names.ts";
+export { doPathsOverlap, foldPathName, listNamesOfPath } from "./agent/path-names.ts";
 export {
   type EffectRef,
   type Isolation,
   IsolationSchema,
   isolationSchemaOnMachine,
   MAX_ENDING_CHARS,
-  overlap,
   REVIEW_VERDICT_JSON_SCHEMA,
   ReviewVerdictSchema,
   type RunEnding,

@@ -11,13 +11,8 @@ import {
 import { parse } from "yaml";
 import { z } from "zod";
 import { POLICY_FILE } from "../constants.ts";
-import {
-  deniedOnThisMachine,
-  foldersRelativePathsStartIn,
-  isolationOn,
-  readableOnThisMachine,
-  settingsFrom,
-} from "./settings.ts";
+import { isolationWhereLinksLead } from "./known-places.ts";
+import { settingsFrom } from "./settings.ts";
 
 /** The files that the command line names: the ones of the projects, the policy, and the data folder that may hold one. */
 export type FilesNamed = {
@@ -94,13 +89,8 @@ function policyAt(
   const absent = policyFile === undefined && !existsSync(where);
   try {
     const { policy, isolation } = settingsFrom(absent ? {} : parse(readFileSync(where, "utf8")));
-    const onThisMachine = isolationOn(isolation, {
-      home: machine.home,
-      foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
-      repositories: projects.map((project) => project.repository),
-      denied: deniedOnThisMachine(machine.home, dataDir),
-      readable: readableOnThisMachine(machine.execPath, machine.home),
-    });
+    const repositories = projects.map((project) => project.repository);
+    const onThisMachine = isolationWhereLinksLead(isolation, { dataDir, machine, repositories });
     const finding: Finding = absent
       ? {
           ...about,

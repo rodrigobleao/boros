@@ -20,6 +20,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+const workspaces = () => join(home, "workspaces");
+
 describe("the folders that a policy opens to write", () => {
   it("are refused in the same words for every stream, before the workspace of any", () => {
     const { startNext } = holderOf({ writablePaths: ["~/cache"] });
@@ -67,6 +69,35 @@ describe("the folders that a policy opens to write", () => {
       movedInPolicy(cache, cache),
     );
     expect(holderOf({ writablePaths: [cache] }).startNext().allowWrite).toContain(elsewhere);
+  });
+
+  it("are refused with the record that the caller has of them, also for a name below one and by its place", () => {
+    const link = join(home, "link");
+    symlinkSync(cache, link);
+    const known = {
+      places: { [link]: cache, [workspaces()]: workspaces() },
+      recordOfPlaces: { [link]: "/data/link.json", [workspaces()]: "/data/workspaces.json" },
+    };
+    const orRemove = (record: string) => `or remove ${record} to keep the old name, and start boros again.`;
+    const byName = holderOf({ writablePaths: [link], readablePaths: [join(cache, "tools")] }, known);
+    expect(byName.startNext().allowWrite).toContain(cache);
+    putLinkInPlaceOf(join(cache, "tools"));
+    expect(() => byName.startNext()).toThrow(`${join(cache, "tools")}: put the folder back at`);
+    unlinkSync(join(cache, "tools"));
+    putLinkInPlaceOf(link);
+    expect(() => byName.startNext()).toThrow(orRemove("/data/link.json"));
+
+    const byPlace = join(elsewhere, "stream-2");
+    mkdirSync(byPlace);
+    putLinkInPlaceOf(cache);
+    expect(() => holderOf({}, known).startNext({}, join(cache, "stream-2"))).toThrow(
+      "remove /data/link.json and start boros again.",
+    );
+
+    const ofBoros = holderOf({}, known);
+    renameSync(workspaces(), join(home, "moved"));
+    symlinkSync(join(home, "moved"), workspaces());
+    expect(() => ofBoros.startNext()).toThrow("remove /data/workspaces.json and start boros again.");
   });
 
   it("are held also when they lead into a denied path, and so are opened to write alone", () => {

@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IsolationSchema } from "@boros/application";
+import { GateSpecSchema, IsolationSchema } from "@boros/application";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { sandboxWorks } from "@boros/sandbox-srt";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installTestProject, type TestInstallation } from "../../testing/installation.ts";
@@ -12,6 +13,7 @@ import {
   READS_THE_REPOSITORY,
   rehearseInInstallation,
 } from "../../testing/trunk-rehearsals.ts";
+import { makeWorkspacesAndGates } from "../compose.ts";
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -52,14 +54,48 @@ describe.skipIf(!canSandbox)("a rehearsal whose gates are held in the sandbox", 
 
   it("names a gate that could not run when the isolation keeps the commands from writing in the folder of the output of the jobs", async () => {
     expect(await rehearseWithFolderOfJobsDenied("protectedPaths")).toEqual([COULD_NOT_RUN]);
-    expect(existsSync(installed.dataDir)).toBe(false);
+    expect(readdirSync(installed.dataDir)).toEqual(["known-places"]);
   });
 
   it.skipIf(ON_LINUX)(
     "names a gate that could not run when the isolation denies reading the folder of the output of the jobs",
     async () => {
       expect(await rehearseWithFolderOfJobsDenied("deniedReadPaths")).toEqual([COULD_NOT_RUN]);
-      expect(existsSync(installed.dataDir)).toBe(false);
+      expect(readdirSync(installed.dataDir)).toEqual(["known-places"]);
     },
   );
+});
+
+const REPLACES_FOLDER_BY_LINK = `const fs = require("node:fs"); const [folder, elsewhere] = process.argv.slice(2);
+  fs.rmSync(folder, { recursive: true }); fs.symlinkSync(elsewhere, folder);`;
+
+describe.skipIf(!canSandbox || ON_LINUX)("the gates of two boros in a row, held in the sandbox", () => {
+  it("are not started by the second once a gate of the first put a link in the place of a folder", async () => {
+    const folder = realpathSync(installed.folder);
+    const dataDir = join(folder, "data");
+    const [store, elsewhere] = [join(folder, "store"), join(folder, "elsewhere")];
+    const stream = StreamIdSchema.parse("stream-1");
+    const path = join(dataDir, "workspaces", stream);
+    for (const made of [store, elsewhere, path]) mkdirSync(made, { recursive: true });
+    const isolationOfPolicy = IsolationSchema.parse({ writablePaths: [store] });
+
+    const runGateOfNextBoros = (round: string, script: string) => {
+      const { name, command } = nodeCommand("replaces", script);
+      const { gates } = makeWorkspacesAndGates({ dataDir, projects: [installed.project], isolationOfPolicy });
+      return gates.runRound({
+        ref: { stream, id: EffectIdSchema.parse(round) },
+        workspace: { stream, path },
+        repository: installed.project.repository,
+        gates: [GateSpecSchema.parse({ name, command: [...command, store, elsewhere] })],
+        environment: {},
+      });
+    };
+
+    expect(await runGateOfNextBoros("round-1", REPLACES_FOLDER_BY_LINK)).toMatchObject({ kind: "passed" });
+    expect(lstatSync(store).isSymbolicLink()).toBe(true);
+    expect(await runGateOfNextBoros("round-2", "0")).toMatchObject({
+      kind: "could_not_run",
+      detail: expect.stringContaining(`${store}: put the folder back at ${store}, or, if you moved it, `),
+    });
+  });
 });

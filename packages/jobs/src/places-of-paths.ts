@@ -1,5 +1,5 @@
 import { lstatSync, readlinkSync, type Stats } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { failedWith } from "@boros/kernel";
 
 const MOST_LINKS_ON_ONE_WAY = 40;
@@ -61,6 +61,15 @@ export function followPathToItsPlace(path: string): WayToPlace {
   }
 }
 
+export function liesInFolder(path: string, folder: string): boolean {
+  const way = relative(folder, path);
+  return way !== ".." && !way.startsWith(`..${sep}`);
+}
+
+export function goesThroughAnyFolder({ locations }: WayToPlace, folders: readonly string[]): boolean {
+  return locations.some((location) => folders.some((folder) => liesInFolder(location, folder)));
+}
+
 export function learnPlacesOfPaths(paths: readonly string[]): KnownPlaces {
   return Object.fromEntries(paths.map((path) => [resolve(path), followPathToItsPlace(path).place]));
 }
@@ -70,25 +79,54 @@ export type PathHeldToPlace = {
   readonly path: string;
   readonly place: string | null;
   readonly namedIn?: "the policy" | "the project file" | "the policy or the project file" | undefined;
+  readonly record?: string | undefined;
 };
 
-export function refusePathThatLeadsElsewhere({ named, path, place, namedIn }: PathHeldToPlace): void {
-  const nameItsRealPath = namedIn && `name its real path in ${namedIn} and start boros again`;
+type RemediesOfPath = Pick<PathHeldToPlace, "namedIn" | "record">;
+
+function sayWhatToDoWithoutPlace({ namedIn, record }: RemediesOfPath): string {
+  const nameItsRealPath = namedIn && `name its real path in ${namedIn}`;
+  if (record === undefined)
+    return `put the folder back, or ${nameItsRealPath ? `${nameItsRealPath} and ` : ""}start boros again`;
+  const orNameIt = nameItsRealPath ? `, or ${nameItsRealPath},` : "";
+  return `put the folder back and remove ${record}${orNameIt} and start boros again`;
+}
+
+function sayWhatToDoIfMoved({ namedIn, record }: RemediesOfPath): string {
+  const nameItsRealPath = namedIn && `name its real path in ${namedIn}`;
+  if (record === undefined)
+    return nameItsRealPath ? `, or, if you moved it, ${nameItsRealPath} and start boros again` : "";
+  const keepOldName = nameItsRealPath
+    ? `${nameItsRealPath}, or remove ${record} to keep the old name,`
+    : `remove ${record}`;
+  return `, or, if you moved it, ${keepOldName} and start boros again`;
+}
+
+export function refusePathThatLeadsElsewhere(held: PathHeldToPlace): void {
+  const { named, path, place, record } = held;
+  const whenLearned = record === undefined ? "when boros started" : "when boros first saw that name";
   if (place === null)
     throw new PathLeadsElsewhere(
-      `${named}: put the folder back, or ${nameItsRealPath ?? "start boros again"}. Where it leads could not be told when boros started, so no command is started.`,
+      `${named}: ${sayWhatToDoWithoutPlace(held)}. Where it leads could not be told ${whenLearned}, so no command is started.`,
     );
   if (followPathToItsPlace(path).place === place) return;
-  const orNameIt = nameItsRealPath === undefined ? "" : `, or, if you moved it, ${nameItsRealPath}`;
   throw new PathLeadsElsewhere(
-    `${named}: put the folder back at ${place}${orNameIt}. It no longer leads there, as it did when boros started, so no command is started.`,
+    `${named}: put the folder back at ${place}${sayWhatToDoIfMoved(held)}. It no longer leads there, as it did ${whenLearned}, so no command is started.`,
   );
 }
 
-export function refuseWhatIsNoRealFolder(path: string, place: string | null | undefined): void {
+export function refuseWhatIsNoRealFolder(
+  path: string,
+  place: string | null | undefined,
+  record?: string,
+): void {
   const isFolder = lookAtNameItself(path)?.isDirectory() === true;
   if (isFolder && (place === undefined || followPathToItsPlace(path).place === place)) return;
+  const orIfMoved =
+    isFolder && record !== undefined
+      ? `, or, if you moved a folder above it, remove ${record} and start boros again`
+      : "";
   throw new PathLeadsElsewhere(
-    `${path}: take away what is there and put the folder back. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
+    `${path}: take away what is there and put the folder back${orIfMoved}. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
   );
 }

@@ -9,8 +9,9 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { PART_OF_BOROS_JSON_SCHEMA, PartOfBorosAnswerSchema } from "./part-of-boros-answer.ts";
-import { foldPathName, HOME_AS_WRITTEN_IN_PATH, listNamesOfPath, type PlacesOfPaths } from "./path-names.ts";
+import { doPathsOverlap, HOME_AS_WRITTEN_IN_PATH } from "./path-names.ts";
 import { FetchesSchema } from "./run-fetches.ts";
+import { explainWritablePathsThatOpenClosed, type PlacesOfMachine } from "./writable-paths.ts";
 
 /**
  * What crosses the line between boros and whatever carries out a run. A run may happen in another
@@ -43,13 +44,6 @@ const EndingTextSchema = z.string().max(MAX_ENDING_CHARS);
 export const EffectRefSchema = z.object({ stream: StreamIdSchema, id: EffectIdSchema }).readonly();
 export type EffectRef = z.infer<typeof EffectRefSchema>;
 
-/** Whether one of two paths is the other, or holds it somewhere below. */
-export function overlap(one: string, other: string): boolean {
-  const [first, second] = [one, other].map((path) => path.replace(/\/+$/, ""));
-  if (first === undefined || second === undefined) return false;
-  return first === second || first.startsWith(`${second}/`) || second.startsWith(`${first}/`);
-}
-
 type Reading = { readonly readablePaths: readonly string[]; readonly deniedReadPaths: readonly string[] };
 
 /**
@@ -57,7 +51,9 @@ type Reading = { readonly readablePaths: readonly string[]; readonly deniedReadP
  * over what is denied. So it may neither hold a path that may never be read nor lie in one.
  */
 function opensNothingDenied({ readablePaths, deniedReadPaths }: Reading): boolean {
-  return readablePaths.every((readable) => !deniedReadPaths.some((denied) => overlap(readable, denied)));
+  return readablePaths.every(
+    (readable) => !deniedReadPaths.some((denied) => doPathsOverlap(readable, denied)),
+  );
 }
 
 /**
@@ -102,31 +98,6 @@ const IsolationShapeSchema = z
     path: ["readablePaths"],
     message: "A path that a run may read holds, or lies in, one that no run may read.",
   });
-
-type PlacesOfMachine = PlacesOfPaths & { readonly repositories: readonly string[] };
-
-function explainWritablePathsThatOpenClosed(
-  { writablePaths, deniedReadPaths, protectedPaths }: z.infer<typeof IsolationShapeSchema>,
-  machine: PlacesOfMachine,
-): string[] {
-  const { home, repositories } = machine;
-  const closed = [
-    ...deniedReadPaths.map((path) => ({ path, rule: "no run may read" })),
-    ...[...protectedPaths, ...repositories].map((path) => ({ path, rule: "no run may write" })),
-  ];
-  return writablePaths.flatMap((writable) => {
-    const names = listNamesOfPath(writable, machine);
-    if (names.some((name) => `${foldPathName(home, home)}/`.startsWith(`${name}/`)))
-      return [`${writable} cannot be opened to write: it is, or holds, the home of the user, ${home}.`];
-    const opened = closed.find(({ path }) =>
-      listNamesOfPath(path, machine).some((shut) => names.some((name) => overlap(name, shut))),
-    );
-    if (opened === undefined) return [];
-    return [
-      `${writable} cannot be opened to write: it is, holds or lies in ${opened.path}, which ${opened.rule}.`,
-    ];
-  });
-}
 
 export function isolationSchemaOnMachine(machine: PlacesOfMachine) {
   return IsolationShapeSchema.check(({ value, issues }) => {

@@ -38,8 +38,10 @@ export { lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export {
   followPathToItsPlace,
+  goesThroughAnyFolder,
   type KnownPlaces,
   learnPlacesOfPaths,
+  liesInFolder,
   type PathHeldToPlace,
   PathLeadsElsewhere,
   refusePathThatLeadsElsewhere,

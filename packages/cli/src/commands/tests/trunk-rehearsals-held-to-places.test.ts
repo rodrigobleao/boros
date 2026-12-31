@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -67,4 +68,23 @@ it.each([
     }),
   ]);
   expect(findings[1]?.said).toContain(`\n${changed}`);
+});
+
+it("is held to the places that an earlier rehearsal in the same data folder wrote", async () => {
+  whenBorosIsLookedFor.act = () => {};
+  const dataDir = join(folder, "data");
+  const store = join(folder, "store");
+  mkdirSync(store);
+  const repository = await createRepository(folder, { "README.md": "A shop.\n" });
+  const shop = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository });
+  const isolation = IsolationSchema.parse({ writablePaths: [store] });
+  await rehearseProjectsOnTheirTrunk(dataDir, { projects: [shop], isolation }, NEVER_TOLD);
+  expect(readdirSync(dataDir)).toEqual(["known-places"]);
+
+  renameSync(store, join(folder, "elsewhere"));
+  symlinkSync(join(folder, "elsewhere"), store);
+  const projects = [ProjectConfigSchema.parse({ ...shop, gates: [{ name: "check", command: ["true"] }] })];
+  const [finding] = await rehearseProjectsOnTheirTrunk(dataDir, { projects, isolation }, NEVER_TOLD);
+  expect(finding).toMatchObject({ project: "shop", status: "wrong" });
+  expect(finding?.said).toContain(`\n${store}: put the folder back at ${store}, or, if you moved it, `);
 });

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { startOf } from "@boros/jobs";
@@ -32,9 +32,9 @@ beforeEach(async () => {
   namesBefore = await readNamesAndWorktrees();
 });
 
-async function expectNothingLeftBehind(): Promise<void> {
+async function expectOnlyRecordOfPlacesLeft(): Promise<void> {
   expect(await readNamesAndWorktrees()).toEqual(namesBefore);
-  expect(existsSync(installed.dataDir)).toBe(false);
+  expect(readdirSync(installed.dataDir)).toEqual(["known-places"]);
 }
 
 function writeProjectWith(more: object): void {
@@ -49,7 +49,7 @@ function takeLinesFromRehearsalOn(output: string): string[] {
 }
 
 describe("boros doctor --rehearse, from the command line", () => {
-  it("ends with 0 when the gate of a project reads the log of the repository, and leaves nothing behind", async () => {
+  it("ends with 0 when the gate of a project reads the log of the repository, and leaves nothing but the record of the places behind", async () => {
     const readsTheLog = 'test "$(git log -1 --format=%s)" = "Start the project"';
     writeProjectWith({ gates: [{ name: "history", command: ["sh", "-c", readsTheLog] }] });
 
@@ -63,7 +63,7 @@ describe("boros doctor --rehearse, from the command line", () => {
       "",
     ]);
     expect(result.status).toBe(0);
-    await expectNothingLeftBehind();
+    await expectOnlyRecordOfPlacesLeft();
   });
 
   it("names a gate that fails with its exit code and its first lines, runs no gate after it, and ends with 1", async () => {
@@ -92,11 +92,11 @@ describe("boros doctor --rehearse, from the command line", () => {
     ]);
     expect(result.status).toBe(1);
     expect(existsSync(notes)).toBe(false);
-    await expectNothingLeftBehind();
+    await expectOnlyRecordOfPlacesLeft();
   });
 
   it.each(["SIGINT", "SIGTERM"] as const)(
-    "ends the gate under way when %s tells it to stop, says so, and leaves nothing behind",
+    "ends the gate under way when %s tells it to stop, says so, and leaves nothing but the record of the places behind",
     async (signal) => {
       const lasts = `require("node:fs").writeFileSync(process.env.NOTES, String(process.pid));
         setTimeout(() => {}, 600_000)`;
@@ -120,7 +120,7 @@ describe("boros doctor --rehearse, from the command line", () => {
         "22 looked at: 9 ok, 1 warn, 0 wrong, 12 absent. boros has what it needs here.",
         "",
       ]);
-      await expectNothingLeftBehind();
+      await expectOnlyRecordOfPlacesLeft();
       const pidOfGate = Number(readFileSync(notes, "utf8"));
       await waitOnTheClockUntil(async () => (await startOf(pidOfGate)) === undefined);
     },

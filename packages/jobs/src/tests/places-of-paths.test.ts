@@ -15,7 +15,9 @@ import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   followPathToItsPlace,
+  goesThroughAnyFolder,
   learnPlacesOfPaths,
+  liesInFolder,
   type PathHeldToPlace,
   PathLeadsElsewhere,
   refusePathThatLeadsElsewhere,
@@ -130,6 +132,27 @@ describe("the places that are learned", () => {
   });
 });
 
+describe("a path beside a folder", () => {
+  it("lies in the folder when it is the folder or below it, and not when it is above or only begins like it", () => {
+    expect(["/a/b", "/a/b/c", "/a/b/..c"].map((path) => liesInFolder(path, "/a/b"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(["/a", "/a/c", "/a/b-2"].map((path) => liesInFolder(path, "/a/b"))).toEqual([false, false, false]);
+  });
+
+  it("goes through each folder that holds a link on its way, and through no other", () => {
+    mkdirSync(join(real, "store"));
+    symlinkSync(root, join(real, "store", "out"));
+    const way = followPathToItsPlace(join(linkTo(join(real, "store", "out")), "cache"));
+    expect(way.place).toBe(join(root, "cache"));
+    expect(goesThroughAnyFolder(way, [join(root, "other"), join(real, "store")])).toBe(true);
+    expect(goesThroughAnyFolder(way, [join(root, "other"), join(real, "store", "in")])).toBe(false);
+    expect(goesThroughAnyFolder(way, [])).toBe(false);
+  });
+});
+
 function refusalOf(refuse: () => void): string {
   try {
     refuse();
@@ -172,6 +195,32 @@ describe("a path that is held to its place", () => {
   });
 });
 
+describe("a path whose place is on record", () => {
+  const record = "/data/known-places/1.json";
+  const refusalOfRecorded = (held: Pick<PathHeldToPlace, "place" | "namedIn">) =>
+    refusalOf(() => refusePathThatLeadsElsewhere({ named: "~/cache", path: real, record, ...held }));
+
+  it("is refused with the record to remove for whoever moved it and keeps the name", () => {
+    const place = join(root, "before");
+    expect(refusalOfRecorded({ place: real })).toBe("nothing was refused");
+    expect(refusalOfRecorded({ place, namedIn: "the policy" })).toBe(
+      `~/cache: put the folder back at ${place}, or, if you moved it, name its real path in the policy, or remove ${record} to keep the old name, and start boros again. It no longer leads there, as it did when boros first saw that name, so no command is started.`,
+    );
+    expect(refusalOfRecorded({ place })).toBe(
+      `~/cache: put the folder back at ${place}, or, if you moved it, remove ${record} and start boros again. It no longer leads there, as it did when boros first saw that name, so no command is started.`,
+    );
+  });
+
+  it("is refused with the record to remove when it had no place", () => {
+    expect(refusalOfRecorded({ place: null, namedIn: "the policy" })).toBe(
+      `~/cache: put the folder back and remove ${record}, or name its real path in the policy, and start boros again. Where it leads could not be told when boros first saw that name, so no command is started.`,
+    );
+    expect(refusalOfRecorded({ place: null })).toBe(
+      `~/cache: put the folder back and remove ${record} and start boros again. Where it leads could not be told when boros first saw that name, so no command is started.`,
+    );
+  });
+});
+
 describe("a folder that boros made", () => {
   const REFUSED =
     ": take away what is there and put the folder back. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.";
@@ -191,6 +240,17 @@ describe("a folder that boros made", () => {
     expect(refusalOfFolder(link)).toBe(`${link}${REFUSED}`);
     writeFileSync(link, "");
     expect(refusalOfFolder(link)).toBe(`${link}${REFUSED}`);
+  });
+
+  it("is refused with the record to remove when a folder above it may have been moved, and only then", () => {
+    mkdirSync(join(real, "workspace"));
+    const path = join(linkTo("real"), "workspace");
+    const refusalWithRecord = (folder: string) =>
+      refusalOf(() => refuseWhatIsNoRealFolder(folder, path, "/data/known-places/1.json"));
+    expect(refusalWithRecord(path)).toBe(
+      `${path}${REFUSED.replace("back.", "back, or, if you moved a folder above it, remove /data/known-places/1.json and start boros again.")}`,
+    );
+    expect(refusalWithRecord(join(root, "link"))).toBe(`${join(root, "link")}${REFUSED}`);
   });
 
   it("is refused when a folder above it leads elsewhere, or its place could not be told", () => {

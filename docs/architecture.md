@@ -1326,7 +1326,7 @@ The rehearsal of a backup, `boros rehearse`, is another thing.
 - It is given the workspaces, the gates and the ids, and nothing else: it can start no agent and records nothing.
 - Its round ends at the first command that does not pass, and the answer names that command, whether it is of the setup or a gate, and its evidence.
   A workspace, a candidate or a container that could not be made ready is an answer with the reason, and so is a round that was cut short, which blames no gate.
-- It leaves nothing behind however it ends: its rounds are forgotten and then its workspace is discarded.
+- It leaves nothing of its own behind however it ends: its rounds are forgotten and then its workspace is discarded.
   When that fails the answer says so beside what was found.
 - Its stream and its rounds have names made from the project, the same at every rehearsal, that start with `rehearsal-` and end in a digest.
   A rehearsal starts by clearing what one that was killed left under them, and never touches the workspace of a stream.
@@ -1345,13 +1345,15 @@ Once the order to stop has come it begins no other project: nothing is read or w
 It knows nothing of the command line, so any part of boros may call it.
 
 - Its workspaces and its gates are the ones of `makeWorkspacesAndGates`, so nothing opens the database.
-  The gates are made once, before the first project, so the places that they learned hold for every project after it, whatever a gate of one before left there; the workspaces are made for each project.
+  The gates are made once, before the first project and so before any command, and write in the record `known-places` the places that are not in it yet.
+  Those places hold for every project after it and for every later boros on the data folder, whatever a gate of one before left there; the workspaces are made for each project.
 - It takes the lock of a rehearsal.
   When a living process holds that lock, the answer is one finding that names the process, and nothing is touched.
 - It takes no lock of the boros that works in the data folder, and asks before each project whether there is one.
   While there is, the locks that a repository shares stay; when there is none, one that was left there is removed, as at the start of any boros.
   git takes no branch away while another git holds the packed names, so a lock that never goes leaves the branch of the rehearsal behind: the finding says so, and the next rehearsal clears it.
 - The folders that were not there before it are gone after it: the data folder and those above it, and in the data folder the ones of the workspaces, of their exports and of the evidence.
+  The record of the places stays, and with it a data folder that was not there: without it, the next boros would take a link that a gate of the rehearsal left for the truth.
   Only an empty folder is taken away, so what something else wrote there stays, with the folders that hold it.
 - A policy that could not be read rehearses nothing, since how the gates would be held is not known.
   A repository that is not there is not made, and a data folder that cannot be worked in is a finding with the reason.
@@ -2351,7 +2353,9 @@ That port has no contract suite.
 An agent writes only in its workspace and in the folders the policy adds.
 A policy may not add the home of the user or a folder that holds it, nor a folder that is, holds or lies in a path that the isolation denies to read or protects, the repositories of the projects that boros serves included.
 Such a policy is refused when it is read, whether by a boros that starts or by `boros doctor`, with a message that names the folder and the home or the path that it would open.
-Names are compared there, with `~` read as the home and `..` as the folder above, and a relative name is read both from the folder where boros was started and from a workspace, as the sandbox reads it; where a link leads is not looked at: a folder that is not there yet may be added, and so may one inside the home, such as a cache.
+Names are compared there, with `~` read as the home and `..` as the folder above, and a relative name is read both from the folder where boros was started and from a workspace, as the sandbox reads it.
+Where links lead is compared too, the known place of the folder with the real places of the home and of those paths, so a link to `.ssh` is refused by the name that the policy gives it.
+A folder that is not there yet may be added, and so may one inside the home, such as a cache.
 A path of `writablePaths`, `readablePaths`, `deniedReadPaths` or `protectedPaths` may be marked `toCome: true` in the policy file, and is opened, denied or protected just the same: `readWrittenIsolation`, in `packages/cli/src/installation/written-isolation.ts`, takes the marks off before the isolation is judged, and the settings keep the marked paths of each list in `isolationToCome`.
 Outside the workspace its commands read the system, those folders, the installation of the Node that runs boros and what the policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them.
 It never reads the keys and tokens of the machine, private folders, or the database of boros and its backups, whatever is opened.
@@ -2369,7 +2373,7 @@ They write neither the repository nor the patch, whatever the policy opens to wr
 The folders of other jobs and the repositories of other projects stay closed.
 A path that lies in a denied one is not opened, and a denied path inside an opened folder stays denied.
 Outside the home a gate reads whatever is not denied.
-A command that wrote a folder may have left a link in its place, so where each folder leads is learned once, before any command runs: when the gates of a data folder are made, for every path that the policy opens to write, for the folders of the workspaces and of the evidence, and for every path to read, denied or protected that goes through one of those.
+A command that wrote a folder may have left a link in its place, so where each folder leads is learned once, before any command runs: the first time that the gates of a data folder are made with that name, for every path that the policy opens to write, for the folders of the workspaces and of the evidence, and for every path to read, denied or protected that goes through one of those.
 A relative path is learned in both of its readings, from the folder where boros was started and from a workspace, and never at the first command, since a run may have left a link there before any gate.
 A denied or protected path that lies in the workspace is closed by its name alone, since the workspace is of its stream and its files may be links.
 The settings of the sandbox are made from those places, and never from where a name leads later; a path to read, denied or protected that goes through none of them is looked up before each command, since no command can change it.
@@ -2377,7 +2381,22 @@ Right before a command starts, each of the paths that it is opened or that are c
 Otherwise the command is not started, and the round ends as one that could not run, with a detail that begins with the folder and says what to do; for a folder of the policy the words are the same for every stream.
 A link that was there when the places were learned keeps working, one of the system such as `/tmp` on macOS or one of the owner; a folder that is not there yet has the place of the nearest folder above it and the rest, and a link that leads nowhere has the place where it points.
 A path whose links go in a circle, or that lies below a folder that boros may not look in, has no place, and no command starts that would be opened it, or that it is closed to when it goes through such a folder.
-The places are known while one boros lives: one that is started again learns them anew, from what the earlier one left.
+The places last from one boros to the next: they are on record in the folder `known-places` of the data folder, which `packages/cli/src/installation/known-places.ts` reads and writes, and every later boros on that data folder uses the place that is written, not what the name leads to by then.
+
+- Each name has a file of its own, called by the digest of the name, which holds the name and its place, or that it had none.
+  A path to read, denied or protected, a repository or the home has one only when it goes through a folder that commands may write.
+- It is no table of the store, because a rehearsal has to know the places and may not open the database.
+- boros adds a name that is new in the policy and never changes or removes a file.
+  A new name below a folder that has changed gets the place that it had before that change.
+- A file is written whole beside its name and then linked to it, which fails when the name is taken: of two processes the first to write wins and both use its place, and one that dies midway leaves no half-written record.
+- A place is compared with what is closed before it is written, so a name that is refused leaves no record.
+- An owner who moved a folder names its real path in the policy, which is a new name, or removes the file that the refusal names and keeps the old one.
+- A record that cannot be read or written starts no held command, in the sandbox or in a container, and the round ends as one that could not run and names the file.
+  Everything else goes on, so `boros status` and `boros stop` work then, as they do when a folder has changed.
+- The folder is a protected path of gates and runs, so a policy that opens it to write, or a folder that holds it, is refused.
+- `boros doctor` reads the record to compare the places and writes none, and a backup does not hold it: a restored installation takes each folder as it finds it.
+
+At the very first start, and for each new name, boros trusts what it finds.
 Finding a place and judging a folder are in `packages/jobs/src/places-of-paths.ts`, since every adapter that holds a command may import it, and whatever holds commands answers one suite, `describeHolderOfCommands`: after a command changed a folder, the next is refused by the name of that folder, or given exactly what the first was.
 With `isolation.gates: open` nothing holds the commands of the gates.
 Held or open, git in a gate that runs in the workspace reads no global config unless the project names one, as `GIT_CONFIG_GLOBAL` among its variables.
@@ -2394,7 +2413,7 @@ A probe that could not be made says why, as on a machine with no git, where noth
 `sandboxWorks` answers yes only when all six are as they should be.
 The six run in a closed home made for the question, with a workspace, a folder for each job and a repository apart from each other in it: the workspace is always opened, so one folder in the place of all of them would hide what is still closed.
 One function, `makeWorkspacesAndGates` in `packages/cli/src/commands/compose.ts`, makes the workspaces and the gates of a data folder with the isolation that holds them.
-It opens no database, makes no folder and starts nothing, so a part of boros that may not open the database can still hold a gate exactly as one of a stream is held.
+It opens no database and starts nothing, and writes only the record of the places, with the data folder when there is none, so a part of boros that may not open the database can still hold a gate exactly as one of a stream is held.
 
 A project may name a container, and then its gates run there and not in the workspace.
 Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.
@@ -2770,7 +2789,7 @@ A look runs no command of a project, neither its setup nor its gates, which only
 - It works beside a `boros serve`.
   A second rehearsal in the same data folder is refused, with a warning that names the process of the first, which may be the `boros serve` that rehearses a stopped queue, and nothing is rehearsed when the policy file cannot be read.
 - Before it makes the workspace it reads the remote, as the start of a stream does: the trunk of boros follows the one there, or is sent there when it is ahead.
-  Apart from that it leaves nothing behind: no workspace, no branch, and no data folder where there was none.
+  Apart from that it leaves nothing behind: no workspace, no branch, and in the data folder only the record of the places, `known-places`, which "What a run may touch" describes.
 - SIGINT and SIGTERM are the order to stop: the gate under way is ended and everything is cleared before the process ends, because a gate is a job that outlives boros.
   The projects that it had not come to by then are left as they are, each with a warning that says so.
   The same signal a second time ends the process at once, and the next rehearsal clears the workspace and the rounds that it left.

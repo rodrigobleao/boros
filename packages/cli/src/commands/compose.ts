@@ -16,7 +16,7 @@ import {
 import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
-import { learnPlacesOfPaths, nodeJob } from "@boros/jobs";
+import { type ExecWrapper, nodeJob, PathLeadsElsewhere } from "@boros/jobs";
 import { InstantSchema, type Policy, type StartConditions } from "@boros/kernel";
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
@@ -30,15 +30,9 @@ import type { Machine } from "../installation/doctor-files.ts";
 import { makeDataFolder } from "../installation/folders.ts";
 import { rehearsalTurnsIn } from "../installation/instance-lock.ts";
 import { withGitHub } from "../installation/issues.ts";
+import { isolationWithPlacesKept, type PlacesKept } from "../installation/known-places.ts";
 import { policyHashOf } from "../installation/policy-hash.ts";
-import {
-  deniedOnThisMachine,
-  foldersRelativePathsStartIn,
-  isolationOn,
-  loadSettings,
-  readableOnThisMachine,
-  type Settings,
-} from "../installation/settings.ts";
+import { loadSettings, type Settings } from "../installation/settings.ts";
 import { keptFor, quotasFrom } from "../reports/quota.ts";
 import { DEFAULT_LISTEN } from "../service/serve.ts";
 import { thisMachine } from "../service/service.ts";
@@ -114,31 +108,45 @@ export function makeWorkspacesOfDataFolder({
   return new GitWorkspaces(workspacesDir, undefined, undefined, undefined, troubles, otherBoros);
 }
 
+function startNoCommand(why: string): ExecWrapper {
+  return (spec) => ({
+    ...spec,
+    makeFolderReady: () => {
+      throw new PathLeadsElsewhere(why);
+    },
+  });
+}
+
+function chooseHoldersOfCommands(isolation: Isolation, home: string, kept: PlacesKept) {
+  if (kept.kind === "unusable") {
+    const refuseToStart = () => startNoCommand(kept.why);
+    return { inSandbox: refuseToStart, inContainer: refuseToStart };
+  }
+  return { inSandbox: sandboxFor(isolation, home, process.platform, kept), inContainer: containerFor };
+}
+
 export function makeWorkspacesAndGates(
   { dataDir, projects, isolationOfPolicy, troubles, otherBoros }: DataFolderToWorkIn,
   machine: Machine = { home: homedir(), execPath: process.execPath },
 ): WorkspacesAndGates {
   // why: a round names only the repository of its own project, and a gate may not write the one of another project either; held by "are each opened the repository of their own project to read and not the one of another, and may write neither"
   const repositories = projects.map((each) => each.repository);
-  const onThisMachine = isolationOn(isolationOfPolicy, {
-    home: machine.home,
-    foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
+  const { isolation: onThisMachine, kept } = isolationWithPlacesKept(isolationOfPolicy, {
+    dataDir,
+    machine,
     repositories,
-    denied: deniedOnThisMachine(machine.home, dataDir),
-    readable: readableOnThisMachine(machine.execPath, machine.home),
   });
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   const evidenceDir = join(dataDir, EVIDENCE_FOLDER);
-  const known = {
-    places: learnPlacesOfPaths([join(dataDir, WORKSPACES_FOLDER), evidenceDir]),
-    foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir),
-  };
-  const wrap = sandboxFor(isolation, machine.home, process.platform, known);
-  const held = isolation.gates === "sandboxed" ? { wrap } : {};
-  const inContainer = { check: checkContainer, wrap: containerFor };
+  const { inSandbox, inContainer } = chooseHoldersOfCommands(isolation, machine.home, kept);
+  const held = isolation.gates === "sandboxed" ? { wrap: inSandbox } : {};
   return {
     workspaces: makeWorkspacesOfDataFolder({ dataDir, troubles, otherBoros }),
-    gates: new CommandGates(evidenceDir, { ...held, inContainer, troubles }),
+    gates: new CommandGates(evidenceDir, {
+      ...held,
+      inContainer: { check: checkContainer, wrap: inContainer },
+      troubles,
+    }),
     isolation,
   };
 }

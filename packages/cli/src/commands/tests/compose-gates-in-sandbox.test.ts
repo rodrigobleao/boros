@@ -6,6 +6,7 @@ import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { settingsFrom } from "../../installation/settings.ts";
+import { fileOfKnownPlace } from "../../testing/known-places-bench.ts";
 import { makeWorkspacesAndGates } from "../compose.ts";
 
 const MACHINE = { home: "/home/ana", execPath: "/home/ana/.nodes/24/bin/node" };
@@ -63,10 +64,15 @@ describe("the gates of a data folder", () => {
     expect(filesystem.allowRead).toContain("/home/ana/.nodes/24");
   });
 
-  it("are all kept from writing in the repository of any project", async () => {
+  it("are all kept from writing in the repository of any project and in the record of the places", async () => {
     const filesystem = await filesystemAskedForStartedGate();
     expect(new Set(filesystem.denyWrite)).toEqual(
-      new Set([join(round.workspace.path, ".git"), "/repositories/shop.git", "/repositories/blog.git"]),
+      new Set([
+        join(round.workspace.path, ".git"),
+        join(dataDir, "known-places"),
+        "/repositories/shop.git",
+        "/repositories/blog.git",
+      ]),
     );
   });
 
@@ -122,7 +128,7 @@ describe("the gates of a data folder", () => {
       expect(await gates.runRound(round)).toEqual({
         kind: "could_not_run",
         gate: "lint",
-        detail: `${join(dataDir, named)}: take away what is there and put the folder back. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
+        detail: `${join(dataDir, named)}: take away what is there and put the folder back, or, if you moved a folder above it, remove ${fileOfKnownPlace(dataDir, join(dataDir, moved))} and start boros again. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
         indexInRound: 0,
         times: [],
       });
