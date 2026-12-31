@@ -1,11 +1,12 @@
 import { mkdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { endJobForNow, inspectJob, markStopped, reapJob, startJob } from "../control.ts";
+import { endJobForNow, markStopped, reapJob, startJob } from "../control.ts";
 import { lostStartsOfFolder } from "../index.ts";
 import { recordOf, writeWhole } from "../job-files.ts";
 import { table } from "../testing/machine-in-memory.ts";
 import { endings, exitWasHeard, playedJobs, signal } from "../testing/played-jobs.ts";
 import { waitUntil } from "../testing/sleepers.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 vi.mock("../machine-processes.ts", async (actual) => ({
   ...(await actual<object>()),
@@ -14,6 +15,9 @@ vi.mock("../machine-processes.ts", async (actual) => ({
 vi.mock("../process-table.ts", async (actual) => ({
   ...(await actual<object>()),
   ...(await import("../testing/machine-in-memory.ts")).table,
+}));
+vi.mock("node:timers/promises", async () => ({
+  setTimeout: (await import("../testing/machine-in-memory.ts")).sleep,
 }));
 
 const job = playedJobs();
@@ -121,6 +125,24 @@ describe("a job that is taken for lost while its process lives, since it never n
     expect(await lostStartsOfFolder(job.dir)).toEqual([
       { start, ending: { kind: "signal", signal: "SIGTERM" }, outputEnd: "first\n" },
     ]);
+  });
+});
+
+describe("a start that is waited for no longer while its process lives", () => {
+  it("is one that left a result and never named itself", async () => {
+    const writesResult = `require("node:fs").writeFileSync(process.argv[1], "7"); setTimeout(() => {}, 60000);`;
+    const args = ["-e", writesResult, job.inFolder("result.json")];
+    await startJob(job.dir, { program: process.execPath, args });
+    expect(await inspectJob(job.dir)).toEqual({ state: "ended", result: 7 });
+    signal(job.pidNoted());
+  });
+
+  it("is one that did not name itself in the time it has for it", async () => {
+    const { pid, isNamed } = await job.playOneThatNeverNamesItself("first\n");
+    utimesSync(job.inFolder("spawned"), new Date(0), new Date(0));
+    await isNamed;
+    expect(recordOf(job.dir)).toBeUndefined();
+    signal(pid);
   });
 });
 

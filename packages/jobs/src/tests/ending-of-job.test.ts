@@ -1,7 +1,7 @@
 import { readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { ORPHAN_MARGIN_MS } from "../constants.ts";
-import { inspectJob, reapJob, waitForJob } from "../control.ts";
+import { ORPHAN_MARGIN_MS, PAUSE_BEFORE_SECOND_LOOK_MS, REAP_POLL_MS } from "../constants.ts";
+import { reapJob, waitForJob } from "../control.ts";
 import { countEndedProcessesOfEachStart } from "../index.ts";
 import { writeWhole } from "../job-files.ts";
 import {
@@ -17,6 +17,7 @@ import {
   sleep,
   table,
 } from "../testing/machine-in-memory.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 vi.mock("../machine-processes.ts", async (actual) => ({
   ...(await actual<object>()),
@@ -95,7 +96,7 @@ describe("what a job left outside its group", () => {
     await waitForJob(job.dir);
     expect(signalled()).toEqual([302]);
     expect(counts()).toEqual([{ start: MARK, count: 1 }]);
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls).toEqual([[PAUSE_BEFORE_SECOND_LOOK_MS], [REAP_POLL_MS], [REAP_POLL_MS]]);
   });
 
   it("is zero when nothing was left, and then the machine is looked at once", async () => {
@@ -104,7 +105,7 @@ describe("what a job left outside its group", () => {
     expect(counts()).toEqual([{ start: MARK, count: 0 }]);
     expect(looks.listMarkedProcesses).toHaveBeenCalledOnce();
     expect(looks.listLivingProcesses).not.toHaveBeenCalled();
-    expect(sleep).not.toHaveBeenCalled();
+    expect(sleep.mock.calls).toEqual([[PAUSE_BEFORE_SECOND_LOOK_MS]]);
   });
 });
 

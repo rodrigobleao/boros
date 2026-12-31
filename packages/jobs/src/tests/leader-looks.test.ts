@@ -109,6 +109,18 @@ describe("a look that fails", () => {
     expect(written()).toEqual([record(101)]);
   });
 
+  it("leaves the list as it was, and what is on it known to the next look", async () => {
+    seeNext(101);
+    failNext("the list holds no process");
+    listLivingProcesses.mockResolvedValueOnce([LEADER, processOf(101, 1), processOf(103, 101)]);
+    looks.lookAtEachInterval();
+    await vi.advanceTimersByTimeAsync(2 * INTERVAL_MS);
+    expect(told).toEqual([refusal("the list holds no process")]);
+    expect(written()).toEqual([record(101)]);
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(written()).toEqual([record(101), record(103)]);
+  });
+
   it("is told once while the looks go on failing the same way, and again after one that worked", async () => {
     failNext("no list");
     failNext("no list");

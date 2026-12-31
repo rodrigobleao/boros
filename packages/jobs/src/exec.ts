@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { COMMAND_FILE, OWNER_ONLY_FOLDER_MODE } from "./constants.ts";
-import { inspectJob, startJob, waitForJob } from "./control.ts";
+import { startJob, waitForJob } from "./control.ts";
 import { writeWhole } from "./job-files.ts";
+import { inspectJob } from "./where-job-is.ts";
 
 export const ExecSpecSchema = z.object({
   program: z.string().min(1),

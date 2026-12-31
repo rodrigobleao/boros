@@ -1,11 +1,8 @@
 export { MARKS_VARIABLE, OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
 export {
   endJobForNow,
-  inspectJob,
-  isUnderWay,
   type JobCommand,
   type JobEnd,
-  type JobStatus,
   markStopped,
   reapJob,
   startJob,
@@ -34,6 +31,7 @@ export {
   type LeftByEndedJob,
   processesEndedAfterJobs,
 } from "./left-by-ended-jobs.ts";
+export { lookUpStartAFewTimes as startOf } from "./looks-again.ts";
 export type { LostStart } from "./lost-starts.ts";
 export { lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
@@ -46,4 +44,5 @@ export {
   refusePathThatLeadsElsewhere,
   refuseWhatIsNoRealFolder,
 } from "./places-of-paths.ts";
-export { killGroup, ownStart, startOf } from "./process-table.ts";
+export { killGroup, ownStart } from "./process-table.ts";
+export { inspectJob, isUnderWay, type JobStatus } from "./where-job-is.ts";

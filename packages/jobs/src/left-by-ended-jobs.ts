@@ -1,18 +1,28 @@
-import { endWhatStartLeftRunning, isUnderWay, isUnderWayWithStarts, orphansOf } from "./control.ts";
 import {
   completeEndingThatWasNoted,
   countEndedProcessesOfEachStart,
   type EndedProcessesOfStart,
   idOfStart,
   isEndingOver,
+  noteEndingComplete,
 } from "./ended-processes.ts";
+import { endWhatStartLeftRunning, orphansOf } from "./ending-of-job.ts";
 import { keepStartThatWasLost } from "./exits-heard.ts";
-import { foldersIn, type JobRecord, recordOf } from "./job-files.ts";
+import { foldersIn, type JobRecord, recordOf, resultOf } from "./job-files.ts";
 import { processesOfJobAmong } from "./job-processes.ts";
 import { foldersAtDepth } from "./jobs-under-way.ts";
+import { lookAFewTimes } from "./looks-again.ts";
 import { listMarkedProcesses } from "./machine-processes.ts";
 import { isOneOfProcesses, type LivingProcess, type MarkedProcess } from "./process-rows.ts";
 import { listMembersOfEveryGroup, type Member } from "./process-table.ts";
+import {
+  isStartingOrRunning,
+  type JobSeen,
+  lookAgainAtJob,
+  lookAgainWhenMissing,
+  lookOnceAtJob,
+  pauseWhenAnyIsMissing,
+} from "./where-job-is.ts";
 
 export type LeftByEndedJob =
   | ({ readonly kind: "ended"; readonly folder: string } & EndedProcessesOfStart)
@@ -49,8 +59,8 @@ async function actOnEachDespiteFailures<Job extends JobInFolder>(
   }
 }
 
-function isUnderWayAmong(folder: string, living: readonly LivingProcess[]): Promise<boolean> {
-  return isUnderWayWithStarts(folder, async (pid) => living.find((one) => one.pid === pid)?.startedAt);
+function lookForJobAmong(folder: string, living: readonly LivingProcess[]): Promise<JobSeen> {
+  return lookOnceAtJob(folder, async (pid) => living.find((one) => one.pid === pid)?.startedAt);
 }
 
 async function orphansOfJobAmong(folder: string, members: readonly Member[]): Promise<Member[]> {
@@ -63,7 +73,9 @@ async function completeStartThatLeftNothing({ folder, start, pid }: StartInFolde
   // why: a job that named itself after the machine was listed is alive and not on the list; held by "is not kept when the job named itself while the machine was being listed"
   if (recordOf(folder)?.pid !== pid) return;
   await keepStartThatWasLost(folder, start);
-  completeEndingThatWasNoted(folder, start);
+  // why: a lost start with no complete ending costs a pause each time the jobs under way are listed; held by "is told lost with no pause once it was found over with nothing left"
+  if (pid !== undefined && resultOf(folder) === undefined) noteEndingComplete(folder, start);
+  else completeEndingThatWasNoted(folder, start);
 }
 
 async function endWhatStartLeftOnMachine(
@@ -78,13 +90,32 @@ async function endWhatStartLeftOnMachine(
   }
   const orphans = await orphansOfJobAmong(folder, machine.members);
   if (left.length + orphans.length === 0) await completeStartThatLeftNothing(one);
-  else if (!(await isUnderWay(folder))) await endWhatStartLeftRunning(folder, start);
+  else if (!isStartingOrRunning(await lookAgainAtJob(folder))) await endWhatStartLeftRunning(folder, start);
 }
 
 async function listMachine(): Promise<Machine> {
   // why: a leader that is gone from this list started nothing after the next one began; held by "sees what a job started right before it ended, while the machine was being listed"
-  const members = await listMembersOfEveryGroup();
-  return { members, living: await listMarkedProcesses() };
+  const members = await lookAFewTimes(listMembersOfEveryGroup);
+  return { members, living: await lookAFewTimes(listMarkedProcesses) };
+}
+
+async function tellStartsUnderWayFromOver(
+  starts: readonly StartInFolder[],
+  machine: Machine,
+  failures: FailureOfEachFolder,
+): Promise<{ readonly underWay: readonly StartInFolder[]; readonly over: readonly StartInFolder[] }> {
+  const looked: (StartInFolder & { readonly seen: JobSeen })[] = [];
+  await actOnEachDespiteFailures(starts, failures, async (one) => {
+    looked.push({ ...one, seen: await lookForJobAmong(one.folder, machine.living) });
+  });
+  await pauseWhenAnyIsMissing(looked.map(({ seen }) => seen));
+  const underWay: StartInFolder[] = [];
+  const over: StartInFolder[] = [];
+  await actOnEachDespiteFailures(looked, failures, async ({ seen, ...one }) => {
+    const status = await lookAgainWhenMissing(one.folder, seen);
+    (isStartingOrRunning(status) ? underWay : over).push(one);
+  });
+  return { underWay, over };
 }
 
 async function endWhatOverStartsLeft(
@@ -92,12 +123,7 @@ async function endWhatOverStartsLeft(
   failures: FailureOfEachFolder,
 ): Promise<void> {
   const machine = await listMachine();
-  const underWay: StartInFolder[] = [];
-  const over: StartInFolder[] = [];
-  await actOnEachDespiteFailures(starts, failures, async (one) => {
-    if (await isUnderWayAmong(one.folder, machine.living)) underWay.push(one);
-    else over.push(one);
-  });
+  const { underWay, over } = await tellStartsUnderWayFromOver(starts, machine, failures);
   const ofJobsUnderWay: JobRecord[] = [];
   await actOnEachDespiteFailures(underWay, failures, ({ folder }) => {
     ofJobsUnderWay.push(...[recordOf(folder) ?? [], processesOfJobAmong(folder, machine.living)].flat());

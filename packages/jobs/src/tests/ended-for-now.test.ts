@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { endJobForNow, inspectJob, stopJob } from "../control.ts";
+import { endJobForNow, stopJob } from "../control.ts";
 import { countEndedProcessesOfEachStart, stopMarkOf } from "../index.ts";
 import { writeWhole } from "../job-files.ts";
 import {
@@ -16,6 +16,7 @@ import {
   sleep,
   table,
 } from "../testing/machine-in-memory.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 vi.mock("../machine-processes.ts", async (actual) => ({
   ...(await actual<object>()),

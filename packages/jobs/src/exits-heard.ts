@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { REAP_POLL_MS } from "./constants.ts";
+import { lookUntilAnswered } from "./looks-again.ts";
 import {
   describeStartNotYetKept,
   type ExitHeard,
@@ -55,7 +56,7 @@ export function leaveStartBehind(dir: string, start: string): void {
 
 type StartThatIsOver = { readonly heard?: ExitHeard };
 
-export async function waitToHearExit(start: string): Promise<StartThatIsOver | undefined> {
+async function lookUntilExitIsHeard(start: string): Promise<StartThatIsOver | undefined> {
   for (;;) {
     const known = startsOfThisBoros.get(start);
     if (known === undefined) return {};
@@ -63,6 +64,10 @@ export async function waitToHearExit(start: string): Promise<StartThatIsOver | u
     if (known.state.kind === "left_behind" || (await startOf(known.pid)) !== undefined) return undefined;
     await sleep(REAP_POLL_MS);
   }
+}
+
+export function waitToHearExit(start: string): Promise<StartThatIsOver | undefined> {
+  return lookUntilAnswered(() => lookUntilExitIsHeard(start));
 }
 
 export async function keepStartThatWasLost(dir: string, start: string): Promise<void> {

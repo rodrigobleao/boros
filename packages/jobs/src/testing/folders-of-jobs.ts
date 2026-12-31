@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MarkedProcess } from "../process-rows.ts";
-import { type JobOnMachineInMemory, looks, processOf, record, table } from "./machine-in-memory.ts";
+import { type JobOnMachineInMemory, LONG_AGO, looks, processOf, record, table } from "./machine-in-memory.ts";
 
 export const OTHER = "77dd-other";
 
@@ -22,6 +22,7 @@ export function leaveFolder({ root }: JobOnMachineInMemory, name: string, files:
   const folder = join(root, name);
   mkdirSync(folder, { recursive: true });
   for (const [file, value] of Object.entries(files)) writeFileSync(join(folder, file), JSON.stringify(value));
+  if ("job.json" in files) utimesSync(join(folder, "job.json"), LONG_AGO, LONG_AGO);
   return folder;
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SPAWNED_FILE } from "../constants.ts";
-import { inspectJob } from "../control.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 const SPAWNED_AT_MS = Date.UTC(2026, 0, 1);
 

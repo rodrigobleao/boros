@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inspectJob } from "../control.ts";
 import type { ExecSpec } from "../exec.ts";
 import { endProcessesLeftByEndedJobs } from "../index.ts";
 import { readJson, recordOf } from "../job-files.ts";
@@ -18,6 +17,7 @@ import {
   waitUntilGone,
 } from "../testing/sleepers.ts";
 import { pidWrittenIn, startStubbornNodeScript, startStubbornShellScript } from "../testing/stubborn.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 const DEPTH_OF_RUNS = 2;
 

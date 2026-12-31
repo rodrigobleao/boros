@@ -6,7 +6,8 @@ import { endProcessesLeftByEndedJobs } from "../index.ts";
 import { writeWhole } from "../job-files.ts";
 import { lostStartsKeptInFolder } from "../lost-starts.ts";
 import { LIFE_OF_LOST_JOB, leaveSignsOfLife } from "../testing/lost-jobs.ts";
-import { jobOnMachineInMemory, LEADER, MARK, marked, record } from "../testing/machine-in-memory.ts";
+import { jobOnMachineInMemory, LEADER, MARK, marked, record, sleep } from "../testing/machine-in-memory.ts";
+import { skipOnlyTheLongPause } from "../testing/played-jobs.ts";
 
 const life = vi.hoisted(() => ({
   changesLeft: Number.POSITIVE_INFINITY,
@@ -38,6 +39,9 @@ vi.mock("../process-table.ts", async (actual) => ({
   ...(await actual<object>()),
   ...(await import("../testing/machine-in-memory.ts")).table,
 }));
+vi.mock("node:timers/promises", async () => ({
+  setTimeout: (await import("../testing/machine-in-memory.ts")).sleep,
+}));
 
 const job = jobOnMachineInMemory();
 const NO_ID = "";
@@ -65,6 +69,7 @@ async function atEachDeath(
   for (let changes = 0; ; changes += 1) {
     job.tearDown();
     job.setUp();
+    sleep.mockImplementation(skipOnlyTheLongPause);
     prepare();
     const isDead = await diesAfterChanges(changes, work);
     await thenLook();

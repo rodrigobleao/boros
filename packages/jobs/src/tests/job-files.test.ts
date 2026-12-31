@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { JOB_FILE, SPAWNED_FILE } from "../constants.ts";
-import { inspectJob, markStopped } from "../control.ts";
+import { markStopped } from "../control.ts";
 import { foldersIn, markOfStart, readJson, stopMarkOf, writeWhole } from "../job-files.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 

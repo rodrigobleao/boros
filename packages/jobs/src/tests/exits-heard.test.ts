@@ -1,12 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { endJobForNow, inspectJob, markStopped, reapJob, startJob } from "../control.ts";
+import { REAP_TIMEOUT_MS } from "../constants.ts";
+import { endJobForNow, markStopped, reapJob, startJob } from "../control.ts";
 import { lostStartsOfFolder } from "../index.ts";
+import { writeWhole } from "../job-files.ts";
 import { lostStartsWrittenIn } from "../testing/lost-jobs.ts";
-import { table } from "../testing/machine-in-memory.ts";
+import { NO_ANSWER, table } from "../testing/machine-in-memory.ts";
 import { endings, exitWasHeard, playedJobs, signal } from "../testing/played-jobs.ts";
 import { waitUntil } from "../testing/sleepers.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 vi.mock("../machine-processes.ts", async (actual) => ({
   ...(await actual<object>()),
@@ -15,6 +18,9 @@ vi.mock("../machine-processes.ts", async (actual) => ({
 vi.mock("../process-table.ts", async (actual) => ({
   ...(await actual<object>()),
   ...(await import("../testing/machine-in-memory.ts")).table,
+}));
+vi.mock("node:timers/promises", async () => ({
+  setTimeout: (await import("../testing/machine-in-memory.ts")).sleep,
 }));
 
 const job = playedJobs();
@@ -86,6 +92,31 @@ describe("the exit of a job, heard by the boros that started it", () => {
       });
       job.showProcessesAsTheyAre();
     }
+  });
+
+  it("is waited for by who looks at the folder though a look at the process says nothing", async () => {
+    const { pid } = await job.play("waits");
+    job.showProcessesAsGone();
+    table.startOf.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+      signal(pid, "SIGTERM");
+      throw NO_ANSWER;
+    });
+    expect(endings(await lostStartsOfFolder(job.dir))).toEqual([{ kind: "signal", signal: "SIGTERM" }]);
+  });
+
+  it("is waited for in an ending whose limit does not hold the time without an answer", async () => {
+    const { pid, isNamed } = await job.playOneThatNeverNamesItself("first\n");
+    utimesSync(job.inFolder("spawned"), new Date(0), new Date(0));
+    table.startOf.mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 10 * REAP_TIMEOUT_MS);
+      writeWhole(job.inFolder("job.json"), { pid, startedAt: `tick ${pid}` });
+      throw NO_ANSWER;
+    });
+    table.membersOf.mockResolvedValueOnce([{ pid, startedAtMs: 0 }]);
+    await reapJob(job.dir);
+    await isNamed;
+    expect(table.killGroup.mock.calls).toEqual([[pid]]);
+    expect(endings(await lostStartsOfFolder(job.dir))).toEqual([{ kind: "ended_by_boros" }]);
   });
 
   it("is waited for by the start that comes next, which then clears its files", async () => {

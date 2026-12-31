@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isAbsence } from "@boros/kernel";
 import { z } from "zod";
-import { kill, startOf } from "../process-table.ts";
+import { lookUpStartAFewTimes } from "../looks-again.ts";
+import { kill } from "../process-table.ts";
 
 const LOOK_AGAIN_MS = 25;
 
@@ -32,7 +33,7 @@ export async function waitUntil(holds: () => boolean | Promise<boolean>): Promis
 }
 
 export async function waitUntilGone(pid: number): Promise<void> {
-  await waitUntil(async () => (await startOf(pid)) === undefined);
+  await waitUntil(async () => (await lookUpStartAFewTimes(pid)) === undefined);
 }
 
 export function textOnceWritten(path: string): string {

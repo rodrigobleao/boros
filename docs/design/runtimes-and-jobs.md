@@ -68,7 +68,7 @@ The Claude adapter:
 
 The jobs:
 
-- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/installation/stop.ts:8-10`).
+- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`packages/jobs/src/jobs-under-way.ts`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/installation/stop.ts:8-10`).
 - Each caller keeps what is its own: the process runtime reads a stream and a run from the names, the gates adapter groups gates by round, `stop.ts` ends what it finds.
 - What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/workspaces/at-work.ts:13`).
 - Two things mark a process as started by a job, also when it left the group of the job: the mark that it carries, and the list that the leader of the job keeps.
@@ -103,14 +103,41 @@ The jobs:
 - `countEndedProcessesOfEachStart` answers how many there were, for the starts whose ending is complete.
   What ends with the group is the ordinary end of a job and is not counted.
   A job that never named itself has no group that anyone knows, so all that carries its mark is counted.
-- An ending that takes longer than `REAP_TIMEOUT_MS`, or a machine that cannot be listed, fails whoever asked, with the folder and the processes in the message.
+- An ending whose processes were signalled and do not end within `REAP_TIMEOUT_MS` fails whoever asked, with the folder and the processes in the message.
   Asked again, it goes on from there, and the result is still in the folder.
+  A machine that cannot be listed does not fail it: it looks again, and the time without an answer does not count toward that limit.
+- A look at a process says that it is there, with its start, that it is gone, or nothing at all, which is no answer (`NoAnswerAboutProcesses`).
+  Without `/proc`, a process is gone only when `ps` ends by itself with exit code 1 and no row, or when its row has the state `Z`.
+  With `/proc`, it is gone only when its file `stat` is not there (`ENOENT`, `ESRCH`) or has the state `Z`.
+- No answer is everything else: a `ps` that ended well and holds no row for the process, that was cut by its limit (`PROCESS_LIST_TIMEOUT_MS`) whatever came with it, that ended with another exit code or by a signal, or that could not be started, and a file `stat` that cannot be read for another reason.
+  When the event loop is held up for longer than the limit, Node cuts a `ps` that had ended well and tells no error and an empty text, so an empty text never means that a process is gone.
+  A list of the machine that holds no process, or that was cut, is no answer either, and so is one in `/proc` with a `stat` that may not be read.
+- Where a job is, is judged in one place, `packages/jobs/src/where-job-is.ts`, for everyone who asks: `absent` when nothing was started in the folder, `starting` until it names itself, `running`, `ended` with its result, or `lost`.
+- A job that named itself and left no result is told `lost` only when two looks say that its process is gone, the second after a pause (`PAUSE_BEFORE_SECOND_LOOK_MS`), and its last sign of life is older than that pause at the second look.
+  The pause is longer than two heartbeats, so a job that lives signals within it.
+  One wrong look was enough before, and on 2026-12-30 it had 8 living runs ended.
+- A look that finds the process, or a last sign of life no older than the pause, starts the count anew: the job is `running`, and whoever waits for it goes on waiting.
+  A look with no answer counts neither for nor against, and a result that appears at any moment is the answer.
+  So a job that is gone is told lost at the second look, a few seconds after the first.
+- A start whose ending is complete was told lost before, so one look is enough for it, with no pause.
+  A file `endings.json` that cannot be read says nothing of that, so the job has its two looks, and the other jobs are still listed.
+- A job that never named itself was never seen running, and waits for no second look: it is `starting` for `STARTUP_GRACE_MS` and then `lost`, and it is `lost` at once when boros wrote in its folder that its process ended before it named itself.
+- `foldersOfJobsUnderWay` and `endProcessesLeftByEndedJobs` look at every folder first and then pause once for all the jobs that were not found.
+- No answer never makes a job `lost`, never leads to a signal and writes nothing in the folder of the job.
+- Whoever works on the folder of one job looks again without limit, with a pause of `PAUSE_AFTER_NO_ANSWER_MS`: `inspectJob`, `isUnderWay`, `waitForJob`, `runCommand`, `startJob`, `stopJob`, `endJobForNow`, `reapJob`, and what waits to hear the exit of a start.
+  So a machine that never lets its processes be listed holds these up for as long as it does, and spends no retry.
+- Two give up after `LOOKS_BEFORE_GIVING_UP` looks and fail with why: `startOf`, as other packages ask for it, and the lists of the machine that `endProcessesLeftByEndedJobs` makes.
+  The leader of a job does not look again at once: it keeps its list as it was, says why, and looks at its next interval.
 - `endProcessesLeftByEndedJobs` (`packages/jobs/src/left-by-ended-jobs.ts`) does this ending for every job that is over at a depth under a root, from the folders alone, since a job goes on when boros dies and may end with nobody waiting for it.
-  It lists the groups and the marks of the machine once for all the folders, and ends a job as above only when these lists show that it left something, after it asked once more whether that job is starting or running.
+  It lists the groups and the marks of the machine once for all the folders.
+  That list is the first look at each job, and it alone says that a job is under way, or that one with a result is over.
+  A job with no result that is not on it has its second look, at its own process, after the pause and before anything is signalled or written.
+  It ends a job as above only when these lists show that it left something, after it looked once more whether that job is starting or running.
+  A lost job that left nothing has its ending noted as complete, so that it costs no pause when it is asked about again.
   It answers, for each start that had processes ended, now or by an earlier ending, the folder, the id of the start and how many there were.
   A job whose processes do not end, or whose folder cannot be read, is answered with its folder and why, keeps no other from being ended, and is tried again by the next call.
   So is a job that is over and started one under the same root that is still under way: what the inner one started belongs to both, and nothing of a job under way is ended.
-  So is a machine that cannot be listed, with the root in the place of the folder: what was ended before is still answered.
+  So is a machine that cannot be listed after those few looks, with the root in the place of the folder: what was ended before is still answered.
 - `processesEndedAfterJobs`, in the same file, answers the same from the folders under a root alone: it ends nothing and lists nothing of the machine.
 - The two adapters put both behind the port `UnderWay`, and `underWayOf` (`packages/cli/src/commands/compose.ts`) joins them in one list.
   The process runtime answers a run for its own job, and the gates adapter answers a round for each of its gates and probes.

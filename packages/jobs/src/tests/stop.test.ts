@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { inspectJob, markStopped, startJob, stopJob, waitForJob } from "../control.ts";
+import { markStopped, startJob, stopJob, waitForJob } from "../control.ts";
 import { type ExecSpec, nodeJob, runCommand } from "../exec.ts";
 import { recordOf, stopMarkOf } from "../job-files.ts";
 import { startOf } from "../process-table.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-stop-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

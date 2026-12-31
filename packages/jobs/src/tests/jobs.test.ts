@@ -5,12 +5,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { OUTPUT_FILE, RESULT_FILE } from "../constants.ts";
-import { inspectJob, markStopped, reapJob, startJob, waitForJob } from "../control.ts";
+import { markStopped, reapJob, startJob, waitForJob } from "../control.ts";
 import { countEndedProcessesOfEachStart } from "../ended-processes.ts";
 import { type ExecSpec, nodeJob, runCommand } from "../exec.ts";
 import { recordOf } from "../job-files.ts";
 import { kill, startOf } from "../process-table.ts";
 import { startCommandNobodyWaitsFor } from "../testing/nobody-waits.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-jobs-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

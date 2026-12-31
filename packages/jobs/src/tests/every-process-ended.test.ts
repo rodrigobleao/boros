@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROCESS_LOOK_INTERVAL_MS } from "../constants.ts";
-import { inspectJob, reapJob, startJob, stopJob } from "../control.ts";
+import { reapJob, startJob, stopJob } from "../control.ts";
 import { type ExecSpec, nodeJob, runCommand } from "../exec.ts";
 import { countEndedProcessesOfEachStart } from "../index.ts";
 import { readJson, recordOf, writeWhole } from "../job-files.ts";
@@ -22,6 +22,7 @@ import {
   waitUntilGone,
 } from "../testing/sleepers.ts";
 import { pidWrittenIn, startStubbornNodeScript, startStubbornShellScript } from "../testing/stubborn.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 let root = "";
 let dir = "";

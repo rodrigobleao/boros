@@ -10,6 +10,7 @@ import {
   looks,
   MARK,
   marked,
+  NO_ANSWER,
   processOf,
   record,
   signalled,
@@ -35,7 +36,7 @@ const counts = () => countEndedProcessesOfEachStart(job.dir);
 describe("an ending that does not come to its end", () => {
   const known = (pids: string) =>
     `Processes of the job in ${job.dir} may be left. The last ones known: ${pids}.`;
-  const refusal = new Error("The processes of the machine could not be listed: spawn /bin/ps EPERM");
+  const unreadable = new Error("EISDIR: illegal operation on a directory");
 
   it("fails once the time to end is over, naming the folder and the processes, and goes on when asked again", async () => {
     job.leaveResult();
@@ -53,18 +54,22 @@ describe("an ending that does not come to its end", () => {
     expect(counts()).toEqual([{ start: MARK, count: 2 }]);
   });
 
-  it("fails when the machine cannot be listed, naming what the folder names, and keeps the result", async () => {
+  it("goes on when the machine cannot be listed, and keeps the result", async () => {
     job.leaveResult();
     writeWhole(job.inFolder("processes.json"), [record(301), record(302)]);
     job.machine = [processOf(301)];
-    looks.listMarkedProcesses.mockRejectedValueOnce(refusal);
-    await expect(waitForJob(job.dir)).rejects.toThrow(
-      new Error(`${known("100, 301, 302")} ${refusal}`, { cause: refusal }),
-    );
-    expect(signalled()).toEqual([]);
-
+    looks.listMarkedProcesses.mockRejectedValueOnce(NO_ANSWER);
     expect(await waitForJob(job.dir)).toEqual(ENDED);
     expect(signalled()).toEqual([301]);
+  });
+
+  it("fails for a reason that is not of the machine, naming what the folder names", async () => {
+    writeWhole(job.inFolder("processes.json"), [record(301), record(302)]);
+    looks.listMarkedProcesses.mockRejectedValueOnce(unreadable);
+    await expect(waitForJob(job.dir)).rejects.toThrow(
+      new Error(`${known("100, 301, 302")} ${unreadable}`, { cause: unreadable }),
+    );
+    expect(signalled()).toEqual([]);
   });
 
   it("fails, naming the folder, when the list of the job cannot be read, and goes on once it can", async () => {
@@ -79,15 +84,15 @@ describe("an ending that does not come to its end", () => {
     job.machine = [marked(301)];
     table.kill.mockReturnValue(true);
     sleep.mockImplementationOnce(async () => {
-      table.membersOf.mockRejectedValueOnce(refusal);
+      table.membersOf.mockRejectedValueOnce(unreadable);
     });
-    await expect(reapJob(job.dir)).rejects.toThrow(new Error(`${known("301")} ${refusal}`));
+    await expect(reapJob(job.dir)).rejects.toThrow(new Error(`${known("301")} ${unreadable}`));
   });
 
   it("says that none is known when the folder names none", async () => {
     job.loseBeforeItNamedItself();
-    looks.listMarkedProcesses.mockRejectedValueOnce(refusal);
-    await expect(reapJob(job.dir)).rejects.toThrow(new Error(`${known("none")} ${refusal}`));
+    looks.listMarkedProcesses.mockRejectedValueOnce(unreadable);
+    await expect(reapJob(job.dir)).rejects.toThrow(new Error(`${known("none")} ${unreadable}`));
   });
 
   it("gives the same number when it was cut short after the note and before the signals", async () => {
@@ -183,7 +188,7 @@ describe("a folder that changes hands while its job is being ended", () => {
   it("has the job that was started in it left alone, between two looks", async () => {
     job.machine = [marked(301)];
     sleep.mockImplementationOnce(async () => startAnother());
-    await waitForJob(job.dir);
+    await reapJob(job.dir);
     expect(table.killGroup).not.toHaveBeenCalled();
     expect(job.machine).toEqual(next);
   });
@@ -197,6 +202,13 @@ describe("a folder that changes hands while its job is being ended", () => {
     expect(signalled()).toEqual([]);
     expect(table.killGroup).not.toHaveBeenCalled();
     expect(counts()).toEqual([]);
+  });
+
+  it("has no group looked at once it was taken away in the middle of a look", async () => {
+    table.startOf.mockImplementation(async () => void rmSync(job.dir, { recursive: true, force: true }));
+    await reapJob(job.dir);
+    expect(table.membersOf).not.toHaveBeenCalled();
+    expect(statSync(job.dir, { throwIfNoEntry: false })).toBeUndefined();
   });
 
   it("has nothing written in it once it was taken away", async () => {

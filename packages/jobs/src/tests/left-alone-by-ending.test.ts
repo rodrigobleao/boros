@@ -122,7 +122,7 @@ describe("a job whose processes cannot be ended", () => {
     );
   });
 
-  it.each(["endings.json", "processes.json"])(
+  it.each(["endings.json", "processes.json", "result.json"])(
     "does not keep the others from being ended when its %s cannot be read",
     async (file) => {
       mkdirSync(job.inFolder(file));

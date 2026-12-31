@@ -49,6 +49,9 @@ export const STOP_GRACE_MS = 25 * MS_PER_SECOND;
 /** How often a job says it is alive. */
 export const HEARTBEAT_MS = 2 * MS_PER_SECOND;
 
+// why: a job that lives signals within the pause, though one of its signs is missed; held by "is running when its last sign of life is just older than two heartbeats, whatever two looks say"
+export const PAUSE_BEFORE_SECOND_LOOK_MS = 2 * HEARTBEAT_MS + MS_PER_SECOND;
+
 /**
  * A process left behind by a dead job started while the job was alive: no later than its last sign
  * of life, plus one heartbeat and the precision of the start times the system reports.
@@ -74,6 +77,10 @@ export const REAP_POLL_MS = 50;
 
 /** How long the system may take to list its processes. */
 export const PROCESS_LIST_TIMEOUT_MS = 5 * MS_PER_SECOND;
+
+export const PAUSE_AFTER_NO_ANSWER_MS = 200;
+
+export const LOOKS_BEFORE_GIVING_UP = 3;
 
 export const LARGEST_PROCESS_LIST_BYTES = 256 * 1024 * 1024;
 

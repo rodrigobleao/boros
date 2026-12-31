@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import { type JobRecord, writeWhole } from "../job-files.ts";
+import { NoAnswerAboutProcesses } from "../no-answer.ts";
 import type { LivingProcess, MarkedProcess } from "../process-rows.ts";
 
 export const looks = { listMarkedProcesses: vi.fn(), listLivingProcesses: vi.fn() };
@@ -15,11 +16,13 @@ export const table = {
 };
 export const sleep = vi.fn();
 
+export const NO_ANSWER = new NoAnswerAboutProcesses("spawn /bin/ps EPERM");
+
 export const MARK = "5f0c-first";
 export const LEADER = 100;
 export const ENDED = { state: "ended", result: { exitCode: 0 } };
 
-const LONG_AGO = new Date(0);
+export const LONG_AGO = new Date(0);
 
 export const processOf = (pid: number, parts: Partial<MarkedProcess> = {}): MarkedProcess => ({
   pid,
@@ -54,11 +57,21 @@ export class JobOnMachineInMemory {
     utimesSync(this.inFolder("spawned"), LONG_AGO, LONG_AGO);
   }
 
+  nameItself(leader: number): void {
+    writeWhole(this.inFolder("job.json"), record(leader));
+    utimesSync(this.inFolder("job.json"), LONG_AGO, LONG_AGO);
+  }
+
+  signalLifeAt(instantMs: number): void {
+    writeFileSync(this.inFolder("alive"), "");
+    utimesSync(this.inFolder("alive"), new Date(instantMs), new Date(instantMs));
+  }
+
   startAgainInFolder(mark: string, leader: number): void {
     for (const name of ["job.json", "result.json", "processes.json"])
       rmSync(this.inFolder(name), { force: true });
     writeWhole(this.inFolder("spawned"), mark);
-    writeWhole(this.inFolder("job.json"), record(leader));
+    this.nameItself(leader);
   }
 
   pidsLeft(): number[] {
@@ -86,7 +99,7 @@ export class JobOnMachineInMemory {
     this.dir = join(this.root, "job");
     mkdirSync(this.dir);
     writeWhole(this.inFolder("spawned"), MARK);
-    writeWhole(this.inFolder("job.json"), record(LEADER));
+    this.nameItself(LEADER);
     this.machine = [];
     this.startedAfterTheJob = [];
     for (const asked of [...Object.values(looks), ...Object.values(table), sleep]) asked.mockReset();

@@ -1,5 +1,6 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { PAUSE_BEFORE_SECOND_LOOK_MS } from "../constants.ts";
 import { endProcessesLeftByEndedJobs } from "../index.ts";
 import { writeWhole } from "../job-files.ts";
 import {
@@ -19,6 +20,7 @@ import {
   looks,
   MARK,
   marked,
+  NO_ANSWER,
   processOf,
   record,
   signalled,
@@ -37,8 +39,6 @@ vi.mock("../process-table.ts", async (actual) => ({
 vi.mock("node:timers/promises", async () => ({
   setTimeout: (await import("../testing/machine-in-memory.ts")).sleep,
 }));
-
-const refusal = new Error("The processes of the machine could not be listed: spawn /bin/ps EPERM");
 
 const job = jobOnMachineInMemory();
 const endAll = (depth = 1) => endProcessesLeftByEndedJobs(job.root, depth);
@@ -130,24 +130,39 @@ describe("the list of the machine, when nothing is left", () => {
     return [ended(folders.cutShort, OTHER, 1), ended(folders.done, OTHER, 1)];
   };
 
-  it.each([1, 20])("is asked for once, with %i folders of each kind", async (folders) => {
-    job.machine = [processOf(1, { parent: 0 }), processOf(900)];
-    const told = Array.from({ length: folders }, (_, number) => leaveFoldersOfEachKind(`${number}`)).flat();
+  it.each([1, 20])(
+    "is asked for once, and so is one pause, with %i folders of each kind",
+    async (folders) => {
+      job.machine = [processOf(1, { parent: 0 }), processOf(900)];
+      const told = Array.from({ length: folders }, (_, number) => leaveFoldersOfEachKind(`${number}`)).flat();
 
-    const answered = await endAll();
+      const answered = await endAll();
 
-    expect(answered).toHaveLength(told.length);
-    expect(answered).toEqual(expect.arrayContaining(told));
-    expect(looksAtMachine()).toEqual(LISTED_ONCE);
-    expect(sleep).not.toHaveBeenCalled();
-  });
+      expect(answered).toHaveLength(told.length);
+      expect(answered).toEqual(expect.arrayContaining(told));
+      expect(looksAtMachine()).toEqual({ ...LISTED_ONCE, oneProcess: 2 * folders + 1 });
+      expect(sleep.mock.calls).toEqual([[PAUSE_BEFORE_SECOND_LOOK_MS]]);
+    },
+  );
 
-  it("leaves a folder as it was when nothing was ever ended in it", async () => {
+  it.each([
+    { what: "its job left a result", leave: () => job.leaveResult() },
+    { what: "its job never named itself", leave: () => job.loseBeforeItNamedItself() },
+  ])("leaves a folder as it was when nothing was ever ended in it and $what", async ({ leave }) => {
+    leave();
     leaveOtherJob(job, "other", {
       "endings.json": [{ start: "an earlier start", processes: [], isComplete: true }],
     });
     await endAll();
     expect(existsSync(job.inFolder("endings.json"))).toBe(false);
+  });
+
+  it("completes an ending that was cut short after its job left a result, with no look at a process", async () => {
+    job.leaveResult();
+    writeWhole(job.inFolder("endings.json"), [{ start: MARK, processes: [record(303)], isComplete: false }]);
+    expect(await endAll()).toEqual([ended(job.dir, MARK, 1)]);
+    expect(looksAtMachine()).toEqual(LISTED_ONCE);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   it("completes an ending that was cut short in a folder that keeps an earlier one too", async () => {
@@ -156,7 +171,7 @@ describe("the list of the machine, when nothing is left", () => {
     writeWhole(job.inFolder("endings.json"), [earlier, cutShort]);
     const both = [ended(job.dir, "an earlier start", 2), ended(job.dir, MARK, 1)];
     expect(await endAll()).toEqual(both);
-    expect(looksAtMachine()).toEqual(LISTED_ONCE);
+    expect(looksAtMachine()).toEqual({ ...LISTED_ONCE, oneProcess: 1 });
     expect(await endAll()).toEqual(both);
   });
 
@@ -168,21 +183,37 @@ describe("the list of the machine, when nothing is left", () => {
     expect(looksAtMachine()).toEqual(NEVER_LISTED);
   });
 
-  it("is told as a failure of the root when the system refuses it, with nothing signalled and what was ended before told", async () => {
-    const other = leaveOtherJob(job, "other", {
-      "endings.json": [{ start: OTHER, processes: [record(401)], isComplete: true }],
-    });
+  it.each([
+    { what: "groups", asked: table.listMembersOfEveryGroup },
+    { what: "marks", asked: looks.listMarkedProcesses },
+  ])("is asked for again when the list of the $what was no answer", async ({ asked }) => {
+    asked.mockRejectedValueOnce(NO_ANSWER).mockRejectedValueOnce(NO_ANSWER);
     job.machine = [marked(301)];
-    looks.listMarkedProcesses.mockRejectedValueOnce(refusal);
-    expect(await endAll()).toEqual([
-      ended(other, OTHER, 1),
-      failed(job.root, "Error: The processes of the machine could not be listed: spawn /bin/ps EPERM"),
-    ]);
-    expect(signalled()).toEqual([]);
-
-    expect(await endAll()).toHaveLength(2);
-    expect(signalled()).toEqual([301]);
+    expect(await endAll()).toEqual([ended(job.dir, MARK, 1)]);
+    expect(sleep.mock.calls.slice(0, 3)).toEqual([[200], [200], [PAUSE_BEFORE_SECOND_LOOK_MS]]);
   });
+
+  it.each([
+    { what: "groups", asked: table.listMembersOfEveryGroup },
+    { what: "marks", asked: looks.listMarkedProcesses },
+  ])(
+    "is told as a failure of the root when the system refuses three times the one of the $what, with nothing signalled and what was ended before told",
+    async ({ asked }) => {
+      const other = leaveOtherJob(job, "other", {
+        "endings.json": [{ start: OTHER, processes: [record(401)], isComplete: true }],
+      });
+      job.machine = [marked(301)];
+      for (let look = 0; look < 3; look++) asked.mockRejectedValueOnce(NO_ANSWER);
+      expect(await endAll()).toEqual([
+        ended(other, OTHER, 1),
+        failed(job.root, "Error: The processes of the machine could not be listed: spawn /bin/ps EPERM"),
+      ]);
+      expect(signalled()).toEqual([]);
+
+      expect(await endAll()).toHaveLength(2);
+      expect(signalled()).toEqual([301]);
+    },
+  );
 });
 
 describe("the folder of an older boros", () => {

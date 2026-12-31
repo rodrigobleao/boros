@@ -1,6 +1,12 @@
 import { join } from "node:path";
-import { isUnderWay } from "./control.ts";
 import { foldersIn } from "./job-files.ts";
+import {
+  isStartingOrRunning,
+  type JobSeen,
+  lookAgainWhenMissing,
+  lookAtJobUntilAnswered,
+  pauseWhenAnyIsMissing,
+} from "./where-job-is.ts";
 
 type FoldersInside = (folder: string) => string[];
 
@@ -10,9 +16,14 @@ export function foldersAtDepth(root: string, depth: number, foldersInside: Folde
 }
 
 export async function foldersOfJobsUnderWay(root: string, depth: number): Promise<string[]> {
-  const underWay: string[] = [];
+  const jobs: { readonly folder: string; readonly seen: JobSeen }[] = [];
   for (const folder of foldersAtDepth(root, depth, foldersIn)) {
-    if (await isUnderWay(folder)) underWay.push(folder);
+    jobs.push({ folder, seen: await lookAtJobUntilAnswered(folder) });
+  }
+  await pauseWhenAnyIsMissing(jobs.map(({ seen }) => seen));
+  const underWay: string[] = [];
+  for (const { folder, seen } of jobs) {
+    if (isStartingOrRunning(await lookAgainWhenMissing(folder, seen))) underWay.push(folder);
   }
   return underWay;
 }

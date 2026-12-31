@@ -39,6 +39,9 @@ vi.mock("../process-table.ts", async (actual) => ({
   ...(await actual<object>()),
   ...(await import("../testing/machine-in-memory.ts")).table,
 }));
+vi.mock("node:timers/promises", async () => ({
+  setTimeout: (await import("../testing/machine-in-memory.ts")).sleep,
+}));
 
 const job = jobOnMachineInMemory();
 const lostStarts = () => lostStartsOfFolder(job.dir);

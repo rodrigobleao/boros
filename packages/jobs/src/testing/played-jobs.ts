@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { PAUSE_BEFORE_SECOND_LOOK_MS } from "../constants.ts";
 import { type JobCommand, startJob } from "../control.ts";
 import type { LostStart } from "../index.ts";
 import { readJson } from "../job-files.ts";
-import { jobOnMachineInMemory, table } from "./machine-in-memory.ts";
+import { jobOnMachineInMemory, sleep, table } from "./machine-in-memory.ts";
 import { textOnceWritten, waitUntil } from "./sleepers.ts";
 
 const PLAYS_JOB = fileURLToPath(new URL("./plays-job.mjs", import.meta.url));
@@ -25,6 +26,12 @@ export function signal(pid: number, name: NodeJS.Signals = "SIGKILL"): void {
 
 export const exitWasHeard = (pid: number) => waitUntil(() => !isThere(pid));
 
+export async function skipOnlyTheLongPause(ms: number): Promise<void> {
+  if (ms < PAUSE_BEFORE_SECOND_LOOK_MS) await new Promise((resolve) => setTimeout(resolve, ms));
+  const nowMs = performance.timeOrigin + performance.now();
+  vi.setSystemTime(Math.max(Date.now(), nowMs) + ms);
+}
+
 export class PlayedJobs {
   root = "";
   dir = "";
@@ -36,6 +43,7 @@ export class PlayedJobs {
     this.pids = [];
     this.showProcessesAsTheyAre();
     table.killGroup.mockImplementation((pid) => signal(pid));
+    sleep.mockImplementation(skipOnlyTheLongPause);
   }
 
   showProcessesAsTheyAre(): void {
