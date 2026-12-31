@@ -3,6 +3,7 @@ import { isolationFor, limitsOf, reportOf } from "../agent/ask-runtime.ts";
 import type { RunRequest } from "../agent/run-contract.ts";
 import { readRunTimesOfProject } from "../agent/run-times.ts";
 import { readCommentRuleOfTrunkGuide } from "../briefs/comment-rule.ts";
+import { briefSessionThatOnlyReads } from "../briefs/past-limit-told.ts";
 import { listHeldGates } from "../gates/gate-request.ts";
 import { failedAttempts, refusalsOf } from "../log/history.ts";
 import { planningOutcomeOf } from "../planning/carry-out-planning.ts";
@@ -48,7 +49,7 @@ async function requestOf(
     attempt: FIRST_ATTEMPT,
     route: effect.route,
     instructions: intent,
-    brief: { opening },
+    ...briefSessionThatOnlyReads(opening, effect),
     limits,
     isolation: isolationFor(app, project),
     environment: project.environment,

@@ -16,6 +16,7 @@ import {
 } from "../agent/ask-runtime.ts";
 import { reportPartOfBorosNamedIn } from "../agent/part-of-boros-answer.ts";
 import type { RunEnding, RunRequest } from "../agent/run-contract.ts";
+import { briefSessionThatOnlyReads } from "../briefs/past-limit-told.ts";
 import { listHeldGates } from "../gates/gate-request.ts";
 import { failedAttempts } from "../log/history.ts";
 import type { Application, PendingEffect } from "../ports.ts";
@@ -86,7 +87,7 @@ async function requestOf(
     attempt: effect.attempt,
     route: effect.route,
     instructions,
-    brief: { opening },
+    ...briefSessionThatOnlyReads(opening, effect),
     limits: limitsOf(app),
     isolation: isolationFor(app, project),
     environment: project.environment,

@@ -181,7 +181,6 @@ export const RunRequestSchema = z
     /** The step as it was planned. A runtime without a model reads this instead of the brief. */
     instructions: z.string().min(1),
     brief: BriefSchema,
-    /** The session of the last run of the step, when there is one to pick up. */
     session: SessionRefSchema.optional(),
     limits: RunLimitsSchema,
     isolation: IsolationSchema,

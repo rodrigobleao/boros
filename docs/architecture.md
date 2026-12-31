@@ -2175,7 +2175,9 @@ The next `StartWork` takes the same work up again under a new ask, at the same s
 The state keeps the session in `sessionLeft`, and the effect that asks for the same work again names it in `session`; an effect written before and work that starts anew name none.
 The session also goes on when the runtime put the same work off, and when the work was cancelled and taken up again; an answer, a failure, a request called invalid and any other work drop it.
 A stream that is taken up after it gave its place waits for the scheduler again, as before the cancel.
-Nothing gives this command yet, and the application does not yet pass the session of these five on to a runtime.
+When the effect names a session, the application names it in the request of the run too, and the brief has a follow-up for it: it was cut short to make room, nothing it did was judged, and it goes on and answers in the form that was asked.
+The opening stays the whole brief, since a session that can no longer be found starts over in a new one; what the session may touch is what it was, and an effect with no session makes the request of a first one.
+Nothing gives this command yet, and the reports of these five do not yet name the session they left, so no effect names one yet.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.

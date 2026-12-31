@@ -9,6 +9,7 @@ import {
   reportOf,
 } from "../agent/ask-runtime.ts";
 import type { RunEnding, RunRequest } from "../agent/run-contract.ts";
+import { briefSessionThatOnlyReads } from "../briefs/past-limit-told.ts";
 import type { Application, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import {
@@ -83,15 +84,17 @@ async function requestAnalysis<Read>(
   effect: AskOfAnalyst,
   question: QuestionToAnalyst<Read>,
 ): Promise<RunRequest> {
+  const workspace = await app.workspaces.locate(project, stream);
+  const opening = question.writeBrief(await readWorkForAnalyst(app, project, stream));
   return {
     run: { stream, id },
     purpose: "analyze",
-    workspace: await app.workspaces.locate(project, stream),
+    workspace,
     step: effect.step,
     attempt: effect.attempt,
     route: effect.route,
     instructions: effect.instructions,
-    brief: { opening: question.writeBrief(await readWorkForAnalyst(app, project, stream)) },
+    ...briefSessionThatOnlyReads(opening, effect),
     limits: limitsOf(app),
     isolation: isolationFor(app, project),
     environment: project.environment,

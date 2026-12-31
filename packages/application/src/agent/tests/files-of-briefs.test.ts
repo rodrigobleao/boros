@@ -37,14 +37,9 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
     "review",
     [
       stepText("review"),
-      ...inApplication(
-        "review/carry-out-review",
-        "review/review-brief",
-        "briefs/part-told",
-        "review/change-since-approval-told",
-        "briefs/comment-rule",
-      ),
-      ...inApplication("briefs/design-notes", "briefs/findings-told", "agent/run-contract"),
+      ...inApplication("review/carry-out-review", "review/review-brief", "briefs/part-told"),
+      ...inApplication("review/change-since-approval-told", "briefs/comment-rule", "briefs/design-notes"),
+      ...inApplication("briefs/findings-told", "briefs/past-limit-told", "agent/run-contract"),
       inKernel("plan/run"),
       ...ASK_FOR_PART_OF_BOROS,
       ...inApplication("agent/ask-runtime"),
@@ -84,6 +79,7 @@ const ROWS: readonly (readonly [string, readonly string[]])[] = [
       ),
       ...inApplication(
         "briefs/done-by-boros",
+        "briefs/past-limit-told",
         "agent/run-times",
         "briefs/run-times-told",
         "planning/plan-answer",

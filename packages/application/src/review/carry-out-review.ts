@@ -27,6 +27,7 @@ import {
 } from "../agent/run-contract.ts";
 import { readCommentRuleOfTrunkGuide } from "../briefs/comment-rule.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
+import { briefSessionThatOnlyReads } from "../briefs/past-limit-told.ts";
 import { listHeldGates } from "../gates/gate-request.ts";
 import { changedNothing, lastFindings, lastReviewRefusal } from "../log/history.ts";
 import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
@@ -149,7 +150,7 @@ async function requestOf(
     attempt: effect.round,
     route: effect.route,
     instructions: opening,
-    brief: { opening },
+    ...briefSessionThatOnlyReads(opening, effect),
     limits: limitsOf(app),
     isolation: isolationFor(app, project),
     environment: project.environment,

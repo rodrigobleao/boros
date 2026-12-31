@@ -272,6 +272,14 @@ describe("a run with Claude Code", () => {
     await new ClaudeRuntime({ startSession: reviewing.startSession }).start(review);
     expect(reviewing.started[0]?.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
 
+    const goingOn = sessionsThatSay([init, result()]);
+    await new ClaudeRuntime({ startSession: goingOn.startSession }).start({ ...review, session: SESSION });
+    expect(goingOn.started[0]?.options).toMatchObject({
+      resume: SESSION,
+      systemPrompt: { type: "preset", preset: "claude_code" },
+    });
+    expect(goingOn.started[0]?.options.systemPrompt).not.toHaveProperty("append");
+
     const planning = sessionsThatSay([init, result()]);
     await new ClaudeRuntime({ startSession: planning.startSession }).start({ ...request, purpose: "plan" });
     expect(planning.started[0]?.options.systemPrompt).toMatchObject({

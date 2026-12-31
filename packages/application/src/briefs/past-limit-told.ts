@@ -1,4 +1,5 @@
 import type { Feedback } from "@boros/kernel";
+import type { RunRequest } from "../agent/run-contract.ts";
 import type { FailedAttempt } from "../log/history.ts";
 
 type FeedbackPastLimit = Extract<Feedback, { kind: "past_limit" }>;
@@ -30,6 +31,17 @@ const RUN_ONLY_WHAT_TELLS = "Run only what tells you whether what you still chan
 
 const EARLIER_RUNS =
   "Earlier runs of this step that passed the time limit and were stopped, the oldest first:";
+
+const GO_ON_AFTER_MAKING_ROOM =
+  "Your session was cut short to make room for other work, and nothing you did was judged. Go on from where you stopped, and answer in the form that was asked.";
+
+export function briefSessionThatOnlyReads(
+  opening: string,
+  { session }: Pick<RunRequest, "session">,
+): Pick<RunRequest, "brief" | "session"> {
+  if (session === undefined) return { brief: { opening } };
+  return { brief: { opening, followUp: GO_ON_AFTER_MAKING_ROOM }, session };
+}
 
 export function describeEndOfRunPastLimit(timeWentTo: TimeWentTo): string {
   return `${STOPPED_PAST_LIMIT}, and ${WHERE_ITS_TIME_WENT[timeWentTo]}`;
