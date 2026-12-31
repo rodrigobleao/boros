@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { PolicySchema } from "../../policy/policy.ts";
-import { isPatternToCome, PathPatternSchema, pathOfPattern } from "../path-pattern.ts";
+import {
+  isPatternToCome,
+  listPathsToCome,
+  PathPatternSchema,
+  pathOfPattern,
+  pathPatternSchemaOf,
+} from "../path-pattern.ts";
 import { MAX_CHANGED_PATH_CHARS, RiskSchema } from "../risk.ts";
 
 const LONGEST = "a".repeat(MAX_CHANGED_PATH_CHARS);
@@ -43,6 +50,19 @@ describe("a pattern with its optional mark", () => {
     const marked = PathPatternSchema.parse({ path: "apps/shop/**", toCome: true });
     expect(pathOfPattern(marked)).toBe("apps/shop/**");
     expect(isPatternToCome(marked)).toBe(true);
+  });
+
+  it("is listed by its path among those to come only when it is marked", () => {
+    const patterns = ["a.lock", { path: "b.lock", toCome: true }, "c.lock", { path: "d.lock", toCome: true }];
+    expect(listPathsToCome(z.array(PathPatternSchema).parse(patterns))).toEqual(["b.lock", "d.lock"]);
+  });
+
+  it("is held to the rule of the text that a setting gives it, with the mark and without", () => {
+    const schema = pathPatternSchemaOf(z.string().max(3));
+    for (const path of ["abc", "abcd"]) {
+      expect(schema.safeParse(path).success).toBe(path === "abc");
+      expect(schema.safeParse({ path, toCome: true }).success).toBe(path === "abc");
+    }
   });
 
   it("says the two forms it may have when it has neither", () => {

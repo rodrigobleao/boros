@@ -2182,6 +2182,7 @@ The event that grants that attempt, or that asks an analyst when none is left, k
 A file that a program makes and that the setup of the project makes again, such as a lock file, is not one for an agent to settle line by line: the project names those in `generated`, by their paths from the root of the repository, and when one of them clashes it takes the version of the trunk, or is removed when the trunk removed it.
 It is not left marked: the agent is told which were taken and the commands of the setup that make them, and makes it again if its work changed what the file is made from.
 A generated file that did not clash keeps what git made of the two.
+A path of `generated` may be marked `toCome: true`, for a file that does not exist yet: reading the project file takes the mark off, so everyone who uses `generated` has plain paths, and keeps the marked ones in `generatedToCome` of the project that was read.
 Then the stream goes its whole way again: its gates, its commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk.
 It stops only when that step has no attempt left and its analyst says stop or gives no answer, as "A step that keeps failing" says.
 
@@ -2278,6 +2279,7 @@ An agent writes only in its workspace and in the folders the policy adds.
 A policy may not add the home of the user or a folder that holds it, nor a folder that is, holds or lies in a path that the isolation denies to read or protects, the repositories of the projects that boros serves included.
 Such a policy is refused when it is read, whether by a boros that starts or by `boros doctor`, with a message that names the folder and the home or the path that it would open.
 Names are compared there, with `~` read as the home and `..` as the folder above, and a relative name is read both from the folder where boros was started and from a workspace, as the sandbox reads it; where a link leads is not looked at: a folder that is not there yet may be added, and so may one inside the home, such as a cache.
+A path of `writablePaths`, `readablePaths`, `deniedReadPaths` or `protectedPaths` may be marked `toCome: true` in the policy file, and is opened, denied or protected just the same: `readWrittenIsolation`, in `packages/cli/src/installation/written-isolation.ts`, takes the marks off before the isolation is judged, and the settings keep the marked paths of each list in `isolationToCome`.
 Outside the workspace its commands read the system, those folders, the installation of the Node that runs boros and what the policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them.
 It never reads the keys and tokens of the machine, private folders, or the database of boros and its backups, whatever is opened.
 Its commands reach only the hosts the policy allows, and use no port of the machine unless the policy opens them.

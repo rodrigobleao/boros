@@ -55,12 +55,7 @@ export {
   type PartOfBoros,
   PartOfBorosSchema,
 } from "./plan/part-of-boros.ts";
-export {
-  isPatternToCome,
-  type PathPattern,
-  PathPatternSchema,
-  pathOfPattern,
-} from "./plan/path-pattern.ts";
+export * from "./plan/patterns-of-settings.ts";
 export { type Place, PlaceSchema } from "./plan/place.ts";
 export {
   type After,
@@ -134,11 +129,6 @@ export {
 } from "./plan/run.ts";
 export { changedPathsOutsideStep, MAX_NAMED_OUTSIDE_PATHS, type Outside } from "./plan/step-paths.ts";
 export { type UnnoticedChanges, UnnoticedChangesSchema } from "./plan/unnoticed.ts";
-export {
-  listWrittenRiskPatterns,
-  type RiskPatternSetting,
-  type WrittenRiskPattern,
-} from "./plan/written-risk-patterns.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export type { Forecast, MergedStream } from "./policy/forecast.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
