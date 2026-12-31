@@ -32,6 +32,7 @@ import {
 import { z } from "zod";
 import { keepChecksOnTrunksIn } from "./checks-on-trunks.ts";
 import { keepFactsOfPlacesIn } from "./facts-of-places.ts";
+import { insertInstallationRecord } from "./installation-records.ts";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { keepOrdersToHoldBackIn } from "./orders-to-hold-back.ts";
@@ -178,10 +179,7 @@ class SqliteTransaction
   }
 
   recordInstallation(record: InstallationRecord): void {
-    const name = record.kind === "updateRefused" ? record.tried : null;
-    this.db
-      .prepare("insert into installation_records (kind, name, body) values (?, ?, ?) on conflict do nothing")
-      .run(record.kind, name, JSON.stringify(record));
+    insertInstallationRecord(this.db, record);
   }
 
   installationRecords(): InstallationRecord[] {

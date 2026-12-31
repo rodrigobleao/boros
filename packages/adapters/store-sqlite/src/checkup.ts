@@ -25,7 +25,7 @@ type Seen = { readonly version: number; readonly unwhole?: readonly string[] };
  * What quick_check says is wrong with a database: nothing when it is whole. A page so damaged that the
  * check cannot go on makes it fail, and what it failed with is what is wrong.
  */
-function unwholeOf(database: DatabaseSync): string[] {
+export function findWhatIsNotWhole(database: DatabaseSync): string[] {
   try {
     return database
       .prepare("pragma quick_check")
@@ -41,7 +41,7 @@ function seenAt(path: string): Seen {
   const database = openWithoutWriting(path);
   try {
     const version = VersionRowSchema.parse(database.prepare("pragma user_version").get()).user_version;
-    return version > SCHEMA_VERSION ? { version } : { version, unwhole: unwholeOf(database) };
+    return version > SCHEMA_VERSION ? { version } : { version, unwhole: findWhatIsNotWhole(database) };
   } finally {
     database.close();
   }

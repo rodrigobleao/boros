@@ -1,3 +1,13 @@
 export { DatabaseCheckup } from "./checkup.ts";
+export {
+  type CopyOfUpdate,
+  type CopyOfUpdateSought,
+  findCopyOfUpdate,
+  type MoveToGiveUp,
+  type WhyNoCopyOfUpdate,
+} from "./copy-of-update.ts";
+export { listFilesOfEveryStore } from "./files-beside-database.ts";
+export { describeWhatWouldBeLost } from "./lost-by-way-back.ts";
 export { readOpenTroublesWithoutWriting } from "./read-open-troubles.ts";
 export { SqliteStore } from "./sqlite-store.ts";
+export { type EndOfPuttingCopyInPlace, putCopyInPlace } from "./way-back.ts";
