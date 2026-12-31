@@ -905,13 +905,13 @@ When that number falls under the streams whose work is under way, each keeps its
 How many are open, from the readings of the machine and between a lowest and a highest number, is the rule of `keepPlacesAfterReading`, in `packages/kernel/src/scheduling/open-places.ts`; nothing reads the machine or obeys that rule yet.
 
 The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
-A stream is in the line while it is `integrating`, `proving` or `reverifying`: it joins at the event that brings it to one of the three from any other status, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end, or among the urgent ones when it is urgent.
+A stream is in the line while it is `integrating`, `proving` or `reverifying`, or `checking` for a round that it owes before the trunk: it joins at the event that brings it to one of the four from any other, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end, or among the urgent ones when it is urgent.
 The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, unless the caller says that it came back after it waited outside the line, then the one whose integration the caller says is under way, then the urgent ones in the order they were created, then the one ready at the earliest instant, then the one created first.
 An urgent stream so stands right behind the one whose entry is under way, which is never disturbed, and before every one whose entry did not begin; with none urgent the line is the one it was before there was urgency.
 Which streams are urgent the caller says too: the work loop and `boros status` both take them from the one reading that "Stopping a stream, and taking it up again" describes.
 A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
 Only the first of each line is put on top of the trunk and checked there.
-The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, and its `RunGates` whose purpose is `entry`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
+The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, its `RunGates` whose purpose is `entry`, and its `AwaitChecks` that says a round owed, told under "Checks that run where the remote is", and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
 A stream whose way in waits for a check that refuses the trunk by itself is out of the line while it waits, so the ones behind it, which may hold the mend, enter before it.
 When that stream also waits for its unheld gates, their round does not start meanwhile and takes no place, and one already under way ends, holds its place until then, and its answer counts.
@@ -934,6 +934,8 @@ A round at the forge is never cancelled to make room: the rule has no such answe
 `readLineOfRounds`, in `packages/application/src/gates/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
 A round that waits for a refused trunk, or for its next try after a failure, is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream.
 Nothing calls `readLineOfRounds` or `chooseRoundsToSendNow` yet, so every round is still sent as soon as it is asked.
+
+A stream that waits at the trunk for the round it owes keeps its turn there too, though it holds no place: its log goes on from its integration, so none behind it moves the trunk of boros under it.
 
 The integration of a stream may answer that one last round of gates is due before it enters the trunk.
 The kernel does not know the gates of a project, so it takes that from the answer: `ReportIntegration` says `gates_next`, the log says `EntryGatesAwaited`, and the stream waits in the status `proving`, with the head it had, for a `RunGates` whose purpose is `entry`.
@@ -975,7 +977,7 @@ The round runs on this machine, so a stream that waits for it holds a place.
 
 The kernel can also have that round and the checks at the remote under way at the same time, for a stream that was put on top of the trunk and is judged anew there.
 `ReportLocalGatesPassed` says so in `entryGatesNext`: a stream that is `reverifying` then records `ChecksAwaited` for the integration and `EntryGatesAwaited` together, and asks for `AwaitChecks` and for the `RunGates` of the entry at once, both about its one head.
-Without the field, and for the gates of a step, only the checks are awaited. The work loop carries out both rounds of such a stream at once, but nothing sends the field yet, so no stream is given two.
+Without the field, for the gates of a step, and for a stream that owes a round of the remote, only the checks are awaited. The work loop carries out both rounds of such a stream at once, but nothing sends the field yet, so no stream is given two.
 
 - A report counts only under a number that the stream waits on: any other is the second delivery of a report, or is of work that the stream stopped waiting for.
   Each new ask gets a number that none before it had.
@@ -1609,12 +1611,25 @@ How many lines there are is told first: more than 20 are `too_many_lines` also w
 A refusal of the whole change that carries the field and counts, in its own round or in the one after a rebase, is recorded with the way that its mend goes, in an event between `GatesFailed` and what the ladder gives.
 `ShortMendOpened` holds the commit that was refused and the lines, when these are no more than `gates.shortMendLines` of the policy: a whole number from 0 to 20, 5 when left out, and 0 turns it off.
 Otherwise `MendWent` says the way `whole` and why: `turned_off`, which is told before any other reason, `too_many_lines`, with how many and the limit, `not_alone` or `unreadable`.
-A refusal without the field records neither.
+A refusal without the field records neither, but for one of the round that an earlier short mend left owed, told below: it always records `MendWent` with `round_owed`, before any other reason.
 The stream keeps the open mend in `openMend` through the tries, a rescue, a park and an answer of its analyst, until the gates of this machine pass, a new plan replaces the work, or the whole change is refused again, by the last gates before the trunk too.
 The report that these gates passed may say in `mendWent` how the open mend went, and the decision records it as `MendWent` before the event of the pass.
 It is `short`, which only a `ReportGates` of a step may say, or `whole` with why: `not_only_tests`, `loosens_test`, `still_unnoticed` or `could_not_be_tried`.
 With no mend open that word counts for nothing, and a pass that says nothing of an open mend closes it without the event.
-Neither event changes the rung, the attempt, the feedback or what comes next, no report fills `mendWent` yet, and the command is not run.
+Neither event changes the rung, the attempt or the feedback, no report fills `mendWent` yet, and the command is not run.
+
+A mend that went `short` puts one round of the remote off, and the state keeps the debt in `owedRound`.
+The seal that follows it records no `ChecksAwaited`, though its report says `checksNext`, and the change is assessed and reviewed at once; every later seal is followed by its whole round as any other.
+The debt stays until the stream is merged: a review that sends the change back, a park, a word of the owner, a clash and a rebase leave it as it is.
+Every `Integrate` of such a stream says `roundOwed`, and `packages/application/src/service/integrate-change.ts` then asks `integrate` to let in only files that passed the checks at the remote.
+While they have not passed, no unheld gate runs and no record of the change is opened, since both are for a change that the remote judged.
+When `integrate` answers `round_owed`, `ReportIntegration` says so, the log says `OwedRoundAwaited`, and the stream waits in the status `checking`, whose `oncePassed` is then `trunk`, for an `AwaitChecks` that says `roundOwed`.
+What is judged is the last commit of its branch, a seal or a rebase, without what was written in the folder since.
+A round that passes sends the stream back to the trunk, with no other assessment or review, and a trunk that moved meanwhile rebases it, as any.
+A refusal that counts is told to the next run as one of the whole change, that mend opens no short way, whatever the refusal tells of its lines, and the next review counts its rounds anew.
+The same holds when the remote refuses such a stream on top of a trunk that moved, but for what the run is told, which is what a rebase that broke the work says.
+A project that stopped naming checks owes nothing: its order to `integrate` asks for no passed files, and a round that was awaited passes with the gates alone.
+A log written before `MendWent` owes nothing either.
 
 A check has two times, both under `checks` in the project file, so that the queue of the forge is not charged to the work.
 `timeoutMinutes` is the time it has to end, counted from the moment the forge says that it started, however short a time boros has waited.
@@ -1626,7 +1641,7 @@ While no check is past its time the wait goes on, also when another refused the 
 Once one is, a check that refused the work is answered first, then one past its time since its start, and last one that was never started.
 The boros after one that died counts anew what is counted from a look, and not what is counted from a start that the forge says.
 
-A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review.
+A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review, but for a mend that went the short way, which is judged there after its review and before the trunk.
 After every rebase the gates of this machine run, and the remote is asked again only when the rebase changed the files.
 It is asked then about one stream of a project at a time, the first of the line to enter the trunk, so its answer is still about the trunk that the stream enters; about the whole change, before the review, it is asked for all streams side by side.
 So no change of a project that names checks enters the trunk before the remote passed its files.
@@ -1656,7 +1671,7 @@ Nothing gives the command yet.
 
 The report of a seal says, in `checksNext`, that the checks of the whole change are next, whenever the project names checks.
 After the seal of the last step such a stream waits for those checks, in the status `checking`, and its change is assessed, and so reviewed, only once they passed.
-The seal of any other step goes on as if nothing was said, and a last seal that says nothing, as every one in a log written before the field, goes straight to the assessment.
+The seal of any other step goes on as if nothing was said, as does the seal after a mend that went the short way, and a last seal that says nothing, as every one in a log written before the field, goes straight to the assessment.
 A refusal that is not certain asks those checks again and runs no gate of this machine again: the sealed commit already passed them.
 A forge repeats its first answer about a commit that it judged, so the sealed commit is sent only the first time: asked again after a refusal, or once the stream is taken up again, the same files go as a new commit, made from the workspace after it is cleared back to the seal, and the same effect asked again after a crash sends the same one.
 One that counts leaves a committed change to repair, as "A step that keeps failing" says, and its attempts go on from those of the last step.
@@ -2910,7 +2925,7 @@ Everything boros knows is in the store, so the process may be killed and started
   They are compared right before the trunk moves, after it was read from the remote, with the ones that boros keeps as passed for that stream, by their content and not by their commit.
   When they are not those, it answers `round_owed`, and the trunk, its remote and the branch of the stream stay as they were.
   A stream that the trunk left behind is put on top of it or clashes first, and one that the trunk holds already merged, so neither is answered that a round is owed.
-  An order given so puts nothing in the trunk of the remote but a stream that enters, with what the trunk of boros holds under it; no use case gives one yet.
+  An order given so puts nothing in the trunk of the remote but a stream that enters, with what the trunk of boros holds under it; a stream that owes a round, told under "Checks that run where the remote is", gets it so.
 
 - A git that boros started may still be at work a moment after boros died, beside the boros that took its place.
   So boros gives git no work that goes on for long with a state of its own.

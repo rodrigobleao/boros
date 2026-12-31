@@ -17,7 +17,7 @@ import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
-import { isFirstWaitForSealedCommit, lastSealedCommit } from "./sealed-commit.ts";
+import { isFirstWaitForBranchCommit, lastCommitOfBranch } from "./sealed-commit.ts";
 import {
   describeRedTrunk,
   findRedTrunkUnderRefusal,
@@ -194,13 +194,13 @@ async function chooseSealedChangeForRemoteChecks(
   { stream, id }: PendingEffect,
   { history, renewedAs }: RoundOfRemoteChecks,
 ): Promise<CommitsForRemoteChecks> {
-  const sealed = lastSealedCommit(history);
-  if (sealed === undefined) throw new Error(`No step of the stream ${stream} is sealed.`);
-  if (renewedAs === undefined && isFirstWaitForSealedCommit(history, sealed))
-    return { judged: sealed, sent: sealed };
+  const committed = lastCommitOfBranch(history);
+  if (committed === undefined) throw new Error(`No step of the stream ${stream} is sealed.`);
+  if (renewedAs === undefined && isFirstWaitForBranchCommit(history, committed))
+    return { judged: committed, sent: committed };
   // why: files that were written in the workspace after the seal are in no commit that enters the trunk; held by "holds the sealed files alone, and is another one each time, whatever was written in the workspace since"
   await app.workspaces.prepare(project, stream);
-  return { judged: sealed, sent: await app.workspaces.renewCandidate(project, stream, renewedAs ?? id) };
+  return { judged: committed, sent: await app.workspaces.renewCandidate(project, stream, renewedAs ?? id) };
 }
 
 export async function nameStepsThatWroteRefusedLines(

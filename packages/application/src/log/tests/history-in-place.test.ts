@@ -49,6 +49,7 @@ const eventsThatEndNoSession = [
   { type: "ProcessesEnded", work: "gates", effect: "effect-7", count: 2 },
   { type: "WorkStartLost", work: "run", effect: "effect-7", ending: { kind: "not_known" } },
   { type: "EntryGatesAwaited" },
+  { type: "OwedRoundAwaited" },
   { type: "StreamRebased", head },
   { type: "StreamMerged", commit: head },
   { type: "ChangeRecorded", record: { address: "https://forge.test/shop/pull/7", number: 7 } },

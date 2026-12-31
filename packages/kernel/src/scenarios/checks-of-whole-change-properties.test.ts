@@ -4,10 +4,12 @@ import type { Plan } from "../plan/plan.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import type { StreamCommand } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { isOwedRoundAwaited } from "../state/evolution.ts";
 import { isOver, isUnfinished, type StreamState, wantsPlace } from "../state/state.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { addressed, effectsOfTurn, saidStop } from "../testing/telling.ts";
 import { answers, apply, askOf, instantAt, lastState, type Turn, walk } from "../testing/walk.ts";
+import { leaveOutEventsOfMends } from "../testing/walk-mends.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const ENOUGH_WALKS_TO_REFUSE_A_CHANGE = { numRuns: 300 };
@@ -26,6 +28,10 @@ function whatLastSealLeaves(left: LastSeal, event: StreamEvent): LastSeal {
 
 function saysChecksAreNext(command: StreamCommand): boolean {
   return command.type === "ReportSeal" && command.checksNext === true;
+}
+
+function isAfterShortMend(state: StreamState): boolean {
+  return state.status === "sealing" && state.owedRound === "put_off_at_next_seal";
 }
 
 function sealSayingNothingOfChecks(command: StreamCommand): StreamCommand {
@@ -88,13 +94,13 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
     expect(seen).toEqual(new Set(["said nothing", "checks passed"]));
   });
 
-  it("are asked for by every last seal that says so, and by no other seal", async () => {
+  it("are asked for by every last seal that says so, but for the one after a short mend, and by no other seal", async () => {
     const asked = new Set<boolean>();
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         const turns = walk(steps, limits, picks, true);
         for (const turn of sealsOfLastStep(turns)) {
-          const isAsked = saysChecksAreNext(turn.command);
+          const isAsked = saysChecksAreNext(turn.command) && !isAfterShortMend(turn.before);
           asked.add(isAsked);
           expect(turn.after.status).toBe(isAsked ? "checking" : "assessing");
           expect(effectsOfTurn(turn).map(({ kind }) => kind)).toEqual([
@@ -126,8 +132,9 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
           const taken = apply(cancelled, { type: "ResumeStream" }, limits);
           const kept = { ...after, letIn: undefined, partOfBoros: undefined, wasRequestCalledInvalid: false };
           expect(taken.after).toEqual({ ...kept, ask: after.ask + 1 });
+          const owed = isOwedRoundAwaited(after) ? { roundOwed: true } : {};
           expect(effectsOfTurn(taken)).toEqual([
-            { kind: "AwaitChecks", purpose: "change", ask: after.ask + 1 },
+            { kind: "AwaitChecks", purpose: "change", ...owed, ask: after.ask + 1 },
           ]);
         });
       }),
@@ -147,7 +154,8 @@ describe("the checks of a whole change, whatever else happens to its stream", ()
         const triesAndRescue = limits.maxAttemptsPerStep + (limits.routes.rescue ? 1 : 0);
         expect(refusals.length).toBeLessThanOrEqual(triesAndRescue);
         refused += refusals.length;
-        for (const { events } of refusals) {
+        for (const { events: everyEvent } of refusals) {
+          const events = leaveOutEventsOfMends(everyEvent);
           expect(events[0]).toMatchObject({ type: "GatesFailed", purpose: "change" });
           expect(["StepRetryGranted", "AnalystAskedAtLadderEnd"]).toContain(events[1]?.type);
           if (events[1]?.type !== "StepRetryGranted") continue;

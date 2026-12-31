@@ -25,6 +25,7 @@ import {
   refusedByGate,
   refusedForGood,
   resume,
+  roundOwed,
   sealed,
   start,
 } from "../../testing/telling.ts";
@@ -228,6 +229,7 @@ describe("the first of the line", () => {
     ["ChangeRecorded", [], recorded],
     ["StreamRebased", [], rebased],
     ["EntryGatesAwaited", [], gatesNext],
+    ["OwedRoundAwaited", [], roundOwed],
     ["ChecksAwaited", backOnTopOfTheTrunk, passedHere],
     ["GatesAskedAgain", backOnTopOfTheTrunk, refusedByGate],
     ["GatesPassed", backOnTopOfTheTrunk, passed],

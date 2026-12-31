@@ -4,7 +4,8 @@ import { roundAnsweredBy } from "../state/decision.ts";
 import { isUnheldRoundAwaited, isUnheldRoundBesideChecks } from "../state/evolution.ts";
 import { lastNumberGiven } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
-import { gatesReportsAt, lastGatesReportsAt } from "./walk-conditions.ts";
+import { gatesReportsAt } from "./walk-conditions.ts";
+import { lastGatesReportsAt } from "./walk-integration.ts";
 
 type Reverifying = Extract<StreamState, { status: "reverifying" }>;
 type CommitsOfTurn = { readonly commit: CommitId; readonly trunk: CommitId };

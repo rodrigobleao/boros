@@ -18,7 +18,7 @@ import type { StreamEvent } from "../state/events.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Assessed, LetIn } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
-import { openShortMendUnlessRefused } from "./decide-mend.ts";
+import { sayHowMendOfRefusalGoes } from "./decide-mend.ts";
 import {
   askedAgain,
   copyTrunkUnderWhenNamed,
@@ -238,7 +238,7 @@ export function onGatesOfCommittedChange(
       ...copyTrunkUnderWhenNamed(outcome),
       ...copyUnnoticedChangesWhenTold(outcome),
     },
-    ...openShortMendUnlessRefused(state, outcome, policy),
+    ...sayHowMendOfRefusalGoes(state, outcome, policy),
     ...takeNextRung(state, policy, { kind: refusedAs, ...refused }),
   ]);
 }
@@ -268,6 +268,8 @@ export function onIntegrationReport(
     }
     case "gates_next":
       return accept([{ type: "EntryGatesAwaited" }]);
+    case "round_owed":
+      return accept([{ type: "OwedRoundAwaited" }]);
   }
 }
 

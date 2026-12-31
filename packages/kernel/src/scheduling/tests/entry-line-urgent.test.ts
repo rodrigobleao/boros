@@ -15,6 +15,7 @@ import {
   passed,
   ran,
   rebasedAs,
+  roundOwed,
   sealed,
   start,
 } from "../../testing/telling.ts";
@@ -54,6 +55,11 @@ describe("an urgent stream in the line to the trunk", () => {
     expect(orderOf([early, middle, late], idsOf(late), { underWay })).toEqual(["middle", "late", "early"]);
     const streams = [early, onTopOfTrunk(middle), late];
     expect(orderOf(streams, idsOf(late))).toEqual(["middle", "late", "early"]);
+  });
+
+  it("does not overtake one that waits at the trunk for the round it owes", () => {
+    const owing = tellStreamAt(TEST_POLICY, early, 90, roundOwed);
+    expect(orderOf([owing, middle, late], idsOf(late))).toEqual(["early", "late", "middle"]);
   });
 
   it("goes before one that came back after it waited outside the line, whose entry did not begin again", () => {

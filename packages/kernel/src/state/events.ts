@@ -249,6 +249,7 @@ const changeEventsUpToTheMerge = [
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("EntryGatesAwaited") }),
+  z.object({ type: z.literal("OwedRoundAwaited") }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
 ] as const;

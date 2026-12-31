@@ -69,6 +69,12 @@ export function leaveUnheldRoundAlone(
   return { ...progressWithoutStatusFields(state), status: "proving", head: state.head, doubts };
 }
 
+export function isOwedRoundAwaited(
+  state: StreamState,
+): state is StateIn<"checking"> & { readonly oncePassed: "trunk" } {
+  return state.status === "checking" && state.oncePassed === "trunk";
+}
+
 type ChecksAwaitedNow = { readonly purpose: PurposeReachingRemote; readonly ask: number };
 
 export function findChecksAwaitedBy(state: StreamState): ChecksAwaitedNow | undefined {
@@ -85,7 +91,7 @@ export function findChecksAwaitedBy(state: StreamState): ChecksAwaitedNow | unde
  * changed the same lines first, the stream goes back to an agent with all of it.
  */
 export function towardsTheTrunk(
-  state: StateIn<"assessing" | "reviewing" | "reverifying" | "proving">,
+  state: StateIn<"checking" | "assessing" | "reviewing" | "reverifying" | "proving">,
 ): StreamState {
   return { ...progressWithoutStatusFields(state), status: "integrating", head: state.head };
 }

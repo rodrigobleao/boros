@@ -3,10 +3,14 @@ import { shortCommitShown } from "./history-words.ts";
 
 const CHECKS_AT_REMOTE = "the checks at the remote";
 
-type ChecksNext = Extract<StoredEvent["body"], { type: "ChecksAwaited" | "EntryGatesAwaited" }>;
+type ChecksNext = Extract<
+  StoredEvent["body"],
+  { type: "ChecksAwaited" | "EntryGatesAwaited" | "OwedRoundAwaited" }
+>;
 
 export function describeChecksThatAreNext(event: ChecksNext): string {
   if (event.type === "EntryGatesAwaited") return "the last gates before the trunk are next";
+  if (event.type === "OwedRoundAwaited") return `${CHECKS_AT_REMOTE} that a short mend put off are next`;
   return event.purpose === "change"
     ? "every step is sealed, the checks at the remote of the whole change are next"
     : `gates of this machine passed (${event.purpose}), ${CHECKS_AT_REMOTE} are next`;

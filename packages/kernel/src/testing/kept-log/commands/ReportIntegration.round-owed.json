@@ -1,0 +1,7 @@
+{
+  "type": "ReportIntegration",
+  "ask": 14,
+  "outcome": {
+    "kind": "round_owed"
+  }
+}

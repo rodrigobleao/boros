@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { measureRunTimes } from "../../agent/run-times.ts";
 import { gateRefusalBehindPark } from "../../gates/gate-refusal-behind-park.ts";
 import { readWholeChangeRefusedOnceSealed } from "../../gates/refused-whole.ts";
-import { isFirstWaitForSealedCommit, lastSealedCommit } from "../../gates/sealed-commit.ts";
+import { isFirstWaitForBranchCommit, lastCommitOfBranch } from "../../gates/sealed-commit.ts";
 import { evidenceOf } from "../../improve/evidence.ts";
 import { recordTextOf } from "../../merge/change-text.ts";
 import type { StoredEvent } from "../../ports.ts";
@@ -118,8 +118,8 @@ const READINGS: Readonly<Record<string, Reading>> = {
   ],
   ending: (history) => [readings.lastEndOf(history), readings.stoppedOf(history)],
   sealedCommit: (history) => [
-    lastSealedCommit(history),
-    isFirstWaitForSealedCommit(history, lastSealedCommit(history) ?? SEALED),
+    lastCommitOfBranch(history),
+    isFirstWaitForBranchCommit(history, lastCommitOfBranch(history) ?? SEALED),
   ],
   namesToComeAfter: streamsNamedUntilFirstStart,
   rounds: (history) => listRoundsOfWork(history, { pathsOfLastSeals: new Map(), standing: new Set() }),
@@ -231,7 +231,7 @@ describe("what is read of a stream in which processes left by its work were ende
 
   it("is that it waits for the checks of its sealed commit for the first time, and for the second", () => {
     const isFirstWait = (...bodies: unknown[]) =>
-      isFirstWaitForSealedCommit(minuteByMinute(planned(), ...bodies), SEALED);
+      isFirstWaitForBranchCommit(minuteByMinute(planned(), ...bodies), SEALED);
     expect(isFirstWait(sealed, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, processesEnded, awaited)).toBe(true);
     expect(isFirstWait(sealed, awaited, startLost)).toBe(true);
@@ -242,6 +242,20 @@ describe("what is read of a stream in which processes left by its work were ende
     expect(isFirstWait(sealed, processesEnded, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited)).toBe(false);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited, processesEnded)).toBe(false);
+  });
+
+  it("is that it waits for the first time also when its round was put off to the trunk, and of the commit that a rebase made", () => {
+    const owed = { type: "OwedRoundAwaited" };
+    const rebased = { type: "StreamRebased", head: "7".repeat(40) };
+    const historyWith = (...bodies: unknown[]) => minuteByMinute(planned(), sealed, ...bodies);
+    expect(isFirstWaitForBranchCommit(historyWith(owed), SEALED)).toBe(true);
+    expect(isFirstWaitForBranchCommit(historyWith(owed, owed), SEALED)).toBe(false);
+    expect(lastCommitOfBranch(historyWith(rebased))).toBe(rebased.head);
+    expect(lastCommitOfBranch(historyWith(rebased, sealed))).toBe(SEALED);
+    expect(
+      isFirstWaitForBranchCommit(historyWith(owed, rebased, owed), CommitIdSchema.parse(rebased.head)),
+    ).toBe(true);
+    expect(lastCommitOfBranch(minuteByMinute(planned()))).toBeUndefined();
   });
 
   it("is how long it took to its merge, also when they were ended after it", () => {

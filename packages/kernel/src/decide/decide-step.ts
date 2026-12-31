@@ -21,7 +21,7 @@ import {
 import type { StreamEvent } from "../state/events.ts";
 import { findChecksAwaitedBy } from "../state/evolution.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
-import type { Progress } from "../state/progress.ts";
+import { isRoundOwed, type Progress } from "../state/progress.ts";
 import { readOutsideCause } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
 import { recordHowOpenMendWent } from "./decide-mend.ts";
@@ -214,7 +214,8 @@ export function onLocalGatesPassed(
   const went = recordHowOpenMendWent(state, mendWent);
   if (state.status === "verifying") return accept([...went, { type: "ChecksAwaited", purpose: "step" }]);
   const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration" };
-  return accept([...went, awaited, ...(entryGatesNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
+  const areBothNext = entryGatesNext && !isRoundOwed(state);
+  return accept([...went, awaited, ...(areBothNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
 }
 
 export function onChecksSent(state: StreamState, command: CommandOf<"RecordChecksSent">): Decision {
@@ -234,5 +235,6 @@ export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal"
     commit: command.commit,
     ...(outside === undefined ? {} : { outside }),
   };
-  return accept(isLastStep && checksNext ? [sealed, { type: "ChecksAwaited", purpose: "change" }] : [sealed]);
+  const areChecksNext = isLastStep && checksNext && state.owedRound !== "put_off_at_next_seal";
+  return accept(areChecksNext ? [sealed, { type: "ChecksAwaited", purpose: "change" }] : [sealed]);
 }

@@ -13,5 +13,7 @@ export function afterShortMendOpened(state: StreamState, event: EventOf<"ShortMe
 
 export function afterMendWent(state: StreamState, event: EventOf<"MendWent">): StreamState {
   const isJudged = isIn(state, "verifying") || isIn(state, "checking") || isIn(state, "reverifying");
-  return isJudged ? closeOpenMend(state) : inconsistent(state, event);
+  if (!isJudged) return inconsistent(state, event);
+  const owedRound = event.way.kind === "short" ? "put_off_at_next_seal" : state.owedRound;
+  return closeOpenMend({ ...state, owedRound });
 }

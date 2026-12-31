@@ -26,8 +26,6 @@ import {
   gatesReportsAt,
   givingPlaceAt,
   heldAt,
-  integrationReportsAt,
-  lastGatesReportsAt,
   partOfBorosNamedAt,
   runPastLimitAt,
   runsStoppedOutsideAt,
@@ -37,6 +35,7 @@ import {
   WALKED,
 } from "./walk-conditions.ts";
 import { ANOTHER_COMMIT, CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
+import { integrationReportsAt, lastGatesReportsAt } from "./walk-integration.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
 
 /**
@@ -169,7 +168,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return answers({ ...state.at, ask }, turn, plan);
     case "integrating":
       return [
-        ...integrationReportsAt(ask, turn, {
+        ...integrationReportsAt(state, turn, {
           merged: state.head,
           rebased: commitNumber(turn),
           trunk: commitNumber(turn + 1),

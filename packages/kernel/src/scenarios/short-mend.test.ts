@@ -219,8 +219,8 @@ const passedSaying = (mendWent: object) => ({ ...passed, outcome: { ...passed.ou
 describe("the report that the gates of this machine passed on a mend", () => {
   const mended = told(TEST_POLICY, inShortMend(), start, ran).after;
 
-  it.each([{ kind: "short" }, ...WHY_TRIED_MEND_WENT_WHOLE.map(whole)])(
-    "says how it went before the pass, which is as without it: %o",
+  it.each(WHY_TRIED_MEND_WENT_WHOLE.map(whole))(
+    "says that it went the whole way before the pass, which is as without it: %o",
     (way) => {
       const { events, after } = told(TEST_POLICY, mended, passedSaying(way));
       expect(events).toStrictEqual([

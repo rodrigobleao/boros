@@ -55,9 +55,8 @@ type Climbing<Failure extends Feedback> = {
 } & ReadingUnderWay &
   Progress;
 
-type WaitingForChecksOfWholeChange = {
-  readonly status: "checking";
-  readonly head: CommitId;
+type WaitingForChecksOfWholeChange = { readonly status: "checking"; readonly head: CommitId } & {
+  readonly oncePassed: "assessment" | "trunk";
 } & Doubted &
   Progress;
 

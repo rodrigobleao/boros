@@ -17,13 +17,7 @@ import { isToldToGivePlace } from "../state/decision.ts";
 import { hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
 import { canGoOnPastForecast, groundsToGoOnPastForecast } from "../state/progress.ts";
 import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, AtWork } from "../state/state.ts";
-import {
-  CLASHING_WITH_TRUNK,
-  DIAGNOSIS,
-  FINDING,
-  OUTSIDE_OF_A_STEP,
-  PARTS_OF_BOROS,
-} from "./walk-examples.ts";
+import { DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP, PARTS_OF_BOROS } from "./walk-examples.ts";
 import { mendWentAt, mendWentWholeAt, unnoticedChangesAt } from "./walk-mends.ts";
 
 // why: a walk whose runs all cost little seldom passes its forecast, and one whose runs all cost a lot does little else; held by "usually cost little, and now and then a lot"
@@ -259,36 +253,6 @@ type EndedSession = { readonly usage: RunUsage; readonly session?: string };
 
 export function endedSessionAt(turn: number): EndedSession {
   return { usage: usageAt(turn), ...(turn % 2 === 0 ? { session: `session-${turn}` } : {}) };
-}
-
-type IntegrationReport = Extract<StreamCommand, { readonly type: "ReportIntegration" }>;
-
-export function integrationReportsAt(
-  ask: number,
-  turn: number,
-  commits: { readonly merged: CommitId; readonly rebased: CommitId; readonly trunk: CommitId },
-): IntegrationReport[] {
-  const onto = turn % 3 === 0 ? {} : { onto: commits.trunk };
-  const clashing = turn % 2 === 0 ? { clashing: CLASHING_WITH_TRUNK } : {};
-  return [
-    { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: commits.merged } },
-    { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commits.rebased, ...onto } },
-    { type: "ReportIntegration", ask, outcome: { kind: "conflict", ...clashing } },
-    { type: "ReportIntegration", ask, outcome: { kind: "gates_next" } },
-  ];
-}
-
-export function lastGatesReportsAt(
-  turn: number,
-  ask: number,
-  commit: CommitId,
-  trunk: CommitId,
-): StreamCommand[] {
-  const commits = { merged: commit, rebased: commit, trunk };
-  const ofMovedTrunk = integrationReportsAt(ask, turn, commits).filter(
-    ({ outcome }) => outcome.kind === "rebased" || outcome.kind === "conflict",
-  );
-  return [...gatesReportsAt(turn, ask, commit, "checks"), ...ofMovedTrunk];
 }
 
 export function runPastLimitAt(ran: Omit<RunReport, "outcome">, turn: number): RunReport {

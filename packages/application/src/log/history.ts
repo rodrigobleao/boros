@@ -159,6 +159,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "ReviewRejected":
     case "ReviewFailed":
     case "EntryGatesAwaited":
+    case "OwedRoundAwaited":
     case "StreamRebased":
     case "StreamMerged":
     case "ChangeRecorded":

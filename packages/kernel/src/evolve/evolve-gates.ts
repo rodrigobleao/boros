@@ -6,6 +6,7 @@ import {
   from,
   inconsistent,
   isIn,
+  isOwedRoundAwaited,
   isUnheldRoundAwaited,
   isUnheldRoundBesideChecks,
   leaveUnheldRoundAlone,
@@ -72,6 +73,16 @@ function afterEntryGatesAwaited(state: StreamState, event: EventOf<"EntryGatesAw
   }));
 }
 
+function afterOwedRoundAwaited(state: StreamState, event: EventOf<"OwedRoundAwaited">): StreamState {
+  return from(state, "integrating", event, (integrating) => ({
+    ...progressWithoutStatusFields(integrating),
+    status: "checking",
+    head: integrating.head,
+    oncePassed: "trunk",
+    doubts: [],
+  }));
+}
+
 export function afterStreamRebased(state: StreamState, event: EventOf<"StreamRebased">): StreamState {
   if (!isIn(state, "integrating") && !isUnheldRoundAwaited(state)) return inconsistent(state, event);
   return {
@@ -90,6 +101,7 @@ function afterChecksAwaited(state: StreamState, event: EventOf<"ChecksAwaited">)
       ...progressWithoutStatusFields(sealed),
       status: "checking",
       head: sealed.head,
+      oncePassed: "assessment",
       doubts: [],
     }));
   }
@@ -124,7 +136,8 @@ function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): St
       refusedRound: recordRefusedRound(judged, gate),
       openMend: purpose === "step" ? judged.openMend : undefined,
     };
-    return purpose === "entry" ? { ...refused, reviewRound: 0, letIn: undefined } : refused;
+    const wasReadAlready = purpose === "entry" || isOwedRoundAwaited(judged);
+    return wasReadAlready ? { ...refused, reviewRound: 0, letIn: undefined } : refused;
   });
 }
 
@@ -167,14 +180,16 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
         movement: movementAfterRoundPassed(verifying.movement, verifying.awaits),
       }));
     case "change":
-      return from(state, "checking", event, (checking) => ({
-        ...progressWithoutStatusFields(checking),
-        status: "assessing",
-        head: checking.head,
-        flaked: checking.doubts.at(-1) ?? checking.flaked,
-        refusedRound: undefined,
-        movement: movementAfterWholeRoundPassed(checking.movement),
-      }));
+      return from(state, "checking", event, (checking) => {
+        const passed = {
+          ...checking,
+          flaked: checking.doubts.at(-1) ?? checking.flaked,
+          refusedRound: undefined,
+          movement: movementAfterWholeRoundPassed(checking.movement),
+        };
+        if (isOwedRoundAwaited(passed)) return towardsTheTrunk(passed);
+        return { ...progressWithoutStatusFields(passed), status: "assessing", head: passed.head };
+      });
     case "integration":
       return from(state, "reverifying", event, (reverifying) => {
         const passed = {
@@ -208,6 +223,7 @@ export function afterGates(
     | "GatesAskedAgain"
     | "GatesCouldNotRun"
     | "EntryGatesAwaited"
+    | "OwedRoundAwaited"
   >,
 ): StreamState {
   switch (event.type) {
@@ -223,5 +239,7 @@ export function afterGates(
       return afterGatesCouldNotRun(state, event);
     case "EntryGatesAwaited":
       return afterEntryGatesAwaited(state, event);
+    case "OwedRoundAwaited":
+      return afterOwedRoundAwaited(state, event);
   }
 }

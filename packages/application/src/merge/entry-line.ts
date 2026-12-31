@@ -25,8 +25,9 @@ function isPartOfIntegration({ effect }: PendingEffect): boolean {
   switch (effect.kind) {
     case "Integrate":
       return true;
-    case "RunGates":
     case "AwaitChecks":
+      return effect.purpose === "integration" || effect.roundOwed === true;
+    case "RunGates":
       return effect.purpose === "integration" || effect.purpose === "entry";
     default:
       return false;

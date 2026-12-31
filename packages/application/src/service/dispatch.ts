@@ -8,22 +8,21 @@ import {
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   nextEffectTryAt,
-  type Place,
   type StreamCommand,
   type StreamId,
 } from "@boros/kernel";
 import { WaitGivenUp } from "../agent/closing.ts";
 import { hasAgentBegun } from "../agent/start-of-agent.ts";
 import { type GiveUpIfPaused, giveUpLongWaitsOnPause, giveUpWhen } from "../agent/waits-under-pause.ts";
-import { answerBeforeLastGates, carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
+import { carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates } from "../gates/carry-out-gates.ts";
 import { readTrunkAfterEntry } from "../gates/read-trunk-after-entry.ts";
 import { type NextOfWaitForTrunk, settleWaitForTrunk, type WaitForTrunk } from "../gates/wait-for-trunk.ts";
-import { type CommandResult, handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
+import { handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import { carryOutSeal } from "../merge/carry-out-seal.ts";
-import { closeRecord, recordChange } from "../merge/change-record.ts";
+import { closeRecord } from "../merge/change-record.ts";
 import { recordThatIntegrationBegan } from "../merge/entry-line.ts";
 import {
   type IdsOfPauses,
@@ -44,6 +43,7 @@ import { noticeOf } from "../reports/notice.ts";
 import { carryOutReview } from "../review/carry-out-review.ts";
 import { carryOutRun } from "../runs/carry-out-run.ts";
 import { keepBeginningOfFailure } from "../shared/lines-that-hold-keys.ts";
+import { integrateChange } from "./integrate-change.ts";
 
 /**
  * How many times carrying out an effect may fail before boros gives it up and tells the stream.
@@ -118,17 +118,6 @@ async function announce(
   return undefined;
 }
 
-/**
- * Tells a stream where the record of its change is seen, so that the log holds it. It is no report:
- * the stream waits for none of it, and takes each address once however many times it is told.
- */
-function noteRecord(app: Application, pending: PendingEffect, record: Place): Promise<CommandResult> {
-  const meta = systemCommandMeta(app, pending.origin);
-  return app.store.transaction((tx) =>
-    handleCommand(app, tx, meta, pending.stream, { type: "RecordChange", record }),
-  );
-}
-
 async function assessWholeChange(app: Application, project: ProjectConfig, stream: StreamId, head: CommitId) {
   const change = await app.workspaces.changes(project, stream, head);
   return { type: "ReportChange", change: runByGates(project, withinLimits(change)) } as const;
@@ -172,16 +161,8 @@ async function carryOutEffect(
       return assessWholeChange(app, project, stream, effect.head);
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
-    case "Integrate": {
-      const beforeEntry = await answerBeforeLastGates(app, project, stream, effect.head);
-      if (beforeEntry) return { type: "ReportIntegration", outcome: beforeEntry };
-      const record = await recordChange(app, project, stream, effect.head);
-      if (record) await noteRecord(app, pending, record);
-      return {
-        type: "ReportIntegration",
-        outcome: await app.workspaces.integrate(project, stream, effect.head),
-      };
-    }
+    case "Integrate":
+      return { type: "ReportIntegration", outcome: await integrateChange(app, project, pending, effect) };
   }
 }
 

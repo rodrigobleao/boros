@@ -21,6 +21,8 @@ export function describeWhyMendWentWhole(why: WhyMendWentWhole): string {
       return "the policy turns the short way off";
     case "too_many_lines":
       return `no test noticed a wrong change at ${countWithNoun(why.count, "line")}, and the policy allows ${why.limit}`;
+    case "round_owed":
+      return "it was refused in the round that an earlier short mend left owed";
     case "not_alone":
       return "another check did not pass either";
     case "unreadable":

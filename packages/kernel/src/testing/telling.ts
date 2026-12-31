@@ -118,6 +118,7 @@ export const rebasedAs = (head: string) => ({
   ask: 0,
   outcome: { kind: "rebased", head },
 });
+export const roundOwed = { type: "ReportIntegration", ask: 0, outcome: { kind: "round_owed" } };
 export const gatesNext = { type: "ReportIntegration", ask: 0, outcome: { kind: "gates_next" } };
 
 export const diagnosed = {

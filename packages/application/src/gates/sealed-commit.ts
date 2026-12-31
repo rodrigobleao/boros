@@ -2,9 +2,10 @@ import type { CommitId } from "@boros/kernel";
 import { leaveOutEventsBesideWork } from "../log/events-left-out.ts";
 import type { StoredEvent } from "../ports.ts";
 
-export function lastSealedCommit(history: readonly StoredEvent[]): CommitId | undefined {
-  const sealed = history.findLast(({ body }) => body.type === "StepSealed")?.body;
-  return sealed?.type === "StepSealed" ? sealed.commit : undefined;
+export function lastCommitOfBranch(history: readonly StoredEvent[]): CommitId | undefined {
+  const last = history.findLast(({ body }) => body.type === "StepSealed" || body.type === "StreamRebased");
+  if (last?.body.type === "StreamRebased") return last.body.head;
+  return last?.body.type === "StepSealed" ? last.body.commit : undefined;
 }
 
 export function isSealedByBoros(history: readonly StoredEvent[], commit: CommitId): boolean {
@@ -21,10 +22,11 @@ export function isSealedByBoros(history: readonly StoredEvent[], commit: CommitI
   return sealed.has(commit);
 }
 
-export function isFirstWaitForSealedCommit(history: readonly StoredEvent[], sealed: CommitId): boolean {
+export function isFirstWaitForBranchCommit(history: readonly StoredEvent[], commit: CommitId): boolean {
   const firstWait = history.find(
     ({ body }, index) =>
-      body.type === "ChecksAwaited" && lastSealedCommit(history.slice(0, index)) === sealed,
+      (body.type === "ChecksAwaited" || body.type === "OwedRoundAwaited") &&
+      lastCommitOfBranch(history.slice(0, index)) === commit,
   );
   return firstWait === leaveOutEventsBesideWork(history).at(-1);
 }

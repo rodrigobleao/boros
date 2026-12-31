@@ -41,6 +41,9 @@ const PUT_ON_TRUNK =
 
 const LAST_GATES = "The last gates before the trunk, asked of the whole change";
 
+const OWED_ROUND =
+  "The checks at the project's remote, asked of the whole change before the trunk, since a mend by tests alone had put them off";
+
 const CHECKS_BESIDE_LAST_GATES =
   "The checks at the project's remote, asked of the whole change at the same time as the last gates before the trunk";
 
@@ -64,6 +67,8 @@ function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
       return PUT_ON_TRUNK;
     case "EntryGatesAwaited":
       return LAST_GATES;
+    case "OwedRoundAwaited":
+      return OWED_ROUND;
     case "StepRetryGranted":
       return body.feedback.kind === "conflict" ? CONFLICT : undefined;
     default:

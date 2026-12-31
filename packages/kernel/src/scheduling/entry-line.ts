@@ -2,6 +2,7 @@ import type { EventMeta } from "../envelope/event.ts";
 import { evolve } from "../evolve/evolve.ts";
 import type { StreamId } from "../shared/ids.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { isOwedRoundAwaited } from "../state/evolution.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import type { StreamSnapshot } from "./schedule.ts";
 
@@ -32,14 +33,17 @@ const NO_STREAMS: ReadonlySet<StreamId> = new Set();
 const EVENTS_OF_AN_INTEGRATION_THAT_WENT_ON: ReadonlySet<StreamEvent["type"]> = new Set([
   "ChangeRecorded",
   "EntryGatesAwaited",
+  "OwedRoundAwaited",
   "StreamRebased",
   "ChecksAwaited",
   "GatesAskedAgain",
   "GatesPassed",
 ]);
 
-function isReadyToEnterTrunk({ status }: StreamState): boolean {
-  return status === "integrating" || status === "reverifying" || status === "proving";
+function isReadyToEnterTrunk(state: StreamState): boolean {
+  const { status } = state;
+  const isOnItsWay = status === "integrating" || status === "reverifying" || status === "proving";
+  return isOnItsWay || isOwedRoundAwaited(state);
 }
 
 function eventsSinceJoiningLine(history: readonly HappenedInProject[]): readonly HappenedInProject[] {

@@ -76,6 +76,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "ReviewFailed",
     "ReviewPostponed",
     "EntryGatesAwaited",
+    "OwedRoundAwaited",
     "StreamRebased",
     "StreamMerged",
     "ChangeRecorded",

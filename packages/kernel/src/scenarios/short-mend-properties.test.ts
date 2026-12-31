@@ -47,18 +47,28 @@ function leaveOutOpenMends(state: StreamState): object {
   return withoutOpenMend;
 }
 
-async function forEveryWalk(judge: (before: StreamState, turns: readonly Turn[]) => void) {
+function takeShortMendsAsWhole(command: StreamCommand): StreamCommand {
+  if (command.type !== "ReportGates" || command.outcome.kind !== "passed") return command;
+  if (command.outcome.mendWent?.kind !== "short") return command;
+  const mendWent = { kind: "whole", why: { kind: "still_unnoticed" } } as const;
+  return { ...command, outcome: { ...command.outcome, mendWent } };
+}
+
+async function forEveryWalk(
+  judge: (before: StreamState, turns: readonly Turn[]) => void,
+  tell: (command: StreamCommand) => StreamCommand = (command) => command,
+) {
   await fc.assert(
     fc.property(plan, policy, choices, (steps, limits, picks) => {
-      judge(ABSENT, walk(steps, limits, picks, true));
+      judge(ABSENT, walk(steps, limits, picks, true, tell));
       const checking = checkingWholeChange(limits);
-      judge(checking, walkFrom(checking, steps, limits, picks, true));
+      judge(checking, walkFrom(checking, steps, limits, picks, true, tell));
     }),
     SAME_WALKS_EVERY_TIME,
   );
 }
 
-describe("what a stream is told of the unnoticed changes of a refusal, and of how their mend went", () => {
+describe("what a stream is told of the unnoticed changes of a refusal, and of how a mend that went the whole way did", () => {
   it("changes no attempt, no rung and nothing asked of the outside, and an older log, with none of it, folds as before", async () => {
     const reached = new Set<string>();
     await forEveryWalk((start, turns) => {
@@ -71,11 +81,10 @@ describe("what a stream is told of the unnoticed changes of a refusal, and of ho
         untold = bare.after;
         for (const event of events) for (const what of nameWhatIsSaidOfMend(event, events)) reached.add(what);
       }
-    });
+    }, takeShortMendsAsWhole);
     expect([...reached].sort()).toEqual([
       "not_alone",
       "opened",
-      "short, as reported",
       "too_many_lines",
       "turned_off",
       "unreadable",

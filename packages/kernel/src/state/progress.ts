@@ -55,6 +55,8 @@ export type Hold = {
  */
 export type Aside = { readonly otherHolds: readonly Hold[] };
 
+export type OwedRound = "none" | "put_off_at_next_seal" | "owed";
+
 export type OrderToGoOn = "none" | "stands" | "carried_out";
 
 /** Where a stream is in its plan, and what its runs left behind so far. */
@@ -109,6 +111,7 @@ export type Progress = {
   readonly letIn: LetIn | undefined;
   readonly refusedRound: RefusedRound | undefined;
   readonly openMend: OpenMend | undefined;
+  readonly owedRound: OwedRound;
 } & Asked &
   Aside;
 
@@ -163,7 +166,7 @@ export function progressWithoutStatusFields(state: Progress): Progress {
   const { runsWithoutTurnInARow, outsideOfSteps, assessed, letIn, otherHolds, faultOutside, forecast } =
     state;
   const { orderToGoOn, movement, passedTimeLimit, partOfBoros, wasRequestCalledInvalid } = state;
-  const { refusedRound, openMend } = state;
+  const { refusedRound, openMend, owedRound } = state;
   return {
     intent,
     plan,
@@ -195,9 +198,14 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     letIn,
     refusedRound,
     openMend,
+    owedRound,
     ask: lastNumberGiven(state),
     otherHolds,
   };
+}
+
+export function isRoundOwed({ owedRound }: Pick<Progress, "owedRound">): boolean {
+  return owedRound !== "none";
 }
 
 export const WorkOfRequestSchema = z.enum([

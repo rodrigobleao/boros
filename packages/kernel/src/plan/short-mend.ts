@@ -18,6 +18,7 @@ const whyMendMayNotBeShort = [
     count: z.int().min(1),
     limit: z.int().min(1),
   }),
+  z.object({ kind: z.literal("round_owed") }),
   z.object({ kind: z.literal("not_alone") }),
   z.object({ kind: z.literal("unreadable") }),
 ] as const;

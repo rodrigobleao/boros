@@ -96,6 +96,7 @@ const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
   z.object({ kind: z.literal("gates_next") }),
+  z.object({ kind: z.literal("round_owed") }),
 ]);
 export type IntegrationOutcome = z.infer<typeof IntegrationOutcomeSchema>;
 

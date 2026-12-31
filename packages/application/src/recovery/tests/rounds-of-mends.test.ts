@@ -44,6 +44,7 @@ const WORDS: readonly (readonly [WhyMendWentWhole, string])[] = [
     { kind: "too_many_lines", count: 9, limit: 5 },
     "no test noticed a wrong change at 9 lines, and the policy allows 5",
   ],
+  [{ kind: "round_owed" }, "it was refused in the round that an earlier short mend left owed"],
   [{ kind: "not_alone" }, "another check did not pass either"],
   [{ kind: "unreadable" }, "the lines could not be read from the refusal"],
   [{ kind: "not_only_tests" }, "it touched a file that is no test"],
@@ -56,4 +57,20 @@ describe("why a mend went the whole way", () => {
   it.each(WORDS)("is said in words for %o", (why, words) => {
     expect(describeWhyMendWentWhole(why)).toBe(words);
   });
+});
+
+it("the round that a short mend put off is named as one of the whole change, and says that the remote passed it", () => {
+  const history = historyOfBodies("books", [
+    [1, planned],
+    [2, { type: "OwedRoundAwaited" }],
+    [3, { type: "GatesPassed", purpose: "change", remote: true }],
+  ]);
+  const rounds = listRoundsOfWork(history, { pathsOfLastSeals: new Map(), standing: new Set() });
+  expect(rounds).toEqual([
+    {
+      title:
+        "The checks at the project's remote, asked of the whole change before the trunk, since a mend by tests alone had put them off",
+      lines: ["The checks at the project's remote passed the whole change."],
+    },
+  ]);
 });

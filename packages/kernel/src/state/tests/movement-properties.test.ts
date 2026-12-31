@@ -86,7 +86,7 @@ function roundsSettledBy(event: StreamEvent, part: Round): readonly Round[] {
 }
 
 function partAskedAfter(event: StreamEvent, part: Round): Round {
-  if (event.type === "ChecksAwaited") return "remote";
+  if (event.type === "ChecksAwaited" || event.type === "OwedRoundAwaited") return "remote";
   if (event.type === "RunSucceeded" || event.type === "StreamRebased") return "machine";
   if (event.type !== "GatesAskedAgain") return part;
   return event.purpose === "change" ? "remote" : "machine";

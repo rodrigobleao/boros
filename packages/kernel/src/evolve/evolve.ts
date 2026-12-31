@@ -214,6 +214,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "GatesAskedAgain":
     case "GatesCouldNotRun":
     case "EntryGatesAwaited":
+    case "OwedRoundAwaited":
       return afterGates(state, event);
     case "ShortMendOpened":
       return afterShortMendOpened(state, event);
@@ -290,6 +291,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "ReviewPostponed",
   "ReviewPassed",
   "EntryGatesAwaited",
+  "OwedRoundAwaited",
   "StreamRebased",
   "StreamResumed",
   "StreamAuthorized",

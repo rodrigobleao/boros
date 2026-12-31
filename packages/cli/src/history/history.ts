@@ -167,6 +167,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return describeRequestCalledInvalid(event);
     case "ChecksAwaited":
     case "EntryGatesAwaited":
+    case "OwedRoundAwaited":
       return describeChecksThatAreNext(event);
     case "ChecksSent":
       return describeChecksThatWereSent(event);

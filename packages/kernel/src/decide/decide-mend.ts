@@ -3,13 +3,25 @@ import type { Policy } from "../policy/policy.ts";
 import type { GateRefusal } from "../state/commands.ts";
 import type { StateIn } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
-import type { Progress } from "../state/progress.ts";
+import { isOwedRoundAwaited } from "../state/evolution.ts";
+import { isRoundOwed, type Progress } from "../state/progress.ts";
 
-export function openShortMendUnlessRefused(
-  { status, head: commit }: StateIn<"checking" | "reverifying" | "proving">,
+type JudgedOnceCommitted = StateIn<"checking" | "reverifying" | "proving">;
+
+function isRoundThatPaysDebt(state: JudgedOnceCommitted): boolean {
+  if (state.status === "reverifying") return state.awaits === "checks" && isRoundOwed(state);
+  return isOwedRoundAwaited(state);
+}
+
+export function sayHowMendOfRefusalGoes(
+  state: JudgedOnceCommitted,
   { unnoticedChanges }: Pick<GateRefusal, "unnoticedChanges">,
   { gates: { shortMendLines: limit } }: Pick<Policy, "gates">,
 ): StreamEvent[] {
+  if (isRoundThatPaysDebt(state)) {
+    return [{ type: "MendWent", way: { kind: "whole", why: { kind: "round_owed" } } }];
+  }
+  const { status, head: commit } = state;
   if (status === "proving" || unnoticedChanges === undefined) return [];
   if (limit === 0) return [{ type: "MendWent", way: { kind: "whole", why: { kind: "turned_off" } } }];
   switch (unnoticedChanges.kind) {

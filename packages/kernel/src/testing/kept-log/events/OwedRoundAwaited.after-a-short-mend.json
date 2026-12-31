@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "id": "gift-cards-event-23",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 23,
+    "causedBy": "gift-cards-command-21",
+    "occurredAt": 1798600000000
+  },
+  "body": {
+    "type": "OwedRoundAwaited"
+  }
+}

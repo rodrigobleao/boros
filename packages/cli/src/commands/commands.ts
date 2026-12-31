@@ -188,7 +188,9 @@ function describeState(state: StreamState, history: readonly StoredEvent[]): str
     case "planning":
       return "planning";
     case "checking":
-      return "waiting for the checks at the remote of its whole change";
+      return state.oncePassed === "trunk"
+        ? "waiting for the checks at the remote that its short mend put off, before the trunk"
+        : "waiting for the checks at the remote of its whole change";
     case "assessing":
       return "assessing what it changed";
     case "reverifying":

@@ -78,6 +78,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     letIn: undefined,
     refusedRound: undefined,
     openMend: undefined,
+    owedRound: "none",
     ask: planned.ask,
     otherHolds: planned.otherHolds,
     hold: undefined,
