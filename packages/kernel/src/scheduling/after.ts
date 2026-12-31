@@ -23,10 +23,13 @@ function endingOfParkReason(reason: ParkReason): EndingShortOfTrunk {
   return reason === "needs_authorization" ? "above_tier" : "parked";
 }
 
-function endingShortOfTrunkOf({ state, willBeTakenUpAgain }: NamedStream): EndingShortOfTrunk | undefined {
+export function endingOfStreamLeftAsIs(state: StreamState): EndingShortOfTrunk | undefined {
   if (state.status === "merged" || state.status === "divided" || isUnfinished(state)) return undefined;
-  if (state.status !== "parked") return "unreadable";
-  return willBeTakenUpAgain ? undefined : endingOfParkReason(state.reason);
+  return state.status === "parked" ? endingOfParkReason(state.reason) : "unreadable";
+}
+
+function endingShortOfTrunkOf({ state, willBeTakenUpAgain }: NamedStream): EndingShortOfTrunk | undefined {
+  return state.status === "parked" && willBeTakenUpAgain ? undefined : endingOfStreamLeftAsIs(state);
 }
 
 export function waitOf(namedStreams: readonly NamedStream[]): Wait {

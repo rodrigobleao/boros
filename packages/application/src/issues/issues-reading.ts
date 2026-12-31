@@ -9,6 +9,7 @@ import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssueRead, IssuesAsked } from "../reports/issue-answer.ts";
 import type { Look } from "../reports/look.ts";
+import { listNewestAnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
 import {
   askInRounds,
   type LastRunOfRound,
@@ -32,7 +33,6 @@ import {
   findIssuesThatAwaitEachOther,
   findReadingPutOff,
   findRoundUnderWay,
-  listNewestAnswersOfIssues,
   nameRoundOfIssues,
 } from "./issues-rounds.ts";
 

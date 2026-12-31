@@ -1,10 +1,5 @@
 export { clipTo } from "./agent/ask-runtime.ts";
-export {
-  Closing,
-  giveUpLongWaitsOnClosing,
-  type IsWaitGivenUp,
-  WaitGivenUp,
-} from "./agent/closing.ts";
+export { Closing, giveUpLongWaitsOnClosing, type IsWaitGivenUp, WaitGivenUp } from "./agent/closing.ts";
 export { FILES_OF_EACH_BRIEF } from "./agent/files-of-briefs.ts";
 export { foldPathName } from "./agent/path-names.ts";
 export {
@@ -111,12 +106,9 @@ export {
 } from "./issues/issues-found.ts";
 export { type ReadingOfIssues, readOpenIssues } from "./issues/issues-reading.ts";
 export {
-  type AnswerOfIssue,
-  type AnswersOfIssues,
   findIssuesThatAwaitEachOther,
   isDailyReadingUnderWay,
   isReadingOfIssuesUnderWay,
-  listNewestAnswersOfIssues,
 } from "./issues/issues-rounds.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log/cursor.ts";
 export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
@@ -151,6 +143,12 @@ export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
 export type { ComparisonWithTrunk, EntryOfTrunk } from "./merge/reader-of-trunk.ts";
 export type { ClashWithTrunk, PutOnTrunkOutcome, RebasedStream } from "./merge/way-onto-trunk.ts";
+export {
+  listWhatWaitsForOwner,
+  listWhatWaitsInEveryProject,
+  type WaitingForOwner,
+  type WaitingInProject,
+} from "./notifications/waiting-for-owner.ts";
 export { type DrainEndedNotice, DrainEndedNoticeSchema } from "./orders/drain-notice.ts";
 export {
   type AnswerToLift,

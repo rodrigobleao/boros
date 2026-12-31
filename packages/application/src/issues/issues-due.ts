@@ -2,8 +2,8 @@ import { type CommitId, type Instant, MS_PER_DAY } from "@boros/kernel";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { type IssueAnswer, type IssueAsked, IssueAskedSchema } from "../reports/issue-answer.ts";
+import type { AnswerOfIssue, AnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
 import type { CommentOfIssue, OpenIssue } from "../service/open-issues.ts";
-import type { AnswerOfIssue, AnswersOfIssues } from "./issues-rounds.ts";
 
 export const DAYS_BEFORE_READ_AGAIN = 7;
 

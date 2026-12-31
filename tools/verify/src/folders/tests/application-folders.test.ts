@@ -7,7 +7,7 @@ import { applicationFolderFindings } from "../application-folders.ts";
 const ROWS_FROM_THE_TOP = [
   ["improve", "issues"],
   ["service"],
-  ["recovery", "rounds"],
+  ["notifications", "recovery", "rounds"],
   ["planning", "queue", "reports", "review", "runs"],
   ["gates"],
   ["briefs", "installation", "merge", "requests"],
