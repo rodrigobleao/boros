@@ -15,7 +15,7 @@ import { summaryOf } from "../../reports/summary.ts";
 import { streamOf } from "../../service/front.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
-import { historyOfBodies, parked, planned, stored } from "../../testing/stored.ts";
+import { historyOfBodies, planned, stored } from "../../testing/stored.ts";
 import * as readings from "../history.ts";
 import { streamsNamedUntilFirstStart } from "../named-streams.ts";
 import { refusalsNotRepeated } from "../refused-change.ts";
@@ -64,7 +64,7 @@ const READINGS: Readonly<Record<string, Reading>> = {
   attempts: (history) => [
     readings.failedAttempts(history, 0),
     madeBy(history, 0),
-    readings.isStreamJustResumed(history),
+    Array.from({ length: 80 }, (_, ask) => readings.wasSameWorkAskedAgain(history, ask)),
   ],
   review: (history) => [
     readings.lastFindings(history),
@@ -130,15 +130,21 @@ describe("what is read of a stream in which processes left by its work were ende
     },
   );
 
-  it("is that it was just taken up again, for as long as nothing else followed", () => {
-    const stopped = [planned(), parked("It gave up.")];
-    const isJustResumed = (...bodies: unknown[]) => readings.isStreamJustResumed(minuteByMinute(...bodies));
-    expect(isJustResumed(...stopped, resumed, processesEnded)).toBe(true);
-    expect(isJustResumed(...stopped, resumed, processesEnded, processesEnded)).toBe(true);
-    expect(isJustResumed(...stopped, resumed, said, takenBack)).toBe(true);
-    expect(isJustResumed(...stopped, processesEnded, resumed)).toBe(true);
-    expect(isJustResumed(...stopped, resumed, processesEnded, started)).toBe(false);
-    expect(isJustResumed(...stopped, processesEnded)).toBe(false);
+  it("is that the same work was asked again when the stream was taken up, and not of what it asked before or after", () => {
+    const [asOfTheRun, asOfTheGates, asOfTheChecks, asTakenUp, asOfTheSeal] = [1, 2, 3, 4, 5];
+    const [ran, passed] = upToTheTrunk.slice(1, 3);
+    const awaitedOfStep = { type: "ChecksAwaited", purpose: "step" };
+    const gaveUp = { type: "StreamParked", reason: "effect_failed", detail: "The remote is away." };
+    const stopped = [planned(), started, ran, awaitedOfStep, gaveUp];
+    const asksRepeated = (...bodies: unknown[]) =>
+      [asOfTheRun, asOfTheGates, asOfTheChecks, asTakenUp, asOfTheSeal].filter((ask) =>
+        readings.wasSameWorkAskedAgain(minuteByMinute(...bodies), ask),
+      );
+    expect(asksRepeated(...stopped, processesEnded)).toEqual([]);
+    expect(asksRepeated(...stopped, resumed)).toEqual([asTakenUp]);
+    expect(asksRepeated(...stopped, processesEnded, resumed)).toEqual([asTakenUp]);
+    expect(asksRepeated(...stopped, resumed, processesEnded, said, takenBack)).toEqual([asTakenUp]);
+    expect(asksRepeated(...stopped, resumed, passed)).toEqual([asTakenUp]);
   });
 
   it("is that it waits for the checks of its sealed commit for the first time, and for the second", () => {

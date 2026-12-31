@@ -33,7 +33,7 @@ const certainProjectWithChecks = ProjectConfigSchema.parse({
   checks: { repository: "acme/shop", certain: ["tests"] },
 });
 
-const OF_A_STEP = { purpose: "step" } as const;
+const OF_A_STEP = { purpose: "step", ask: 5 } as const;
 
 const pendingOf = (kind: "RunGates" | "AwaitChecks"): PendingEffect => ({
   id: EffectIdSchema.parse("round-of-the-step"),

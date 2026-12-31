@@ -2,7 +2,6 @@ import {
   holdsInForce,
   type Instant,
   InstantSchema,
-  isInFlight,
   revisitAt,
   type StreamId,
   selectStartable,
@@ -23,6 +22,7 @@ import { originOf, stoppedOf } from "../log/history.ts";
 import { NoticesBesideWork } from "../log/notices-beside-work.ts";
 import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
 import { waitsForTurnInLine } from "../merge/entry-line.ts";
+import { isWaitForRemote } from "../merge/sides-of-entry.ts";
 import { readPausedProjects } from "../orders/pauses-of-project.ts";
 import {
   endTroublesAndReadDrainNotices,
@@ -39,8 +39,10 @@ import {
 import { readNoticesOfStopsAhead, tellStopsAndReadNotices } from "../queue/tell-stopped-queues.ts";
 import { addNamedStreamsToSnapshots } from "../requests/after.ts";
 import { dispatch } from "./dispatch.ts";
+import { EffectsUnderWay } from "./effects-under-way.ts";
 import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
 import { listNextReleasesForWork } from "./next-release.ts";
+import { releaseStranded } from "./stranded.ts";
 import { NOTHING_UNDER_WAY, parkOrResumeStreamsNotPaused, readWhatMayGoOn } from "./what-may-go-on.ts";
 
 /** The instant before which an effect is not carried out, when it has one. */
@@ -84,29 +86,6 @@ export function startReadyStreams(
       if (startable.includes(id)) await handleCommand(app, tx, systemCommandMeta(app, origin), id, start);
     }
     return startable.length;
-  });
-}
-
-const STRANDED = "The stream waited for an answer that nothing was going to give.";
-
-/**
- * Parks every stream that waits for an answer nobody will give: it is in flight, and no effect of
- * its own is pending. The store records a report and the next effect together, so this cannot
- * happen. It is a net under that rule: a stream left like this would wait for ever, most often in
- * one of the places of the policy, and say nothing. Answers how many streams it found.
- */
-export function releaseStranded(app: Application): Promise<number> {
-  return app.store.transaction(async (tx) => {
-    const waitedFor = new Set((await tx.pendingEffects()).map((pending) => pending.stream));
-    const open = await readOpenStreams(tx, app.troubles);
-    const stranded = open.filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
-    for (const { id, state, history } of stranded) {
-      const origin = originOf(history);
-      if (!origin || !("ask" in state)) continue;
-      const report = { type: "ReportEffectFailure", ask: state.ask, why: STRANDED } as const;
-      await handleCommand(app, tx, systemCommandMeta(app, origin), id, report);
-    }
-    return stranded.length;
   });
 }
 
@@ -201,11 +180,12 @@ export async function runUntilIdle(
   startWakeTimer?: WakeTimers["startWakeTimer"],
 ): Promise<DiskReading> {
   await releaseStranded(app);
-  const underWay = new Map<StreamId, Promise<void>>();
+  const underWay = new EffectsUnderWay();
+  const { streamsAtWorkHere } = underWay;
   const rehearsals = new RehearsalsBesideWork(app);
   const notices = new NoticesBesideWork(app, [tellStopsAndReadNotices, endTroublesAndReadDrainNotices]);
   const listAllUnderWay = () => [
-    ...underWay.values(),
+    ...underWay.listCarried(),
     ...rehearsals.listUnderWay(),
     ...notices.listUnderWay(),
   ];
@@ -213,32 +193,32 @@ export async function runUntilIdle(
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
     // why: work that ends while the store is read leaves its stream with more to do; held by "is followed by what it left to do, though that reading saw nothing left"
-    const wasWorkUnderWay = listAllUnderWay().length > 0;
+    const underWayBefore = listAllUnderWay();
     const lookedSince = app.clock.now();
     await revisitStopped(app);
     const disk = await lookAtDisk(app);
-    await startReadyStreams(app, disk, underWay);
+    await startReadyStreams(app, disk, streamsAtWorkHere);
     // why: an effect that ends while the next wake is read would leave the work waiting on nothing; held by "is set by a wake read before the effects are carried out, so work that ends at once is not missed"
-    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, underWay));
+    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, streamsAtWorkHere));
     const rehearsalDue = await rehearsals.findRehearsalDue(disk);
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
     await tellRedTrunks(app);
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
-      const carried = carryOutUnlessClosing(app, pending).finally(() => underWay.delete(pending.stream));
-      underWay.set(pending.stream, carried);
+      const carried = underWay.keepUntilItEnds(pending, carryOutUnlessClosing(app, pending));
       app.closing?.keepWorkUntilItEnds(carried);
     }
     rehearsals.startRehearsalOf(rehearsalDue);
     notices.startNotices(noticesDue);
     const allUnderWay = listAllUnderWay();
-    if (allUnderWay.length === 0 && !wasWorkUnderWay) return disk;
+    if (allUnderWay.length === 0 && underWayBefore.length === 0) return disk;
     if (allUnderWay.length === 0) continue;
     const timer =
       startWakeTimer && wake !== undefined ? startWakeTimer(Math.max(0, wake - app.clock.now())) : undefined;
     const timeIsUp = timer ? [timer.ended] : [];
     passes.ended(nameEndOfPass(app, []));
     try {
-      await Promise.race([...allUnderWay, news, ...timeIsUp]);
+      // why: an effect that ends while the store is read would be followed only once another one ends; held by "are asked again also when the doubt came while the store was being read, with the other still under way"
+      await Promise.race([...underWayBefore, ...allUnderWay, news, ...timeIsUp]);
     } finally {
       timer?.clear();
       // Whatever ended the wait, the work looks at the store again, or its caller does with what failed.
@@ -248,25 +228,23 @@ export async function runUntilIdle(
   return ROOM;
 }
 
-function firstEffectOfEachStream(pending: readonly PendingEffect[]): PendingEffect[] {
-  const seen = new Set<StreamId>();
-  return pending.filter(({ stream }) => !seen.has(stream) && seen.add(stream));
-}
-
-function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: ReadonlyMap<StreamId, unknown>) {
+function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: EffectsUnderWay) {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const open = await readOpenStreams(tx);
-    const { effects, behind, takingNoPlace } = await readWhatMayGoOn(tx, open, underWay);
-    const waiting = new Set(waitingForPlace(open, app.policy, now, new Set(underWay.keys()), takingNoPlace));
-    return firstEffectOfEachStream(effects).filter(
-      (each) =>
-        !underWay.has(each.stream) &&
-        !waiting.has(each.stream) &&
-        !waitsForTurnInLine(each, behind) &&
-        isDue(each, now) &&
-        !waitsForDisk(disk, each),
-    );
+    const mayGoOn = await readWhatMayGoOn(tx, open, underWay.streamsAtWorkHere);
+    const { effects, behind, takingNoPlace } = mayGoOn;
+    const atWorkHere = underWay.listStreamsAtWorkHere();
+    const waiting = new Set(waitingForPlace(open, app.policy, now, atWorkHere, takingNoPlace));
+    return underWay
+      .chooseNextOfEachStream(effects)
+      .filter(
+        (each) =>
+          (isWaitForRemote(each) || !waiting.has(each.stream)) &&
+          !waitsForTurnInLine(each, behind) &&
+          isDue(each, now) &&
+          !waitsForDisk(disk, each),
+      );
   });
 }
 

@@ -17,7 +17,6 @@ import {
   type Tier,
 } from "@boros/kernel";
 import type { Origin, StoredEvent } from "../ports.ts";
-import { leaveOutEventsBesideWork } from "./events-left-out.ts";
 import { ranBy } from "./who-ran.ts";
 
 /** The state of a stream is its events applied in order. */
@@ -247,12 +246,14 @@ export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
   return refusals;
 }
 
-/**
- * Whether the last thing that happened to a stream is that it was taken up again. What it waits for
- * now is then what it waited for when it stopped, asked for once more about the same work.
- */
-export function isStreamJustResumed(history: readonly StoredEvent[]): boolean {
-  return leaveOutEventsBesideWork(history).at(-1)?.body.type === "StreamResumed";
+export function wasSameWorkAskedAgain(history: readonly StoredEvent[], ask: number): boolean {
+  let state: StreamState = ABSENT;
+  const asking = history.find(({ body }) => {
+    state = evolve(state, body);
+    const waiting: { readonly status: StreamState["status"]; readonly ask?: number } = state;
+    return waiting.ask === ask;
+  });
+  return asking?.body.type === "StreamResumed" || asking?.body.type === "GatesAskedAgain";
 }
 
 export function lastFindings(history: readonly StoredEvent[]): readonly Finding[] {

@@ -6,7 +6,7 @@ import {
   readLinesNamedInRefusal,
 } from "@boros/kernel";
 import { listLinesThatHoldMarks } from "../briefs/marks-told.ts";
-import { isStreamJustResumed } from "../log/history.ts";
+import { wasSameWorkAskedAgain } from "../log/history.ts";
 import { areStepsInOneCommit } from "../log/steps-in-one-commit.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports.ts";
@@ -173,15 +173,16 @@ type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: Commit
 type RoundOfRemoteChecks = {
   readonly history: readonly StoredEvent[];
   readonly renewedAs: EffectId | undefined;
+  readonly ask: number;
 };
 
 async function chooseCandidateForRemoteChecks(
   app: Pick<Application, "workspaces">,
   project: ProjectConfig,
   { stream, id }: PendingEffect,
-  { history, renewedAs }: RoundOfRemoteChecks,
+  { history, renewedAs, ask }: RoundOfRemoteChecks,
 ): Promise<CommitsForRemoteChecks> {
-  const isJudgedAnew = renewedAs !== undefined || isStreamJustResumed(history);
+  const isJudgedAnew = renewedAs !== undefined || wasSameWorkAskedAgain(history, ask);
   const judgedHere = isJudgedAnew ? undefined : await app.workspaces.keptCandidate(project, stream);
   const candidate = judgedHere ?? (await app.workspaces.renewCandidate(project, stream, renewedAs ?? id));
   return { judged: candidate, sent: candidate };
@@ -229,7 +230,7 @@ export async function carryOutChecks(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
-  { purpose }: Pick<RoundEffect, "purpose">,
+  { purpose, ask }: Pick<RoundEffect, "purpose" | "ask">,
 ): Promise<Answer | WaitForTrunk> {
   if (!project.checks) {
     return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfHeldGates(project) } };
@@ -244,7 +245,7 @@ export async function carryOutChecks(
   const renewedAs = nameRoundAfterWaits(app, pending, checks);
   const chooseCommits =
     purpose === "change" ? chooseSealedChangeForRemoteChecks : chooseCandidateForRemoteChecks;
-  const { judged, sent } = await chooseCommits(app, project, pending, { history, renewedAs });
+  const { judged, sent } = await chooseCommits(app, project, pending, { history, renewedAs, ask });
   const sentOnTrunk = await app.workspaces.onTrunk(project, stream, sent);
   const there = await remotelyChecked(app, project, stream, sentOnTrunk);
   const isWholeChangeRefused = there.kind === "failed" && purpose !== "step";

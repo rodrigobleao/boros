@@ -1,5 +1,5 @@
 import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
-import { streamsBehindFirstInLine } from "../merge/entry-line.ts";
+import { readWhatEntryLineHolds } from "../merge/entry-line.ts";
 import { findWhatPausesHold, readPausedProjects } from "../orders/pauses-of-project.ts";
 import { readStreamsHeldByOrders } from "../orders/streams-held-by-orders.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
@@ -22,19 +22,21 @@ export async function readWhatMayGoOn(
   const held = findWhatStoppedQueuesHold(isQueueStopped, open, pending, underWay);
   const isPaused = await readPausedProjects(tx, [...open, ...pending]);
   const heldByPauses = findWhatPausesHold(isPaused, open, pending, underWay);
-  const behind = await streamsBehindFirstInLine(tx, open, pending);
+  const heldByLine = await readWhatEntryLineHolds(tx, open, pending, underWay);
   const heldByOrders = await readStreamsHeldByOrders(tx, open);
   return {
     isQueueStopped,
     isPaused,
-    behind,
+    behind: heldByLine.behind,
     takingNoPlace: new Set([
-      ...behind,
+      ...heldByLine.streamsTakingNoPlace,
       ...held.streamsTakingNoPlace,
       ...heldByPauses.streamsTakingNoPlace,
       ...heldByOrders,
     ]),
-    effects: pending.filter((each) => !held.effects.has(each) && !heldByPauses.effects.has(each)),
+    effects: pending.filter((each) =>
+      [held, heldByLine, heldByPauses].every(({ effects }) => !effects.has(each)),
+    ),
   };
 }
 

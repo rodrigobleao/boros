@@ -294,7 +294,7 @@ it("asks nothing about the whole change of a stream of which no step is sealed",
   };
 
   await expect(
-    carryOutChecks(app, PROJECT_CHECKED_ONCE_WHOLE, pending, { purpose: "change" }),
+    carryOutChecks(app, PROJECT_CHECKED_ONCE_WHOLE, pending, { purpose: "change", ask: 5 }),
   ).rejects.toThrow("No step of the stream stream-1 is sealed.");
   expect(checks.judged).toEqual([]);
 });

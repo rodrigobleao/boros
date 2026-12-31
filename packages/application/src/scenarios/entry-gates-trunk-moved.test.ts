@@ -201,6 +201,7 @@ describe("a change on top of the trunk whose files no check at the remote passed
     const later = await goOn(bench);
     const head = world.memory.headOf(stream);
     const logged = world.log.length;
+    const told = (await bodiesOf(later)).length;
     expect(world.log).not.toContain("remote");
     await runUntilIdle(later);
 
@@ -209,6 +210,9 @@ describe("a change on top of the trunk whose files no check at the remote passed
       { type: "StreamRebased", head, onto: under },
     ]);
     expect(world.log.slice(logged)).toEqual([...JUDGED_ON_TOP, ...LAST_ROUND, ...ENTRY]);
+    const kindsSince = (await bodiesOf(later)).slice(told).map(({ type }) => type);
+    const turns = kindsSince.filter((kind) => kind === "StreamRebased" || kind === "EntryGatesAwaited");
+    expect(turns).toEqual(["StreamRebased", "EntryGatesAwaited"]);
   });
 
   it("goes straight to its last gates in a project that names no checks, with nobody asked of the remote", async () => {

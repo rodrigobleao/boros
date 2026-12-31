@@ -1,4 +1,10 @@
-import type { Answer, CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import {
+  type Answer,
+  areBothRoundsAwaited,
+  type CommitId,
+  type IntegrationOutcome,
+  type StreamId,
+} from "@boros/kernel";
 import { stateOf } from "../log/history.ts";
 import type { PutOnTrunkOutcome } from "../merge/way-onto-trunk.ts";
 import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
@@ -31,17 +37,23 @@ function sayNotSealedByBoros(stream: StreamId, found: CommitId): Error {
   );
 }
 
+type HeadToEnter = {
+  readonly head: CommitId;
+  readonly history: readonly StoredEvent[];
+  readonly isRemoteAskedBeside?: boolean;
+};
+
 async function putSealedHeadOnTrunk(
   { workspaces }: Pick<Application, "workspaces">,
   project: ProjectConfig,
   stream: StreamId,
-  { head, history }: { readonly head: CommitId; readonly history: readonly StoredEvent[] },
+  { head, history, isRemoteAskedBeside }: HeadToEnter,
 ): Promise<PutOnTrunkOutcome> {
   if (!isSealedByBoros(history, head)) throw sayNotSealedByBoros(stream, head);
   const standing = await workspaces.putOnTopOfTrunk(project, stream, head);
   if (standing.kind === "rebased" && standing.onto === undefined)
     throw sayNotSealedByBoros(stream, standing.head);
-  if (standing.kind !== "on_top" || !project.checks) return standing;
+  if (standing.kind !== "on_top" || !project.checks || isRemoteAskedBeside) return standing;
   if (await workspaces.hasFilesPassedByRemoteChecks(project, stream, head)) return standing;
   return { kind: "rebased", head, onto: await workspaces.trunkCommitUnder(project, stream) };
 }
@@ -73,10 +85,12 @@ export async function carryOutEntryGates(
   await app.gates.forgetRound(ref);
   const history = await readHistory(app, stream);
   const state = stateOf(history);
-  if (state.status !== "proving")
+  const isRemoteAskedBeside = areBothRoundsAwaited(state);
+  if (state.status !== "proving" && !isRemoteAskedBeside)
     throw new Error(`The stream ${stream} no longer waits for its last gates before the trunk.`);
   const { head: commit } = state;
-  const standing = await putSealedHeadOnTrunk(app, project, stream, { head: commit, history });
+  const toEnter = { head: commit, history, isRemoteAskedBeside };
+  const standing = await putSealedHeadOnTrunk(app, project, stream, toEnter);
   if (standing.kind === "in_trunk") return { type: "ReportGates", outcome: { kind: "passed", gates: [] } };
   if (standing.kind !== "on_top") return { type: "ReportIntegration", outcome: standing };
   const path = await app.workspaces.export(project, stream, commit);

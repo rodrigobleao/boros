@@ -7,8 +7,15 @@ import {
 } from "@boros/kernel";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import { findStreamsAwayForTrunk } from "./check-on-trunk.ts";
+import { isRoundOfUnheldGates } from "./sides-of-entry.ts";
 
 export type PositionInEntryLine = { readonly position: number; readonly streamsInLine: number };
+
+export type HeldByEntryLine = {
+  readonly behind: ReadonlySet<StreamId>;
+  readonly streamsTakingNoPlace: readonly StreamId[];
+  readonly effects: ReadonlySet<PendingEffect>;
+};
 
 // why: the instant it began, kept in its place, would hold back the next boros after the clock was set back; held by "is asked for again at once by the next boros, though the clock was set back when the one before died"
 const BEGUN_AND_DUE_AT_ONCE = InstantSchema.parse(0);
@@ -43,7 +50,12 @@ async function readEntryLines(
 ): Promise<EntryLine[]> {
   const { waiting, returned } = await findStreamsAwayForTrunk(tx, pending);
   const inLine = streamsAsCreated.filter(({ id }) => !waiting.has(id));
-  const begun = pending.filter(hasIntegrationBegun).map(({ stream }) => stream);
+  // why: a round of unheld gates that began before the wait would put the stream ahead of the one that entered the line meanwhile; held by "leave their stream behind the one that is entering when it comes back, and still hold its place"
+  const isLeftFromBeforeWait = (each: PendingEffect) =>
+    isRoundOfUnheldGates(each) && returned.has(each.stream);
+  const begun = pending
+    .filter((each) => hasIntegrationBegun(each) && !isLeftFromBeforeWait(each))
+    .map(({ stream }) => stream);
   return linesOfStreamsReadyToEnter(inLine, new Set(begun), returned);
 }
 
@@ -61,6 +73,26 @@ export function waitsForTurnInLine(
   behindFirstInLine: ReadonlySet<StreamId>,
 ): boolean {
   return behindFirstInLine.has(pending.stream) && isPartOfIntegration(pending);
+}
+
+export async function readWhatEntryLineHolds(
+  tx: Pick<WorkTransaction, "checksOnTrunkOf">,
+  open: readonly StreamWithLog[],
+  pending: readonly PendingEffect[],
+  underWay: Pick<ReadonlySet<StreamId>, "has">,
+): Promise<HeldByEntryLine> {
+  const behind = await streamsBehindFirstInLine(tx, open, pending);
+  const { waiting: away } = await findStreamsAwayForTrunk(tx, pending);
+  const lastRounds = pending.filter(isRoundOfUnheldGates);
+  const heldForTrunk = lastRounds.filter(({ stream }) => away.has(stream));
+  const goingOn = new Set(lastRounds.map(({ stream }) => stream).filter((stream) => underWay.has(stream)));
+  return {
+    behind,
+    streamsTakingNoPlace: [...behind, ...heldForTrunk.map(({ stream }) => stream)].filter(
+      (stream) => !goingOn.has(stream),
+    ),
+    effects: new Set(heldForTrunk),
+  };
 }
 
 export async function positionsInEntryLine(

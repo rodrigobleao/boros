@@ -19,7 +19,7 @@ const checksOf: PendingEffect = {
   id: EffectIdSchema.parse("checks-of-the-step"),
   effect: EffectSchema.parse({ kind: "AwaitChecks", ask: 5, purpose: "step" }),
 };
-const OF_A_STEP = { purpose: "step" } as const;
+const OF_A_STEP = { purpose: "step", ask: 5 } as const;
 
 const TRUNK_AT_THE_START = "0000000000000000000000000000000000000000";
 const FIRST_COMMIT_AFTER_THE_TRUNK = "0000000000000000000000000000000000000001";

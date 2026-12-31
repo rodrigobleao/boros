@@ -20,7 +20,7 @@ const gatesOf: PendingEffect = {
   effect: EffectSchema.parse({ kind: "RunGates", ask: 4, purpose: "step" }),
 };
 
-const OF_A_STEP = { purpose: "step" } as const;
+const OF_A_STEP = { purpose: "step", ask: 5 } as const;
 
 const checksOf: PendingEffect = {
   ...gatesOf,

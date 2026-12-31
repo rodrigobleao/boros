@@ -358,6 +358,9 @@ The boros that serves raises a signal after each command that its API took, afte
 The work that is under way then looks at once at what is new.
 The next wake ends its wait on the effects under way as well, by the timer that the entry point hands in, so what is due at an instant does not wait for an effect to end.
 The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time, but for the ones that put a stream on top of the trunk and check it there: of the streams of one project that are ready to enter, only the first of their line has them carried out.
+The one exception is a stream that waits for the checks at the remote and for its unheld gates at the same time: its `AwaitChecks` for the integration and its `RunGates` for the entry are carried out side by side, by `packages/application/src/service/effects-under-way.ts`.
+What is under way is known for each effect, so the end, the failure or the pause before the next try of one of the two neither holds back nor starts again the other, while anything else that the stream asked for before them, as a notice, still ends first.
+An effect that ends while a pass reads the store is followed by another pass at once, whatever else is still under way.
 What a stream asked for after an effect that waits for its next try waits behind it, as the reading of the trunk waits behind the notice that the stream is in it.
 A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
 A stream that is still over keeps its notice: one in the trunk that is told what was read of the trunk after it, and a parked one that is cancelled while the notice waits, which then says that it was cancelled.
@@ -875,6 +878,8 @@ A stream holds one while a session of an agent, a gate of this machine or the wa
 A stream that waits only for the checks at its remote, about a step, its whole change or a rebase, holds no place, because nothing of it runs here, and the scheduler may start another in it.
 Neither does a stream that waits for its turn in the line to enter the trunk, told below, since nothing of its way there is under way.
 Neither does a stream that waits because the queue of its project is stopped, told under "What goes wrong and stops no work", unless this boros still has work of it under way.
+A stream that waits for those checks and for its unheld gates at the same time is the exception to one piece of work for each stream: it holds a place while the unheld gates are wanted, and none once only the remote is awaited.
+Its wait for the remote never waits for a place, for room on the disk or for a stopped queue, while the unheld gates wait for each of them, and that wait alone does not count as work under way here when the places are given out.
 Neither does a diagnosis, a planning of what is left, an analyst or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the analyst, the gates of a rebase.
 If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, wait for no place, and the move of the trunk waits only for the turn of its stream in the line.
@@ -892,7 +897,9 @@ Only the first of each line is put on top of the trunk and checked there.
 The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, and its `RunGates` whose purpose is `entry`, and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
 A stream whose way in waits for a check that refuses the trunk by itself is out of the line while it waits, so the ones behind it, which may hold the mend, enter before it.
+When that stream also waits for its unheld gates, their round does not start meanwhile and takes no place, and one already under way ends, holds its place until then, and its answer counts.
 When its wait ends it comes back as one whose integration did not begin, whatever its log shows: behind the one whose integration is under way, and among the others by the instant it became ready.
+A round of its unheld gates that began before the wait does not make its integration one that is under way, and what is left of the two waits for its turn.
 So no other stream of boros enters between the moment the first is put on top of the trunk and the moment it ends, and the next is put on the trunk that the first left, once, unless someone outside boros moves it.
 A first that is refused there, clashes, is parked or is cancelled leaves the line, and the next goes on in the pass that follows, while an agent repairs the one that left.
 One whose integration failed and waits for its next try is still the first, and the others wait for it until it enters or is parked.
@@ -926,6 +933,7 @@ The round is carried out by `packages/application/src/gates/carry-out-entry-gate
   The integration looks at the same before it puts the stream on top of the trunk, and fails with the same sentence.
 - Right before each start it asks again what the integration asked, since the trunk may be moved from outside while the round waits for a place, for the disk or for a boros that died.
   When the stream is no longer on top, or the remote passed no commit with its files, no copy is written and no command starts: the effect answers `rebased` or `conflict` in place of the round.
+  Beside the checks at the remote only the first of the two is asked, since the remote is still judging those files.
   When the trunk holds the branch by then, it answers a pass that names no gate, and the integration finds the stream in the trunk.
 - It runs in a copy of the files of that commit, written by `Workspaces.export`, and never in the workspace.
   The commands of the setup run first in that copy, held as in any round, since a copy has no installed packages, and then the unheld gates.
@@ -941,7 +949,7 @@ The round runs on this machine, so a stream that waits for it holds a place.
 
 The kernel can also have that round and the checks at the remote under way at the same time, for a stream that was put on top of the trunk and is judged anew there.
 `ReportLocalGatesPassed` says so in `entryGatesNext`: a stream that is `reverifying` then records `ChecksAwaited` for the integration and `EntryGatesAwaited` together, and asks for `AwaitChecks` and for the `RunGates` of the entry at once, both about its one head.
-Without the field, and for the gates of a step, only the checks are awaited, and nothing sends the field yet, so the application still runs one round after the other.
+Without the field, and for the gates of a step, only the checks are awaited. The work loop carries out both rounds of such a stream at once, but nothing sends the field yet, so no stream is given two.
 
 - A report counts only under a number that the stream waits on: any other is the second delivery of a report, or is of work that the stream stopped waiting for.
   Each new ask gets a number that none before it had.
@@ -949,6 +957,8 @@ Without the field, and for the gates of a step, only the checks are awaited, and
 - To the outside the stream is `reverifying` while the checks are awaited, with the unheld round beside them in the field `unheld` of its state, and `proving` once only the unheld gates are.
 - The first round that passes asks nothing new, and the stream waits for the other under the number that this one had. It is `integrating` again only when both passed for that head.
 - A refusal that does not count yet has that round alone asked again. For the checks that starts no gate of this machine over, as it does when no unheld round is beside them, and the pass of the other stands.
+  The forge is then asked about a new commit with the same files, as it is once the stream is taken up again, so that it judges them afresh, and the same effect asked again after a crash sends the same commit.
+  Which of the two it is comes from the event that asked for the checks, so what the other round wrote in the log meanwhile changes nothing.
 - The first refusal that counts sends the stream back once, exactly as a refusal by that round alone does: `broken_after_rebase` for the checks, `change_refused` for the unheld gates. What the other round reports later is stale.
 - A gate that could not run, an effect that was given up and a cancel park the stream, and once it is taken up again it asks for what had not passed.
 - An answer of the unheld round that the trunk moved, `rebased` or `conflict`, ends both rounds.
@@ -2399,6 +2409,8 @@ Nothing calls them yet, so a version that changed the tables is still not put ba
 
 Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether a pass of the work may still do something for it with no word from outside.
 The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
+Stranded is a stream that waits for an answer that no pending effect will give, or for one of its two rounds before the trunk with no effect of that round pending: it is parked as `effect_failed`, in place of waiting for ever.
+The store records a report and the next effect together, so none should ever be.
 Reading every stream for that cost more with each one that ended, until nothing else got an answer.
 So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only, with the ones that a stream still waiting for its first start names.
 Open are a stream with work ahead of it, one that stopped for a reason outside its work that a pass takes up by itself, whatever turns the policy has left, and one parked as `after_ended`, which a later pass may take up again: it holds no place, keeps no runtime on hold and keeps no other stream from starting.

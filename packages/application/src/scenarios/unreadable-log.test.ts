@@ -5,13 +5,8 @@ import { stopStrays } from "../agent/work.ts";
 import { logOf, refusalOf, UnreadableLog, whyNoEvent } from "../log/log.ts";
 import { streamOf, streamsOf } from "../service/front.ts";
 import { takeIn } from "../service/inbox.ts";
-import {
-  nextWake,
-  releaseStranded,
-  revisitStopped,
-  runUntilIdle,
-  startReadyStreams,
-} from "../service/run.ts";
+import { nextWake, revisitStopped, runUntilIdle, startReadyStreams } from "../service/run.ts";
+import { releaseStranded } from "../service/stranded.ts";
 import { handClock } from "../testing/clocks.ts";
 import { TEST_PROJECT, type TestApplication, testApplication } from "../testing/fakes.ts";
 import { FakeInbox, waitingRequest } from "../testing/inbox.ts";
