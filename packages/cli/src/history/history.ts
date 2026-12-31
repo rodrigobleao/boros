@@ -154,6 +154,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `run postponed, ${endedRunShown(event)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamGivingPlace":
     case "PlaceGiven":
+    case "PlaceTakenAgain":
       return describeGivingOfPlace(event);
     case "RequestCalledInvalid":
       return describeRequestCalledInvalid(event);

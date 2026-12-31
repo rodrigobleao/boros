@@ -2140,10 +2140,12 @@ A stream with work ahead, a parked one and a divided one take the command, and o
 It changes nothing else: nothing is asked, no attempt is spent, and the stream goes on in the state it was in.
 No entry point gives the command yet, and nothing reads the urgency.
 
-A stream whose run is under way may be told, by the command `GivePlace`, to give its place to other work.
-The log says so as `StreamGivingPlace`, and until the last word of that run the stream is still `running` under the same ask and still wants its place, so nobody counts the place free too soon.
-A stream with no run under way refuses the command, and telling it again records nothing.
-When the run then ends as failed, past its time limit or with no report, the log says so in one `PlaceGiven`, with what the run consumed and the session it left, and the stream is `ready` at the same step and the same attempt.
+A stream whose run, planning, diagnosis, planning of what is left, analyst or review is under way may be told, by the command `GivePlace`, to give its place to other work.
+The log says so as `StreamGivingPlace`, and until the last word of that session the stream keeps its status under the same ask and still wants its place, so nobody counts the place free too soon.
+A stream with no session under way refuses the command, and telling it again records nothing.
+Work that waits out a hold of its runtime has no session, so it refuses the command too; the kernel reads no clock, so a hold in the state counts until `toldAt`, the instant that the command may say, shows that it is over.
+`hasSessionThatMayGivePlace` answers for all six kinds whether the command is taken, so no other code looks into the state for it.
+When a run then ends as failed, past its time limit or with no report, the log says so in one `PlaceGiven`, with what the run consumed and the session it left, and the stream is `ready` at the same step and the same attempt.
 That spends nothing but the cost: no attempt and no rung, no run without a turn, no park and no refusal remembered.
 A run that ends by itself with an answer (done, out of reach, stopped outside, put off or with a request called invalid) counts as it always does, and the order is over.
 The next start goes on from the folder, as after a run that was cut short, in the session just left and by the route the run had, unless that route is on hold: then it goes where any run of the step would.
@@ -2152,9 +2154,18 @@ It is false when a setup command was cut short, when the session ended with no t
 When no agent began, the stream waits for exactly what it waited for before: a clean start stays clean, a clash is still put on the trunk, and its session and its holds are the ones it had.
 The next start is that run and not its analyst, also past the forecast of the stream, which is read after the run, as if it had not been cut.
 The scheduler and the decision read both from the same functions, `forecastThatHoldsNextRun` and `routingOfNextRun`.
-`isWaitingAfterGivingPlace` answers that a stream waits because it gave its place, until it starts again; a next run whose setup could not run leaves it as if that run had never been asked for.
+`isWaitingAfterGivingPlace` answers for all six kinds that a stream waits because it gave its place, until it starts again; a next run whose setup could not run leaves it as if that run had never been asked for.
 A cancel before the last word stops the stream as any other, and one after it parks the stream at once, and taken up again it goes on in the same session.
-Nothing gives this command yet.
+
+The five sessions that only read give their place under the same rules, and what differs is where the stream waits.
+Their events say in `work` which session it was, and those of a run say none; a planning has no step and no attempt.
+An answer that came by itself counts, and a failure or no report becomes `PlaceGiven`, which counts as no failed planning, diagnosis, new plan, analysis or review.
+The stream keeps the status that clients see, `reviewing` for one, and its state says in `givingPlace` that the place was given: it is not in flight, has no effect pending and wants no place, so the net for stranded streams leaves it alone.
+The next `StartWork` takes the same work up again under a new ask, at the same step, attempt and round of review, by the route it had unless that is on hold, and the log says so as `PlaceTakenAgain`.
+The state keeps the session in `sessionLeft`, and the effect that asks for the same work again names it in `session`; an effect written before and work that starts anew name none.
+The session also goes on when the runtime put the same work off, and when the work was cancelled and taken up again; an answer, a failure, a request called invalid and any other work drop it.
+A stream that is taken up after it gave its place waits for the scheduler again, as before the cancel.
+Nothing gives this command yet, and the application does not yet pass the session of these five on to a runtime.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.

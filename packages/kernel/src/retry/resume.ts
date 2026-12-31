@@ -1,6 +1,6 @@
 import { FIRST_ATTEMPT, type ParkReason } from "../plan/plan.ts";
 import { type Progress, progressWithoutStatusFields } from "../state/progress.ts";
-import { type Steady, type StreamState, stoppedFor } from "../state/state.ts";
+import { hasReadingGivenPlace, type Steady, type StreamState, stoppedFor } from "../state/state.ts";
 
 type Parked = Extract<StreamState, { status: "parked" }>;
 type WhereAndWhyParked = Pick<Parked, "at" | "reason" | "cancelledFrom">;
@@ -86,7 +86,7 @@ function repairOnWayIntoTrunk(stopped: Extract<Steady, { status: "integrating" |
 
 /** A stream with no plan waits to be planned, with the tries it had left or with all of them. */
 function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afresh: boolean): Steady {
-  if (at.status === "queued" && !afresh) return at;
+  if (hasReadingGivenPlace(at) || (at.status === "queued" && !afresh)) return at;
   const { intent, spentMicroUsd, ask, otherHolds } = at;
   return {
     status: "queued",
@@ -97,6 +97,7 @@ function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afr
     ask,
     otherHolds,
     hold: undefined,
+    sessionLeft: at.sessionLeft,
   };
 }
 

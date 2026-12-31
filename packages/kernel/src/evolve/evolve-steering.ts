@@ -3,6 +3,7 @@ import { resumeParkedStream } from "../retry/resume.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { type EventOf, from, inconsistent, whereLadderEnded } from "../state/evolution.ts";
 import { forgetInvalidRequest } from "../state/invalid-request.ts";
+import { NOT_GIVING_PLACE } from "../state/progress.ts";
 import {
   canUrgencyBeSaid,
   canWaitOnNamedStreams,
@@ -75,9 +76,9 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
 
 /** A stream that an agent works for is told to stop: it waits, under the same number, for the last word of that work. */
 export function afterStopping(state: StreamState, event: EventOf<"StreamStopping">): StreamState {
-  return isAtWork(state)
-    ? { status: "stopping", why: event.why, at: state, ask: state.ask }
-    : inconsistent(state, event);
+  if (!isAtWork(state)) return inconsistent(state, event);
+  const at = state.status === "running" ? state : { ...state, ...NOT_GIVING_PLACE };
+  return { status: "stopping", why: event.why, at, ask: state.ask };
 }
 
 /**
@@ -87,7 +88,9 @@ export function afterStopping(state: StreamState, event: EventOf<"StreamStopping
 export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped">): StreamState {
   return from(state, "stopping", event, ({ at }) => {
     const spentMicroUsd = at.spentMicroUsd + event.usage.costMicroUsd;
-    if (at.status !== "running") return { ...at, spentMicroUsd };
+    if (at.status !== "running") {
+      return { ...at, spentMicroUsd, sessionLeft: event.session ?? at.sessionLeft };
+    }
     return { ...at, spentMicroUsd, session: event.session ?? at.session };
   });
 }

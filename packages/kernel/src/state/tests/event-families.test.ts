@@ -35,6 +35,7 @@ const MEMBERS_OF_EACH_FAMILY = {
     "RunPostponed",
     "StreamGivingPlace",
     "PlaceGiven",
+    "PlaceTakenAgain",
     "RequestCalledInvalid",
     "ChecksAwaited",
     "GatesPassed",

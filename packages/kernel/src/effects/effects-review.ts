@@ -11,11 +11,12 @@ import {
   TitleSchema,
 } from "../plan/plan.ts";
 import { JudgesSchema, TierSchema } from "../plan/risk.ts";
-import { GateFailureSchema, RouteSchema } from "../plan/run.ts";
+import { GateFailureSchema, RouteSchema, SessionRefSchema } from "../plan/run.ts";
 import { type Outside, OutsideSchema } from "../plan/step-paths.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import type { StreamState } from "../state/state.ts";
 import type { Wanted } from "./effects.ts";
+import { copySessionWhenLeft } from "./effects-session.ts";
 
 /** What the review effect asks: a reading of the change, against what the stream was for. */
 
@@ -54,6 +55,7 @@ export const ReviewChangeSchema = z.object({
   flaked: GateFailureSchema.optional(),
   /** Not to be carried out before this instant, when the reviewer could not take the work. */
   notBefore: InstantSchema.optional(),
+  session: SessionRefSchema.optional(),
 });
 
 type ReviewedStep = z.infer<typeof ReviewedStepSchema>;
@@ -115,6 +117,7 @@ export function review(after: StreamState): Wanted[] {
     ...(judges ? { judges } : {}),
     ...(flaked ? { flaked } : {}),
     ...(hold ? { notBefore: hold.until } : {}),
+    ...copySessionWhenLeft(after),
   };
   return [wanted];
 }

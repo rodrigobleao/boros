@@ -221,6 +221,11 @@ function fullReview(outcome: ReviewOutcome): ReviewOutcome {
   return { kind: "rejected", findings: found.slice(0, MAX_FINDINGS).map(fullFinding) };
 }
 
+function withFullSession<Command extends { readonly session?: string | undefined }>(command: Command) {
+  const { session } = command;
+  return session === undefined ? command : { ...command, session: filled(session, MAX_SESSION_CHARS) };
+}
+
 /**
  * The same command with everything it says made as long as it may be. A request also says what it
  * rests on and where it was asked, as long as those may be. The steps of a plan are left as they
@@ -238,25 +243,19 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "PlanStream":
       return { ...command, intent: filled(command.intent, MAX_INTENT_CHARS) };
     case "ReportPlan":
-      return { ...command, outcome: fullPlanning(command.outcome) };
-    case "ReportRun": {
-      const { session } = command;
-      return {
-        ...command,
-        outcome: fullRun(command.outcome),
-        ...(session === undefined ? {} : { session: filled(session, MAX_SESSION_CHARS) }),
-      };
-    }
+      return { ...withFullSession(command), outcome: fullPlanning(command.outcome) };
+    case "ReportRun":
+      return { ...withFullSession(command), outcome: fullRun(command.outcome) };
     case "ReportDiagnosis":
-      return { ...command, outcome: fullDiagnosis(command.outcome) };
+      return { ...withFullSession(command), outcome: fullDiagnosis(command.outcome) };
     case "ReportAnalysis":
-      return { ...command, outcome: fullAnalysis(command.outcome) };
+      return { ...withFullSession(command), outcome: fullAnalysis(command.outcome) };
     case "ReportGates":
       return { ...command, outcome: fullGates(command.outcome) };
     case "ReportChange":
       return { ...command, change: fullChange(command.change) };
     case "ReportReview":
-      return { ...command, outcome: fullReview(command.outcome) };
+      return { ...withFullSession(command), outcome: fullReview(command.outcome) };
     case "ReportEffectFailure":
       return { ...command, why: summary(command.why) };
     case "CancelStream":

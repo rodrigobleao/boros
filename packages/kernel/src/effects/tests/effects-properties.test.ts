@@ -3,12 +3,17 @@ import { describe, expect, it } from "vitest";
 import type { Plan } from "../../plan/plan.ts";
 import type { Policy } from "../../policy/policy.ts";
 import { isUnheldRoundBesideChecks } from "../../state/evolution.ts";
-import { isInFlight, isOver, type StreamState, type StreamStatus } from "../../state/state.ts";
+import {
+  isInFlight,
+  isOver,
+  isWaitingAfterGivingPlace,
+  type StreamState,
+  type StreamStatus,
+} from "../../state/state.ts";
 import { plan, policy, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
 import { awaitingBothRounds } from "../../testing/both-rounds.ts";
 import { askOf, type Turn, walk, walkFrom } from "../../testing/walk.ts";
-import type { AskedEffect, Effect } from "../effects.ts";
-import { effectsAfter } from "../effects.ts";
+import { type AskedEffect, type Effect, effectsAfter } from "../effects.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const SAME_WALKS_EVERY_TIME = { numRuns: 1_000, seed: 1 };
@@ -39,6 +44,7 @@ function askedAfter(turn: Turn): AskedEffect[] {
 }
 
 function awaitedBy(state: StreamState): Effect["kind"][] {
+  if (isWaitingAfterGivingPlace(state)) return [];
   if (isUnheldRoundBesideChecks(state)) {
     return state.unheld.hasPassed ? ["AwaitChecks"] : ["AwaitChecks", "RunGates"];
   }

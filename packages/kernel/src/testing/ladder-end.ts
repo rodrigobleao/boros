@@ -5,6 +5,7 @@ import type { AttemptsExhaustedFailure } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
 import { PolicySchema } from "../policy/policy.ts";
 import { describeStepFailure } from "../retry/ladder.ts";
+import { roundAnsweredBy } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
 import type { Movement } from "../state/movement.ts";
 import type { StreamState } from "../state/state.ts";
@@ -54,10 +55,15 @@ function causeNamedBefore(stood: StreamState): CauseLiesIn {
   return part === undefined ? { kind: "work" } : { kind: "boros", part };
 }
 
-export function ladderEndOf({ before, events }: Turn, limits: Policy): LadderEnd | undefined {
+function leaveOtherRoundOf({ before, command }: Turn): StreamState {
+  return "ask" in command ? (roundAnsweredBy(before, command.ask) ?? before) : before;
+}
+
+export function ladderEndOf(turn: Turn, limits: Policy): LadderEnd | undefined {
+  const { events } = turn;
   const question = events.at(-1);
   if (question?.type !== "AnalystAskedAtLadderEnd") return undefined;
-  const stood = events.slice(0, -1).reduce(evolve, before);
+  const stood = events.slice(0, -1).reduce(evolve, leaveOtherRoundOf(turn));
   const words = describeStepFailure(question.feedback);
   const detail = stood.status === "replanning" ? saidWithoutNewPlan(words) : words;
   const parkedToday = evolve(stood, {
@@ -143,6 +149,7 @@ export function withoutWhatAnswerChanges(state: StreamState): object {
   return {
     ...state,
     ...mayChange,
+    lastAsk: undefined,
     partOfBoros: undefined,
     wasRequestCalledInvalid: undefined,
     urgent: undefined,

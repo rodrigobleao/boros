@@ -103,7 +103,7 @@ function describeEndOfRun(body: Body): string | undefined {
     case "RunPostponed":
       return describeCostAndEnd(body.usage, `it was put off by its runtime: ${body.why}`);
     case "PlaceGiven":
-      return describePlaceGiven(body);
+      return body.work === undefined ? describePlaceGiven(body) : undefined;
     case "RequestCalledInvalid":
       return body.work === "run"
         ? describeCostAndEnd(body.usage, `it was put off because its request was called invalid: ${body.why}`)

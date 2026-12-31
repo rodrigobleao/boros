@@ -16,7 +16,7 @@ import { type StreamCommand, StreamCommandSchema } from "../commands.ts";
 import { type StreamEvent, StreamEventSchema } from "../events.ts";
 import { ABSENT, isUrgent, type StreamState, type StreamStatus } from "../state.ts";
 
-const SAME_WALKS_EVERY_TIME = { numRuns: 1_000, seed: 1 };
+const SEEDS_THAT_REACH_EVERY_CHANGE = [1, 2];
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 const say = { type: "SayUrgency", urgent: true } as const;
@@ -55,10 +55,10 @@ const stateOfEachStatus = new Map<string, StreamState>([
   [ABSENT.status, ABSENT],
   [UNREADABLE.status, UNREADABLE],
 ]);
-for (const [steps, limits, picks] of await fc.sample(
-  fc.tuple(plan, policy, choices),
-  SAME_WALKS_EVERY_TIME,
-)) {
+const walksOfEachSeed = SEEDS_THAT_REACH_EVERY_CHANGE.map((seed) =>
+  fc.sample(fc.tuple(plan, policy, choices), { numRuns: 2_000, seed }),
+);
+for (const [steps, limits, picks] of (await Promise.all(walksOfEachSeed)).flat()) {
   for (const { before, events, after } of walk(steps, limits, picks, true)) {
     stateOfEachStatus.set(after.status, leaveOutUrgency(after));
     for (const { type } of events.filter(isOfUrgency)) changesReached.add(`${type}, ${before.status}`);

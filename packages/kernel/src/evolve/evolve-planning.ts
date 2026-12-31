@@ -2,6 +2,7 @@ import { copyPartWhenGiven } from "../plan/part.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "../plan/plan.ts";
 import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart } from "../state/evolution.ts";
 import { MOVEMENT_OF_NEW_PLAN } from "../state/movement.ts";
+import { NOT_GIVING_PLACE } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 
 /** What becomes of a stream when it is planned: its planning starts, gives its steps, or gives none. */
@@ -16,6 +17,7 @@ export function afterOpened(state: StreamState, event: EventOf<"StreamOpened">):
     ask: NOTHING_ASKED,
     otherHolds: [],
     hold: undefined,
+    sessionLeft: undefined,
   }));
 }
 
@@ -33,6 +35,9 @@ export function afterPlanningStarted(state: StreamState, event: EventOf<"Plannin
     ask: queued.ask,
     otherHolds: keptAtStart(queued, event.standsInFor),
     route: event.route,
+    standsInFor: event.standsInFor,
+    sessionLeft: queued.sessionLeft,
+    ...NOT_GIVING_PLACE,
   }));
 }
 
@@ -95,6 +100,8 @@ export function afterNoPlanBackInQueue(
     wasRequestCalledInvalid: planning.wasRequestCalledInvalid,
     ask: planning.ask,
     otherHolds: planning.otherHolds,
-    hold: event.type === "PlanningPostponed" ? holdOf(event) : undefined,
+    ...(event.type === "PlanningPostponed"
+      ? { hold: holdOf(event), sessionLeft: planning.sessionLeft }
+      : { hold: undefined, sessionLeft: undefined }),
   }));
 }

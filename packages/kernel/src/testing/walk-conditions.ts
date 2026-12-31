@@ -5,6 +5,7 @@ import type { MergedStream, PolicyAndMergedStreams } from "../policy/forecast.ts
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
 import { type StreamId, StreamIdSchema } from "../shared/ids.ts";
+import type { Instant } from "../shared/instant.ts";
 import type {
   AnalysisOutcome,
   DiagnosisOutcome,
@@ -12,9 +13,10 @@ import type {
   Postponed,
   StreamCommand,
 } from "../state/commands.ts";
+import { isToldToGivePlace } from "../state/decision.ts";
 import { hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
 import { canGoOnPastForecast, groundsToGoOnPastForecast } from "../state/progress.ts";
-import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, StreamState } from "../state/state.ts";
+import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, AtWork } from "../state/state.ts";
 import {
   CLASHING_WITH_TRUNK,
   DIAGNOSIS,
@@ -175,15 +177,15 @@ function outcomesAtLadderEnd(state: AnalyzingAtLadderEnd, postponed: Postponed):
 
 export function analysesAt(
   ask: number,
-  usage: RunUsage,
+  ended: EndedSession,
   state: AnalyzingPastForecast | AnalyzingAtLadderEnd,
   postponed: Postponed,
 ): StreamCommand[] {
   const outcomes =
     state.question === "ladder_end"
       ? outcomesAtLadderEnd(state, postponed)
-      : outcomesPastForecast(state, usage, postponed);
-  return outcomes.map((outcome) => ({ type: "ReportAnalysis", ask, outcome, usage }));
+      : outcomesPastForecast(state, ended.usage, postponed);
+  return outcomes.map((outcome) => ({ type: "ReportAnalysis", ask, outcome, ...ended }));
 }
 
 function outcomesPastForecast(
@@ -237,14 +239,17 @@ export function runsStoppedOutsideAt(ran: Omit<RunReport, "outcome">, turn: numb
   ];
 }
 
-export function givingPlaceAt({
-  ask,
-  isToldToGivePlace,
-}: Extract<StreamState, { status: "running" }>): StreamCommand[] {
-  const givePlace = { type: "GivePlace" } as const;
-  if (!isToldToGivePlace) return [givePlace];
-  const neverBegan = "the run was refused its start";
-  return [givePlace, { type: "ReportEffectFailure", ask, why: neverBegan, agentNotBegun: true }];
+export function givingPlaceAt(state: AtWork, turn: number, now: Instant): StreamCommand[] {
+  const givePlace = { type: "GivePlace", ...(turn % 2 === 0 ? { toldAt: now } : {}) } as const;
+  if (!isToldToGivePlace(state)) return [givePlace];
+  const neverBegan = "the session was refused its start";
+  return [givePlace, { type: "ReportEffectFailure", ask: state.ask, why: neverBegan, agentNotBegun: true }];
+}
+
+type EndedSession = { readonly usage: RunUsage; readonly session?: string };
+
+export function endedSessionAt(turn: number): EndedSession {
+  return { usage: usageAt(turn), ...(turn % 2 === 0 ? { session: `session-${turn}` } : {}) };
 }
 
 type IntegrationReport = Extract<StreamCommand, { readonly type: "ReportIntegration" }>;

@@ -7,7 +7,17 @@ import type { AttemptsExhaustedFailure, Feedback, GateFailure, Route, StepFailur
 import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
-import type { Aside, Asked, Hold, MayHaveGivenPlace, Progress, RunUnderWay } from "./progress.ts";
+import {
+  type Aside,
+  type Asked,
+  type Hold,
+  isStatusOfWorkOfAgent,
+  type MayHaveGivenPlace,
+  type Progress,
+  type ReadingUnderWay,
+  type RunUnderWay,
+  type SessionLeft,
+} from "./progress.ts";
 import type { OutsideCause } from "./refused-round.ts";
 
 /**
@@ -31,7 +41,8 @@ export type Unplanned = {
   readonly failures: number;
   readonly wasRequestCalledInvalid: boolean;
 } & Asked &
-  Aside;
+  Aside &
+  SessionLeft;
 
 /**
  * What a stream keeps while the strongest rungs of the ladder are asked for: who was asked, the
@@ -39,11 +50,10 @@ export type Unplanned = {
  */
 type Climbing<Failure extends Feedback> = {
   readonly route: Route;
-  /** The route of the rung that `route` stands in for while it is held. Nothing when `route` is its own. */
-  readonly standsInFor: Route | undefined;
   readonly failure: Failure;
   readonly hold: Hold | undefined;
-} & Progress;
+} & ReadingUnderWay &
+  Progress;
 
 type WaitingForChecksOfWholeChange = {
   readonly status: "checking";
@@ -54,11 +64,11 @@ type WaitingForChecksOfWholeChange = {
 type AskingAnalyst = {
   readonly status: "analyzing";
   readonly route: Route;
-  readonly standsInFor: Route | undefined;
   readonly failures: number;
   readonly refused: string | undefined;
   readonly hold: Hold | undefined;
-} & Progress;
+} & ReadingUnderWay &
+  Progress;
 
 export type AnalyzingPastForecast = AskingAnalyst & {
   readonly question: "past_forecast";
@@ -96,7 +106,7 @@ export type AnalyzingAtLadderEnd = AskingAnalyst & {
  */
 export type Steady =
   | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
-  | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
+  | ({ readonly status: "planning"; readonly route: Route } & ReadingUnderWay & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress & MayHaveGivenPlace)
   | ({ readonly status: "running" } & RunUnderWay & Progress)
   | ({ readonly status: "verifying" } & Judged & Progress)
@@ -115,13 +125,12 @@ export type Steady =
       /** What of its own judges the change touches, for the reviewer to look at first. */
       readonly judges: Judges | undefined;
       readonly reviewer: Route;
-      /** The route of the reviewer that `reviewer` stands in for while it is held. Nothing when `reviewer` is its own. */
-      readonly standsInFor: Route | undefined;
       /** How many times this review was asked and ended without a verdict. */
       readonly failures: number;
       /** Set when the reviewer could not take the work: the review is asked again after it. */
       readonly hold: Hold | undefined;
-    } & Progress)
+    } & ReadingUnderWay &
+      Progress)
   | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
   | ({ readonly status: "reverifying"; readonly head: CommitId; readonly unheld?: UnheldRound } & Judged &
       Progress)
@@ -149,6 +158,8 @@ export type AtWork = Extract<
   Steady,
   { readonly status: "planning" | "running" | "diagnosing" | "replanning" | "analyzing" | "reviewing" }
 >;
+
+export type Reading = Exclude<AtWork, { readonly status: "running" }>;
 
 /**
  * A stream that was told to stop while an agent worked for it. It waits for the last word of that
@@ -241,16 +252,6 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "stopping",
 ]);
 
-/** Statuses in which an agent works for the stream. */
-const AT_WORK: ReadonlySet<StreamStatus> = new Set([
-  "planning",
-  "running",
-  "diagnosing",
-  "replanning",
-  "analyzing",
-  "reviewing",
-]);
-
 const WHERE_LADDER_ENDS: ReadonlySet<StreamStatus> = new Set([
   "running",
   "verifying",
@@ -272,10 +273,11 @@ const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "divided", "parked", 
 const NOT_UNFINISHED: ReadonlySet<StreamStatus> = new Set(["absent", ...OVER]);
 
 export function isInFlight(state: StreamState): boolean {
-  return IN_FLIGHT.has(state.status);
+  return IN_FLIGHT.has(state.status) && !hasReadingGivenPlace(state);
 }
 
 export function wantsPlace(state: StreamState, now: Instant): boolean {
+  if (!isInFlight(state)) return false;
   switch (state.status) {
     case "verifying":
       return state.awaits === "gates";
@@ -289,7 +291,7 @@ export function wantsPlace(state: StreamState, now: Instant): boolean {
     case "reviewing":
       return state.hold === undefined || state.hold.until <= now;
     default:
-      return isInFlight(state);
+      return true;
   }
 }
 
@@ -302,16 +304,11 @@ export function isUnfinished(state: StreamState): state is Unfinished {
 }
 
 export function isAtWork(state: StreamState): state is AtWork {
-  return AT_WORK.has(state.status);
+  return isStatusOfWorkOfAgent(state.status) && !hasReadingGivenPlace(state);
 }
 
 export function isWhereLadderEnds(state: StreamState): state is WhereLadderEnds {
   return WHERE_LADDER_ENDS.has(state.status);
-}
-
-export function holdWaitedOutBy(state: AtWork): Hold | undefined {
-  const workThatMayCarryAHold: { readonly status: StreamStatus; readonly hold?: Hold | undefined } = state;
-  return workThatMayCarryAHold.hold;
 }
 
 type Parked = Extract<StreamState, { status: "parked" }>;
@@ -333,8 +330,8 @@ export function canWaitOnNamedStreams(state: StreamState): boolean {
   return state.status === "queued" || state.status === "ready" || isParkedAsAfterEnded(state);
 }
 
-export function isWaitingAfterGivingPlace(state: StreamState): boolean {
-  return state.status === "ready" && state.gavePlace !== undefined;
+export function hasReadingGivenPlace(state: StreamState): state is Reading & { givingPlace: "given" } {
+  return "givingPlace" in state && state.givingPlace === "given";
 }
 
 export function isUrgent(state: StreamState): boolean {
@@ -348,4 +345,8 @@ export function canUrgencyBeSaid(state: StreamState): boolean {
 /** Whether the change of a parked stream would enter the trunk without an authorization if it went on. */
 export function needsAuthorization(state: Parked): boolean {
   return stoppedFor(state) === "needs_authorization";
+}
+
+export function isWaitingAfterGivingPlace(state: StreamState): boolean {
+  return state.status === "ready" ? state.gavePlace !== undefined : hasReadingGivenPlace(state);
 }

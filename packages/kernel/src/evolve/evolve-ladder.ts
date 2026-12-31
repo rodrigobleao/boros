@@ -2,7 +2,13 @@ import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
 import { afterPutOff, type EventOf, inconsistent, isIn, type StateIn } from "../state/evolution.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
-import { type Diagnosed, type Progress, progressWithoutStatusFields } from "../state/progress.ts";
+import {
+  type Diagnosed,
+  NOT_GIVING_PLACE,
+  type Progress,
+  progressWithoutStatusFields,
+  WITH_NO_SESSION_BEFORE,
+} from "../state/progress.ts";
 import type { Hold, StreamState } from "../state/state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
@@ -28,6 +34,7 @@ function afterDiagnosisStarted(state: StreamState, event: EventOf<"DiagnosisStar
     failure: event.feedback,
     diagnosis: { kind: "missing" },
     hold: undefined,
+    ...WITH_NO_SESSION_BEFORE,
   };
 }
 
@@ -48,10 +55,10 @@ function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState 
   const diagnosis = diagnosedBy(event, state.diagnosis);
   if (event.type !== "DiagnosisPostponed") {
     const partOfBoros = event.type === "StepDiagnosed" ? event.partOfBoros : state.partOfBoros;
-    return { ...state, spentMicroUsd, diagnosis, partOfBoros, hold: undefined };
+    return { ...state, spentMicroUsd, diagnosis, partOfBoros, hold: undefined, ...WITH_NO_SESSION_BEFORE };
   }
   const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event);
-  return { ...state, spentMicroUsd, route: asked, ...after };
+  return { ...state, spentMicroUsd, route: asked, ...after, ...NOT_GIVING_PLACE };
 }
 
 function replanningAskedBy(
@@ -68,6 +75,7 @@ function replanningAskedBy(
     failure: feedback,
     hold: undefined,
     holdOfRun,
+    ...WITH_NO_SESSION_BEFORE,
   };
 }
 
@@ -91,11 +99,12 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
   const replans = isAskedByLadder(state.failure) ? state.replans + 1 : state.replans;
   if (event.type === "ReplanningFailed") {
-    return { ...state, step: stepLeftWithoutNewPlan(state), spentMicroUsd, hold: undefined, replans };
+    const step = stepLeftWithoutNewPlan(state);
+    return { ...state, step, spentMicroUsd, hold: undefined, replans, ...WITH_NO_SESSION_BEFORE };
   }
   if (event.type === "ReplanningPostponed") {
     const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event, state.holdOfRun);
-    return { ...state, spentMicroUsd, route: asked, ...after };
+    return { ...state, spentMicroUsd, route: asked, ...after, ...NOT_GIVING_PLACE };
   }
   return {
     ...progressWithoutStatusFields(state),

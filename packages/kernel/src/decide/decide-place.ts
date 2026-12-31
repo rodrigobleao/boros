@@ -1,26 +1,52 @@
 import { NO_USAGE, type RunUsage } from "../plan/run.ts";
+import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "../state/commands.ts";
-import { type CommandOf, type Decision, reject } from "../state/decision.ts";
+import {
+  type CommandOf,
+  type Decision,
+  hasSessionThatMayGivePlace,
+  isToldToGivePlace,
+  reject,
+} from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
-import type { StreamState } from "../state/state.ts";
+import type { Start } from "../state/held.ts";
+import { nameWorkOfStatus, readStepOfWork } from "../state/progress.ts";
+import { type AtWork, isAtWork, type Reading, type StreamState } from "../state/state.ts";
+import { LAST_WORD } from "./decide-steering.ts";
 import { hadNoTurn } from "./decide-step.ts";
 
-export function onGivePlace(state: StreamState): Decision {
-  if (state.status !== "running") return reject(state, "unexpected_command");
-  if (state.isToldToGivePlace) return accept([]);
-  return accept([{ type: "StreamGivingPlace", step: state.step, attempt: state.attempt }]);
+type PlaceGiven = Extract<StreamEvent, { type: "PlaceGiven" }>;
+
+function nameWorkThatGivesPlace(state: AtWork): Pick<PlaceGiven, "work" | "step" | "attempt"> {
+  const where = readStepOfWork(state);
+  return state.status === "running" ? where : { work: nameWorkOfStatus(state.status), ...where };
 }
 
-const USAGE_OF_RUN_WITHOUT_REPORT: RunUsage = { ...NO_USAGE, notKnown: true };
+export function onGivePlace(state: StreamState, { toldAt }: CommandOf<"GivePlace">): Decision {
+  if (!hasSessionThatMayGivePlace(state, toldAt)) return reject(state, "unexpected_command");
+  if (isToldToGivePlace(state)) return accept([]);
+  return accept([{ type: "StreamGivingPlace", ...nameWorkThatGivesPlace(state) }]);
+}
 
-type WhatCutRunLeft = Pick<
-  Extract<StreamEvent, { type: "PlaceGiven" }>,
-  "agentBegan" | "usage" | "session" | "base"
->;
+export function takePlaceAgain(state: Reading, start: Start, { startConditions }: Held): StreamEvent {
+  const work = nameWorkOfStatus(state.status);
+  return { type: "PlaceTakenAgain", work, ...readStepOfWork(state), ...start, ...startConditions };
+}
 
-function readWhatCutRunLeft(command: CommandOf<"ReportRun">): WhatCutRunLeft | undefined {
-  const { outcome, usage, session, base } = command;
+const USAGE_OF_SESSION_WITHOUT_REPORT: RunUsage = { ...NO_USAGE, notKnown: true };
+
+type WhatCutSessionLeft = Pick<PlaceGiven, "agentBegan" | "usage" | "session" | "base">;
+
+function readWhatLastWordLeft(state: AtWork, command: StreamCommand): WhatCutSessionLeft | undefined {
+  if (command.type === "ReportEffectFailure") {
+    return command.agentNotBegun
+      ? { agentBegan: false }
+      : { agentBegan: true, usage: USAGE_OF_SESSION_WITHOUT_REPORT };
+  }
+  if (command.type !== LAST_WORD[state.status]) return undefined;
+  const { outcome, usage, session } = command;
+  const { base }: Partial<WhatCutSessionLeft> = command;
   if (outcome.kind === "setup_could_not_run") return { agentBegan: false };
   if (outcome.kind !== "failed" && outcome.kind !== "past_limit") return undefined;
   return {
@@ -31,16 +57,8 @@ function readWhatCutRunLeft(command: CommandOf<"ReportRun">): WhatCutRunLeft | u
   };
 }
 
-function readWhatLastWordLeft(command: StreamCommand): WhatCutRunLeft | undefined {
-  if (command.type === "ReportRun") return readWhatCutRunLeft(command);
-  if (command.type !== "ReportEffectFailure") return undefined;
-  return command.agentNotBegun
-    ? { agentBegan: false }
-    : { agentBegan: true, usage: USAGE_OF_RUN_WITHOUT_REPORT };
-}
-
 export function givePlaceAtLastWord(state: StreamState, command: StreamCommand): StreamEvent | undefined {
-  if (state.status !== "running" || !state.isToldToGivePlace) return undefined;
-  const left = readWhatLastWordLeft(command);
-  return left && { type: "PlaceGiven", step: state.step, attempt: state.attempt, ...left };
+  if (!isAtWork(state) || !isToldToGivePlace(state)) return undefined;
+  const left = readWhatLastWordLeft(state, command);
+  return left && { type: "PlaceGiven", ...nameWorkThatGivesPlace(state), ...left };
 }

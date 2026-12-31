@@ -6,13 +6,13 @@ import { type EventOf, from, holdOf, inconsistent, isIn, towardsTheTrunk } from 
 import { afterRequestCalledInvalid } from "../state/invalid-request.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
 import { afterProcessesEnded } from "../state/processes-ended.ts";
-import { progressWithoutStatusFields } from "../state/progress.ts";
+import { progressWithoutStatusFields, WITH_NO_SESSION_BEFORE } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates, afterStreamRebased } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
-import { afterPlaceGiven, afterToldToGivePlace } from "./evolve-place.ts";
+import { afterPlaceGiven, afterPlaceTakenAgain, afterToldToGivePlace } from "./evolve-place.ts";
 import {
   afterDivided,
   afterNoPlanBackInQueue,
@@ -99,6 +99,7 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
       reviewRound: assessing.reviewRound + 1,
       failures: 0,
       hold: undefined,
+      ...WITH_NO_SESSION_BEFORE,
     };
   });
 }
@@ -202,6 +203,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterToldToGivePlace(state, event);
     case "PlaceGiven":
       return afterPlaceGiven(state, event);
+    case "PlaceTakenAgain":
+      return afterPlaceTakenAgain(state, event);
     case "RequestCalledInvalid":
       return afterRequestCalledInvalid(state, event);
     case "ChecksAwaited":
@@ -262,6 +265,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
 const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "PlanningStarted",
   "RunStarted",
+  "PlaceTakenAgain",
   "RunSucceeded",
   "RequestCalledInvalid",
   "ChecksAwaited",

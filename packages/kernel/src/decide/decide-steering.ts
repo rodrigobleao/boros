@@ -4,12 +4,11 @@ import { REASONS_THAT_SAY_WHERE_CAUSE_LIES } from "../retry/ladder.ts";
 import { repairedOnTop } from "../retry/resume.ts";
 import { accept } from "../shared/result.ts";
 import type { Report } from "../state/commands.ts";
-import { type CommandOf, type Decision, reject, type StateIn } from "../state/decision.ts";
+import { type CommandOf, type Decision, holdWaitedOutBy, reject, type StateIn } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
 import {
   canUrgencyBeSaid,
   canWaitOnNamedStreams,
-  holdWaitedOutBy,
   isAtWork,
   isUnfinished,
   isUrgent,
@@ -37,7 +36,7 @@ export function onCancel(state: StreamState, command: CommandOf<"CancelStream">)
 }
 
 /** The report that each kind of work ends with. */
-const LAST_WORD = {
+export const LAST_WORD = {
   planning: "ReportPlan",
   running: "ReportRun",
   diagnosing: "ReportDiagnosis",

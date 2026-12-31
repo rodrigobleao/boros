@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "price-filter-event-11",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-filter",
+    "sequence": 11,
+    "causedBy": "price-filter-command-11",
+    "occurredAt": 1767300660000
+  },
+  "body": {
+    "type": "PlaceTakenAgain",
+    "work": "review",
+    "step": 0,
+    "attempt": 1,
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    },
+    "policyHash": "5555555555555555",
+    "borosCommit": "3333333333333333333333333333333333333333"
+  }
+}

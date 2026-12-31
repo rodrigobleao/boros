@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "id": "price-filter-event-05",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-filter",
+    "sequence": 5,
+    "causedBy": "price-filter-command-05",
+    "occurredAt": 1767300300000
+  },
+  "body": {
+    "type": "PlaceTakenAgain",
+    "work": "planning",
+    "route": {
+      "runtime": "codex"
+    },
+    "standsInFor": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

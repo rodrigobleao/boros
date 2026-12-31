@@ -122,6 +122,7 @@ const saidGoOn = {
   usage: NO_USAGE,
 };
 const startedOnOwn = { type: "RunStarted", step: 0, attempt: 2, route: { runtime: "fake" } };
+const takenAgain = { type: "PlaceTakenAgain", work: "analysis", step: 0, attempt: 1 };
 
 describe("the sessions of an analyst that ran in place of the own route of its role", () => {
   it.each([
@@ -135,6 +136,16 @@ describe("the sessions of an analyst that ran in place of the own route of its r
       "each one until a go on, when the other route leaves the ask there",
       [askedInPlace, { type: "AnalystPostponed", ...putOff }, saidGoOn],
       2,
+    ],
+    [
+      "the one that took a place again there",
+      [asked, { ...takenAgain, route: standIn, standsInFor: asked.route }, saidGoOn],
+      1,
+    ],
+    [
+      "none that took a place again on its own route",
+      [askedInPlace, { ...takenAgain, route: asked.route }, saidGoOn],
+      0,
     ],
     ["only the one before it came back to its own route", [askedInPlace, movedBack, saidGoOn], 1],
   ])("are counted: %s", (_what, bodies, sessions) => {

@@ -6,7 +6,7 @@ import { holdsInForce } from "../scheduling/schedule.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import type { StreamCommand } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
-import { ABSENT, type StreamState } from "../state/state.ts";
+import { ABSENT, hasReadingGivenPlace, isAtWork, type StreamState } from "../state/state.ts";
 import { FIRST_READING } from "../state/trunk.ts";
 import { besideWorkAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
 import {
@@ -20,6 +20,7 @@ import {
   baseReportedAt,
   CALLED_INVALID,
   diagnosedAt,
+  endedSessionAt,
   findingsAgainstPlanAt,
   findingsAgainstWorkAt,
   gatesReportsAt,
@@ -86,7 +87,7 @@ export function askOf(state: StreamState): number {
 
 /** What a planner could send back, for the first plan of a stream or for a new plan of what is left. */
 function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
-  const told = { type: "ReportPlan", ask, usage: usageAt(turn) } as const;
+  const told = { type: "ReportPlan", ask, ...endedSessionAt(turn) } as const;
   return [
     { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
     { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
@@ -106,6 +107,7 @@ function starts(state: StreamState, turn: number): StreamCommand[] {
 /** The reports that whatever the stream is waiting for could send back. `plan` is what a planner answers. */
 export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN): StreamCommand[] {
   const ask = askOf(state);
+  if (hasReadingGivenPlace(state)) return starts(state, turn);
   switch (state.status) {
     case "queued":
     case "ready":
@@ -132,7 +134,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       ];
     }
     case "diagnosing": {
-      const told = { type: "ReportDiagnosis", ask, usage: usageAt(turn) } as const;
+      const told = { type: "ReportDiagnosis", ask, ...endedSessionAt(turn) } as const;
       return [
         { ...told, outcome: diagnosedAt(turn) },
         { ...told, outcome: { kind: "failed", why: "the diagnosis gave no cause" } },
@@ -140,7 +142,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       ];
     }
     case "analyzing":
-      return analysesAt(ask, usageAt(turn), state, postponedAt(turn));
+      return analysesAt(ask, endedSessionAt(turn), state, postponedAt(turn));
     case "verifying":
       return gatesReportsAt(turn, ask, commitNumber(turn), state.awaits);
     case "reverifying":
@@ -154,7 +156,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "assessing":
       return CHANGES.map((change) => ({ type: "ReportChange", ask, change }));
     case "reviewing": {
-      const reviewed = { type: "ReportReview", ask, usage: usageAt(turn) } as const;
+      const reviewed = { type: "ReportReview", ask, ...endedSessionAt(turn) } as const;
       return [
         { ...reviewed, outcome: { kind: "approved" } },
         { ...reviewed, outcome: { kind: "rejected", findings: findingsAgainstWorkAt(turn) } },
@@ -164,7 +166,6 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       ];
     }
     case "stopping":
-      // The work that was told to stop still answers, under the number the stream waits on.
       return answers({ ...state.at, ask }, turn, plan);
     case "integrating":
       return [
@@ -221,7 +222,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "StartWork" },
     endOfNamedStreamAt(turn),
     replaceNamedStream,
-    ...(state.status === "running" ? givingPlaceAt(state) : []),
+    ...(isAtWork(state) ? givingPlaceAt(state, turn, instantAt(turn)) : []),
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     ...outOfPlaceForUnheldRound(state),
     { type: "ReportSeal", ask, commit: commitNumber(turn) },

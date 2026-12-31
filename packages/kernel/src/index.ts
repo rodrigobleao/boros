@@ -253,7 +253,7 @@ export {
   type StreamCommand,
   StreamCommandSchema,
 } from "./state/commands.ts";
-export { dollarsAndCents, holdOfPostponedRoute } from "./state/decision.ts";
+export { dollarsAndCents, hasSessionThatMayGivePlace, holdOfPostponedRoute } from "./state/decision.ts";
 export {
   type ChangeEvent,
   type LadderEvent,

@@ -4,7 +4,8 @@ import type { Plan } from "../../plan/plan.ts";
 import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import { type StreamId, StreamIdSchema } from "../../shared/ids.ts";
 import { type Instant, InstantSchema } from "../../shared/instant.ts";
-import { ABSENT, holdWaitedOutBy, isAtWork, type StreamState, wantsPlace } from "../../state/state.ts";
+import { holdWaitedOutBy } from "../../state/decision.ts";
+import { ABSENT, isAtWork, type StreamState, wantsPlace } from "../../state/state.ts";
 import { plan, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
 import { heldWorkThatWalksReach, policyThatClimbsAtOnceToANewPlan } from "../../testing/held-work.ts";
 import {

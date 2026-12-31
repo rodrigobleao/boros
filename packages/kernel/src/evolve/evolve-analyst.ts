@@ -11,7 +11,12 @@ import {
   whereLadderEnded,
 } from "../state/evolution.ts";
 import { startMovementOver, startMovementOverAtLadderEnd } from "../state/movement.ts";
-import { type Progress, progressWithoutStatusFields } from "../state/progress.ts";
+import {
+  NOT_GIVING_PLACE,
+  type Progress,
+  progressWithoutStatusFields,
+  WITH_NO_SESSION_BEFORE,
+} from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
 import {
   type AnalyzingAtLadderEnd,
@@ -63,6 +68,7 @@ function afterAnalystAsked(state: StreamState, event: EventOf<"AnalystAsked">): 
     refused: undefined,
     hold: undefined,
     holdOfRun: ready.hold,
+    ...WITH_NO_SESSION_BEFORE,
   }));
 }
 
@@ -84,6 +90,7 @@ function afterAnalystAskedAtLadderEnd(
     failures: 0,
     refused: undefined,
     hold: undefined,
+    ...WITH_NO_SESSION_BEFORE,
   };
 }
 
@@ -143,11 +150,12 @@ function afterAnsweredEitherQuestion(state: StreamState, event: AnsweredEitherQu
           failures: analyzing.failures + 1,
           refused: event.why,
           hold: undefined,
+          ...WITH_NO_SESSION_BEFORE,
         };
       case "AnalystPostponed": {
         const { otherHolds, holdOfRun } = analyzing;
         const { asked = analyzing.route, ...after } = afterPutOff(otherHolds, event, holdOfRun);
-        return { ...analyzing, spentMicroUsd, route: asked, ...after };
+        return { ...analyzing, spentMicroUsd, route: asked, ...after, ...NOT_GIVING_PLACE };
       }
     }
   });

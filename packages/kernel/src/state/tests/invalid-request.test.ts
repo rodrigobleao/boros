@@ -78,6 +78,7 @@ describe.each(SESSIONS_AT_WORK)(
         waitBeforeStart: _wait,
         standsInFor: _standsInFor,
         isToldToGivePlace: _isToldToGivePlace,
+        givingPlace: _givingPlace,
         ...before
       } = Object(whatItHadLeft(atWork));
       const run = work === "run" ? { interrupted: true, session: undefined } : {};

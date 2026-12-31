@@ -44,7 +44,6 @@ export function ownOpening(history: readonly StoredEvent[]): StoredEvent | undef
  * What a request that boros made for itself rests on, as the event that opened its stream says it.
  */
 export function restingOn(opened: StoredEvent): readonly string[] {
-  // The evidence of a diagnosis is another thing, so the event is asked what it is first.
   const isOpening = opened.body.type === "StreamOpened" || opened.body.type === "StreamPlanned";
   return isOpening ? (opened.body.evidence ?? []) : [];
 }
@@ -107,6 +106,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
   switch (body.type) {
     case "PlanningStarted":
     case "RunStarted":
+    case "PlaceTakenAgain":
     case "AnalystAsked":
       return body.standsInFor !== undefined;
     case "DiagnosisStarted":

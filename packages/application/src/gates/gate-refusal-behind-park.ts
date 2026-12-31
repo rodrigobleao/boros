@@ -23,6 +23,9 @@ const EVENTS_THAT_TRY_NOTHING: ReadonlySet<StoredEvent["body"]["type"]> = new Se
   "AnalystSaidReplan",
   "AnalystSaidStopAtLadderEnd",
   "RequestCalledInvalid",
+  "StreamGivingPlace",
+  "PlaceGiven",
+  "PlaceTakenAgain",
 ]);
 
 export function gateRefusalBehindPark(history: readonly StoredEvent[]): GateFailure | undefined {

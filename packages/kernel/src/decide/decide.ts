@@ -8,9 +8,15 @@ import { analystRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import type { EndingShortOfTrunk, StreamCommand } from "../state/commands.ts";
 import { type CommandOf, type Decision, reject, roundAnsweredBy } from "../state/decision.ts";
-import { type RoutingOfStart, routingOfNextRun, type Start, startAmong } from "../state/held.ts";
+import {
+  type RoutingOfStart,
+  routingOfNextRun,
+  routingOfReadingGoingOn,
+  type Start,
+  startAmong,
+} from "../state/held.ts";
 import { onProcessesEnded } from "../state/processes-ended.ts";
-import { canWaitOnNamedStreams, type StreamState } from "../state/state.ts";
+import { canWaitOnNamedStreams, hasReadingGivenPlace, type StreamState } from "../state/state.ts";
 import { onTrunkReport } from "../state/trunk.ts";
 import { askAnalystPastForecast, onAnalysisReport, parkWithoutAnswer } from "./decide-analyst.ts";
 import {
@@ -21,7 +27,7 @@ import {
   onReviewReport,
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
-import { givePlaceAtLastWord, onGivePlace } from "./decide-place.ts";
+import { givePlaceAtLastWord, onGivePlace, takePlaceAgain } from "./decide-place.ts";
 import { dividePlanOverLimit, onPlanReport } from "./decide-planning.ts";
 import {
   onAuthorize,
@@ -96,6 +102,10 @@ function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: He
   if (state.status === "queued") {
     const start = startedOn(planRoutingOf(policy), command);
     return accept([{ type: "PlanningStarted", ...start, ...policy.startConditions }]);
+  }
+  if (hasReadingGivenPlace(state)) {
+    const start = startedOn(routingOfReadingGoingOn(policy, state), command);
+    return accept([takePlaceAgain(state, start, policy)]);
   }
   if (state.status !== "ready") return reject(state, "unexpected_command");
   const asked = askAnalystPastForecast(state, startedOn(analystRoutingOf(policy), command), policy);
@@ -191,7 +201,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
     case "SayUrgency":
       return onSayUrgency(state, command);
     case "GivePlace":
-      return onGivePlace(state);
+      return onGivePlace(state, command);
     case "RecordChange":
       return onRecord(state, command);
     case "RecordProcessesEnded":

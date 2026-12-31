@@ -3,7 +3,7 @@ import { endedRunShown } from "./history-steps.ts";
 
 type RequestCalledInvalid = Extract<StoredEvent["body"], { type: "RequestCalledInvalid" }>;
 
-const SESSION_OF_REQUEST: Readonly<Record<RequestCalledInvalid["work"], string>> = {
+export const SESSION_OF_REQUEST: Readonly<Record<RequestCalledInvalid["work"], string>> = {
   planning: "a planning",
   run: "a run",
   diagnosis: "a diagnosis",

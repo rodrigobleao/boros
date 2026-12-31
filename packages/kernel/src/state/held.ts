@@ -1,9 +1,17 @@
 import type { Route, RuntimeName } from "../plan/run.ts";
 import type { Policy } from "../policy/policy.ts";
-import { type Hands, type Routing, runRoutingOf } from "../policy/routing.ts";
+import {
+  analystRoutingOf,
+  diagnoseRoutingOf,
+  type Hands,
+  planRoutingOf,
+  type Routing,
+  reviewRoutingOf,
+  runRoutingOf,
+} from "../policy/routing.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
 import type { GavePlace, MayHaveGivenPlace } from "./progress.ts";
-import type { Hold } from "./state.ts";
+import type { Hold, Reading } from "./state.ts";
 
 /**
  * What the scheduler and the rules of a stream read of the holds of runtimes: which route takes
@@ -58,6 +66,27 @@ export type RoutingOfStart = Routing & Partial<GavePlace>;
 
 export function routingOfNextRun(policy: Policy, ready: Hands & MayHaveGivenPlace): RoutingOfStart {
   return { ...runRoutingOf(policy, ready), ...ready.gavePlace };
+}
+
+function routingOfReading(policy: Policy, { status }: Reading): Routing | undefined {
+  switch (status) {
+    case "planning":
+    case "replanning":
+      return planRoutingOf(policy);
+    case "diagnosing":
+      return diagnoseRoutingOf(policy);
+    case "analyzing":
+      return analystRoutingOf(policy);
+    case "reviewing":
+      return reviewRoutingOf(policy);
+  }
+}
+
+export function routingOfReadingGoingOn(policy: Policy, reading: Reading): RoutingOfStart {
+  const route = reading.status === "reviewing" ? reading.reviewer : reading.route;
+  const { standsInFor } = reading;
+  const ofRole = routingOfReading(policy, reading) ?? { own: standsInFor ?? route, whileHeld: undefined };
+  return { ...ofRole, goesOnBy: { route, ...(standsInFor === undefined ? {} : { standsInFor }) } };
 }
 
 /** The route that work goes to, and the route of its role that it stands in for, when it is not that one. */

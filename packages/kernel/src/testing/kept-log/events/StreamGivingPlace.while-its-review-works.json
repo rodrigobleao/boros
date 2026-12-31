@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "price-filter-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "price-filter",
+    "sequence": 9,
+    "causedBy": "price-filter-command-09",
+    "occurredAt": 1767300540000
+  },
+  "body": {
+    "type": "StreamGivingPlace",
+    "work": "review",
+    "step": 0,
+    "attempt": 1
+  }
+}

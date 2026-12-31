@@ -68,7 +68,7 @@ function everyStartUnder(limits: Held): StreamEvent[] {
 
 function startsWork(event: StreamEvent): boolean {
   if (event.type === "ChangeAssessed") return event.reviewer !== undefined;
-  return ["PlanningStarted", "RunStarted", "DiagnosisStarted"].includes(event.type);
+  return ["PlanningStarted", "RunStarted", "DiagnosisStarted", "PlaceTakenAgain"].includes(event.type);
 }
 
 function conditionsExpectedOf(event: StreamEvent, given: StartConditions): StartConditions {

@@ -34,11 +34,10 @@ import {
 } from "../plan/run.ts";
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { ForecastSchema } from "../policy/forecast.ts";
-import { PolicyHashSchema } from "../policy/policy-hash.ts";
 import { analystEventSchemas } from "./events-analyst.ts";
 import { steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema } from "./events-parked.ts";
-import { placeEventSchemas, ranFields } from "./events-run.ts";
+import { placeEventSchemas, ranFields, startConditionFields } from "./events-run.ts";
 import { trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema } from "./processes-ended.ts";
@@ -64,11 +63,6 @@ const standsInFor = RouteSchema.optional();
  * own. Absent, the next ask goes to the route that was refused, once its hold ends.
  */
 const movesTo = StartSchema.optional();
-
-const startConditionFields = {
-  policyHash: PolicyHashSchema.optional(),
-  borosCommit: CommitIdSchema.optional(),
-};
 
 /**
  * Everything that can happen to a stream. Events are facts: they are recorded once, never changed,

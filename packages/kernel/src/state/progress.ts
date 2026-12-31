@@ -1,5 +1,6 @@
+import { z } from "zod";
 import type { PartOfBoros } from "../plan/part-of-boros.ts";
-import type { Assumptions, CommitId, Plan } from "../plan/plan.ts";
+import type { Assumptions, AttemptSchema, CommitId, Plan, StepIndexSchema } from "../plan/plan.ts";
 import type { Judges, Tier } from "../plan/risk.ts";
 import type { Diagnosis, GateFailure, Route, RuntimeName, StepFailure } from "../plan/run.ts";
 import type { Outside } from "../plan/step-paths.ts";
@@ -8,6 +9,7 @@ import type { Policy } from "../policy/policy.ts";
 import type { Instant } from "../shared/instant.ts";
 import { hasAnythingMoved, type Moved, type Movement } from "./movement.ts";
 import type { RefusedRound } from "./refused-round.ts";
+import type { AtWork, StreamStatus } from "./state.ts";
 
 /**
  * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
@@ -121,6 +123,17 @@ export type RunUnderWay = {
   readonly isToldToGivePlace: boolean;
 };
 
+export type SessionLeft = { readonly sessionLeft: string | undefined };
+
+export type ReadingUnderWay = {
+  readonly standsInFor: Route | undefined;
+  readonly givingPlace: "no" | "told" | "given";
+} & SessionLeft;
+
+export const NOT_GIVING_PLACE = { givingPlace: "no" } as const;
+
+export const WITH_NO_SESSION_BEFORE = { ...NOT_GIVING_PLACE, sessionLeft: undefined } as const;
+
 export function forecastThatHoldsNextRun(
   { spentMicroUsd, forecast: ownForecast, orderToGoOn, gavePlace }: Progress & MayHaveGivenPlace,
   policy: Policy,
@@ -182,4 +195,42 @@ export function progressWithoutStatusFields(state: Progress): Progress {
     ask: lastNumberGiven(state),
     otherHolds,
   };
+}
+
+export const WorkOfRequestSchema = z.enum([
+  "planning",
+  "run",
+  "diagnosis",
+  "replanning",
+  "analysis",
+  "review",
+]);
+type WorkOfRequest = z.infer<typeof WorkOfRequestSchema>;
+
+const WORK_OF_STATUS = {
+  planning: "planning",
+  running: "run",
+  diagnosing: "diagnosis",
+  replanning: "replanning",
+  analyzing: "analysis",
+  reviewing: "review",
+} as const satisfies Readonly<Record<AtWork["status"], WorkOfRequest>>;
+
+type WhereWorkStands = {
+  readonly step?: z.infer<typeof StepIndexSchema>;
+  readonly attempt?: z.infer<typeof AttemptSchema>;
+};
+
+export function isStatusOfWorkOfAgent(status: StreamStatus): boolean {
+  return status in WORK_OF_STATUS;
+}
+
+export function nameWorkOfStatus<Status extends AtWork["status"]>(
+  status: Status,
+): (typeof WORK_OF_STATUS)[Status] {
+  return WORK_OF_STATUS[status];
+}
+
+export function readStepOfWork(state: AtWork): WhereWorkStands {
+  return state.status === "planning" ? {} : { step: state.step, attempt: state.attempt };
 }

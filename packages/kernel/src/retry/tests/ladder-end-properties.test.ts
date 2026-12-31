@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { effectsAfter, effectsOf } from "../../effects/effects.ts";
 import { evolve } from "../../evolve/evolve.ts";
 import type { StreamEvent } from "../../state/events.ts";
-import type { AnalyzingAtLadderEnd, StreamState } from "../../state/state.ts";
+import { lastNumberGiven } from "../../state/progress.ts";
+import { type AnalyzingAtLadderEnd, isWaitingAfterGivingPlace, type StreamState } from "../../state/state.ts";
 import { plan, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
 import { isToldBesideWork } from "../../testing/asked-by-nothing.ts";
 import { type LadderEnd, ladderEndOf, withoutWhatAnswerChanges } from "../../testing/ladder-end.ts";
@@ -35,6 +36,8 @@ function isAtLadderEnd(state: StreamState): boolean {
   const waiting = whereItWaits(state);
   return waiting.status === "analyzing" && waiting.question === "ladder_end";
 }
+
+const lastNumberOf = (state: StreamState) => ("ask" in state ? lastNumberGiven(state) : askOf(state));
 
 const partNamedIn = (state: StreamState) => ("partOfBoros" in state ? state.partOfBoros : undefined);
 
@@ -140,7 +143,8 @@ describe("a stream whose analyst is asked at the end of its ladder, whatever cam
       ...asked.map(({ end }) => ({ end, state: end.asked, effects: effectsOf(end.asked, end.question) })),
       ...everyTurn
         .filter(({ turn }) => turn.events.length > 0 && !isToldBesideWork(turn.command))
-        .filter(({ turn }) => turn.after.status === "analyzing")
+        .filter(({ turn }) => turn.after.status === "analyzing" && turn.command.type !== "GivePlace")
+        .filter(({ turn }) => !isWaitingAfterGivingPlace(turn.after))
         .map(({ end, turn }) => ({
           end,
           state: turn.after,
@@ -169,7 +173,7 @@ describe("a stream whose analyst is asked at the end of its ladder, whatever cam
     );
     expect(asksAgain.length).toBeGreaterThan(0);
     for (const { turn } of asksAgain) expect(askOf(turn.after)).toBe(askOf(whereItWaits(turn.before)) + 1);
-    for (const { end } of asked) expect(askOf(end.asked)).toBe(askOf(end.stood) + 1);
+    for (const { end } of asked) expect(askOf(end.asked)).toBe(lastNumberOf(end.stood) + 1);
   });
 });
 

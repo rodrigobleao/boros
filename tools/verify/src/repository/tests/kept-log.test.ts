@@ -291,6 +291,6 @@ describe("the kept log of the repository rules", () => {
     });
     expect(events.find(({ name }) => name === "StepRetryGranted")?.optionalKeys).toContain("rescue");
     expect(commands).toContainEqual({ name: "StartWork", optionalKeys: ["held"] });
-    expect(effects).toContainEqual({ name: "DiagnoseStep", optionalKeys: ["notBefore"] });
+    expect(effects).toContainEqual({ name: "DiagnoseStep", optionalKeys: ["notBefore", "session"] });
   });
 });

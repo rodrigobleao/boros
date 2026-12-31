@@ -52,6 +52,7 @@ describe("a stream that is opened with an intent alone", () => {
       ask: 0,
       otherHolds: [],
       hold: undefined,
+      sessionLeft: undefined,
     };
     expect(opened()).toStrictEqual(queued);
     expect(evolve(opened(), { type: "StreamOpened", intent: "Sell books." })).toEqual({

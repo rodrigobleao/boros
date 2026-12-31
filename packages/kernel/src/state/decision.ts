@@ -1,11 +1,19 @@
 import type { Route } from "../plan/run.ts";
+import type { Instant } from "../shared/instant.ts";
 import { type Result, refuse } from "../shared/result.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import type { Postponed, StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
 import { isUnheldRoundAwaited, isUnheldRoundBesideChecks, leaveUnheldRoundAlone } from "./evolution.ts";
 import { movedAfter, rememberLatestHold, type Start } from "./held.ts";
-import { type Hold, isInFlight, type StreamState, type StreamStatus } from "./state.ts";
+import {
+  type AtWork,
+  type Hold,
+  isAtWork,
+  isInFlight,
+  type StreamState,
+  type StreamStatus,
+} from "./state.ts";
 
 /** What the rules of a stream share, whatever the part of its life they decide about. */
 
@@ -87,4 +95,19 @@ export function roundAnsweredBy(state: StreamState, ask: number): StreamState | 
   const isOfUnheldRound =
     isUnheldRoundBesideChecks(state) && isUnheldRoundAwaited(state) && state.unheld.ask === ask;
   return isOfUnheldRound ? leaveUnheldRoundAlone(state) : undefined;
+}
+
+export function holdWaitedOutBy(state: AtWork): Hold | undefined {
+  const workThatMayCarryAHold: { readonly status: StreamStatus; readonly hold?: Hold | undefined } = state;
+  return workThatMayCarryAHold.hold;
+}
+
+export function isToldToGivePlace(state: AtWork): boolean {
+  return state.status === "running" ? state.isToldToGivePlace : state.givingPlace === "told";
+}
+
+export function hasSessionThatMayGivePlace(state: StreamState, now?: Instant): state is AtWork {
+  if (!isAtWork(state)) return false;
+  const hold = holdWaitedOutBy(state);
+  return hold === undefined || (now !== undefined && hold.until <= now);
 }

@@ -30,6 +30,7 @@ describe("the walks that a property draws", () => {
     expect([...new Set(answered)].sort()).toEqual([
       "end: AnalystFailed",
       "failed: AnalystFailed",
+      "failed: PlaceGiven",
       "go_on_anew: AnalystFailed",
       "go_on_anew: AnalystSaidGoOnAtLadderEnd",
       "invalid_request: RequestCalledInvalid",

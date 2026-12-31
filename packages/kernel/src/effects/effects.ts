@@ -9,7 +9,6 @@ import {
   GatePurposeSchema,
   InstructionsSchema,
   IntentSchema,
-  PlanSchema,
   PurposeReachingRemoteSchema,
   StepIndexSchema,
   TitleSchema,
@@ -18,14 +17,13 @@ import {
   type Continuation,
   ContinuationSchema,
   DiagnosisSchema,
-  FeedbackSchema,
   RouteSchema,
-  StepFailureSchema,
+  SessionRefSchema,
 } from "../plan/run.ts";
 import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "../plan/step-paths.ts";
-import { InstantSchema } from "../shared/instant.ts";
 import type { StreamEvent } from "../state/events.ts";
-import { isOver, type StreamState } from "../state/state.ts";
+import type { StateIn } from "../state/evolution.ts";
+import { hasReadingGivenPlace, isOver, type StreamState } from "../state/state.ts";
 import { FIRST_READING, ReadingSchema } from "../state/trunk.ts";
 import { AnalyzeLadderEndSchema, AnalyzeSpendingSchema, analysisOf } from "./effects-analyst.ts";
 import {
@@ -35,22 +33,18 @@ import {
   roundAskedAgain,
   unheldRoundBesideChecks,
 } from "./effects-gates.ts";
-import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
+import {
+  DiagnoseStepSchema,
+  diagnosisOf,
+  foundBy,
+  ReplanWorkSchema,
+  replanningOf,
+} from "./effects-ladder.ts";
 import { ReviewChangeSchema, review } from "./effects-review.ts";
+import { copySessionWhenLeft } from "./effects-session.ts";
 
 /** What every effect says first: which ask of the stream it is, for the report to name. */
 const asked = { ask: AskSchema };
-
-/** What an effect of the ladder says of the step that keeps failing, besides what it asks about it. */
-const failed = {
-  step: StepIndexSchema,
-  route: RouteSchema,
-  intent: IntentSchema,
-  /** The failure that the step could not get past. */
-  feedback: StepFailureSchema,
-  /** Not to be carried out before this instant, when whoever is asked could not take the work. */
-  notBefore: InstantSchema.optional(),
-};
 
 /**
  * A request for something outside the kernel. The kernel never runs an agent or touches git: it
@@ -58,7 +52,13 @@ const failed = {
  */
 export const EffectSchema = z.discriminatedUnion("kind", [
   /** Asks for the steps that carry out an intent. */
-  z.object({ kind: z.literal("PlanWork"), ...asked, intent: IntentSchema, route: RouteSchema }),
+  z.object({
+    kind: z.literal("PlanWork"),
+    ...asked,
+    intent: IntentSchema,
+    route: RouteSchema,
+    session: SessionRefSchema.optional(),
+  }),
   z.object({
     kind: z.literal("ExecuteRun"),
     ...asked,
@@ -79,28 +79,8 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     /** Why the step kept failing, when that was asked and answered, for whoever tries it after that. */
     diagnosis: DiagnosisSchema.optional(),
   }),
-  /**
-   * Asks why a step keeps failing, of someone who reads the work as the last run left it and writes
-   * nothing. `attempt` is the last attempt that was made at the step.
-   */
-  z.object({
-    kind: z.literal("DiagnoseStep"),
-    ...asked,
-    ...failed,
-    attempt: AttemptSchema,
-    title: TitleSchema,
-    instructions: InstructionsSchema,
-    steps: z.number().int().min(1),
-  }),
-  z.object({
-    kind: z.literal("ReplanWork"),
-    ...asked,
-    ...failed,
-    feedback: FeedbackSchema,
-    plan: PlanSchema,
-    part: PartOfRequestSchema.optional(),
-    diagnosis: DiagnosisSchema.optional(),
-  }),
+  DiagnoseStepSchema,
+  ReplanWorkSchema,
   AnalyzeSpendingSchema,
   AnalyzeLadderEndSchema,
   z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
@@ -144,9 +124,8 @@ function continuationOf(state: Extract<StreamState, { status: "running" }>): Con
   };
 }
 
-function planningOf(after: StreamState): Wanted[] {
-  if (after.status !== "planning") return [];
-  return [{ kind: "PlanWork", intent: after.intent, route: after.route }];
+function planningOf(after: StateIn<"planning">): Wanted[] {
+  return [{ kind: "PlanWork", intent: after.intent, route: after.route, ...copySessionWhenLeft(after) }];
 }
 
 function runOf(after: StreamState): Wanted[] {
@@ -202,7 +181,10 @@ function assessmentOf(after: StreamState): Wanted[] {
  * asked for again. A stream that goes back to wait for a start asks for nothing here.
  */
 function asBefore(after: StreamState): Wanted[] {
+  if (hasReadingGivenPlace(after)) return [];
   switch (after.status) {
+    case "planning":
+      return planningOf(after);
     case "verifying":
       return partOfRoundAwaited(after, "step");
     case "diagnosing":
@@ -232,8 +214,6 @@ function asBefore(after: StreamState): Wanted[] {
 
 function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
   switch (event.type) {
-    case "PlanningStarted":
-      return planningOf(after);
     case "RunStarted":
       return runOf(after);
     case "RunSucceeded":
@@ -255,6 +235,8 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "AnalystPostponed":
     case "RequestCalledInvalid":
     case "EntryGatesAwaited":
+    case "PlanningStarted":
+    case "PlaceTakenAgain":
       return asBefore(after);
     case "StepSealed":
       return assessmentOf(after);

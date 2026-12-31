@@ -219,6 +219,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     ...answering,
     outcome: PlanningOutcomeSchema,
     usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
   }),
   z.object({
     type: z.literal("ReportRun"),
@@ -233,12 +234,14 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     ...answering,
     outcome: DiagnosisOutcomeSchema,
     usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
   }),
   z.object({
     type: z.literal("ReportAnalysis"),
     ...answering,
     outcome: AnalysisOutcomeSchema,
     usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
   }),
   z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
   z.object({
@@ -260,6 +263,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     outcome: ReviewOutcomeSchema,
     changeRead: ChangeReadSchema.optional(),
     usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
   }),
   z.object({ type: z.literal("ReportIntegration"), ...answering, outcome: IntegrationOutcomeSchema }),
   z.object({
@@ -276,7 +280,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ResumeStream"), newVersionRuns: z.literal(true).optional() }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("SayUrgency"), urgent: z.boolean() }),
-  z.object({ type: z.literal("GivePlace") }),
+  z.object({ type: z.literal("GivePlace"), toldAt: InstantSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
   z.object({

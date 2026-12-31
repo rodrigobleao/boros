@@ -33,4 +33,19 @@ describe("a run that gave its place, as a round of the work", () => {
       },
     ]);
   });
+
+  it("is not told of a session that only read, which made nothing", () => {
+    const route = { runtime: "fake" };
+    const history = historyOfBodies("stream-1", [
+      [1, { type: "StreamPlanned", intent: "Sell books", plan: [{ title: "Add it.", instructions: "Do." }] }],
+      [2, { type: "RunStarted", ...run, route }],
+      [3, { type: "RunSucceeded", ...run, usage, summary: "Done." }],
+      [4, { type: "PlaceGiven", work: "review", ...run, agentBegan: true, usage }],
+      [5, { type: "PlaceTakenAgain", work: "review", ...run, route }],
+    ]);
+    const rounds = listRoundsOfWork(history, { pathsOfLastSeals: "not_read", standing: new Set() });
+    expect(rounds.flatMap(({ lines }) => lines)).toEqual([
+      "At a cost of $1.23, it ended its work and said: Done.",
+    ]);
+  });
 });

@@ -3,12 +3,16 @@ import { AttemptSchema, CommitIdSchema, StepIndexSchema, SummarySchema } from ".
 import { RunUsageSchema, SessionRefSchema } from "../plan/run.ts";
 import type { StreamEvent } from "./events.ts";
 import { type EventOf, inconsistent } from "./evolution.ts";
-import { progressWithoutStatusFields } from "./progress.ts";
+import {
+  nameWorkOfStatus,
+  progressWithoutStatusFields,
+  readStepOfWork,
+  WITH_NO_SESSION_BEFORE,
+  WorkOfRequestSchema,
+} from "./progress.ts";
 import { type AtWork, isAtWork, type Steady, type StreamState } from "./state.ts";
 
 export const InvalidRequestSchema = z.object({ kind: z.literal("invalid_request"), why: SummarySchema });
-
-const WorkOfRequestSchema = z.enum(["planning", "run", "diagnosis", "replanning", "analysis", "review"]);
 
 export const requestCalledInvalidSchema = z.object({
   type: z.literal("RequestCalledInvalid"),
@@ -23,35 +27,27 @@ export const requestCalledInvalidSchema = z.object({
 
 type RequestCalledInvalid = EventOf<"RequestCalledInvalid">;
 
-const WORK_OF_STATUS: Readonly<Record<AtWork["status"], RequestCalledInvalid["work"]>> = {
-  planning: "planning",
-  running: "run",
-  diagnosing: "diagnosis",
-  replanning: "replanning",
-  analyzing: "analysis",
-  reviewing: "review",
-};
-
 export function putOffOrParkInvalidRequest(
   state: AtWork,
   why: string,
   left: Pick<RequestCalledInvalid, "usage" | "session" | "base">,
 ): StreamEvent[] {
-  const place = state.status === "planning" ? {} : { step: state.step, attempt: state.attempt };
-  const work = WORK_OF_STATUS[state.status];
-  const calledInvalid: StreamEvent = { type: "RequestCalledInvalid", work, ...place, ...left, why };
+  const work = nameWorkOfStatus(state.status);
+  const where = readStepOfWork(state);
+  const calledInvalid: StreamEvent = { type: "RequestCalledInvalid", work, ...where, ...left, why };
   if (!state.wasRequestCalledInvalid) return [calledInvalid];
   return [calledInvalid, { type: "StreamParked", reason: "vendor_refused_request", detail: why }];
 }
 
 export function afterRequestCalledInvalid(state: StreamState, event: RequestCalledInvalid): StreamState {
-  if (!isAtWork(state) || WORK_OF_STATUS[state.status] !== event.work) return inconsistent(state, event);
+  if (!isAtWork(state) || nameWorkOfStatus(state.status) !== event.work) return inconsistent(state, event);
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
   const counted = { spentMicroUsd, wasRequestCalledInvalid: true };
   switch (state.status) {
     case "planning": {
       const { intent, failures, ask, otherHolds } = state;
-      return { status: "queued", intent, failures, ask, otherHolds, hold: undefined, ...counted };
+      const waiting = { hold: undefined, sessionLeft: undefined };
+      return { status: "queued", intent, failures, ask, otherHolds, ...waiting, ...counted };
     }
     case "running": {
       const { hold, otherHolds } = state.waitBeforeStart;
@@ -70,7 +66,7 @@ export function afterRequestCalledInvalid(state: StreamState, event: RequestCall
     case "replanning":
     case "analyzing":
     case "reviewing":
-      return { ...state, ...counted };
+      return { ...state, ...counted, ...WITH_NO_SESSION_BEFORE };
   }
 }
 

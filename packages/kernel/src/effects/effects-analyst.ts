@@ -8,7 +8,7 @@ import {
   SummarySchema,
   TitleSchema,
 } from "../plan/plan.ts";
-import { AttemptsExhaustedFailureSchema, RouteSchema } from "../plan/run.ts";
+import { AttemptsExhaustedFailureSchema, RouteSchema, SessionRefSchema } from "../plan/run.ts";
 import { ForecastSchema } from "../policy/forecast.ts";
 import { GoOnAtLadderEndSchema, judgeGoOnAtLadderEnd } from "../retry/ladder-end-go-on.ts";
 import { InstantSchema } from "../shared/instant.ts";
@@ -16,6 +16,7 @@ import type { StateIn } from "../state/evolution.ts";
 import { MovedSchema, MovedSinceAnyAnalystSchema } from "../state/movement.ts";
 import { groundsToGoOnPastForecast } from "../state/progress.ts";
 import type { Wanted } from "./effects.ts";
+import { copySessionWhenLeft } from "./effects-session.ts";
 
 const askedOfAnyAnalyst = {
   ask: AskSchema,
@@ -28,6 +29,7 @@ const askedOfAnyAnalyst = {
   route: RouteSchema,
   refused: SummarySchema.optional(),
   notBefore: InstantSchema.optional(),
+  session: SessionRefSchema.optional(),
 };
 
 export const AnalyzeSpendingSchema = z.object({
@@ -47,7 +49,8 @@ export const AnalyzeLadderEndSchema = z.object({
   goOn: GoOnAtLadderEndSchema,
 });
 
-function askAboutStepAtWork({ step, attempt, plan, intent, route, refused, hold }: StateIn<"analyzing">) {
+function askAboutStepAtWork(analyzing: StateIn<"analyzing">) {
+  const { step, attempt, plan, intent, route, refused, hold } = analyzing;
   return plan.slice(step, step + 1).map(({ title, instructions }) => ({
     step,
     attempt,
@@ -58,6 +61,7 @@ function askAboutStepAtWork({ step, attempt, plan, intent, route, refused, hold 
     route,
     ...(refused === undefined ? {} : { refused }),
     ...(hold ? { notBefore: hold.until } : {}),
+    ...copySessionWhenLeft(analyzing),
   }));
 }
 
