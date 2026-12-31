@@ -8,7 +8,7 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { countWithNoun } from "../shared/text.ts";
-import type { InterviewSource } from "./interview-answer.ts";
+import type { InterviewPageSource, InterviewSource } from "./interview-answer.ts";
 import type { InterviewCheck } from "./interview-checks.ts";
 import type { GuessedCostOfUnits } from "./interview-cost.ts";
 import { describeCutFields } from "./interview-cut-shown.ts";
@@ -57,6 +57,10 @@ const EARLIER_ANSWER_IN_WORDS = {
   next_stage: "is the next stage after the answer",
 } as const;
 
+function writePageThatSaysIt({ address, quote }: InterviewPageSource): string[] {
+  return [writeFactOfAnswer("rests on page", address), writeFactOfAnswer("quote", quote)];
+}
+
 function writeSource(source: InterviewSource, wasNotFound: boolean): string[] {
   switch (source.kind) {
     case "judgment":
@@ -70,7 +74,7 @@ function writeSource(source: InterviewSource, wasNotFound: boolean): string[] {
       ];
     }
     case "page":
-      return [writeFactOfAnswer("rests on page", source.address), writeFactOfAnswer("quote", source.quote)];
+      return writePageThatSaysIt(source);
   }
 }
 
@@ -84,7 +88,7 @@ function writeWhatWasUnderstood({ asks, understood, said }: FittedInterviewAnswe
 function writeWhatOthersDo({ check, researchMade }: InterviewToShow): PartOfText {
   const { answer, marketEntriesNotFound } = check;
   const entries = answer.market.flatMap(({ id, does, source }) =>
-    writeEntryUnderMark(id, [writeFactOfAnswer("does", does), ...writeSource(source, false)]),
+    writeEntryUnderMark(id, [writeFactOfAnswer("does", does), ...writePageThatSaysIt(source)]),
   );
   const lines = researchMade ? entries : ["  No research was made.", ...entries];
   if (marketEntriesNotFound > 0) {

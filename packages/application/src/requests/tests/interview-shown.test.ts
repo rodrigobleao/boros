@@ -288,6 +288,24 @@ describe("what the code found of an answer", () => {
 `);
   });
 
+  it("says nothing of what was examined when an improvement was found and nothing else was looked at", () => {
+    const answer = changeAnswerWithEveryField({ examined: [] });
+    expect(showWhereNothingWasFound(answer)).toContain(`
+      in the unit: export-orders
+
+What was decided
+`);
+  });
+
+  it("keeps an entry of what others do, though no research is said to have been made", () => {
+    expect(writeInterviewAsText({ ...EVERY_FIELD, researchMade: false })).toContain(`What others do
+
+  No research was made.
+  m1  does: Another shop lets its owner pick two days
+      rests on page: https://example.com/days
+`);
+  });
+
   it("counts one thing that others do when one was left out, with no research too", () => {
     const answer = changeAnswerWithEveryField({ market: [] });
     const check = { ...CHECK_WITH_EVERY_FIELD, answer, marketEntriesNotFound: 1 };
@@ -332,6 +350,12 @@ This answer
 
 This answer
 `);
+  });
+
+  it("says that nothing was consumed when no run is known", () => {
+    expect(writeInterviewAsText({ ...EVERY_FIELD, usageOfRuns: [] })).toContain(
+      "\n  consumed: 0 tokens, $0.00, in 0 runs\n",
+    );
   });
 
   it("says that what was consumed is the least it can be when a run does not know its part", () => {

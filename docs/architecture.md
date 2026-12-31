@@ -154,7 +154,7 @@ The rows are the order of the folders, from the top.
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `notifications` | What waits for the owner of a project, listed from the store alone                                |
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
-| 3    | `rounds`        | The runs of no stream, asked in rounds, and what each of them is told of the trunk and streams    |
+| 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
 | 4    | `queue`         | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
 | 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
@@ -2343,6 +2343,11 @@ The application writes the brief.
 An adapter only delivers it.
 The texts of `packages/cli/skills`, which say how to work, are read once, when boros puts its parts together.
 The text of an interview is read with them, and whoever answers one is the route `interview` of the policy, or whoever plans when none is named: no use case asks for an interview yet.
+The brief of an interview is written by `packages/application/src/rounds/interview-brief.ts` from values alone, and never passes `MAX_INTERVIEW_BRIEF_CHARS`, 100,000 characters.
+In it the command, the text and an earlier answer go whole, but for the quotes, the paths and the addresses of that answer, and a brief that they alone would pass is not written: the function says so.
+The lists of the streams and of the issues that boros has read each have a limit, and take a sixth of the room that is left when that is less; the guide is cut to the rest, with the command that prints all of it.
+The command, the guide and an earlier answer each stand between two lines that they do not hold themselves, and not inside JSON, where a text grows with its quotation marks and its line ends.
+What a person cannot see is taken out of the command, of an earlier answer, and of the titles and the requests of the lists; the line ends of the command stay.
 The JSON Schema that the answer of a run is asked with holds no limit of length, because the runtimes do not enforce one: the schema that reads the answer does.
 How long a design note named in an intent may be when it is joined to a brief is `maxDesignNoteChars` of the policy, 30,000 characters unless it says otherwise: a longer note is cut, and the cut says that the rest is in the file.
 The notes of one brief share a room of 60,000 characters, which they take in the order in which the intent names them, and a note with no room left is named, to be read in the file, and not shown.

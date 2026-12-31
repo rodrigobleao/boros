@@ -12,10 +12,18 @@ export const MIN_QUOTE_CHARS = 12;
 
 const ESCAPE = "\u001b";
 const BELL = "\u0007";
+const TERMINAL_CONTROL = `${ESCAPE}\\[[0-?]*[ -/]*[@-~]`;
+const TERMINAL_TITLE_OR_LINK = `${ESCAPE}\\][^${BELL}${ESCAPE}]*`;
+const END_OF_TITLE_OR_LINK = `(?:${BELL}|${ESCAPE}\\\\)`;
 const TERMINAL_SEQUENCES = new RegExp(
-  `${ESCAPE}\\[[0-?]*[ -/]*[@-~]|${ESCAPE}\\][^${BELL}${ESCAPE}]*(?:${BELL}|${ESCAPE}\\\\)?`,
+  `${TERMINAL_CONTROL}|${TERMINAL_TITLE_OR_LINK}${END_OF_TITLE_OR_LINK}?`,
   "g",
 );
+const ENDED_TERMINAL_SEQUENCES = new RegExp(
+  `${TERMINAL_CONTROL}|${TERMINAL_TITLE_OR_LINK}${END_OF_TITLE_OR_LINK}`,
+  "g",
+);
+const ANY_LINE_END = /\r\n|[\r\n\v\f\u0085\u2028\u2029]/;
 const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 
 export function oneLine(text: string): string {
@@ -37,6 +45,17 @@ export function splitIntoVisibleLines(printed: string): string[] {
     .split(/[\r\n]+/)
     .map(keepWhatIsSeenOfLine)
     .filter((line) => line !== "");
+}
+
+export function keepVisibleTextOfEveryLine(text: string): string {
+  return text
+    .split(ANY_LINE_END)
+    .map((line) => {
+      // why: a title that is never ended would take the rest of the line with it, and nobody would know; held by "keeps what follows a title that is never ended"
+      const withoutSequences = line.replace(ENDED_TERMINAL_SEQUENCES, "");
+      return withoutSequences.replace(/\s/g, " ").replace(UNSEEN, "");
+    })
+    .join("\n");
 }
 
 export function writeInstantAsDate(instant: Instant): string {

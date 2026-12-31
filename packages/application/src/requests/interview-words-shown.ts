@@ -1,4 +1,4 @@
-import { splitIntoVisibleLines } from "../shared/text.ts";
+import { keepVisibleTextOfEveryLine, oneLine } from "../shared/text.ts";
 
 const NOTHING_VISIBLE = "(no visible text)";
 const LIST_INDENT = "  ";
@@ -8,8 +8,12 @@ const NAMES_JOINED_BY = ", ";
 // why: a filler letter and a variation mark show nothing, and are no control or format character; held by "leaves out what cannot be seen, whatever kind of character it is"
 const CHARS_THAT_SHOW_NOTHING = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
+export function showWordsOnTheirLines(words: string): string {
+  return keepVisibleTextOfEveryLine(words.replace(CHARS_THAT_SHOW_NOTHING, ""));
+}
+
 export function showWordsOnOneLine(words: string): string {
-  const visible = splitIntoVisibleLines(words.replace(CHARS_THAT_SHOW_NOTHING, "")).join(" ");
+  const visible = oneLine(showWordsOnTheirLines(words));
   return visible === "" ? NOTHING_VISIBLE : visible;
 }
 

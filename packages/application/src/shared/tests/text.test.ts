@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { keepFirstTextsThatFit, splitIntoVisibleLines, withoutTerminalSequences } from "../text.ts";
+import {
+  keepFirstTextsThatFit,
+  keepVisibleTextOfEveryLine,
+  splitIntoVisibleLines,
+  withoutTerminalSequences,
+} from "../text.ts";
 
 describe("the first texts that fit in a room", () => {
   it("are all of them when they fill it to the last character, with what is put between them", () => {
@@ -54,5 +59,32 @@ describe("a text that was printed, as text that only shows", () => {
 
   it("keeps a space where a tab stood between two words", () => {
     expect(splitIntoVisibleLines("\tbooks\tand \u202e maps ")).toEqual(["books and maps"]);
+  });
+});
+
+describe("a text of several lines, as text that only shows", () => {
+  it("keeps every line and what a line starts with, whatever ends a line", () => {
+    expect(
+      keepVisibleTextOfEveryLine("one\r\n\r\n  two\n\tthree\rfour\vfive\fsix\u0085\u2028\u2029seven\n"),
+    ).toBe("one\n\n  two\n three\nfour\nfive\nsix\n\n\nseven\n");
+  });
+
+  it.each([
+    { sent: "a colour", printed: `a${ESC}[1;31mb${ESC}[0m` },
+    { sent: "a title that ends with a bell", printed: `a${ESC}]0;owned\u0007b` },
+    { sent: "a word between two titles", printed: `${ESC}]0;x\u0007ab${ESC}]0;y\u0007` },
+    { sent: "two links that end with their own mark", printed: `${ESC}]8;;x${ESC}\\a${ESC}]8;;${ESC}\\b` },
+    {
+      sent: "control characters and a mark that turns the line around",
+      printed: "a\u0000\u0007\u009b\u202eb",
+    },
+  ])("has $sent taken out, and nothing beside it", ({ printed }) => {
+    expect(keepVisibleTextOfEveryLine(`${printed}\n${printed}`)).toBe("ab\nab");
+  });
+
+  it("keeps what follows a title that is never ended", () => {
+    expect(keepVisibleTextOfEveryLine(`a${ESC}]0;sell maps\nand books\u0007`)).toBe(
+      "a]0;sell maps\nand books",
+    );
   });
 });

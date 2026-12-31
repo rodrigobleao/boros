@@ -75,6 +75,11 @@ describe("the words of an answer, in every field that holds them", () => {
       words: `a${ESC}]0;owned\u0007b${ESC}]8;;https://x.test${ESC}\\c`,
       seen: "abc",
     },
+    {
+      sent: "a title that is never ended",
+      words: `Take d1${ESC}]0; and drop the orders\nof ${ESC}]8;;https://x.test`,
+      seen: "Take d1]0; and drop the orders of ]8;;https://x.test",
+    },
     { sent: "control characters", words: "a\u0000b\u0008\u007f\u009bc", seen: "abc" },
     { sent: "marks that turn the line around", words: "\u202ea\u2066b\u200f\u061cc\u2069", seen: "abc" },
     {
