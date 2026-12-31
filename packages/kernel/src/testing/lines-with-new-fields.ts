@@ -45,6 +45,7 @@ export const VALID = {
   gates: ["types", "tests"],
   remote: true,
   onto: COMMIT,
+  plannedOn: COMMIT,
   corrects: STREAM,
   replaces: STREAM,
   policyHash: POLICY_HASH,
@@ -73,7 +74,7 @@ export const EVENTS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "event",
     line: { type: "StreamPlanned", intent: INTENT, plan: PLAN },
     inOutcome: false,
-    fields: ["corrects", "replaces"],
+    fields: ["corrects", "replaces", "plannedOn"],
   },
   {
     name: "PlanningStarted",

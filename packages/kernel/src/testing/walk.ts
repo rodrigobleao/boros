@@ -37,6 +37,7 @@ import {
 import { ANOTHER_COMMIT, CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
 import { integrationReportsAt, lastGatesReportsAt } from "./walk-integration.ts";
 import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
+import { planningReportsAt } from "./walk-plannings.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -84,16 +85,6 @@ export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
 }
 
-/** What a planner could send back, for the first plan of a stream or for a new plan of what is left. */
-function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
-  const told = { type: "ReportPlan", ask, ...endedSessionAt(turn) } as const;
-  return [
-    { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
-    { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
-    ...[postponedAt(turn), CALLED_INVALID].map((outcome) => ({ ...told, outcome })),
-  ];
-}
-
 /**
  * The go of the scheduler, as it gives it: with the holds that the stream knows and that are in
  * force at the turn, the only stream that a walk has. Or with nothing, as an older one did.
@@ -113,7 +104,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return [...starts(state, turn), endOfNamedStreamAt(turn)];
     case "planning":
     case "replanning":
-      return plannings(ask, turn, plan);
+      return planningReportsAt(ask, turn, { plan, readOn: commitNumber(turn), postponed: postponedAt(turn) });
     case "running": {
       const ran = {
         type: "ReportRun",

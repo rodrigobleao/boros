@@ -14,9 +14,15 @@ const page = { title: "Add the page", instructions: "Show the books." };
 const search = { title: "Add the search", instructions: "Find a book by its title." };
 const basket = { title: "Add the basket", instructions: "Keep the books to buy." };
 
-function listPartsOfDivision(plan: object[], division: object) {
+const PLANNED_ON = "4c7e1a90b2d35f68a1c04e7b9d2f6358a0b1c7de";
+
+function listPartsOfDivision(
+  plan: object[],
+  division: object,
+  saidOfPlan: object = { plannedOn: PLANNED_ON },
+) {
   const request = { intent: INTENT, assumptions: ASSUMPTIONS, evidence: EVIDENCE, autonomy: "T2" };
-  const planned = { type: "StreamPlanned", ...request, plan, after: ["named-first"] };
+  const planned = { type: "StreamPlanned", ...request, ...saidOfPlan, plan, after: ["named-first"] };
   return listPartsToOpen(
     original,
     [],
@@ -30,6 +36,7 @@ const opening = {
   assumptions: ASSUMPTIONS,
   evidence: EVIDENCE,
   autonomy: "T2",
+  plannedOn: PLANNED_ON,
 };
 
 describe("the parts that a division opens", () => {
@@ -106,5 +113,11 @@ describe("the parts that a division opens", () => {
         },
       },
     ]);
+  });
+
+  it("say no commit of the trunk when the plan says none, as in an older log and for a plan that was brought", () => {
+    const division = { parts: ["shop-1", "shop-2"], stepsOfParts: [1, 1] };
+    const parts = listPartsOfDivision([model, endpoint], division, {});
+    expect(parts.map(({ command }) => command.plannedOn)).toStrictEqual([undefined, undefined]);
   });
 });

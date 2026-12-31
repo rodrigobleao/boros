@@ -213,6 +213,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     after: AfterSchema.optional(),
     replaces: StreamIdSchema.optional(),
     part: PartOfRequestSchema.optional(),
+    plannedOn: CommitIdSchema.optional(),
     urgent: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
@@ -229,6 +230,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     outcome: PlanningOutcomeSchema,
     usage: RunUsageSchema,
     session: SessionRefSchema.optional(),
+    plannedOn: CommitIdSchema.optional(),
   }),
   z.object({
     type: z.literal("ReportRun"),

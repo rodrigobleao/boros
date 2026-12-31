@@ -39,7 +39,7 @@ export function listPartsToOpen(
   const plans = happened.flatMap(({ body }) => (body.type === "StreamPlanned" ? [body] : []));
   const evidence = copyUnlessEmpty(history.flatMap(restingOn));
   const autonomy = autonomyNamed(history);
-  return plans.flatMap(({ intent, plan, assumptions = [] }) =>
+  return plans.flatMap(({ intent, plan, assumptions = [], plannedOn }) =>
     names.map((stream, index): PartToOpen => {
       const comesAfter = index === 0 ? streamsNamedUntilFirstStart(history) : names.slice(index - 1, index);
       return {
@@ -53,6 +53,7 @@ export function listPartsToOpen(
           autonomy,
           after: copyUnlessEmpty(comesAfter),
           part: { original, number: FIRST_PART + index, count: names.length },
+          plannedOn,
         },
       };
     }),

@@ -21,7 +21,19 @@ export const COMMANDS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "command",
     line: { type: "PlanStream", intent: INTENT, plan: PLAN },
     inOutcome: false,
-    fields: ["corrects", "replaces"],
+    fields: ["corrects", "replaces", "plannedOn"],
+  },
+  {
+    name: "ReportPlan",
+    read: "command",
+    line: {
+      type: "ReportPlan",
+      ask: 1,
+      outcome: { kind: "planned", plan: PLAN, assumptions: [] },
+      usage: USAGE,
+    },
+    inOutcome: false,
+    fields: ["plannedOn"],
   },
   {
     name: "ResumeStream",

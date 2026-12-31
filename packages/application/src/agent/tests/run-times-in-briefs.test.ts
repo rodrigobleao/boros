@@ -157,7 +157,8 @@ function countReadingsThatRecordNothing(store: WorkStore): { store: WorkStore; r
   };
 }
 
-const CALL_OF_THE_PLANNER = CALLS_OF_A_PLANNING - 1;
+const CALLS_AFTER_THE_PLANNER = 2;
+const CALL_OF_THE_PLANNER = CALLS_OF_A_PLANNING - CALLS_AFTER_THE_PLANNER;
 
 describe("the reading of how long runs took, on the path of a planning", () => {
   it("is made once for a planning", async () => {

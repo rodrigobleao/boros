@@ -35,6 +35,18 @@ export function describeTrunkCommitUnder(name: string, make: MakeWorkspaces): vo
       expect(await workspaces.trunkCommitUnder(project, second)).toBe(await under.trunk());
     });
 
+    it("answers the same commit for a stream made ready again with no work, though the trunk moved meanwhile", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const start = await under.trunk();
+      await workspaces.prepare(project, first);
+      await under.moveTrunk("README.md", "A shop, with maps.\n");
+      expect(await workspaces.trunkHead(project)).not.toBe(start);
+      await workspaces.prepare(project, first);
+
+      expect(await workspaces.trunkCommitUnder(project, first)).toBe(start);
+    });
+
     it("answers, for a candidate that was put on the newer trunk, that trunk and not the one under the workspace", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

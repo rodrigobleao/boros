@@ -526,7 +526,7 @@ A part is named as the original, a dash and its number, with the start cut when 
 The application hands the kernel, with each command that divides a plan, the name of the stream and which of the names that its parts may get are in use anywhere in the store, looked up for as many parts as the kernel will cut; without them the kernel carries the plan as one stream.
 In the transaction that records the division, the application opens one stream for each part, by `PlanStream`, with the next steps of the plan as its whole plan, as many as the event says and whatever the policy says by then, so a boros that dies leaves the stream undivided or with all its parts.
 When one part cannot be opened, nothing of the command is recorded: the request fails, and the report of a planner is tried again as an effect that failed.
-Each part has the words of the request as they were, so its commit refers to the same issues, the `autonomy` that the request named or none, the assumptions of the plan, and the facts that a request of boros's own rests on.
+Each part has the words of the request as they were, so its commit refers to the same issues, the `autonomy` that the request named or none, the assumptions of the plan, the commit of the trunk that its planner read, when boros planned it, and the facts that a request of boros's own rests on.
 It is opened in the name of whoever opened the original, since that name says what a stream is held to: a part of what a person asked is no work of boros's own, and a part of boros's own work is held as tight as the whole.
 Each part comes after the one before it, by `after`, so it is planned, gated, reviewed and merged alone, on a trunk that holds the parts before it.
 The first comes after what the original still waited for when the request brought its steps, and after nothing when boros planned it, since the original waited before its planning.
@@ -568,8 +568,9 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
 3. The answer comes back as a report, which is a command like any other.
    It names the ask it answers, and the report and the completion of the effect are recorded together.
-   When a report says the commit of the trunk under its run, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads these.
+   When a report says the commit of the trunk under its run or under its planning, or which gates passed and on which commit, the event keeps it as it was said, and no rule reads these.
    A run of a step says the commit of the trunk under the workspace of its stream, asked once the run ended, so that a run found again after a crash says it too.
+   The planning of a stream says so in `plannedOn` where the workspace that the planner read left the trunk, and not where the trunk is when the planning ends; the event `StreamPlanned` holds it, a plan that a request brought says none, and neither does a new plan of what is left.
    A round of gates that passed says the commit it judged and the gates it ran, as the project file names them at that moment, and never the setup.
    When the checks at the remote passed too, as they do for a rebase, and for a step of a project that asks for them after every step, it says that as well, and the commit is still the candidate, the one that sealing commits, even when the trunk had moved and the checks ran on a commit made of both.
    The round of the whole change, which comes after the last seal, says the commit that was sealed, the held gates of the project and that the checks at the remote passed: both are true of its files, whichever commit took them to the remote.

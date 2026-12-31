@@ -1,6 +1,6 @@
 import { chooseFreeNamesOfParts } from "../plan/names-of-parts.ts";
 import { cutStepsByLimit } from "../plan/part.ts";
-import type { Plan } from "../plan/plan.ts";
+import type { CommitId, Plan } from "../plan/plan.ts";
 import { forecastStreamCost } from "../policy/forecast.ts";
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
@@ -37,6 +37,12 @@ function findFirstPlanOfRequest({ status }: StreamState, command: StreamCommand)
   return command.outcome.plan;
 }
 
+export function copyPlannedOnWhenGiven({ plannedOn }: CommandOf<"PlanStream" | "ReportPlan">): {
+  plannedOn?: CommitId;
+} {
+  return plannedOn === undefined ? {} : { plannedOn };
+}
+
 export function countStepsOfPartsWhenDivided(
   state: StreamState,
   command: StreamCommand,
@@ -63,7 +69,15 @@ export function onPlanReport(state: StreamState, command: CommandOf<"ReportPlan"
       const { plan, assumptions } = outcome;
       const forecast = forecastStreamCost(plan.length, policy);
       return accept([
-        { type: "StreamPlanned", intent: state.intent, plan, assumptions, usage, forecast },
+        {
+          type: "StreamPlanned",
+          intent: state.intent,
+          plan,
+          assumptions,
+          usage,
+          ...copyPlannedOnWhenGiven(command),
+          forecast,
+        },
         ...dividePlanOverLimit(state, command, policy),
       ]);
     }

@@ -29,7 +29,7 @@ import {
 } from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { givePlaceAtLastWord, onGivePlace, takePlaceAgain } from "./decide-place.ts";
-import { dividePlanOverLimit, onPlanReport } from "./decide-planning.ts";
+import { copyPlannedOnWhenGiven, dividePlanOverLimit, onPlanReport } from "./decide-planning.ts";
 import {
   onAuthorize,
   onCancel,
@@ -88,6 +88,7 @@ function onPlanBrought(state: StreamState, command: CommandOf<"PlanStream">, pol
       ...copyAfterWhenGiven(command),
       ...copyReplacesWhenGiven(command),
       ...copyPartWhenGiven(command),
+      ...copyPlannedOnWhenGiven(command),
       forecast: forecastStreamCost(plan.length, policy),
     },
     ...sayUrgencyOfRequest(command),

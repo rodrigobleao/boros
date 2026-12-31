@@ -46,6 +46,17 @@ describe("a request for work that names, through the API, the streams it comes a
   });
 });
 
+describe("a request for work that says, through the API, on which commit of the trunk its plan was made", () => {
+  it("is refused, and then no stream is opened", async () => {
+    const steps = [{ title: "Add the model", instructions: "Create the book model." }];
+    const plannedOn = "4c7e1a90b2d35f68a1c04e7b9d2f6358a0b1c7de";
+    const refused = await served.call("ana", "POST", shop, { intent, stream: "planned", steps, plannedOn });
+    expect(refused.status).toBe(400);
+    const opened = await served.call("ana", "GET", `/v1/projects/${TEST_PROJECT.id}/streams/planned`);
+    expect(opened.status).toBe(404);
+  });
+});
+
 describe("a request for work that says, through the API, which cancelled stream it replaces", () => {
   const books = `/v1/projects/${TEST_PROJECT.id}/streams/books`;
   const steps = [{ title: "Add the model", instructions: "Create the book model." }];

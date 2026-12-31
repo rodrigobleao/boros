@@ -19,7 +19,7 @@ import {
   thirdPart,
   threeSteps,
 } from "../testing/divided.ts";
-import { TEST_PROJECT, type TestApplication, testApplication } from "../testing/fakes.ts";
+import { FakeWorld, TEST_PROJECT, type TestApplication, testApplication } from "../testing/fakes.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
 import { openOwn } from "../testing/own.ts";
 import { FORECAST_OF_TEST_POLICY } from "../testing/projects.ts";
@@ -47,7 +47,7 @@ const WAYS_TO_A_PLAN = [
     },
     before: ["plan shop"],
     typesBeforePlan: ["StreamOpened", "PlanningStarted"],
-    alsoSaid: { assumptions: ASSUMPTIONS },
+    alsoSaid: { assumptions: ASSUMPTIONS, plannedOn: new FakeWorld().trunk },
   },
   {
     way: "that a request brought",

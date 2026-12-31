@@ -165,5 +165,11 @@ export async function carryOutPlanning(
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
   await app.workspaces.prepare(project, pending.stream);
-  return { type: "ReportPlan", outcome: planningOutcomeOf(app, report.ending), usage: report.usage };
+  const plannedOn = await app.workspaces.trunkCommitUnder(project, pending.stream);
+  return {
+    type: "ReportPlan",
+    outcome: planningOutcomeOf(app, report.ending),
+    usage: report.usage,
+    plannedOn,
+  };
 }

@@ -99,6 +99,7 @@ export const planningEventSchemas = [
     usage: RunUsageSchema.optional(),
     ...requestFields,
     part: PartOfRequestSchema.optional(),
+    plannedOn: CommitIdSchema.optional(),
     forecast: ForecastSchema.optional(),
   }),
   z

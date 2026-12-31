@@ -202,8 +202,8 @@ describe("a stream whose intent names no design note", () => {
 const NOTE_READ = 1;
 const CALLS_OF_A_REVIEW = CALLS_OF_LOOKING_FOR_A_GUIDE + 2;
 const CALL_THAT_ASKS_THE_PLANNER = 5;
-const CALL_THAT_STARTS_THE_STEP = 9;
-const CALL_THAT_ASKS_THE_REVIEWER = 17;
+const CALL_THAT_STARTS_THE_STEP = 10;
+const CALL_THAT_ASKS_THE_REVIEWER = 18;
 const CALLS_WITH_A_NOTE =
   NOTE_READ +
   CALLS_OF_A_PLANNING +
