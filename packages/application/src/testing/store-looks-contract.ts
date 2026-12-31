@@ -94,6 +94,7 @@ const ISSUES_UNCHANGED: IssuesReading = {
   kind: "unchanged",
   issues: [{ number: 7, changedAt: InstantSchema.parse(5) }],
 };
+const ISSUES_CLOSED: IssuesReading = { kind: "closed", issues: [{ number: 7 }] };
 
 const record = (store: WorkStore, ...looks: Look[]) =>
   store.transaction(async (tx) => {
@@ -150,9 +151,9 @@ export function describeLooks(
       await store.close();
     });
 
-    it("gives back whole what was asked, found, put off and compared of the open issues", async () => {
+    it("gives back whole what was asked, found, put off, compared and closed of the open issues", async () => {
       const store = await open();
-      const issues = [ISSUES_ASKED, ISSUES_READ, ISSUES_PUT_OFF, ISSUES_UNCHANGED];
+      const issues = [ISSUES_ASKED, ISSUES_READ, ISSUES_PUT_OFF, ISSUES_UNCHANGED, ISSUES_CLOSED];
       const recorded = issues.map((each, index) => ({ ...look(`propose-issues-${index}`, 4), issues: each }));
       await record(store, look("propose-30-0-1", 2), ...recorded);
       const [before, ...looks] = await looksIn(store);

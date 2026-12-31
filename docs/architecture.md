@@ -1130,7 +1130,7 @@ It is given facts and reads nothing, and whoever shows what waits asks it, so th
   It does not wait when it was cancelled, while a revisit is ahead of it, or while it is parked as `could_not_run` and the queue of its project is stopped.
 - One parked as `after_ended` waits only when the stream that its park names was cancelled or cannot be read; otherwise that other stream is what waits.
 - An issue waits while its newest answer is `needs_decision` and the file of its project says `read` in its `issues`.
-  The store alone tells it, so an issue that was closed since waits until its project no longer reads issues.
+  The store alone tells it, so an issue that was closed since waits until a reading of the open issues records that it was, as "Reading the open issues" says.
 - A stop of the queue waits while it stands.
 - A refused version of boros waits in the project that says `selfUpdate`: only the newest refusal, not when that one is of the stage `putBack`, and until a start is recorded after it on a known commit other than the one that ran when it was refused.
 
@@ -2069,6 +2069,14 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   The comments are asked for the issues that are about to be read, and once for each time that an issue with an answer moved.
   One that moved and says what it said, as after a comment of someone who is not in `authors`, is recorded by that look as `unchanged`, with its new instant of change, and no later look compares it until it moves again.
   A list longer than the adapter reads is told as not whole, and the newest issues are the ones left out.
+
+- **What is recorded as closed.**
+  Each time a look lists the open issues, an issue whose newest answer is `needs_decision` and that is not in the list is recorded as `closed`, once, since its owner may have decided by closing it.
+  From then on it has no newest answer, so nothing says that it waits for the owner, and one that is opened again is read as one with no answer.
+  A list that is not whole closes nothing, since the issue may be among those left out, and neither does a forge that fails.
+  The record is a look without a run, which counts as no run and no cost, and its name is made from the answers that it closes, so the same look taken twice leaves one.
+  The list is compared again when a round ends, since a round that a dead boros left may bring an answer of an issue that was closed meanwhile.
+  It is the list that the look needs anyway, and the forge is asked nothing more: a look that lists nothing, as once the issues of the day are read, closes nothing, and a later one does.
 
 - **Which are read.**
   The ones with no answer come first, the oldest first, and then the ones whose answer is out of date, the one read longest ago first.

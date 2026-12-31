@@ -73,7 +73,8 @@ export function listReadingsOfLooks(looks: readonly Look[]): Reading[] {
 }
 
 function hasAskedAnAgent({ reading, issues }: Look): boolean {
-  return reading?.kind !== "quiet" && issues?.kind !== "asked" && issues?.kind !== "unchanged";
+  if (issues?.kind === "asked" || issues?.kind === "unchanged" || issues?.kind === "closed") return false;
+  return reading?.kind !== "quiet";
 }
 
 /** The looks counted, of the ones that `inPeriod` takes. */

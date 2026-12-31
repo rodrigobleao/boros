@@ -162,6 +162,10 @@ export const IssuesReadingSchema = z.discriminatedUnion("kind", [
     kind: z.literal("unchanged"),
     issues: z.array(IssueAskedSchema.pick({ number: true, changedAt: true })),
   }),
+  z.object({
+    kind: z.literal("closed"),
+    issues: z.array(IssueAskedSchema.pick({ number: true })),
+  }),
 ]);
 export type IssuesReading = z.infer<typeof IssuesReadingSchema>;
 export type IssuesAsked = Extract<IssuesReading, { readonly kind: "asked" }>;

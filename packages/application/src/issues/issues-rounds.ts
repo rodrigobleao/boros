@@ -4,7 +4,7 @@ import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssuesAsked, IssuesReading } from "../reports/issue-answer.ts";
 import type { Look } from "../reports/look.ts";
-import type { AnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
+import type { AnswerOfIssue, AnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
 
 export type IssuesPutOff = Extract<IssuesReading, { readonly kind: "put_off" }>;
 
@@ -12,6 +12,14 @@ const ROUND_OF_ISSUES = "issues-";
 
 export function nameRoundOfIssues(now: Instant): string {
   return `${ROUND_OF_ISSUES}${now}`;
+}
+
+export function nameRecordOfIssuesClosed(
+  { ids }: Pick<Application, "ids">,
+  closed: readonly AnswerOfIssue[],
+): string {
+  const answers = closed.map(({ number, readAt }) => [number, readAt]);
+  return `${ROUND_OF_ISSUES}closed-${ids.of(JSON.stringify(answers))}`;
 }
 
 export function isRunOfIssues(run: string): boolean {

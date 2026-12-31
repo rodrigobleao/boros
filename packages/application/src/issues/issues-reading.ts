@@ -33,6 +33,7 @@ import {
   findIssuesThatAwaitEachOther,
   findReadingPutOff,
   findRoundUnderWay,
+  nameRecordOfIssuesClosed,
   nameRoundOfIssues,
 } from "./issues-rounds.ts";
 
@@ -73,6 +74,23 @@ async function recordIssuesUnchanged(
   const issues = unchanged.map(({ number, changedAt }) => ({ number, changedAt }));
   const name = `${nameRoundOfIssues(now)}-unchanged`;
   await recordLookWithoutRun(app, project, name, { issues: { kind: "unchanged", issues } });
+}
+
+async function recordIssuesClosed(
+  app: ReaderOfIssues,
+  project: ProjectConfig,
+  looks: readonly Look[],
+  { issues: listed, isWhole }: OpenIssuesListed,
+): Promise<void> {
+  if (!isWhole) return;
+  const open = new Set(listed.map(({ number }) => number));
+  const closed = [...listNewestAnswersOfIssues(looks).values()].filter(
+    ({ number, answer }) => answer.kind === "needs_decision" && !open.has(number),
+  );
+  if (closed.length === 0) return;
+  const issues = closed.map(({ number }) => ({ number }));
+  const name = nameRecordOfIssuesClosed(app, closed);
+  await recordLookWithoutRun(app, project, name, { issues: { kind: "closed", issues } });
 }
 
 async function openRoundOfIssuesDue(
@@ -237,13 +255,16 @@ async function takeReadingOfIssues(
   if (underWay === undefined && most <= 0) return { problems: [] };
   if ((await readDisk(app)).kind === "short") return { problems: [] };
   const listed = await app.openIssues.listOpenIssues(project);
+  await recordIssuesClosed(app, project, looks, listed);
   const cutShort = describeListCutShort(listed);
   const round =
     underWay === undefined
       ? await openRoundOfIssuesDue(app, project, looks, listed, most)
       : await goOnWithRound(app, project, underWay, listed);
   if (round === undefined) return { problems: cutShort };
-  return { problems: [...cutShort, ...(await askAboutRound(app, project, round))] };
+  const problems = [...cutShort, ...(await askAboutRound(app, project, round))];
+  await recordIssuesClosed(app, project, await readLooksOfProject(app, project), listed);
+  return { problems };
 }
 
 export async function readOpenIssues(app: ReaderOfIssues, project: ProjectConfig): Promise<ReadingOfIssues> {
