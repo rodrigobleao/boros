@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { describeAgentRuntime, RecordedTroubles, runRequest } from "@boros/application/testing";
+import { RecordedTroubles, runRequest } from "@boros/application/testing";
 import { inspectJob, nodeJob, RESULT_FILE, reapJob, startJob } from "@boros/jobs";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
@@ -54,12 +54,6 @@ async function ended(pid: number): Promise<boolean> {
   for (let tries = 0; tries < 80 && isRunning(pid); tries++) await sleep(50);
   return !isRunning(pid);
 }
-
-describeAgentRuntime("a runtime in a process of its own", () => ({
-  runtime,
-  request: (id) => runRequest({ path: root, id: `contract-${id}-${++cases}`, instructions: "nothing" }),
-  unopened: (id) => runRequest({ path: root, id: `contract-${id}-${++cases}`, instructions: "unopened" }),
-}));
 
 describe("a run in a process of its own", () => {
   it("gets what was asked and leaves its report, with what it consumed and its session", async () => {

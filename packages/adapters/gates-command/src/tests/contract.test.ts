@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type GateSpec, GateSpecSchema } from "@boros/application";
 import { describeGateRunner } from "@boros/application/testing";
+import { holdUpLoopOnceLookBegan } from "@boros/jobs/testing";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterAll } from "vitest";
 import { CommandGates } from "../command-gates.ts";
@@ -37,9 +38,12 @@ describeGateRunner("commands of the project, run as jobs in the workspace", () =
       timeoutMs,
     });
   const printAndWait = 'printf x >>"$1"; shift; printf %s "$@"; exec sleep 60';
+  const go = join(folder, "go");
+  const passSoonAfterGo = `setInterval(() => { if (require("node:fs").existsSync(${JSON.stringify(go)})) setTimeout(() => process.exit(0), 1500); }, 20);`;
+  const evidence = join(folder, "evidence");
   const seen = (variable: string) => `process.env[${JSON.stringify(variable)}]`;
   return {
-    gates: new CommandGates(join(folder, "evidence"), { slowestPollMs: 50 }),
+    gates: new CommandGates(evidence, { slowestPollMs: 50 }),
     workspace: { stream: StreamIdSchema.parse("stream-1"), path: folder },
     passing: (name) => gate(name, "process.exit(0)"),
     refusing: (name, printed) =>
@@ -72,6 +76,14 @@ describeGateRunner("commands of the project, run as jobs in the workspace", () =
       } catch {
         return 0;
       }
+    },
+    waiterHeldUp: {
+      gatesOfBorosStartedAnew: new CommandGates(evidence, { slowestPollMs: 50 }),
+      outlastingTheHoldUp: (name) => gate(name, passSoonAfterGo, 60_000),
+      holdUpWhoeverWaits: async () => {
+        await holdUpLoopOnceLookBegan();
+        writeFileSync(go, "");
+      },
     },
   };
 });

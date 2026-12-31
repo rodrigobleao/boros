@@ -1,4 +1,4 @@
-import type { EffectRef, RunEnding } from "../agent/run-contract.ts";
+import type { EffectRef, RunEnding, RunReport } from "../agent/run-contract.ts";
 import type { LeftByWork } from "../agent/work.ts";
 import { RoundCutShort } from "../gates/gate-runner.ts";
 import type { Work } from "../ports.ts";
@@ -8,6 +8,8 @@ type RunInFlight = {
   readonly ended: Promise<RunEnding>;
   readonly say: (word: RunEnding) => void;
   readonly kill: (gone: Error) => void;
+  readonly report: Promise<RunReport | undefined>;
+  readonly tellReport: (report: RunReport | undefined) => void;
 };
 
 const nameOfRun = ({ stream, id }: EffectRef) => JSON.stringify([stream, id]);
@@ -21,10 +23,12 @@ export function textWrittenByRun({ id }: EffectRef): string {
 
 export class RunsInFlight {
   private readonly flights = new Map<string, RunInFlight>();
+  private readonly reports = new Map<string, RunReport>();
 
   begin(run: EffectRef): RunInFlight {
     const { promise: ended, resolve: say, reject: kill } = Promise.withResolvers<RunEnding>();
-    const flight = { run, ended, say, kill };
+    const { promise: report, resolve: tellReport } = Promise.withResolvers<RunReport | undefined>();
+    const flight = { run, ended, say, kill, report, tellReport };
     this.flights.set(nameOfRun(run), flight);
     return flight;
   }
@@ -37,6 +41,16 @@ export class RunsInFlight {
 
   forgetEnded(flight: RunInFlight): void {
     if (this.flights.get(nameOfRun(flight.run)) === flight) this.takeOut(flight.run);
+    flight.tellReport(undefined);
+  }
+
+  keepReport({ run, tellReport }: RunInFlight, report: RunReport): void {
+    this.reports.set(nameOfRun(run), report);
+    tellReport(report);
+  }
+
+  async findReport(run: EffectRef): Promise<RunReport | undefined> {
+    return (await this.flights.get(nameOfRun(run))?.report) ?? this.reports.get(nameOfRun(run));
   }
 
   listRuns(): Work[] {

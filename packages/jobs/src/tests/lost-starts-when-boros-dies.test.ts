@@ -1,12 +1,21 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { reapJob, startJob } from "../control.ts";
+import { reapJob, startJob, waitForJob } from "../control.ts";
 import { endProcessesLeftByEndedJobs } from "../index.ts";
 import { writeWhole } from "../job-files.ts";
+import { looksKeptInFolder } from "../looks-kept.ts";
 import { lostStartsKeptInFolder } from "../lost-starts.ts";
 import { LIFE_OF_LOST_JOB, leaveSignsOfLife } from "../testing/lost-jobs.ts";
-import { jobOnMachineInMemory, LEADER, MARK, marked, record, sleep } from "../testing/machine-in-memory.ts";
+import {
+  jobOnMachineInMemory,
+  LEADER,
+  MARK,
+  marked,
+  record,
+  SAID_GONE,
+  sleep,
+} from "../testing/machine-in-memory.ts";
 import { skipOnlyTheLongPause } from "../testing/played-jobs.ts";
 
 const life = vi.hoisted(() => ({
@@ -114,6 +123,29 @@ describe("the record of a lost start, when boros dies", () => {
       expect(existsSync(job.inFolder("result.json"))).toBe(false);
       expect(existsSync(job.inFolder("processes.json"))).toBe(false);
     });
+  });
+});
+
+describe("the looks at a lost start, when boros dies", () => {
+  const EARLIER = { start: "an earlier start", looks: [] };
+  const gone = expect.objectContaining({ answer: SAID_GONE });
+
+  it("are in one entry of that start, written before all else, whichever write boros died before", async () => {
+    const leaveLost = () => {
+      leaveSignsOfLife(job.dir);
+      writeWhole(job.inFolder("looks.json"), [EARLIER]);
+      job.machine = [marked(301)];
+    };
+    const waitForEnd = () => waitForJob(job.dir);
+    const entriesLeftByDead: number[] = [];
+    const changes = await atEachDeath(leaveLost, waitForEnd, async () => {
+      entriesLeftByDead.push(looksKeptInFolder(job.dir).length);
+      expect(await waitForEnd()).toEqual({ state: "lost" });
+      expect(looksKeptInFolder(job.dir)).toEqual([EARLIER, { start: MARK, looks: [gone, gone] }]);
+      expect(recordsOfFirst()).toEqual([{ start: MARK, ending: { kind: "not_known" }, ...LIFE_OF_LOST_JOB }]);
+    });
+    expect(entriesLeftByDead).toEqual([1, 2, 2, 2, 2]);
+    expect(changes).toBe(["the looks", "what is about to end", "the record", "the ending"].length);
   });
 });
 

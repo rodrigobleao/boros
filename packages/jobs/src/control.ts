@@ -19,8 +19,9 @@ import {
   SPAWNED_FILE,
   STOP_GRACE_MS,
 } from "./constants.ts";
+import { LEADER_IS_ALIVE } from "./end-outside-group.ts";
 import { idOfStart } from "./ended-processes.ts";
-import { endWhatStartLeftRunning } from "./ending-of-job.ts";
+import { endStartWithItsLeader, endWhatLostStartLeft, type FoundByEndingOfLostJob } from "./ending-of-job.ts";
 import { keepStartThatWasLost, leaveStartBehind, listenForExitOfStart } from "./exits-heard.ts";
 import {
   isStopped,
@@ -52,13 +53,27 @@ export type JobCommand = {
 /** How a job that is no longer under way ended, or that it never started. */
 export type JobEnd = Exclude<JobStatus, { state: "running" | "starting" }>;
 
+function hasJobToEnd(dir: string): boolean {
+  return recordOf(dir) !== undefined || whereUnnamedJobIs(dir).state === "lost";
+}
+
 /**
  * Ends whatever a job left running. While its leader lives, the whole group is ended at once. A job
  * whose leader was killed can leave processes behind: those are ended one by one.
  */
 export async function reapJob(dir: string): Promise<void> {
-  if (!recordOf(dir) && whereUnnamedJobIs(dir).state !== "lost") return;
-  await endWhatStartLeftRunning(dir, idOfStart(dir));
+  if (hasJobToEnd(dir)) await endStartWithItsLeader(dir, idOfStart(dir));
+}
+
+export async function endWhatLostJobLeft(dir: string): Promise<FoundByEndingOfLostJob> {
+  return hasJobToEnd(dir) ? endWhatLostStartLeft(dir, idOfStart(dir)) : "nothing_left";
+}
+
+async function endLostJobUnlessItAnswers(dir: string): Promise<"lost" | "to_be_waited_for"> {
+  const hadResult = resultOf(dir) !== undefined;
+  const found = await endWhatLostJobLeft(dir);
+  const hasLeftResult = !hadResult && resultOf(dir) !== undefined;
+  return found === LEADER_IS_ALIVE || hasLeftResult ? "to_be_waited_for" : "lost";
 }
 
 /** Pauses between looks at a job, each a little longer than the one before, up to `slowestMs`. */
@@ -101,24 +116,20 @@ async function named(
   }
 }
 
-async function settleStartBeforeNextOne(dir: string): Promise<void> {
-  await reapJob(dir);
+async function isStartBeforeSettled(dir: string): Promise<boolean> {
+  if ((await endLostJobUnlessItAnswers(dir)) === "to_be_waited_for") return false;
   const start = idOfStart(dir);
   leaveStartBehind(dir, start);
   await keepStartThatWasLost(dir, start);
+  return true;
 }
 
-/**
- * Starts a job in a folder, in a group of processes of its own, with its output in a file. It goes
- * on if the process that started it dies. Whatever an earlier job left running in the folder is
- * ended first, so there is never more than one. A job that was told to stop does not start.
- */
 export async function startJob(dir: string, command: JobCommand): Promise<void> {
   // Before anything else: the folder of a job that was stopped is left as it is.
   if (isStopped(dir, command.sharedStop)) {
     throw new Error(`The job in ${dir} was stopped and does not start.`);
   }
-  await settleStartBeforeNextOne(dir);
+  if (!(await isStartBeforeSettled(dir))) return;
   mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
   for (const file of FILES_OF_ONE_START) rmSync(join(dir, file), { force: true });
   command.makeFolderReady?.();
@@ -198,9 +209,12 @@ export async function waitForJob(dir: string, slowestPollMs?: number): Promise<J
   const pause = pauses(slowestPollMs);
   for (;;) {
     const status = await inspectJob(dir);
-    if (status.state !== "running" && status.state !== "starting") {
+    if (status.state === "ended") {
       await reapJob(dir);
       return status;
+    }
+    if (status.state === "lost" || status.state === "absent") {
+      if ((await endLostJobUnlessItAnswers(dir)) === "lost") return status;
     }
     await pause();
   }

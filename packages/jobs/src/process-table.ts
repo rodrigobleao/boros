@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { failedWith } from "@boros/kernel";
-import { type AnswerOfPs, askPs, askPsForList, PLAIN_OUTPUT, PS } from "./ask-ps.ts";
+import type { AnswerAboutProcess, AnswerOfProc, AnswerOfPs } from "./answers-about-process.ts";
+import { askPs, askPsForList, PLAIN_OUTPUT, PS, rowsOfBelievedPs } from "./ask-ps.ts";
 import { PROCESS_LIST_TIMEOUT_MS } from "./constants.ts";
 import { NoAnswerAboutProcesses, refuseEmptyList } from "./no-answer.ts";
 
@@ -58,22 +59,23 @@ export function isProcessGone(error: unknown): boolean {
   return CODES_OF_PROCESS_GONE.some((code) => failedWith(error, code));
 }
 
-function readStatUnlessGone(pid: number): string | undefined {
+function askProc(pid: number): AnswerOfProc {
   try {
-    return readFileSync(`${PROC}/${pid}/stat`, "utf8");
+    return { kind: "proc_read", stat: readFileSync(`${PROC}/${pid}/stat`, "utf8") };
   } catch (error) {
-    if (isProcessGone(error)) return undefined;
-    throw new NoAnswerAboutProcesses(String(error));
+    return { kind: isProcessGone(error) ? "proc_has_none" : "proc_not_read", why: String(error) };
   }
 }
 
+function statInAnswer(pid: number, answer: AnswerOfProc): string {
+  if (answer.kind === "proc_has_none") return "";
+  if (answer.kind === "proc_not_read") throw new NoAnswerAboutProcesses(answer.why);
+  if (fieldsAfterNameInStat(answer.stat)[START_FIELD] !== undefined) return answer.stat;
+  throw new NoAnswerAboutProcesses(`the system does not say when process ${pid} started`);
+}
+
 export function readStatOfProcess(pid: number): string {
-  const stat = readStatUnlessGone(pid);
-  if (stat === undefined) return "";
-  if (fieldsAfterNameInStat(stat)[START_FIELD] === undefined) {
-    throw new NoAnswerAboutProcesses(`the system does not say when process ${pid} started`);
-  }
-  return stat;
+  return statInAnswer(pid, askProc(pid));
 }
 
 function startInProc(pid: number): string | undefined {
@@ -85,13 +87,28 @@ function startIn(row: string): string | undefined {
   return state === undefined || state.startsWith(ENDED) ? undefined : started;
 }
 
-function startInAnswer(pid: number, { rows, failure }: AnswerOfPs): string | undefined {
-  const state = STATE_IN_ROW.exec(rows)?.[0];
-  if (state === undefined && failure?.exitCode === EXIT_CODE_OF_PS_FOR_NO_SUCH_PROCESS) return undefined;
-  if (failure !== undefined) throw new NoAnswerAboutProcesses(failure.complaint);
+function isExitForNoSuchProcess(answer: AnswerOfPs): boolean {
+  if (answer.kind !== "ps_exited" || answer.isCutByLimit || STATE_IN_ROW.test(answer.printed)) return false;
+  return answer.exitCode === EXIT_CODE_OF_PS_FOR_NO_SUCH_PROCESS;
+}
+
+function startToldByPs(pid: number, answer: AnswerOfPs): string | undefined {
+  if (isExitForNoSuchProcess(answer)) return undefined;
+  const rows = rowsOfBelievedPs(answer);
   const started = startIn(rows);
-  if (started !== undefined || state?.startsWith(ENDED)) return started;
+  if (started !== undefined || STATE_IN_ROW.exec(rows)?.[0].startsWith(ENDED)) return started;
   throw new NoAnswerAboutProcesses(`ps does not say when process ${pid} started`);
+}
+
+export async function askAboutProcess(pid: number): Promise<AnswerAboutProcess> {
+  return HAS_PROC ? askProc(pid) : (await askPs(ONE(pid))).answer;
+}
+
+export function startToldByAnswer(pid: number, answer: AnswerAboutProcess): string | undefined {
+  const { kind } = answer;
+  if (kind === "proc_read" || kind === "proc_has_none" || kind === "proc_not_read")
+    return startInStat(statInAnswer(pid, answer));
+  return startToldByPs(pid, answer);
 }
 
 /**
@@ -99,7 +116,7 @@ function startInAnswer(pid: number, { rows, failure }: AnswerOfPs): string | und
  * A process id is used again after its process ends: the id together with the start is one process.
  */
 export async function startOf(pid: number): Promise<string | undefined> {
-  return HAS_PROC ? startInProc(pid) : startInAnswer(pid, await askPs(ONE(pid)));
+  return startToldByAnswer(pid, await askAboutProcess(pid));
 }
 
 /** The same, for a process that asks about itself before it does anything else. */

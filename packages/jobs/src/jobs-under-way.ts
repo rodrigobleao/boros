@@ -18,7 +18,7 @@ export function foldersAtDepth(root: string, depth: number, foldersInside: Folde
 export async function foldersOfJobsUnderWay(root: string, depth: number): Promise<string[]> {
   const jobs: { readonly folder: string; readonly seen: JobSeen }[] = [];
   for (const folder of foldersAtDepth(root, depth, foldersIn)) {
-    jobs.push({ folder, seen: await lookAtJobUntilAnswered(folder) });
+    jobs.push({ folder, seen: await lookAtJobUntilAnswered(folder, []) });
   }
   await pauseWhenAnyIsMissing(jobs.map(({ seen }) => seen));
   const underWay: string[] = [];

@@ -31,14 +31,6 @@ const endAll = () => endProcessesLeftByEndedJobs(job.root, 1);
 const filesOfJob = () => readdirSync(job.dir).toSorted();
 const longPauses = () => sleep.mock.calls.filter(([ms]) => ms === PAUSE_BEFORE_SECOND_LOOK_MS).length;
 
-function leaveLeaderOutOfTheList(): void {
-  const listed = job.machine.filter(({ pid }) => pid !== LEADER);
-  looks.listMarkedProcesses.mockResolvedValueOnce(listed);
-  table.listMembersOfEveryGroup.mockResolvedValueOnce(
-    listed.map(({ pid, group }) => ({ pid, group, startedAtMs: 0 })),
-  );
-}
-
 describe("a living job that the list of the machine left out", () => {
   it.each([
     { what: "nothing of it was listed", started: [] },
@@ -47,7 +39,7 @@ describe("a living job that the list of the machine left out", () => {
     const other = leaveOtherJob(job, "other", { "result.json": null });
     job.machine = [processOf(LEADER), ...started, ofOther(401)];
     const before = { machine: job.machine.slice(0, -1), files: filesOfJob() };
-    leaveLeaderOutOfTheList();
+    job.leaveLeaderOutOfNextList();
 
     expect(await endAll()).toEqual([ended(other, OTHER, 1)]);
 
@@ -59,7 +51,7 @@ describe("a living job that the list of the machine left out", () => {
   it("is left alone when the second look leaves it out too, since it signals", async () => {
     job.machine = [processOf(LEADER), marked(301)];
     const before = { machine: job.machine, files: [...filesOfJob(), "alive"].toSorted() };
-    leaveLeaderOutOfTheList();
+    job.leaveLeaderOutOfNextList();
     table.startOf.mockResolvedValueOnce(undefined);
     job.signalLifeAt(Date.now());
     expect(await endAll()).toEqual([]);

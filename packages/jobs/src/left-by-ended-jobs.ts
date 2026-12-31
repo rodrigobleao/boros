@@ -6,12 +6,13 @@ import {
   isEndingOver,
   noteEndingComplete,
 } from "./ended-processes.ts";
-import { endWhatStartLeftRunning, orphansOf } from "./ending-of-job.ts";
+import { endWhatLostStartLeft, isLeaderAlive, orphansOf } from "./ending-of-job.ts";
 import { keepStartThatWasLost } from "./exits-heard.ts";
 import { foldersIn, type JobRecord, recordOf, resultOf } from "./job-files.ts";
 import { processesOfJobAmong } from "./job-processes.ts";
 import { foldersAtDepth } from "./jobs-under-way.ts";
-import { lookAFewTimes } from "./looks-again.ts";
+import { lookAFewTimes, lookUntilAnswered } from "./looks-again.ts";
+import { answerWithLooksForgotten, looksKeptOfStartIfReadable } from "./looks-kept.ts";
 import { listMarkedProcesses } from "./machine-processes.ts";
 import { isOneOfProcesses, type LivingProcess, type MarkedProcess } from "./process-rows.ts";
 import { listMembersOfEveryGroup, type Member } from "./process-table.ts";
@@ -60,7 +61,9 @@ async function actOnEachDespiteFailures<Job extends JobInFolder>(
 }
 
 function lookForJobAmong(folder: string, living: readonly LivingProcess[]): Promise<JobSeen> {
-  return lookOnceAtJob(folder, async (pid) => living.find((one) => one.pid === pid)?.startedAt);
+  return lookOnceAtJob(folder, async (leader) =>
+    isOneOfProcesses(leader, living) ? { kind: "alive" } : { kind: "gone", looks: [] },
+  );
 }
 
 async function orphansOfJobAmong(folder: string, members: readonly Member[]): Promise<Member[]> {
@@ -69,7 +72,14 @@ async function orphansOfJobAmong(folder: string, members: readonly Member[]): Pr
   return orphansOf(folder, leader.pid, async (group) => members.filter((member) => member.group === group));
 }
 
+async function isLeaderWithoutResultAlive(folder: string): Promise<boolean> {
+  const leader = recordOf(folder);
+  if (leader === undefined || resultOf(folder) !== undefined) return false;
+  return lookUntilAnswered(() => isLeaderAlive(leader));
+}
+
 async function completeStartThatLeftNothing({ folder, start, pid }: StartInFolder): Promise<void> {
+  if (await isLeaderWithoutResultAlive(folder)) return answerWithLooksForgotten(undefined, folder);
   // why: a job that named itself after the machine was listed is alive and not on the list; held by "is not kept when the job named itself while the machine was being listed"
   if (recordOf(folder)?.pid !== pid) return;
   await keepStartThatWasLost(folder, start);
@@ -90,7 +100,8 @@ async function endWhatStartLeftOnMachine(
   }
   const orphans = await orphansOfJobAmong(folder, machine.members);
   if (left.length + orphans.length === 0) await completeStartThatLeftNothing(one);
-  else if (!isStartingOrRunning(await lookAgainAtJob(folder))) await endWhatStartLeftRunning(folder, start);
+  else if (!isStartingOrRunning(await lookAgainAtJob(folder, looksKeptOfStartIfReadable(folder, start))))
+    await endWhatLostStartLeft(folder, start);
 }
 
 async function listMachine(): Promise<Machine> {

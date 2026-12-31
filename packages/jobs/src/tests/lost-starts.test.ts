@@ -110,7 +110,7 @@ describe("a start that was lost with nobody there to hear its exit", () => {
     expect((await lostStarts()).map(({ start }) => start)).toEqual([MARK, "77dd-second"]);
 
     emptyFolderButForEndings(job.dir);
-    expect(readdirSync(job.dir).toSorted()).toEqual(["endings.json", "lost.json"]);
+    expect(readdirSync(job.dir).toSorted()).toEqual(["endings.json", "looks.json", "lost.json"]);
     expect((await lostStarts()).map(({ start }) => start)).toEqual([MARK, "77dd-second"]);
   });
 });

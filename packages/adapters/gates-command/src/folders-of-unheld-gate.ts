@@ -3,7 +3,14 @@ import { lstatSync, mkdirSync, rmSync, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EffectRef, type SubjectOfTrouble, saidBy, subjectThatEnded } from "@boros/application";
-import { type ExecResult, type ExecSpec, foldersIn, isUnderWay, reapJob, runCommand } from "@boros/jobs";
+import {
+  type ExecResult,
+  type ExecSpec,
+  endWhatLostJobLeft,
+  foldersIn,
+  isUnderWay,
+  runCommand,
+} from "@boros/jobs";
 import { letOwnerRemoveFolder, OWNER_MAY_ALL_MODE } from "./gate-folder.ts";
 
 const TEMPORARY_FOLDER_PREFIX = "boros-";
@@ -74,7 +81,7 @@ function makeFoldersOfUnheldGate(folderOfGate: string): void {
 async function removeTemporaryFolderOfEndedGate(folderOfGate: string): Promise<void> {
   const found = lookWithoutFollowingLink(temporaryFolderOfGate(folderOfGate));
   if (found === undefined || (await isUnderWay(folderOfGate))) return;
-  await reapJob(folderOfGate);
+  if ((await endWhatLostJobLeft(folderOfGate)) === "leader_is_alive") return;
   removeTemporaryFolderOfGate(folderOfGate);
 }
 

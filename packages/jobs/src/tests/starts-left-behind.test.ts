@@ -80,7 +80,7 @@ describe("a start that had not named itself when the folder was started again", 
   });
 
   it("leaves no sign of its life to the start that comes after", async () => {
-    await job.play("exits-with-7");
+    await exitWasHeard((await job.play("exits-with-7")).pid);
     writeWhole(job.inFolder("alive"), "");
     const next = { program: process.execPath, args: ["-e", "process.exit(3)"] };
     await startJob(job.dir, next);
@@ -148,7 +148,7 @@ describe("a start that is waited for no longer while its process lives", () => {
 
 describe("a start that ended before its program ran", () => {
   it("has the output of the starts before it left out, though its process was never noted", async () => {
-    await job.play("exits-with-7", "of the first\n");
+    await exitWasHeard((await job.play("exits-with-7", "of the first\n")).pid);
     const refused = { program: process.execPath, args: ["\0"] };
     await expect(startJob(job.dir, refused)).rejects.toThrow("null bytes");
     utimesSync(job.inFolder("spawned"), new Date(0), new Date(0));

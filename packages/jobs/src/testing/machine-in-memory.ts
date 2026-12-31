@@ -2,12 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
-import { type JobRecord, writeWhole } from "../job-files.ts";
+import { type JobRecord, readJson, writeWhole } from "../job-files.ts";
 import { NoAnswerAboutProcesses } from "../no-answer.ts";
 import type { LivingProcess, MarkedProcess } from "../process-rows.ts";
 
 export const looks = { listMarkedProcesses: vi.fn(), listLivingProcesses: vi.fn() };
 export const table = {
+  askAboutProcess: vi.fn(),
   startOf: vi.fn(),
   membersOf: vi.fn(),
   listMembersOfEveryGroup: vi.fn(),
@@ -16,7 +17,28 @@ export const table = {
 };
 export const sleep = vi.fn();
 
-export const NO_ANSWER = new NoAnswerAboutProcesses("spawn /bin/ps EPERM");
+const WHY_NOT_ASKED = "spawn /bin/ps EPERM";
+export const NO_ANSWER = new NoAnswerAboutProcesses(WHY_NOT_ASKED);
+
+export const SAID_GONE = {
+  kind: "ps_exited",
+  exitCode: 1,
+  isCutByLimit: false,
+  printed: "",
+  complaint: "gone",
+};
+export const SAID_NOTHING = { kind: "ps_not_asked", why: WHY_NOT_ASKED };
+
+async function answerAsStartOfTells(pid: number): Promise<object> {
+  try {
+    const startedAt: unknown = await table.startOf(pid);
+    if (startedAt === undefined) return SAID_GONE;
+    return { kind: "ps_exited", exitCode: 0, isCutByLimit: false, printed: `S    ${startedAt}\n` };
+  } catch (error) {
+    if (error === NO_ANSWER) return SAID_NOTHING;
+    throw error;
+  }
+}
 
 export const MARK = "5f0c-first";
 export const LEADER = 100;
@@ -74,6 +96,18 @@ export class JobOnMachineInMemory {
     this.nameItself(leader);
   }
 
+  endingsKept(): unknown {
+    return readJson(this.inFolder("endings.json"));
+  }
+
+  leaveLeaderOutOfNextList(): void {
+    const listed = this.machine.filter(({ pid }) => pid !== LEADER);
+    looks.listMarkedProcesses.mockResolvedValueOnce(listed);
+    table.listMembersOfEveryGroup.mockResolvedValueOnce(
+      listed.map(({ pid, group }) => ({ pid, group, startedAtMs: 0 })),
+    );
+  }
+
   pidsLeft(): number[] {
     return this.machine.map(({ pid }) => pid);
   }
@@ -106,6 +140,7 @@ export class JobOnMachineInMemory {
     looks.listMarkedProcesses.mockImplementation(async () => this.machine);
     looks.listLivingProcesses.mockImplementation(async () => this.withoutMarks());
     table.startOf.mockImplementation(async (pid) => this.machine.find((one) => one.pid === pid)?.startedAt);
+    table.askAboutProcess.mockImplementation(answerAsStartOfTells);
     table.membersOf.mockImplementation(async (group) =>
       this.membersOfGroup(group).map((pid) => ({ pid, startedAtMs: this.startInTime(pid) })),
     );

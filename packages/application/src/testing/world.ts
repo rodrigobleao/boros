@@ -111,7 +111,6 @@ export class FakeWorld
   usage: RunUsage = { ...NO_USAGE, inputTokens: 1_000, outputTokens: 100, costMicroUsd: 10_000, turns: 3 };
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
-  private readonly reports = new Map<string, RunReport>();
   readonly answered = new RememberedGates(this.processesLeft);
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
@@ -183,7 +182,7 @@ export class FakeWorld
   };
   discard: Workspaces["discard"] = async (_, stream) => this.memory.discard(stream);
 
-  resume = async (run: EffectRef) => (this.remembers ? this.reports.get(keyOf(run)) : undefined);
+  resume = async (run: EffectRef) => (this.remembers ? this.inFlight.findReport(run) : undefined);
 
   async start(request: RunRequest): Promise<RunReport> {
     refuseStoppedWork(this.stopped, { kind: "run", ref: request.run });
@@ -192,7 +191,7 @@ export class FakeWorld
     try {
       const ending = await Promise.race([this.endingOf(request), flight.ended]);
       const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
-      this.reports.set(keyOf(request.run), report);
+      this.inFlight.keepReport(flight, report);
       return report;
     } finally {
       this.inFlight.forgetEnded(flight);

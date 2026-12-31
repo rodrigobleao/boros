@@ -12,9 +12,13 @@ export const ENDINGS_FILE = "endings.json";
 export const NOTES_OF_START_FILE = "start.json";
 export const OWN_EXIT_FILE = "exit.json";
 export const LOST_STARTS_FILE = "lost.json";
+export const LOOKS_FILE = "looks.json";
 
 // why: the id of a start goes after what else the folder says of it, and its result last, or a death in between makes another start of it; held by "is one and says the same, whichever file of it was the last that boros took away"
 export const FILES_OF_ONE_START = [JOB_FILE, ALIVE_FILE, PROCESSES_FILE, SPAWNED_FILE, RESULT_FILE];
+
+export const MOST_LOOKS_KEPT_OF_START = 20;
+export const LONGEST_TEXT_OF_LOOK_CHARS = 500;
 
 export const NEVER_NAMED = "ended before naming itself";
 

@@ -225,17 +225,37 @@ describe("a job that never named itself", () => {
     expect(counts()).toEqual([{ start: MARK, count: 1 }]);
   });
 
-  it("is ended with its group when it names itself while it is looked for", async () => {
+  const nameItselfDuringTheListing = () => {
     job.loseBeforeItNamedItself();
-    job.machine = [marked(LEADER)];
+    job.machine = [marked(LEADER), marked(301, { parent: LEADER })];
     looks.listMarkedProcesses.mockImplementationOnce(async () => {
-      writeWhole(job.inFolder("job.json"), record(LEADER));
+      job.nameItself(LEADER);
       return job.machine;
     });
-    await waitForJob(job.dir);
+  };
+
+  it("is waited for, and not signalled, when it names itself while what it left is being ended", async () => {
+    nameItselfDuringTheListing();
+    const signalledBeforeResult: unknown[] = [];
+    sleep.mockImplementationOnce(async () => {
+      signalledBeforeResult.push(...signalled(), ...table.killGroup.mock.calls);
+      job.leaveResult();
+      job.takeAway(LEADER);
+    });
+    expect(await waitForJob(job.dir)).toEqual(ENDED);
+    expect(signalledBeforeResult).toEqual([]);
+    expect(table.killGroup).not.toHaveBeenCalled();
+    expect(signalled()).toEqual([301]);
+    expect(counts()).toEqual([{ start: MARK, count: 1 }]);
+  });
+
+  it("is ended with its group and with what is outside it, when it names itself while it is ended on purpose", async () => {
+    nameItselfDuringTheListing();
+    await reapJob(job.dir);
     expect(table.killGroup.mock.calls).toEqual([[LEADER]]);
+    expect(signalled()).toEqual([301]);
     expect(job.pidsLeft()).toEqual([]);
-    expect(counts()).toEqual([{ start: MARK, count: 0 }]);
+    expect(counts()).toEqual([{ start: MARK, count: 1 }]);
   });
 
   it("is left alone while it is starting, and so is a folder where nothing ran", async () => {

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
@@ -15,6 +15,7 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
     const child = spawn(process.execPath, SLEEPER, { stdio: "ignore" });
     writeFileSync(inWorkspace("child.pid"), String(child.pid));
   }
+  while (word === "until-told" && !existsSync(inWorkspace("go"))) await sleep(20);
   if (word === "slow") await sleep(1_500);
   if (word === "hang") await sleep(60_000);
   if (word === "obey" || word === "refused")

@@ -1,13 +1,13 @@
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { ENDINGS_FILE, LOST_STARTS_FILE } from "./constants.ts";
+import { ENDINGS_FILE, LOOKS_FILE, LOST_STARTS_FILE } from "./constants.ts";
 import { type JobRecord, JobRecordSchema, markOfStart, readJson, writeWhole } from "./job-files.ts";
 import { isOneOfProcesses, numberAndStartOfProcess } from "./process-rows.ts";
 
 const NO_ID = "";
 
-const KEPT_WHEN_FOLDER_IS_EMPTIED = [ENDINGS_FILE, LOST_STARTS_FILE];
+const KEPT_WHEN_FOLDER_IS_EMPTIED = [ENDINGS_FILE, LOST_STARTS_FILE, LOOKS_FILE];
 
 const EndingSchema = z.object({
   start: z.string(),

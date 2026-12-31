@@ -6,10 +6,13 @@ import {
 } from "./ended-processes.ts";
 import { keepStartThatWasLost } from "./exits-heard.ts";
 import { type JobRecord, recordOf } from "./job-files.ts";
-import { livingProcessesOfJob, lookAgainWithWhatTheyStarted } from "./job-processes.ts";
+import { livingProcessesOfJob, lookAgainWithWhatTheyStarted, processesOfJobAmong } from "./job-processes.ts";
+import { listMarkedProcesses } from "./machine-processes.ts";
 import { notesOfStart } from "./notes-of-start.ts";
-import type { LivingProcess } from "./process-rows.ts";
+import { isOneOfProcesses, type LivingProcess } from "./process-rows.ts";
 import { kill } from "./process-table.ts";
+
+export const LEADER_IS_ALIVE = "leader_is_alive";
 
 function noteAllAboutToEnd(
   dir: string,
@@ -26,12 +29,12 @@ function noteAllAboutToEnd(
   if (living.some(({ pid }) => pid === pidOfLeader)) noteLeaderAboutToEnd(dir, start);
 }
 
-export async function endProcessesOutsideGroup(
+async function endFoundOutsideGroup(
   dir: string,
   start: string,
   group: number | undefined,
+  found: readonly JobRecord[],
 ): Promise<readonly JobRecord[]> {
-  const found = await livingProcessesOfJob(dir);
   const living = await lookAgainWithWhatTheyStarted(found);
   const isForAnotherLook = () => isEndingOver(dir, start) || recordOf(dir)?.pid !== group;
   if (isForAnotherLook()) return [];
@@ -44,4 +47,22 @@ export async function endProcessesOutsideGroup(
   noteAllAboutToEnd(dir, start, living, group);
   for (const { pid } of living) kill(pid);
   return found;
+}
+
+export async function endProcessesOutsideGroup(
+  dir: string,
+  start: string,
+  group: number | undefined,
+): Promise<readonly JobRecord[]> {
+  return endFoundOutsideGroup(dir, start, group, await livingProcessesOfJob(dir));
+}
+
+export async function endOutsideGroupUnlessLeaderLives(
+  dir: string,
+  start: string,
+  leader?: JobRecord,
+): Promise<readonly JobRecord[] | typeof LEADER_IS_ALIVE> {
+  const machine = await listMarkedProcesses();
+  if (leader !== undefined && isOneOfProcesses(leader, machine)) return LEADER_IS_ALIVE;
+  return endFoundOutsideGroup(dir, start, leader?.pid, processesOfJobAmong(dir, machine));
 }

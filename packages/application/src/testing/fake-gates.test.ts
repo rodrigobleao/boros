@@ -4,6 +4,7 @@ import { RoundCutShort } from "../gates/gate-runner.ts";
 import { type GateSpec, GateSpecSchema } from "../project/project.ts";
 import type { FakeGate } from "./gate-rounds.ts";
 import { describeGateRunner } from "./gates-contract.ts";
+import { letWorkSettle } from "./requests.ts";
 import { FakeWorld } from "./world.ts";
 
 /** The longest part of a command: a long text that a gate prints is cut in parts of this size. */
@@ -40,10 +41,15 @@ describeGateRunner("the world in memory", () => {
     countRun(name);
     return behaviourOf(command, seen);
   };
+  const endOfHoldUp = Promise.withResolvers<void>();
   const walkRound = world.onGates;
   world.onGates = (request, isGivenUp) => {
     const [first] = request.gates;
-    if (first?.command[0] !== "stay") return walkRound(request, isGivenUp);
+    const verb = first?.command[0];
+    if (first === undefined || verb !== "stay") {
+      const ending = walkRound(request, isGivenUp);
+      return verb === "outlast" ? endOfHoldUp.promise.then(() => ending) : ending;
+    }
     countRun(first.name);
     return new Promise(() => {});
   };
@@ -58,6 +64,14 @@ describeGateRunner("the world in memory", () => {
     expecting: (name, variable, value) => gate(name, ["expect", variable, value]),
     without: (name, variable) => gate(name, ["absent", variable]),
     ran: (name) => runs.get(name) ?? 0,
+    waiterHeldUp: {
+      gatesOfBorosStartedAnew: world,
+      outlastingTheHoldUp: (name) => gate(name, ["outlast"]),
+      holdUpWhoeverWaits: async () => {
+        await letWorkSettle();
+        endOfHoldUp.resolve();
+      },
+    },
   };
 });
 

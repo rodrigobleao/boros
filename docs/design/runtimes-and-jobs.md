@@ -94,7 +94,19 @@ The jobs:
   Once `waitForJob`, `runCommand`, `stopJob`, `endJobForNow` or `reapJob` has answered for a job that is over, none of the processes that the mark and the list find is left.
 - Whoever waits for the job, stops it or asks for what ended jobs left does the ending, never the job: a run may not list the processes of the machine.
   The leader still ends its own group when it exits, after it wrote its result, so no ending loses or changes a result.
-- The group goes first, as a whole while the leader lives and one by one after.
+- There are two endings, told apart by name.
+  The one asked for on purpose ends a living leader with its whole group: `stopJob`, `endJobForNow` and `reapJob`, which `boros stop` calls, and `waitForJob` once the job left its result, since its work is over.
+  The one of what a lost job left, `endWhatLostJobLeft`, never signals a living leader, nor anything of its group or its marks: it is the ending inside `waitForJob` for a job judged lost, inside `startJob` before the next start, inside `endProcessesLeftByEndedJobs`, and the one before the temporary folder of a gate that ended is taken away.
+- Each round of the ending of a lost job looks at the leader first, and when the leader is alive the ending stops there and says so (`leader_is_alive`).
+  A list of the machine that shows the leader, though the look took it for gone, is believed too.
+  Then nothing says that boros ended the leader, the ending is not complete and no record of a lost start is written, so one wrong judgment costs no work.
+- `waitForJob` then goes back to waiting and answers with the result that the job leaves, also when the result came while what the job left was being ended.
+  `startJob` starts nothing and leaves the folder as it is, so there is still one job in it, and whoever waits gets its result.
+  `endProcessesLeftByEndedJobs` passes over the job, as over one under way, and the gates adapter leaves the temporary folder where it is.
+- A job that had not named itself in time and names itself while what it left is being ended is alive from then on, and is waited for.
+  Before it names itself, what carries only its mark is ended.
+- In an ending on purpose the group goes first, as a whole while the leader lives and one by one after.
+  In the other it goes one by one.
   Then the machine is looked at for what is outside the group, and each process found is ended with `SIGKILL`, again and again until a look finds none (`end-outside-group.ts`).
   Its number and its start are read once more right before the signal, so a number that was given to another program is not signalled; neither is the process that does the ending.
 - The file `endings.json` of the folder keeps, for each start of the job, known by the id of that start, which processes outside the group were ended and whether the ending is complete.
@@ -132,8 +144,8 @@ The jobs:
   It lists the groups and the marks of the machine once for all the folders.
   That list is the first look at each job, and it alone says that a job is under way, or that one with a result is over.
   A job with no result that is not on it has its second look, at its own process, after the pause and before anything is signalled or written.
-  It ends a job as above only when these lists show that it left something, after it looked once more whether that job is starting or running.
-  A lost job that left nothing has its ending noted as complete, so that it costs no pause when it is asked about again.
+  It ends what a job left as above only when these lists show that it left something, after it looked once more whether that job is starting or running.
+  A lost job that left nothing has its leader looked at once more and then its ending noted as complete, so that it costs no pause when it is asked about again.
   It answers, for each start that had processes ended, now or by an earlier ending, the folder, the id of the start and how many there were.
   A job whose processes do not end, or whose folder cannot be read, is answered with its folder and why, keeps no other from being ended, and is tried again by the next call.
   So is a job that is over and started one under the same root that is still under way: what the inner one started belongs to both, and nothing of a job under way is ended.
@@ -161,7 +173,18 @@ The jobs:
   `endProcessesLeftByEndedJobs` writes it too for a job that ended with nobody waiting, but not in a folder whose ending was already complete.
 - A folder may be started again while the start before has not named itself and its process lives.
   That start is recorded under its own id once its exit is heard, without the times that its files showed.
-- When a gate is asked something else, its folder is emptied but for `endings.json` and `lost.json` (`emptyFolderButForEndings`), so what was ended and what was lost there is still answered.
+- The file `looks.json` of the folder keeps, for each start that named itself and was told lost, known by the id of that start, the looks that led to it, in order: the ones that said that its process is gone, and those without an answer that came since the first of them (`packages/jobs/src/looks-at-job.ts` and `looks-kept.ts`).
+  `lost.json` cannot hold them: its record is written as the exit is heard, before the looks are made, and is never written again.
+- Each look says when it was made (`lookedAtMs`), how long the answer took by a clock that does not jump (`tookMs`), how old the last sign of life was when it was made (`lastSignOfLifeAgeMs`, left out when there was none), and the answer.
+  The answer of `ps` is its exit code or its signal, whether it was cut by its limit, and what it printed, or why it could not be asked; the one of `/proc` is the text of `stat`, or why there is none.
+  At most `MOST_LOOKS_KEPT_OF_START` looks are kept of a start, the first and the last that said gone among them, and at most `LONGEST_TEXT_OF_LOOK_CHARS` of each text.
+- Only the look at one process is kept, never a list of the machine, since one of them holds the environment of processes.
+  So a job that `endProcessesLeftByEndedJobs` judged lost has no word of its first look, which was a list.
+- The file is written at the judgment, before anything that the job left is ended and before anyone is told, and only its owner can read it.
+  A job judged again before its ending is complete, as by the next boros, has its entry written again; once the ending is complete, an entry that is there stays, and a start that has none gets the one look that was then enough.
+- A job found running or with a result, by a look or by its ending, has the entry of that start taken away.
+  A `looks.json` that cannot be read or written changes no answer: the job is told as it was judged, without its looks.
+- When a gate is asked something else, its folder is emptied but for `endings.json`, `lost.json` and `looks.json` (`emptyFolderButForEndings`), so what was ended and what was lost there is still answered, and why it was judged lost can still be read.
 
 ## Decided
 

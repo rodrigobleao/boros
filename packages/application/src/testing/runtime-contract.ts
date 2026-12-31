@@ -4,6 +4,8 @@ import { IsolationSchema, RunReportSchema, type RunRequest } from "../agent/run-
 import type { AgentRuntime } from "../ports.ts";
 import { RUN_VERDICT_JSON_SCHEMA } from "../runs/run-answer.ts";
 
+const LONGEST_START_OF_WORK_MS = 20_000;
+
 /** A request with the parts that every runtime needs, for tests that only care about a few of them. */
 export function runRequest(parts: Partial<RunRequest> & { path: string; id?: string }): RunRequest {
   const { path, id, ...rest } = parts;
@@ -32,6 +34,13 @@ function inAnotherStream(request: RunRequest): RunRequest {
   return { ...request, run: { ...request.run, stream }, workspace: { ...request.workspace, stream } };
 }
 
+export type RuntimeWithWaiterHeldUp = {
+  readonly runtimeOfBorosStartedAnew: AgentRuntime;
+  readonly outlastingTheHoldUp: (id: string) => RunRequest;
+  readonly holdUpWhoeverWaits: () => Promise<void>;
+  readonly timesCarriedOut: (request: RunRequest) => number;
+};
+
 export type RuntimeUnderTest = {
   readonly runtime: AgentRuntime;
   /** A request that this runtime carries out to a good end, under the given name. */
@@ -41,6 +50,7 @@ export type RuntimeUnderTest = {
    * can be made to start one. Its report is kept and found again, like that of any run that ended.
    */
   readonly unopened?: (id: string) => RunRequest;
+  readonly waiterHeldUp?: RuntimeWithWaiterHeldUp;
 };
 
 /**
@@ -80,6 +90,24 @@ export function describeAgentRuntime(
       expect(RunReportSchema.safeParse(report).success).toBe(true);
       expect(report.ending).toMatchObject({ kind: "postponed", unopened: true });
       expect(await runtime.resume(asked.run)).toEqual(report);
+    });
+
+    it("waits for a run that is alive and carries it out once, though whoever waits was held up for longer than a look may take", async () => {
+      const { runtime, waiterHeldUp } = await make();
+      if (waiterHeldUp === undefined) return;
+      const { runtimeOfBorosStartedAnew, outlastingTheHoldUp, holdUpWhoeverWaits, timesCarriedOut } =
+        waiterHeldUp;
+      const asked = outlastingTheHoldUp("held-up");
+      const started = runtime.start(asked);
+      await expect.poll(() => timesCarriedOut(asked), { timeout: LONGEST_START_OF_WORK_MS }).toBe(1);
+
+      const takenUp = runtimeOfBorosStartedAnew.resume(asked.run);
+      await holdUpWhoeverWaits();
+
+      const report = await takenUp;
+      expect(report?.ending.kind).toBe("answered");
+      expect(await started).toEqual(report);
+      expect(timesCarriedOut(asked)).toBe(1);
     });
 
     it("does not take one run for another", async () => {

@@ -140,7 +140,7 @@ describe("the list of the machine, when nothing is left", () => {
 
       expect(answered).toHaveLength(told.length);
       expect(answered).toEqual(expect.arrayContaining(told));
-      expect(looksAtMachine()).toEqual({ ...LISTED_ONCE, oneProcess: 2 * folders + 1 });
+      expect(looksAtMachine()).toEqual({ ...LISTED_ONCE, oneProcess: 2 * (2 * folders + 1) });
       expect(sleep.mock.calls).toEqual([[PAUSE_BEFORE_SECOND_LOOK_MS]]);
     },
   );
@@ -171,7 +171,7 @@ describe("the list of the machine, when nothing is left", () => {
     writeWhole(job.inFolder("endings.json"), [earlier, cutShort]);
     const both = [ended(job.dir, "an earlier start", 2), ended(job.dir, MARK, 1)];
     expect(await endAll()).toEqual(both);
-    expect(looksAtMachine()).toEqual({ ...LISTED_ONCE, oneProcess: 1 });
+    expect(looksAtMachine()).toEqual({ ...LISTED_ONCE, oneProcess: 2 });
     expect(await endAll()).toEqual(both);
   });
 

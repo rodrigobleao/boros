@@ -12,6 +12,7 @@ import { readJson, recordOf } from "../job-files.ts";
 import { kill } from "../process-table.ts";
 import { lostStartsWrittenIn } from "../testing/lost-jobs.ts";
 import { killAndWaitUntilGone, waitUntil, waitUntilGone } from "../testing/sleepers.ts";
+import { inspectJob } from "../where-job-is.ts";
 
 const inTesting = (name: string) => fileURLToPath(new URL(`../testing/${name}`, import.meta.url));
 
@@ -75,12 +76,20 @@ describe("a lost start of a real job", () => {
   it.each([
     { by: "this boros", end: () => endJobForNow(dir) },
     { by: "another process of boros", end: () => askAnotherBoros("ends-job") },
-    { by: "a start over it", end: () => start() },
   ])("is told as ended by boros when it was ended by $by", async ({ end }) => {
     await start();
     leaderOfJob();
     await end();
     expect((await lostStartsOfFolder(dir)).map(({ ending }) => ending)).toEqual([{ kind: "ended_by_boros" }]);
+    await reapJob(dir);
+  });
+
+  it("is none when a start is asked over a job that lives, which goes on alone", async () => {
+    await start();
+    const pid = leaderOfJob();
+    await start();
+    expect(await inspectJob(dir)).toEqual({ state: "running", pid });
+    expect(await lostStartsOfFolder(dir)).toEqual([]);
     await reapJob(dir);
   });
 

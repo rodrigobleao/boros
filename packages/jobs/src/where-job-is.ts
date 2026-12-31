@@ -1,9 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { NEVER_NAMED, PAUSE_BEFORE_SECOND_LOOK_MS, STARTUP_GRACE_MS } from "./constants.ts";
 import { idOfStart, isEndingOver } from "./ended-processes.ts";
-import { lastSignOfLife, recordOf, resultOf, spawnedAt } from "./job-files.ts";
+import { type JobRecord, lastSignOfLife, recordOf, resultOf, spawnedAt } from "./job-files.ts";
 import { lookUntilAnswered } from "./looks-again.ts";
-import { startOf } from "./process-table.ts";
+import { type LeaderLookedFor, type LookAtJob, LooksForLeader } from "./looks-at-job.ts";
+import { answerWithLooksForgotten, answerWithLooksKept, answerWithLooksKeptOnce } from "./looks-kept.ts";
 
 export type JobStatus =
   | { readonly state: "absent" }
@@ -12,9 +13,15 @@ export type JobStatus =
   | { readonly state: "running"; readonly pid: number }
   | { readonly state: "ended"; readonly result: unknown };
 
-export type JobSeen = JobStatus | { readonly state: "missing"; readonly pid: number };
+type MissingJob = {
+  readonly state: "missing";
+  readonly pid: number;
+  readonly looks: readonly LookAtJob[];
+};
 
-type StartOfProcess = (pid: number) => Promise<string | undefined>;
+export type JobSeen = JobStatus | MissingJob;
+
+type LookForLeader = (leader: JobRecord) => Promise<LeaderLookedFor>;
 
 export function whereUnnamedJobIs(dir: string): JobStatus {
   const spawned = spawnedAt(dir);
@@ -26,32 +33,50 @@ export function isYetToNameItself(dir: string): boolean {
   return !resultOf(dir) && !recordOf(dir) && whereUnnamedJobIs(dir).state === "starting";
 }
 
-function tellMissingFromToldLostBefore(dir: string, pid: number): JobSeen {
-  const missing: JobSeen = { state: "missing", pid };
+function tellMissingFromToldLostBefore(dir: string, missing: MissingJob): JobSeen {
   try {
-    return isEndingOver(dir, idOfStart(dir)) ? { state: "lost" } : missing;
+    const isToldLostBefore = isEndingOver(dir, idOfStart(dir));
+    return isToldLostBefore ? answerWithLooksKeptOnce({ state: "lost" }, dir, missing.looks) : missing;
   } catch {
     // why: one folder whose endings cannot be read would keep every job under way from being listed; held by "is told lost by two looks, and keeps no other from being listed, when its endings cannot be read"
     return missing;
   }
 }
 
-export async function lookOnceAtJob(dir: string, startOfProcess: StartOfProcess): Promise<JobSeen> {
+function tellEnded(dir: string, result: unknown): JobStatus {
+  return answerWithLooksForgotten({ state: "ended", result }, dir);
+}
+
+function tellRunning(dir: string, pid: number): JobStatus {
+  return answerWithLooksForgotten({ state: "running", pid }, dir);
+}
+
+function tellGoneUnlessItLeftResult(dir: string, pid: number, looks: readonly LookAtJob[]): JobSeen {
+  // why: a job may leave its result and end after the folder was read; held by "is told with the result that it left while its process was looked for"
+  const afterAll = resultOf(dir);
+  if (afterAll) return tellEnded(dir, afterAll.result);
+  // why: a start whose ending is complete was told lost before, and each old folder would cost a pause; held by "is told lost by one look and with no pause once its ending is complete"
+  return tellMissingFromToldLostBefore(dir, { state: "missing", pid, looks });
+}
+
+export async function lookOnceAtJob(dir: string, lookForLeader: LookForLeader): Promise<JobSeen> {
   const ended = resultOf(dir);
-  if (ended) return { state: "ended", result: ended.result };
+  if (ended) return tellEnded(dir, ended.result);
   const record = recordOf(dir);
   if (!record) return whereUnnamedJobIs(dir);
   if (record.startedAt === NEVER_NAMED) return { state: "lost" };
-  if ((await startOfProcess(record.pid)) === record.startedAt) return { state: "running", pid: record.pid };
-  // why: a job may leave its result and end after the folder was read; held by "is told with the result that it left while its process was looked for"
-  const afterAll = resultOf(dir);
-  if (afterAll) return { state: "ended", result: afterAll.result };
-  // why: a start whose ending is complete was told lost before, and each old folder would cost a pause; held by "is told lost by one look and with no pause once its ending is complete"
-  return tellMissingFromToldLostBefore(dir, record.pid);
+  const leader = await lookForLeader(record);
+  switch (leader.kind) {
+    case "alive":
+      return tellRunning(dir, record.pid);
+    case "gone":
+      return tellGoneUnlessItLeftResult(dir, record.pid, leader.looks);
+  }
 }
 
-export function lookAtJobUntilAnswered(dir: string): Promise<JobSeen> {
-  return lookUntilAnswered(() => lookOnceAtJob(dir, startOf));
+export function lookAtJobUntilAnswered(dir: string, looksBefore: readonly LookAtJob[]): Promise<JobSeen> {
+  const looks = new LooksForLeader(dir, looksBefore);
+  return lookUntilAnswered(() => lookOnceAtJob(dir, (leader) => looks.lookForLeader(leader)));
 }
 
 function hasSignalledWithinPause(dir: string): boolean {
@@ -59,10 +84,11 @@ function hasSignalledWithinPause(dir: string): boolean {
   return lastSign >= Date.now() - PAUSE_BEFORE_SECOND_LOOK_MS;
 }
 
-export async function lookAgainAtJob(dir: string): Promise<JobStatus> {
-  const seen = await lookAtJobUntilAnswered(dir);
+export async function lookAgainAtJob(dir: string, looksBefore: readonly LookAtJob[]): Promise<JobStatus> {
+  const seen = await lookAtJobUntilAnswered(dir, looksBefore);
   if (seen.state !== "missing") return seen;
-  return hasSignalledWithinPause(dir) ? { state: "running", pid: seen.pid } : { state: "lost" };
+  if (hasSignalledWithinPause(dir)) return tellRunning(dir, seen.pid);
+  return answerWithLooksKept({ state: "lost" }, dir, seen.looks);
 }
 
 export async function pauseWhenAnyIsMissing(seen: readonly JobSeen[]): Promise<void> {
@@ -70,11 +96,11 @@ export async function pauseWhenAnyIsMissing(seen: readonly JobSeen[]): Promise<v
 }
 
 export async function lookAgainWhenMissing(dir: string, seen: JobSeen): Promise<JobStatus> {
-  return seen.state === "missing" ? lookAgainAtJob(dir) : seen;
+  return seen.state === "missing" ? lookAgainAtJob(dir, seen.looks) : seen;
 }
 
 export async function inspectJob(dir: string): Promise<JobStatus> {
-  const seen = await lookAtJobUntilAnswered(dir);
+  const seen = await lookAtJobUntilAnswered(dir, []);
   await pauseWhenAnyIsMissing([seen]);
   return lookAgainWhenMissing(dir, seen);
 }

@@ -8,6 +8,7 @@ import { describeTimesOfGates } from "./gate-times-contract.ts";
 import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
 import { describeGatesThatPrintKeys } from "./gates-print-keys-contract.ts";
 import { LIMIT_WITH_TIME_TO_PRINT_MS, sameEndingWithAnyTimes } from "./gates-under-test.ts";
+import { describeGatesWithWaiterHeldUp } from "./gates-waiter-held-up-contract.ts";
 import { TEST_PROJECT } from "./projects.ts";
 import { describeGatesThatNothingHolds } from "./unheld-gates-contract.ts";
 
@@ -28,6 +29,11 @@ export type GatesUnderTest = {
   without(name: string, variable: string): GateSpec;
   /** How many times a gate of that name ran. */
   ran(name: string): number | Promise<number>;
+  readonly waiterHeldUp?: {
+    readonly gatesOfBorosStartedAnew: GateRunner;
+    readonly outlastingTheHoldUp: (name: string) => GateSpec;
+    readonly holdUpWhoeverWaits: () => Promise<void>;
+  };
 };
 
 /**
@@ -249,4 +255,5 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
   describeEvidenceOfGates(name, make);
   describeGatesThatNothingHolds(name, make);
   describeTimesOfGates(name, make);
+  describeGatesWithWaiterHeldUp(name, make);
 }

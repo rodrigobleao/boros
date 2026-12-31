@@ -203,14 +203,14 @@ describe("the temporary folder that a dead boros left", () => {
     expect(readdirSync(temporary)).toEqual([]);
   });
 
-  it("is looked for beside a gate that was held, whose folder stays as it was when there is none", async () => {
+  it("is looked for beside a gate that was held, whose folder gains only the looks that found it gone when there is none", async () => {
     const request = roundOfGates(folder, [other]);
     const old = folderOfGate(request, "1-old");
     mkdirSync(old, { recursive: true });
     writeFileSync(join(old, "job.json"), JSON.stringify(PROCESS_THAT_IS_GONE));
 
     expect(await borosStartedAgain().runRound(request)).toMatchObject({ kind: "failed", gate: "other" });
-    expect(readdirSync(old)).toEqual(["job.json"]);
+    expect(readdirSync(old)).toEqual(["job.json", "looks.json"]);
   });
 });
 

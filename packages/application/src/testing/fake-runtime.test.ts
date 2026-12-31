@@ -1,24 +1,40 @@
 import { describe, expect, it } from "vitest";
+import type { RunRequest } from "../agent/run-contract.ts";
+import { DONE, type FakeEnding } from "./endings.ts";
 import { FakeWorld } from "./fakes.ts";
-import { describeAgentRuntime, runRequest } from "./runtime-contract.ts";
+import { letWorkSettle } from "./requests.ts";
+import { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
 
 /** A world whose runtime cannot be started for the runs asked of it under these instructions. */
 const UNOPENED = "Open a runtime that is not there.";
+const OUTLAST_THE_HOLD_UP = "Go on until whoever waits is no longer held up.";
 
-function world(): FakeWorld {
+function worldWithRuntimes(): RuntimeUnderTest {
   const fake = new FakeWorld();
-  fake.onRun = (request) =>
-    request.instructions === UNOPENED
-      ? { kind: "postponed", why: "spawn claude ENOENT", unopened: true }
-      : { kind: "succeeded", summary: "done" };
-  return fake;
+  const endOfHoldUp = Promise.withResolvers<FakeEnding>();
+  fake.onRun = ({ instructions }) => {
+    if (instructions === UNOPENED) return { kind: "postponed", why: "spawn claude ENOENT", unopened: true };
+    return instructions === OUTLAST_THE_HOLD_UP ? endOfHoldUp.promise : DONE;
+  };
+  const request = (id: string, parts: Partial<RunRequest> = {}) =>
+    runRequest({ path: "memory://stream-1", id, ...parts });
+  return {
+    runtime: fake,
+    request: (id) => request(id),
+    unopened: (id) => request(id, { instructions: UNOPENED }),
+    waiterHeldUp: {
+      runtimeOfBorosStartedAnew: fake,
+      outlastingTheHoldUp: (id) => request(id, { instructions: OUTLAST_THE_HOLD_UP }),
+      holdUpWhoeverWaits: async () => {
+        await letWorkSettle();
+        endOfHoldUp.resolve(DONE);
+      },
+      timesCarriedOut: ({ run }) => fake.requests.filter((asked) => asked.run.id === run.id).length,
+    },
+  };
 }
 
-describeAgentRuntime("the world in memory", () => ({
-  runtime: world(),
-  request: (id) => runRequest({ path: "memory://stream-1", id }),
-  unopened: (id) => runRequest({ path: "memory://stream-1", id, instructions: UNOPENED }),
-}));
+describeAgentRuntime("the world in memory", worldWithRuntimes);
 
 describe("an interview in the world in memory", () => {
   const path = "memory://shop";
