@@ -4,6 +4,7 @@ import {
   findChecksAwaitedBy,
   type Instant,
   isUrgent,
+  MS_PER_SECOND,
   orderRoundsToSend,
   type RoundInLine,
   type RoundToSend,
@@ -12,7 +13,9 @@ import {
 import { logOf } from "../log/log.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "../ports.ts";
-import { nameRoundAfterWaits } from "./wait-for-trunk.ts";
+import { nameRoundInLine } from "./name-of-round.ts";
+
+export const ROUND_LOOK_INTERVAL_MS = 15 * MS_PER_SECOND;
 
 type OfStream = { readonly stream: StreamId };
 
@@ -31,7 +34,7 @@ function isEffectOfProject({ origin }: PendingEffect, { organization, project }:
   return origin.organization === organization && origin.project === project;
 }
 
-function findSentRound(history: readonly StoredEvent[], round: EffectId): SentRound | undefined {
+export function findSentRound(history: readonly StoredEvent[], round: EffectId): SentRound | undefined {
   return history.reduce<SentRound | undefined>(
     (known, { meta, body }) =>
       body.type === "ChecksSent" && body.round === round
@@ -46,8 +49,9 @@ function canRoundGoOnNow(
   checks: readonly CheckOnTrunk[],
   now: Instant,
 ): boolean {
-  const isTryDue = retryAt === undefined || retryAt <= now;
-  return isTryDue && !checks.some(({ waiting }) => waiting.includes(id));
+  // why: a round that waits its turn is put off until its next look, and would lose its place to the ones behind it; held by "keeps the place of a round that is put off until its next look"
+  const isNextLookNear = retryAt === undefined || retryAt <= now + ROUND_LOOK_INTERVAL_MS;
+  return isNextLookNear && !checks.some(({ waiting }) => waiting.includes(id));
 }
 
 export async function readLineOfRounds(
@@ -60,14 +64,14 @@ export async function readLineOfRounds(
   const notSent: RoundAskedByStream[] = [];
   const sent: SentRound[] = [];
   for (const pending of await tx.pendingEffects()) {
-    const { id, stream, effect } = pending;
+    const { stream, effect } = pending;
     if (effect.kind !== "AwaitChecks" || !isEffectOfProject(pending, origin)) continue;
-    const { purpose, ask } = effect;
+    const { purpose, ask, roundOwed } = effect;
     const { history, state } = await logOf(tx, stream);
-    const round = nameRoundAfterWaits({ ids }, pending, checks) ?? id;
+    const round = nameRoundInLine({ ids }, pending, checks);
     const sentRound = findSentRound(history, round);
     if (sentRound) sent.push(sentRound);
-    else if (findChecksAwaitedBy(state)?.ask === ask && canRoundGoOnNow(pending, checks, now))
+    else if (!roundOwed && findChecksAwaitedBy(state)?.ask === ask && canRoundGoOnNow(pending, checks, now))
       notSent.push({ stream, asked: { round, purpose, isStreamUrgent: isUrgent(state) } });
   }
   const { line } = orderRoundsToSend(notSent.map(({ asked }) => asked));

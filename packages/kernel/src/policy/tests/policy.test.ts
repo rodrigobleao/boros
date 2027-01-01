@@ -161,6 +161,27 @@ describe("the policy", () => {
     }
   });
 
+  it("sends the rounds of checks in order only when the policy says so, and has no such key when left out", () => {
+    const gatesOf = (gates: object) => PolicySchema.parse({ routes, gates }).gates;
+    expect(gatesOf({ sendChecksInOrder: true }).sendChecksInOrder).toBe(true);
+    expect(gatesOf({ sendChecksInOrder: false }).sendChecksInOrder).toBe(false);
+    for (const leftOut of [PolicySchema.parse({ routes }).gates, gatesOf({}), gatesOf({ shortMendLines: 5 })])
+      expect(leftOut).toStrictEqual({ rerunsOnFailure: 1, shortMendLines: 5 });
+  });
+
+  it("refuses the key that sends the rounds in order when it is misspelled, or neither true nor false", () => {
+    for (const gates of [
+      { sendCheckInOrder: true },
+      { sendChecksinOrder: true },
+      { sendChecksInOrder: "true" },
+      { sendChecksInOrder: 1 },
+      { sendChecksInOrder: null },
+    ]) {
+      expect(PolicySchema.safeParse({ routes, gates }).success).toBe(false);
+    }
+    expect(PolicySchema.safeParse({ routes, sendChecksInOrder: true }).success).toBe(false);
+  });
+
   it("keeps the longest design note as the policy says it, at both ends of its range too", () => {
     const longestDesignNoteOf = (maxDesignNoteChars: number) =>
       PolicySchema.parse({ routes, maxDesignNoteChars }).maxDesignNoteChars;

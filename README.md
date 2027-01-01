@@ -88,6 +88,14 @@ flowchart TD
   `boros history`, `boros summary` and the API name the parts of the original. From then on it is a part
   whose end is told, and a part that is cancelled, let in or taken up again: the original takes no
   order. An issue whose request was divided is not told how the parts ended, and stays open.
+- The policy may have boros choose the order in which the rounds of remote checks are sent to the forge, with
+  `sendChecksInOrder: true` under `gates`. Left out or false, every round is sent as soon as it is asked. With
+  it, the round of a stream entering the trunk is sent at once, and any other waits in boros while a job of
+  a round that boros sent still waits for a machine at the forge. When none does, one round is sent, of an
+  urgent stream first and then the one asked first. A round already sent is never cancelled to make room,
+  and when the forge cannot say what waits, the round is sent. That wait counts neither in the time limit of
+  the checks nor as an attempt, and holds no place. A stream that is parked, cancelled or changed meanwhile
+  leaves the line. The log says when each round was sent.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

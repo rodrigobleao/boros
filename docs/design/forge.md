@@ -49,6 +49,7 @@ Entering the trunk (`#1842`).
 
 - When the remote checks pass, boros keeps the commit that they judged in the repository that it owns, under `refs/boros/passed/` and the branch of the stream (`passed-files.ts` of the git adapter): one for each stream, the newest, given back when the stream is in the trunk.
 - `remotelyChecked` (`remote-checks.ts`) compares the files of the commit that would go there with the files of the one that is kept: when they are the same tree, nothing is offered and the forge is not asked.
+  When they are not, and `gates.sendChecksInOrder` of the policy is true, the round is recorded as sent before the commit is offered; a stream that no longer waits for it refuses the record, a round whose turn has not come is not recorded, and in both cases nothing is offered.
 - The commit itself may be another one, since it names the candidate or is the candidate (`on-trunk.ts`), and so may the commit of the trunk under it: only the files are compared.
 - Only a pass is kept, so a refusal, a check that did not judge and a question that failed are asked again.
 - When the candidate and the trunk changed the same lines, the candidate goes as it is, as before (`on-trunk.ts`).

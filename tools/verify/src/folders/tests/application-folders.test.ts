@@ -10,6 +10,7 @@ const ROWS_FROM_THE_TOP = [
   ["notifications", "recovery", "rounds"],
   ["planning", "queue", "reports", "review", "runs"],
   ["gates"],
+  ["sending"],
   ["briefs", "installation", "merge", "requests"],
   ["agent"],
   ["orders"],
@@ -89,7 +90,6 @@ describe("the folders of the application", () => {
       "packages/cli/src/gates/deep/gate.test.ts": importing("../../planning/plan.ts"),
       "vendor/packages/application/src/log/log.ts": importing("../service/service.ts"),
     });
-
     expect(findings).toEqual([]);
   });
 

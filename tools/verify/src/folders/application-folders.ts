@@ -15,6 +15,7 @@ const APPLICATION_IN_FOLDERS: PackageInFolders = {
     ["notifications", "recovery", "rounds"],
     ["planning", "queue", "reports", "review", "runs"],
     ["gates"],
+    ["sending"],
     ["briefs", "installation", "merge", "requests"],
     ["agent"],
     ["orders"],

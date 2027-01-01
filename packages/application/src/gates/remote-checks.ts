@@ -12,6 +12,7 @@ import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Awaitable, Origin } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import type { NotSent } from "../sending/wait-for-turn.ts";
 
 export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 
@@ -44,8 +45,11 @@ export async function remotelyChecked(
   project: ProjectConfig,
   stream: StreamId,
   judged: CommitId,
-): Promise<GateOutcome> {
+  recordSending?: () => Promise<NotSent | undefined>,
+): Promise<GateOutcome | NotSent> {
   if (await app.workspaces.hasFilesPassedByRemoteChecks(project, stream, judged)) return { kind: "passed" };
+  const notSent = await recordSending?.();
+  if (notSent) return notSent;
   await app.workspaces.offer(project, stream, judged);
   const outcome = await app.checks.judge(project, judged);
   if (outcome.kind === "could_not_run") return outcome;

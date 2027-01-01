@@ -11,6 +11,15 @@ import { areStepsInOneCommit } from "../log/steps-in-one-commit.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports.ts";
 import type { GateSpec, ProjectConfig } from "../project/project.ts";
+import { nameRoundInLine } from "../sending/name-of-round.ts";
+import type { AwaitedChecks } from "../sending/record-checks-sent.ts";
+import {
+  askForTurnOfRound,
+  isRoundSentInTurn,
+  lookAgainAtLineOfRounds,
+  recordSendingInTurn,
+  type WaitForTurn,
+} from "../sending/wait-for-turn.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { CandidateRefused } from "./candidate.ts";
 import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
@@ -230,8 +239,8 @@ export async function carryOutChecks(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
-  { purpose, ask }: Pick<RoundEffect, "purpose" | "ask">,
-): Promise<Answer | WaitForTrunk> {
+  { purpose, ask, roundOwed }: AwaitedChecks,
+): Promise<Answer | WaitForTrunk | WaitForTurn | undefined> {
   if (!project.checks) {
     return { type: "ReportGates", outcome: { kind: "passed", gates: namesOfHeldGates(project) } };
   }
@@ -242,17 +251,27 @@ export async function carryOutChecks(
   }));
   const waitedFor = checks.find(({ waiting }) => waiting.includes(pending.id));
   if (waitedFor) return goOnWaitingForTrunk(app, project, waitedFor);
+  const round = nameRoundInLine(app, pending, checks);
+  const turn = await askForTurnOfRound(app, project, pending, { round, purpose, ask, roundOwed, history });
+  if (turn?.kind === "left_line") return undefined;
+  const isFirstLook = pending.retryAt === undefined;
+  if (turn?.kind === "waits" && !isFirstLook) return lookAgainAtLineOfRounds(app);
   const renewedAs = nameRoundAfterWaits(app, pending, checks);
   const chooseCommits =
     purpose === "change" ? chooseSealedChangeForRemoteChecks : chooseCandidateForRemoteChecks;
   const { judged, sent } = await chooseCommits(app, project, pending, { history, renewedAs, ask });
   const sentOnTrunk = await app.workspaces.onTrunk(project, stream, sent);
-  const there = await remotelyChecked(app, project, stream, sentOnTrunk);
+  const there = await remotelyChecked(app, project, stream, sentOnTrunk, () =>
+    recordSendingInTurn(app, pending, turn, { round, purpose, ask, commit: sentOnTrunk }),
+  );
+  if (there.kind === "not_awaited") return undefined;
+  if (there.kind === "waits_for_turn") return lookAgainAtLineOfRounds(app);
   const isWholeChangeRefused = there.kind === "failed" && purpose !== "step";
   const answered = isWholeChangeRefused
     ? await nameStepsThatWroteRefusedLines(app, project, stream, { judged: sentOnTrunk, history }, there)
     : there;
-  const refused = { sent, judged: sentOnTrunk, history };
+  const takesTurnInLine = isRoundSentInTurn(app, { purpose, roundOwed });
+  const refused = { sent, judged: sentOnTrunk, history, takesTurnInLine };
   const trunk =
     answered.kind === "failed"
       ? await findRedTrunkUnderRefusal(app, project, pending, { refusal: answered, ...refused })

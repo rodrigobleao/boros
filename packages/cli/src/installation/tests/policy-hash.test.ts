@@ -126,6 +126,17 @@ describe("the hash of a policy", () => {
     expect(policyHashOf(policyInFile("marked-pattern.yaml", marking))).not.toBe(policyHashOf(policy));
   });
 
+  it("is the one that a policy had before the rounds of checks could be sent in order, until it says so", () => {
+    const written = `${WRITTEN}gates: { rerunsOnFailure: 2 }\n`;
+    const policy = policyInFile("no-order-of-rounds.yaml", written);
+    const gatesReadBefore: Policy["gates"] = { rerunsOnFailure: 2, shortMendLines: 5 };
+    expect(policy.gates).toStrictEqual(gatesReadBefore);
+    expect(policyHashOf(policy)).toBe(policyHashOf({ ...policy, gates: gatesReadBefore }));
+
+    const ordering = written.replace("rerunsOnFailure: 2", "rerunsOnFailure: 2, sendChecksInOrder: true");
+    expect(policyHashOf(policyInFile("order-of-rounds.yaml", ordering))).not.toBe(policyHashOf(policy));
+  });
+
   it("is another one when the contenders take their turns in another order", () => {
     expect(policyHashOf(policyWithContenders("one", "two"))).not.toBe(
       policyHashOf(policyWithContenders("two", "one")),

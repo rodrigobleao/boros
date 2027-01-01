@@ -3,8 +3,8 @@ import { MAX_STEPS } from "../plan/plan.ts";
 import { RiskSchema, TierSchema } from "../plan/risk.ts";
 import { RouteSchema } from "../plan/run.ts";
 import { ForgeReadsSchema } from "./forge-reads.ts";
+import { GatesSchema } from "./gates.ts";
 import { HealthSchema } from "./health.ts";
-import { ShortMendLinesSchema } from "./short-mend.ts";
 import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
@@ -112,18 +112,6 @@ const MIN_REVIEW_ROUNDS = 1;
 const DEFAULT_REVIEW_ROUNDS = 2;
 const MAX_REVIEW_ROUNDS = 4;
 
-const MIN_GATE_RERUNS = 0;
-
-/**
- * One more round tells a check that fails now and then from work that is wrong. The first time boros
- * gated a change to itself, a check the change had not touched failed once in three rounds, and the
- * stream paid for it with two sessions and its rescue.
- */
-const DEFAULT_GATE_RERUNS = 1;
-
-/** Work that fails this many rounds in a row is wrong, or its checks say nothing. */
-const MAX_GATE_RERUNS = 3;
-
 /** A step that three other models could not finish either is not short of hands. */
 const MAX_CONTENDERS = 3;
 
@@ -151,14 +139,6 @@ const MAX_PASS_MINUTES = 1_440;
 /** A whole number of minutes inside its range, and the one it is when left out. */
 const wholeMinutesInRange = (min: number, max: number, fallback: number) =>
   z.number().int().min(min).max(max).default(fallback);
-
-const GatesSchema = z
-  .strictObject({
-    /** How many times gates that refuse the work are asked again, on the same work, before that counts. */
-    rerunsOnFailure: z.number().int().min(MIN_GATE_RERUNS).max(MAX_GATE_RERUNS).default(DEFAULT_GATE_RERUNS),
-    shortMendLines: ShortMendLinesSchema,
-  })
-  .readonly();
 
 const ReviewSchema = z
   .strictObject({

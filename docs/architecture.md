@@ -161,15 +161,16 @@ The rows are the order of the folders, from the top.
 | 4    | `review`        | The run that reviews a change: its brief and its use case                                         |
 | 4    | `runs`          | The run that carries out a step: its answer and its use case                                      |
 | 5    | `gates`         | The rounds of gates, the checks at the remote, and what each of them refused                      |
-| 6    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
-| 6    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, the processes left behind   |
-| 6    | `merge`         | The way into the trunk: the seal, the line of streams, and the record of the change               |
-| 6    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
-| 7    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
-| 8    | `orders`        | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
-| 9    | `log`           | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
-| 9    | `project`       | The project file: its schema and its defaults                                                     |
-| 9    | `shared`        | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
+| 6    | `sending`       | The round of remote checks that goes to the forge: its line, its turn, and what the log says      |
+| 7    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
+| 7    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, the processes left behind   |
+| 7    | `merge`         | The way into the trunk: the seal, the line of streams, and the record of the change               |
+| 7    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
+| 8    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
+| 9    | `orders`        | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
+| 10   | `log`           | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
+| 10   | `project`       | The project file: its schema and its defaults                                                     |
+| 10   | `shared`        | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
 | none | `scenarios`     | Tests that drive several subjects together                                                        |
 | none | `testing`       | The world in memory, the suites of the ports, and what else helps tests                           |
 
@@ -624,6 +625,8 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    A notice or a reading that is given up after its tries is told once as a trouble, because no stream is told of it and nothing else would say that it was lost.
 
 Gates that refuse the work are asked again on the same work before the refusal counts, as many times as the policy says: once, unless it says otherwise.
+One more round tells a check that fails now and then from work that is wrong: the first time boros gated a change to itself, a check that the change had not touched failed once in three rounds, and the stream paid for it with two sessions and its rescue.
+The policy allows three at most, since work that fails more rounds in a row is wrong, or its checks say nothing.
 A round that refused is asked again from the gates of this machine on, whichever part of it refused, but for the checks of the whole change, which are asked again alone.
 A check that fails now and then is not the work being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the trunk.
 A refusal that did not repeat stays in the log with what the check printed, is counted by the report, and is shown to whoever reviews the change, who judges whether the change is behind it.
@@ -972,9 +975,29 @@ The round of a stream that enters the trunk, whose purpose is `integration`, is 
 Of the line that rule sends the first alone, and none while a job of a round already sent waits for a machine at the forge, or while a round just sent has no job listed.
 A round whose jobs are still not listed three minutes after it was sent, or that the clock says was sent later than now, holds back no other, so a push that the forge ignored does not stop the line; and when the forge cannot say what waits, the first is sent.
 A round at the forge is never cancelled to make room: the rule has no such answer.
-`readLineOfRounds`, in `packages/application/src/gates/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
-A round that waits for a refused trunk, or for its next try after a failure, is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream.
-Nothing calls `readLineOfRounds` or `chooseRoundsToSendNow` yet, so every round is still sent as soon as it is asked.
+`readLineOfRounds`, in `packages/application/src/sending/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
+A round that waits for a refused trunk is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream.
+One that waits for its next try after a failure is left out too, until fifteen seconds before that try, which is as long as a round that waits its turn is put off: the store keeps one instant for both, so the reader tells them apart by how far it is.
+
+The key `sendChecksInOrder` under `gates` in the policy, true or false, turns that order on, for every project.
+It has no default: left out or false, every round is sent as soon as it is asked and the log says nothing of it, and a policy that leaves it out keeps the hash that it had before the key.
+With it on, boros keeps the line of rounds and chooses their order.
+The round of a stream that enters the trunk is sent at once, and so is the one that a stream owes before the trunk, told under "Checks that run where the remote is", since the streams behind it at the trunk wait for it.
+Any other waits in boros while a job of a round that boros sent still waits for a machine at the forge; when none does, one round is sent, of an urgent stream first and then the one asked first, and boros looks again once its jobs are listed.
+A round already sent is never cancelled to make room, and when the forge cannot say what waits, the round is sent.
+The wait in boros counts neither in the time limit of the checks nor as an attempt, and holds no place, and a stream that is parked, cancelled or changed meanwhile leaves the line.
+`askForTurnOfRound`, in `packages/application/src/sending/wait-for-turn.ts`, holds a round back, and it is asked each time the effect of a round of a step or of a whole change that is not owed is taken up.
+Only the first in the line asks the forge what the jobs of each round that was sent do, the newest first, and no more once one of them holds the line; `chooseRoundsToSendNow` decides from the answers, and a question that fails is told as a trouble and counts as no answer.
+The trouble is told once for all the questions of a look, so an answer about one round does not end what another question of the same look found.
+A question that boros gives up because it closes, or because the project is paused, is no such failure: nothing is sent.
+A round that may not leave answers `WaitForTurn`, which is settled as the wait for a refused trunk is: the effect stays pending and is put off for fifteen seconds, with nothing in the log, no try counted and nothing under way, and `nextWake` wakes for it.
+The transaction that records `ChecksSent` reads the line again, and records only when the round is still the first and the log holds no `ChecksSent` of the project since the line was read for the question, so two rounds never leave on one answer.
+A round is made ready, on top of the trunk as it is then, only once its turn came, so a round that waits long meets no failure of the remote meanwhile and is judged on the trunk of the moment it is sent; the time limits of the checks start there too, since only then is the forge asked to judge.
+The first look at a round is the exception: its files are compared at once with those that the remote passed, so a round that needs no checks is answered without waiting, and when that comparison fails it is made again when its turn comes.
+A round that the log says was sent goes on whatever the line holds, so a death, or an offer that failed, never brings it back to the line.
+A round that comes back from the wait for a refused trunk, or that was refused by a trunk that moved meanwhile, takes a new turn under a new name, `nameRoundInLine`, so a trunk that is mended does not let all of them go at once.
+A stream that is parked, cancelled or changed is out of the line at once, since the line is read from its log, and its old effect is dropped with nothing sent; taken up again it stands in the line as a new round.
+When its old round is at the forge by then, the new one looks at the line without waiting for that answer, as any work after a dropped wait for the remote does, so it does not hold the ones behind it.
 
 A stream that waits at the trunk for the round it owes keeps its turn there too, though it holds no place: its log goes on from its integration, so none behind it moves the trunk of boros under it.
 
@@ -1735,7 +1758,12 @@ The command `RecordChecksSent` gives that event, and names the ask that it is ab
 A stream takes it only while it waits for the checks at the remote for that purpose and under that very ask, and refuses it as a stale report otherwise, so a stream that was parked, cancelled or changed meanwhile sends nothing.
 The event changes nothing of the stream: the ask keeps its number, so the answer of the round still counts, nothing is asked, no attempt and no doubt is counted, and an unheld round beside it stays as it was.
 `boros history` says it in one line.
-Nothing gives the command yet.
+`recordChecksSentIn`, in `packages/application/src/sending/record-checks-sent.ts`, gives the command when `gates.sendChecksInOrder` of the policy is true, and nothing gives it otherwise.
+It does so before the commit is offered to the remote, in a transaction of its own, which for a round that waits its turn reads the line again, so no round is at the forge that the log does not know, and a boros that died in between finds the event and sends the same round.
+The round is named by the id of its effect, or, when it goes out anew after the wait for a refused trunk, by the id that `nameRoundInLine` gives it, and the line of rounds is read by the same names.
+Each round is recorded once for each commit: asked about again after a death or a failed try it adds nothing, and when the trunk moved meanwhile the same round goes out with another commit, which is recorded too.
+When the stream refuses the command, nothing is sent and the effect ends without a report.
+A round whose files the remote already passed is not sent, as below, so it is not recorded either.
 
 The report of a seal says, in `checksNext`, that the checks of the whole change are next, whenever the project names checks.
 After the seal of the last step such a stream waits for those checks, in the status `checking`, and its change is assessed, and so reviewed, only once they passed.

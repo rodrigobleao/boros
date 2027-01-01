@@ -43,6 +43,7 @@ import { carryOutReplanning } from "../recovery/carry-out-replanning.ts";
 import { noticeOf } from "../reports/notice.ts";
 import { carryOutReview } from "../review/carry-out-review.ts";
 import { carryOutRun } from "../runs/carry-out-run.ts";
+import type { WaitForTurn } from "../sending/wait-for-turn.ts";
 import { keepBeginningOfFailure } from "../shared/lines-that-hold-keys.ts";
 import { dropEffectsNoLongerAwaited } from "./effects-no-longer-awaited.ts";
 import { integrateChange } from "./integrate-change.ts";
@@ -130,7 +131,7 @@ async function carryOutEffect(
   app: Application,
   pending: PendingEffect,
   giveUpIfPaused: GiveUpIfPaused,
-): Promise<Answer | WaitForTrunk | undefined> {
+): Promise<Answer | WaitForTrunk | WaitForTurn | undefined> {
   const project = app.projects.find(pending.origin.project);
   if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
@@ -175,7 +176,8 @@ async function attemptEffect(
 ): Promise<AttemptOrWait> {
   try {
     const answer = await carryOutEffect(app, pending, giveUpIfPaused);
-    if (answer?.type === "WaitForTrunk") return { kind: "waits", next: answer.next };
+    if (answer?.type === "WaitForTrunk" || answer?.type === "WaitForTurn")
+      return { kind: "waits", next: answer.next };
     return { kind: "done", answer };
   } catch (error) {
     if (error instanceof WaitGivenUp) throw error;

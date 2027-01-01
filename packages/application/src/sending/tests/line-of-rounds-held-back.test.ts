@@ -1,5 +1,6 @@
 import { EffectIdSchema, InstantSchema, MS_PER_MINUTE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { askTrunk } from "../../gates/ask-trunk.ts";
 import type { PendingEffect } from "../../ports.ts";
 import { dispatch } from "../../service/dispatch.ts";
 import { sequentialIds } from "../../testing/clocks.ts";
@@ -13,18 +14,30 @@ import {
   recordRoundSent,
   streamsWaiting,
 } from "../../testing/rounds-asked.ts";
-import { askTrunk } from "../ask-trunk.ts";
+import { ROUND_LOOK_INTERVAL_MS } from "../line-of-rounds.ts";
+import { lookAgainAtLineOfRounds } from "../wait-for-turn.ts";
 
-describe("a round that waits for its next try after a failure", () => {
-  it("is out of the line until that instant, holds no other back, and has its old place from then on", async () => {
+describe("the line of rounds that wait to be sent", () => {
+  it("leaves out one that waits for its next try after a failure, and has it in its old place from the last look before that try", async () => {
     const { app, clock } = await askThirdFirstAndSecond();
     const { id } = await lastRoundAskedBy(app, third);
     const nextTry = InstantSchema.parse(clock.now() + MS_PER_MINUTE);
     await app.store.transaction((tx) => tx.postponeEffect(id, nextTry));
     expect(await streamsWaiting(app)).toEqual([first, second]);
-    clock.advance(MS_PER_MINUTE - 1);
+    clock.advance(MS_PER_MINUTE - ROUND_LOOK_INTERVAL_MS - 1);
     expect(await streamsWaiting(app)).toEqual([first, second]);
     clock.advance(1);
+    expect(await streamsWaiting(app)).toEqual([third, first, second]);
+    clock.advance(ROUND_LOOK_INTERVAL_MS);
+    expect(await streamsWaiting(app)).toEqual([third, first, second]);
+  });
+
+  it("keeps the place of a round that is put off until its next look", async () => {
+    const { app, clock } = await askThirdFirstAndSecond();
+    const { id } = await lastRoundAskedBy(app, third);
+    const { next } = lookAgainAtLineOfRounds(app);
+    expect(next).toEqual({ kind: "look", at: clock.now() + ROUND_LOOK_INTERVAL_MS });
+    await app.store.transaction((tx) => tx.postponeEffect(id, next.at));
     expect(await streamsWaiting(app)).toEqual([third, first, second]);
   });
 });

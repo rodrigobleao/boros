@@ -1,11 +1,4 @@
-import {
-  type CommitId,
-  type EffectId,
-  EffectIdSchema,
-  type Instant,
-  InstantSchema,
-  MS_PER_MINUTE,
-} from "@boros/kernel";
+import { type CommitId, type EffectId, type Instant, InstantSchema, MS_PER_MINUTE } from "@boros/kernel";
 import { isStillPending } from "../agent/work.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import {
@@ -17,6 +10,7 @@ import {
 } from "../merge/check-on-trunk.ts";
 import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { nameRoundSentAnew } from "../sending/name-of-round.ts";
 import { askTrunk, dueToAskAgainAt, findCheckOrAskTrunk } from "./ask-trunk.ts";
 import { type GateRefusal, isCertainCheck } from "./remote-checks.ts";
 
@@ -37,6 +31,7 @@ type RefusedCommit = {
   readonly sent: CommitId;
   readonly judged: CommitId;
   readonly history: readonly StoredEvent[];
+  readonly takesTurnInLine: boolean;
 };
 
 function lookAgainAtOnce({ clock }: Pick<Application, "clock">): WaitForTrunk {
@@ -125,20 +120,19 @@ export async function goOnWaitingForTrunk(
 }
 
 export function nameRoundAfterWaits(
-  { ids }: Pick<Application, "ids">,
-  { id }: PendingEffect,
+  app: Pick<Application, "ids">,
+  pending: PendingEffect,
   checks: readonly CheckOnTrunk[],
 ): EffectId | undefined {
-  const passedSince = checks.filter((check) => !isRedCheck(check) && check.returned.includes(id));
-  if (passedSince.length === 0) return undefined;
-  return EffectIdSchema.parse(ids.of(JSON.stringify([id, passedSince.length])));
+  const passedSince = checks.filter((check) => !isRedCheck(check) && check.returned.includes(pending.id));
+  return nameRoundSentAnew(app, pending, passedSince.length);
 }
 
 export async function findRedTrunkUnderRefusal(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
-  { refusal, sent, judged, history }: RefusedCommit,
+  { refusal, sent, judged, history, takesTurnInLine }: RefusedCommit,
 ): Promise<TrunkUnderRefusal | undefined> {
   const { gate, trunkUnder } = refusal;
   if (trunkUnder === undefined || isCertainCheck(project, gate)) return undefined;
@@ -153,6 +147,8 @@ export async function findRedTrunkUnderRefusal(
   }
   // why: a change that clashes with the newer trunk stays on the old one, and would be judged there for ever; held by "counts the refusal of a change that clashes with the trunk that moved"
   if ((await app.workspaces.onTrunk(project, stream, sent)) === judged) return undefined;
+  if (takesTurnInLine)
+    return { kind: "waits", wait: { type: "WaitForTrunk", next: { kind: "return", from: check } } };
   return { kind: "waits", wait: lookAgainAtOnce(app) };
 }
 

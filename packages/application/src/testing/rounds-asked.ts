@@ -6,11 +6,11 @@ import {
   type StreamCommand,
   type StreamId,
 } from "@boros/kernel";
-import { type LineOfRounds, readLineOfRounds } from "../gates/line-of-rounds.ts";
 import { type CommandResult, handleCommand } from "../log/handle-command.ts";
 import type { Origin } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { type LineOfRounds, readLineOfRounds } from "../sending/line-of-rounds.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 import { type HandClock, handClock } from "./clocks.ts";
 import {
