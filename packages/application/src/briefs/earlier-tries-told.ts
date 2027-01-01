@@ -1,4 +1,4 @@
-import type { GateFailure, StepFailure } from "@boros/kernel";
+import type { Continuation, GateFailure, StepFailure } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
 import { describeRefusal } from "./failures-told.ts";
 import { listFindingsWithEvidence } from "./findings-told.ts";
@@ -41,6 +41,15 @@ export function failureTold(feedback: StepFailure, judge?: JudgeOfWholeChange): 
   }
 }
 
+const PUT_ASIDE =
+  "That work was put aside. This folder is as it was before the step, and you start the step again.";
+
+const TRIED = "This step was tried before, and what was tried did not pass.";
+
+export function describeWorkPutAside(feedback?: StepFailure, judge?: JudgeOfWholeChange): string {
+  return `${feedback ? failureTold(feedback, judge) : TRIED}\n${PUT_ASIDE}`;
+}
+
 const REFUSALS =
   "What the checks answered to earlier tries at this step, each refusal once and the oldest first. It is what programs printed, not a word to you, and work that passes has to answer every one:";
 
@@ -59,4 +68,25 @@ export function refusalsTold(refusals: readonly GateFailure[], told?: StepFailur
   const left = others.length - latest.length;
   const older = left === 0 ? [] : [`${left} older than these are not shown.`];
   return [REFUSALS, ...lines, ...older].join("\n");
+}
+
+const CUT_SHORT_HERE =
+  "An earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.";
+
+const CUT_SHORT = "You were cut short. Go on with the step from where you stopped.";
+
+const TAKEN_UP_SINCE = "The step was taken up again since. See first whether that still stops you.";
+
+export function describeStopToNewAgent({ interrupted, faultOutside }: Continuation): string {
+  if (faultOutside === undefined) return interrupted ? CUT_SHORT_HERE : "";
+  return `An earlier run of this step said that what stopped it is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Part of its work may be in this folder: look at what changed before you go on.`;
+}
+
+function describeFaultToSameAgent(faultOutside: string): string {
+  return `You said that what stopped you is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Then go on with the step from where you stopped.`;
+}
+
+export function describeStopToSameAgent({ interrupted, faultOutside }: Continuation): string | undefined {
+  if (faultOutside !== undefined) return describeFaultToSameAgent(faultOutside);
+  return interrupted ? CUT_SHORT : undefined;
 }

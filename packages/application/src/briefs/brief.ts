@@ -7,19 +7,33 @@ import type {
   StepFailure,
 } from "@boros/kernel";
 import type { Brief } from "../agent/run-contract.ts";
+import type { AnsweredShortMend } from "../log/refused-change.ts";
 import type { GateSpec } from "../project/project.ts";
 import { diagnosisTold } from "./diagnosis-told.ts";
 import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
-import { failureTold, refusalsTold } from "./earlier-tries-told.ts";
+import {
+  describeStopToNewAgent,
+  describeStopToSameAgent,
+  describeWorkPutAside,
+  refusalsTold,
+} from "./earlier-tries-told.ts";
 import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
-import { listLinesThatHoldMarks } from "./marks-told.ts";
+import {
+  LINES_THAT_HOLD_MARKS,
+  listLinesThatHoldMarks,
+  PUT_ON_THE_TRUNK,
+  SETTLE_BOTH_VERSIONS,
+  SETTLE_EACH,
+} from "./marks-told.ts";
 import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
 import { isLastPart } from "./part-told.ts";
 import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import {
+  askForMissingTests,
   askToMendRefusedChange,
   askToMendWorkOnTop,
   type BrokenOnTop,
+  FRAME_OF_SHORT_MEND,
   type JudgeOfWholeChange,
   type RefusedChange,
   type WholeChange,
@@ -69,13 +83,6 @@ const SETUP = "This folder was made ready with the commands below, and they run 
 const REPORT =
   "End with your report: whether the step is done, you are blocked because the work itself cannot be done, what is left is out of your reach, or what stops you is a fault outside this folder that no change in it can mend; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
 
-const CUT_SHORT_HERE =
-  "An earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.";
-
-const CUT_SHORT = "You were cut short. Go on with the step from where you stopped.";
-
-const TAKEN_UP_SINCE = "The step was taken up again since. See first whether that still stops you.";
-
 /** A part of a command as a person would type it: quoted only when it has to be. */
 function shown(part: string): string {
   return /^[A-Za-z0-9_./:=@-]+$/.test(part) ? part : JSON.stringify(part);
@@ -89,7 +96,9 @@ function isStepChecked({ gates, remoteChecks }: BriefInput): boolean {
   return gates.length > 0 || remoteChecks?.everyStep === true;
 }
 
-function describeChecksOfThisMachine({ gates, remoteChecks }: BriefInput): string {
+type ChecksOfRun = Pick<BriefInput, "gates" | "remoteChecks">;
+
+function describeChecksOfThisMachine({ gates, remoteChecks }: ChecksOfRun): string {
   if (gates.length > 0) return [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
   return remoteChecks ? "" : NO_CHECKS;
 }
@@ -97,16 +106,6 @@ function describeChecksOfThisMachine({ gates, remoteChecks }: BriefInput): strin
 function setupOf(setup: readonly GateSpec[]): string {
   return setup.length === 0 ? "" : [SETUP, ...commandsOf(setup)].join("\n");
 }
-
-const PUT_ON_THE_TRUNK = "The work is in this folder, put on top of the trunk as it is now.";
-
-/** What an agent does with work that was put on top of a trunk that changed the same lines. */
-const SETTLE_BOTH_VERSIONS = [
-  "Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.",
-  "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
-].join("\n");
-
-const SETTLE_EACH = `${PUT_ON_THE_TRUNK} ${SETTLE_BOTH_VERSIONS}`;
 
 /**
  * What an agent is told of the files that a program makes, when work clashed with the trunk: they
@@ -134,9 +133,6 @@ const TRUNK_MOVED_SINCE =
 
 const REFUSAL_MAY_COME_FROM_TRUNK =
   "The trunk took other work since, and what the check refused may come from what it holds now.";
-
-const LINES_THAT_HOLD_MARKS =
-  "These lines hold such a mark, and those files may hold more of them than are listed:";
 
 type ToldWhereWorkIs = { readonly withoutClash: string; readonly withClash: string };
 
@@ -169,11 +165,6 @@ function tellRefusalOfWholeChange(feedback: RefusedChange, input: BriefInput): s
 
 const PASSES_IN_THIS_FOLDER = "The work of this step is in this folder and passes the checks.";
 const PASSED_ON_AN_OLDER_TRUNK = "The work of this step passed the checks on an older trunk.";
-
-const PUT_ASIDE =
-  "That work was put aside. This folder is as it was before the step, and you start the step again.";
-
-const TRIED = "This step was tried before, and what was tried did not pass.";
 
 function feedbackToldToNewAgent(feedback: StepFailure, input: BriefInput): string {
   switch (feedback.kind) {
@@ -241,16 +232,7 @@ function feedbackToldToSameAgent(feedback: StepFailure, input: BriefInput): stri
  */
 function lastRun({ feedback, clean }: Continuation, input: BriefInput): string {
   if (!clean) return feedback ? feedbackToldToNewAgent(feedback, input) : "";
-  return `${feedback ? failureTold(feedback, input.judgeOfChange) : TRIED}\n${PUT_ASIDE}`;
-}
-
-function describeStopToNewAgent({ interrupted, faultOutside }: Continuation): string {
-  if (faultOutside === undefined) return interrupted ? CUT_SHORT_HERE : "";
-  return `An earlier run of this step said that what stopped it is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Part of its work may be in this folder: look at what changed before you go on.`;
-}
-
-function describeFaultToSameAgent(faultOutside: string): string {
-  return `You said that what stopped you is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Then go on with the step from where you stopped.`;
+  return describeWorkPutAside(feedback, input.judgeOfChange);
 }
 
 function earlierRun(continues: Continuation, input: BriefInput, owed: string): string {
@@ -263,9 +245,8 @@ function earlierRun(continues: Continuation, input: BriefInput, owed: string): s
  * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
  */
 function followUpOf(continues: Continuation, input: BriefInput, owed: string): string | undefined {
-  const { faultOutside } = continues;
-  if (faultOutside !== undefined) return `${describeFaultToSameAgent(faultOutside)}\n\n${REPORT}`;
-  if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
+  const stop = describeStopToSameAgent(continues);
+  if (stop !== undefined) return `${stop}\n\n${REPORT}`;
   if (continues.clean || !continues.feedback) return undefined;
   const told = feedbackToldToSameAgent(continues.feedback, input);
   return [told, owed, REPORT].filter((part) => part.length > 0).join("\n\n");
@@ -307,4 +288,26 @@ export function briefOf(input: BriefInput): Brief {
     .join("\n\n");
   const followUp = continues ? followUpOf(continues, input, owed) : undefined;
   return followUp === undefined ? { opening } : { opening, followUp };
+}
+
+type ShortMendBriefInput = ChecksOfRun & {
+  readonly guidance: string;
+  readonly mend: AnsweredShortMend;
+  readonly continues: Continuation;
+};
+
+export function briefOfShortMend(input: ShortMendBriefInput): Brief {
+  const asked = askForMissingTests(input.mend);
+  const opening = [
+    `${FRAME_OF_SHORT_MEND}\n\n${asked}`,
+    describeChecksOfThisMachine(input),
+    COMMIT_MESSAGE_WRITTEN_BY_BOROS,
+    input.guidance.trim(),
+    describeStopToNewAgent(input.continues),
+    REPORT,
+  ];
+  return {
+    opening: opening.filter((part) => part.length > 0).join("\n\n"),
+    followUp: `${describeStopToSameAgent(input.continues) ?? asked}\n\n${REPORT}`,
+  };
 }

@@ -17,10 +17,10 @@ import {
   startRunOfEffect,
 } from "../agent/ask-runtime.ts";
 import { reportPartOfBorosNamedIn } from "../agent/part-of-boros-answer.ts";
-import type { RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
+import type { Brief, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { refuseRunToldToEnd } from "../agent/start-of-agent.ts";
 import { setupOf } from "../agent/work.ts";
-import { briefOf } from "../briefs/brief.ts";
+import { briefOf, briefOfShortMend } from "../briefs/brief.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
 import {
   isCurrentTrunkNeeded,
@@ -31,6 +31,7 @@ import { keepBeginningOfDetail } from "../gates/carry-out-gates.ts";
 import { listHeldGates, requestSetupOfWorkspace } from "../gates/gate-request.ts";
 import { readJudgeOfRefusedChange, readWholeChangeRefusedOnceSealed } from "../gates/refused-whole.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "../log/history.ts";
+import { findShortMendAnsweredByRun } from "../log/refused-change.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { RUN_VERDICT_JSON_SCHEMA, type RunVerdict, RunVerdictSchema } from "./run-answer.ts";
@@ -123,18 +124,21 @@ function refusalsFor(history: readonly StoredEvent[], effect: RunEffect): GateFa
   return refusalsOf(failedAttempts(history, effect.step));
 }
 
-/** The request of a run, in a workspace opened the way that run needs it. */
-async function requestOf(
+async function writeBriefOfRun(
   app: Application,
   project: ProjectConfig,
-  pending: PendingEffect,
+  { stream }: PendingEffect,
   effect: RunEffect,
-  { workspace, needsCurrentTrunk }: { readonly workspace: WorkspaceRef; readonly needsCurrentTrunk: boolean },
-): Promise<RunRequest> {
-  const { stream } = pending;
-  const { step, attempt, title, instructions, intent, part, steps, route, continues, diagnosis } = effect;
+  needsCurrentTrunk: boolean,
+): Promise<Brief> {
+  const { step, title, instructions, intent, part, steps, continues, diagnosis } = effect;
   const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
-  const brief = briefOf({
+  const gates = listHeldGates(project);
+  const remoteChecks = project.checks;
+  const guidance = app.skills.implement;
+  const mend = continues && findShortMendAnsweredByRun(continues, history);
+  if (mend) return briefOfShortMend({ mend, gates, remoteChecks, guidance, continues });
+  return briefOf({
     intent,
     part,
     step,
@@ -142,11 +146,11 @@ async function requestOf(
     title,
     instructions,
     designNotes: await joinDesignNotesFromTrunk(app, project, intent),
-    gates: listHeldGates(project),
-    remoteChecks: project.checks,
+    gates,
+    remoteChecks,
     setup: project.setup,
     generated: project.generated,
-    guidance: app.skills.implement,
+    guidance,
     continues,
     diagnosis,
     refusals: refusalsFor(history, effect),
@@ -157,8 +161,19 @@ async function requestOf(
       ? await readWorkPutOnNewerTrunk(app, project, stream, history)
       : undefined,
   });
+}
+
+async function writeRequestOfRun(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  effect: RunEffect,
+  { workspace, needsCurrentTrunk }: { readonly workspace: WorkspaceRef; readonly needsCurrentTrunk: boolean },
+): Promise<RunRequest> {
+  const { step, attempt, instructions, route, continues } = effect;
+  const brief = await writeBriefOfRun(app, project, pending, effect, needsCurrentTrunk);
   return {
-    run: { stream, id: pending.id },
+    run: { stream: pending.stream, id: pending.id },
     purpose: "implement",
     workspace,
     step,
@@ -197,7 +212,7 @@ export async function carryOutRun(
       usage: NO_USAGE,
     };
   }
-  const request = await requestOf(app, project, pending, effect, { workspace, needsCurrentTrunk });
+  const request = await writeRequestOfRun(app, project, pending, effect, { workspace, needsCurrentTrunk });
   return answerWithReportOfRun(app, project, pending, await startRunOfEffect(app, pending, request));
 }
 

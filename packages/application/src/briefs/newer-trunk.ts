@@ -1,5 +1,9 @@
 import type { CommitId, Continuation, StreamId } from "@boros/kernel";
-import { isRefusalOfWholeChange, wasLastRefusalAtRemote } from "../log/refused-change.ts";
+import {
+  findShortMendAnsweredByRun,
+  isRefusalOfWholeChange,
+  wasLastRefusalAtRemote,
+} from "../log/refused-change.ts";
 import type { Application, MarkLeft, StoredEvent, WorkspaceRef } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
@@ -17,7 +21,8 @@ export async function isCurrentTrunkNeeded(
 ): Promise<boolean> {
   if (hasFindingThatNeedsCurrentTrunk(continues)) return true;
   if (!isRefusalOfWholeChange(continues)) return false;
-  return wasLastRefusalAtRemote(await store.transaction((tx) => tx.eventsOf(stream)));
+  const history = await store.transaction((tx) => tx.eventsOf(stream));
+  return findShortMendAnsweredByRun(continues, history) === undefined && wasLastRefusalAtRemote(history);
 }
 
 export async function openWorkspaceOnCurrentTrunk(

@@ -1706,6 +1706,13 @@ It is `short`, which only a `ReportGates` of a step may say, or `whole` with why
 With no mend open that word counts for nothing, and a pass that says nothing of an open mend closes it without the event.
 Neither event changes the rung, the attempt or the feedback, no report fills `mendWent` yet, and the command is not run.
 
+The run that answers the refusal which opened a short mend, in its session, in a new one or as the rescue, gets a brief of its own, `briefOfShortMend` in `packages/application/src/briefs/brief.ts`.
+It names each refused line with what went unnoticed there and asks for the tests that notice it, and then holds what every run is told: the gates of this machine, that boros commits, the text of `implement` and the report.
+It holds nothing else of the work: not the goal, the plan, the step, the design notes, the setup, the checks at the remote, what the check printed beside the lines, or which steps wrote them.
+A session that was cut short, or that something outside stopped, is told only that, as in any other run, and a new one is told it after the lines.
+The folder stays as the refused work left it, also when the trunk took other work since: what the mend changed is read against the refused commit, and files of the trunk would count as touched by the mend.
+A later failure of the same mend, as of a gate of this machine, is told as in any other step, in that same folder.
+
 A mend that went `short` puts one round of the remote off, and the state keeps the debt in `owedRound`.
 The seal that follows it records no `ChecksAwaited`, though its report says `checksNext`, and the change is assessed and reviewed at once; every later seal is followed by its whole round as any other.
 The debt stays until the stream is merged: a review that sends the change back, a park, a word of the owner, a clash and a rebase leave it as it is.
@@ -1786,7 +1793,7 @@ Work of several steps that was put whole on a newer trunk, as below, is one comm
 boros reads that from the log: a run ended on another commit of the trunk than the one before it, and no rebase said that it put the commits there.
 The refusal carries the steps in `writtenBySteps`, and leaves the field out when none was found or looked up.
 A lookup that fails changes nothing of the refusal, which is reported without steps, and is told as a trouble.
-The run that answers such a refusal, in its session or in a new one, is told the title of every step by its number, that each is done and committed, how to see the work of all of them, which steps wrote the refused lines or changed their files, or that the refusal names no line of the change as far as boros can tell, or that the steps were one commit and boros cannot tell them apart, and that it may mend the work of any step.
+The run that answers such a refusal, in its session or in a new one, unless the refusal opened a short mend, as told above, is told the title of every step by its number, that each is done and committed, how to see the work of all of them, which steps wrote the refused lines or changed their files, or that the refusal names no line of the change as far as boros can tell, or that the steps were one commit and boros cannot tell them apart, and that it may mend the work of any step.
 When the trunk moved past the commit under the stream, that run gets the work on top of the trunk as it is now, as "Stopping a stream, and taking it up again" says.
 
 What goes to the remote is that commit, the candidate or the sealed one, as it would be in the trunk: put on top of the trunk as the remote holds it at that moment, as one commit that is part of no branch here, and that is the same commit when it is asked again.
@@ -2448,12 +2455,13 @@ So what the run is told does not rest on which process put the work there: the c
 A refusal of the whole change by a check at the remote does the same, after the last seal or on top of a trunk that moved: that check judged the change on the trunk of its moment, so what it refused may be in no file of a folder that stands on an older one.
 One function, `isCurrentTrunkNeeded` in `packages/application/src/briefs/newer-trunk.ts`, says for both causes that a run needs the current trunk, and the opening of the folder and the brief both go by its answer.
 A refusal by a gate of this machine, or by the last gates before the trunk, asks nothing of the trunk: those judged the files that the folder holds.
+Nor does a refusal that opened a short mend, whose run stays on the refused commit.
 The run is told what the check printed, that the trunk moved, which files hold the marks of a clash, and to see the work with `git diff HEAD`, since no commit holds it until the step is sealed again.
 It is one refusal of that check: it adds no event, and the move spends no attempt.
 
 A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once they were asked again, is not stopped either.
 Its branch is already at the work on top of the trunk, so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the trunk moved under the work.
-When it was a check at the remote that refused it, the attempt is told the whole change too, as "Checks that run where the remote is" says, and a trunk that moved once more since has the work put on it first, with no second word of a move.
+When it was a check at the remote that refused it, and opened no short mend, the attempt is told the whole change too, as "Checks that run where the remote is" says, and a trunk that moved once more since has the work put on it first, with no second word of a move.
 Then it goes the same whole way again.
 
 ## A run

@@ -1,4 +1,11 @@
-import { ABSENT, areBothRoundsAwaited, type Continuation, evolve, type StreamState } from "@boros/kernel";
+import {
+  ABSENT,
+  areBothRoundsAwaited,
+  type Continuation,
+  evolve,
+  type StreamState,
+  type UnnoticedChanges,
+} from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
 import { stateOf } from "./history.ts";
 
@@ -7,6 +14,12 @@ type Refusal = StoredEvent & { readonly body: BodyOf<"GatesFailed"> };
 
 function isRefusal(event: StoredEvent): event is Refusal {
   return event.body.type === "GatesFailed";
+}
+
+function isOpeningOfShortMend(
+  event: StoredEvent,
+): event is StoredEvent & { readonly body: BodyOf<"ShortMendOpened"> } {
+  return event.body.type === "ShortMendOpened";
 }
 
 export function readLogBeforeLastRefusal(history: readonly StoredEvent[]): readonly StoredEvent[] {
@@ -22,6 +35,21 @@ export function isWaitingForRemoteOnceSealed(state: StreamState): state is Waiti
 
 export function isRefusalOfWholeChange({ feedback }: Pick<Continuation, "feedback">): boolean {
   return feedback?.kind === "change_refused" || feedback?.kind === "broken_after_rebase";
+}
+
+export type AnsweredShortMend = {
+  readonly gate: string;
+  readonly lines: Extract<UnnoticedChanges, { readonly kind: "lines" }>["lines"];
+};
+
+export function findShortMendAnsweredByRun(
+  { feedback }: Pick<Continuation, "feedback">,
+  history: readonly StoredEvent[],
+): AnsweredShortMend | undefined {
+  if (feedback?.kind !== "change_refused" && feedback?.kind !== "broken_after_rebase") return undefined;
+  const sinceRefusal = history.slice(history.findLastIndex(isRefusal));
+  const opened = sinceRefusal.find(isOpeningOfShortMend);
+  return opened && { gate: feedback.gate, lines: opened.body.lines };
 }
 
 export function wasLastRefusalAtRemote(history: readonly StoredEvent[]): boolean {

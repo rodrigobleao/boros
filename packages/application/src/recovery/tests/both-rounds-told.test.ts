@@ -108,6 +108,23 @@ describe.each([
   });
 });
 
+it("needs no newer trunk for the run of a short mend, also when the stream was told to stop since", async () => {
+  const lines = [{ path: "src/a.ts", line: 3, wrong: "`<=` for `<`" }];
+  const { refused, feedback } = BY_CHECKS;
+  const granted = { type: "StepRetryGranted", step: 0, attempt: 2, feedback };
+  const history = logWithBothRounds(
+    refused,
+    { type: "ShortMendOpened", commit: "b".repeat(40), lines },
+    granted,
+    { type: "RunStarted", step: 0, attempt: 2, route: { runtime: "fake" } },
+    { type: "StreamStopping", why: "Cancelled." },
+  );
+  expect(stateOf(history).status).toBe("stopping");
+  const app = testApplication({});
+  await app.store.transaction((tx) => tx.append(history));
+  expect(await isCurrentTrunkNeeded(app, stream, { interrupted: false, feedback })).toBe(false);
+});
+
 describe("the rounds of a change that the checks and the last gates judge at the same time", () => {
   const sealed = {
     title: TITLE_OF_RUN,

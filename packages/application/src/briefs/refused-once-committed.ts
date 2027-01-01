@@ -1,4 +1,5 @@
 import type { Feedback, Plan } from "@boros/kernel";
+import type { AnsweredShortMend } from "../log/refused-change.ts";
 import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
 
 export type BrokenOnTop = Extract<Feedback, { kind: "broken_after_rebase" }>;
@@ -112,4 +113,23 @@ const PASS_AS_A_WHOLE =
 export function askToMendRefusedChange(feedback: RefusedChange, told: ToldWithRefusal): string {
   const refusal = describeRefusedChange(feedback, told.judgeOfChange);
   return joinWithWholeChange(refusal, feedback, told, PASS_AS_A_WHOLE);
+}
+
+export const FRAME_OF_SHORT_MEND =
+  "You are mending one refusal of a change to this repository, and that is the whole of this step. The change is done and in this folder: only tests are missing.";
+
+const TESTS_THAT_MEND = [
+  "Write the tests that notice this: they pass on the code as it is, and at least one of them fails whenever a line is made wrong as told above.",
+  "Change no other file, unless no test can hold a line, and take away or loosen no test that is there.",
+].join("\n");
+
+function introduceRefusedLines({ gate, lines }: AnsweredShortMend): string {
+  return lines.length === 1
+    ? `The check ${gate} refused the change: it made one line of it wrong, and no test failed. The line, and what was made wrong there:`
+    : `The check ${gate} refused the change: it made ${lines.length} lines of it wrong, one wrong change at a time, and no test failed. The lines, and what was made wrong at each:`;
+}
+
+export function askForMissingTests(mend: AnsweredShortMend): string {
+  const lines = mend.lines.map(({ path, line, wrong }) => `- ${path}, line ${line}: ${wrong}`);
+  return [introduceRefusedLines(mend), ...lines, TESTS_THAT_MEND].join("\n");
 }

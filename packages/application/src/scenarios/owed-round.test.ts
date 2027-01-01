@@ -4,6 +4,7 @@ import { ProjectConfigSchema } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { PROJECT_WITH_ENTRY_GATE } from "../testing/entry-gates.ts";
 import { type TestApplication, testApplication } from "../testing/fakes.ts";
+import { runsOfSteps } from "../testing/newer-trunk.ts";
 import {
   benchWithShortMend,
   bodiesOfStream,
@@ -168,6 +169,9 @@ describe("a stream whose mend went the short way, once it is at the trunk", () =
       expect(bodies.findLast(({ type }) => type === "StepRetryGranted")).toMatchObject({
         feedback: { kind: "change_refused", gate: refusal.gate, detail: refusal.detail },
       });
+      const { opening } = runsOfSteps(app).at(-1)?.brief ?? {};
+      expect(opening).toContain("Every step of this request was done and committed.");
+      expect(opening).not.toContain("You are mending one refusal");
       const mended = bodies.slice(bodies.findLastIndex(({ type }) => type === "StepSealed"));
       expect(mended.map(({ type }) => type).slice(0, 4)).toEqual([
         "StepSealed",
