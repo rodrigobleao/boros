@@ -74,7 +74,7 @@ export type LeftRunning = {
 
 const NAMES_OF_NO_STREAM = "a job of no stream";
 
-function nameOfWork(work: Work | undefined): string {
+export function nameOfWork(work: Work | undefined): string {
   return work === undefined ? NAMES_OF_NO_STREAM : `${work.kind} ${work.ref.stream}/${work.ref.id}`;
 }
 

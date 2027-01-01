@@ -1,4 +1,4 @@
-import { EffectIdSchema, isWaitingForLastWord } from "@boros/kernel";
+import { EffectIdSchema, isWaitingForLastWord, type StreamId } from "@boros/kernel";
 import { logOf } from "../log/log.ts";
 import type { Application, PendingEffect, Work, WorkTransaction } from "../ports.ts";
 import type { LostStartOfWork } from "./lost-start.ts";
@@ -103,6 +103,10 @@ export type LeftByWork =
 
 export interface EnderOfWorkForNow {
   endForNow(work: Work): Promise<void>;
+}
+
+export interface ListerOfRunsOfStream {
+  listRunsUnderWayOfStream(stream: StreamId): Promise<EffectRef[]>;
 }
 
 export interface EnderOfProcessesLeft {

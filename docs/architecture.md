@@ -2256,6 +2256,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   A look runs beside the work and holds no place of the policy, so no stream waits for it, and no command and no route starts one.
   While an order to drain or to pause reaches the project, a look asks the forge nothing and starts no run.
   In a project that has both, the daily reading and this one go one at a time, by `packages/cli/src/service/readings-in-turn.ts`: a look that finds the other under way, also in a run left by a boros that died, starts nothing and tells nothing, and the next look asks again.
+  That look asks only for the runs under way of the stream of the project (`listRunsUnderWayOfStream`), so it opens the folder of no other stream and of no gate, and does not cost more as their history grows.
 
 - **What is listed.**
   The port `OpenIssues` lists what is open with any label, where `Inbox` lists only what asks for work.

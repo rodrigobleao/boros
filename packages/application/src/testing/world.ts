@@ -33,10 +33,8 @@ import { answerComparisonsInMemory, answerFilesChangedInMemory } from "./memory-
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
+import { leaveOutWork, pickRunsOfStreamFromList } from "./work-listed.ts";
 import { FakeProcessesLeft, RunsInFlight, refuseStoppedWork, textWrittenByRun } from "./work-outside.ts";
-
-/** A piece of work is named by its stream and its id together: the same id may come again in another stream. */
-const keyOf = (ref: EffectRef) => `${ref.stream}/${ref.id}`;
 
 /**
  * A world in memory behind the ports that carry out effects. Like the real adapters, every
@@ -220,13 +218,14 @@ export class FakeWorld
   }
 
   private takeFromWorkUnderWay(work: Work) {
-    this.left = this.left.filter((each) => each.kind !== work.kind || keyOf(each.ref) !== keyOf(work.ref));
+    this.left = leaveOutWork(this.left, work);
     const { inFlight, answered } = this;
     return work.kind === "run" ? inFlight.takeOut(work.ref) : answered.underWay.cutRoundShort(work.ref);
   }
 
   list: UnderWay["list"] = async () =>
     [this.inFlight.listRuns(), this.answered.underWay.listRounds(), this.left].flat();
+  listRunsUnderWayOfStream = pickRunsOfStreamFromList;
   endProcessesLeftByEndedWork = async () => this.processesLeft.endAfterAllWorkBut(await this.list());
   processesEndedAfterWork = async (work: Work) => this.processesLeft.tellAfterWork(work);
 

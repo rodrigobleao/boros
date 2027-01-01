@@ -153,6 +153,7 @@ The jobs:
   So is a machine that cannot be listed after those few looks, with the root in the place of the folder: what was ended before is still answered.
 - `processesEndedAfterJobs`, in the same file, answers the same from the folders under a root alone: it ends nothing and lists nothing of the machine.
 - The two adapters put both behind the port `UnderWay`, and `underWayOf` (`packages/cli/src/commands/compose.ts`) joins them in one list.
+  The question about the runs under way of one stream (`listRunsUnderWayOfStream`) goes to the process runtime alone, which looks only into the folder of that stream.
   The process runtime answers a run for its own job, and the gates adapter answers a round for each of its gates and probes.
   Both take the record of a lost start as the log takes it, without its keys (`takeLostStartFromJob`), which needs to know whether the text was cut at its start: `isEndOfOutputCut` says so when it fills `LONGEST_OUTPUT_END_BYTES`.
   The text that names a start is the folder under the root and the id of the start, since every start of an older boros has the same empty id.

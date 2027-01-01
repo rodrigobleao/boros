@@ -26,7 +26,7 @@ import {
   stopJob,
   waitForJob,
 } from "@boros/jobs";
-import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { writeRequestAllAtOnce } from "./run-folder.ts";
 import {
@@ -36,6 +36,7 @@ import {
 } from "./temporary-folder-of-run.ts";
 
 const RUN_DEPTH = 2;
+const RUN_DEPTH_IN_FOLDER_OF_STREAM = 1;
 const THE_FOLDER_ITSELF = 0;
 
 function reportLeftByEndedRun(result: unknown, dir: string): RunReport {
@@ -117,9 +118,17 @@ export class ProcessRuntime implements AgentRuntime {
     return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
   }
 
+  private async listRunsUnderWayUnder(folder: string, depth: number): Promise<EffectRef[]> {
+    const folders = await foldersOfJobsUnderWay(folder, depth);
+    return folders.flatMap((each) => this.runsNamedByFolder(each));
+  }
+
   async underWay(): Promise<EffectRef[]> {
-    const folders = await foldersOfJobsUnderWay(this.runsDir, RUN_DEPTH);
-    return folders.flatMap((folder) => this.runsNamedByFolder(folder));
+    return this.listRunsUnderWayUnder(this.runsDir, RUN_DEPTH);
+  }
+
+  async listRunsUnderWayOfStream(stream: StreamId): Promise<EffectRef[]> {
+    return this.listRunsUnderWayUnder(join(this.runsDir, stream), RUN_DEPTH_IN_FOLDER_OF_STREAM);
   }
 
   private tellWhatRunLeft(left: LeftByEndedJob): LeftByWork[] {

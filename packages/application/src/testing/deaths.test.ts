@@ -105,6 +105,7 @@ const notCounted: [string, Call][] = [
   ["reading what a candidate adds", (app) => app.workspaces.added(TEST_PROJECT, stream, app.world.trunk)],
   ["making a map", (app) => app.codeMap.describe(mapOf())],
   ["listing what is under way", (app) => app.underWay.list()],
+  ["listing the runs under way of a stream", (app) => app.underWay.listRunsUnderWayOfStream(stream)],
   [
     "asking what was ended after a piece of work",
     (app) => app.underWay.processesEndedAfterWork({ kind: "run", ref: { stream, id: round } }),

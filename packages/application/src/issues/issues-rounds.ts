@@ -33,9 +33,8 @@ async function listReadingsUnderWay(
   app: Pick<Application, "underWay">,
   { id }: ProjectConfig,
 ): Promise<string[]> {
-  const ofRounds = StreamIdSchema.parse(id);
-  const runs = (await app.underWay.list()).filter(({ ref }) => ref.stream === ofRounds && isProposing(ref));
-  return runs.map(({ ref }) => ref.id);
+  const runs = await app.underWay.listRunsUnderWayOfStream(StreamIdSchema.parse(id));
+  return runs.filter(isProposing).map((run) => run.id);
 }
 
 export async function isReadingOfIssuesUnderWay(

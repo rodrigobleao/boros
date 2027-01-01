@@ -34,4 +34,24 @@ describe("a reading of a project that is under way", () => {
     const others = [workOf("propose-issues-5-1", "blog"), workOf("propose-5-1", "blog"), workOf("run-1")];
     expect(await kindsUnderWay(...others)).toEqual({ daily: false, issues: false });
   });
+
+  it.each([
+    ["propose-1766818800000-1", { daily: true, issues: false }],
+    ["propose-issues-1766818800000-1", { daily: false, issues: true }],
+  ])(
+    "is looked for among the runs of the stream of the project, and never among everything under way: %s",
+    async (id, expected) => {
+      const { ref } = workOf(id);
+      const underWay: UnderWay = {
+        ...app.underWay,
+        list: () => Promise.reject(new Error("Everything under way was asked for.")),
+        listRunsUnderWayOfStream: async (stream) => (stream === ref.stream ? [ref] : []),
+      };
+
+      expect({
+        daily: await isDailyReadingUnderWay({ underWay }, TEST_PROJECT),
+        issues: await isReadingOfIssuesUnderWay({ underWay }, TEST_PROJECT),
+      }).toEqual(expected);
+    },
+  );
 });
