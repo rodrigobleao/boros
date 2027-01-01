@@ -1,10 +1,14 @@
 import { type CommitId, MS_PER_MINUTE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { listRedTrunksOf } from "../gates/red-trunk.ts";
 import { CheckOnTrunkSchema } from "../merge/check-on-trunk.ts";
 import { positionsInEntryLine } from "../merge/entry-line.ts";
 import { streamsOf } from "../service/front.ts";
 import {
   type BothRoundsBench,
+  holdRunsFromNowOn,
+  LAST_GATE_REFUSES,
+  letStreamEnter,
   planBlogWithRunHeld,
   REMOTE_REFUSES,
   workByHand,
@@ -17,6 +21,7 @@ import type { TestApplication } from "../testing/fakes.ts";
 import { directoryOf } from "../testing/projects.ts";
 import { letWorkSettle, oneStep, plan, statusOf, stream, until } from "../testing/requests.ts";
 import { BLOG, ofBlog } from "../testing/stopped-queues.ts";
+import { RecordedTroubles } from "../testing/troubles.ts";
 
 const { organization, id: project } = PROJECT_WITH_ENTRY_GATE;
 
@@ -140,6 +145,80 @@ describe("unheld gates under way when the wait for the remote becomes one for a 
     letSecondIn();
     await enterOnMendedTrunk(work);
     expect((await statusOf(app, second)).status).toBe("merged");
+  });
+});
+
+describe("a wait for a red trunk that the refusal of the unheld gates drops", () => {
+  const RED_TRUNK = "the check static that refuses the trunk of the project shop";
+
+  async function workBesideRedTrunk() {
+    const troubles = new RecordedTroubles();
+    const work = await workUntilRemoteIsAsked({ troubles, whenBothAreNext: sayTrunkIsRed });
+    return { ...work, troubles, ...holdRunsFromNowOn(work.app) };
+  }
+
+  it("is no longer counted, shown or told as one of a stream that waits", async () => {
+    const work = await workBesideRedTrunk();
+    const { app, lastGates, troubles, listRunsHeld, letRunsGoOn } = work;
+    await beginWaitForTrunk(work);
+    expect(await listRedTrunksOf(app, PROJECT_WITH_ENTRY_GATE)).toMatchObject([{ streams: [stream] }]);
+    expect(troubles.lastToldOf(RED_TRUNK)).toHaveLength(1);
+
+    lastGates.answer(1, LAST_GATE_REFUSES);
+    await until(() => listRunsHeld().length === 1);
+    expect(await readStreamsWaitingForTrunk(app)).toBe(0);
+    expect(await listRedTrunksOf(app, PROJECT_WITH_ENTRY_GATE)).toEqual([]);
+    const ends = troubles.told.flatMap(({ about, wrong }) => (about === RED_TRUNK ? wrong.slice(0, 1) : []));
+    expect(ends.at(-1)).toBe(
+      `The wait for the trunk of the project shop, red at ${app.world.trunk} for the check static, is over: no stream waits for it any more.`,
+    );
+    letRunsGoOn();
+    await letStreamEnter(work, { remote: 2, lastGates: 2 });
+    await work.working;
+  });
+
+  it("does not begin when the refusal comes while the trunk is read", async () => {
+    const work = await workBesideRedTrunk();
+    const { app, remote, lastGates, listRunsHeld } = work;
+    const head = Promise.withResolvers<void>();
+    const { trunkHead } = app.world;
+    let isRead = false;
+    app.world.trunkHead = async () => {
+      isRead = true;
+      await head.promise;
+      return trunkHead();
+    };
+    remote.answer(1, REMOTE_REFUSES);
+    await until(() => isRead);
+    lastGates.answer(1, LAST_GATE_REFUSES);
+    await letWorkSettle();
+    expect(listRunsHeld()).toEqual([]);
+
+    head.resolve();
+    await until(() => listRunsHeld().length === 1);
+    expect(await readStreamsWaitingForTrunk(app)).toBe(0);
+  });
+
+  it("tells no trouble when its look at the trunk fails after that", async () => {
+    const work = await workBesideRedTrunk();
+    const { app, clock, lastGates, troubles, lookAgain, listRunsHeld } = work;
+    await beginWaitForTrunk(work);
+    const head = Promise.withResolvers<CommitId>();
+    let isRead = false;
+    app.world.trunkHead = () => {
+      isRead = true;
+      return head.promise;
+    };
+    clock.advance(MS_PER_MINUTE);
+    await lookAgain();
+    expect(isRead).toBe(true);
+    lastGates.answer(1, LAST_GATE_REFUSES);
+    await letWorkSettle();
+
+    head.reject(new Error("The remote cannot be read."));
+    await until(() => listRunsHeld().length === 1);
+    const wrong = troubles.told.filter((telling) => telling.wrong.length > 0);
+    expect(new Set(wrong.map(({ about }) => about))).toEqual(new Set([RED_TRUNK]));
   });
 });
 

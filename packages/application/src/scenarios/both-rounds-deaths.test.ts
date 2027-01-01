@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { workOf } from "../agent/work.ts";
 import type { PendingEffect } from "../ports.ts";
+import { workUntilTold } from "../service/front.ts";
 import { releaseStranded } from "../service/stranded.ts";
-import { REMOTE_REFUSES, workByHand, workUntilRemoteIsAsked } from "../testing/both-rounds-by-hand.ts";
-import { letWorkSettle, statusOf, stream, tell } from "../testing/requests.ts";
+import {
+  holdRunsFromNowOn,
+  letStreamEnter,
+  REMOTE_REFUSES,
+  REMOTE_REFUSES_FOR_GOOD,
+  workByHand,
+  workUntilRemoteIsAsked,
+} from "../testing/both-rounds-by-hand.ts";
+import { historyOf, letWorkSettle, statusOf, stream, tell, until } from "../testing/requests.ts";
 
 type Work = Awaited<ReturnType<typeof workUntilRemoteIsAsked>>;
 
@@ -71,11 +80,52 @@ describe("a stream that waits for both sides", () => {
       for (const each of await tx.pendingEffects()) if (isLost(each)) await tx.completeEffect(each.id);
     });
 
+    const left = (await app.store.transaction((tx) => tx.pendingEffects())).flatMap(workOf);
     expect(await releaseStranded(app)).toBe(1);
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "effect_failed",
       detail: "The stream waited for an answer that nothing was going to give.",
     });
+    const pending = await app.store.transaction((tx) => tx.pendingEffects());
+    expect(pending.map(({ effect }) => effect.kind)).toEqual(["Announce"]);
+    expect(app.world.stopped).toEqual(left);
+  });
+});
+
+describe("a boros that dies after a refusal is recorded and before the side that is left is told to stop", () => {
+  it("leaves a round that nobody waits for, which the next boros ends before anything else", async () => {
+    const work = await workUntilRemoteIsAsked();
+    const { app, remote, lastGates, dieAndLeaveNext } = work;
+    const { listRunsHeld, letRunsGoOn } = holdRunsFromNowOn(app);
+    const [round] = await app.world.list();
+    const stop = app.world.stop.bind(app.world);
+    const died = Promise.withResolvers<void>();
+    app.world.stop = () => {
+      died.resolve();
+      return new Promise(() => {});
+    };
+    remote.answer(1, REMOTE_REFUSES_FOR_GOOD);
+    await died.promise;
+    const next = dieAndLeaveNext();
+    app.world.stop = stop;
+    const pending = await next.store.transaction((tx) => tx.pendingEffects());
+    expect(pending).toEqual([]);
+    expect(await app.world.list()).toEqual([round]);
+
+    const working = workUntilTold(next, {
+      before: async () => {
+        expect(app.world.stopped).toEqual([round]);
+        expect(await app.world.list()).toEqual([]);
+        expect(listRunsHeld()).toEqual([]);
+      },
+      wait: () => false,
+    });
+    await until(() => listRunsHeld().length === 1);
+    letRunsGoOn();
+    await letStreamEnter({ app: next, remote, lastGates }, { remote: 2, lastGates: 2 });
+    await working;
+    const refusals = (await historyOf(next, stream)).filter(({ body }) => body.type === "GatesFailed");
+    expect(refusals).toHaveLength(1);
   });
 });

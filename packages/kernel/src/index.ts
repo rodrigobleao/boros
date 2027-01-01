@@ -168,12 +168,7 @@ export {
   MachineReadingSchema,
   type WhatHoldsPlacesDown,
 } from "./scheduling/open-places.ts";
-export {
-  followNamesAndParts,
-  type ReachOfNames,
-  type StreamInReach,
-  type StreamsRead,
-} from "./scheduling/reach-of-names.ts";
+export * from "./scheduling/reach-of-names.ts";
 export {
   eventsSinceProgress,
   type Happened,
@@ -261,6 +256,7 @@ export {
   hasSessionThatMayGivePlace,
   holdOfPostponedRoute,
   isWaitingForLastWord,
+  roundAnsweredBy,
 } from "./state/decision.ts";
 export {
   type ChangeEvent,

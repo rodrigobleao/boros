@@ -6,6 +6,7 @@ import {
   InstantSchema,
   MS_PER_MINUTE,
 } from "@boros/kernel";
+import { isStillPending } from "../agent/work.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import {
   type CheckOnTrunk,
@@ -62,9 +63,18 @@ async function changeWhoWaitsForCheck(
 }
 
 function joinWaitForTrunk(app: Application, pending: PendingEffect, red: RedCheck): Promise<void> {
-  return app.store.transaction((tx) =>
-    changeWhoWaitsForCheck(tx, pending, red, ({ waiting }) => ({ waiting: [...waiting, pending.id] })),
-  );
+  return app.store.transaction(async (tx) => {
+    if (!(await isStillPending(tx, pending))) return;
+    await changeWhoWaitsForCheck(tx, pending, red, ({ waiting }) => ({ waiting: [...waiting, pending.id] }));
+  });
+}
+
+export async function leaveWaitForTrunk(
+  tx: Pick<WorkTransaction, "checksOnTrunkOf" | "keepCheckOnTrunk">,
+  { id, origin }: PendingEffect,
+): Promise<void> {
+  for (const check of await tx.checksOnTrunkOf(origin))
+    await tx.keepCheckOnTrunk({ ...check, waiting: check.waiting.filter((each) => each !== id) });
 }
 
 export async function settleWaitForTrunk(

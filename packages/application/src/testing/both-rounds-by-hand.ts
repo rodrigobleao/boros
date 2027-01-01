@@ -9,7 +9,7 @@ import { FakeDisk } from "./disk.ts";
 import { benchWithEntryGate, type EntryBench, PROJECT_WITH_ENTRY_GATE } from "./entry-gates.ts";
 import type { FakeEnding, TestApplication } from "./fakes.ts";
 import { namesOfGatesIn } from "./rehearsals.ts";
-import { letWorkSettle, oneStep, plan, stream, until } from "./requests.ts";
+import { letWorkSettle, oneStep, plan, statusOf, stream, until } from "./requests.ts";
 import { ofBlog, planInBlog } from "./stopped-queues.ts";
 
 const [unheldGate, ...heldGates] = PROJECT_WITH_ENTRY_GATE.gates;
@@ -21,6 +21,12 @@ export const PROJECT_WHOSE_LAST_GATE_MAY_DOUBT = ProjectConfigSchema.parse({
 
 export const PASSED: GateOutcome = { kind: "passed" };
 export const LAST_GATE_REFUSES: GateOutcome = { kind: "failed", gate: "sandbox", detail: "nothing held it" };
+export const REMOTE_REFUSES_FOR_GOOD: GateOutcome = {
+  kind: "failed",
+  gate: "static",
+  detail: "expected 2, got 3",
+  certain: true,
+};
 export const REMOTE_REFUSES: GateOutcome = { kind: "failed", gate: "static", detail: "expected 2, got 3" };
 
 export class SideAnsweredByHand {
@@ -42,6 +48,10 @@ export class SideAnsweredByHand {
 
   answer(number: number, outcome: GateOutcome = PASSED): void {
     this.findQuestion(number).resolve(outcome);
+  }
+
+  answerAllAskedSince(number: number): void {
+    for (const each of this.questions.slice(number - 1)) each.resolve(PASSED);
   }
 
   fail(number: number): void {
@@ -72,6 +82,7 @@ export type BothRoundsBench = EntryBench & {
   readonly disk: FakeDisk;
   readonly remote: SideAnsweredByHand;
   readonly lastGates: SideAnsweredByHand;
+  readonly dieAndLeaveNext: () => TestApplication;
   readonly dieAndStartAgain: () => WorkByHand;
 };
 
@@ -96,11 +107,12 @@ export function benchWithBothRounds({
     transaction: (work) => (hasDied ? new Promise(() => {}) : kept.transaction(work)),
   };
   const app = { ...alone, store, projects: projects ?? alone.projects };
-  const dieAndStartAgain = () => {
+  const dieAndLeaveNext = () => {
     hasDied = true;
-    return workByHand({ ...app, store: kept, ids: sequentialIds("next") });
+    return { ...app, store: kept, ids: sequentialIds("next") };
   };
-  const bench = { ...parts, app, clock, disk, remote, lastGates, dieAndStartAgain };
+  const dieAndStartAgain = () => workByHand(dieAndLeaveNext());
+  const bench = { ...parts, app, clock, disk, remote, lastGates, dieAndLeaveNext, dieAndStartAgain };
   const { checks } = bench;
   const { world } = app;
   const { repository } = world.memory;
@@ -138,13 +150,21 @@ export function workByHand(app: TestApplication): WorkByHand {
   return { working, lookAgain };
 }
 
-export async function workUntilRemoteIsAsked(parts: PartsOfBench = {}) {
+async function workUntilSideIsAsked(side: "remote" | "lastGates", parts: PartsOfBench) {
   const bench = benchWithBothRounds(parts);
   await plan(bench.app, stream, oneStep);
   const work = workByHand(bench.app);
-  await bench.remote.untilAsked(1);
+  await bench[side].untilAsked(1);
   await letWorkSettle();
   return { ...bench, ...work };
+}
+
+export function workUntilRemoteIsAsked(parts: PartsOfBench = {}) {
+  return workUntilSideIsAsked("remote", parts);
+}
+
+export function workUntilLastGatesAreAsked(parts: PartsOfBench = {}) {
+  return workUntilSideIsAsked("lastGates", parts);
 }
 
 export async function planBlogWithRunHeld(app: TestApplication) {
@@ -154,4 +174,29 @@ export async function planBlogWithRunHeld(app: TestApplication) {
   await planInBlog(app);
   const answer = { status: "outside", summary: "The machine has no compiler." };
   return { leavePlaceOfBlog: () => run.resolve({ kind: "answered", answer }) };
+}
+
+export function holdRunsFromNowOn({ world }: TestApplication) {
+  const held = Promise.withResolvers<FakeEnding>();
+  const { onRun } = world;
+  const before = world.requests.length;
+  world.onRun = () => held.promise;
+  return {
+    listRunsHeld: () => world.requests.slice(before).filter(({ purpose }) => purpose === "implement"),
+    letRunsGoOn: () => {
+      world.onRun = onRun;
+      held.resolve({ kind: "succeeded", summary: "mended" });
+    },
+  };
+}
+
+export async function letStreamEnter(
+  { app, remote, lastGates }: Pick<BothRoundsBench, "app" | "remote" | "lastGates">,
+  since: { readonly remote: number; readonly lastGates: number },
+): Promise<void> {
+  await until(async () => {
+    remote.answerAllAskedSince(since.remote);
+    lastGates.answerAllAskedSince(since.lastGates);
+    return (await statusOf(app, stream)).status === "merged";
+  });
 }

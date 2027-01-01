@@ -2,7 +2,6 @@ import {
   type Answer,
   type Change,
   type CommitId,
-  type Effect,
   isCouldNotRun,
   isWaitingForLastWord,
   MAX_CHANGED_PATH_CHARS,
@@ -11,9 +10,16 @@ import {
   type StreamCommand,
   type StreamId,
 } from "@boros/kernel";
-import { WaitGivenUp } from "../agent/closing.ts";
+import { WaitGivenUp, WorkDropped } from "../agent/closing.ts";
 import { hasAgentBegun } from "../agent/start-of-agent.ts";
-import { type GiveUpIfPaused, giveUpLongWaitsOnPause, giveUpWhen } from "../agent/waits-under-pause.ts";
+import {
+  type GiveUpWaits,
+  giveUpWaitsOfEffect,
+  isShortOrderThatEnded,
+  TroublesHeldBack,
+} from "../agent/waits-to-give-up.ts";
+import { type GiveUpIfPaused, giveUpLongWaitsOnPause } from "../agent/waits-under-pause.ts";
+import { isStillPending, stopWorkOfEffects } from "../agent/work.ts";
 import { carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates } from "../gates/carry-out-gates.ts";
 import { readTrunkAfterEntry } from "../gates/read-trunk-after-entry.ts";
@@ -24,12 +30,7 @@ import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import { carryOutSeal } from "../merge/carry-out-seal.ts";
 import { closeRecord } from "../merge/change-record.ts";
 import { recordThatIntegrationBegan } from "../merge/entry-line.ts";
-import {
-  type IdsOfPauses,
-  isAnswerHeldByPause,
-  isEffectHeldByPause,
-  readIdsOfPauses,
-} from "../orders/pauses-of-project.ts";
+import { type IdsOfPauses, isEffectHeldByPause, readIdsOfPauses } from "../orders/pauses-of-project.ts";
 import { carryOutPlanning } from "../planning/carry-out-planning.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -43,6 +44,7 @@ import { noticeOf } from "../reports/notice.ts";
 import { carryOutReview } from "../review/carry-out-review.ts";
 import { carryOutRun } from "../runs/carry-out-run.ts";
 import { keepBeginningOfFailure } from "../shared/lines-that-hold-keys.ts";
+import { dropEffectsNoLongerAwaited } from "./effects-no-longer-awaited.ts";
 import { integrateChange } from "./integrate-change.ts";
 
 /**
@@ -218,19 +220,8 @@ function takeUpEffectIfStillWanted(
     // why: a pause may be given after the pass read this effect and before this moment; held by "is not carried out when the pause came after the pass read it, and is once the pause is over"
     if (await isEffectHeldByPause(tx, pending)) return undefined;
     await recordThatIntegrationBegan(tx, pending);
-    const isStillPending = (await tx.pendingEffects()).some((each) => each.id === pending.id);
-    return isStillPending ? readIdsOfPauses(tx, pending.origin) : undefined;
+    return (await isStillPending(tx, pending)) ? readIdsOfPauses(tx, pending.origin) : undefined;
   });
-}
-
-const SHORT_ORDERS_TO_REPOSITORY: ReadonlySet<Effect["kind"]> = new Set([
-  "SealStep",
-  "AssessChange",
-  "Integrate",
-]);
-
-function isShortOrderThatEnded({ effect }: PendingEffect, { kind }: AttemptOrWait): boolean {
-  return kind === "done" && SHORT_ORDERS_TO_REPOSITORY.has(effect.kind);
 }
 
 async function recordReport(
@@ -238,10 +229,12 @@ async function recordReport(
   tx: WorkTransaction,
   { origin, stream }: PendingEffect,
   report: StreamCommand,
-): Promise<void> {
+): Promise<readonly PendingEffect[]> {
   const recorded = await handleCommand(app, tx, systemCommandMeta(app, origin), stream, report);
-  if (recorded.kind === "accepted" && recorded.events.some(({ body }) => isCouldNotRun(body)))
+  if (recorded.kind !== "accepted") return [];
+  if (recorded.events.some(({ body }) => isCouldNotRun(body)))
     await stopQueueWhenCauseIsShared(app, tx, origin);
+  return dropEffectsNoLongerAwaited(tx, stream);
 }
 
 /**
@@ -256,11 +249,15 @@ function settleEffect(
   app: Application,
   pending: PendingEffect,
   result: AttemptOrWait,
-  giveUpIfPaused: GiveUpIfPaused,
-): Promise<void> {
+  giveUp: GiveUpWaits,
+): Promise<readonly PendingEffect[]> {
   return app.store.transaction(async (tx) => {
-    if (!isShortOrderThatEnded(pending, result)) await giveUpIfPaused(tx);
-    if (result.kind === "waits") return settleWaitForTrunk(tx, pending, result.next);
+    const giveUpWait = isShortOrderThatEnded(pending, result) ? giveUp.ifDropped : giveUp.ifDroppedOrPaused;
+    await giveUpWait(tx);
+    if (result.kind === "waits") {
+      await settleWaitForTrunk(tx, pending, result.next);
+      return [];
+    }
     if (result.kind === "failed") {
       const failures = await tx.countEffectFailure(pending.id);
       // A stream told to stop waits only for a last word, and its work was told never to start again.
@@ -268,14 +265,29 @@ function settleEffect(
       const isToldToEnd = isWaitingForLastWord((await logOf(tx, pending.stream)).state);
       if (failures < MAX_EFFECT_ATTEMPTS && !isToldToEnd) {
         await tx.postponeEffect(pending.id, nextEffectTryAt(failures, app.clock.now(), app.policy));
-        return;
+        return [];
       }
     }
     const report = makeReportOfEffect(pending, result, await hasAgentBegun(tx, pending));
-    if (report) await recordReport(app, tx, pending, report);
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);
+    return report ? recordReport(app, tx, pending, report) : [];
   });
+}
+
+async function attemptAndSettle(
+  app: Application,
+  pending: PendingEffect,
+  giveUp: GiveUpWaits,
+): Promise<readonly PendingEffect[]> {
+  const waiting = giveUpLongWaitsOnPause(app, giveUp.ifDroppedOrPaused);
+  const result = await attemptEffect(waiting, pending, giveUp.ifDroppedOrPaused);
+  try {
+    return await settleEffect(app, pending, result, giveUp);
+  } catch (error) {
+    if (!(error instanceof NotRecorded)) throw error;
+    return settleEffect(app, pending, { kind: "failed", why: error.message }, giveUp);
+  }
 }
 
 /**
@@ -294,13 +306,13 @@ function settleEffect(
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   const pausesKnown = await takeUpEffectIfStillWanted(app, pending);
   if (pausesKnown === undefined) return;
-  const giveUpIfPaused = giveUpWhen((tx) => isAnswerHeldByPause(tx, pending, pausesKnown));
-  const waiting = giveUpLongWaitsOnPause(app, giveUpIfPaused);
-  const result = await attemptEffect(waiting, pending, giveUpIfPaused);
+  const troubles = new TroublesHeldBack(app.troubles);
+  const giveUp = giveUpWaitsOfEffect(pending, pausesKnown, troubles);
   try {
-    await settleEffect(app, pending, result, giveUpIfPaused);
+    const dropped = await attemptAndSettle({ ...app, troubles }, pending, giveUp);
+    troubles.tellWhatWasHeldBack();
+    await stopWorkOfEffects(app, dropped);
   } catch (error) {
-    if (!(error instanceof NotRecorded)) throw error;
-    await settleEffect(app, pending, { kind: "failed", why: error.message }, giveUpIfPaused);
+    if (!(error instanceof WorkDropped)) throw error;
   }
 }

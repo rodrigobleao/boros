@@ -11,6 +11,7 @@ import { ROOMY_BYTES } from "../testing/disk.ts";
 import { commitBesideBoros, READ_BY_A_REVIEWER } from "../testing/entry-gates.ts";
 import { kindsInLogOf } from "../testing/entry-line.ts";
 import { TEST_POLICY, type TestApplication } from "../testing/fakes.ts";
+import { namesOfGatesIn } from "../testing/rehearsals.ts";
 import { letWorkSettle, statusOf, stream, tell, until } from "../testing/requests.ts";
 
 const PAUSE_MS = TEST_POLICY.effectTries.firstPauseSeconds * MS_PER_SECOND;
@@ -52,6 +53,7 @@ describe("the checks at the remote and the unheld gates of one stream", () => {
       expect((await statusOf(app, stream)).status).toBe("merged");
       expect(app.world.trunk).toBe(lastGates.askedAbout[0]);
       expect([remote.askedAbout.length, lastGates.askedAbout.length]).toEqual([1, 1]);
+      expect(app.world.stopped).toEqual([]);
     },
   );
 
@@ -74,6 +76,7 @@ describe("the checks at the remote and the unheld gates of one stream", () => {
       expect((await statusOf(work.app, stream)).status).toBe("merged");
       expect([work[doubted].askedAbout.length, work[other].askedAbout.length]).toEqual([2, 1]);
       expect(await kindsInLogOf(work.app, stream)).not.toContain("GatesFailed");
+      expect(work.app.world.stopped).toEqual([]);
     },
   );
 
@@ -208,11 +211,11 @@ describe("the round of unheld gates beside the checks at the remote", () => {
     const rounds = app.world.rounds.length;
     await lookAgain();
     expect([left, lastGates.askedAbout.length]).toEqual([0, 0]);
-    expect(app.world.rounds).toHaveLength(rounds);
+    expect(app.world.rounds.slice(rounds).map(namesOfGatesIn)).toEqual([["install", "tests"]]);
     expect((await kindsInLogOf(app, stream)).filter((kind) => kind === "StreamRebased")).toHaveLength(2);
 
-    remote.answer(1);
     await remote.untilAsked(2);
+    remote.answer(1, REMOTE_REFUSES);
     remote.answer(2);
     disk.free = ROOMY_BYTES;
     await lookAgain();

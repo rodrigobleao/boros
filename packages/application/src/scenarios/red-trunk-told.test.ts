@@ -160,7 +160,7 @@ describe("a trunk that a check refuses by itself, among the troubles", () => {
     await app.store.transaction(async (tx) => {
       const [red] = await tx.checksOnTrunkOf({ organization: project.organization, project: project.id });
       if (red === undefined) throw new Error("The trunk was not found red.");
-      await tx.keepCheckOnTrunk({ ...red, trunk: ELSEWHERE, waiting: [] });
+      await tx.keepCheckOnTrunk({ ...red, trunk: ELSEWHERE, waiting: [], returned: red.waiting });
     });
     const next = startBoros();
     await runUntilIdle(next.app);

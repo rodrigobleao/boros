@@ -147,8 +147,12 @@ export type WakeTimers = { readonly startWakeTimer?: (ms: number) => WakeTimer }
 /** What is asked from outside when nobody says: nothing, ever. A new promise each time, so none gathers waiters. */
 const never = () => new Promise<never>(() => {});
 
-function carryOutUnlessClosing(app: Application, pending: PendingEffect): Promise<void> {
-  return dispatch(app, pending)
+function carryOutUnlessClosing(
+  app: Application,
+  pending: PendingEffect,
+  underWay: EffectsUnderWay,
+): Promise<void> {
+  return dispatch(underWay.watchQuestionsToRemote(app, pending), pending)
     .then(() => tellWhatEffectLeftRunning(app, pending))
     .catch(passOverWaitGivenUp);
 }
@@ -204,7 +208,7 @@ export async function runUntilIdle(
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
     await tellRedTrunks(app);
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
-      const carried = underWay.keepUntilItEnds(pending, carryOutUnlessClosing(app, pending));
+      const carried = underWay.keepUntilItEnds(pending, carryOutUnlessClosing(app, pending, underWay));
       app.closing?.keepWorkUntilItEnds(carried);
     }
     rehearsals.startRehearsalOf(rehearsalDue);
@@ -243,11 +247,11 @@ function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: Eff
   return app.store.transaction(async (tx) => {
     const open = await readOpenStreams(tx);
     const mayGoOn = await readWhatMayGoOn(tx, open, underWay.streamsAtWorkHere);
-    const { effects, behind, takingNoPlace } = mayGoOn;
+    const { pending, effects, behind, takingNoPlace } = mayGoOn;
     const atWorkHere = underWay.listStreamsAtWorkHere();
     const waiting = new Set(waitingForPlace(open, app.policy, now, atWorkHere, takingNoPlace));
     return underWay
-      .chooseNextOfEachStream(effects)
+      .chooseNextOfEachStream(effects, pending)
       .filter(
         (each) =>
           (isWaitForRemote(each) || !waiting.has(each.stream)) &&

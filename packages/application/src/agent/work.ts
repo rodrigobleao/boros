@@ -1,6 +1,6 @@
 import { EffectIdSchema, isWaitingForLastWord } from "@boros/kernel";
 import { logOf } from "../log/log.ts";
-import type { Application, PendingEffect, Work } from "../ports.ts";
+import type { Application, PendingEffect, Work, WorkTransaction } from "../ports.ts";
 import type { EffectRef } from "./run-contract.ts";
 
 /** What starts the name of every run in which boros proposes work. No effect has a name like it. */
@@ -45,6 +45,20 @@ export function workOf(pending: PendingEffect): Work[] {
     default:
       return [];
   }
+}
+
+export async function isStillPending(
+  tx: Pick<WorkTransaction, "pendingEffects">,
+  { id }: Pick<PendingEffect, "id">,
+): Promise<boolean> {
+  return (await tx.pendingEffects()).some((each) => each.id === id);
+}
+
+export async function stopWorkOfEffects(
+  { underWay }: Pick<Application, "underWay">,
+  effects: readonly PendingEffect[],
+): Promise<void> {
+  for (const work of effects.flatMap(workOf)) await underWay.stop(work);
 }
 
 function nameOf(work: Work): string {

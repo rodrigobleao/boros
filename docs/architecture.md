@@ -366,6 +366,7 @@ The next wake ends its wait on the effects under way as well, by the timer that 
 The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time, but for the ones that put a stream on top of the trunk and check it there: of the streams of one project that are ready to enter, only the first of their line has them carried out.
 The one exception is a stream that waits for the checks at the remote and for its unheld gates at the same time: its `AwaitChecks` for the integration and its `RunGates` for the entry are carried out side by side, by `packages/application/src/service/effects-under-way.ts`.
 What is under way is known for each effect, so the end, the failure or the pause before the next try of one of the two neither holds back nor starts again the other, while anything else that the stream asked for before them, as a notice, still ends first.
+A wait for the remote that the stream dropped is the one thing under way that holds back nothing of its stream, and only while the remote is asked to judge: before and after that it may work in the folders of the stream, so what comes next waits until it ends.
 An effect that ends while a pass reads the store is followed by another pass at once, whatever else is still under way.
 What a stream asked for after an effect that waits for its next try waits behind it, as the reading of the trunk waits behind the notice that the stream is in it.
 A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
@@ -988,12 +989,27 @@ Without the field, for the gates of a step, and for a stream that owes a round o
 - A refusal that does not count yet has that round alone asked again. For the checks that starts no gate of this machine over, as it does when no unheld round is beside them, and the pass of the other stands.
   The forge is then asked about a new commit with the same files, as it is once the stream is taken up again, so that it judges them afresh, and the same effect asked again after a crash sends the same commit.
   Which of the two it is comes from the event that asked for the checks, so what the other round wrote in the log meanwhile changes nothing.
-- The first refusal that counts sends the stream back once, exactly as a refusal by that round alone does: `broken_after_rebase` for the checks, `change_refused` for the unheld gates. What the other round reports later is stale.
+- The first refusal that counts sends the stream back once, exactly as a refusal by that round alone does: `broken_after_rebase` for the checks, `change_refused` for the unheld gates. What the other round reports later is stale, and the work behind it is ended, as told below.
 - A gate that could not run, an effect that was given up and a cancel park the stream, and once it is taken up again it asks for what had not passed.
 - An answer of the unheld round that the trunk moved, `rebased` or `conflict`, ends both rounds.
 - The stream holds a place until the unheld gates pass, and none while only the checks are left, and it keeps its turn in the line all along.
 - What is told of a refusal, to a run, an analyst or a person, names the side by the purpose of its `GatesFailed`, `integration` for the checks and `entry` for the unheld gates, since the state before it is the same for both.
   The rounds told to an analyst hold what each side said under a title of its own, the pull request names both passes whichever came first, and `boros status` says which of the two the stream still waits for.
+
+When one of the two sides sends the stream back or parks it, or a cancel does, the side that is left is ended.
+A pass of one side, or a doubt that only asks one side again, drops and stops nothing of the other.
+
+- The transaction that records such an event also takes out of the pending effects those that the stream no longer waits for, and out of the wait for a red trunk the ones that stood there.
+  `dropEffectsNoLongerAwaited`, in `packages/application/src/service/effects-no-longer-awaited.ts`, finds them by the numbers that the rules of the stream still take a report for, and a report, a cancel and the park of a stranded stream share it.
+- Once that is recorded, a round of unheld gates that was dropped is told to stop, with everything it started.
+  No run and no round of the stream starts before that round has ended and the order to stop it is carried out, so two pieces of work never share its folders.
+- A dropped wait for the remote has nothing on this machine to stop, and the next work of the stream does not wait for its answer, which changes nothing, not even which files the checks passed.
+  boros still waits for that answer before it finds that nothing is left to do.
+- What dropped work says or fails with adds no event, counts no failure, sets no next try, tells no trouble, stops no queue and puts no stream in the wait for a red trunk.
+  Whether its effect is still pending is asked in the transaction that would settle it, and before and after each long wait.
+  The troubles that an effect tells are held back until one of those finds it still pending, by `packages/application/src/agent/waits-to-give-up.ts`.
+  What a round that was stopped left running is found by boros, not said by the round, so it is told as for any other work that ended.
+- A boros that dies after the record and before the order to stop leaves a round that no pending effect waits for, which the next boros ends before anything else.
 
 A change that is committed is not started again.
 Once every step of a stream was sealed, checks at the remote or last gates before the trunk that refuse the whole change, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
@@ -1895,7 +1911,8 @@ No entry is forbidden meanwhile: a change that the checks pass on top of that tr
 The owner is told of it as a trouble, one for each project and check, by `tellRedTrunks` in `packages/application/src/gates/red-trunk.ts`, at each pass of the work.
 It says the commit, the check, since when, how many streams waited when it was first told, that `boros status` says how many wait now, that a request which mends it is judged as usual, and the end of what the check had printed by then, cut at `MAX_REPORT_SHOWN_CHARS`, on one line and with what commands a terminal taken out.
 That count and that output are the ones of the first telling, kept in `told` of the record, and the words say so: a stream more that waits or another output of the check does not tell it again, and a boros that starts again says the same.
-The wait is over when no stream waits for that check on that commit any more, and that is told once, with what ended it: the check passes there, the trunk moved, or the streams that waited were stopped.
+A stream that is sent back, parked or cancelled meanwhile, as by its unheld gates, no longer waits: the record forgets its effect in the same transaction, and it is no longer counted or shown.
+The wait is over when no stream waits for that check on that commit any more, and that is told once, with what ended it: the check passes there, the trunk moved, or none of the streams that waited does so any more.
 It is told before it is recorded as told, so a boros that dies in between leaves it to the next one, which may say it once more.
 A trunk that nobody waits for is not shown as red, since nobody looks whether it still is; a stream that the check refuses there later is still told.
 
@@ -2960,7 +2977,7 @@ Everything boros knows is in the store, so the process may be killed and started
   Every operation of an adapter gives the same result when repeated, and a run or a gate that already ran is found again instead of repeated.
 
 - A stream numbers what it asks, and takes a report only for the ask it waits on.
-  A report that arrives twice, or after the stream moved on, is refused by the rules of the stream.
+  A report that arrives twice, or after the stream moved on, is refused by the rules of the stream, and work whose effect is no longer pending reports nothing.
 
 - Only the commit that passed the gates may enter the trunk.
   If the branch moved after it was verified, the gates run again.

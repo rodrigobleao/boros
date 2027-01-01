@@ -4,6 +4,8 @@ export type IsWaitGivenUp = () => boolean;
 
 export class WaitGivenUp extends Error {}
 
+export class WorkDropped extends WaitGivenUp {}
+
 export class Closing {
   private begun = false;
   private readonly waitsToGiveUp = new Set<() => void>();

@@ -1,9 +1,9 @@
 import type { CommandMeta, StreamCommand, StreamId } from "@boros/kernel";
-import { workOf } from "../agent/work.ts";
+import { stopWorkOfEffects } from "../agent/work.ts";
 import { type CommandResult, handleCommand } from "../log/handle-command.ts";
-import { stateOf } from "../log/history.ts";
 import { hasIntegrationBegun } from "../merge/entry-line.ts";
 import type { Application, PendingEffect } from "../ports.ts";
+import { dropEffectsNoLongerAwaited } from "./effects-no-longer-awaited.ts";
 
 /** What whoever answers for the work may tell a stream: stop, go on, or enter the trunk. */
 export type Steering =
@@ -26,8 +26,7 @@ function cancelIn(
     const command = notBegun ? ({ ...order, integrationNotBegun: true } as const) : order;
     const result = await handleCommand(app, tx, meta, stream, command);
     if (result.kind !== "accepted") return { result, toStop: [] };
-    const parked = stateOf(await tx.eventsOf(stream)).status === "parked";
-    if (parked) for (const each of waitedFor) await tx.completeEffect(each.id);
+    await dropEffectsNoLongerAwaited(tx, stream);
     // What waits for its next try is under way nowhere: its try comes now, and is refused as stopped work.
     for (const each of waitedFor) await tx.postponeEffect(each.id, app.clock.now());
     return { result, toStop: waitedFor };
@@ -50,6 +49,6 @@ export async function steer(
     return app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
   }
   const { result, toStop } = await cancelIn(app, meta, stream, command);
-  for (const work of toStop.flatMap(workOf)) await app.underWay.stop(work);
+  await stopWorkOfEffects(app, toStop);
   return result;
 }

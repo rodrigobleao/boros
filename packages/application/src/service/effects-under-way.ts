@@ -1,6 +1,6 @@
 import type { EffectId, StreamId } from "@boros/kernel";
 import { areSidesOfOneEntry, isWaitForRemote } from "../merge/sides-of-entry.ts";
-import type { PendingEffect } from "../ports.ts";
+import type { Application, PendingEffect } from "../ports.ts";
 import type { StreamsUnderWay } from "../queue/stopped-queue.ts";
 
 type CarriedEffect = { readonly pending: PendingEffect; readonly carried: Promise<void> };
@@ -11,6 +11,7 @@ function letsGoOnBeside(one: PendingEffect, other: PendingEffect): boolean {
 
 export class EffectsUnderWay {
   private readonly effects = new Map<EffectId, CarriedEffect>();
+  private readonly askingRemote = new Set<EffectId>();
 
   readonly streamsAtWorkHere: StreamsUnderWay = {
     has: (stream) => this.listStreamsAtWorkHere().has(stream),
@@ -31,8 +32,34 @@ export class EffectsUnderWay {
     return carried;
   }
 
-  chooseNextOfEachStream(asked: readonly PendingEffect[]): PendingEffect[] {
-    const underWay = this.listEffects();
+  watchQuestionsToRemote(app: Application, { id }: PendingEffect): Application {
+    const { checks } = app;
+    const watchUntilAnswered = async <Answer>(ask: () => Promise<Answer>): Promise<Answer> => {
+      this.askingRemote.add(id);
+      try {
+        return await ask();
+      } finally {
+        this.askingRemote.delete(id);
+      }
+    };
+    return {
+      ...app,
+      checks: {
+        judge: (...question) => watchUntilAnswered(() => checks.judge(...question)),
+        judgeTrunk: (...question) => watchUntilAnswered(() => checks.judgeTrunk(...question)),
+        readJobsOfCommit: (...question) => checks.readJobsOfCommit(...question),
+      },
+    };
+  }
+
+  chooseNextOfEachStream(
+    asked: readonly PendingEffect[],
+    pending: readonly PendingEffect[],
+  ): PendingEffect[] {
+    const waitedFor = new Set(pending.map(({ id }) => id));
+    // why: a dropped wait that is not at the remote may still work in the folders of its stream; held by "lets the next work of its stream go on beside a dropped wait only while the remote is asked: %s"
+    const isDroppedAtRemote = ({ id }: PendingEffect) => this.askingRemote.has(id) && !waitedFor.has(id);
+    const underWay = this.listEffects().filter((each) => !isDroppedAtRemote(each));
     return asked.filter((each, index) =>
       [...underWay, ...asked.slice(0, index)].every((earlier) => letsGoOnBeside(earlier, each)),
     );

@@ -126,6 +126,22 @@ describe("a map that cannot be made", () => {
     ]);
   });
 
+  it("is said before the planner starts, whose session may last hours", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ project: mapped, troubles });
+    app.world.onMap = () => {
+      throw new Error("git is not there");
+    };
+    const toldBeforeEachSession: unknown[] = [];
+    app.world.onSession = () => {
+      toldBeforeEachSession.push(troubles.lastToldOf("the map of the project shop"));
+      return undefined;
+    };
+    await open(app, stream);
+    await runUntilIdle(app);
+    expect(toldBeforeEachSession[0]).toHaveLength(1);
+  });
+
   it.each([
     ["nothing", ""],
     ["only empty space", " \n\t\n"],

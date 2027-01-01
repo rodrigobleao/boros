@@ -94,9 +94,9 @@ export function describeWaitForRedTrunk({ gate }: RedTrunk): string {
   return `waiting for the trunk, which the check ${showOnOneLine(gate)} refuses by itself`;
 }
 
-function describeWhatEndedWait({ kind, waiting }: CheckOnTrunk): string {
+function describeWhatEndedWait({ kind, returned }: CheckOnTrunk): string {
   if (kind === "passed") return "the check passes there now, and the streams that waited are judged again";
-  if (waiting.length === 0)
+  if (returned.length > 0)
     return "the trunk moved, and the streams that waited are judged again on top of it";
   return "no stream waits for it any more";
 }

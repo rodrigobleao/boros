@@ -28,6 +28,7 @@ export async function readWhatMayGoOn(
   const heldByLine = await readWhatEntryLineHolds(tx, open, pending, underWay, urgent);
   const heldByOrders = await readStreamsHeldByOrders(tx, open, readLog);
   return {
+    pending,
     isQueueStopped,
     isPaused,
     behind: heldByLine.behind,
