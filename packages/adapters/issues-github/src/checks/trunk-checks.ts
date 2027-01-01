@@ -2,7 +2,8 @@ import { type CommitId, type Place, PlaceSchema } from "@boros/kernel";
 import { z } from "zod";
 import { GITHUB_HOST, PAGE_SIZE, STANDS_ON_RUN_WORDS } from "../constants.ts";
 import { call, type Reach } from "../shared/rest.ts";
-import type { Run } from "./check-runs.ts";
+import { fetchEveryRunOfCommit, type Run } from "./check-runs.ts";
+import { isPastTimeToListChecks, type TimesOfChecks } from "./check-times.ts";
 
 const SuitesSchema = z.object({
   check_suites: z.array(
@@ -19,7 +20,7 @@ export type AnsweringChecks = {
 
 const NAME_OF_STANDING_CHECK = new RegExp(`^${STANDS_ON_RUN_WORDS} ([1-9]\\d*)$`);
 
-export async function fetchSuitesOfBranch(
+async function fetchSuitesOfBranch(
   reach: Reach,
   repository: string,
   commit: CommitId,
@@ -53,7 +54,7 @@ function placeOfEarlierRun(runs: readonly Run[], repository: string): Place | un
   return undefined;
 }
 
-export function answeringChecksOfTrunk(
+function answeringChecksOfTrunk(
   listed: readonly Run[],
   suites: readonly Suite[],
   repository: string,
@@ -65,4 +66,28 @@ export function answeringChecksOfTrunk(
     inUnendedRun: runInUnendedSuite(every, suites),
     standsOn: placeOfEarlierRun(every, repository),
   };
+}
+
+type QuestionOfListing = {
+  readonly reach: Reach;
+  readonly asked: TimesOfChecks & { readonly repository: string };
+  readonly commit: CommitId;
+  readonly waitedMs: number;
+  readonly trunkBranch: string | undefined;
+};
+
+export async function fetchAnsweringChecks({
+  reach,
+  asked,
+  commit,
+  waitedMs,
+  trunkBranch,
+}: QuestionOfListing): Promise<AnsweringChecks> {
+  if (trunkBranch === undefined)
+    return { every: await fetchEveryRunOfCommit(reach, asked.repository, commit) };
+  // why: the last checks of a run that ends between the two calls would be missed; held by "is refused by a check that was listed while boros asked whether the run had ended"
+  const suites = await fetchSuitesOfBranch(reach, asked.repository, commit, trunkBranch);
+  const listed = await fetchEveryRunOfCommit(reach, asked.repository, commit);
+  const ofTrunk = answeringChecksOfTrunk(listed, suites, asked.repository);
+  return ofTrunk ?? { every: isPastTimeToListChecks(waitedMs, asked) ? listed : [] };
 }

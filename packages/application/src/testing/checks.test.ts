@@ -30,6 +30,7 @@ describeRemoteChecks("the checks in memory", () => {
       stood.add(commit);
       return commit;
     },
+    failNextReadings: (readings) => checks.failNextReadings(readings),
   };
 });
 

@@ -10,6 +10,7 @@ export type ChecksUnderTest = {
   readonly earlierRun: Place;
   trunkThatRan(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
   trunkThatStood(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
+  failNextReadings(readings: number): void;
   readonly startedOver?: () => number | Promise<number>;
 };
 

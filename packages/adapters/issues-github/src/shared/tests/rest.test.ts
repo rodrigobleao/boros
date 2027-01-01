@@ -141,10 +141,12 @@ describe("a call to GitHub", () => {
     await expect(call(reach, "GET", ISSUES)).rejects.toThrow(new Error(`${NO_ANSWER}${underneath}`));
   });
 
-  it("answers nothing when GitHub took the call and sent back no JSON", async () => {
+  it("is an error that names the call when GitHub took the call and sent back no JSON", async () => {
     const opened = await stage.open();
     opened.github.answer = () => ({ status: 200, body: "done" });
-    expect(await call(reachOf(opened), "GET", ISSUES)).toBeUndefined();
+    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub answered 200 to GET ${ISSUES}, and the answer could not be read: it is no JSON.`),
+    );
   });
 });
 

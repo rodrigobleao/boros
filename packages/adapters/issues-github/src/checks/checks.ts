@@ -12,7 +12,7 @@ import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "../constants
 import type { Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
 import { fetchAnnotationNamingTimeLimit } from "./annotations.ts";
-import { fetchEveryRunOfCommit, type Run } from "./check-runs.ts";
+import type { Run } from "./check-runs.ts";
 import {
   findAwaitedCheck,
   findChecksPastTheirTime,
@@ -21,6 +21,7 @@ import {
   type MomentsOfJudgement,
   noteMomentFirstFound,
 } from "./check-times.ts";
+import { FailedListingsInARow } from "./failed-listings.ts";
 import {
   type RunsThatRefusedNothing,
   sortFailedRunsByLog,
@@ -45,7 +46,7 @@ import {
   whereOf,
 } from "./refusal-words.ts";
 import { askForRerunUnlessGivenUp } from "./rerun.ts";
-import { type AnsweringChecks, answeringChecksOfTrunk, fetchSuitesOfBranch } from "./trunk-checks.ts";
+import { type AnsweringChecks, fetchAnsweringChecks } from "./trunk-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
 const POLL_MS = 15 * MS_PER_SECOND;
@@ -121,18 +122,8 @@ type Look = MomentsOfJudgement & {
   readonly trunkBranch: string | undefined;
   readonly isGivenUp: IsWaitGivenUp | undefined;
   readonly firstEveryEndedMs: Map<number, number>;
+  readonly failedListings: FailedListingsInARow;
 };
-
-async function fetchAnsweringChecks(look: Look): Promise<AnsweringChecks> {
-  const { reach, asked, commit, waitedMs, trunkBranch } = look;
-  if (trunkBranch === undefined)
-    return { every: await fetchEveryRunOfCommit(reach, asked.repository, commit) };
-  // why: the last checks of a run that ends between the two calls would be missed; held by "is refused by a check that was listed while boros asked whether the run had ended"
-  const suites = await fetchSuitesOfBranch(reach, asked.repository, commit, trunkBranch);
-  const listed = await fetchEveryRunOfCommit(reach, asked.repository, commit);
-  const ofTrunk = answeringChecksOfTrunk(listed, suites, asked.repository);
-  return ofTrunk ?? { every: isPastTimeToListChecks(waitedMs, asked) ? listed : [] };
-}
 
 export class GitHubChecks implements RemoteChecks {
   private readonly api: string;
@@ -220,7 +211,10 @@ export class GitHubChecks implements RemoteChecks {
   private async look(look: Look): Promise<TrunkJudgement | undefined> {
     const { reach, commit } = look;
     const { repository, timeoutMinutes, startTimeoutMinutes } = look.asked;
-    const answering = await fetchAnsweringChecks(look);
+    const answering = await look.failedListings.readListingUnlessGitHubFails(() =>
+      fetchAnsweringChecks(look),
+    );
+    if (answering === undefined) return undefined;
     const runs = answeringRunOfEachCheck(answering.every);
     const unended = runs.filter((run) => run.status !== "completed" || look.rerunAskedMs.has(run.id));
     const awaited = unended.map((run) => findAwaitedCheck(look, answering.every, run));
@@ -296,6 +290,7 @@ export class GitHubChecks implements RemoteChecks {
       firstInProgressMs: new Map<number, number>(),
       firstNotStartedMs: new Map<number, number>(),
       firstEveryEndedMs: new Map<number, number>(),
+      failedListings: new FailedListingsInARow(),
     };
     for (;;) {
       const reach = await this.reach(project);

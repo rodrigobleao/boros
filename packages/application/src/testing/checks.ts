@@ -19,6 +19,10 @@ function notJudged(commit: CommitId, how: string): Error {
   return new Error(`The checks at the remote did not judge the commit ${commit}: ${how}`);
 }
 
+function remoteGaveNoAnswer(commit: CommitId): Error {
+  return new Error(`The remote gave no answer about the checks of the commit ${commit}.`);
+}
+
 /** The name of a check as a gate: its start, with a mark, when it is longer than a gate name holds. */
 function gateOf(check: RanCheck): string {
   return clipTo(check.name, MAX_GATE_NAME_CHARS);
@@ -100,6 +104,7 @@ export class FakeChecks implements RemoteChecks {
   /** How many of the next questions are to be held, and the way to let each held one go. */
   private toHold = 0;
   private readonly held: (() => void)[] = [];
+  private readingsToFail = 0;
 
   /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
@@ -120,12 +125,18 @@ export class FakeChecks implements RemoteChecks {
     for (const answer of this.held) answer();
   }
 
+  failNextReadings(readings: number): void {
+    this.readingsToFail = readings;
+  }
+
   async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
     this.judged.push(commit);
     if (this.toHold > 0) {
       this.toHold -= 1;
       await new Promise<void>((answer) => this.held.push(answer));
     }
+    if (this.readingsToFail === Number.POSITIVE_INFINITY) throw remoteGaveNoAnswer(commit);
+    this.readingsToFail = 0;
     const checks = this.runs.get(commit);
     return checks === undefined
       ? this.onChecks(commit)
@@ -141,6 +152,10 @@ export class FakeChecks implements RemoteChecks {
 
   async readJobsOfCommit(_project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit> {
     this.askedForJobs.push(commit);
+    if (this.readingsToFail > 0) {
+      this.readingsToFail -= 1;
+      throw remoteGaveNoAnswer(commit);
+    }
     const told = this.onJobs(commit);
     if (told !== undefined) return told;
     const checks = this.runs.get(commit);

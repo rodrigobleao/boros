@@ -32,17 +32,32 @@ export type Method = "GET" | "POST" | "PATCH";
 const RefusalSchema = z.object({ message: z.string(), errors: z.array(z.unknown()).optional() });
 const DetailSchema = z.object({ message: z.string() });
 
+export class NoReadableAnswer extends Error {}
+
+export class CallRefused extends Error {
+  // why: a status among its own fields would set a refusal apart from an error of the same words, which is how the callers are tested; held by "fails the question when it refuses the call"
+  readonly #status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.#status = status;
+  }
+
+  get status(): number {
+    return this.#status;
+  }
+}
+
 /**
  * What GitHub made of a call that it answered: what it sent back, or the status of its refusal and
  * the error that says it, for whoever has to tell one refusal from another.
  */
 export type Outcome =
   | { readonly kind: "answered"; readonly body: unknown }
-  | { readonly kind: "refused"; readonly status: number; readonly failure: Error };
+  | { readonly kind: "refused"; readonly status: number; readonly failure: CallRefused };
 
-/** An error that says what went wrong and never the secret, whatever the text it is made from holds. */
-function failure(reach: Reach, text: string): Error {
-  return new Error(text.replaceAll(reach.token, HIDDEN));
+function hideSecretOfReach(reach: Reach, text: string): string {
+  return text.replaceAll(reach.token, HIDDEN);
 }
 
 /**
@@ -63,6 +78,8 @@ async function saidBy(response: Response): Promise<string> {
 /** What is said of why a call got no answer when nothing that failed said why. */
 const NO_REASON = "what failed did not say why.";
 
+const NOT_JSON = "it is no JSON.";
+
 /** What a value that was thrown says, when it is an error that says something. */
 function messageOfThrown(thrown: unknown): string | undefined {
   const message: unknown = Reflect.get(Object(thrown), "message");
@@ -72,6 +89,15 @@ function messageOfThrown(thrown: unknown): string | undefined {
 /** Why a call got no answer, in the words of what failed underneath when it left any, or else of what was thrown. */
 function reasonOf(thrown: unknown): string {
   return messageOfThrown(Reflect.get(Object(thrown), "cause")) ?? messageOfThrown(thrown) ?? NO_REASON;
+}
+
+async function readBodyOfGoodAnswer(reach: Reach, asked: string, response: Response): Promise<unknown> {
+  return response.json().catch((thrown: unknown) => {
+    // why: the words of the parser quote a piece of the body, which may be a part of the secret that nothing would hide; held by "repeats nothing of a body that is no JSON, where a part of the secret may be"
+    const reason = thrown instanceof SyntaxError ? NOT_JSON : reasonOf(thrown);
+    const told = `GitHub answered ${response.status} to ${asked}, and the answer could not be read: ${reason}`;
+    throw new NoReadableAnswer(hideSecretOfReach(reach, told));
+  });
 }
 
 /** What every call says of itself: who asks, with which secret, and in which form it wants the answer. */
@@ -100,13 +126,15 @@ export async function attempt(reach: Reach, method: Method, path: string, body?:
     redirect: "error",
     signal: AbortSignal.timeout(reach.timeoutMs),
   }).catch((thrown: unknown) => {
-    throw failure(reach, `GitHub gave no answer to ${asked}: ${reasonOf(thrown)}`);
+    const told = `GitHub gave no answer to ${asked}: ${reasonOf(thrown)}`;
+    throw new NoReadableAnswer(hideSecretOfReach(reach, told));
   });
   if (!response.ok) {
-    const said = failure(reach, `GitHub answered ${response.status} to ${asked}${await saidBy(response)}`);
-    return { kind: "refused", status: response.status, failure: said };
+    const { status } = response;
+    const told = `GitHub answered ${status} to ${asked}${await saidBy(response)}`;
+    return { kind: "refused", status, failure: new CallRefused(hideSecretOfReach(reach, told), status) };
   }
-  return { kind: "answered", body: await response.json().catch(() => undefined) };
+  return { kind: "answered", body: await readBodyOfGoodAnswer(reach, asked, response) };
 }
 
 /** One call to the REST API of GitHub, and what it answered. A call that gets no good answer is an error. */

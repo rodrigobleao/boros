@@ -1651,6 +1651,9 @@ While no check is past its time the wait goes on, also when another refused the 
 Once one is, a check that refused the work is answered first, then one past its time since its start, and last one that was never started.
 The boros after one that died counts anew what is counted from a look, and not what is counted from a start that the forge says.
 
+A reading of the checks that fails, with no answer, an answer that cannot be read or a failure of the forge itself, is read again at the next poll and is no failure of the effect that waits, and 20 such readings in a row fail the wait.
+A refusal of the forge, such as of a secret that it does not take, ends the wait at once.
+
 A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review, but for a mend that went the short way, which is judged there after its review and before the trunk.
 After every rebase the gates of this machine run, and the remote is asked again only when the rebase changed the files.
 It is asked then about one stream of a project at a time, the first of the line to enter the trunk, so its answer is still about the trunk that the stream enters; about the whole change, before the review, it is asked for all streams side by side.

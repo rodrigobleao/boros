@@ -66,6 +66,7 @@ const SUITES = [
   { id: TRUNK_SUITE, head_branch: "main", status: "completed" },
 ];
 
+const LISTING_OF_CHECKS = /\/check-(runs|suites)\?/;
 const RERUN = new RegExp(`^/repos/${REPOSITORY}/actions/jobs/(\\d+)/rerun$`);
 
 describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
@@ -76,6 +77,7 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
   const jobs = new Map<number, { listed: ListedRun[]; check: RanCheck; suite: number }>();
   let runs = 0;
   let clock = 1_000_000;
+  let readingsToFail = 0;
   const ran = (listed: ListedRun[], check: RanCheck, suite: number) => {
     runs += 1;
     jobs.set(runs, { listed, check, suite });
@@ -83,6 +85,10 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
     return runs;
   };
   github.answer = (call) => {
+    if (readingsToFail > 0 && LISTING_OF_CHECKS.test(call.path)) {
+      readingsToFail -= 1;
+      return { status: 502, body: { message: "Bad gateway" } };
+    }
     const listed = listings.get(call.path);
     if (listed) {
       const check_runs = listed.map((run) => listRunAsGitHubDoes(run, clock));
@@ -134,6 +140,9 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
     trunkThatRan: (checks) => commitWith(checks, TRUNK_SUITE),
     trunkThatStood: (checks) =>
       commitWith([...checks, { kind: "ended-well", name: "stands on run 41" }], TRUNK_SUITE),
+    failNextReadings: (readings) => {
+      readingsToFail = readings;
+    },
     startedOver: () => github.calls.filter((call) => call.method !== "GET").length,
   };
 });
