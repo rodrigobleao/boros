@@ -23,6 +23,7 @@ describeWorkspaces("the world in memory", (files) => {
       world.memory.write(folder, path, world.memory.read(folder, path) ?? "", "100755"),
     writeLink: (folder, path, target) => world.memory.write(folder, path, target, "120000"),
     read: (folder, path) => world.memory.read(folder, path),
+    readPatch: (patch) => world.memory.ownChanges.readPatch(patch),
     moveTrunk: (path, content) => world.memory.repository.land(path, content),
     moveTrunkBackTo: (commit) => {
       world.memory.repository.trunk = commit;

@@ -1,23 +1,26 @@
 import type {
-  ClashWithTrunk,
+  PlaceForStream,
   ProjectConfig,
   PutOnTrunkOutcome,
   RebasedStream,
   RoundOwed,
+  Workspaces,
 } from "@boros/application";
-import {
-  type CommitId,
-  countAndNameClashingPaths,
-  type IntegrationOutcome,
-  type StreamId,
-} from "@boros/kernel";
+import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { branchHead, isAncestor } from "./candidate/checkout.ts";
 import { isTreeOfPassedFiles } from "./reading/passed-files.ts";
 import { sealedNothing } from "./seal/seal.ts";
 import { askGitAndRefuseCutAnswer, type Bound, branchRef, gitOutput } from "./shared/git.ts";
 import { offeredBranch } from "./trunk/offer.ts";
 import {
+  putOwnCommitsOnPlace,
+  type StreamToMove,
+  takeStreamBackToOwnCommits,
+} from "./trunk/put-own-commits.ts";
+import {
+  answerClash,
   backOnBranch,
+  type ClashWithTrunk,
   findTrunkCommitUnderOwnRebase,
   mustBeOnBranch,
   type Retries,
@@ -58,10 +61,31 @@ export function bindIntegration(asked: Omit<Integration, "repository" | "trunk" 
 
 export type MoveOfStream<Outcome> = (integration: Integration) => Promise<Outcome>;
 
+type MoveInTurn = <Outcome>(
+  project: ProjectConfig,
+  stream: StreamId,
+  move: MoveOfStream<Outcome>,
+) => Promise<Outcome>;
+
+type MovesOfStreams = Pick<
+  Workspaces,
+  "integrate" | "putOnTopOfTrunk" | "putOwnCommitsOnTopOf" | "takeBackToOwnCommits"
+>;
+
+type InTrunk = Extract<PutOnTrunkOutcome, { readonly kind: "in_trunk" }>;
+
+type StreamBesideTrunk = {
+  readonly kind: "beside_trunk";
+  readonly trunk: CommitId;
+  readonly head: CommitId;
+  readonly checkout: Bound;
+};
+
 type StandingAgainstTrunk =
   | { readonly kind: "on_top"; readonly trunk: string; readonly checkout: Bound }
   | { readonly kind: "left_behind"; readonly checkout: Bound }
-  | Extract<PutOnTrunkOutcome, { readonly kind: "rebased" | "in_trunk" }>;
+  | RebasedStream
+  | InTrunk;
 
 /** A stream that is in the trunk gives back what it worked in, and the answer is that it merged. */
 async function inTheTrunk(at: Integration, commit: CommitId): Promise<IntegrationOutcome> {
@@ -139,22 +163,28 @@ async function backToTheGates(
   return { kind: "rebased", head, ...(onto === undefined ? {} : { onto }) };
 }
 
+async function readTrunkUnderMove(
+  { project, repository, trunk, remote, remoteReading }: Integration,
+  readRemote: typeof followRemoteOfProject,
+): Promise<CommitId> {
+  if (remote) await readRemote(project, remote, remoteReading);
+  return branchHead(repository, trunk);
+}
+
 /**
  * The order may be given twice. Given again after the stream got in, it finds the commit in the
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
  * not in the trunk, the workspace was lost, and there is nothing to take there.
  */
-async function judgeStreamAgainstTrunk(
+async function findStreamBesideTrunk(
   integration: Integration,
   verified: CommitId,
   readRemote: typeof followRemoteOfProject,
-): Promise<StandingAgainstTrunk> {
+): Promise<StreamBesideTrunk | InTrunk> {
   const { repository, checkout } = integration;
   // The remote is read before the stream is judged against the trunk: what the owner or another
   // boros put there is then where a stream that was left behind goes, in one move and not two.
-  if (integration.remote)
-    await readRemote(integration.project, integration.remote, integration.remoteReading);
-  const trunk = await gitOutput(repository, ["rev-parse", branchRef(integration.trunk)]);
+  const trunk = await readTrunkUnderMove(integration, readRemote);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return { kind: "in_trunk", commit: verified };
     throw new Error(`The workspace of the stream ${integration.stream} is missing.`);
@@ -167,10 +197,21 @@ async function judgeStreamAgainstTrunk(
     await mustHoldItsWork(integration, head);
     return { kind: "in_trunk", commit: head };
   }
+  return { kind: "beside_trunk", trunk, head, checkout };
+}
+
+async function judgeStreamAgainstTrunk(
+  integration: Integration,
+  verified: CommitId,
+  readRemote: typeof followRemoteOfProject,
+): Promise<StandingAgainstTrunk> {
+  const standing = await findStreamBesideTrunk(integration, verified, readRemote);
+  if (standing.kind !== "beside_trunk") return standing;
+  const { trunk, head, checkout } = standing;
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
   if (head !== verified) return backToTheGates(integration, checkout, verified);
-  if (await isAncestor(repository, trunk, head)) return { kind: "on_top", trunk, checkout };
+  if (await isAncestor(integration.repository, trunk, head)) return { kind: "on_top", trunk, checkout };
   return { kind: "left_behind", checkout };
 }
 
@@ -186,11 +227,10 @@ async function rebaseStreamOnTrunk(
     integration.retries,
   );
   if (outcome.kind === "rebased") return backToTheGates(integration, checkout, verified);
-  const clashing = countAndNameClashingPaths(outcome.paths);
-  return { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) };
+  return answerClash(outcome.paths);
 }
 
-export async function integrateStream<Owed extends RoundOwed = never>(
+async function integrateStream<Owed extends RoundOwed = never>(
   integration: Integration,
   verified: CommitId,
   roundOwed?: Owed,
@@ -207,7 +247,7 @@ export async function integrateStream<Owed extends RoundOwed = never>(
   return rebaseStreamOnTrunk(integration, standing.checkout, verified);
 }
 
-export async function putStreamOnTopOfTrunk(
+async function putStreamOnTopOfTrunk(
   integration: Integration,
   verified: CommitId,
 ): Promise<PutOnTrunkOutcome> {
@@ -215,4 +255,41 @@ export async function putStreamOnTopOfTrunk(
   if (standing.kind === "on_top") return { kind: "on_top" };
   if (standing.kind === "left_behind") return rebaseStreamOnTrunk(integration, standing.checkout, verified);
   return standing;
+}
+
+function bindStreamToMove(integration: Integration, checkout: Bound, trunk: CommitId): StreamToMove {
+  const { repository, retries, leftovers } = integration;
+  return { repository, retries, branch: leftovers.branch, checkout, trunk };
+}
+
+async function putOwnCommitsOnTop(
+  integration: Integration,
+  verified: CommitId,
+  place: PlaceForStream,
+): Promise<PutOnTrunkOutcome> {
+  const standing = await findStreamBesideTrunk(integration, verified, readRemoteAndSendNothing);
+  if (standing.kind !== "beside_trunk") return standing;
+  const { checkout, trunk } = standing;
+  const onto = place.kind === "trunk" ? trunk : place.commit;
+  return putOwnCommitsOnPlace(bindStreamToMove(integration, checkout, trunk), { verified, place: onto });
+}
+
+async function takeStreamBack(integration: Integration): Promise<CommitId> {
+  const { checkout, stream } = integration;
+  if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
+  const trunk = await readTrunkUnderMove(integration, readRemoteAndSendNothing);
+  return takeStreamBackToOwnCommits(bindStreamToMove(integration, checkout, trunk));
+}
+
+export function answerMovesInTurn(moveInTurn: MoveInTurn): MovesOfStreams {
+  const enterTrunk: Workspaces["integrate"] = (project, stream, verified, roundOwed) =>
+    moveInTurn(project, stream, (integration) => integrateStream(integration, verified, roundOwed));
+  return {
+    integrate: enterTrunk,
+    putOnTopOfTrunk: (project, stream, verified) =>
+      moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified)),
+    putOwnCommitsOnTopOf: (project, stream, verified, place) =>
+      moveInTurn(project, stream, (integration) => putOwnCommitsOnTop(integration, verified, place)),
+    takeBackToOwnCommits: (project, stream) => moveInTurn(project, stream, takeStreamBack),
+  };
 }

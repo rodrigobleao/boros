@@ -42,6 +42,7 @@ describeWorkspaces("git worktrees of a project that is kept at a remote", async 
         return undefined;
       }
     },
+    readPatch: (patch) => readFileSync(patch, "utf8"),
     moveTrunk: async (path, content) => {
       await pushedElsewhere(folder, remote, path, content);
     },

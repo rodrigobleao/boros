@@ -18,6 +18,7 @@ export type WorkspacesUnderTest = {
   writeLink(folder: string, path: string, target: string): Awaitable<void>;
   /** What a file of such a folder says, or nothing when it is not there. */
   read(folder: string, path: string): Awaitable<string | undefined>;
+  readPatch(patch: string): Awaitable<string>;
   /** Other work enters the trunk: someone changes a file of the project, from somewhere else. */
   moveTrunk(path: string, content: string): Awaitable<void>;
   moveTrunkBackTo(commit: CommitId): Awaitable<void>;
@@ -37,6 +38,7 @@ export const STARTING_FILES = { "README.md": "A shop.\n", "prices.txt": "10\n" }
 
 export const first: StreamId = StreamIdSchema.parse("stream-1");
 export const second: StreamId = StreamIdSchema.parse("stream-2");
+export const third: StreamId = StreamIdSchema.parse("stream-3");
 
 /** The label of the seal that answers the nth ask of a stream, for its nth step. */
 export function labelOf(ask: number) {

@@ -11,6 +11,9 @@ export type PutOnTrunkOutcome =
   | ClashWithTrunk
   | { readonly kind: "in_trunk"; readonly commit: CommitId };
 
+export type PlaceForStream =
+  { readonly kind: "trunk" } | { readonly kind: "commit"; readonly commit: CommitId };
+
 export type RoundOwed = { readonly kind: "round_owed" };
 
 export type OrderToIntegrate<Owed extends RoundOwed> = readonly [
@@ -28,4 +31,11 @@ export type IntegrateStream = <Owed extends RoundOwed = never>(
 
 export interface WayOntoTrunk extends ReaderOfTrunk {
   putOnTopOfTrunk(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<PutOnTrunkOutcome>;
+  putOwnCommitsOnTopOf(
+    project: ProjectConfig,
+    stream: StreamId,
+    verified: CommitId,
+    place: PlaceForStream,
+  ): Promise<PutOnTrunkOutcome>;
+  takeBackToOwnCommits(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
 }

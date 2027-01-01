@@ -66,7 +66,7 @@ export class FakeWorld
   readonly memory = new MemoryWorkspaces();
   readonly trunkOffers = new MemoryTrunkOffers(this.memory.repository);
   /** The candidates that the rounds of gates took, and where each one went. */
-  readonly candidates = new FakeCandidates(this.log, this.opened);
+  readonly candidates = new FakeCandidates(this.log, this.opened, this.memory.ownChanges);
   /** Who each commit says did its work. */
   readonly madeBy: (string | undefined)[] = [];
   /** Every map that was asked for, as it was asked. A map that was made twice is here twice. */
@@ -149,7 +149,7 @@ export class FakeWorld
   keptCandidate = async (_project: ProjectConfig, stream: StreamId) => this.memory.keptCandidate(stream);
   renewCandidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
     this.memory.renewCandidate(stream, round);
-  added: Workspaces["added"] = async (_, stream, candidate) => this.memory.added(stream, candidate);
+  added = this.memory.ownChanges.added;
   pathsChangedBySeal: Workspaces["pathsChangedBySeal"] = async (_, stream, ask) =>
     this.memory.pathsChangedBySeal(stream, ask);
   stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (_, stream, judged, lines) =>
@@ -161,10 +161,8 @@ export class FakeWorld
     return this.memory.export(stream, candidate);
   };
   onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.repository.onTrunk(candidate);
-  hasFilesPassedByRemoteChecks: Workspaces["hasFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
-    this.memory.passedFiles.isSameAsPassedFiles(stream, commit);
-  keepFilesPassedByRemoteChecks: Workspaces["keepFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
-    this.memory.passedFiles.keepPassedCommit(stream, commit);
+  hasFilesPassedByRemoteChecks = this.memory.passedFiles.hasFilesPassedByRemoteChecks;
+  keepFilesPassedByRemoteChecks = this.memory.passedFiles.keepFilesPassedByRemoteChecks;
   trunkHead = async () => this.trunk;
   trunkFile: Workspaces["trunkFile"] = async (_, path, commit) => this.memory.trunkFile(path, commit);
   listFilesOfTrunk = this.memory.repository.listFilesOfTrunk;
@@ -173,7 +171,9 @@ export class FakeWorld
   listPathsChangedOnTrunk = this.memory.repository.listPathsChangedOnTrunk;
   compareWithTrunk = this.memory.compareWithTrunk;
   offerTrunk: Workspaces["offerTrunk"] = async (_, trunk, round) => this.trunkOffers.offerTrunk(trunk, round);
-  putOnTopOfTrunk = this.memory.putOnTopOfTrunk;
+  putOnTopOfTrunk = this.memory.wayOntoTrunk.putOnTopOfTrunk;
+  putOwnCommitsOnTopOf = this.memory.wayOntoTrunk.putOwnCommitsOnTopOf;
+  takeBackToOwnCommits = this.memory.wayOntoTrunk.takeBackToOwnCommits;
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);

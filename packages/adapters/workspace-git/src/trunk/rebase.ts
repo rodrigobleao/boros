@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import type { PutOnTrunkOutcome } from "@boros/application";
+import { type CommitId, CommitIdSchema, countAndNameClashingPaths } from "@boros/kernel";
 import { exportTree } from "../reading/export.ts";
 import {
   askGitAndRefuseCutAnswer,
@@ -58,6 +59,8 @@ type WrittenCommit = {
 };
 
 type Clashed = { readonly kind: "clashed"; readonly paths: readonly string[] };
+
+export type ClashWithTrunk = Extract<PutOnTrunkOutcome, { readonly kind: "conflict" }>;
 
 export async function mergedTree(
   cwd: string,
@@ -146,9 +149,10 @@ async function madeAgain(
   checkout: Bound,
   from: string,
   trunk: string,
+  place: string = trunk,
 ): Promise<{ readonly kind: "made"; readonly head: string } | Clashed> {
-  let onto = trunk;
-  let held = await outputInside(checkout, ["rev-parse", `${trunk}^{tree}`]);
+  let onto = place;
+  let held = await outputInside(checkout, ["rev-parse", `${place}^{tree}`]);
   for (const written of await listCommitsAsWritten(checkout, from, trunk)) {
     const { commit } = written;
     const ours = await outputInside(checkout, ["commit-tree", held, "-p", `${commit}^`, "-m", commit]);
@@ -205,6 +209,27 @@ export async function findTrunkCommitUnderOwnRebase(
     madeAgain(merging, verified, under),
   );
   return isDeepStrictEqual(again, { kind: "made", head }) ? CommitIdSchema.parse(under) : undefined;
+}
+
+export function answerClash(paths: readonly string[]): ClashWithTrunk {
+  const clashing = countAndNameClashingPaths(paths);
+  return { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) };
+}
+
+export async function makeOwnCommitsAgainOn(
+  checkout: Bound,
+  { own, since }: { readonly own: CommitId; readonly since: CommitId },
+  place: CommitId,
+): Promise<{ readonly kind: "made"; readonly head: CommitId } | ClashWithTrunk> {
+  // why: the folder holds the attributes of whatever is under the stream now, and the same commits must give the same commit on the same place; held by "merges by the attributes of its own commits, wherever it was before"
+  const made = await mergeByAttributesOfCommit(checkout, own, (merging) =>
+    madeAgain(merging, own, since, place),
+  );
+  if (made.kind === "made") return { kind: "made", head: CommitIdSchema.parse(made.head) };
+  // why: compared from where the two lines parted, a stream under it that left the trunk earlier would be told as clashing with what the trunk did since; held by "names only the files of its own commits in a clash with a stream that left the trunk earlier"
+  const placeOnSince = ["commit-tree", `${place}^{tree}`, "-p", since, "-m", place];
+  const ours = await outputInside(checkout, placeOnSince);
+  return answerClash(await findClashingPathsOfWholeWork(checkout, own, ours, made.paths));
 }
 
 /**

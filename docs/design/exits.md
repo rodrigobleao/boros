@@ -21,8 +21,8 @@ A file named without a folder is in `packages/application/src/` or one of its fo
 
 What a candidate adds.
 
-- The application reads no file, and is handed the patch as the name of one (`candidate.ts:15`), so a new answer of the port gives it the lines.
-- `Workspaces.added(project, stream, candidate)` answers what the candidate adds against where the stream left the trunk, between the same two commits as the patch (`patch.ts:44`).
+- The application reads no file, and is handed the patch as the name of one (`candidate.ts:11`), so a new answer of the port gives it the lines.
+- `Workspaces.added(project, stream, candidate)` answers what the candidate adds against the commit under the stream, between the same two commits as the patch (`patch.ts:42`): where it left the trunk, or the commit of another stream that it stands on.
 - It answers each line it adds with its file, named by the path as the tree has it or told as one whose name could not be read, and its number; for a link the one line is where it points, as the patch has it. Whether a path is a file or a link is `#1988`'s to add.
 - The git adapter reads the whole patch, however long; a line too long to check is named by the check, and never left out.
 - The fake and the git adapter pass the same cases of `describeWorkspaces` for it.

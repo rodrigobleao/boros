@@ -38,7 +38,7 @@ export async function forgetSealed(repository: string, branch: string): Promise<
 }
 
 export async function listCommitsMarkedByStream(checkout: Bound, trunk: string, stream: StreamId) {
-  const fork = await commitWhereCheckoutLeftTrunk(checkout, trunk);
+  const fork = await commitWhereCheckoutLeftTrunk(checkout, trunk, "HEAD");
   const listed = ["log", "--first-parent", COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, `${fork}..HEAD`];
   const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
   const marked = commits.flatMap((commit) => {

@@ -1,18 +1,17 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, WorkspaceRef, Workspaces } from "@boros/application";
-import type { CommitId, EffectId, StreamId } from "@boros/kernel";
-import { candidateOf, keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
+import type { CommitId, StreamId } from "@boros/kernel";
+import { keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
-import { bindIntegration, integrateStream, type MoveOfStream, putStreamOnTopOfTrunk } from "./integrate.ts";
+import { answerMovesInTurn, bindIntegration, type MoveOfStream } from "./integrate.ts";
 import { compareWithApprovedCommit } from "./reading/approved-change.ts";
 import { changeSince } from "./reading/changes.ts";
 import { exportOf, exportTree } from "./reading/export.ts";
 import { listFilesChangedSince } from "./reading/files-changed.ts";
 import { marksLeftIn } from "./reading/marks.ts";
 import { isTreeOfPassedFiles, keepPassedFiles } from "./reading/passed-files.ts";
-import { addedLinesOf, patchBeside, writePatch } from "./reading/patch.ts";
 import { keepReviewedCommit } from "./reading/reviewed.ts";
 import { trackedFiles } from "./reading/tracked.ts";
 import { sealStep } from "./seal/seal.ts";
@@ -25,6 +24,7 @@ import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
 import { answerFromHeldTrunk } from "./trunk/held-trunk.ts";
 import { offerTo, offerTrunkAnew } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
+import { listLinesAddedByStream, takeCandidateWithPatch } from "./trunk/own-change.ts";
 import { endMoveLeftHalfDone, forgetMarksNotCommitted, putWorkOnTrunk } from "./trunk/put-work-on-trunk.ts";
 import { REBASE_RETRIES, type Retries } from "./trunk/rebase.ts";
 import { followRemoteOfProject, REMOTE_RETRIES, type RemoteReading, remoteOf } from "./trunk/remote.ts";
@@ -200,7 +200,7 @@ export class GitWorkspaces implements Workspaces {
   }
 
   trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (project, stream, candidate) =>
-    commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project), candidate);
+    commitWhereCheckoutLeftTrunk(await this.existing(project, stream), trunkOf(project), candidate ?? "HEAD");
 
   streamHead: Workspaces["streamHead"] = (project, stream) =>
     this.repositoryReady(project).then(() => branchHead(project.repository, `${BRANCH_PREFIX}${stream}`));
@@ -210,13 +210,11 @@ export class GitWorkspaces implements Workspaces {
     return sealStep(await this.existing(project, stream), place, label);
   };
 
-  async candidate(project: ProjectConfig, stream: StreamId, round: EffectId) {
+  candidate: Workspaces["candidate"] = async (project, stream, round) => {
     const checkout = await this.existing(project, stream);
-    const commit = await candidateOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
-    const patch = patchBeside(exportOf(this.workspacesDir, stream));
-    await writePatch(checkout, commit, trunkOf(project), patch);
-    return { commit, patch };
-  }
+    const place = { checkout, project, branch: `${BRANCH_PREFIX}${stream}` };
+    return takeCandidateWithPatch(place, round, exportOf(this.workspacesDir, stream));
+  };
 
   keptCandidate: Workspaces["keptCandidate"] = async (project, stream) =>
     keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
@@ -224,8 +222,10 @@ export class GitWorkspaces implements Workspaces {
   renewCandidate: Workspaces["renewCandidate"] = async (project, stream, round) =>
     renewedOf(await this.existing(project, stream), project.repository, `${BRANCH_PREFIX}${stream}`, round);
 
-  added: Workspaces["added"] = async (project, stream, candidate) =>
-    addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
+  added: Workspaces["added"] = async (project, stream, candidate) => {
+    const checkout = await this.existing(project, stream);
+    return listLinesAddedByStream({ checkout, project, branch: `${BRANCH_PREFIX}${stream}` }, candidate);
+  };
 
   async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {
     const into = exportOf(this.workspacesDir, stream);
@@ -299,11 +299,11 @@ export class GitWorkspaces implements Workspaces {
       return move(bindIntegration({ project, stream, checkout, leftovers, retries, remoteReading }));
     });
   }
-
-  integrate: Workspaces["integrate"] = (project, stream, verified, roundOwed) =>
-    this.moveInTurn(project, stream, (integration) => integrateStream(integration, verified, roundOwed));
-  putOnTopOfTrunk: Workspaces["putOnTopOfTrunk"] = (project, stream, verified) =>
-    this.moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified));
+  private readonly moves = answerMovesInTurn((...order) => this.moveInTurn(...order));
+  integrate = this.moves.integrate;
+  putOnTopOfTrunk = this.moves.putOnTopOfTrunk;
+  putOwnCommitsOnTopOf = this.moves.putOwnCommitsOnTopOf;
+  takeBackToOwnCommits = this.moves.takeBackToOwnCommits;
 
   async shelve(project: ProjectConfig, stream: StreamId): Promise<void> {
     const { checkout, ...shelf } = await this.findAsLeft(project, stream);

@@ -59,7 +59,7 @@ export async function headOf(checkout: Bound): Promise<CommitId> {
 export async function commitWhereCheckoutLeftTrunk(
   checkout: Bound,
   trunk: string,
-  commit = "HEAD",
+  commit: string,
 ): Promise<CommitId> {
   return CommitIdSchema.parse(await outputInside(checkout, ["merge-base", commit, trunk]));
 }

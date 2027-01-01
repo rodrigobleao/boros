@@ -8,10 +8,6 @@ import type { CommitId } from "@boros/kernel";
 export type Candidate = {
   /** The commit that holds it. It is part of no branch: the repository keeps it under a name of its own. */
   readonly commit: CommitId;
-  /**
-   * The file that holds what that commit changes compared with where the stream left the trunk. It
-   * is a patch, as `git diff` prints one.
-   */
   readonly patch: string;
 };
 

@@ -51,6 +51,16 @@ export function compareLinesOfTexts(beforeText: string, afterText: string): Line
   return { added, removed: moves.filter(({ kind }) => kind === "removed").length };
 }
 
+export function listLinesWithMarks(beforeText: string, afterText: string): string[] {
+  const before = linesWithEndsOf(beforeText);
+  const after = linesWithEndsOf(afterText);
+  const marks = { kept: " ", removed: "-", added: "+" };
+  return listMovesBetween(before, after).map(({ kind, from, to }) => {
+    const line = (kind === "added" ? after[to] : before[from]) ?? "";
+    return `${marks[kind]}${line.replace(/\n$/, "")}`;
+  });
+}
+
 export function listChangedLinesOfTexts(beforeText: string, afterText: string): LineOfChange[] {
   const before = linesWithEndsOf(beforeText);
   const after = linesWithEndsOf(afterText);

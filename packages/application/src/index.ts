@@ -143,7 +143,7 @@ export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./mer
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
 export type { ComparisonWithTrunk, EntryOfTrunk, FileMove, FilesOfTrunk } from "./merge/reader-of-trunk.ts";
-export type { ClashWithTrunk, PutOnTrunkOutcome, RebasedStream, RoundOwed } from "./merge/way-onto-trunk.ts";
+export type { PlaceForStream, PutOnTrunkOutcome, RebasedStream, RoundOwed } from "./merge/way-onto-trunk.ts";
 export {
   listWhatWaitsForOwner,
   listWhatWaitsInEveryProject,

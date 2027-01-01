@@ -15,9 +15,10 @@ copy of the files and no history. And nothing made wrong changes on purpose.
 ## Decision
 
 - **Every gate of a stream is told what the stream changes.** The variable `BOROS_PATCH` names a file
-  that holds the change against where the stream left the trunk, as sealing would commit it now, in the
-  form that `git diff` prints. The file is written again before every round. A gate reads it and cannot
-  write it, in the sandbox and in a container, and no variable of the project can name another file.
+  that holds the change against where the stream left the trunk, or against the commit of another stream
+  that it was put on, as sealing would commit it now, in the form that `git diff` prints. The file is
+  written again before every round. A gate reads it and cannot write it, in the sandbox and in a
+  container, and no variable of the project can name another file.
 - **Trying a change wrong is a gate of the project, not a state of the stream.** The kernel has no word
   for it. A refusal comes back to the agent as the refusal of any gate does, with the end of what the
   gate printed. A project in another language brings its own tool and reads the same file.

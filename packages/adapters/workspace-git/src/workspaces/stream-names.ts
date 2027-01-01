@@ -3,10 +3,11 @@ import { sealedRef } from "../candidate/mark-of-seal.ts";
 import { shelfRef } from "../candidate/shelf.ts";
 import { passedFilesRef } from "../reading/passed-files.ts";
 import { branchRef } from "../shared/git.ts";
+import { ownWorkRef } from "../trunk/heads-of-own-work.ts";
 import { moveRef } from "../trunk/put-work-on-trunk.ts";
 import { keptOf } from "../trunk/replant.ts";
 
 export function namesKeptOfStream(branch: string): string[] {
-  const namesOf = [moveRef, shelfRef, candidateRef, sealedRef, keptOf, passedFilesRef, branchRef];
+  const namesOf = [moveRef, ownWorkRef, shelfRef, candidateRef, sealedRef, keptOf, passedFilesRef, branchRef];
   return namesOf.map((nameOf) => nameOf(branch));
 }

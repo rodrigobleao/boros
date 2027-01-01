@@ -1,5 +1,5 @@
-import type { AddedLine, CommitId, EffectId, NamedLine, StreamId } from "@boros/kernel";
-import type { PutOnTrunkOutcome, RoundOwed, WayOntoTrunk } from "../merge/way-onto-trunk.ts";
+import type { CommitId, EffectId, NamedLine, StreamId } from "@boros/kernel";
+import type { RoundOwed } from "../merge/way-onto-trunk.ts";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef, Workspaces } from "../ports.ts";
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
@@ -7,9 +7,11 @@ import { listFilesAsMap } from "./memory-code-map.ts";
 import { compareStreamsWithTrunkInMemory } from "./memory-comparison-with-trunk.ts";
 import { putFileInFolder, takeFileFromFolder } from "./memory-file-modes.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
+import { MemoryOwnChanges } from "./memory-own-changes.ts";
+import type { HeadsOfOwnWork } from "./memory-own-commits.ts";
 import { listMarkedInCommits, putWorkOnTrunkInMemory, replantInMemory } from "./memory-put-on-trunk.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
-import { putBranchOnTrunkInMemory } from "./memory-trunk-entry.ts";
+import { answerWayOntoTrunkInMemory } from "./memory-way-onto-trunk.ts";
 import { listPathsOfSealInMemory } from "./paths-of-seal.ts";
 import { findStepsBehindLinesInMemory } from "./steps-behind-lines.ts";
 
@@ -29,6 +31,7 @@ type Workspace = {
   shelf?: Files | undefined;
   readonly steps: Map<CommitId, number | undefined>;
   readonly asks: Map<CommitId, number | undefined>;
+  readonly headsOfOwnWork: HeadsOfOwnWork;
   messageOfLastSeal?: string;
 };
 
@@ -49,6 +52,16 @@ export class MemoryWorkspaces {
   readonly compareWithTrunk = compareStreamsWithTrunkInMemory(this.repository, this.streams, (stream) =>
     this.heldIn(MemoryWorkspaces.refOf(stream).path),
   );
+
+  readonly ownChanges = new MemoryOwnChanges(
+    this.repository,
+    (stream) => this.existing(stream).headsOfOwnWork,
+  );
+
+  readonly wayOntoTrunk = answerWayOntoTrunkInMemory(this.repository, {
+    findBranch: (stream) => this.found(stream),
+    holdCommit: (stream, commit) => this.hold(stream, this.repository.filesOf(commit)),
+  });
 
   private static refOf(stream: StreamId): WorkspaceRef {
     return { stream, path: `memory://${stream}` };
@@ -131,7 +144,7 @@ export class MemoryWorkspaces {
     const found = this.found(stream);
     if (found) return found;
     const { trunk } = this.repository;
-    const created = { head: trunk, marked: [], steps: new Map(), asks: new Map() };
+    const created = { head: trunk, marked: [], steps: new Map(), asks: new Map(), headsOfOwnWork: new Map() };
     this.streams.set(stream, created);
     this.hold(stream, this.repository.filesOf(trunk));
     return created;
@@ -208,11 +221,6 @@ export class MemoryWorkspaces {
     return this.takenBy(stream, round, () => this.keptFiles(stream));
   }
 
-  added(stream: StreamId, candidate: CommitId): AddedLine[] {
-    this.existing(stream);
-    return this.repository.addedSince(candidate);
-  }
-
   export(stream: StreamId, candidate: CommitId): string {
     const into = MemoryWorkspaces.folderOfCopy(stream);
     this.folders.set(into, this.repository.filesOf(candidate));
@@ -282,7 +290,7 @@ export class MemoryWorkspaces {
   }
 
   integrate<Owed extends RoundOwed>(stream: StreamId, verified: CommitId, roundOwed?: Owed) {
-    const outcome = this.moveBranchOnTrunk(stream, verified);
+    const outcome = this.wayOntoTrunk.moveBranchOnTrunk(stream, verified);
     if (outcome.kind === "rebased" || outcome.kind === "conflict") return outcome;
     const havePassed = this.passedFiles.isSameAsPassedFiles(stream, verified);
     if (outcome.kind === "on_top" && roundOwed && !havePassed) return roundOwed;
@@ -290,19 +298,5 @@ export class MemoryWorkspaces {
     this.discard(stream);
     const commit = outcome.kind === "in_trunk" ? outcome.commit : verified;
     return { kind: "merged" as const, commit };
-  }
-
-  putOnTopOfTrunk: WayOntoTrunk["putOnTopOfTrunk"] = async (_, stream, verified) =>
-    this.moveBranchOnTrunk(stream, verified);
-
-  private moveBranchOnTrunk(stream: StreamId, verified: CommitId): PutOnTrunkOutcome {
-    const { repository } = this;
-    const workspace = this.found(stream);
-    if (!workspace && repository.isAncestor(verified, repository.trunk))
-      return { kind: "in_trunk", commit: verified };
-    const branch = workspace ?? this.existing(stream);
-    const outcome = putBranchOnTrunkInMemory(repository, branch, verified);
-    this.hold(stream, repository.filesOf(branch.head));
-    return outcome;
   }
 }

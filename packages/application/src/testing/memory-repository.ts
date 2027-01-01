@@ -9,6 +9,7 @@ import {
 } from "@boros/kernel";
 import type { ReaderOfTrunk } from "../merge/reader-of-trunk.ts";
 import type { RebasedStream } from "../merge/way-onto-trunk.ts";
+import type { Workspaces } from "../ports.ts";
 import { compareLinesOfTexts } from "./line-diff.ts";
 import { answerFilesOfTrunkInMemory, answerMovesInMemory } from "./memory-files-of-trunk.ts";
 
@@ -20,7 +21,7 @@ type Commit = { readonly files: Files; readonly line: readonly CommitId[]; reado
 
 type ReplayedCommit = { readonly was: CommitId; readonly made: CommitId };
 
-type Replay =
+export type Replay =
   | { readonly kind: "replayed"; readonly commits: readonly ReplayedCommit[] }
   | Extract<IntegrationOutcome, { readonly kind: "conflict" }>;
 
@@ -74,6 +75,7 @@ export class MemoryRepository {
   /** The commit made of each candidate on each trunk, so that it is the same one when asked again, as git's is. */
   private readonly onTrunks = new Map<string, CommitId>();
   private readonly firstMadeAs = new Map<CommitId, CommitId>();
+  private readonly madeAgain = new Map<string, CommitId>();
   /** The commit that the trunk is at. The first one holds no file. */
   trunk: CommitId = this.commit(new Map());
 
@@ -142,8 +144,14 @@ export class MemoryRepository {
 
   /** Where the line of a commit left the trunk: the newest commit that both grew from. */
   forkOf(commit: CommitId): CommitId {
-    const ofTrunk = this.known(this.trunk).line;
-    return this.known(commit).line.reduce((fork, each, at) => (ofTrunk[at] === each ? each : fork));
+    return this.findNewestCommitUnder(commit, []);
+  }
+
+  findNewestCommitUnder(commit: CommitId, placesOnOthers: readonly CommitId[]): CommitId {
+    const lines = [this.trunk, ...placesOnOthers].map((place) => this.lineOf(place));
+    return this.lineOf(commit).reduce((under, each) =>
+      lines.some((line) => line.includes(each)) ? each : under,
+    );
   }
 
   /** What a commit changed since its line left the trunk, whatever the trunk did since. */
@@ -151,8 +159,8 @@ export class MemoryRepository {
     return changeBetween(this.filesOf(this.forkOf(head)), this.filesOf(head));
   }
 
-  addedSince(head: CommitId): AddedLine[] {
-    const before = this.filesOf(this.forkOf(head));
+  addedSince(under: CommitId, head: CommitId): AddedLine[] {
+    const before = this.filesOf(under);
     const after = this.filesOf(head);
     const paths = changeBetween(before, after).paths;
     return paths.flatMap((path) =>
@@ -173,24 +181,37 @@ export class MemoryRepository {
    * commit changed since it left it. A file that the trunk changed too holds both versions, between
    * the marks that git writes, and is named among the ones that clash.
    */
-  onTop(work: CommitId): { files: Files; clashing: string[] } {
-    return putChangeOnTopOf(this.filesOf(this.trunk), this.filesOf(this.forkOf(work)), this.filesOf(work));
+  onTop(work: CommitId, since = this.forkOf(work), place = this.trunk): { files: Files; clashing: string[] } {
+    return putChangeOnTopOf(this.filesOf(place), this.filesOf(since), this.filesOf(work));
   }
 
-  replayOnTrunk(head: CommitId): Replay {
+  private makeCommitAgain(was: CommitId, files: Files, onto: CommitId): CommitId {
+    const first = this.firstMadeAs.get(was) ?? was;
+    const key = `${first} on ${onto}`;
+    const isAlreadyThere = this.lineOf(first).at(-2) === onto;
+    const made = isAlreadyThere
+      ? first
+      : (this.madeAgain.get(key) ?? this.commit(files, onto, this.titleOf(was)));
+    this.madeAgain.set(key, made);
+    if (made !== first) this.firstMadeAs.set(made, first);
+    return made;
+  }
+
+  replayOnTrunk = (head: CommitId): Replay => this.replayOn(this.trunk, head, this.forkOf(head));
+
+  replayOn(place: CommitId, head: CommitId, since: CommitId): Replay {
     const line = this.lineOf(head);
-    let before = this.forkOf(head);
-    let onto = this.trunk;
+    let before = since;
+    let onto = place;
     const replayed: ReplayedCommit[] = [];
     for (const was of line.slice(line.indexOf(before) + 1)) {
       const onTop = putChangeOnTopOf(this.filesOf(onto), this.filesOf(before), this.filesOf(was));
       if (onTop.clashing.length > 0) {
-        const ofWholeWork = this.onTop(head).clashing;
+        const ofWholeWork = this.onTop(head, since, place).clashing;
         const paths = ofWholeWork.length > 0 ? ofWholeWork : onTop.clashing;
         return { kind: "conflict", clashing: countAndNameClashingPaths(paths) };
       }
-      onto = this.commit(onTop.files, onto, this.titleOf(was));
-      this.firstMadeAs.set(onto, this.firstMadeAs.get(was) ?? was);
+      onto = this.makeCommitAgain(was, onTop.files, onto);
       replayed.push({ was, made: onto });
       before = was;
     }
@@ -232,13 +253,16 @@ export class MemoryPassedFiles {
     this.repository = repository;
   }
 
+  hasFilesPassedByRemoteChecks: Workspaces["hasFilesPassedByRemoteChecks"] = async (_, stream, commit) =>
+    this.isSameAsPassedFiles(stream, commit);
+
+  keepFilesPassedByRemoteChecks: Workspaces["keepFilesPassedByRemoteChecks"] = async (_, stream, commit) => {
+    this.passedCommits.set(stream, commit);
+  };
+
   isSameAsPassedFiles(stream: StreamId, commit: CommitId): boolean {
     const passed = this.passedCommits.get(stream);
     return passed !== undefined && this.repository.holdSameFiles(passed, commit);
-  }
-
-  keepPassedCommit(stream: StreamId, commit: CommitId): void {
-    this.passedCommits.set(stream, commit);
   }
 
   forgetPassedCommit(stream: StreamId): void {

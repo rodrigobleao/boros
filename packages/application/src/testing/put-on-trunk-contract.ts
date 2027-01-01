@@ -1,5 +1,6 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { describePuttingOwnCommits } from "./own-commits-contract.ts";
 import { describePuttingWorkOnTrunk } from "./work-on-trunk-contract.ts";
 import {
   first,
@@ -134,6 +135,7 @@ export function describePuttingOnTrunk(name: string, make: MakeWorkspaces): void
 
   describeStreamsInTheTrunkAlready(name, make);
   describeFoldersOfStreamsPutThere(name, make);
+  describePuttingOwnCommits(name, make);
 }
 
 function describeStreamsInTheTrunkAlready(name: string, make: MakeWorkspaces): void {

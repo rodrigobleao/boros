@@ -1617,8 +1617,12 @@ Under a pause nothing of the project goes on, whatever a drain of the other scop
 ## A gate that judges the change
 
 Every gate of a stream is told what the stream changes, but for one whose request says that nothing holds it.
-The variable `BOROS_PATCH` names a file that holds what the candidate of the round changes against where the stream left the trunk: a patch, as `git diff` prints one.
-It is written again for each round of gates.
+The variable `BOROS_PATCH` names a file that holds what the candidate of the round changes against the commit under the stream: a patch, as `git diff` prints one.
+That commit is where the stream left the trunk or, for a stream that boros put on top of another that is not in the trunk, the commit of the other that it stands on, so no stream is judged by the lines of another.
+The git adapter finds it from the candidate, the trunk and the places that it kept of the stream, and no caller says it: it is the nearest of them under the candidate, so a stream that was put elsewhere, or taken back, is compared with what is under it then.
+Once the other is in the trunk, its commit is where the stream left the trunk, and the patch stays the same.
+The lines that `added` answers, in which boros looks for a key, are read from the same comparison, while `trunkCommitUnder` goes on answering the commit of the trunk.
+The file is written again for each round of gates, whole and in one move, from two commits: what is written in the workspace after the candidate was taken is not in it.
 A gate reads it and cannot write it, and in a container it is the one thing of the machine that a gate gets besides the files.
 So a gate may judge the lines that changed, and leave the rest of the project alone.
 
@@ -2052,7 +2056,7 @@ A stream enters by a push that the remote takes only when the commit grew from w
 When someone else got there first, the stream goes on top of their work and back to the gates, as it does when the trunk moves here.
 boros keeps how far it knows the branch of the remote to have gone, moved when it reads the remote and when the remote takes a commit of boros.
 A trunk that is ahead of the remote is sent there, unless the remote is behind that point: then the owner moved the branch back, as to force out a bad commit, and the trunk of boros follows it back instead, which is told as a trouble once.
-Only `putOnTopOfTrunk` leaves such a trunk unsent: it judges the stream against the trunk that is here, and the next order that reads the remote sends it.
+Only `putOnTopOfTrunk`, `putOwnCommitsOnTopOf` and `takeBackToOwnCommits` leave such a trunk unsent: each judges the stream against the trunk that is here, and the next order that reads the remote sends it.
 The secret of the remote is handed to git by a program that the project names, and is written nowhere.
 A git that reaches the remote may use the protocol of its address and no other, and every other git of the adapter may use none.
 Record 0021 says why.
@@ -3076,6 +3080,19 @@ Everything boros knows is in the store, so the process may be killed and started
   Nothing a git that was left behind does can then put the branch where no boros meant it to be, and there is nothing half done to give up.
   The answer `rebased`, and `StreamRebased` in the log, name in `onto` the trunk commit under the new head only when making the commits of the verified commit again on that trunk commit gives exactly that head: `onto` promises that boros made the head, and it is left out for a branch that something else moved, for a commit added on top or put in its place, and whenever this is in doubt, as when the trunk was moved back since.
 
+- A stream can be put on top of another that is not in the trunk yet, with `putOwnCommitsOnTopOf`, which names a commit or the trunk, and `takeBackToOwnCommits` gives it back the commit it had before, with its folder.
+  Only its own commits go: those that its branch had before it was ever put on another stream, so none of them is of a stream that was under it, wherever it goes next.
+  They are made again beside the branch by the attributes of those commits alone, so the same commits on the same place are the same commit, and the branch goes to them in one move, as above.
+  The answer is `on_top` whenever the branch ends at the verified head, and `rebased` names in `onto` the commit under the new head, which may be of another stream, only when the verified commit is one of the heads that this same work had.
+
+- The heads that the work of a stream had are kept in one commit under `refs/boros/own-work/`, each that stands on another stream with the commit under it, the own commits it is made of and where those begin.
+  That name is written before the branch moves and only if it is as it was read, so a boros that dies between the two finds the own commits of either head.
+  What stood on another stream is forgotten there last, once the folder follows, when the stream was taken back or was put on a commit that the trunk holds: it is a branch like any other then, and so is one whose other stream entered meanwhile.
+  Taking back changes nothing of a branch like any other, not even loose work.
+
+- A commit that boros did not put there, on top of another stream that is not in the trunk, makes both orders fail with the branch left where it is: the work on it would be lost or taken for that of the other.
+  So a stream is taken back before anything is sealed on it.
+
 - What a stream holds is read from its branch, never from where its folder is.
   Only the paths that a stream changed, which the comparison with the trunk tells, are read from both and from the shelf, and nothing is brought back or moved for it.
   The folder is made to follow the branch, and a stream goes back to the gates only when its folder holds the commit of its branch and nothing else, since the gates read the folder and the trunk takes the commit.
@@ -3210,6 +3227,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the workspaces: `describeWorkspaces`
   Its part `describePuttingOnTrunk` holds `putOnTopOfTrunk`, which reads the trunk from the remote and puts the branch of a stream on top of it without entering: the trunk stays where the remote has it, the workspace stays with the stream, and nothing is sent to the remote or withdrawn from it.
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
+  Its part `describePuttingOwnCommits` holds `putOwnCommitsOnTopOf` and `takeBackToOwnCommits`, which put a stream on another and take it back; they read the trunk from the remote, enter nothing and send nothing, and no use case calls them yet.
+  Its part `describeOwnChangeToldToGates` holds what the patch and `added` tell of a stream that stands on another.
   Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
   Its part `describeRoundOwedBeforeTrunk` holds the order that lets a stream in only when its very files passed.
   Its part `describeReadingTheTrunk` holds `listFilesOfTrunk` and `listMovesOldestFirst`, which say from the repository of boros alone, with no remote read and no workspace, which files a commit holds and where files moved in the history that the trunk took; a git that fails is a failure there and never an empty list, and no use case calls them yet.

@@ -1,5 +1,6 @@
 import type { CommitId, EffectId, StreamId } from "@boros/kernel";
 import type { Candidate } from "../gates/candidate.ts";
+import type { MemoryOwnChanges } from "./memory-own-changes.ts";
 
 /**
  * The candidates of a world in memory: the ones that its rounds of gates took, and where each one
@@ -13,11 +14,13 @@ export class FakeCandidates {
   readonly offered: CommitId[] = [];
   private readonly log: string[];
   private readonly opened: string[];
+  private readonly ownChanges: MemoryOwnChanges;
 
   /** `log` and `opened` are the ones of the world: what is done here is written down there as well. */
-  constructor(log: string[], opened: string[]) {
+  constructor(log: string[], opened: string[], ownChanges: MemoryOwnChanges) {
     this.log = log;
     this.opened = opened;
+    this.ownChanges = ownChanges;
   }
 
   /**
@@ -27,11 +30,11 @@ export class FakeCandidates {
    */
   taking(stream: StreamId, round: EffectId, commit: CommitId): Candidate {
     const kept = this.taken.find((each) => each.commit === commit);
-    if (kept) return kept;
+    if (kept) return this.ownChanges.writePatch(stream, kept);
     const runs = this.log.filter((line) => line.startsWith(`run ${stream} `)).length;
     const taken = { round, commit, patch: `memory://${stream}/patch-after-${runs}-runs` };
     this.taken.push(taken);
-    return taken;
+    return this.ownChanges.writePatch(stream, taken);
   }
 
   copied(stream: StreamId, candidate: CommitId): void {

@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { CommitIdSchema, EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitWorkspaces } from "../git-workspaces.ts";
 import { gitOutput } from "../shared/git.ts";
@@ -20,6 +20,7 @@ const label = { ask: 1, step: 0, attempt: 1, title: "Add a file" };
 const BRANCH = "refs/heads/boros/stream-1";
 const EVERY_NAME = [
   "refs/boros/candidate/boros/stream-1",
+  "refs/boros/own-work/boros/stream-1",
   "refs/boros/passed/boros/stream-1",
   "refs/boros/replanted/boros/stream-1",
   "refs/boros/sealed/boros/stream-1",
@@ -53,12 +54,19 @@ function everythingLeft() {
   return streamsLeftIn(join(folder, "workspaces"), repository);
 }
 
+async function putOnOtherAndBack(boros: GitWorkspaces, verified: CommitId): Promise<void> {
+  const start = ["refs/heads/main^{tree}", "-p", "refs/heads/main", "-m", "Work of another stream"];
+  const commit = CommitIdSchema.parse(await gitOutput(repository, ["commit-tree", ...start]));
+  await boros.putOwnCommitsOnTopOf(project, first, verified, { kind: "commit", commit });
+  await boros.takeBackToOwnCommits(project, first);
+}
+
 async function leaveEverythingOfStream(): Promise<void> {
   const boros = nextBoros();
   await boros.prepare(project, first);
   writeFileSync(join(path, "model.txt"), "a book\n");
   await boros.seal(project, first, label);
-  await boros.seal(project, first, { ...label, ask: 2, step: 1 });
+  await putOnOtherAndBack(boros, await boros.seal(project, first, { ...label, ask: 2, step: 1 }));
   await boros.replant(project, first);
   const { commit } = await boros.candidate(project, first, EffectIdSchema.parse("round-1"));
   await boros.export(project, first, commit);

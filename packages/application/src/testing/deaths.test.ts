@@ -62,6 +62,18 @@ const counted: [string, Call][] = [
     "putting a stream on top of the trunk",
     (app) => app.workspaces.putOnTopOfTrunk(TEST_PROJECT, stream, app.world.trunk),
   ],
+  [
+    "putting the own commits of a stream on top of a commit",
+    (app) =>
+      app.workspaces.putOwnCommitsOnTopOf(TEST_PROJECT, stream, app.world.trunk, {
+        kind: "commit",
+        commit: app.world.trunk,
+      }),
+  ],
+  [
+    "taking a stream back to its own commits",
+    (app) => app.workspaces.takeBackToOwnCommits(TEST_PROJECT, stream),
+  ],
   ["entering the trunk", (app) => app.workspaces.integrate(TEST_PROJECT, stream, app.world.trunk)],
   ["shelving a workspace", (app) => app.workspaces.shelve(TEST_PROJECT, stream)],
   ["running the gates", (app) => app.gates.runRound(gatesOf(app))],
