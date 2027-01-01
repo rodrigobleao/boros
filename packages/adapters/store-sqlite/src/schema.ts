@@ -222,6 +222,15 @@ export const A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT = `
 alter table effects add column forge_silence text;
 `;
 
+export const THE_ENTRY_BATCHES = `
+create table entry_batches (
+  organization text not null,
+  project text not null,
+  body text not null,
+  primary key (organization, project)
+) strict;
+`;
+
 export const MIGRATIONS: readonly string[] = [
   FIRST_TABLES,
   WHO_ASKED_WHAT,
@@ -240,6 +249,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_FACTS_OF_PLACES,
   THE_INTERVIEWS,
   A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT,
+  THE_ENTRY_BATCHES,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

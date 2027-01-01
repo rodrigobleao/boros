@@ -2696,7 +2696,7 @@ Nothing calls them yet, so a version that changed the tables is still not put ba
 - **What a way back would lose.**
   It is what the database holds and the copy does not, in words for the owner: the requests and the orders, the events of each stream, the effects that were carried out, the looks, the moves and the refusals of other updates, the stops of a queue, the checks on a trunk, the orders to drain and to pause, and each run, answer and acceptance of an interview, named by its interview and its project and never by what it holds.
   `packages/adapters/store-sqlite/src/answers-for-tables.ts` says of every table whether its rows count, and a test fails when a table has no answer there.
-  The starts of boros, the open troubles, the list of open streams and the facts of the places do not count, and neither does the refusal of the update that is given up.
+  The starts of boros, the open troubles, the list of open streams, the facts of the places and what is known of the streams that enter together do not count, and neither does the refusal of the update that is given up.
   An older boros may ask it of a newer database: what is in a table or a column that it does not know, and a table that it cannot read, is named as such.
 
 - **How the copy is put in place.**
@@ -2725,7 +2725,7 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps eight more things beside the log, which the log does not say.
+It keeps nine more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -2774,6 +2774,10 @@ The entry names no folder of a run, so an answer is read from the database alone
 It is read by a schema of its own, which holds no text to a length and no list to a count, so a boros with smaller limits still reads it.
 An acceptance is an entry beside the answer, which stays as it was, and one of an answer that is not kept records nothing.
 An answer or an acceptance that cannot be read is told as one that cannot be read, never as none, since an answer taken for not accepted would be accepted twice; a run that cannot be read is left out, and the others are given.
+The ninth is what is known of the streams that enter the trunk of a project together, in a table of its own, `entry_batches`, in the shape of `KnownOfEntryBatchSchema` of the kernel: at most one record for each project, which the next one replaces.
+It holds which streams stand together and how many the next batch may have, also after a round refused the batch, which the log of no stream says, since nothing is charged to any.
+One that cannot be read is as one that was never kept: the batch is gathered again from the first of the line, so no pass fails for it.
+Nothing writes it yet.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

@@ -14,6 +14,7 @@ import { START_OF_LOG } from "../log/cursor.ts";
 import type { Awaitable, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
 import { describeChecksOnTrunk } from "./store-checks-on-trunk-contract.ts";
 import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
+import { describeEntryBatches } from "./store-entry-batches-contract.ts";
 import { describeInstallationRecords } from "./store-installation-contract.ts";
 import { describeInterviews } from "./store-interviews-contract.ts";
 import { describeKeptPlaces } from "./store-kept-places-contract.ts";
@@ -102,6 +103,7 @@ export function describeWorkStore(
     describeInstallationRecords,
     describeQueueStops,
     describeChecksOnTrunk,
+    describeEntryBatches,
     describeOpenTroubles,
     describeOrdersToHoldBack,
     describeKeptPlaces,

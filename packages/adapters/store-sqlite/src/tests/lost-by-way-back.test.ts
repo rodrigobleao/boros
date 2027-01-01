@@ -67,17 +67,25 @@ describe("the tables of the store", () => {
           why: "the facts of the places are readings of the machine, which it soon gives again",
         },
       ],
+      [
+        "entry_batches",
+        {
+          counts: false,
+          why: "a batch of streams that is not known is only gathered again, from the first of the line",
+        },
+      ],
     ]);
   });
 });
 
 describe("what a way back would lose", () => {
-  it("is nothing for a version that only started, and told its troubles, its places and which streams are open", async () => {
+  it("is nothing for a version that only started, and told its troubles, its places, which streams are open and which enter together", async () => {
     const lost = await lostAfter(`
       ${record("started", null, { kind: "started", version: "0.6.0", at: 3 })}
       insert into open_troubles (about, place, kind, words, since) values ('the disk', 0, 'k', 'short', 1);
       update streams set open = 0;
       insert into facts_of_places (fact, body) values ('open_places', '{}');
+      insert into entry_batches (organization, project, body) values ('acme', 'shop', '{}');
       update effects set failures = 1, retry_at = 9 where id = 'waits';
       insert into effects (id, stream, origin, body) values ('waits-too', 'kept', '{}', '{"kind":"RunGates"}');
     `);

@@ -29,6 +29,7 @@ import type { QueueStop } from "../queue/queue-stop.ts";
 import { type Look, LookSchema } from "../reports/look.ts";
 import type { InterviewEntry } from "../requests/interview-home.ts";
 import { keepChecksOnTrunkIn } from "./memory-checks-on-trunk.ts";
+import { type EntryBatchOfProject, keepEntryBatchesInMemory } from "./memory-entry-batches.ts";
 import { keepInterviewsIn } from "./memory-interviews.ts";
 import { type FactsOfPlaces, keepFactsOfPlacesIn } from "./memory-kept-places.ts";
 import { keepOpenTroublesIn, type PlacedTrouble } from "./memory-open-troubles.ts";
@@ -54,6 +55,7 @@ type Tables = {
   installation: InstallationRecord[];
   queueStops: readonly QueueStop[];
   checksOnTrunk: readonly CheckOnTrunk[];
+  entryBatches: readonly EntryBatchOfProject[];
   openTroubles: readonly PlacedTrouble[];
   ordersToHoldBack: readonly KeptOrder[];
   factsOfPlaces: FactsOfPlaces;
@@ -70,6 +72,7 @@ function copyOf(tables: Tables): Tables {
     installation: [...tables.installation],
     queueStops: tables.queueStops,
     checksOnTrunk: tables.checksOnTrunk,
+    entryBatches: tables.entryBatches,
     openTroubles: tables.openTroubles,
     ordersToHoldBack: tables.ordersToHoldBack,
     factsOfPlaces: tables.factsOfPlaces,
@@ -225,6 +228,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     refusalOfUpdateTo: (tried) => readRefusalOfUpdateTo(tried, draft.installation),
     ...keepQueueStopsIn(draft),
     ...keepChecksOnTrunkIn(draft),
+    ...keepEntryBatchesInMemory(draft),
     ...keepOpenTroublesIn(draft),
     ...keepOrdersToHoldBackIn(draft),
     ...keepFactsOfPlacesIn(draft),
@@ -246,6 +250,7 @@ export class MemoryStore implements WorkStore {
     installation: [],
     queueStops: [],
     checksOnTrunk: [],
+    entryBatches: [],
     openTroubles: [],
     ordersToHoldBack: [],
     factsOfPlaces: {},

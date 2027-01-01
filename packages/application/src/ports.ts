@@ -23,7 +23,7 @@ import type { EnderOfProcessesLeft, EnderOfWorkForNow } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
-import type { CheckOnTrunkKeeper, ForgeSilence, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
+import type { ForgeSilence, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
 import type { Examinable } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationKeeper } from "./installation/installation-keeper.ts";
@@ -34,8 +34,8 @@ import type { ChangeRecords } from "./merge/change-record.ts";
 import type { IntegrateStream, WayOntoTrunk } from "./merge/way-onto-trunk.ts";
 import type { DrainEndedNotice } from "./orders/drain-notice.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
-import type { QueueStopKeeper } from "./queue/queue-stop.ts";
 import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
+import type { KeeperOfRecordsOfProject } from "./queue/records-of-project.ts";
 import type { RehearsalTurns } from "./queue/rehearsal.ts";
 import type { Look } from "./reports/look.ts";
 import type { Notice } from "./reports/notice.ts";
@@ -107,8 +107,7 @@ export type Awaitable<Value> = Value | Promise<Value>;
 /** What the application may do to the store inside one transaction. */
 export interface WorkTransaction
   extends InstallationKeeper,
-    QueueStopKeeper,
-    CheckOnTrunkKeeper,
+    KeeperOfRecordsOfProject,
     OpenTroubleKeeper,
     KeeperOfWhatOwnerAsked {
   hasCommand(id: CommandId): Awaitable<boolean>;

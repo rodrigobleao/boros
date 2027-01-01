@@ -223,4 +223,11 @@ export const ANSWER_FOR_EACH_TABLE: ReadonlyMap<string, AnswerForTable> = new Ma
       describe: (rows) => rows.map(describeEntryOfInterview),
     },
   ],
+  [
+    "entry_batches",
+    {
+      counts: false,
+      why: "a batch of streams that is not known is only gathered again, from the first of the line",
+    },
+  ],
 ]);
