@@ -80,6 +80,7 @@ export {
 export type { CodeOfBoros, PathsChangedInBoros } from "./installation/code-of-boros.ts";
 export { gigabytesIn } from "./installation/disk.ts";
 export {
+  composeRefusedUpdate,
   type InstallationRecord,
   InstallationRecordSchema,
   type MoveOfRuntime,

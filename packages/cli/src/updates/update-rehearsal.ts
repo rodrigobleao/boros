@@ -16,7 +16,7 @@ const AnswerOfDoctorSchema = z.object({
   ),
 });
 
-type FindingOfDoctor = z.infer<typeof AnswerOfDoctorSchema>["findings"][number];
+export type FindingOfDoctor = z.infer<typeof AnswerOfDoctorSchema>["findings"][number];
 
 type AnswerOfDoctor = { readonly findings: readonly FindingOfDoctor[]; readonly printedAfter: string };
 

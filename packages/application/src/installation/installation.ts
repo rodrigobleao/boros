@@ -107,12 +107,18 @@ export function recordStartOfBoros(
   return app.store.transaction((tx) => tx.recordInstallation({ kind: "started", ...start }));
 }
 
+export type RefusalToKeep = Omit<RefusedUpdate, "kind" | "said"> & PrintedByUpdate;
+
+export function composeRefusedUpdate({ printed, kept, ...update }: RefusalToKeep): RefusedUpdate {
+  const said = CUT_OF_EACH_KEPT_PART[kept](replaceLinesThatHoldKeys(printed));
+  return { kind: "updateRefused", ...update, said };
+}
+
 export async function recordRefusedUpdate(
   app: Pick<Application, "store">,
-  { printed, kept, ...update }: Omit<RefusedUpdate, "kind" | "said"> & PrintedByUpdate,
+  refusal: RefusalToKeep,
 ): Promise<RefusedUpdate> {
-  const said = CUT_OF_EACH_KEPT_PART[kept](replaceLinesThatHoldKeys(printed));
-  const refused: RefusedUpdate = { kind: "updateRefused", ...update, said };
+  const refused = composeRefusedUpdate(refusal);
   await app.store.transaction((tx) => tx.recordInstallation(refused));
   return refused;
 }

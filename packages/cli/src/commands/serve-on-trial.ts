@@ -50,7 +50,8 @@ function serveFolderUnderJudgement(folder: string, flags: readonly string[]): Pr
     }),
     wait: waitUnlessStopped,
     startServe: () => startServedVersion({ program: runtime.node, args: serveArgs }, OUTPUTS_OF_THIS_PROCESS),
-    goBack: (trial, why) => goBackFromTrial({ clock: CLOCK, given, runtime, openStore }, trial, why),
+    goBack: (trial, why, endVersionServed) =>
+      goBackFromTrial({ clock: CLOCK, given, runtime, openStore }, trial, why, endVersionServed),
     say: (line) => OUTPUTS_OF_THIS_PROCESS.writeErrorOutput(`${line}\n`),
   });
 }

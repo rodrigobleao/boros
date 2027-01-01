@@ -42,6 +42,22 @@ export function renameFoldersOrPutThemBack(renames: readonly FolderRename[]): st
   return undefined;
 }
 
+export function renamePreviousVersionIntoPlace(folder: string): string | undefined {
+  const { previous, discarded } = versionsKeptBeside(folder);
+  return renameFoldersOrPutThemBack([
+    { from: folder, to: discarded },
+    { from: previous, to: folder },
+  ]);
+}
+
+export function renameVersionGivenUpIntoPlace(folder: string): string | undefined {
+  const { previous, discarded } = versionsKeptBeside(folder);
+  return renameFoldersOrPutThemBack([
+    { from: folder, to: previous },
+    { from: discarded, to: folder },
+  ]);
+}
+
 export function undoHalfOfGoingBack(folder: string, taken: CommitId): void {
   const { discarded } = versionsKeptBeside(folder);
   if (!existsSync(folder) && commitOf(discarded) === taken) renameSync(discarded, folder);

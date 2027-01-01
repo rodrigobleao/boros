@@ -380,9 +380,12 @@ trunk in one session.
   well. When that does not hold within `updateTrial.proveWithinMinutes` of the policy, fifteen by default,
   or the process ends before it did more than `updateTrial.maxEndsBeforeProof` times, two by default, the
   version before is put back by itself, as `boros put-back` does it. The log of the service says once
-  which commit was given up and what was wrong, and `boros summary` lists it. A version that proved itself
-  is never taken back by this. When the version before is missing, or its doctor refuses, nothing moves,
-  and that is said. A service installed before this was there needs one new `boros service install`, with
+  which commit was given up and what was wrong, and `boros summary` lists it. When the new version changed
+  the tables of the database, the copy that it made of it first is put back too, since the version before
+  cannot read the changed one: the changed one is kept beside it as `boros.db.given-up`, until the next one
+  that is given up, and the log and the summary say where it is and what it held that the copy does not. A
+  version that proved itself is never taken back by this. When the version before or that copy is missing,
+  or its doctor finds anything else wrong, nothing moves, and that is said. A service installed before this was there needs one new `boros service install`, with
   the same options: until then nothing goes back by itself, and `boros doctor` warns of it. A boros started
   by hand is not judged.
 - **What a version on trial does not do yet.** One that changed the tables of the database records no work

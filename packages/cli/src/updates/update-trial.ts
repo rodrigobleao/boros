@@ -15,7 +15,8 @@ const LimitsOfTrialSchema = z
 
 const EndOfLastStartSchema = z.object({ how: z.string().min(1), lastPrinted: z.string() }).readonly();
 
-const VerdictToGiveUpSchema = z.object({ why: z.string().min(1) }).readonly();
+const VerdictToGiveUpSchema = z.object({ why: z.string().min(1), ofStore: z.string().optional() }).readonly();
+export type VerdictToGiveUp = z.infer<typeof VerdictToGiveUpSchema>;
 
 const TrialOfUpdateSchema = z
   .object({

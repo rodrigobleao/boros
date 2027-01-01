@@ -21,7 +21,7 @@ afterEach(() => {
 function goBack(change: Partial<InstallationOnTrial> = {}): Promise<EndOfGoingBack> {
   const runtime = { ...RUNTIME_OF_THIS_BOROS, folder: bench.folder };
   const usual = { clock: handClock(), given: bench.given, runtime, openStore: bench.openStore };
-  return goBackFromTrial({ ...usual, ...change }, bench, WHY);
+  return goBackFromTrial({ ...usual, ...change }, bench, WHY, async () => {});
 }
 
 describe("the way back from a version that did not prove itself", () => {

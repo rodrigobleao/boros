@@ -63,9 +63,10 @@ export function prepareJudgeOf(bench: TrialBench): JudgeBench {
         endInTime: endWhenTold("ended in time"),
       };
     },
-    goBack: (trial: TrialOfUpdate, why) => {
+    goBack: (trial: TrialOfUpdate, why, endVersionServed) => {
       judging.calls.push("went back");
-      return goBackFromTrial({ clock, given: bench.given, runtime, openStore: bench.openStore }, trial, why);
+      const installation = { clock, given: bench.given, runtime, openStore: bench.openStore };
+      return goBackFromTrial(installation, trial, why, endVersionServed);
     },
     say: (line) => {
       judging.told.push(line);

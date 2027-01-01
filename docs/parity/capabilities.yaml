@@ -132,7 +132,8 @@ capabilities:
       judged what entered that trunk. The version before is kept. Under the service, on macOS, it judges
       the new one, and is put back by itself when that one does not prove in time that it works; the
       owner goes back to it with boros put-back. Either way its own doctor has to say that it can work
-      here, and the commit given up is not taken again.
+      here, and the commit given up is not taken again. One on trial that changed the tables of the
+      database gives way too, with the copy that it made of them first.
 
   - id: digest
     capability: A digest and a narration of what happened.

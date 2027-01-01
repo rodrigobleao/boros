@@ -2851,7 +2851,8 @@ A new file, and one whose tables do not change, gets no copy and loses none.
 
 A store whose tables a version changed can give way to that copy, when the version is given up.
 The adapter does it on paths and never through the store, which would change the tables of what it opens: `findCopyOfUpdate`, `describeWhatWouldBeLost` and `putCopyInPlace`.
-Nothing calls them yet, so a version that changed the tables is still not put back.
+The judge of a version on trial calls them, as the paragraphs on the updates of boros say; `boros put-back` does not yet, so a version that changed the tables and proved itself is not put back by it.
+`findWhoReadsDatabase` says, without writing, whether this boros reads a database or only a newer one does.
 
 - **Which copy belongs to an update.**
   It has the version of the database in its name, opens, is whole, is at an earlier version, and the last move of the runtime that it holds is the one of that update, since a move is recorded right before its version is taken.
@@ -3064,10 +3065,13 @@ When `proveWithinMinutes` have passed since this start, the judge looks once mor
 When the version ends before it proved itself, the judge ends too, for the service to start it again, and gives the version up when its starts are more than `maxEndsBeforeProof`.
 An end that a signal to the judge asked for takes its start back from the count, and leaves the mark that a judge began; any other end counts, as when `boros stop` ends the version.
 Giving up writes the verdict in the trial first, with what was wrong: which of the three did not hold, with the findings of the doctor, or how the version ended and the last that it printed.
-Then the judge goes back with `goBackToPreviousVersion`, at the stage `trial`, ends the child, closes the trial once it ended, and says on its error output which commit was given up, which one runs again and what was wrong.
+Then the judge goes back at the stage `trial`, and says on its error output which commit was given up, which one runs again and what was wrong.
+When it reads the database as the version left it, as when that version changed no table or could not change them, it goes back with `goBackToPreviousVersion`, ends the child, and closes the trial once it ended.
+It looks at the database again once the child ended, since a version that is slow to copy its store may change the tables after the first look.
+When the database is newer than it reads, the store goes back too, as the paragraphs after these say.
 The child ends before the trial is closed, since a version that is held, below, takes the closing for leave to work.
 The runs and the gates under way are not touched, and the next boros finds them again.
-When nothing can move, as when the previous version is missing or at another commit, when its doctor refuses, when it cannot open the store as the new version left it, or when a rename fails, the version on trial stays the one that runs; that is said once, with both reasons, and the trial is closed.
+When nothing can move, as when the previous version is missing or at another commit, when its doctor refuses, when there is no copy of a changed store that this update made, or when a rename fails, the version on trial stays the one that runs; that is said once, with both reasons, and the trial is closed.
 Right before the trial is closed, the judge then keeps in another file of the data folder, `unproven-version.json`, that this commit did not prove itself and still runs: the commit, what was wrong with it, why the previous version could not be put back, and since when.
 The mark is written first, so a judge that dies between the two leaves the verdict in the trial, for the next start to settle, or the mark, and never neither; when the mark cannot be written, the trial is closed all the same and why is said with the two reasons.
 It is no trial, so the launcher and the judge do not read it, and the next start neither judges that version again nor tries to go back.
@@ -3077,7 +3081,8 @@ When the mark cannot be cleared then, the taking goes on and boros says so as it
 The file is written by the judge, which is the older of the two versions, and read by the one that runs, so its name and its text are a promise between versions, and `packages/cli/src/updates/tests/unproven-version.test.ts` holds both as written text; a judge from before there was a mark leaves none.
 `findStandingOfVersion`, in `packages/cli/src/updates/standing-of-version.ts`, is the one that answers how the commit that runs stands: nothing speaks against it, as with no trial or one that it passed; it is on trial; it did not prove itself and stays; or it cannot be told, and why, as when its commit is not known or one of the two files cannot be read and the other does not speak of it.
 A judge that starts and finds a verdict does not try the version again: it finishes going back, and then starts `serve` of the version that is in the folder.
-When it finds the folder at the commit that was left already, it only closes the trial and says so: that is so when the one before it was killed after the two renames, and also between them, since the launcher has put the previous version in its place by then.
+When it finds the folder at the commit that was left already, and reads the database, it only closes the trial and says so: that is so when the one before it was killed after the two renames, and also between them, since the launcher has put the previous version in its place by then.
+With a database that is newer than it reads it is not finished, and it puts the store back first.
 A judge that is started with no launcher before it, and finds the folder gone, first gives the version given up its folder back, and goes back from there.
 The trial is closed right before the owner is told, so nothing is told twice, and of a judge that is killed between the two only the summary knows, as with a refusal.
 A trial of a commit that the folder is no longer at, with no verdict, is closed without a word, as after `boros put-back`; a folder whose commit cannot be read is judged on.
@@ -3086,8 +3091,28 @@ A judge that stops judging, for whatever failure, as when the trial cannot be re
 When it cannot remove it either, it ends the version, or does not start it, for the service to start it again: a version that is held would else wait for a judge that is gone.
 Its rules are in `trial-judgement.ts` of `packages/cli/src/updates`, which is handed the looks, the child and the clock.
 
+A version on trial that changed the tables of the store gives way to the previous one together with the store, by itself and with nobody there.
+The judge is code of the previous version, so it never opens that database with the store: `goBackWithStore`, in `way-back-with-store.ts` of the same folder, works on the files, with what the adapter of the store offers for it.
+Before anything moves, the verdict is in the trial, the previous version is in its folder at its commit, the copy is whole and made by this very update, and the doctor of the previous version finds nothing wrong but the version of the database, which the look at the copy answers.
+When one of these fails nothing moves and the version on trial is not ended: both reasons are told, the trial is closed, and it begins its work.
+Then, in this order:
+
+1. The version on trial, and any other boros at work in the data folder, are ended and waited for, and the lock of the data folder is taken.
+2. What the changed store holds and the copy does not is read, and written in the verdict with where that store will be kept, so that a judge that starts after a death tells it too.
+3. The folders are renamed.
+4. The copy takes the place of the store, with the commit given up refused in it, and the store of the version that failed is kept as `boros.db.given-up`.
+5. The trial is closed, the owner is told, and the service starts the previous version.
+
+The folders go before the store, so that whatever starts between the two is the previous version, which refuses the newer database and writes nothing; the new one would change the tables again.
+A failure after the version was ended puts the folders back, and the service starts that version again, which works with no trial.
+A judge that dies at any point of it leaves the verdict, and the next start finishes, also when the launcher starts the judge from the folder of boros because `.previous` is gone.
+When the store cannot be put back by then, the version given up takes its folder again, since the previous one cannot read the database.
+A held version records only its start and its troubles, so there is nothing to lose by this; what is there all the same is told on the error output and in the refusal, thing by thing, which in the refusal is cut after a thousand characters with how many more there are.
+The runs and the gates under way are not touched, and a version whose trial is closed is never taken back by this.
+A judge from before there was this rule moves nothing when the tables changed, as its doctor refuses the database.
+
 A version on trial that changed the tables of the store takes no order and starts no work before it proved itself.
-What is recorded on changed tables cannot be kept if the previous version comes back, since an older boros refuses a newer database, so nothing is taken before the proof and there is nothing to lose; the closing of the trial is one step on the disk that parts the two.
+What is recorded on changed tables cannot be kept if the previous version comes back, since it comes back with the copy of the store from before the change, so nothing is taken before the proof and there is nothing to lose; the closing of the trial is one step on the disk that parts the two.
 A version is held while the trial that is open is its own, a judge began on it, and it names tables older than the ones this version reads: `findTrialThatHoldsVersion`, in `packages/cli/src/updates/held-version.ts`, is the one that says so.
 A trial of an older boros, which names no tables, holds nothing, and neither does one that no judge began, as of a boros started by hand, nor an update that changed no table, which works at once.
 The tables of the database are not asked, since they are new already when the version is started again during its trial, and it is held then too.
@@ -3111,7 +3136,7 @@ At each start it does three things, in this order.
 First, when the folder of boros is missing and the one of the previous version is there, it renames that one into place and says so: that is what a kill between two renames leaves, in a going back or in a taking.
 Then, when there is no trial file, it starts `serve` of the folder of boros.
 When there is one, it starts the judge from the folder of the previous version, or from the folder of boros when there is no previous one.
-That last judge is the previous version itself when a kill came between the renames, and it only closes the trial and tells; else the previous version is gone, and the judge, which is then code of the version it judges, can move nothing and tells that.
+That last judge is the previous version itself when a kill came between the renames, and it puts the store back if the tables changed, closes the trial and tells; else the previous version is gone, and the judge, which is then code of the version it judges, can move nothing and tells that.
 A judge that ended by itself, not by a signal, and left the trial file exactly as it was could not do its work, as one that cannot start, or one that cannot read the trial; a previous version from before there was a judge has none to start.
 The launcher then deletes the trial, says so once, with the name of the previous version when it is missing, and starts `serve` itself: a judge that cannot run never keeps a version from serving.
 The trial is deleted before the owner is told, for the same reason as above.

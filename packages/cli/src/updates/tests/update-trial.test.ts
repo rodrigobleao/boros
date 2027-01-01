@@ -92,6 +92,13 @@ describe("the trial of an update", () => {
     expect(readTrialOfUpdate(dataDir)).toEqual({ kind: "open", trial: GIVEN_UP });
   });
 
+  it("holds what became of the store of the version given up, once that is written", () => {
+    const trial = { ...GIVEN_UP, givenUp: { why: "It ended.", ofStore: "It is kept aside." } };
+    replaceTrialOfUpdate(dataDir, trial);
+
+    expect(readTrialOfUpdate(dataDir)).toEqual({ kind: "open", trial });
+  });
+
   it("takes the place of the one before it, of which nothing stays", () => {
     replaceTrialOfUpdate(dataDir, GIVEN_UP);
     openTrialOfUpdate(dataDir, { ...TAKING, left: TAKEN, taken: LEFT });
