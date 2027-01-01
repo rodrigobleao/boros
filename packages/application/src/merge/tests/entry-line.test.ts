@@ -32,8 +32,8 @@ import { letWorkSettle, oneStep, plan, statusOf, tell, until } from "../../testi
 import {
   hasIntegrationBegun,
   positionsInEntryLine,
+  readWhatEntryLineHolds,
   recordThatIntegrationBegan,
-  streamsBehindFirstInLine,
   waitsForTurnInLine,
 } from "../entry-line.ts";
 
@@ -138,7 +138,9 @@ describe("the stream whose integration counts as under way", () => {
     const secondBegun = notBegun.map((each) => (each.stream === second ? begun(each) : each));
     const notice = pendingEffect("notice", { kind: "Announce", ending: "parked" });
     const streamsBehind = (pending: readonly PendingEffect[]) =>
-      app.store.transaction((tx) => streamsBehindFirstInLine(tx, open, pending, new Set()));
+      app.store.transaction(
+        async (tx) => (await readWhatEntryLineHolds(tx, open, pending, new Set(), new Set())).behind,
+      );
 
     expect(await streamsBehind(notBegun)).toEqual(new Set([second]));
     expect(await streamsBehind(secondBegun)).toEqual(new Set([first]));

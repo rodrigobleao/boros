@@ -35,8 +35,15 @@ export async function readPausedProjects(
   return ({ origin }) => paused.has(nameProjectWithOrganization(origin));
 }
 
-function isLetEndUnderPause({ effect }: PendingEffect, state: StreamState | undefined): boolean {
+export function isLetEndWhileHeld({ effect }: PendingEffect, state: StreamState | undefined): boolean {
   return effect.kind === "Announce" || (state !== undefined && isWaitingForLastWord(state));
+}
+
+export function isWorkGoingOn(
+  { id, state }: StreamSnapshot,
+  underWay: Pick<ReadonlySet<StreamId>, "has">,
+): boolean {
+  return isInFlight(state) && underWay.has(id);
 }
 
 export function findWhatPausesHold(
@@ -46,13 +53,12 @@ export function findWhatPausesHold(
   underWay: Pick<ReadonlySet<StreamId>, "has">,
 ): HeldByPauses {
   const states = new Map(open.map(({ id, state }) => [id, state]));
-  const isWorkGoingOn = ({ id, state }: StreamSnapshot) => isInFlight(state) && underWay.has(id);
   return {
     streamsTakingNoPlace: open
-      .filter((stream) => isPaused(stream) && !isWorkGoingOn(stream))
+      .filter((stream) => isPaused(stream) && !isWorkGoingOn(stream, underWay))
       .map(({ id }) => id),
     effects: new Set(
-      pending.filter((each) => isPaused(each) && !isLetEndUnderPause(each, states.get(each.stream))),
+      pending.filter((each) => isPaused(each) && !isLetEndWhileHeld(each, states.get(each.stream))),
     ),
   };
 }
@@ -61,7 +67,7 @@ async function readWhetherLetEndUnderPause(
   tx: Pick<WorkTransaction, "eventsOf">,
   pending: PendingEffect,
 ): Promise<boolean> {
-  return isLetEndUnderPause(pending, (await logOf(tx, pending.stream)).state);
+  return isLetEndWhileHeld(pending, (await logOf(tx, pending.stream)).state);
 }
 
 export async function isEffectHeldByPause(tx: ReaderOfStream, pending: PendingEffect): Promise<boolean> {

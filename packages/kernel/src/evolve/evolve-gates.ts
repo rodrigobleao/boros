@@ -85,7 +85,7 @@ function afterOwedRoundAwaited(state: StreamState, event: EventOf<"OwedRoundAwai
 }
 
 export function afterStreamRebased(state: StreamState, event: EventOf<"StreamRebased">): StreamState {
-  const isJudgedOnTop = isIn(state, "reverifying") || isIn(state, "proving");
+  const isJudgedOnTop = isIn(state, "reverifying") || isIn(state, "proving") || isOwedRoundAwaited(state);
   if (!isIn(state, "integrating") && !isJudgedOnTop) return inconsistent(state, event);
   return {
     ...progressWithoutStatusFields(state),

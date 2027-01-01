@@ -156,7 +156,7 @@ The rows are the order of the folders, from the top.
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
-| 4    | `queue`         | The stopped queue of a project: its cause, its notice, its rehearsals and the work opened for it  |
+| 4    | `queue`         | What a stopped queue of a project needs, the taking up of effects, and the putting of a batch     |
 | 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
 | 4    | `review`        | The run that reviews a change: its brief and its use case                                         |
 | 4    | `runs`          | The run that carries out a step: its answer and its use case                                      |
@@ -936,7 +936,7 @@ The line is in the order the streams became ready, but the one whose integration
 An urgent stream so stands right behind the one whose entry is under way, which is never disturbed, and before every one whose entry did not begin; with none urgent the line is the one it was before there was urgency.
 Which streams are urgent the caller says too: the work loop and `boros status` both take them from the one reading that "Stopping a stream, and taking it up again" describes.
 A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
-Only the first of each line is put on top of the trunk and checked there.
+While no batch is kept for the project, as told below, only the first of each line is put on top of the trunk and checked there.
 The work loop carries out its `Integrate`, its `RunGates` and `AwaitChecks` whose purpose is `integration`, its `RunGates` whose purpose is `entry`, and its `AwaitChecks` that says a round owed, told under "Checks that run where the remote is", and leaves those of the streams behind it pending: until its turn a stream spends no attempt, nothing is written in its log, no record of its change is opened and the remote is not asked about it.
 Any other effect of a stream that waits, as a notice that an earlier stop left, is carried out.
 A stream whose way in waits for a check that refuses the trunk by itself is out of the line while it waits, so the ones behind it, which may hold the mend, enter before it.
@@ -974,12 +974,39 @@ It takes the line of one project, the number of streams that may enter together 
 
 The rule answers what is known from then on beside the turn, and `keepEntryBatchAfter`, beside it, says what is known after each thing that happens to the batch.
 A verdict counts only for the commit that is the head of the last, and the same report given twice changes nothing more, so a boros that died finds the same batch from what was kept.
-Nothing calls the two yet, so streams still enter one at a time.
+Nothing keeps the first record of a project yet, so none has a batch and streams still enter one at a time.
+
+The line of the work loop, of the next wake and of `boros status` goes by the batch that the store keeps for the project, and with nothing kept it is the line told above.
+`readEntryLines`, in `packages/application/src/merge/entry-line.ts`, asks the rule at each reading and writes nothing of its answer; the policy has no number of streams yet, so a record that names none for the next batch bounds it by nothing.
+
+- The one stream that the rule names goes on, and all others of the line are behind it, with what being behind holds and what it does not, as told above.
+  Once a batch of several is closed, its last is behind too: nothing asks for its round yet, so all of it waits, and is looked at again when something of it changes.
+- The positions are in the order of the rule: those that stand, in their order, then those that must enter alone, then the others.
+- A stream that left the batch under way does not start, takes no place once its work here ended, and has no effect carried out until no stream stands in that batch any more, as after it entered or was undone: what it clashed with is not in the trunk before.
+  The notice that it is over, and work that was told to end, are carried out all the same, as under a pause, so it is cancelled at once.
+- A stream whose branch was put on another, and that stands in the batch no longer, is taken back with `takeBackToOwnCommits` before its first effect that is no part of its integration, and only then struck from the record, by `packages/application/src/merge/take-back-from-other.ts`.
+  A boros that died in between finds it in the record and takes it back again, which changes nothing.
+  One that is struck while the record still has it standing, as after a cancel, undoes that batch in the record too, since the head it stood with is gone.
+
+For a project that has such a record, `packages/application/src/queue/put-in-entry-batch.ts` puts the streams one on top of the other, whichever part of its integration a stream waits for, and the work loop asks it at each effect.
+
+- The stream whose turn it is goes on the head of the last that stands, or on the trunk when it is the first, with `putOwnCommitsOnTopOf`, so nothing of another stream gets into its own commits.
+  If it moved, the answer is `rebased`, and the gates of this machine run for it there.
+- It stands once it is in its place and those gates passed for that head. Its next effect then stays pending, as one that did not begin, so a cancel parks the stream at once; nothing is asked at the remote, and the next of the line follows.
+- The same order is given again right before its gates start and right before it is said to stand, which is how its place is looked at: it changes nothing for one that is in its place.
+- That a stream is about to be put on another is recorded in the transaction that takes its effect up, before the order is given, so a boros that died after the order knows whose branch holds commits of another.
+- One that clashes, or whose gates refuse it for good, is reported as a clash with the trunk or a refusal after a rebase is, and the same transaction records that it left the batch. The next goes on the last that stands.
+  One that was refused while nobody stood is mended at once, since no batch holds what it clashed with.
+- When what is under a stream left the line while it was being put or judged there, its clash and what its gates said count for nothing and are not reported, and it is put again.
+- The batch is recorded as closed as soon as the rule says so.
+  One that is alone in it goes on by the orders, and with the log, of a project with no batch, also when others join the line once it began; when it is rebased it is gathered again, and one that came meanwhile follows it.
+- `putOnTopOfTrunk` and `integrate` put a whole branch on the trunk, so they are given only for the one alone.
+  When its branch may still hold commits of another stream, its own go to the trunk first.
 
 The log can say already what such an entry leaves, though nothing reports it yet.
 `StreamMerged`, and the outcome `merged` of `ReportIntegration`, name in `enteredWith` the other streams that a stream entered with, in the order of the line, and in `trunkMovedTo` the commit that the trunk moved to, when that is not the commit of the stream.
 A stream that enters alone has neither, and `boros history` says both in the line of the entry.
-A stream may stand on another that then leaves, so it can be put elsewhere while its own round waits: a stream that is `reverifying`, whether it waits for the gates of this machine or for the checks at the remote, takes `rebased` and `conflict` under the number it waits on.
+A stream may stand on another that then leaves, so it can be put elsewhere while its own round waits: a stream that is `reverifying`, whether it waits for the gates of this machine or for the checks at the remote, takes `rebased` and `conflict` under the number it waits on, and so does one that is `checking` for the round that it owes before the trunk.
 
 - `rebased` is recorded as `StreamRebased` with the new head, asks for the gates of this machine again and spends no attempt.
 - `conflict` gets the tries, the words, the park and the way back of a clash found while `integrating`.
@@ -2382,7 +2409,7 @@ There are three orders, on the command line and in the API.
   The rules of a stream read no clock, so they go by the hold being set, and what such an agent consumed is then on no record and does not count in what the stream spent.
   A run that ends with no word, or that waited for its next try after a failed one, is not tried after a pause: its failure is that last word at once.
   A stream that is entering the trunk is not cancelled: from the moment its integration began, also while it waits for its next try, the trunk may hold it already.
-  One that is `integrating` and whose integration has not begun, as while it waits for its turn in the line, is parked at once, and so is one whose gates or checks run on top of the trunk, or whose last gates run before it.
+  One that is `integrating` and whose integration has not begun, as while it waits for its turn in the line or stands in a batch, is parked at once, and so is one whose gates or checks run on top of the trunk, or whose last gates run before it.
   The rules of a stream see neither the line nor its effects, so the application reads in the store that the integration has not begun, and says it with the order, in the transaction that records it.
   A parked stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled one that needed authorization still needs it.
   The cancel gave that change up, so authorize refuses it too, and only a new request brings it again.
@@ -2855,7 +2882,7 @@ An answer or an acceptance that cannot be read is told as one that cannot be rea
 The ninth is what is known of the streams that enter the trunk of a project together, in a table of its own, `entry_batches`, in the shape of `KnownOfEntryBatchSchema` of the kernel: at most one record for each project, which the next one replaces.
 It holds which streams stand together and how many the next batch may have, also after a round refused the batch, which the log of no stream says, since nothing is charged to any.
 One that cannot be read is as one that was never kept: the batch is gathered again from the first of the line, so no pass fails for it.
-Nothing writes it yet.
+Nothing begins one yet: a stream that was taken back to its own commits is struck from one that is there.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

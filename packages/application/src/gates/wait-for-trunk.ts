@@ -18,7 +18,8 @@ export const TRUNK_LOOK_INTERVAL_MS = MS_PER_MINUTE;
 
 export type NextOfWaitForTrunk =
   | { readonly kind: "look"; readonly at: Instant }
-  | { readonly kind: "return"; readonly from: NameOfCheckOnTrunk };
+  | { readonly kind: "return"; readonly from: NameOfCheckOnTrunk }
+  | { readonly kind: "turn_ended" };
 
 export type WaitForTrunk = { readonly type: "WaitForTrunk"; readonly next: NextOfWaitForTrunk };
 
@@ -85,6 +86,8 @@ export async function settleWaitForTrunk(
         waiting: waiting.filter((id) => id !== pending.id),
         returned: [...returned, pending.id],
       }));
+      return tx.postponeEffect(pending.id);
+    case "turn_ended":
       return tx.postponeEffect(pending.id);
   }
 }

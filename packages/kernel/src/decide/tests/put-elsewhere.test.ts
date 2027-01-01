@@ -9,8 +9,11 @@ import {
   withoutNumbers,
   worldFailed,
 } from "../../testing/both-rounds.ts";
+import { reviewingShortMend } from "../../testing/short-mends.ts";
 import {
   addressed,
+  approved,
+  checkingWholeChange,
   clashed,
   effectsOfTurn,
   gatesNext,
@@ -22,6 +25,7 @@ import {
   refusedByGate,
   resume,
   reviewing,
+  roundOwed,
   saidGoOnAnew,
   saidStop,
   told,
@@ -142,9 +146,44 @@ describe.each(WAITS)("a stream on top of another that waits for the $awaited", (
   });
 });
 
+describe("a stream that waits at the trunk for the round it owes", () => {
+  const owing = (limits = TEST_POLICY) => told(limits, reviewingShortMend(limits), approved, roundOwed).after;
+
+  it("is put elsewhere with its new head, has its gates run there and spends no attempt", () => {
+    const before = owing();
+    expect(before).toMatchObject({ status: "checking", oncePassed: "trunk" });
+    const turn = told(TEST_POLICY, before, rebased);
+    const ask = askOf(before) + 1;
+    expect(turn.events).toStrictEqual([{ type: "StreamRebased", head: HEAD, onto: ONTO }]);
+    expect(turn.after).toMatchObject({ status: "reverifying", head: HEAD, awaits: "gates", ask });
+    expect(turn.after).toMatchObject({ owedRound: "owed", attempt: 2 });
+    expect(effectsOfTurn(turn)).toStrictEqual([{ kind: "RunGates", purpose: "integration", ask }]);
+  });
+
+  it("gets for a clash what one that clashed when the trunk was asked to take it gets", () => {
+    const limits = trying(5);
+    const entering = told(limits, reviewingShortMend(limits), approved).after;
+    const turn = told(limits, owing(limits), clashedInPath);
+    expect(turn.events).toMatchObject([{ type: "StepRetryGranted", feedback: { kind: "conflict" } }]);
+    expect(turn.events).toStrictEqual(told(limits, entering, clashedInPath).events);
+  });
+});
+
+describe("a stream whose whole change is checked before it is read", () => {
+  it("is not put elsewhere, since it is not at the trunk yet", () => {
+    const before = checkingWholeChange();
+    for (const answer of [rebased, clashed]) {
+      expect(decide(before, addressed(before, answer), TEST_POLICY)).toStrictEqual({
+        ok: false,
+        refusal: { reason: "stale_report", status: "checking" },
+      });
+    }
+  });
+});
+
 it("makes a log inconsistent that puts elsewhere a stream that is not on its way into the trunk", () => {
   const event = { type: "StreamRebased", head: HEAD } as const;
-  for (const state of [reviewing(), planned()]) {
+  for (const state of [reviewing(), planned(), checkingWholeChange()]) {
     expect(evolve(state, event)).toMatchObject({ status: "inconsistent", event: "StreamRebased" });
   }
 });

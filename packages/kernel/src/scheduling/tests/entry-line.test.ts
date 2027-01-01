@@ -26,11 +26,12 @@ import {
   refusedForGood,
   resume,
   roundOwed,
+  SEALED,
   sealed,
   start,
 } from "../../testing/telling.ts";
 import { commitNumber } from "../../testing/walk.ts";
-import { linesOfStreamsReadyToEnter, type StreamWithLog } from "../entry-line.ts";
+import { findHeadReadyToEnter, linesOfStreamsReadyToEnter, type StreamWithLog } from "../entry-line.ts";
 
 const ONLY_TEXT_ENTERS_BY_ITSELF = PolicySchema.parse({ ...TEST_POLICY, risk: { autonomy: "T0" } });
 const { text, manifest } = NAMED_CHANGES;
@@ -62,6 +63,18 @@ const linesOf = (streams: readonly StreamWithLog[], underWay = NOTHING_UNDER_WAY
   linesOfStreamsReadyToEnter(streams, underWay);
 
 const shopLine = (first: string, ...behind: string[]) => [{ ...SHOP, first, behind }];
+
+describe("the head that a stream is to enter the trunk with", () => {
+  it("is the one it was sealed with, and then the one it was put elsewhere with", () => {
+    expect(findHeadReadyToEnter(readyAt("ready", 1).state)).toBe(SEALED);
+    expect(findHeadReadyToEnter(readyAt("rebased", 1, [2, rebased]).state)).toBe(commitNumber(8));
+  });
+
+  it("is none while the stream is not in the line", () => {
+    for (const told of [[plan], [plan, start], readUpToItsVerdict, [...readUpToItsVerdict, cancel]])
+      expect(findHeadReadyToEnter(streamTold("elsewhere", [[1, ...told]]).state)).toBeUndefined();
+  });
+});
 
 describe("the line of the streams ready to enter the trunk", () => {
   it("is in the order they became ready, and not in the order they were created", () => {

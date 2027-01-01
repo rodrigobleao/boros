@@ -7,7 +7,7 @@ import { first, second } from "../../testing/entry-line.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { oneStep, plan } from "../../testing/requests.ts";
 import { CheckOnTrunkSchema } from "../check-on-trunk.ts";
-import { streamsBehindFirstInLine } from "../entry-line.ts";
+import { readWhatEntryLineHolds } from "../entry-line.ts";
 
 const origin = { organization: TEST_PROJECT.organization, project: TEST_PROJECT.id };
 
@@ -58,8 +58,9 @@ describe("the second stream in the line, with one of its two rounds begun", () =
       waiting: [],
       returned: isBack ? [begun.id] : [],
     });
-    const tx = { checksOnTrunkOf: async () => [passed] };
+    const tx = { checksOnTrunkOf: async () => [passed], knownOfEntryBatchIn: () => undefined };
 
-    expect(await streamsBehindFirstInLine(tx, open, [begun], new Set())).toEqual(new Set([behind]));
+    const held = await readWhatEntryLineHolds(tx, open, [begun], new Set(), new Set());
+    expect(held.behind).toEqual(new Set([behind]));
   });
 });

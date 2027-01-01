@@ -19,7 +19,7 @@ import {
   TroublesHeldBack,
 } from "../agent/waits-to-give-up.ts";
 import { type GiveUpIfPaused, giveUpLongWaitsOnPause } from "../agent/waits-under-pause.ts";
-import { isStillPending, stopWorkOfEffects } from "../agent/work.ts";
+import { stopWorkOfEffects } from "../agent/work.ts";
 import { carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates } from "../gates/carry-out-gates.ts";
 import { readTrunkAfterEntry } from "../gates/read-trunk-after-entry.ts";
@@ -29,7 +29,7 @@ import { logOf } from "../log/log.ts";
 import { subjectThatEnded } from "../log/troubles.ts";
 import { carryOutSeal } from "../merge/carry-out-seal.ts";
 import { closeRecord } from "../merge/change-record.ts";
-import { recordThatIntegrationBegan } from "../merge/entry-line.ts";
+import { takeBackFromOtherStream } from "../merge/take-back-from-other.ts";
 import {
   type Attempt,
   type AttemptOrWait,
@@ -37,13 +37,13 @@ import {
   tellSilenceFromFailure,
 } from "../notifications/settle-silence-of-forge.ts";
 import { endSilenceOnceForgeAnswers } from "../notifications/silent-forge.ts";
-import { type IdsOfPauses, isEffectHeldByPause, readIdsOfPauses } from "../orders/pauses-of-project.ts";
 import { carryOutPlanning } from "../planning/carry-out-planning.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import { listFilesRunByName } from "../project/files-run-by-name.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { goOnInEntryBatch, keepBatchAfterReport } from "../queue/put-in-entry-batch.ts";
 import { stopQueueWhenCauseIsShared } from "../queue/stop-queue-of-project.ts";
-import { isHeldByStoppedQueue } from "../queue/stopped-queue.ts";
+import { type EffectTakenUp, takeUpEffectIfStillWanted } from "../queue/take-up-effect.ts";
 import { carryOutAnalysis } from "../recovery/carry-out-analysis.ts";
 import { carryOutDiagnosis } from "../recovery/carry-out-diagnosis.ts";
 import { carryOutLadderEndAnalysis } from "../recovery/carry-out-ladder-end-analysis.ts";
@@ -116,11 +116,24 @@ async function assessWholeChange(app: Application, project: ProjectConfig, strea
 /** Carries out one effect through the ports, and says what it found. An announcement finds nothing. */
 async function carryOutEffect(
   app: Application,
+  takenUp: EffectTakenUp,
+  giveUpIfPaused: GiveUpIfPaused,
+): Promise<Answer | WaitForTrunk | WaitForTurn | undefined> {
+  const { pending, isTakenBackFirst } = takenUp;
+  const project = app.projects.find(pending.origin.project);
+  if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
+  if (isTakenBackFirst) await takeBackFromOtherStream(app, project, pending);
+  return goOnInEntryBatch(app, project, takenUp, () =>
+    carryOutEffectOfKind(app, project, pending, giveUpIfPaused),
+  );
+}
+
+async function carryOutEffectOfKind(
+  app: Application,
+  project: ProjectConfig,
   pending: PendingEffect,
   giveUpIfPaused: GiveUpIfPaused,
 ): Promise<Answer | WaitForTrunk | WaitForTurn | undefined> {
-  const project = app.projects.find(pending.origin.project);
-  if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
   switch (effect.kind) {
     case "Announce":
@@ -158,11 +171,11 @@ async function carryOutEffect(
 
 async function attemptEffect(
   app: Application,
-  pending: PendingEffect,
+  takenUp: EffectTakenUp,
   giveUpIfPaused: GiveUpIfPaused,
 ): Promise<AttemptOrWait> {
   try {
-    const answer = await carryOutEffect(app, pending, giveUpIfPaused);
+    const answer = await carryOutEffect(app, takenUp, giveUpIfPaused);
     if (answer?.type === "WaitForTrunk" || answer?.type === "WaitForTurn")
       return { kind: "waits", next: answer.next };
     return { kind: "done", answer };
@@ -196,21 +209,6 @@ function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, wh
   app.troubles.tell(subjectThatEnded(`the effect ${pending.id}`), [
     `${describeLostEffect(pending)} was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
   ]);
-}
-
-function takeUpEffectIfStillWanted(
-  app: Application,
-  pending: PendingEffect,
-): Promise<IdsOfPauses | undefined> {
-  return app.store.transaction(async (tx) => {
-    if (app.closing?.hasBegun()) throw new WaitGivenUp();
-    // why: a report may stop the queue after the pass read this effect and before this moment; held by "is not carried out when the queue stopped after it was read, and is once the stop is over"
-    if (await isHeldByStoppedQueue(tx, pending)) return undefined;
-    // why: a pause may be given after the pass read this effect and before this moment; held by "is not carried out when the pause came after the pass read it, and is once the pause is over"
-    if (await isEffectHeldByPause(tx, pending)) return undefined;
-    await recordThatIntegrationBegan(tx, pending);
-    return (await isStillPending(tx, pending)) ? readIdsOfPauses(tx, pending.origin) : undefined;
-  });
 }
 
 async function recordReport(
@@ -258,17 +256,20 @@ function settleEffect(
     const report = makeReportOfEffect(pending, result, await hasAgentBegun(tx, pending));
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);
-    return report ? recordReport(app, tx, pending, report) : [];
+    const dropped = report ? await recordReport(app, tx, pending, report) : [];
+    await keepBatchAfterReport(tx, pending);
+    return dropped;
   });
 }
 
 async function attemptAndSettle(
   app: Application,
-  pending: PendingEffect,
+  takenUp: EffectTakenUp,
   giveUp: GiveUpWaits,
 ): Promise<readonly PendingEffect[]> {
+  const { pending } = takenUp;
   const waiting = giveUpLongWaitsOnPause(app, giveUp.ifDroppedOrPaused);
-  const result = await attemptEffect(waiting, pending, giveUp.ifDroppedOrPaused);
+  const result = await attemptEffect(waiting, takenUp, giveUp.ifDroppedOrPaused);
   try {
     return await settleEffect(app, pending, result, giveUp);
   } catch (error) {
@@ -291,13 +292,13 @@ async function attemptAndSettle(
  * stream is told why when it lasts. Left as an error, the effect would be carried out for ever.
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
-  const pausesKnown = await takeUpEffectIfStillWanted(app, pending);
-  if (pausesKnown === undefined) return;
+  const takenUp = await takeUpEffectIfStillWanted(app, pending);
+  if (takenUp === undefined) return;
   const troubles = new TroublesHeldBack(app.troubles);
-  const giveUp = giveUpWaitsOfEffect(pending, pausesKnown, troubles);
+  const giveUp = giveUpWaitsOfEffect(pending, takenUp.pausesKnown, troubles);
   const hearing = endSilenceOnceForgeAnswers(app, pending);
   try {
-    const dropped = await attemptAndSettle({ ...hearing, troubles }, pending, giveUp);
+    const dropped = await attemptAndSettle({ ...hearing, troubles }, takenUp, giveUp);
     troubles.tellWhatWasHeldBack();
     await stopWorkOfEffects(app, dropped);
   } catch (error) {

@@ -6,6 +6,7 @@ import { holdsInForce } from "../scheduling/schedule.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import type { StreamCommand } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { isOwedRoundAwaited } from "../state/evolution.ts";
 import { ABSENT, hasReadingGivenPlace, isAtWork, type StreamState } from "../state/state.ts";
 import { FIRST_READING } from "../state/trunk.ts";
 import { besideWorkAt, recordAt, stuckChecksAt, trunkReports } from "./asked-by-nothing.ts";
@@ -138,7 +139,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "reverifying":
       return reverifyingReportsAt(turn, state, { commit: commitNumber(turn), trunk: commitNumber(turn + 1) });
     case "checking":
-      return gatesReportsAt(turn, ask, commitNumber(turn), "checks");
+      return isOwedRoundAwaited(state)
+        ? lastGatesReportsAt(turn, ask, commitNumber(turn), commitNumber(turn + 1))
+        : gatesReportsAt(turn, ask, commitNumber(turn), "checks");
     case "proving":
       return lastGatesReportsAt(turn, ask, commitNumber(turn), commitNumber(turn + 1));
     case "sealing":
