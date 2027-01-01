@@ -14,6 +14,7 @@ import { DiskCheckup } from "./doctor-disk.ts";
 import { ListenCheckup } from "./doctor-listen.ts";
 import { LocalPortsCheckup } from "./doctor-local-ports.ts";
 import { DataFolderCheckup, LockCheckup, NodeCheckup, OwnFilesCheckup } from "./doctor-machine.ts";
+import { OpenedFoldersCheckup } from "./doctor-opened-folders.ts";
 import { RuntimesCheckup, sandboxedAmong } from "./doctor-runtimes.ts";
 import { ServiceCheckup } from "./doctor-service.ts";
 import { ServiceLogCheckup } from "./doctor-service-log.ts";
@@ -36,6 +37,7 @@ export function partsOf(
     new LockCheckup(dataDir),
     new RuntimesCheckup(),
     new SandboxCheckup(sandboxedAmong()),
+    new OpenedFoldersCheckup(dataDir, machine),
     new ContainerCheckup(),
     new GitHubCheckup({ api: apiFrom(environment), machine: environment }),
     new NoticesCheckup(environment),

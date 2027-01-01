@@ -36,9 +36,12 @@ export { isEndOfOutputCut, type LostStart } from "./lost-starts.ts";
 export { findLastStartIfLost, lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export {
+  explainWhyFolderIsRefused,
+  explainWhyPathIsRefused,
   findPlaceHeldForPath,
   followPathToItsPlace,
   goesThroughAnyFolder,
+  isLinkItself,
   type KnownPlaces,
   learnPlacesOfPaths,
   liesInFolder,
@@ -48,6 +51,7 @@ export {
   PathLeadsElsewhere,
   type PlaceHeld,
   type PlacesOnRecord,
+  type RefusalOfPath,
   refusePathThatLeadsElsewhere,
   refuseWhatIsNoRealFile,
   refuseWhatIsNoRealFolder,

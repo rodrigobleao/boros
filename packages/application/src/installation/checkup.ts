@@ -20,7 +20,7 @@ const MAX_WHERE_CHARS = 4_096;
 export const MAX_SAID_CHARS = 2_000;
 
 /** One part looks at a few things for each project. More findings than this is a report of its own. */
-const MAX_FINDINGS_OF_A_PART = 100;
+export const MAX_FINDINGS_OF_A_PART = 100;
 
 /** What is said of a part whose look failed, and what its owner can do about that. */
 const LOOK_FAILED = "This could not be looked at: the check itself failed.";

@@ -54,6 +54,7 @@ describe("the parts of an installation", () => {
     "lock",
     "runtime",
     "sandbox",
+    "folders opened to write",
     "container",
     "GitHub",
     "notices",

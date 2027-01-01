@@ -2657,7 +2657,7 @@ The places last from one boros to the next: they are on record in the folder `kn
   A run is then handed no place, and starts only when each folder it may write is where its name says.
   Everything else goes on, so `boros status` and `boros stop` work then, as they do when a folder has changed.
 - The folder is a protected path of gates and runs, so a policy that opens it to write, or a folder that holds it, is refused.
-- `boros doctor` reads the record to compare the places and writes none, and a backup does not hold it: a restored installation takes each folder as it finds it.
+- `boros doctor` and `GET /v1/checkup` read the record to compare the places and write none, as "Looking at an installation" says, and a backup does not hold it: a restored installation takes each folder as it finds it.
 
 At the very first start, and for each new name, boros trusts what it finds.
 Finding a place and judging a folder are in `packages/jobs/src/places-of-paths.ts`, since every adapter that holds a command may import it, and whatever holds commands, the runtime of Claude included, answers one suite, `describeHolderOfCommands`: after a command changed a folder, the next is refused by the name of that folder, or given exactly what the first was.
@@ -3057,6 +3057,7 @@ What cannot be known without spending or changing something is said as not known
 | The backups of the database   | The command line                   | When the newest was taken, as the list of each backup says    |
 | The runtime of each route     | The command line, `runtime-claude` | It exists by that name, and someone is signed in to it        |
 | The sandbox                   | `sandbox-srt`                      | Six commands run in it, when anything is held in it           |
+| The folders opened to write   | The command line                   | Each, and each workspace, still leads to its known place      |
 | The container of the gates    | `container-docker`                 | Docker answers and holds the image, when a project names one  |
 | GitHub                        | `issues-github`                    | Readings with the secret, and what GitHub tells of its rights |
 | The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
@@ -3114,6 +3115,20 @@ The local ports are judged by the policy of a boros started as `boros serve`, wh
 When the policy cannot be read, nothing is found of the local ports, and the policy file is told as wrong where it was read.
 A finding may also hold a path of the machine and what a program or a file said, as it said it.
 Those two stay on the machine: the command line shows them under a finding that warns or is wrong, `--json` gives them, and the API never sends them.
+
+The folders opened to write are judged by the functions and the record that hold the gates and the runs, so the look finds before a command does what would be refused: "What a run may touch" says what that is.
+
+- It looks at each path that the policy opens to write, at each that it opens to read through one of those, and at each workspace.
+  The other paths that go through such a folder, those denied or protected, the home and the repositories, are judged only when a command starts.
+- One that leads elsewhere, or whose place could not be told, is `wrong`, with the advice of the refusal; one of a workspace says that it concerns its own stream.
+  A record of a place that cannot be read is `wrong` too, and names its file.
+- A path of the policy that leads where it did and is itself a link is `warn`: its real path is what the policy should name.
+  A link further up, such as `/tmp` on macOS, is no reason to warn.
+- When nothing is found, one `ok` says how many folders were looked at, and it is `absent` when there is none.
+  A name that has no place on record yet is no fault: the same finding says how many there are, and holds in what stays on the machine each of them and where it leads, which is what boros takes at its first start.
+- When the policy cannot be read, only the workspaces are judged.
+- The advice names no path, since it leaves the machine: "the file that keeps its place" is the record that the refusal, kept on the machine, names.
+- What is wrong comes first, and past the most findings that a part may give the last one says how many are left out.
 
 For whoever builds a front: `GET /v1/checkup` is the set-up screen.
 It is one call for the whole installation, since most of what is looked at is of no project: group the findings by `project`, and show those without one as the machine.

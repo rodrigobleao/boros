@@ -23,8 +23,12 @@ function lookAtNameItself(location: string): Stats | undefined {
   }
 }
 
+export function isLinkItself(location: string): boolean {
+  return lookAtNameItself(location)?.isSymbolicLink() === true;
+}
+
 function targetIfLink(location: string): string | undefined {
-  return lookAtNameItself(location)?.isSymbolicLink() ? readlinkSync(location) : undefined;
+  return isLinkItself(location) ? readlinkSync(location) : undefined;
 }
 
 function followNamesFromRoot(names: string[], locations: string[]): string | null {
@@ -136,17 +140,63 @@ function sayWhatToDoIfMoved({ namedIn, record }: RemediesOfPath): string {
   return `, or, if you moved it, ${keepOldName} and start boros again`;
 }
 
-export function refusePathThatLeadsElsewhere(held: PathHeldToPlace): void {
-  const { named, path, place, record } = held;
+export type RefusalOfPath = {
+  readonly why: string;
+  readonly whatToDoWithoutPaths: string;
+};
+
+function nameRecordWithoutItsPath(record: string | undefined): string | undefined {
+  return record && "the file that keeps its place";
+}
+
+function throwIfRefused(refusal: RefusalOfPath | undefined): void {
+  if (refusal !== undefined) throw new PathLeadsElsewhere(refusal.why);
+}
+
+function explainWhyPathHasNoPlace({ named, namedIn, record }: PathHeldToPlace, when: string): RefusalOfPath {
+  return {
+    why: `${named}: ${sayWhatToDoWithoutPlace({ namedIn, record })}. Where it leads could not be told ${when}, so no command is started.`,
+    whatToDoWithoutPaths: sayWhatToDoWithoutPlace({ namedIn, record: nameRecordWithoutItsPath(record) }),
+  };
+}
+
+export function explainWhyPathIsRefused(held: PathHeldToPlace): RefusalOfPath | undefined {
+  const { named, path, place, namedIn, record } = held;
   const whenLearned = record === undefined ? "when boros started" : "when boros first saw that name";
-  if (place === null)
-    throw new PathLeadsElsewhere(
-      `${named}: ${sayWhatToDoWithoutPlace(held)}. Where it leads could not be told ${whenLearned}, so no command is started.`,
-    );
-  if (followPathToItsPlace(path).place === place) return;
-  throw new PathLeadsElsewhere(
-    `${named}: put the folder back at ${place}${sayWhatToDoIfMoved(held)}. It no longer leads there, as it did ${whenLearned}, so no command is started.`,
-  );
+  if (place === null) return explainWhyPathHasNoPlace(held, whenLearned);
+  if (followPathToItsPlace(path).place === place) return undefined;
+  const ifMoved = sayWhatToDoIfMoved({ namedIn, record });
+  const ifMovedWithoutPaths = sayWhatToDoIfMoved({ namedIn, record: nameRecordWithoutItsPath(record) });
+  return {
+    why: `${named}: put the folder back at ${place}${ifMoved}. It no longer leads there, as it did ${whenLearned}, so no command is started.`,
+    whatToDoWithoutPaths: `put the folder back where it was${ifMovedWithoutPaths}`,
+  };
+}
+
+export function refusePathThatLeadsElsewhere(held: PathHeldToPlace): void {
+  throwIfRefused(explainWhyPathIsRefused(held));
+}
+
+function sayHowToPutFolderBack(recordIfMoved: string | undefined): string {
+  const orIfMoved =
+    recordIfMoved === undefined
+      ? ""
+      : `, or, if you moved a folder above it, remove ${recordIfMoved} and start boros again`;
+  return `take away what is there and put the folder back${orIfMoved}`;
+}
+
+export function explainWhyFolderIsRefused(
+  path: string,
+  place: string | null | undefined,
+  record?: string,
+): RefusalOfPath | undefined {
+  const isFolder = lookAtNameItself(path)?.isDirectory() === true;
+  if (isFolder && (place === undefined || followPathToItsPlace(path).place === place)) return undefined;
+  const recordIfMoved = isFolder ? record : undefined;
+  return {
+    why: `${path}: ${sayHowToPutFolderBack(recordIfMoved)}. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
+    whatToDoWithoutPaths: sayHowToPutFolderBack(nameRecordWithoutItsPath(recordIfMoved)),
+  };
 }
 
 export function refuseWhatIsNoRealFolder(
@@ -154,15 +204,7 @@ export function refuseWhatIsNoRealFolder(
   place: string | null | undefined,
   record?: string,
 ): void {
-  const isFolder = lookAtNameItself(path)?.isDirectory() === true;
-  if (isFolder && (place === undefined || followPathToItsPlace(path).place === place)) return;
-  const orIfMoved =
-    isFolder && record !== undefined
-      ? `, or, if you moved a folder above it, remove ${record} and start boros again`
-      : "";
-  throw new PathLeadsElsewhere(
-    `${path}: take away what is there and put the folder back${orIfMoved}. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
-  );
+  throwIfRefused(explainWhyFolderIsRefused(path, place, record));
 }
 
 export function refuseWhatIsNoRealFile(path: string, place: string | null): void {

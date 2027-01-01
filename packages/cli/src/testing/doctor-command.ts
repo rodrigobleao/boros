@@ -27,6 +27,7 @@ export const ALL_OK = [
   "ok     lock",
   "ok     runtime scripted",
   "--     sandbox",
+  "--     folders opened to write",
   "--     container (shop)",
   "--     GitHub (shop)",
   "--     notices (shop)",

@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installTestProject, TEST_POLICY_FILE, type TestInstallation } from "../../testing/installation.ts";
+import { putLinkInPlaceOf } from "../../testing/known-places-bench.ts";
 
 const TIMEOUT_MS = 60_000;
 const BOROS = join(import.meta.dirname, "..", "..", "..", "bin", "boros.mjs");
@@ -112,6 +113,45 @@ describe("the look at the installation of a boros that serves", () => {
             },
           ]),
         });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "says that a folder opened to write is no longer itself once it changed under the boros that serves, with no path in it",
+    async () => {
+      const folder = realpathSync(installed.folder);
+      const cache = join(folder, "cache");
+      mkdirSync(cache);
+      const opensCache = `gates: open\n  writablePaths: ["${cache}"]`;
+      writeFileSync(
+        join(installed.folder, "policy.yaml"),
+        TEST_POLICY_FILE.replace("gates: open", opensCache),
+      );
+      vi.stubEnv("HOME", installed.folder);
+      try {
+        const token = tokenFor("ana");
+        const url = await startServing();
+        putLinkInPlaceOf(cache, join(folder, "elsewhere"));
+        const looked = await fetch(`${url}/v1/checkup`, { headers: { authorization: `Bearer ${token}` } });
+        expect(looked.status).toBe(200);
+        const sent = await looked.text();
+        expect(JSON.parse(sent)).toMatchObject({
+          canWork: false,
+          findings: expect.arrayContaining([
+            {
+              name: "folders opened to write",
+              status: "wrong",
+              seen: "A folder that the policy opens to write no longer leads where it did when boros first saw it: no command that opens it will start.",
+              advice:
+                "Put the folder back where it was, or, if you moved it, name its real path in the policy, or remove the file that keeps its place to keep the old name, and start boros again.",
+            },
+          ]),
+        });
+        expect(sent).not.toContain(folder);
       } finally {
         vi.unstubAllEnvs();
       }

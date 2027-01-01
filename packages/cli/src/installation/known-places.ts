@@ -5,8 +5,10 @@ import { type Isolation, listNamesOfPath, saidBy } from "@boros/application";
 import {
   followPathToItsPlace,
   goesThroughAnyFolder,
+  isLinkItself,
   type KnownPlaces,
   liesInFolder,
+  type PlacesOnRecord,
   writeWhole,
 } from "@boros/jobs";
 import { failedWith, isAbsence, PRESENT_CODE } from "@boros/kernel";
@@ -24,7 +26,24 @@ const WholePathSchema = z.string().startsWith("/");
 
 const RecordOfPlaceSchema = z.object({ name: WholePathSchema, place: WholePathSchema.nullable() }).readonly();
 
+const WHAT_IS_THERE_IS_NO_FILE = "what is there is no file.";
+
 class RecordOfPlaceUnusable extends Error {}
+
+const NO_PATH_IN_POLICY: PathsOfPolicy = {
+  writablePaths: [],
+  readablePaths: [],
+  deniedReadPaths: [],
+  protectedPaths: [],
+};
+
+export type RecordNotRead = { readonly file: string; readonly why: string };
+
+export type PlacesLookedAt = PlacesOnRecord & { readonly recordsNotRead: readonly RecordNotRead[] };
+
+type PathsOfPolicy = Readonly<
+  Record<"writablePaths" | "readablePaths" | "deniedReadPaths" | "protectedPaths", readonly string[]>
+>;
 
 type NamesToKnow = {
   readonly openedToWrite: readonly string[];
@@ -42,7 +61,7 @@ export type PlacesKept =
   | { readonly kind: "unusable"; readonly why: string };
 
 function listNamesToKnow(
-  { writablePaths, readablePaths, deniedReadPaths, protectedPaths }: Isolation,
+  { writablePaths, readablePaths, deniedReadPaths, protectedPaths }: PathsOfPolicy,
   { dataDir, machine: { home }, repositories }: InstallationToIsolate,
 ): NamesToKnow {
   const machine = { home, foldersRelativePathsStartIn: foldersRelativePathsStartIn(dataDir) };
@@ -60,9 +79,13 @@ function fileOfRecordedPlace(dataDir: string, name: string): string {
   return join(dataDir, KNOWN_PLACES_FOLDER, `${digest}.json`);
 }
 
+export function sayHowToMendRecordOf(name: string): string {
+  return `mend this file, or see that ${name} leads where it should and remove the file, and start boros again`;
+}
+
 function refuseUnreadableRecord(file: string, name: string, why: string): never {
   throw new RecordOfPlaceUnusable(
-    `${file}: mend this file, or see that ${name} leads where it should and remove the file, and start boros again. It keeps where that path led when boros first saw it, and it cannot be read, so no command is started: ${why}`,
+    `${file}: ${sayHowToMendRecordOf(name)}. It keeps where that path led when boros first saw it, and it cannot be read, so no command is started: ${why}`,
   );
 }
 
@@ -151,19 +174,22 @@ function writePlacesUntilAllAreRecorded(
   if (toWrite.length === 0) return recorded;
   for (const [name, place] of toWrite) {
     if (writtenJustBefore.includes(name))
-      refuseUnreadableRecord(fileOfRecordedPlace(dataDir, name), name, "what is there is no file.");
+      refuseUnreadableRecord(fileOfRecordedPlace(dataDir, name), name, WHAT_IS_THERE_IS_NO_FILE);
     writePlaceUnlessRecorded(dataDir, name, place);
   }
   // why: another boros may have written a name first, and its place is then the one of both; held by "are those of the other boros when it writes a name first, and are judged again"
   return writePlacesUntilAllAreRecorded({ dataDir, names, refusePlacesOpened }, Object.keys(unwritten));
 }
 
+function listFilesOfRecords(dataDir: string, recorded: KnownPlaces): Readonly<Record<string, string>> {
+  return Object.fromEntries(Object.keys(recorded).map((name) => [name, fileOfRecordedPlace(dataDir, name)]));
+}
+
 function keepPlacesOfNames(toKeep: PlacesToKeep): PlacesKept {
   return useRecordOrAnswerWhy<PlacesKept>(
     () => {
       const places = writePlacesUntilAllAreRecorded(toKeep);
-      const files = Object.keys(places).map((name) => [name, fileOfRecordedPlace(toKeep.dataDir, name)]);
-      return { kind: "known", places, recordOfPlaces: Object.fromEntries(files) };
+      return { kind: "known", places, recordOfPlaces: listFilesOfRecords(toKeep.dataDir, places) };
     },
     (why) => ({ kind: "unusable", why }),
   );
@@ -177,6 +203,41 @@ function lookAtPlacesWithoutWriting(dataDir: string, names: NamesToKnow): KnownP
     },
     () => ({}),
   );
+}
+
+function explainWhyRecordIsNotRead(dataDir: string, name: string): string | undefined {
+  return useRecordOrAnswerWhy<string | undefined>(
+    () => {
+      const file = fileOfRecordedPlace(dataDir, name);
+      if (readRecordedPlace(dataDir, name) === undefined && isLinkItself(file))
+        refuseUnreadableRecord(file, name, WHAT_IS_THERE_IS_NO_FILE);
+      return undefined;
+    },
+    (why) => why,
+  );
+}
+
+export function lookAtPlacesOnRecord(
+  isolation: Isolation | undefined,
+  installation: InstallationToIsolate,
+): PlacesLookedAt {
+  const { dataDir } = installation;
+  const { openedToWrite, others } = listNamesToKnow(isolation ?? NO_PATH_IN_POLICY, installation);
+  const notRead = new Map<string, RecordNotRead>();
+  for (const name of [...openedToWrite, ...others]) {
+    const why = explainWhyRecordIsNotRead(dataDir, name);
+    if (why !== undefined) notRead.set(name, { file: fileOfRecordedPlace(dataDir, name), why });
+  }
+  const leaveOutNotRead = (names: readonly string[]) => names.filter((name) => !notRead.has(name));
+  const { recorded, unwritten } = findPlacesOfNames(dataDir, {
+    openedToWrite: leaveOutNotRead(openedToWrite),
+    others: leaveOutNotRead(others),
+  });
+  return {
+    places: { ...recorded, ...unwritten },
+    recordOfPlaces: listFilesOfRecords(dataDir, recorded),
+    recordsNotRead: [...notRead.values()],
+  };
 }
 
 function placeKnownOrFollowed(places: KnownPlaces): (wholeName: string) => string | null {

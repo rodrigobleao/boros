@@ -59,7 +59,7 @@ describe("boros doctor --rehearse, from the command line", () => {
     expect(takeLinesFromRehearsalOn(result.stdout)).toEqual([
       "ok     rehearsal of the gates (shop) The setup and the gates of the project passed on its trunk.",
       "",
-      "22 looked at: 10 ok, 0 warn, 0 wrong, 12 absent. boros has what it needs here.",
+      "23 looked at: 10 ok, 0 warn, 0 wrong, 13 absent. boros has what it needs here.",
       "",
     ]);
     expect(result.status).toBe(0);
@@ -87,7 +87,7 @@ describe("boros doctor --rehearse, from the command line", () => {
       "       said: 1 failed",
       expect.stringMatching(/^ {7}do: The trunk passed its gates to become the trunk, /),
       "",
-      "22 looked at: 9 ok, 0 warn, 1 wrong, 12 absent. boros cannot work here until what is WRONG is put right.",
+      "23 looked at: 9 ok, 0 warn, 1 wrong, 13 absent. boros cannot work here until what is WRONG is put right.",
       "",
     ]);
     expect(result.status).toBe(1);
@@ -117,7 +117,7 @@ describe("boros doctor --rehearse, from the command line", () => {
         "WARN   rehearsal of the gates (shop) The rehearsal was told to stop before its commands ended. That says nothing of the installation.",
         "       do: Ask for the rehearsal again.",
         "",
-        "22 looked at: 9 ok, 1 warn, 0 wrong, 12 absent. boros has what it needs here.",
+        "23 looked at: 9 ok, 1 warn, 0 wrong, 13 absent. boros has what it needs here.",
         "",
       ]);
       await expectOnlyRecordOfPlacesLeft();

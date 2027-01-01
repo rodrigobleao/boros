@@ -67,6 +67,7 @@ export {
   type Finding,
   FindingSchema,
   type Installed,
+  MAX_FINDINGS_OF_A_PART,
   type PublicFinding,
   PublicFindingSchema,
   publicOf,

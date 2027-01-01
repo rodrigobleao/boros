@@ -29,7 +29,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n21 looked at: 9 ok, 0 warn, 0 wrong, 12 absent\. boros has what it needs here\.\n$/,
+        /\n\n22 looked at: 9 ok, 0 warn, 0 wrong, 13 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -61,6 +61,7 @@ describe("boros doctor, from the command line", () => {
         "ok     lock",
         "ok     runtime scripted",
         "--     sandbox",
+        "--     folders opened to write",
         "--     service",
         "--     service log",
         "ok     listen address",
@@ -69,7 +70,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
       expect(result.stdout).toMatch(
-        /1 wrong, 8 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
+        /1 wrong, 9 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
       );
     },
     TIMEOUT_MS,

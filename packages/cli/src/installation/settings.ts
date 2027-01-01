@@ -93,11 +93,15 @@ export function deniedOnThisMachine(home: string, dataDir: string): string[] {
   ];
 }
 
-const WORKSPACE_OF_ANY_STREAM = "any-stream";
+const NAME_OF_ANY_STREAM = "any-stream";
+
+export function workspaceOfAnyStream(dataDir: string): string {
+  return resolve(dataDir, WORKSPACES_FOLDER, NAME_OF_ANY_STREAM);
+}
 
 // why: boros reads a relative path from the folder it was started in, and the sandbox reads it again from the workspace of the command; held by "is never %s, which from a workspace would open %s"
 export function foldersRelativePathsStartIn(dataDir: string): string[] {
-  return [resolve(), resolve(dataDir, WORKSPACES_FOLDER, WORKSPACE_OF_ANY_STREAM)];
+  return [resolve(), workspaceOfAnyStream(dataDir)];
 }
 
 /** The name of the folder that holds the programs of an installation. */
