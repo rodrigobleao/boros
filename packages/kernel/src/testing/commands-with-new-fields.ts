@@ -104,4 +104,11 @@ export const COMMANDS_WITH_NEW_FIELDS: readonly Holder[] = [
     inOutcome: true,
     fields: ["onto"],
   },
+  {
+    name: "the outcome merged of ReportIntegration",
+    read: "command",
+    line: { type: "ReportIntegration", ask: 1, outcome: { kind: "merged", commit: COMMIT } },
+    inOutcome: true,
+    fields: ["enteredWith", "trunkMovedTo"],
+  },
 ];

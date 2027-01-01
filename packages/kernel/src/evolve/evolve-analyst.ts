@@ -6,8 +6,8 @@ import {
   from,
   inconsistent,
   isIn,
-  isUnheldRoundAwaited,
   leaveUnheldRoundAlone,
+  towardsTheTrunk,
   whereLadderEnded,
 } from "../state/evolution.ts";
 import { startMovementOver, startMovementOverAtLadderEnd } from "../state/movement.ts";
@@ -72,11 +72,16 @@ function afterAnalystAsked(state: StreamState, event: EventOf<"AnalystAsked">): 
   }));
 }
 
+function leaveRoundOnTopOfTrunk(state: StreamState): StreamState {
+  if (isIn(state, "reverifying")) return towardsTheTrunk(state);
+  return isIn(state, "proving") ? leaveUnheldRoundAlone(state) : state;
+}
+
 function afterAnalystAskedAtLadderEnd(
   state: StreamState,
   event: EventOf<"AnalystAskedAtLadderEnd">,
 ): StreamState {
-  const endedAt = isUnheldRoundAwaited(state) ? leaveUnheldRoundAlone(state) : state;
+  const endedAt = leaveRoundOnTopOfTrunk(state);
   if (!isWhereLadderEnds(endedAt)) return inconsistent(state, event);
   return {
     ...progressWithoutStatusFields(endedAt),

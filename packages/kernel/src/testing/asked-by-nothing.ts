@@ -4,6 +4,7 @@ import { EffectIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { MS_PER_SECOND } from "../shared/units.ts";
 import type { StreamCommand } from "../state/commands.ts";
+import { findTrunkCommitAfterEntry } from "../state/events-trunk.ts";
 import { findChecksAwaitedBy } from "../state/evolution.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
 
@@ -98,7 +99,8 @@ export function trunkReports(
   turn: number,
 ): StreamCommand[] {
   if (state.trunk.kind !== "asked") return [];
-  const told = { type: "ReportTrunk", commit: state.commit, reading: state.trunk.reading } as const;
+  const commit = findTrunkCommitAfterEntry(state);
+  const told = { type: "ReportTrunk", commit, reading: state.trunk.reading } as const;
   return [
     { ...told, outcome: { kind: "passed" } },
     { ...told, outcome: { kind: "passed", standsOn: earlierRunAt(turn) } },

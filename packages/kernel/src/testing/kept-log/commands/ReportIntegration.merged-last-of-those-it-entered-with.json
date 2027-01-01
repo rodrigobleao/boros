@@ -1,0 +1,9 @@
+{
+  "type": "ReportIntegration",
+  "ask": 8,
+  "outcome": {
+    "kind": "merged",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "enteredWith": ["price-list", "gift-wrap"]
+  }
+}

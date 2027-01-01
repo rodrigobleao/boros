@@ -7,6 +7,7 @@ import { PolicySchema } from "../policy/policy.ts";
 import { describeStepFailure } from "../retry/ladder.ts";
 import { roundAnsweredBy } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { towardsTheTrunk } from "../state/evolution.ts";
 import type { Movement } from "../state/movement.ts";
 import type { StreamState } from "../state/state.ts";
 import {
@@ -56,6 +57,8 @@ function causeNamedBefore(stood: StreamState): CauseLiesIn {
 }
 
 function leaveOtherRoundOf({ before, command }: Turn): StreamState {
+  const isClash = command.type === "ReportIntegration";
+  if (isClash && before.status === "reverifying") return towardsTheTrunk(before);
   return "ask" in command ? (roundAnsweredBy(before, command.ask) ?? before) : before;
 }
 

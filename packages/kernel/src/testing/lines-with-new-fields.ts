@@ -58,6 +58,8 @@ export const VALID = {
   trunkUnder: COMMIT,
   outsideCause: { kind: "gate", gate: "tests", judgedBy: "checks" },
   changeRead: { kind: "since_approval", approved: COMMIT },
+  enteredWith: [STREAM, "price-list"],
+  trunkMovedTo: COMMIT,
 };
 export type NewField = keyof typeof VALID;
 
@@ -229,5 +231,12 @@ export const EVENTS_WITH_NEW_FIELDS: readonly Holder[] = [
     line: { type: "StreamRebased", head: COMMIT },
     inOutcome: false,
     fields: ["onto"],
+  },
+  {
+    name: "StreamMerged",
+    read: "event",
+    line: { type: "StreamMerged", commit: COMMIT },
+    inOutcome: false,
+    fields: ["enteredWith", "trunkMovedTo"],
   },
 ];

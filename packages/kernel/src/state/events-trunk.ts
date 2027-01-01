@@ -1,7 +1,41 @@
 import { z } from "zod";
 import { PlaceSchema } from "../plan/place.ts";
-import { SummarySchema } from "../plan/plan.ts";
+import { type CommitId, CommitIdSchema, SummarySchema } from "../plan/plan.ts";
 import { GateFailureSchema } from "../plan/run.ts";
+import { StreamIdSchema } from "../shared/ids.ts";
+
+export const MAX_STREAMS_ENTERED_WITH = 31;
+
+export const EnteredTogetherSchema = z.object({
+  enteredWith: z.array(StreamIdSchema).min(1).max(MAX_STREAMS_ENTERED_WITH).optional(),
+  trunkMovedTo: CommitIdSchema.optional(),
+});
+
+type HowStreamEntered = { readonly commit: CommitId } & z.infer<typeof EnteredTogetherSchema>;
+
+type TrunkReading =
+  | { readonly kind: "asked"; readonly reading: number }
+  | { readonly kind: "read"; readonly verdict: "green" | "red" | "unread" };
+
+export type InTrunk = {
+  readonly status: "merged";
+  readonly commit: CommitId;
+  readonly trunkMovedTo?: CommitId;
+  readonly trunk: TrunkReading;
+};
+
+export function copyHowStreamEntered({ commit, enteredWith, trunkMovedTo }: HowStreamEntered) {
+  const isTrunkPastStream = trunkMovedTo !== undefined && trunkMovedTo !== commit;
+  return {
+    commit,
+    ...(enteredWith === undefined ? {} : { enteredWith }),
+    ...(isTrunkPastStream ? { trunkMovedTo } : {}),
+  };
+}
+
+export function findTrunkCommitAfterEntry({ commit, trunkMovedTo }: InTrunk): CommitId {
+  return trunkMovedTo ?? commit;
+}
 
 export const trunkEventSchemas = [
   z.object({ type: z.literal("TrunkAskedAgain"), ...GateFailureSchema.shape }),

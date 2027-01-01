@@ -5,6 +5,7 @@ import { GateFailureSchema } from "../plan/run.ts";
 import { accept } from "../shared/result.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { findTrunkCommitAfterEntry } from "./events-trunk.ts";
 import { type EventOf, from, inconsistent, isIn } from "./evolution.ts";
 import type { StreamState } from "./state.ts";
 
@@ -27,7 +28,7 @@ export function onTrunkReport(state: StreamState, command: CommandOf<"ReportTrun
   const { trunk } = state;
   const awaited = trunk.kind === "asked" && trunk.reading === command.reading;
   // why: a report that comes back late after a crash is told again and has to change nothing; held by "adds nothing once it is read, and still takes the report, so that repeating it is harmless"
-  if (!awaited || command.commit !== state.commit) return accept([]);
+  if (!awaited || command.commit !== findTrunkCommitAfterEntry(state)) return accept([]);
   const { outcome } = command;
   switch (outcome.kind) {
     case "passed": {
@@ -59,7 +60,9 @@ export function isTrunkRead(event: StreamEvent): event is TrunkEvent {
 
 export function afterEntry(state: StreamState, event: EventOf<"StreamMerged">): StreamState {
   const trunk = { kind: "asked", reading: FIRST_READING } as const;
-  return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit, trunk }));
+  const { commit, trunkMovedTo } = event;
+  const past = trunkMovedTo === undefined ? {} : { trunkMovedTo };
+  return from(state, "integrating", event, () => ({ status: "merged", commit, ...past, trunk }));
 }
 
 const VERDICT_RECORDED_BY_EVENT = {

@@ -7,6 +7,7 @@ import type { AttemptsExhaustedFailure, Feedback, GateFailure, Route, StepFailur
 import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
+import type { InTrunk } from "./events-trunk.ts";
 import {
   type Aside,
   type Asked,
@@ -144,6 +145,7 @@ export type WhereLadderEnds = Extract<
       | "checking"
       | "diagnosing"
       | "integrating"
+      | "reverifying"
       | "proving"
       | "replanning";
   }
@@ -174,10 +176,6 @@ export type Stopping = {
 /** A stream that has work ahead of it. */
 export type Unfinished = Steady | Stopping;
 
-export type TrunkReading =
-  | { readonly kind: "asked"; readonly reading: number }
-  | { readonly kind: "read"; readonly verdict: "green" | "red" | "unread" };
-
 /**
  * What a stream is doing. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
@@ -190,7 +188,7 @@ export type TrunkReading =
 type Doing =
   | { readonly status: "absent" }
   | Unfinished
-  | { readonly status: "merged"; readonly commit: CommitId; readonly trunk: TrunkReading }
+  | InTrunk
   | { readonly status: "divided"; readonly parts: NamesOfParts }
   | {
       readonly status: "parked";
@@ -257,6 +255,7 @@ const WHERE_LADDER_ENDS: ReadonlySet<StreamStatus> = new Set([
   "checking",
   "diagnosing",
   "integrating",
+  "reverifying",
   "proving",
   "replanning",
 ]);

@@ -4,6 +4,7 @@ import { MAX_GATE_NAME_CHARS } from "../plan/plan.ts";
 import { MAX_PASSED_GATES } from "../plan/run.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
+import { MAX_STREAMS_ENTERED_WITH } from "../state/events-trunk.ts";
 import { COMMANDS_WITH_NEW_FIELDS } from "../testing/commands-with-new-fields.ts";
 import {
   EVENTS_WITH_NEW_FIELDS,
@@ -35,6 +36,8 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "trunkUnder",
   "outsideCause",
   "changeRead",
+  "enteredWith",
+  "trunkMovedTo",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -111,6 +114,8 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
     { kind: "since_approval" },
     ...NOT_COMMIT_IDS.map((approved) => ({ kind: "since_approval", approved })),
   ],
+  enteredWith: [[], "price-list", null, ...NOT_STREAM_IDS.map((name) => ["price-list", name])],
+  trunkMovedTo: NOT_COMMIT_IDS,
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };
 
@@ -141,7 +146,8 @@ describe("an event or a command written before the conditions of a stream were s
     expect(read.success).toBe(true);
     expect(read.data).toEqual(holder.line);
     const held = Object.keys(fieldsHeldBy(holder, read.data));
-    expect(held.filter((key) => NEW_FIELDS.has(key))).toEqual([]);
+    const always = Object.keys(fieldsHeldBy(holder, holder.line));
+    expect(held.filter((key) => NEW_FIELDS.has(key) && !always.includes(key))).toEqual([]);
   });
 });
 
@@ -169,6 +175,15 @@ describe("the conditions of a stream that an event or a command says", () => {
       expect(isReadWith(holder, "gates", names)).toBe(true);
       expect(isReadWith(holder, "gates", [...names, "one-more"])).toBe(false);
       expect(isReadWith(holder, "gates", [])).toBe(true);
+    },
+  );
+
+  it.each(HOLDERS.filter((holder) => holder.fields.includes("enteredWith")))(
+    "$name takes as many streams that it entered with as the bound and refuses one more",
+    (holder) => {
+      const names = Array.from({ length: MAX_STREAMS_ENTERED_WITH }, (_, place) => `stream-${place}`);
+      expect(isReadWith(holder, "enteredWith", names)).toBe(true);
+      expect(isReadWith(holder, "enteredWith", [...names, "one-more"])).toBe(false);
     },
   );
 });

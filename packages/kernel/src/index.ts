@@ -149,11 +149,8 @@ export { isRefusalThereClashWithTrunk } from "./retry/resume.ts";
 export { findLastPartOfDivided, type NamedStream, type Wait, waitOf } from "./scheduling/after.ts";
 export { type StreamThatMayBeHeld, streamsHeldByDrains } from "./scheduling/drain.ts";
 export { hasForgeBeenSilentTooLong, nextEffectTryAt, nextForgeReadAt } from "./scheduling/effect-tries.ts";
-export {
-  type EntryLine,
-  linesOfStreamsReadyToEnter,
-  type StreamWithLog,
-} from "./scheduling/entry-line.ts";
+export * from "./scheduling/entry-batch.ts";
+export * from "./scheduling/entry-line.ts";
 export { isOpen } from "./scheduling/open.ts";
 export {
   type BoundsOfPlaces,

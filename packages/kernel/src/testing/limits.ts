@@ -45,6 +45,7 @@ import type {
 } from "../state/commands.ts";
 import { MAX_LOST_OUTPUT_END_CHARS, MAX_SIGNAL_NAME_CHARS } from "../state/processes-ended.ts";
 import type { TrunkOutcome } from "../state/trunk.ts";
+import { enterWithAsManyAsMay } from "./walk-integration.ts";
 import { fullUnnoticedChanges } from "./walk-mends.ts";
 
 /**
@@ -113,19 +114,15 @@ function fullPaths(paths: readonly string[]): string[] {
   );
 }
 
-function fullOutside(outside: Outside): Outside {
-  const paths = fullPaths(outside.paths).slice(0, MAX_NAMED_OUTSIDE_PATHS);
-  return { count: Math.max(outside.count, paths.length), paths };
-}
-
-function fullClashing(clashing: Clashing): Clashing {
-  const paths = fullPaths(clashing.paths).slice(0, MAX_NAMED_CLASHING_PATHS);
-  return { count: Math.max(clashing.count, paths.length), paths };
+function fullCountedPaths(counted: Outside | Clashing, most: number): Outside & Clashing {
+  const paths = fullPaths(counted.paths).slice(0, most);
+  return { count: Math.max(counted.count, paths.length), paths };
 }
 
 function fullIntegration(outcome: IntegrationOutcome): IntegrationOutcome {
+  if (outcome.kind === "merged") return { ...outcome, ...enterWithAsManyAsMay(outcome) };
   if (outcome.kind !== "conflict" || outcome.clashing === undefined) return outcome;
-  return { ...outcome, clashing: fullClashing(outcome.clashing) };
+  return { ...outcome, clashing: fullCountedPaths(outcome.clashing, MAX_NAMED_CLASHING_PATHS) };
 }
 
 function fullChange(change: Change): Change {
@@ -298,7 +295,9 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "RecordWorkStartLost":
       return fullStartLost(command);
     case "ReportSeal":
-      return command.outside === undefined ? command : { ...command, outside: fullOutside(command.outside) };
+      return command.outside === undefined
+        ? command
+        : { ...command, outside: fullCountedPaths(command.outside, MAX_NAMED_OUTSIDE_PATHS) };
     case "ReportIntegration":
       return { ...command, outcome: fullIntegration(command.outcome) };
     case "ReportTrunk":

@@ -15,6 +15,7 @@ import {
   type StateIn,
 } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { copyHowStreamEntered } from "../state/events-trunk.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Assessed, LetIn } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
@@ -252,11 +253,12 @@ export function onIntegrationReport(
   command: CommandOf<"ReportIntegration">,
   policy: Held,
 ): Decision {
-  const isLeftBehindBeforeLastGates = round.status === "proving" && isAnswerOfMovedTrunk(command);
-  if (round.status !== "integrating" && !isLeftBehindBeforeLastGates) return reject(round, "stale_report");
+  const isJudgedOnTop = round.status === "reverifying" || round.status === "proving";
+  const isPutElsewhere = isJudgedOnTop && isAnswerOfMovedTrunk(command);
+  if (round.status !== "integrating" && !isPutElsewhere) return reject(round, "stale_report");
   switch (command.outcome.kind) {
     case "merged":
-      return accept([{ type: "StreamMerged", commit: command.outcome.commit }]);
+      return accept([{ type: "StreamMerged", ...copyHowStreamEntered(command.outcome) }]);
     case "rebased": {
       const { head, onto } = command.outcome;
       return accept([{ type: "StreamRebased", head, ...(onto === undefined ? {} : { onto }) }]);

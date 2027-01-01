@@ -39,7 +39,7 @@ import { analystEventSchemas } from "./events-analyst.ts";
 import { ChecksSentSchema, steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema } from "./events-parked.ts";
 import { placeEventSchemas, ranFields, setupCouldNotRunSchema, startConditionFields } from "./events-run.ts";
-import { trunkEventSchemas } from "./events-trunk.ts";
+import { EnteredTogetherSchema, trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { processEventSchemas } from "./processes-ended.ts";
 
@@ -252,7 +252,7 @@ const changeEventsUpToTheMerge = [
   z.object({ type: z.literal("EntryGatesAwaited") }),
   z.object({ type: z.literal("OwedRoundAwaited") }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
-  z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
+  z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema, ...EnteredTogetherSchema.shape }),
 ] as const;
 export const steeringEventSchemas = [
   /** The stream was told to stop while an agent worked for it. It waits for the last word of that work. */

@@ -17,6 +17,15 @@ export function shortCommitShown(commit: string): string {
   return commit.slice(0, SHORT_COMMIT_CHARS);
 }
 
+type StreamMerged = Extract<ChangeEvent, { type: "StreamMerged" }>;
+
+export function describeStreamsEnteredWith({ enteredWith, trunkMovedTo }: StreamMerged): string {
+  const others = enteredWith === undefined ? "" : `, entered with ${enteredWith.join(", ")}`;
+  return trunkMovedTo === undefined
+    ? others
+    : `${others}; the trunk moved to ${shortCommitShown(trunkMovedTo)}`;
+}
+
 type ReviewPassed = Extract<ChangeEvent, { type: "ReviewPassed" }>;
 
 export function describeChangeRead(changeRead: ReviewPassed["changeRead"]): string {

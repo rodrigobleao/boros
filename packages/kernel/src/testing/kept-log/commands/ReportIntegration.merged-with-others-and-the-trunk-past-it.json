@@ -1,0 +1,10 @@
+{
+  "type": "ReportIntegration",
+  "ask": 10,
+  "outcome": {
+    "kind": "merged",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "enteredWith": ["price-list", "orders-page"],
+    "trunkMovedTo": "cccccccccccccccccccccccccccccccccccccccc"
+  }
+}

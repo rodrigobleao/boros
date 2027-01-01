@@ -160,13 +160,13 @@ describe("the command of the repository rules", () => {
 
   it("refuses a kind of event that has no recorded line in the repository", () => {
     const repositoryRoot = makeFixtureRepository();
-    rmSync(join(repositoryRoot, RECORDED_LINE));
+    rmSync(join(repositoryRoot, KEPT_LOG_DIR, "events/EntryGatesAwaited.after-a-review.json"));
 
     const rules = runRulesIn(repositoryRoot);
 
     expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
     expect(rules.stderr).toContain(
-      `${KEPT_LOG_DIR}/events  boros/kept-log\n  The event StreamMerged has no recorded line.`,
+      `${KEPT_LOG_DIR}/events  boros/kept-log\n  The event EntryGatesAwaited has no recorded line.`,
     );
   });
 

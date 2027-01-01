@@ -32,6 +32,7 @@ import { OutsideSchema } from "../plan/step-paths.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { ChecksSentSchema } from "./events-beside-work.ts";
+import { EnteredTogetherSchema } from "./events-trunk.ts";
 import { InvalidRequestSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema, WorkStartLostSchema } from "./processes-ended.ts";
 import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
@@ -92,7 +93,7 @@ export type GateRefusal = Extract<GateOutcome, { readonly kind: "failed" }>;
 export type GateThatCouldNotRun = Extract<GateOutcome, { readonly kind: "could_not_run" }>;
 
 const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("merged"), commit: CommitIdSchema }),
+  z.object({ kind: z.literal("merged"), commit: CommitIdSchema, ...EnteredTogetherSchema.shape }),
   z.object({ kind: z.literal("rebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
   z.object({ kind: z.literal("gates_next") }),

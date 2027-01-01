@@ -5,7 +5,7 @@ import { isUnheldRoundAwaited, isUnheldRoundBesideChecks } from "../state/evolut
 import { lastNumberGiven } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 import { gatesReportsAt } from "./walk-conditions.ts";
-import { lastGatesReportsAt } from "./walk-integration.ts";
+import { lastGatesReportsAt, movedTrunkReportsAt } from "./walk-integration.ts";
 
 type Reverifying = Extract<StreamState, { status: "reverifying" }>;
 type CommitsOfTurn = { readonly commit: CommitId; readonly trunk: CommitId };
@@ -15,13 +15,15 @@ export function reverifyingReportsAt(
   state: Reverifying,
   { commit, trunk }: CommitsOfTurn,
 ): StreamCommand[] {
-  const ofIntegration = gatesReportsAt(turn, state.ask, commit, state.awaits);
-  if (state.awaits === "gates") {
-    const { ask } = state;
+  const { ask, awaits } = state;
+  const ofGates = gatesReportsAt(turn, ask, commit, awaits);
+  const ofMovedTrunk = movedTrunkReportsAt(turn, ask, commit, trunk);
+  if (awaits === "gates") {
     const bothNext: StreamCommand = { type: "ReportLocalGatesPassed", ask, entryGatesNext: true };
-    const [passed = bothNext, ...others] = ofIntegration;
+    const [passed = bothNext, ...others] = [...ofGates, ...ofMovedTrunk];
     return turn % 2 === 0 ? [passed, ...others, bothNext] : [bothNext, ...others, passed];
   }
+  const ofIntegration = [...ofGates, ...ofMovedTrunk];
   if (!isUnheldRoundBesideChecks(state) || !isUnheldRoundAwaited(state)) return ofIntegration;
   const ofEntry = lastGatesReportsAt(turn, state.unheld.ask, commit, trunk);
   return turn % 2 === 0 ? [...ofIntegration, ...ofEntry] : [...ofEntry, ...ofIntegration];

@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "orders-page-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 10,
+    "causedBy": "orders-page-command-09",
+    "occurredAt": 1767200780000
+  },
+  "body": {
+    "type": "StreamMerged",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "enteredWith": ["price-list", "gift-wrap"]
+  }
+}

@@ -618,7 +618,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    Nothing answers it.
    boros asks nobody anything, so this is how its owner hears of the work.
 
-6. When a stream entered the trunk, the trunk is read after it, behind its notice: the checks at the remote, when the project names some, are asked about the commit that took the change.
+6. When a stream entered the trunk, the trunk is read after it, behind its notice: the checks at the remote, when the project names some, are asked about the commit that the trunk moved to.
    What they say is written in the log of that stream, which stays in the trunk whatever it is.
    The stream waits for nothing, so what they say answers no ask of it: it names the commit and the number of the reading instead.
    A notice or a reading that is given up after its tries is told once as a trouble, because no stream is told of it and nothing else would say that it was lost.
@@ -940,6 +940,33 @@ So the starts, the wait for a place, the next wake and `boros status` all find t
 Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the store.
 `boros status` says, after the status of each stream in a line, its position there and how many are in it, as `integrating, 2 of 3 in the line to the trunk`, and works it out at each reading from the logs and the effects that wait, by the rule of the work loop.
 
+Which streams of that line enter the trunk together, as one batch, is the rule of `chooseNextOfEntryBatch`, in `packages/kernel/src/scheduling/entry-batch.ts`.
+It takes the line of one project, the number of streams that may enter together and what is known of the batch, and names the one stream that goes on now and what it does, with all others behind it; `KnownOfEntryBatchSchema` is what is known.
+
+- The first of the line is put on the trunk, and each next one on the head of the last that stands, until as many stand as the batch may have or the line has no other.
+  The batch is then closed and takes nobody more: its last is judged for all, and when that passes, each enters in the order of the line while the trunk goes to the head of the last.
+- One that leaves while it is being put changes nothing for those that stand, and that batch does not take it again: if it is the next of the line once more, the batch closes before it, so nobody overtakes it.
+- One that stands and is no longer in the line undoes the batch, and so does a trunk moved from outside or a number made lower than the streams that stand: it is gathered again from the first.
+  Once the batch is entering, a stream that leaves the line undoes nothing, since those that merge leave it too.
+- After a refusal the streams of the batch come first in the line, in the order they had, one at a time, and the next batch may have one stream.
+  One of them that leaves the line meanwhile has no such place when it comes back.
+- After an entry of some streams the next batch may have one more than those, if that is more than it might have, and never above the number. Before any refusal it may have the number.
+- What is known also names the streams whose branch was put on another stream, also after the batch was undone or refused, until they are put on the trunk or enter it: such a branch holds commits of another stream.
+- With the number 1, or with nothing known, the line it answers is the one of `linesOfStreamsReadyToEnter`.
+
+The rule answers what is known from then on beside the turn, and `keepEntryBatchAfter`, beside it, says what is known after each thing that happens to the batch.
+A verdict counts only for the commit that is the head of the last, and the same report given twice changes nothing more, so a boros that died finds the same batch from what was kept.
+Nothing calls the two yet, so streams still enter one at a time.
+
+The log can say already what such an entry leaves, though nothing reports it yet.
+`StreamMerged`, and the outcome `merged` of `ReportIntegration`, name in `enteredWith` the other streams that a stream entered with, in the order of the line, and in `trunkMovedTo` the commit that the trunk moved to, when that is not the commit of the stream.
+A stream that enters alone has neither, and `boros history` says both in the line of the entry.
+A stream may stand on another that then leaves, so it can be put elsewhere while its own round waits: a stream that is `reverifying`, whether it waits for the gates of this machine or for the checks at the remote, takes `rebased` and `conflict` under the number it waits on.
+
+- `rebased` is recorded as `StreamRebased` with the new head, asks for the gates of this machine again and spends no attempt.
+- `conflict` gets the tries, the words, the park and the way back of a clash found while `integrating`.
+- What the round that ended reports later is stale, and `merged` and `gates_next` are refused there, since what is under the stream was not judged yet.
+
 The order in which the rounds of remote checks of one project are sent to the forge is the rule of `orderRoundsToSend`, in `packages/kernel/src/scheduling/round-line.ts`: those of urgent streams first, and among equals the one asked first.
 The round of a stream that enters the trunk, whose purpose is `integration`, is never in that line, and `chooseRoundsToSendNow`, beside it, always sends it at once.
 Of the line that rule sends the first alone, and none while a job of a round already sent waits for a machine at the forge, or while a round just sent has no job listed.
@@ -1003,7 +1030,7 @@ Without the field, for the gates of a step, and for a stream that owes a round o
   Which of the two it is comes from the event that asked for the checks, so what the other round wrote in the log meanwhile changes nothing.
 - The first refusal that counts sends the stream back once, exactly as a refusal by that round alone does: `broken_after_rebase` for the checks, `change_refused` for the unheld gates. What the other round reports later is stale, and the work behind it is ended, as told below.
 - A gate that could not run, an effect that was given up and a cancel park the stream, and once it is taken up again it asks for what had not passed.
-- An answer of the unheld round that the trunk moved, `rebased` or `conflict`, ends both rounds.
+- An answer that the stream was put elsewhere or clashes there, `rebased` or `conflict`, ends both rounds, under the number of either that did not pass.
 - The stream holds a place until the unheld gates pass, and none while only the checks are left, and it keeps its turn in the line all along.
 - What is told of a refusal, to a run, an analyst or a person, names the side by the purpose of its `GatesFailed`, `integration` for the checks and `entry` for the unheld gates, since the state before it is the same for both.
   The rounds told to an analyst hold what each side said under a title of its own, the pull request names both passes whichever came first, and `boros status` says which of the two the stream still waits for.
@@ -1784,7 +1811,8 @@ A run that was skipped ran nothing: it passes a check only when every run of the
 The detail of a refusal that is cut, as that of one check alone may be, keeps its first line, which names the check and where to see it, and its end.
 That of a gate, a check or a setup command that could not run keeps its beginning, which says why.
 
-The checks are asked once more after a stream entered the trunk, about the commit that took it: the trunk as the remote holds it after the entry.
+The checks are asked once more after a stream entered the trunk, about the commit that the trunk moved to: the trunk as the remote holds it after the entry.
+That is the commit of the stream, unless `StreamMerged` names another in `trunkMovedTo`: then the stream entered with others put on top of it, the forge ran its checks on the push of that other commit, and what is said of the commit of the stream counts for nothing.
 Red means red twice.
 A first refusal is not red: the log says that the trunk was asked again, and only a second refusal records it as red.
 A pass at either reading records it as green.

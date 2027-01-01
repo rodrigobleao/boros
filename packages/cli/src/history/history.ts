@@ -29,6 +29,7 @@ import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepShown } from "./history-st
 import {
   describeChangeRead,
   describeFailureBeforeRetry,
+  describeStreamsEnteredWith,
   earlierRunShown,
   FAILURE_IN_WORDS,
   judgesShown,
@@ -225,7 +226,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamRebased":
       return `stream rebased to ${shortCommitShown(event.head)}`;
     case "StreamMerged":
-      return `stream merged at ${shortCommitShown(event.commit)}`;
+      return `stream merged at ${shortCommitShown(event.commit)}${describeStreamsEnteredWith(event)}`;
     case "StreamStopping":
     case "WorkStopped":
     case "StreamParked":

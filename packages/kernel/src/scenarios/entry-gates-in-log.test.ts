@@ -40,7 +40,8 @@ describe("a log that says something of the last gates before the trunk", () => {
   const integrating = told(LIMITS, reviewing(LIMITS), approved).after;
   const reverifying = told(LIMITS, integrating, rebasedAs(commitNumber(8))).after;
   const verifying = told(LIMITS, planned(LIMITS), start, ran).after;
-  const elsewhere = [reverifying, verifying, checkingWholeChange(), reviewing()];
+  const notOnItsWayIn = [verifying, checkingWholeChange(), reviewing()];
+  const elsewhere = [reverifying, ...notOnItsWayIn];
   const rounds = [
     { type: "GatesPassed" },
     { type: "GatesFailed", ...REFUSAL },
@@ -62,7 +63,6 @@ describe("a log that says something of the last gates before the trunk", () => {
     expectInconsistentAfter(both, { type: "EntryGatesAwaited" });
     const unheldPassed = toldBy("unheld gates", TEST_POLICY, both, passed).after;
     for (const round of rounds) expectInconsistentAfter(unheldPassed, { ...round, purpose: "entry" });
-    expectInconsistentAfter(unheldPassed, { type: "StreamRebased", head: commitNumber(9) });
     expectInconsistentAfter(unheldPassed, { type: "EntryGatesAwaited" });
   });
 
@@ -74,10 +74,12 @@ describe("a log that says something of the last gates before the trunk", () => {
 
   it("is inconsistent where a stream that is not on its way into the trunk was put on top of it", () => {
     const body = { type: "StreamRebased", head: commitNumber(9) };
-    for (const state of elsewhere) expectInconsistentAfter(state, body);
-    for (const state of [integrating, tellUpToEntryGates()]) {
+    for (const state of notOnItsWayIn) expectInconsistentAfter(state, body);
+    const unheldPassed = toldBy("unheld gates", TEST_POLICY, awaitingBothRounds(), passed).after;
+    for (const state of [integrating, reverifying, unheldPassed, tellUpToEntryGates()]) {
       const after = evolve(state, StreamEventSchema.parse(body));
-      expect(after).toMatchObject({ status: "reverifying", head: commitNumber(9) });
+      expect(after).toMatchObject({ status: "reverifying", head: commitNumber(9), awaits: "gates" });
+      expect(after).not.toHaveProperty("unheld");
     }
   });
 

@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "gift-wrap-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-wrap",
+    "sequence": 13,
+    "causedBy": "gift-wrap-command-12",
+    "occurredAt": 1767200780000
+  },
+  "body": {
+    "type": "StreamMerged",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "enteredWith": ["price-list", "orders-page"],
+    "trunkMovedTo": "cccccccccccccccccccccccccccccccccccccccc"
+  }
+}

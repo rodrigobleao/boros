@@ -22,6 +22,7 @@ import {
 } from "../plan/run.ts";
 import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "../plan/step-paths.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { findTrunkCommitAfterEntry } from "../state/events-trunk.ts";
 import type { StateIn } from "../state/evolution.ts";
 import { isRoundOwed } from "../state/progress.ts";
 import { hasReadingGivenPlace, isOver, type StreamState } from "../state/state.ts";
@@ -277,14 +278,14 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
  */
 export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
   if (event.type === "StreamMerged" && after.status === "merged") {
-    const { commit } = after;
+    const commit = findTrunkCommitAfterEntry(after);
     return [
       { kind: "Announce", ending: "merged" },
       { kind: "ReadTrunk", commit, reading: FIRST_READING },
     ];
   }
   if (event.type === "TrunkAskedAgain" && after.status === "merged" && after.trunk.kind === "asked")
-    return [{ kind: "ReadTrunk", commit: after.commit, reading: after.trunk.reading }];
+    return [{ kind: "ReadTrunk", commit: findTrunkCommitAfterEntry(after), reading: after.trunk.reading }];
   if (event.type === "StreamParked" && after.status === "parked")
     return [{ kind: "Announce", ending: "parked" }];
   if (!("ask" in after)) return [];
