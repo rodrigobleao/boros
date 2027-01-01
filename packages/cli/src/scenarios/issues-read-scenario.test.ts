@@ -9,7 +9,7 @@ import {
 } from "@boros/application";
 import { handClock, RecordedTroubles, worthDoing } from "@boros/application/testing";
 import { credentialProgram, FakeGitHub, reachOnly } from "@boros/issues-github/testing";
-import { MS_PER_DAY } from "@boros/kernel";
+import { EffectIdSchema, MS_PER_DAY } from "@boros/kernel";
 import { PROPOSALS_VARIABLE } from "@boros/runtime-scripted";
 import { commitAt, createRemote } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -80,14 +80,15 @@ function composeAt(clock: ReturnType<typeof handClock>, project: ProjectConfig) 
   const troubles = new RecordedTroubles();
   const app = { ...compose({ ...installed, project }), clock, troubles };
   const looks = () => troubles.told.filter(({ about }) => about === SUBJECT);
-  const listRunsOfReader = async () => {
+  const listRecorded = () => {
     const { organization, id } = project;
-    const recorded = await app.store.transaction((tx) => tx.looksOf({ organization, project: id }));
-    return recorded.flatMap(({ issues }) =>
+    return app.store.transaction((tx) => tx.looksOf({ organization, project: id }));
+  };
+  const listRunsOfReader = async () =>
+    (await listRecorded()).flatMap(({ issues }) =>
       issues?.kind === "read" ? [issues.issues.map(({ number }) => number)] : [],
     );
-  };
-  return { app, looks, listRunsOfReader };
+  return { app, looks, listRecorded, listRunsOfReader };
 }
 
 async function serveLookingForIssues(app: ReturnType<typeof composeAt>["app"]) {
@@ -185,6 +186,56 @@ describe("a project whose file has its open issues read", () => {
     expect(answer).toMatchObject({ request: "Sell maps at a price.\n\nRefs #2" });
     expect(await linesOf("2")).toEqual(expect.arrayContaining(["#2  Sell maps", "    Refs #2", LAST_LINE]));
   }
+});
+
+describe("an issue that waited for a decision and was closed at the forge", () => {
+  it(
+    "is recorded as closed once, under a name that is an id, by the look that has the next issue read",
+    async () => {
+      const answer = {
+        kind: "needs_decision",
+        question: "Which prices?",
+        choices: ["Old", "New"],
+        wouldChoose: "New",
+      };
+      const issues = [{ number: 1, answer }, ...answersOfReader().slice(1)];
+      const environment = { [PROPOSALS_VARIABLE]: JSON.stringify({ issues }) };
+      const project = ProjectConfigSchema.parse({ ...asking, environment });
+      const clock = handClock(NOON);
+      const { app, looks, listRecorded, listRunsOfReader } = composeAt(clock, project);
+      const { serving, read } = await serveLookingForIssues(app);
+      const listClosed = async () => (await listRecorded()).filter(({ issues }) => issues?.kind === "closed");
+      try {
+        await waitOnTheClockUntil(async () => (await listRunsOfReader()).length === 1);
+        expect(await listRunsOfReader()).toEqual([[1, 2]]);
+        expect(await listClosed()).toEqual([]);
+        for (const issue of github.issuesOf(REPOSITORY).slice(0, 1))
+          github.change(issue, { state: "closed" });
+
+        clock.advance(MS_PER_DAY);
+        await waitOnTheClockUntil(async () => (await listRunsOfReader()).length === 2);
+        expect(await listRunsOfReader()).toEqual([[1, 2], [3]]);
+        const closed = await listClosed();
+        expect(closed.map(({ issues }) => issues)).toEqual([{ kind: "closed", issues: [{ number: 1 }] }]);
+        const names = closed.map(({ run }) => run);
+        expect(names).toEqual([expect.stringMatching(/^propose-issues-closed-[0-9a-f]+$/)]);
+        expect(names.map((name) => EffectIdSchema.safeParse(name).success)).toEqual([true]);
+        const { issues: found } = IssuesFoundSchema.parse(await read());
+        expect(found.find(({ number }) => number === 3)?.answer.kind).toBe("same_as");
+
+        clock.advance(MS_PER_DAY);
+        const looked = looks().length;
+        await waitOnTheClockUntil(() => looks().length > looked + 2);
+        expect(await listClosed()).toEqual(closed);
+        expect(looks().flatMap(({ wrong }) => wrong)).toEqual([]);
+      } finally {
+        await serving.close();
+        await app.store.close();
+      }
+      expect(github.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe("a project whose file does not have its open issues read", () => {

@@ -1,10 +1,11 @@
 import type { Policy } from "@boros/kernel";
 import type { RunRequest } from "../agent/run-contract.ts";
 import { type ReadingOfIssues, readOpenIssues } from "../issues/issues-reading.ts";
+import type { IdSource } from "../ports.ts";
 import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import type { Look } from "../reports/look.ts";
 import { type AnswerOfIssue, listNewestAnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
-import { type HandClock, handClock } from "./clocks.ts";
+import { type HandClock, handClock, sequentialIds } from "./clocks.ts";
 import { looksRecordedIn } from "./daily-readings.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./fakes.ts";
 import { FakeOpenIssues } from "./open-issues.ts";
@@ -55,15 +56,17 @@ export function issuesUnderReading({
   read,
   policy = TEST_POLICY,
   issues = 0,
+  ids = sequentialIds(),
 }: {
   read?: object;
   policy?: Policy;
   issues?: number;
+  ids?: IdSource;
 } = {}): IssuesUnderReading {
   const project = projectWhoseIssuesAreRead(read);
   const clock = handClock(START_OF_READINGS);
   const openIssues = new FakeOpenIssues();
-  const app = testApplication({ project, clock, policy, openIssues });
+  const app = testApplication({ project, clock, policy, openIssues, ids });
   const { repository } = app.world.memory;
   repository.land(BOOKS_FILE, "export const price = 12;\n");
   repository.land(TEST_OF_BOOKS, `${LINE_OF_TEST}\n`);

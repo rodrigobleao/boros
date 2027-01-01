@@ -1,4 +1,4 @@
-import { type Instant, MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
+import { ID_MAX_CHARS, type Instant, MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
 import { isProposing, PROPOSING } from "../agent/work.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
@@ -9,6 +9,8 @@ import type { AnswerOfIssue, AnswersOfIssues } from "../reports/newest-answers-o
 export type IssuesPutOff = Extract<IssuesReading, { readonly kind: "put_off" }>;
 
 const ROUND_OF_ISSUES = "issues-";
+const RECORD_OF_ISSUES_CLOSED = `${ROUND_OF_ISSUES}closed-`;
+const ROOM_FOR_DERIVED_ID_CHARS = ID_MAX_CHARS - PROPOSING.length - RECORD_OF_ISSUES_CLOSED.length;
 
 export function nameRoundOfIssues(now: Instant): string {
   return `${ROUND_OF_ISSUES}${now}`;
@@ -19,7 +21,8 @@ export function nameRecordOfIssuesClosed(
   closed: readonly AnswerOfIssue[],
 ): string {
   const answers = closed.map(({ number, readAt }) => [number, readAt]);
-  return `${ROUND_OF_ISSUES}closed-${ids.of(JSON.stringify(answers))}`;
+  const startOfDerivedId = ids.of(JSON.stringify(answers)).slice(0, ROOM_FOR_DERIVED_ID_CHARS);
+  return `${RECORD_OF_ISSUES_CLOSED}${startOfDerivedId}`;
 }
 
 export function isRunOfIssues(run: string): boolean {

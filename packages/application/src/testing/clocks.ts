@@ -38,3 +38,13 @@ export function sequentialIds(prefix = "id"): IdSource {
   let last = 0;
   return { next: () => `${prefix}-${++last}`, of: derivedOf };
 }
+
+export function derivedIdsOfLength(chars: number): IdSource {
+  const places = new Map<string, number>();
+  const of = (text: string) => {
+    const place = places.get(text) ?? places.size;
+    places.set(text, place);
+    return `${place}`.padEnd(chars, "x");
+  };
+  return { ...sequentialIds(), of };
+}
