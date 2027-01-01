@@ -9,21 +9,26 @@ const COUNT_OF_A_SHARD = "--needed-of ";
 const ROUND_OF_A_SHARD = "--shard ";
 const PREPARATION_OF_A_SHARD = "--prepare ";
 const DOWNLOAD_ACTION_PREFIX = "actions/download-artifact@";
-const UPLOAD_ACTION_PREFIX = "actions/upload-artifact@";
+export const UPLOAD_ACTION_PREFIX = "actions/upload-artifact@";
+export const CACHE_RESTORE_ACTION_PREFIX = "actions/cache/restore@";
 const FILE_OF_VARIABLES = "variables";
 const FILE_OF_PAUSES = "pauses";
 
-export const { MUTATION_SHARDS, MIN_SHARDS_NEEDED, COULD_NOT_TELL } = z
-  .object({
-    MUTATION_SHARDS: z.int().min(1),
-    MIN_SHARDS_NEEDED: z.int().min(1),
-    COULD_NOT_TELL: z.string().min(1),
-  })
-  .parse(variablesOfEveryJob);
+export const { MUTATION_SHARDS, MIN_SHARDS_NEEDED, COULD_NOT_TELL, KEPT_VERDICT_LINE, KEPT_VERDICT_DIFFERS } =
+  z
+    .object({
+      MUTATION_SHARDS: z.int().min(1),
+      MIN_SHARDS_NEEDED: z.int().min(1),
+      COULD_NOT_TELL: z.string().min(1),
+      KEPT_VERDICT_LINE: z.string().min(1),
+      KEPT_VERDICT_DIFFERS: z.string().min(1),
+    })
+    .parse(variablesOfEveryJob);
 
 export const SHARD_NUMBERS = Array.from({ length: MUTATION_SHARDS }, (_, place) => place + 1);
 
 const stepsOfShard = jobNamed("mutation-shard").steps;
+const placeOfRestore = stepsOfShard.findIndex(({ uses }) => uses?.startsWith(CACHE_RESTORE_ACTION_PREFIX));
 const placeOfCount = stepsOfShard.findIndex((step) => step.run?.includes(COUNT_OF_A_SHARD));
 const placeOfPreparation = stepsOfShard.findIndex((step) => step.run?.includes(PREPARATION_OF_A_SHARD));
 const placeOfAnswer = stepsOfShard.findIndex(
@@ -37,7 +42,8 @@ function stepAt(steps: readonly StepOfVerifyWorkflow[], place: number): StepOfVe
   return step;
 }
 
-export const STEPS_BEFORE_THE_COUNT = stepsOfShard.slice(0, placeOfCount);
+export const STEPS_THAT_INSTALL_THE_TOOL = stepsOfShard.slice(0, placeOfRestore);
+export const STEPS_THAT_BRING_KEPT_VERDICTS = stepsOfShard.slice(placeOfRestore, placeOfCount);
 export const STEP_THAT_COUNTS = stepAt(stepsOfShard, placeOfCount);
 export const STEPS_AFTER_THE_COUNT = stepsOfShard.slice(placeOfCount + 1);
 export const STEPS_FROM_COUNT_TO_PREPARATION = stepsOfShard.slice(placeOfCount + 1, placeOfPreparation);
@@ -115,6 +121,8 @@ export function runStepInFolder(
       MUTATION_SHARDS: String(MUTATION_SHARDS),
       MIN_SHARDS_NEEDED: String(MIN_SHARDS_NEEDED),
       COULD_NOT_TELL,
+      KEPT_VERDICT_LINE,
+      KEPT_VERDICT_DIFFERS,
       ...variables,
     },
     encoding: "utf8",

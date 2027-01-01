@@ -99,6 +99,11 @@ folder noticed inside that folder, unless mutation.json holds "keptVerdicts": fa
 with --prepared first takes the verdicts kept there whose wrong change, files, lock and settings are
 what they were: these wrong changes count as noticed, and only the others are left to try. Hand every
 call of one round the same kept verdicts, as they were before its first shard started.
+
+One in 20 of the verdicts that could be taken, rounded up, is tried anyway, with what is left. When no
+test notices such a wrong change, its shard says so: "A kept verdict differs: " and the place. It then
+takes no kept verdict and tries all that the round had taken. When that is more than 160, it ends with 2,
+or with 1 when its own share is refused.
 `);
   });
 });

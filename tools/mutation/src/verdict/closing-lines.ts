@@ -39,7 +39,7 @@ function countJudgedChanges({ outcomes, unjudged }: Verdict): number {
 }
 
 function countWrongChangesInHeadline(verdict: Verdict): string {
-  const { outcomes, unnoticed, unjudged, excused, notTried, takenAsKept } = verdict;
+  const { unnoticed, unjudged, excused, notTried } = verdict;
   const made = countJudgedChanges(verdict);
   const tried = countWithOneOrMany(made, "wrong change was", "wrong changes were");
   const noticed =
@@ -47,8 +47,6 @@ function countWrongChangesInHeadline(verdict: Verdict): string {
       ? "a test noticed every one"
       : `a test noticed ${made - unnoticed.length}. Every one has to be noticed`;
   const told = excused.length === 0 ? "" : ` ${sayLinesExcuseThemselves(excused.length)}.`;
-  if (outcomes.length === 0 && takenAsKept > 0)
-    return `Mutation: every wrong change that this change offers was taken as noticed, and none was left to try.${told}`;
   const left = notTried === 0 ? "" : ` ${notTried} more were not tried.`;
   const beyond =
     unjudged.length === 0

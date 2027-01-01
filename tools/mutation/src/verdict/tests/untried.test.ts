@@ -40,10 +40,7 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     ]);
   });
 
-  it("says that every one was taken only when one was, and not that there was nothing to try", () => {
-    expect(reportOf(verdictOf(found({ lines: 1, takenAsKept: 1 })))).toBe(
-      "Mutation: every wrong change that this change offers was taken as noticed, and none was left to try.\nTaken as noticed from the verdicts that earlier rounds kept: 1 wrong change of the whole change. Tried by this call: 0.",
-    );
+  it("says that none was made when every line excuses itself, and not that there was nothing to try", () => {
     const excused = [{ file: "src/a.ts", line: 1, reason: "quiet: shown to nobody" }];
     expect(
       reportOf(verdictOf(found({ excused, lines: 1 })))

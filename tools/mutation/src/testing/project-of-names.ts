@@ -12,9 +12,6 @@ import {
   PRICE_TEST,
 } from "./shop.ts";
 
-export const EVERY_ONE_WAS_TAKEN =
-  "Mutation: every wrong change that this change offers was taken as noticed, and none was left to try.";
-
 export function sayTaken(taken: string, tried: number): string {
   return `Taken as noticed from the verdicts that earlier rounds kept: ${taken} of the whole change. Tried by this call: ${tried}.`;
 }

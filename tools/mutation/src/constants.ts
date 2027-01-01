@@ -61,6 +61,10 @@ export const WRONG_CHANGES_FOR_EACH_SHARD = 80;
 
 export const MIN_SHARDS_NEEDED = 2;
 
+export const KEPT_VERDICTS_FOR_EACH_TRIED_ANYWAY = 20;
+
+export const MAX_TAKEN_VERDICTS_TRIED_BY_ONE_SHARD = 2 * WRONG_CHANGES_FOR_EACH_SHARD;
+
 /** The variable in which boros names the file that holds the change of a stream. */
 export const PATCH_VARIABLE = "BOROS_PATCH";
 

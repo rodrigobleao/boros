@@ -42,7 +42,7 @@ function readNamesOfKeptWrongChanges(kept: string): string[] {
 }
 
 describe("a shard of a small change that is given a folder of parts", () => {
-  it("keeps there what a test noticed when the change is refused, and the same round takes it and leaves it as it is", () => {
+  it("keeps there what a test noticed when the change is refused, and the same round takes all but one and leaves them as they are", () => {
     const { root, folder, kept, change } = makeProjectOfNames(top, 4, 3);
     const without = runMutationTool([...change, "--shard", "1/1"]);
     const asked = [...change, "--shard", "1/1", "--prepared", folder];
@@ -62,7 +62,7 @@ describe("a shard of a small change that is given a folder of parts", () => {
     const again = runMutationTool(asked);
     expect(again.status).toBe(1);
     expect(again.printed).toContain(
-      "\nMutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed 0. Every one has to be noticed.\nTaken as noticed from the verdicts that earlier rounds kept: 3 wrong changes of the whole change. Tried by this call: 1.\n",
+      "\nMutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed 1. Every one has to be noticed.\nTaken as noticed from the verdicts that earlier rounds kept: 2 wrong changes of the whole change. Tried by this call: 2.\n",
     );
     expect(readEach()).toEqual(before);
   });

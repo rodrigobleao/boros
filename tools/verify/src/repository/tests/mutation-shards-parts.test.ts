@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -23,6 +23,7 @@ const FILES_IN_PLACE_OF_PART_THREE: [string, FilesOfTest][] = [
   ["is of another number of parts", partFilesOf(5, "parts", 3)],
 ];
 
+const KEPT_VERDICT = { "parts/noticed/0a": "{}" };
 const TEXTS_THAT_ARE_NO_DECISION = ["", "par", "hash of it\n", "no parts\n", "hash\nparts\n"];
 
 afterAll(removeFoldersOfScripts);
@@ -136,11 +137,15 @@ describe("the decision of a shard to look for the parts", () => {
 });
 
 function followInShardTwo(files: FilesOfTest, pausesAfterAnswer: string) {
-  const folder = folderHolding(files);
+  const folder = folderHolding({ ...files, ...KEPT_VERDICT });
   const { complaints: _complaints, ...followed } = runStepInFolder(FOLLOW, folder, {
     variables: { NEEDED_SHARDS: "4", PAUSES_AFTER_ANSWER: pausesAfterAnswer },
   });
-  return { ...followed, hasFolderOfParts: existsSync(join(folder, "parts")) };
+  return {
+    ...followed,
+    hasParts: readdirSync(join(folder, "parts")).some((name) => name.endsWith(".json")),
+    keptVerdicts: readdirSync(join(folder, "parts/noticed")),
+  };
 }
 
 function followedTo(split: string, sentence: string) {
@@ -149,7 +154,8 @@ function followedTo(split: string, sentence: string) {
     said: [`${sentence}: ${split}.`],
     variables: { LOOK_FOR_PARTS: "no", SPLIT: split },
     pauses: [],
-    hasFolderOfParts: split === "parts",
+    hasParts: split === "parts",
+    keptVerdicts: ["0a"],
   };
 }
 
@@ -162,7 +168,8 @@ describe("a shard that follows the decision of its run", () => {
     said: [`Not here yet: ${lacking}. The next look is in 5 s.`],
     variables: { LOOK_FOR_PARTS: "yes", PAUSES_AFTER_ANSWER: "2" },
     pauses: [5],
-    hasFolderOfParts: true,
+    hasParts: true,
+    keptVerdicts: ["0a"],
   });
 
   it.each(TEXTS_THAT_ARE_NO_DECISION)(
@@ -202,6 +209,12 @@ describe("a shard that follows the decision of its run", () => {
     const files = { ...parts, "parts/split": `${kept}\n`, "own-answer/split": `${own}\n` };
 
     expect(followInShardTwo(files, "0")).toEqual(followedTo(kept, FOLLOWS_THE_RUN));
+  });
+
+  it("leaves the kept verdicts of the run where they are when it removes the parts", () => {
+    const files = { ...partFilesOf(4, "parts", 1, 2, 3, 4), "parts/split": "hash\n" };
+
+    expect(followInShardTwo(files, "0")).toMatchObject({ hasParts: false, keptVerdicts: ["0a"] });
   });
 
   it("splits by the hash when it can read no decision and came to no answer", () => {

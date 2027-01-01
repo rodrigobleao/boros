@@ -6,7 +6,9 @@ import {
   EXIT_COULD_NOT_TELL,
   EXIT_OK,
   EXIT_REFUSED,
+  KEPT_VERDICTS_FOR_EACH_TRIED_ANYWAY,
   MAX_MUTANTS,
+  MAX_TAKEN_VERDICTS_TRIED_BY_ONE_SHARD,
   MIN_SHARDS_NEEDED,
   MIN_TEST_FILES_TO_PREPARE_IN_PARTS,
   MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS,
@@ -35,8 +37,13 @@ import {
   NAME_OF_SPLIT_BY_HASH,
   WORDS_BEFORE_NAME_OF_SPLIT,
 } from "./shards/prepared-shard.ts";
-import { tryAll } from "./shards/round.ts";
 import { readWrongChangesToTryAgain, tryNamedWrongChangesAgain } from "./shards/round-again.ts";
+import {
+  type FoundBeforeRound,
+  type KeptVerdictsOfChange,
+  tryShareBesideKeptVerdicts,
+  WORDS_BEFORE_KEPT_VERDICT_THAT_DIFFERS,
+} from "./shards/round-with-kept-verdicts.ts";
 import { type Shard, targetsAskedOfShard } from "./shards/shard.ts";
 import { workAskedByOptions } from "./shards/work-asked.ts";
 import { readPatch } from "./shared/patch.ts";
@@ -94,6 +101,11 @@ folder ${FOLDER_OF_KEPT_VERDICTS} inside that folder, unless ${SETTINGS_FILE} ho
 with --prepared first takes the verdicts kept there whose wrong change, files, lock and settings are
 what they were: these wrong changes count as noticed, and only the others are left to try. Hand every
 call of one round the same kept verdicts, as they were before its first shard started.
+
+One in ${KEPT_VERDICTS_FOR_EACH_TRIED_ANYWAY} of the verdicts that could be taken, rounded up, is tried anyway, with what is left. When no
+test notices such a wrong change, its shard says so: "${WORDS_BEFORE_KEPT_VERDICT_THAT_DIFFERS}" and the place. It then
+takes no kept verdict and tries all that the round had taken. When that is more than ${MAX_TAKEN_VERDICTS_TRIED_BY_ONE_SHARD}, it ends with ${EXIT_COULD_NOT_TELL},
+or with ${EXIT_REFUSED} when its own share is refused.
 
 --needed-of n tries nothing, prepares nothing and starts no test. It says how many of the n shards
 that a pipeline started the change needs: one for each ${WRONG_CHANGES_FOR_EACH_SHARD} wrong changes, rounded up, at least ${MIN_SHARDS_NEEDED} and at
@@ -208,23 +220,23 @@ async function main(): Promise<number> {
   if (proven > 0)
     say(`Mutation: changed lines left out, since the proof of the sweep covers them: ${proven}.`);
   const { targets: offered, excused, unkinded, lines } = offeredIn(root, left, settings);
-  const project = { root, settings, insideARun: isInsideARun(process.env) };
-  const { taken, left: toTry } = takeKeptVerdicts({ ...project, offered }, values.prepared);
-  const takenAsKept = taken.length;
+  const project = { root, patch, settings, insideARun: isInsideARun(process.env) };
+  const { left: toTry, ...kept } = takeKeptVerdicts({ ...project, offered }, values.prepared);
+  const takenAsKept = kept.taken.length;
   if (work.kind === "count the needed shards") {
     const offer = { wrongChanges: countIn(offered), startedShards: work.startedShards, takenAsKept };
     return sayNeededShardsForExitCode(offer, values.outcomes);
   }
   const targets = limited(toTry, most);
   const notTried = countIn(toTry) - countIn(targets);
-  const change = { ...project, patch, targets };
+  const change = { ...project, targets };
   if (work.kind === "prepare a part") {
     await preparePartOfLargeChange(change, work, { say, mostCopies });
     writeOutcomesWhenAsked(values.outcomes, []);
     return EXIT_OK;
   }
   const dealt = work.kind === "try" ? undefined : dealToPreparedShard(change, work, say);
-  if (targets.length === 0 && excused.length === 0 && takenAsKept === 0) {
+  if (targets.length === 0 && excused.length === 0) {
     writeOutcomesWhenAsked(values.outcomes, []);
     say(nothingTriedOf(touchedBy(read, settings)));
     return EXIT_OK;
@@ -233,7 +245,7 @@ async function main(): Promise<number> {
   return tryShardForExitCode(
     change,
     { excused, unkinded, lines, notTried, takenAsKept },
-    { values, shard, dealt, mostCopies },
+    { values, shard, dealt, mostCopies, kept: { ...kept, offered } },
   );
 }
 
@@ -242,12 +254,13 @@ type ShardToTry = {
   readonly shard: Shard | undefined;
   readonly dealt: DealtByTime | undefined;
   readonly mostCopies: number | undefined;
+  readonly kept: KeptVerdictsOfChange;
 };
 
 async function tryShardForExitCode(
   { root, targets, settings, insideARun }: ChangeOfProject,
-  foundBefore: Omit<Found, keyof Round>,
-  { values, shard, dealt, mostCopies }: ShardToTry,
+  foundBefore: FoundBeforeRound,
+  { values, shard, dealt, mostCopies, kept }: ShardToTry,
 ): Promise<number> {
   const untried = { ...NOTHING_TRIED, ...foundBefore };
   if (targets.length === 0) return sayVerdictForExitCode(untried, values.outcomes);
@@ -262,9 +275,9 @@ async function tryShardForExitCode(
   const started = performance.now();
   const preparation = dealt?.preparation;
   const ways = { say, mostCopies, settings, insideARun, preparation, preparedFolder: values.prepared };
-  const round = await tryAll(root, asked.targets, ways);
+  const found = await tryShareBesideKeptVerdicts(root, asked.targets, kept, foundBefore, ways);
   say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
-  return sayVerdictForExitCode({ ...round, ...foundBefore }, values.outcomes);
+  return sayVerdictForExitCode(found, values.outcomes);
 }
 
 /**

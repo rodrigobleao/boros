@@ -24,6 +24,11 @@ env:
   COULD_NOT_TELL: The mutation gate could tell nothing about this change.
   MUTATION_SHARDS: 16
   MIN_SHARDS_NEEDED: 2
+  # Between two rounds of a branch the verdicts of noticed wrong changes are one file of text: a first line
+  # that says how many they are, and a line for each, with its mark and then what the tool wrote under that
+  # mark. The other is how the tool opens the line of a kept verdict that differs.
+  KEPT_VERDICT_LINE: '^[0-9a-f]{64} \{.*\}$'
+  KEPT_VERDICT_DIFFERS: "A kept verdict differs: "
 
 concurrency:
   group: verify-${{ github.ref }}
@@ -276,6 +281,9 @@ jobs:
   # comes to an answer keeps it as the artifact `mutation-parts-or-hash`, which nothing replaces, and every
   # shard follows what is kept there, in a repeated attempt too. The list of the matrix counts to
   # MUTATION_SHARDS.
+  # A wrong change that a test noticed in an earlier round of the same branch is not tried again while nothing
+  # its verdict rests on changed. All shards have to count with the same kept verdicts, so a run has one set
+  # of them too, decided before the count in the same way: the artifact `mutation-noticed-at-start`.
   mutation-shard:
     if: startsWith(github.ref, 'refs/heads/boros/checks/')
     name: mutation shard ${{ matrix.shard }}
@@ -296,18 +304,101 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @boros/mutation...
+      # The cache of the forge holds what a round leaves for the next, and no token is needed to read it. A
+      # branch reads what it wrote itself and what the trunk wrote, and the trunk writes none of this. The key
+      # is never there yet, so the newest file of the branch is taken. An empty set is an answer as well.
+      - name: Bring the verdicts that the last ended round of this branch left
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/between-rounds/kept-verdicts
+          key: mutation-noticed-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-noticed-${{ github.ref_name }}-
+      - name: Answer with the verdicts that were brought, or with none when they cannot be read
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          brought="$RUNNER_TEMP/between-rounds/kept-verdicts"
+          count=$(grep -cE "$KEPT_VERDICT_LINE" "$brought" 2>/dev/null || true)
+          if [ "$(head -n 1 "$brought" 2>/dev/null || true)" = "Kept verdicts: $count" ]; then
+            echo "Verdicts that earlier rounds of this branch left: $count."
+          else
+            echo "Earlier rounds of this branch left no verdicts that can be read."
+            mkdir -p "$RUNNER_TEMP/between-rounds"
+            echo "Kept verdicts: 0" > "$brought"
+          fi
+      # The upload is refused when the name is taken, so the first answer is the set of the run. A shard that
+      # cannot read that set goes on as if nothing was kept, and never with its own answer.
+      - name: Keep the answer of this shard as the set that the run starts with, unless one is kept
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-noticed-at-start
+          path: ${{ runner.temp }}/between-rounds/kept-verdicts
+          if-no-files-found: ignore
+          overwrite: false
+          retention-days: 1
+      - &look-for-the-set
+        name: Look for the verdicts that the run starts with
+        if: env.SET_OF_THE_RUN == ''
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-noticed-at-start
+          path: ${{ runner.temp }}/at-start
+          merge-multiple: true
+      - &follow-the-set
+        name: Hand the verdicts that the run starts with to the tool, or wait before a new look
+        if: env.SET_OF_THE_RUN == ''
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          set_of_run="$RUNNER_TEMP/at-start/kept-verdicts"
+          count=$(grep -cE "$KEPT_VERDICT_LINE" "$set_of_run" 2>/dev/null || true)
+          if [ "$(head -n 1 "$set_of_run" 2>/dev/null || true)" = "Kept verdicts: $count" ]; then
+            for prepared in own-part parts; do
+              mkdir -p "$RUNNER_TEMP/$prepared/noticed"
+              grep -E "$KEPT_VERDICT_LINE" "$set_of_run" | while read -r mark verdict; do
+                printf '%s' "$verdict" > "$RUNNER_TEMP/$prepared/noticed/$mark"
+              done
+            done
+            echo "Kept verdicts that every shard of this run starts with: $count."
+            echo "SET_OF_THE_RUN=followed" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          pauses=(5 10 20)
+          taken=${PAUSES_FOR_THE_SET:-0}
+          if [ "$taken" -lt "${#pauses[@]}" ]; then
+            echo "The verdicts that the run starts with are not here yet. The next look is in ${pauses[taken]} s."
+            sleep "${pauses[taken]}"
+            echo "PAUSES_FOR_THE_SET=$((taken + 1))" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "The verdicts that the run starts with cannot be read, so this shard goes on as if nothing was kept."
+          echo "SET_OF_THE_RUN=none" >> "$GITHUB_ENV"
+      - *look-for-the-set
+      - *follow-the-set
+      - *look-for-the-set
+      - *follow-the-set
+      - *look-for-the-set
+      - *follow-the-set
       - name: Count the wrong changes of the whole change, and the shards that they need
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p "$RUNNER_TEMP/mutation"
           set +e
-          node tools/mutation/src/cli.ts --since origin/main --needed-of "$MUTATION_SHARDS" | tee "$RUNNER_TEMP/counted"
+          node tools/mutation/src/cli.ts --since origin/main --needed-of "$MUTATION_SHARDS" --prepared "$RUNNER_TEMP/parts" | tee "$RUNNER_TEMP/counted"
           status=${PIPESTATUS[0]}
           set -e
           count=$(sed -n 's/^Wrong changes that the change offers: //p' "$RUNNER_TEMP/counted")
+          left=$(sed -n 's/^Wrong changes that are left to try: //p' "$RUNNER_TEMP/counted")
           needed=$(sed -n 's/^Shards that the change needs: //p' "$RUNNER_TEMP/counted")
-          if [ "$status" -ne 0 ] || ! [[ "$count" =~ ^[0-9]+$ ]] || ! [[ "$needed" =~ ^[1-9][0-9]?$ ]] ||
+          if [ "$status" -ne 0 ] || ! [[ "$count" =~ ^[0-9]+$ ]] || ! [[ "${left:=$count}" =~ ^[0-9]+$ ]] ||
+            ! [[ "$needed" =~ ^[1-9][0-9]?$ ]] ||
             [ "$needed" -lt "$MIN_SHARDS_NEEDED" ] || [ "$needed" -gt "$MUTATION_SHARDS" ]; then
             echo 2 > "$RUNNER_TEMP/mutation/status"
             echo "This shard could not learn how many shards the change needs, so it tries nothing."
@@ -315,8 +406,9 @@ jobs:
             exit 1
           fi
           echo "$count" > "$RUNNER_TEMP/mutation/wrong-changes"
+          echo "$left" > "$RUNNER_TEMP/mutation/left-to-try"
           echo "$needed" > "$RUNNER_TEMP/mutation/needed-shards"
-          size="the change offers $count wrong changes, which need the first $needed of the $MUTATION_SHARDS shards"
+          size="the change offers $count wrong changes and has $left left to try, which need the first $needed of the $MUTATION_SHARDS shards"
           if [ "$SHARD" -gt "$needed" ]; then
             echo 0 > "$RUNNER_TEMP/mutation/status"
             echo "Shard $SHARD is not needed: $size."
@@ -483,7 +575,7 @@ jobs:
             split=$(cat "$RUNNER_TEMP/own-answer/split" 2>/dev/null || echo hash)
             echo "No decision of the run can be read, so this shard goes by its own answer: $split."
           fi
-          if [ "$split" = hash ]; then rm -rf "$RUNNER_TEMP/parts"; fi
+          if [ "$split" = hash ]; then rm -f "$RUNNER_TEMP"/parts/part-*.json; fi
           echo "LOOK_FOR_PARTS=no" >> "$GITHUB_ENV"
           echo "SPLIT=$split" >> "$GITHUB_ENV"
       - *look-for-parts
@@ -511,6 +603,17 @@ jobs:
           echo "$status" > "$RUNNER_TEMP/mutation/status"
           if [ "$status" -eq 2 ]; then echo "$COULD_NOT_TELL"; fi
           exit "$status"
+      # What the shard started with is left out, so that the job `mutation` can tell what is new in this run.
+      - name: Leave the verdicts that this shard kept for the job `mutation`, whatever its own verdict was
+        if: always() && env.SHARD_IS_NEEDED == 'yes'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          cd "$RUNNER_TEMP"
+          (cd parts/noticed && grep -r '' .) | sed 's|^\./||; s|:| |' | grep -E "$KEPT_VERDICT_LINE" | LC_ALL=C sort > here
+          grep -E "$KEPT_VERDICT_LINE" at-start/kept-verdicts | LC_ALL=C sort > before
+          LC_ALL=C join -t ' ' -v 1 here before > mutation/noticed
+          echo "Verdicts that this shard kept anew: $(grep -c '' mutation/noticed || true)."
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -520,13 +623,14 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The check that boros reads under the name `mutation`, which a project names as certain. It passes
-  # only when every shard passed, all name the same count of wrong changes and the same number of needed
-  # shards, and every needed one names the same split. When a shard refused the change, it prints the
-  # closing lines of each such shard and fails, so that the end of its own log says what to fix. When none
-  # refused and one reached no verdict, or did not run, or ended before it said one, or named another
-  # count, number or split than the others, it says so in the fixed line: boros then does not charge the
-  # stream, and reads the shard that the forge ended for itself.
+  # The check that boros reads under the name `mutation`, which a project names as certain. It passes only
+  # when every shard passed, all name the same count of wrong changes, the same count of those left to try
+  # and the same number of needed shards, and every needed one names the same split. When a shard refused the
+  # change, it prints the closing lines of each such shard and fails, so that the end of its own log says
+  # what to fix. When none refused and one reached no verdict, or did not run, or ended before it said one,
+  # or named another count, number or split than the others, it says so in the fixed line: boros then does
+  # not charge the stream, and reads the shard that the forge ended for itself. Before it judges, it saves
+  # for the next round of the branch the verdicts that the run started with and those that its shards kept.
   mutation:
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/boros/checks/') }}
     needs: mutation-shard
@@ -538,6 +642,42 @@ jobs:
         with:
           pattern: mutation-shard-*
           path: shards
+      - name: Bring the verdicts that the run started with
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-noticed-at-start
+          path: ${{ runner.temp }}/at-start
+          merge-multiple: true
+      # A kept verdict that differed is among those that the run started with, and no file says which of them
+      # are still right: none of them goes on, so that the next round does not meet the same difference.
+      - name: Put the verdicts of this run together
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          mkdir -p "$RUNNER_TEMP/between-rounds"
+          at_start="$RUNNER_TEMP/verdicts-at-start"
+          anew="$RUNNER_TEMP/verdicts-anew"
+          together="$RUNNER_TEMP/verdicts-together"
+          grep -E "$KEPT_VERDICT_LINE" "$RUNNER_TEMP/at-start/kept-verdicts" | LC_ALL=C sort > "$at_start"
+          cat shards/mutation-shard-*/noticed | grep -E "$KEPT_VERDICT_LINE" | LC_ALL=C sort -u -t ' ' -k 1,1 > "$anew"
+          if grep -qs "^$KEPT_VERDICT_DIFFERS" shards/mutation-shard-*/output; then
+            echo "A kept verdict differs, so none of those that the run started with is left for the next round."
+            LC_ALL=C join -t ' ' -v 1 "$anew" "$at_start" > "$together"
+          else
+            LC_ALL=C sort -u -t ' ' -k 1,1 "$at_start" "$anew" > "$together"
+          fi
+          count=$(grep -c '' "$together" || true)
+          { echo "Kept verdicts: $count"; cat "$together"; } > "$RUNNER_TEMP/between-rounds/kept-verdicts"
+          echo "Verdicts left for the next round of this branch: $count."
+      - name: Save them for the next round of this branch, under a key that is written once
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/between-rounds/kept-verdicts
+          key: mutation-noticed-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: |
           refused=""
           for shard in $(seq 1 "$MUTATION_SHARDS"); do
@@ -555,12 +695,14 @@ jobs:
           fi
           wrong=""
           count=""
+          left_to_try=""
           needed=""
           split=""
           for shard in $(seq 1 "$MUTATION_SHARDS"); do
             left="shards/mutation-shard-$shard"
             status=$(cat "$left/status" 2>/dev/null || true)
             own_count=$(cat "$left/wrong-changes" 2>/dev/null || true)
+            own_left_to_try=$(cat "$left/left-to-try" 2>/dev/null || true)
             own_needed=$(cat "$left/needed-shards" 2>/dev/null || true)
             own_split=$(sed -n '/^Split of the wrong changes: /{s///p;q;}' "$left/output" 2>/dev/null || true)
             problem=""
@@ -570,11 +712,15 @@ jobs:
               problem="reached no verdict"
             elif ! [[ "$own_count" =~ ^[0-9]+$ ]]; then
               problem="names no count of the wrong changes"
+            elif ! [[ "$own_left_to_try" =~ ^[0-9]+$ ]]; then
+              problem="names no count of the wrong changes left to try"
             elif ! [[ "$own_needed" =~ ^[1-9][0-9]?$ ]] ||
               [ "$own_needed" -lt "$MIN_SHARDS_NEEDED" ] || [ "$own_needed" -gt "$MUTATION_SHARDS" ]; then
               problem="names no number of needed shards from $MIN_SHARDS_NEEDED to $MUTATION_SHARDS"
             elif [ "$own_count" != "${count:=$own_count}" ]; then
               problem="counted $own_count wrong changes, and a shard before it counted $count"
+            elif [ "$own_left_to_try" != "${left_to_try:=$own_left_to_try}" ]; then
+              problem="has $own_left_to_try wrong changes left to try, and a shard before it has $left_to_try"
             elif [ "$own_needed" != "${needed:=$own_needed}" ]; then
               problem="says that $own_needed shards are needed, and a shard before it says $needed"
             elif [ "$shard" -le "$needed" ] && [ -z "$own_split" ]; then
@@ -589,4 +735,6 @@ jobs:
             echo "$COULD_NOT_TELL"
             exit 1
           fi
-          echo "Every one of the $MUTATION_SHARDS shards passed. For $count wrong changes $needed shards were needed, and all of those name the same split: $split."
+          taken="$((count - left_to_try))"
+          if grep -qs "^$KEPT_VERDICT_DIFFERS" shards/mutation-shard-*/output; then taken="0, since a kept verdict differs"; fi
+          echo "Every one of the $MUTATION_SHARDS shards passed. For $count wrong changes $needed shards were needed, and all of those name the same split: $split. Wrong changes taken as kept: $taken."

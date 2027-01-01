@@ -180,9 +180,10 @@ wrong changes.
 For each kept verdict of a wrong change that this change offers, it makes the mark again from the files as they are
 now. It takes the verdict when that mark is the name of its file, and when the test that noticed is still a test
 file of the package of the wrong change that this call may run: one that `tests` names and, inside a run of boros,
-`notInARun` does not. A wrong change whose verdict is taken counts as noticed and is not tried. All the rest works
-on what is left: `--most`, whether the change is small, the test files to prepare, the parts, the split, and the
-files broken at their top.
+`notInARun` does not. A wrong change whose verdict is taken counts as noticed and is not tried. One in twenty of these
+verdicts is not taken, and its wrong change is tried anyway: see "A few are tried anyway". All the rest works on what
+is left, with those few in it: `--most`, whether the change is small, the test files to prepare, the parts, the split,
+and the files broken at their top.
 
 The closing lines say how many wrong changes of the whole change were taken, and how many this call tried. A shard
 that holds none of what is left says it too:
@@ -191,8 +192,7 @@ that holds none of what is left says it too:
 Taken as noticed from the verdicts that earlier rounds kept: 112 wrong changes of the whole change. Tried by this call: 23.
 ```
 
-When every wrong change was taken, the result says so and passes. What refuses a change for another reason, as too
-many excused lines, still refuses it.
+What refuses a change for another reason, as too many excused lines, still refuses it when verdicts were taken.
 
 **Every call of one round has to find the same kept verdicts**, the ones that were there before its first shard
 started. Shards that find others may count other wrong changes as left, refuse the parts and name other splits, and
@@ -215,7 +215,8 @@ round makes the mark again and compares.
 
 **The mark covers what the two files import, and nothing else of the project.** A file that a test reads or starts in
 another way, such as data that it opens or a program that it runs, is not in the mark: when only that file changes,
-the verdict is still taken. Where that matters, turn kept verdicts off, or start a round with none.
+the verdict is still taken. Trying a few anyway brings that to light, at one round or another. Where that is not
+enough, turn kept verdicts off, or start a round with none.
 
 Only `noticed` with a test file that is known is kept, and no other result. A verdict also gets no mark, and is not
 kept, when the tool cannot tell all that it rests on: the project has no lock at its root, or one of those files
@@ -231,6 +232,39 @@ is missing or cannot be read.
 
 When verdicts cannot be written, the shard says so in one line, with the reason, and judges and ends as it would
 have. `"keptVerdicts": false` in `mutation.json` turns all of this off: nothing is kept and nothing is taken.
+
+#### A few are tried anyway
+
+**Of the kept verdicts that a call could take, one in twenty, rounded up, is tried anyway**: 1 of 1 to 20, 2 of 21. They
+belong to what is left to try, so they count for the needed shards, are prepared and split with the others, and the
+counts that the tool prints have them among the tried. Which ones they are comes from their marks and the patch alone,
+so every shard of a round chooses the same ones, and the round after another mend chooses others.
+
+**A kept verdict differs when no test notices its wrong change then**: the result is `unnoticed`, `unreached` or
+`unheld`. Another test that notices it, or a run that was ended for taking too long, is no difference. Neither is
+`unjudged`, which says nothing of it. The shard that tried it says so, on a line for each one:
+
+```text
+A kept verdict differs: src/price.ts:3 `total > 100` with `>=` for `>`
+```
+
+The words before the place are `WORDS_BEFORE_KEPT_VERDICT_THAT_DIFFERS`, in `src/shards/round-with-kept-verdicts.ts`.
+
+That shard then takes no kept verdict. It prepares by itself and tries every wrong change of the whole change that was
+taken, with the one that differs again among them, each as in any round. Only this second trial of the one that differs
+counts: the first refuses nothing. The result has all of them among the tried, each once, and tells none as taken. The
+other shards know nothing of it and end as they would have: what they told as taken is tried by this one, so the round
+rests on no kept verdict.
+
+**One shard tries at most 160 that were taken**, twice what it is given of its own, so that it ends in its time. The ones
+that differ are not in that count, which is the one that the closing lines tell. When more were taken, the shard does not
+begin: it says what differs and why it does not go on, and ends with 2, as a call that could tell nothing. When the work
+is refused for its own share, as for a wrong change there that went unnoticed, it ends with 1 instead, and the lines that
+it refuses do not name the one that differs.
+
+The same round over the same files and the same kept verdicts chooses the same ones again. So after such an end with 2,
+start the round again with no kept verdicts. A verdict that differed stays in its file, since none is ever replaced, and
+a later round that finds it there may take it.
 
 ### How many shards a change needs
 
@@ -322,11 +356,11 @@ With sixteen shards started and three of them needed, shard 2 does this, after t
 of what the tool itself needs:
 
 1. It counts: `--since origin/main --needed-of 16`, before it installs the project or runs a test. It keeps
-   the two numbers that the call prints, for the job below. When the call ends with 2, or prints no number
+   the numbers that the call prints, for the job below. When the call ends with 2, or prints no number
    that can be read, the shard fails and tries nothing: with a number of its own it could split the wrong
    changes another way than the others.
 2. Its number is not above the three that are needed, so it goes on and installs the project. Shards 4 to 16
-   end here: each says that it is not needed and passes, and keeps its two numbers for the job below too.
+   end here: each says that it is not needed and passes, and keeps its numbers for the job below too.
 3. It prepares its part: `--since origin/main --prepare 2/3 --prepared <a folder of its own>`. Every call of
    every shard gets the same `--since`, and from here on the same `--most` when there is one: parts made for
    other wrong changes are refused.
@@ -340,9 +374,9 @@ of what the tool itself needs:
 6. When it found no decision, it comes to an answer: `parts` when it holds all three, and `hash` when it does
    not. It uploads the answer under one name, the same for every shard, in a way that is refused when the name
    is taken. Then it reads what is kept under that name, whoever kept it, and follows it.
-7. It tries its wrong changes: `--since origin/main --shard 2/3 --prepared <the folder of all parts>`. When the
-   decision is `hash`, that folder holds no part. It keeps what this call prints and how it ended, for the job
-   below.
+7. It tries its wrong changes: `--since origin/main --shard 2/3 --prepared <the folder of all parts>`. When
+   the decision is `hash`, the parts are removed from that folder, and its `noticed` stays. It keeps what
+   this call prints and how it ended, for the job below.
 
 Steps 3 to 6 may not fail the shard or go on without a limit, and step 7 runs whatever became of them.
 
@@ -377,10 +411,29 @@ The workflow of boros does all this, with sixteen shards, in the jobs `mutation-
 `.github/workflows/verify.yml`.
 
 **To spare a round what earlier ones noticed**, a pipeline also carries the verdicts that "The verdicts that are kept"
-describes. Before step 1, each shard brings the files that earlier rounds kept into the folder `noticed` of each folder
-that it names with `--prepared`, the same files in every shard. It gives `--prepared` to the call of step 1 too, which
-then asks for fewer shards. After step 7 it uploads what its folder `noticed` holds, whatever the verdict was, for the
-next round and not for the shards of this one. A file that is lost or spoiled on the way costs only another try.
+describes. The workflow of boros does it so:
+
+1. Before step 1, each shard brings what the last ended round of the same branch left. Between rounds it is one file of
+   text: a first line that says how many verdicts follow, and a line for each, with its mark and what its file holds.
+2. All shards have to start with the same set, and two that start far apart may bring different ones. So the first
+   shard that has an answer uploads it under one name, `mutation-noticed-at-start`, in a way that is refused when the
+   name is taken, and every shard follows what is kept there, in a repeated attempt too. An empty set is an answer.
+3. The shard writes that set into the folder `noticed` of each folder that it names with `--prepared`, and gives
+   `--prepared` to the call of step 1 too, which then asks for fewer shards. A shard that cannot read the set goes on
+   with none.
+4. After step 7 each needed shard leaves for the last job the verdicts that it kept and did not start with, whatever
+   its own verdict was.
+5. The last job puts them together with the set of the run and saves them for the next round, before it judges. When a
+   shard told that a kept verdict differs, it saves none of the set that the run started with.
+
+The last job also compares how many wrong changes each shard has left to try, and says at its end how many were taken as
+kept. None of these steps may fail a shard or that job, or go on without a limit: what is lost or spoiled on the way
+costs only another try.
+
+Between rounds the file is in the cache of GitHub (`actions/cache/restore` and `actions/cache/save`), under a key with the
+branch, the number of the run and its attempt, so that no file is ever replaced. An artifact of another run cannot be
+read without a token, and the cache needs none. A branch reads what it saved itself and what the trunk saved, so let no
+run on the trunk save verdicts.
 
 ## Run it as a gate of boros
 
@@ -626,7 +679,8 @@ layout are left out. The owner of boros decided it on 2026-12-24.
   round that left some untried does not pass. A change that only takes lines of code out, and one
   that touches tests and no code, is tried by nothing, and the result says so for its reviewer.
 - **What a kept verdict rests on.** Its mark covers what the changed file and the noticing test import. A file that a
-  test reads or starts in another way is not in it: see "The verdicts that are kept".
+  test reads or starts in another way is not in it: see "The verdicts that are kept". One in twenty is tried anyway at
+  each round, so a verdict that such a file made wrong may be taken a few times before it is found.
 - **Which tests count.** Only the tests of the package that the line is in, and of those only the test
   files that run its function. A test of another package that would notice does not count.
 - **A wrong change that does what the right code does** is not noticed by any test. The code is made

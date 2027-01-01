@@ -76,26 +76,38 @@ function takeDrawnVerdicts(drawn: DrawnVerdicts, keptVerdicts: boolean) {
   }));
   const settings = { ...settingsOf(root), keptVerdicts };
   const folder = keepDrawnVerdicts(drawn);
-  const { taken, left } = takeKeptVerdicts({ root, offered, settings, insideARun: false }, folder);
-  return { offered, mutants, taken, left, mutantsLeft: left.flatMap((target) => target.mutants) };
+  const offer = { root, patch: "a change", offered, settings, insideARun: false };
+  const { taken, triedAnyway, left } = takeKeptVerdicts(offer, folder);
+  return {
+    offered,
+    mutants,
+    taken,
+    triedAnyway,
+    left,
+    mutantsLeft: left.flatMap((target) => target.mutants),
+  };
 }
 
 describe("whatever verdicts are kept", () => {
-  it("what is taken and what is left add up to the change, with none in both, and only whole verdicts are taken", async () => {
+  it("what is taken and what is left add up to the change, and of the whole verdicts one is left to try", async () => {
     const countsTaken = new Set<number>();
     await fc.assert(
       fc.property(drawnVerdicts, (drawn) => {
-        const { mutants, taken, mutantsLeft } = takeDrawnVerdicts(drawn, true);
+        const { mutants, taken, triedAnyway, mutantsLeft } = takeDrawnVerdicts(drawn, true);
         expect(taken.filter((mutant) => mutantsLeft.includes(mutant))).toEqual([]);
         expect(mutants.filter((mutant) => taken.includes(mutant) || mutantsLeft.includes(mutant))).toEqual(
           mutants,
         );
         expect(taken.length + mutantsLeft.length).toBe(mutants.length);
-        expect(taken).toEqual(
-          drawn.flatMap(({ verdict, offered, keptAs }) =>
-            offered && keptAs === "kept" ? [verdict.mutant] : [],
-          ),
+        const whole = drawn.flatMap(({ verdict, offered, keptAs }) =>
+          offered && keptAs === "kept" ? [verdict.mutant] : [],
         );
+        expect(whole.filter((mutant) => taken.includes(mutant) || triedAnyway.includes(mutant))).toEqual(
+          whole,
+        );
+        expect(triedAnyway.length).toBe(whole.length === 0 ? 0 : 1);
+        expect(taken.length + triedAnyway.length).toBe(whole.length);
+        expect(triedAnyway.filter((mutant) => !mutantsLeft.includes(mutant))).toEqual([]);
         countsTaken.add(taken.length);
       }),
     );
@@ -106,10 +118,10 @@ describe("whatever verdicts are kept", () => {
     await fc.assert(
       fc.property(drawnVerdicts, (drawn) => {
         const off = takeDrawnVerdicts(drawn, false);
-        expect([off.taken, off.left]).toEqual([[], off.offered]);
+        expect([off.taken, off.triedAnyway, off.left]).toEqual([[], [], off.offered]);
         const nothingKept = drawn.map((one) => ({ ...one, keptAs: "not kept" as const }));
         const on = takeDrawnVerdicts(nothingKept, true);
-        expect([on.taken, on.left]).toEqual([[], on.offered]);
+        expect([on.taken, on.triedAnyway, on.left]).toEqual([[], [], on.offered]);
       }),
     );
   });

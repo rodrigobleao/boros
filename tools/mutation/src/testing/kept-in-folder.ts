@@ -1,6 +1,7 @@
 import { keepNoticedVerdicts } from "../kept/kept-verdicts.ts";
+import { type OfferOfProject, pickWrongChanges, takeKeptVerdicts } from "../kept/taken-verdicts.ts";
 import type { Mutant } from "../mutants/mutant.ts";
-import type { TriedInCopy } from "../runs/outcome.ts";
+import type { Target, TriedInCopy } from "../runs/outcome.ts";
 import { changedLines } from "../shared/patch.ts";
 import { settingsOf } from "../shared/settings.ts";
 import { offeredIn } from "../verdict/offer.ts";
@@ -24,4 +25,16 @@ export function keepAsNoticed(
   keepNoticedVerdicts(preparedFolder, tried, { ...settingsOf(root), keptVerdicts: true }, (line) => {
     throw new Error(line);
   });
+}
+
+export function findAllThatCouldBeTaken(
+  offer: OfferOfProject,
+  preparedFolder: string,
+): { readonly taken: readonly Mutant[]; readonly left: readonly Target[] } {
+  const { taken, triedAnyway } = takeKeptVerdicts(offer, preparedFolder);
+  const couldBeTaken = (mutant: Mutant): boolean => taken.includes(mutant) || triedAnyway.includes(mutant);
+  return {
+    taken: offer.offered.flatMap(({ mutants }) => mutants.filter(couldBeTaken)),
+    left: pickWrongChanges(offer.offered, (mutant) => !couldBeTaken(mutant)),
+  };
 }

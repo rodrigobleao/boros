@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { Mutant } from "../../mutants/mutant.ts";
 import type { Target } from "../../runs/outcome.ts";
 import type { Settings } from "../../shared/settings.ts";
-import { keepAsNoticed } from "../../testing/kept-in-folder.ts";
+import { findAllThatCouldBeTaken, keepAsNoticed } from "../../testing/kept-in-folder.ts";
 import {
   CHANGED,
   NOTICED,
@@ -74,7 +74,7 @@ function makeProject() {
   const keep = (mutants: readonly Mutant[], noticedBy = NOTICING_TEST) =>
     keepAsNoticed(root, folder, mutants, noticedBy);
   const take = (offered: readonly Target[], settings = SETTINGS, insideARun = false) =>
-    takeKeptVerdicts({ root, offered, settings, insideARun }, folder);
+    findAllThatCouldBeTaken({ root, patch: "", offered, settings, insideARun }, folder);
   return { root, folder, kept, keep, take };
 }
 
@@ -126,8 +126,8 @@ describe("the wrong changes of a change whose verdicts are kept", () => {
     const offered = offerOf(FIRST, SECOND);
     const nothingTaken = { taken: [], left: offered };
     expect(take(offered, { ...SETTINGS, keptVerdicts: false })).toEqual(nothingTaken);
-    const offer = { root, offered, settings: SETTINGS, insideARun: false };
-    expect(takeKeptVerdicts(offer, undefined)).toEqual(nothingTaken);
+    const offer = { root, patch: "", offered, settings: SETTINGS, insideARun: false };
+    expect(takeKeptVerdicts(offer, undefined)).toEqual({ ...nothingTaken, triedAnyway: [] });
   });
 });
 

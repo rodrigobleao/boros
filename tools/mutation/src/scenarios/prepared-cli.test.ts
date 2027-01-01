@@ -69,7 +69,7 @@ function makeLargeProject(wrongChangesMore = 0) {
   };
   const keep = (mutants: readonly Mutant[]) => {
     keepAsNoticed(root, folder, mutants, TEST_OF_ALMOST_ALL_WRONG_CHANGES);
-    return takeKeptVerdicts({ root, offered: targets, settings, insideARun: false }, folder);
+    return takeKeptVerdicts({ ...change, offered: targets }, folder);
   };
   return { inside, root, folder, change, runToolOnProject, keep };
 }
@@ -159,7 +159,7 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
     const { root, folder, change } = project;
     commitProjectOfTest(root);
     const mutants = change.targets.flatMap((target) => target.mutants);
-    const { left } = project.keep(mutants.slice(0, 1));
+    const { left } = project.keep(mutants.slice(0, 2));
     expect(countIn(left)).toBe(COUNT);
 
     const preparing = project.runToolOnProject("--prepare", "1/100", "--prepared", folder);
@@ -179,7 +179,7 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
     );
     expect(status).toBe(1);
 
-    project.keep(mutants.slice(0, 2));
+    project.keep(mutants.slice(0, 3));
     expect(project.runToolOnProject("--prepare", "1/100", "--prepared", folder)).toMatchObject({
       status: 0,
       printed:

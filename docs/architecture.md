@@ -1919,7 +1919,7 @@ So when every check has ended, boros asks the forge to run such a job again, one
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
 With no run left, with a forge that will not run the job again, with a check that was not started in the time it has for that, or with no check listed at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
 No attempt of the step is spent.
-The same holds for a check that ran and said it could tell nothing: a job of the mutation gate prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict or no count of what the change needs, or when its shards do not name the same count, the same number of needed shards and the same split, and a failed check whose log holds that line refuses nothing and is not run again.
+The same holds for a check that ran and said it could tell nothing: a job of the mutation gate prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict or no count of what the change needs, or when its shards do not name the same count, the same count left to try, the same number of needed shards and the same split, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and a check that did not end in the time of the project since its start.
 Annotations that cannot be read leave the job as one that did not judge.
 The log of a job that the forge ended, when it cannot be read, says no more than one that names no time limit: the annotations are asked, and the job is run again unless they name that limit.
@@ -2004,7 +2004,7 @@ So everything runs on a push made by hand and on a merge that changed the tree, 
 Since the trunk may stand on the run of a branch alone, that run judges all that the branch brings and not only its last push: `pattern-scan` reads there every file of code that the branch changed since it left the trunk, so a line that refused an earlier push refuses the next one too, and it reads every file of code when the trunk already holds the commit.
 On a branch under `boros/checks/` the jobs `earlier-run` and `stands-on-run` are skipped, `static` runs only when the branch is one of work by hand, and every other job runs; `key-scan` and the shards of the mutation gate wait for no other job there, so the list that boros reads never holds only skipped checks.
 The mutation gate starts 16 shards, and uses as many of them as the change needs.
-Each shard first counts the wrong changes of the whole change, before the full install, and from that count alone takes how many shards are needed: one for each 80, rounded up, at least 2 and at most 16.
+Each shard first counts the wrong changes of the whole change, before the full install, and from those that kept verdicts leave to try takes how many shards are needed: one for each 80, rounded up, at least 2 and at most 16.
 A shard whose number is above that says that it is not needed and passes at once, and one that cannot learn the number tries nothing and says that it could tell nothing about the change.
 The needed shards prepare a large change together, and no job counts or prepares for them: GitHub lists a job that waits for another only once that one ended, and until then every listed check could have passed while no shard was listed.
 Each needed shard runs its part of the test files on the code as it is, uploads what it saw, and looks for the parts of the others for about ten minutes.
@@ -2013,9 +2013,20 @@ A shard answers `parts` when it holds every part, and `hash` when its time to lo
 Every shard then follows what is kept and not its own answer: with `hash` it gives the tool no part, though it holds them all, and with `parts` it fetches those it lacks.
 Each look for parts looks for the decision too, so a shard that finds it waits for parts no longer, and a repeated attempt follows the decision of the first one.
 A shard that can neither keep a decision nor read one goes by its own answer, and a small change, which is not prepared in parts, waits for nothing and keeps no decision.
-Every needed shard prints the name of its split of the wrong changes, and the job `mutation` passes only when all 16 shards passed and name the same count and the same number of needed shards, and all the needed ones name the same split.
+Every needed shard prints the name of its split of the wrong changes, and the job `mutation` passes only when all 16 shards passed and name the same count, the same count left to try and the same number of needed shards, and all the needed ones name the same split.
 Counts, numbers or splits that differ mean that some wrong changes may have been tried in no shard, though every shard passed: the job then says what is wrong with which shard and that it could tell nothing about the change, unless a shard refused it.
 A shard that left nothing is one of these also when its number is above the needed one, since nobody knows what it counted.
+
+The rounds of one stream hand their noticed wrong changes on, so that a round does not try again what a test noticed in an earlier one and nothing since could alter.
+Between two rounds the verdicts are one file in the cache of the forge, under a key with the branch, the number of the run and its attempt, which is written once.
+An artifact of another run cannot be read without a token, and this workflow, which runs on work that nobody has read, gets none; the cache needs none, and a branch reads there only what it wrote itself and what the trunk wrote.
+No run on the trunk writes any of it.
+Before the count each shard restores the newest file of its branch, and the first shard that has an answer keeps it as the artifact `mutation-noticed-at-start`, which nothing replaces; a file that is missing, cut short or not of that form is answered with an empty set.
+Every shard then counts, prepares and tries with the kept set and not with what it restored itself, in a repeated attempt too, since shards that start far apart may restore different files.
+A shard that cannot read the set after a few looks goes on as if nothing was kept, and when it then counts otherwise than the others the job `mutation` says that it could tell nothing.
+Each needed shard leaves the verdicts that it kept anew, whatever its own verdict was, and the job `mutation` saves them with the set of the run before it judges, so a round that refused the change spares the next one too.
+When a shard told that a kept verdict differs, the job saves only what was kept anew and nothing of the set, so the next round does not meet the same difference.
+None of these steps can fail a shard or the job, and each ends within two minutes.
 The list of runs is read with no token and within a time limit.
 That call to GitHub was not tried from the sandbox where it was written, which does not reach GitHub: the tests run the script of the job with a stand-in for the program that calls.
 

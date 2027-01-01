@@ -8,6 +8,7 @@ import { packageOf, testFilesIn } from "../runs/tree.ts";
 import { named, type Settings } from "../shared/settings.ts";
 import { FOLDER_OF_KEPT_VERDICTS } from "./kept-verdicts.ts";
 import { type MarkOfVerdict, markVerdicts } from "./mark-of-verdict.ts";
+import { chooseWrongChangesToTryAnyway } from "./tried-anyway.ts";
 
 const KeptVerdictSchema = z.strictObject({
   mutant: z.strictObject({
@@ -26,6 +27,7 @@ type KeptForChange = { readonly nameOfFile: string; readonly mutant: Mutant; rea
 
 export type OfferOfProject = {
   readonly root: string;
+  readonly patch: string;
   readonly offered: readonly Target[];
   readonly settings: Settings;
   readonly insideARun: boolean;
@@ -33,6 +35,7 @@ export type OfferOfProject = {
 
 export type WrongChangesByKeptVerdicts = {
   readonly taken: readonly Mutant[];
+  readonly triedAnyway: readonly Mutant[];
   readonly left: readonly Target[];
 };
 
@@ -97,25 +100,33 @@ function filterByMarksMadeAgain(kept: readonly KeptForChange[], offer: OfferOfPr
   });
 }
 
+export function pickWrongChanges(
+  targets: readonly Target[],
+  isPicked: (mutant: Mutant) => boolean,
+): Target[] {
+  return targets
+    .map((target) => ({ ...target, mutants: target.mutants.filter(isPicked) }))
+    .filter(({ mutants }) => mutants.length > 0);
+}
+
 export function takeKeptVerdicts(
   offer: OfferOfProject,
   preparedFolder: string | undefined,
 ): WrongChangesByKeptVerdicts {
-  const { offered, settings } = offer;
-  if (preparedFolder === undefined || !settings.keptVerdicts) return { taken: [], left: offered };
+  const { offered, settings, patch } = offer;
+  if (preparedFolder === undefined || !settings.keptVerdicts)
+    return { taken: [], triedAnyway: [], left: offered };
   const folder = join(preparedFolder, FOLDER_OF_KEPT_VERDICTS);
   const names = readEntriesOrNone(() => readdirSync(folder));
   const verdicts = names.flatMap((name) => readEntriesOrNone(() => readKeptVerdict(folder, name)));
   const ofChange = findVerdictsOfOfferedChanges(verdicts, offered);
-  const kept = readEntriesOrNone(() => filterByMarksMadeAgain(ofChange, offer));
-  const identitiesTaken = new Set(kept.map(({ mutant }) => identifyWrongChange(mutant)));
-  const isTaken = (mutant: Mutant): boolean => identitiesTaken.has(identifyWrongChange(mutant));
-  const left = offered.map((target) => ({
-    ...target,
-    mutants: target.mutants.filter((mutant) => !isTaken(mutant)),
-  }));
+  const holding = readEntriesOrNone(() => filterByMarksMadeAgain(ofChange, offer));
+  const toTryAnyway = chooseWrongChangesToTryAnyway(holding, patch);
+  const taken = new Set(holding.map(({ mutant }) => mutant).filter((mutant) => !toTryAnyway.has(mutant)));
+  const all = offered.flatMap(({ mutants }) => mutants);
   return {
-    taken: offered.flatMap(({ mutants }) => mutants.filter(isTaken)),
-    left: left.filter(({ mutants }) => mutants.length > 0),
+    taken: all.filter((mutant) => taken.has(mutant)),
+    triedAnyway: all.filter((mutant) => toTryAnyway.has(mutant)),
+    left: pickWrongChanges(offered, (mutant) => !taken.has(mutant)),
   };
 }

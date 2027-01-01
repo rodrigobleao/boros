@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sayNeededShards } from "@boros/mutation/shards/needed-shards.ts";
+import { sayNeededShards, WORDS_BEFORE_COUNT_LEFT_TO_TRY } from "@boros/mutation/shards/needed-shards.ts";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   COULD_NOT_TELL,
@@ -20,6 +20,7 @@ import {
 import { doesStepRun } from "../../testing/workflow-conditions.ts";
 
 const COUNT = "Wrong changes that the change offers: ";
+const LEFT = "Wrong changes that are left to try: ";
 const NEEDED = "Shards that the change needs: ";
 
 const STAND_IN_FOR_NODE = `#!/bin/sh
@@ -30,9 +31,11 @@ exit "$EXIT_CODE_OF_NODE"
 
 afterAll(removeFoldersOfScripts);
 
-function linesOfToolFor(wrongChanges: number): string {
+function linesOfToolFor(wrongChanges: number, takenAsKept = 0): string {
   const lines: string[] = [];
-  sayNeededShards({ wrongChanges, startedShards: MUTATION_SHARDS }, (line) => lines.push(`${line}\n`));
+  sayNeededShards({ wrongChanges, startedShards: MUTATION_SHARDS, takenAsKept }, (line) =>
+    lines.push(`${line}\n`),
+  );
   return lines.join("");
 }
 
@@ -61,10 +64,12 @@ function stepsRunAfterCount(
   );
 }
 
+const [LEAVES_THE_KEPT_VERDICTS, ...STEPS_OF_EVERY_SHARD] = STEPS_AFTER_THE_ROUND;
+
 describe("the count of a shard, before anything else is installed", () => {
-  it("asks the tool for the needed ones of the 16 shards, over the whole change", () => {
-    expect(countInShard(1, linesOfToolFor(161)).asked).toBe(
-      "tools/mutation/src/cli.ts --since origin/main --needed-of 16\n",
+  it("asks the tool for the needed ones of the 16 shards, over the whole change and with the kept verdicts", () => {
+    expect(countInShard(1, linesOfToolFor(161)).asked).toMatch(
+      /^tools\/mutation\/src\/cli\.ts --since origin\/main --needed-of 16 --prepared \S+\/parts\n$/,
     );
   });
 
@@ -79,10 +84,14 @@ describe("the count of a shard, before anything else is installed", () => {
       said: [
         `${COUNT}${wrongChanges}`,
         `${NEEDED}${needed}`,
-        `Shard ${shard} is needed: the change offers ${wrongChanges} wrong changes, which need the first ${needed} of the 16 shards.`,
+        `Shard ${shard} is needed: the change offers ${wrongChanges} wrong changes and has ${wrongChanges} left to try, which need the first ${needed} of the 16 shards.`,
       ],
       variables: { SHARD_IS_NEEDED: "yes", NEEDED_SHARDS: String(needed) },
-      left: { "wrong-changes": `${wrongChanges}\n`, "needed-shards": `${needed}\n` },
+      left: {
+        "wrong-changes": `${wrongChanges}\n`,
+        "left-to-try": `${wrongChanges}\n`,
+        "needed-shards": `${needed}\n`,
+      },
     });
   });
 
@@ -99,11 +108,34 @@ describe("the count of a shard, before anything else is installed", () => {
       said: [
         `${COUNT}${wrongChanges}`,
         `${NEEDED}${needed}`,
-        `Shard ${shard} is not needed: the change offers ${wrongChanges} wrong changes, which need the first ${needed} of the 16 shards.`,
+        `Shard ${shard} is not needed: the change offers ${wrongChanges} wrong changes and has ${wrongChanges} left to try, which need the first ${needed} of the 16 shards.`,
       ],
       variables: {},
-      left: { status: "0\n", "wrong-changes": `${wrongChanges}\n`, "needed-shards": `${needed}\n` },
+      left: {
+        status: "0\n",
+        "wrong-changes": `${wrongChanges}\n`,
+        "left-to-try": `${wrongChanges}\n`,
+        "needed-shards": `${needed}\n`,
+      },
     });
+  });
+
+  it("leaves how many wrong changes the kept verdicts leave to try, and needs shards for those alone", () => {
+    const counted = countInShard(3, linesOfToolFor(500, 477));
+
+    expect(counted.said.at(-1)).toBe(
+      "Shard 3 is not needed: the change offers 500 wrong changes and has 23 left to try, which need the first 2 of the 16 shards.",
+    );
+    expect(counted.left).toEqual({
+      status: "0\n",
+      "wrong-changes": "500\n",
+      "left-to-try": "23\n",
+      "needed-shards": "2\n",
+    });
+  });
+
+  it("knows the words that the tool prints before the count left to try", () => {
+    expect(WORDS_BEFORE_COUNT_LEFT_TO_TRY).toBe(LEFT);
   });
 
   it("finds its two numbers after a line about what the sweep covers", () => {
@@ -122,6 +154,7 @@ describe("the count of a shard, before anything else is installed", () => {
     ["printed nothing", "", 0],
     ["printed no count", `${NEEDED}3\n`, 0],
     ["printed a count that is no number", `${COUNT}some\n${NEEDED}3\n`, 0],
+    ["printed a count left to try that is no number", `${COUNT}161\n${LEFT}few\n${NEEDED}2\n`, 0],
     ["printed no number of needed shards", `${COUNT}161\n`, 0],
     ["printed a number of shards that is none", `${COUNT}161\n${NEEDED}three\n`, 0],
     ["printed part of a shard", `${COUNT}161\n${NEEDED}2.5\n`, 0],
@@ -142,7 +175,7 @@ describe("the count of a shard, before anything else is installed", () => {
       variables: {},
       left: { status: "2\n" },
     });
-    expect(stepsRunAfterCount(counted)).toEqual(STEPS_AFTER_THE_ROUND);
+    expect(stepsRunAfterCount(counted)).toEqual(STEPS_OF_EVERY_SHARD);
   });
 });
 
@@ -150,10 +183,10 @@ describe("the steps of a shard after its count", () => {
   it("are all skipped in a shard that is not needed, but for the one that leaves its status", () => {
     const counted = countInShard(4, linesOfToolFor(161));
 
-    expect(stepsRunAfterCount(counted)).toEqual(STEPS_AFTER_THE_ROUND);
+    expect(stepsRunAfterCount(counted)).toEqual(STEPS_OF_EVERY_SHARD);
     expect(
       stepsRunAfterCount({ ...counted, variables: { ...counted.variables, LOOK_FOR_PARTS: "yes" } }),
-    ).toEqual(STEPS_AFTER_THE_ROUND);
+    ).toEqual(STEPS_OF_EVERY_SHARD);
   });
 
   it("all run in a needed shard, but for a look that no decision asked for", () => {
@@ -187,7 +220,14 @@ describe("the steps of a shard after its count", () => {
     ];
 
     expect(run.filter((step) => stepsAboutTheSplit.includes(step))).toEqual([]);
-    expect(run.at(-2)?.run).toContain('--shard "$SHARD/$NEEDED_SHARDS"');
+    expect(run.at(-2)).toBe(LEAVES_THE_KEPT_VERDICTS);
+    expect(run.at(-3)?.run).toContain('--shard "$SHARD/$NEEDED_SHARDS"');
+  });
+
+  it("leave the kept verdicts of a needed shard whose round or image failed", () => {
+    const counted = countInShard(3, linesOfToolFor(161));
+
+    expect(stepsRunAfterCount({ ...counted, status: 1 })).toEqual(STEPS_AFTER_THE_ROUND);
   });
 
   it("keep no part when the shard is run again, so that no part is ever replaced", () => {

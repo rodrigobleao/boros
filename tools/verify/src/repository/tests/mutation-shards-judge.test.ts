@@ -1,4 +1,5 @@
 import { WORDS_BEFORE_NAME_OF_SPLIT } from "@boros/mutation/shards/prepared-shard.ts";
+import { WORDS_BEFORE_KEPT_VERDICT_THAT_DIFFERS } from "@boros/mutation/shards/round-with-kept-verdicts.ts";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   COULD_NOT_TELL,
@@ -15,13 +16,26 @@ const NOTHING_LEFT: FilesOfTest = {};
 
 afterAll(removeFoldersOfScripts);
 
-type EndOfShard = Readonly<{ status?: string; count?: string; needed?: string; split?: string }>;
+type EndOfShard = Readonly<{
+  status?: string;
+  count?: string;
+  left?: string;
+  needed?: string;
+  split?: string;
+}>;
 
-function filesOfShard({ status = "0", count = "161", needed = "3", split }: EndOfShard): FilesOfTest {
+function filesOfShard({
+  status = "0",
+  count = "161",
+  left = count,
+  needed = "3",
+  split,
+}: EndOfShard): FilesOfTest {
   const named = split === undefined ? "" : `${WORDS_BEFORE_NAME_OF_SPLIT}${split}\n`;
   return {
     status: `${status}\n`,
     "wrong-changes": `${count}\n`,
+    "left-to-try": `${left}\n`,
     "needed-shards": `${needed}\n`,
     output: `> pnpm mutation\n${named}Mutation: the closing lines.\nThe last line.\n`,
   };
@@ -72,12 +86,33 @@ describe("the job mutation, when all 16 shards passed", () => {
       expect(judgeRound({ end: { count, split }, needed })).toEqual({
         status: 0,
         said: [
-          `Every one of the 16 shards passed. For ${count} wrong changes ${needed} shards were needed, and all of those name the same split: ${split}.`,
+          `Every one of the 16 shards passed. For ${count} wrong changes ${needed} shards were needed, and all of those name the same split: ${split}. Wrong changes taken as kept: 0.`,
         ],
         complaints: "",
       });
     },
   );
+
+  it("says how many wrong changes were taken as kept, in its last line", () => {
+    const { status, said } = judgeRound({ end: { count: "500", left: "23", split: "hash" }, needed: 2 });
+
+    expect(status).toBe(0);
+    expect(said).toEqual([
+      expect.stringMatching(/the same split: hash\. Wrong changes taken as kept: 477\.$/),
+    ]);
+  });
+
+  it("says that none was taken when a shard told that a kept verdict differs, and tried them all itself", () => {
+    const end = { count: "500", left: "23", needed: "2", split: "hash" };
+    const usual = filesOfShard(end);
+    const told = `${WORDS_BEFORE_KEPT_VERDICT_THAT_DIFFERS}src/price.ts:3\n${usual["output"]}`;
+    const { status, said } = judgeRound({ end, needed: 2, otherwise: { 2: { ...usual, output: told } } });
+
+    expect(status).toBe(0);
+    expect(said).toEqual([
+      expect.stringMatching(/Wrong changes taken as kept: 0, since a kept verdict differs\.$/),
+    ]);
+  });
 
   it("takes the first name that a shard prints, and not one that a test prints after it", () => {
     const usual = filesOfShard({ split: "hash" });
@@ -113,6 +148,18 @@ describe("the job mutation, when no shard refused and not every wrong change is 
       filesOfNotNeededShard({ needed: "2" }),
       "says that 2 shards are needed, and a shard before it says 3",
     ],
+    [
+      "a shard has another count left to try, as one that found no kept verdicts",
+      3,
+      filesOfShard({ left: "23", split: "hash" }),
+      "has 23 wrong changes left to try, and a shard before it has 161",
+    ],
+    [
+      "a shard names a count and none of what is left to try",
+      5,
+      { status: "0\n", "wrong-changes": "161\n", "needed-shards": "3\n" },
+      "names no count of the wrong changes left to try",
+    ],
     ["a needed shard is missing", 1, NOTHING_LEFT, "left no status"],
     ["a shard that is not needed is missing", 16, NOTHING_LEFT, "left no status"],
     [
@@ -138,7 +185,7 @@ describe("the job mutation, when no shard refused and not every wrong change is 
     [
       "a shard names a count and no number of needed shards",
       5,
-      { status: "0\n", "wrong-changes": "161\n" },
+      { status: "0\n", "wrong-changes": "161\n", "left-to-try": "161\n" },
       "names no number of needed shards from 2 to 16",
     ],
     ["the first needed shard names no split", 1, filesOfShard({}), "is needed and names no split"],

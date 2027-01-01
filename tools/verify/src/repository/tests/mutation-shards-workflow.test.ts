@@ -13,10 +13,11 @@ import {
   STEP_THAT_PREPARES,
   STEPS_AFTER_THE_COUNT,
   STEPS_AFTER_THE_ROUND,
-  STEPS_BEFORE_THE_COUNT,
   STEPS_FROM_COUNT_TO_PREPARATION,
   STEPS_OF_THE_JUDGE,
+  STEPS_THAT_BRING_KEPT_VERDICTS,
   STEPS_THAT_FOLLOW_THE_DECISION,
+  STEPS_THAT_INSTALL_THE_TOOL,
   STEPS_THAT_LOOK_FOR_PARTS,
 } from "../../testing/mutation-shards.ts";
 import { jobNamed, jobs, REPOSITORY_ROOT, type StepOfVerifyWorkflow } from "../../testing/verify-workflow.ts";
@@ -72,7 +73,7 @@ describe("the checks that are listed for the branch of a stream", () => {
 
 describe("the steps of a shard of the mutation gate", () => {
   it("count before the full install and the image, with only what the tool itself needs installed", () => {
-    expect(STEPS_BEFORE_THE_COUNT.map(({ uses, run }) => run ?? uses?.split("@")[0])).toEqual([
+    expect(STEPS_THAT_INSTALL_THE_TOOL.map(({ uses, run }) => run ?? uses?.split("@")[0])).toEqual([
       CHECKOUT.split("@")[0],
       "pnpm/action-setup",
       "actions/setup-node",
@@ -85,7 +86,7 @@ describe("the steps of a shard of the mutation gate", () => {
 
   it("count with node, since pnpm may first install what is missing, and only there with the 16 shards", () => {
     expect(STEP_THAT_COUNTS.run).toContain(
-      'node tools/mutation/src/cli.ts --since origin/main --needed-of "$MUTATION_SHARDS" |',
+      'node tools/mutation/src/cli.ts --since origin/main --needed-of "$MUTATION_SHARDS" --prepared "$RUNNER_TEMP/parts" |',
     );
     expect(STEP_THAT_COUNTS.run).not.toContain("pnpm");
     expect(JSON.stringify(STEPS_AFTER_THE_COUNT)).not.toContain("MUTATION_SHARDS");
@@ -112,7 +113,7 @@ describe("the steps of a shard of the mutation gate", () => {
       STEP_OF_THE_ROUND,
       ...STEPS_AFTER_THE_ROUND,
     ]);
-    expect(STEPS_AFTER_THE_ROUND).toHaveLength(1);
+    expect(STEPS_AFTER_THE_ROUND).toHaveLength(2);
   });
 
   it("pull the image with the script of the job verify, which has no condition there", () => {
@@ -135,7 +136,7 @@ describe("the steps of a shard of the mutation gate", () => {
   });
 
   it("keep the part for a day and never replace it, so that a shard that is run again splits as the others", () => {
-    expect(STEP_THAT_KEEPS_THE_PART.uses).toBe(STEPS_AFTER_THE_ROUND[0]?.uses);
+    expect(STEP_THAT_KEEPS_THE_PART.uses).toBe(STEPS_AFTER_THE_ROUND[1]?.uses);
     expect(STEP_THAT_KEEPS_THE_PART.with).toEqual({
       name: `mutation-part-${pasted("matrix.shard")}`,
       path: `${pasted("runner.temp")}/own-part/part-${pasted("matrix.shard")}-of-${pasted("env.NEEDED_SHARDS")}.json`,
@@ -214,10 +215,83 @@ describe("the steps of a shard of the mutation gate", () => {
   });
 
   it("leave for the job mutation, whatever became of the shard, all that the count and the round wrote", () => {
-    expect(STEPS_AFTER_THE_ROUND[0]?.if).toBe("always()");
-    expect(STEPS_AFTER_THE_ROUND[0]?.with).toMatchObject({
+    expect(STEPS_AFTER_THE_ROUND[1]?.if).toBe("always()");
+    expect(STEPS_AFTER_THE_ROUND[1]?.with).toMatchObject({
       name: `mutation-shard-${pasted("matrix.shard")}`,
       path: `${pasted("runner.temp")}/mutation`,
     });
+  });
+});
+
+describe("the steps that carry kept verdicts from one round of a branch to the next", () => {
+  const PINNED_CACHE_ACTION = "0057852bfaa89a56745cba8c7296529d2fc39830";
+  const KEY_OF_THE_BRANCH = `mutation-noticed-${pasted("github.ref_name")}-`;
+  const KEY_OF_THE_ROUND = `${KEY_OF_THE_BRANCH}${pasted("github.run_id")}-${pasted("github.run_attempt")}`;
+  const PATH_IN_THE_CACHE = `${pasted("runner.temp")}/between-rounds/kept-verdicts`;
+  const NAME_OF_THE_SET = "mutation-noticed-at-start";
+
+  const [RESTORE, ANSWER, KEEP, ...LOOKS] = STEPS_THAT_BRING_KEPT_VERDICTS;
+  const [BRINGS_RESULTS, BRINGS_THE_SET, PUTS_TOGETHER, SAVE, JUDGE, ...AFTER_THE_JUDGE] = STEPS_OF_THE_JUDGE;
+
+  it("restore the newest of the branch and save under the key of this run and attempt, at one path", () => {
+    expect(RESTORE?.uses).toBe(`actions/cache/restore@${PINNED_CACHE_ACTION}`);
+    expect(RESTORE?.with).toEqual({
+      path: PATH_IN_THE_CACHE,
+      key: KEY_OF_THE_ROUND,
+      "restore-keys": KEY_OF_THE_BRANCH,
+    });
+    expect(SAVE?.uses).toBe(`actions/cache/save@${PINNED_CACHE_ACTION}`);
+    expect(SAVE?.with).toEqual({ path: PATH_IN_THE_CACHE, key: KEY_OF_THE_ROUND });
+  });
+
+  it("answer, keep one answer for the run that nothing replaces, and then look for it before each step that follows", () => {
+    const [look, follow] = LOOKS;
+
+    expect(ANSWER?.run).toContain("between-rounds/kept-verdicts");
+    expect(KEEP?.uses).toBe(STEP_THAT_KEEPS_THE_ANSWER.uses);
+    expect(KEEP?.if).toBeUndefined();
+    expect(KEEP?.with).toEqual({
+      name: NAME_OF_THE_SET,
+      path: PATH_IN_THE_CACHE,
+      "if-no-files-found": "ignore",
+      overwrite: false,
+      "retention-days": 1,
+    });
+    expect(look?.uses).toBe(LOOK.uses);
+    expect(look?.with).toEqual({
+      pattern: NAME_OF_THE_SET,
+      path: `${pasted("runner.temp")}/at-start`,
+      "merge-multiple": true,
+    });
+    expect(LOOKS).toEqual([look, follow, look, follow, look, follow, look, follow]);
+  });
+
+  it("put the verdicts together and save them before the script that judges, which stays the last step", () => {
+    expect(BRINGS_RESULTS?.with).toMatchObject({ pattern: "mutation-shard-*" });
+    expect(BRINGS_THE_SET?.uses).toBe(LOOK.uses);
+    expect(BRINGS_THE_SET?.with).toEqual(LOOKS[0]?.with);
+    expect(PUTS_TOGETHER?.run).toContain("shards/mutation-shard-*/noticed");
+    expect(JUDGE?.run).toContain("exit 1");
+    expect(AFTER_THE_JUDGE).toEqual([]);
+  });
+
+  it("cannot fail a shard or the job, and each has a limit of two minutes at most", () => {
+    const stepsOfTheJob = [BRINGS_THE_SET, PUTS_TOGETHER, SAVE];
+
+    for (const step of [...STEPS_THAT_BRING_KEPT_VERDICTS, STEPS_AFTER_THE_ROUND[0], ...stepsOfTheJob]) {
+      expect(step?.["continue-on-error"]).toBe(true);
+      expect(step?.["timeout-minutes"]).toBeLessThanOrEqual(2);
+    }
+    expect(JUDGE?.["continue-on-error"]).toBeUndefined();
+  });
+
+  it("run in no job of a push to the trunk, so that no branch reads verdicts of another", () => {
+    const jobsWithTheCache = Object.entries(jobs)
+      .filter(([, { steps }]) => steps.some(({ uses }) => uses?.startsWith("actions/cache")))
+      .map(([key]) => key);
+
+    expect(jobsWithTheCache).toEqual(["mutation-shard", "mutation"]);
+    for (const key of jobsWithTheCache)
+      expect(doesJobRunForPush(key, { ref: "refs/heads/main" })).toBe(false);
   });
 });
