@@ -64,9 +64,10 @@ export function giveUpLongWaitsOnClosing(app: Application, closing: Closing): Ap
       forgetRound: (ref) => gates.forgetRound(ref),
     },
     checks: {
-      judge: (project, commit) => closing.waitUntilClosing(() => checks.judge(project, commit, isGivenUp)),
-      judgeTrunk: (project, commit) =>
-        closing.waitUntilClosing(() => checks.judgeTrunk(project, commit, isGivenUp)),
+      judge: (project, commit, _isGivenUp, hearAnsweredLook) =>
+        closing.waitUntilClosing(() => checks.judge(project, commit, isGivenUp, hearAnsweredLook)),
+      judgeTrunk: (project, commit, _isGivenUp, hearAnsweredLook) =>
+        closing.waitUntilClosing(() => checks.judgeTrunk(project, commit, isGivenUp, hearAnsweredLook)),
       readJobsOfCommit: (project, commit) =>
         closing.waitUntilClosing(() => checks.readJobsOfCommit(project, commit)),
     },

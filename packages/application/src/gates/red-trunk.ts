@@ -148,9 +148,10 @@ async function tellRedTrunksOf(
     troubles.tell(subjectThatMayWorkAgain(nameTroubleOfRedTrunk({ project: project.id, gate })), words);
 }
 
-export function tellRedTrunks(app: Pick<Application, "store" | "projects" | "troubles">): Promise<void> {
-  return app.store.transaction(async (tx) => {
-    const pending = await tx.pendingEffects();
-    for (const project of app.projects.all()) await tellRedTrunksOf(app, tx, project, pending);
-  });
+export async function tellRedTrunks(
+  app: Pick<Application, "projects" | "troubles">,
+  tx: Pick<WorkTransaction, "checksOnTrunkOf" | "keepCheckOnTrunk">,
+  pending: readonly PendingEffect[],
+): Promise<void> {
+  for (const project of app.projects.all()) await tellRedTrunksOf(app, tx, project, pending);
 }

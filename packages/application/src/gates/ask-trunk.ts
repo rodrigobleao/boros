@@ -20,6 +20,7 @@ import type { Application } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
+import { ForgeGaveNoAnswer } from "./remote-checks.ts";
 
 type AskedOfTrunk = Omit<Exclude<CheckOnTrunk, RedCheck>, "kind">;
 
@@ -42,7 +43,7 @@ async function judgeTrunkAnew(
     app.troubles.tell(subject, []);
     return outcome;
   } catch (failure) {
-    if (failure instanceof WaitGivenUp) throw failure;
+    if (failure instanceof WaitGivenUp || failure instanceof ForgeGaveNoAnswer) throw failure;
     app.troubles.tell(subject, [
       `Whether ${about} refuses the commit ${trunk} by itself could not be told, so what was known of it stands: ${saidBy(failure)}`,
     ]);

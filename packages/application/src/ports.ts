@@ -153,7 +153,7 @@ export interface WorkTransaction
    * one. The effect stays pending, and one that was completed stays completed.
    */
   postponeEffect(id: EffectId, until?: Instant): Awaitable<void>;
-  recordForgeSilence(id: EffectId, silence: ForgeSilence | undefined): Awaitable<void>;
+  recordForgeSilence(id: EffectId, silence?: ForgeSilence): Awaitable<void>;
   /**
    * Every stream, in the order they were created: for a copy or a check of the whole store. The
    * work does not read it, since it grows with every stream that ended.

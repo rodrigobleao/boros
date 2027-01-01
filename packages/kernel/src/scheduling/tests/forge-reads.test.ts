@@ -4,7 +4,7 @@ import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import { InstantSchema } from "../../shared/instant.ts";
 import { MS_PER_MINUTE, MS_PER_SECOND } from "../../shared/units.ts";
 import { instant, policy, TEST_POLICY } from "../../testing/arbitraries.ts";
-import { hasForgeBeenSilentTooLong, nextForgeReadAt } from "../effect-tries.ts";
+import { nextForgeReadAt, tellSilentForgeAt } from "../effect-tries.ts";
 
 const SILENT_SINCE_MS = 1_000_000_000;
 
@@ -33,7 +33,7 @@ function pausesOfReadsInRow(reads: number, limits: Policy): number[] {
 
 function isToldAfter(silentForMs: number, limits = TEST_POLICY): boolean {
   const now = InstantSchema.parse(SILENT_SINCE_MS + silentForMs);
-  return hasForgeBeenSilentTooLong(InstantSchema.parse(SILENT_SINCE_MS), now, limits);
+  return now >= tellSilentForgeAt(InstantSchema.parse(SILENT_SINCE_MS), limits);
 }
 
 describe("the next read of a forge that gives no answer", () => {

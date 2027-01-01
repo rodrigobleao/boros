@@ -21,6 +21,7 @@ describe("a trouble that boros looks at again while it works", () => {
 
     const kinds = [...troubles.kindOfEachSubject].filter(([about]) => !/ left by the /.test(about));
     expect(Object.fromEntries(kinds)).toEqual({
+      "the answers of the forge about the checks of the project shop": "lasting",
       "the disk": "lasting",
       "the log of the stream sell-books": "lasting",
       "the map of the project shop": "lasting",

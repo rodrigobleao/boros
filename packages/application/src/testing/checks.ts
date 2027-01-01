@@ -1,7 +1,8 @@
 import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
+import type { IsWaitGivenUp } from "../agent/closing.ts";
 import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
-import type { JobsOfCommit, RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
+import type { HearAnsweredLook, JobsOfCommit, RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
 import { tellUnnoticedChanges } from "../gates/unnoticed-changes.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
@@ -13,6 +14,13 @@ export type RanCheck =
   | { readonly kind: "starts-late"; readonly name: string }
   | { readonly kind: "never-starts"; readonly name: string }
   | { readonly kind: "not-judged"; readonly name: string };
+
+const CHECKS_UNENDED_AT_FIRST_LOOK: ReadonlySet<RanCheck["kind"]> = new Set([
+  "refuses-later",
+  "never-ends",
+  "starts-late",
+  "never-starts",
+]);
 
 /** The error of a commit that nothing judged, in the words that the adapter starts it with. */
 function notJudged(commit: CommitId, how: string): Error {
@@ -129,22 +137,40 @@ export class FakeChecks implements RemoteChecks {
     this.readingsToFail = readings;
   }
 
-  async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
+  async judge(
+    project: ProjectConfig,
+    commit: CommitId,
+    _isGivenUp?: IsWaitGivenUp,
+    hearAnsweredLook?: HearAnsweredLook,
+  ): Promise<GateOutcome> {
     this.judged.push(commit);
-    if (this.toHold > 0) {
-      this.toHold -= 1;
-      await new Promise<void>((answer) => this.held.push(answer));
-    }
-    if (this.readingsToFail === Number.POSITIVE_INFINITY) throw remoteGaveNoAnswer(commit);
+    const letGo = this.holdQuestionIfAsked();
+    const runsOn = this.runs.get(commit)?.some(({ kind }) => CHECKS_UNENDED_AT_FIRST_LOOK.has(kind));
+    const neverAnswers = () => this.readingsToFail === Number.POSITIVE_INFINITY;
+    if ((letGo || runsOn) && !neverAnswers()) await hearAnsweredLook?.();
+    await letGo;
+    if (neverAnswers()) throw remoteGaveNoAnswer(commit);
     this.readingsToFail = 0;
     const checks = this.runs.get(commit);
-    return checks === undefined
-      ? this.onChecks(commit)
-      : tellOutcomeOfRanChecks(commit, checks, project.checks);
+    const outcome =
+      checks === undefined ? this.onChecks(commit) : tellOutcomeOfRanChecks(commit, checks, project.checks);
+    await hearAnsweredLook?.();
+    return outcome;
   }
 
-  async judgeTrunk(project: ProjectConfig, commit: CommitId): Promise<TrunkJudgement> {
-    const outcome = await this.judge(project, commit);
+  private holdQuestionIfAsked(): Promise<void> | undefined {
+    if (this.toHold === 0) return undefined;
+    this.toHold -= 1;
+    return new Promise<void>((answer) => this.held.push(answer));
+  }
+
+  async judgeTrunk(
+    project: ProjectConfig,
+    commit: CommitId,
+    isGivenUp?: IsWaitGivenUp,
+    hearAnsweredLook?: HearAnsweredLook,
+  ): Promise<TrunkJudgement> {
+    const outcome = await this.judge(project, commit, isGivenUp, hearAnsweredLook);
     if (outcome.kind === "could_not_run") throw notJudged(commit, outcome.detail);
     const standsOn = this.earlierRunOfTrunk(commit);
     return outcome.kind === "failed" || standsOn === undefined ? outcome : { kind: "passed", standsOn };

@@ -7,7 +7,6 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import type { ProjectConfig } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 import { type HandClock, handClock } from "./clocks.ts";
@@ -36,9 +35,10 @@ export class ForgeThatRepeatsItself extends ChecksWithTrunkReadApart {
   beforeAnswer: (commit: CommitId) => Promise<void> | void = () => {};
   private readonly answers = new Map<CommitId, GateOutcome>();
 
-  override async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
+  override async judge(...asked: Parameters<ChecksWithTrunkReadApart["judge"]>): Promise<GateOutcome> {
+    const [, commit] = asked;
     await this.beforeAnswer(commit);
-    const outcome = await super.judge(project, commit);
+    const outcome = await super.judge(...asked);
     const first = this.answers.get(commit) ?? outcome;
     this.answers.set(commit, first);
     return first;

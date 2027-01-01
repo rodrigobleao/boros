@@ -14,6 +14,7 @@ import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { keepBeginningOfFailure } from "../shared/lines-that-hold-keys.ts";
 import { cutDetailToReportLength } from "./carry-out-gates.ts";
+import { ForgeGaveNoAnswer } from "./remote-checks.ts";
 
 export const TrunkAfterSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("green"), standsOn: PlaceSchema.optional() }),
@@ -36,7 +37,7 @@ async function judgeTrunkAtCommit(
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {
-    if (error instanceof WaitGivenUp) throw error;
+    if (error instanceof WaitGivenUp || error instanceof ForgeGaveNoAnswer) throw error;
     return { kind: "unread", why: keepBeginningOfFailure(saidBy(error)) };
   }
 }

@@ -23,3 +23,14 @@ export async function runPastPauses(app: Application, clock: HandClock): Promise
     clock.advance(at - clock.now());
   }
 }
+
+export async function workOverPausesFor(app: Application, clock: HandClock, ms: number): Promise<void> {
+  const end = clock.now() + ms;
+  for (;;) {
+    await runUntilIdle(app);
+    const at = await nextTry(app, clock.now());
+    if (at === undefined || at > end) break;
+    clock.advance(at - clock.now());
+  }
+  clock.advance(end - clock.now());
+}

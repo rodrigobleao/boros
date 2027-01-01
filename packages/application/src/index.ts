@@ -48,6 +48,7 @@ export {
 export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./gates/refusing-checks.ts";
 export {
   type CheckOnTrunkKeeper,
+  ForgeGaveNoAnswer,
   type ForgeSilence,
   ForgeSilenceSchema,
   isCheckCoveredByCertainName,

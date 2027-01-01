@@ -20,10 +20,22 @@ export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Plac
 
 export type JobsOfCommit = { readonly kind: Exclude<JobsOfSentRound["kind"], "forge_could_not_say"> };
 
-export interface RemoteChecks {
-  judge(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<GateOutcome>;
+export type HearAnsweredLook = () => Awaitable<void>;
 
-  judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement>;
+export interface RemoteChecks {
+  judge(
+    project: ProjectConfig,
+    commit: CommitId,
+    isGivenUp?: IsWaitGivenUp,
+    hearAnsweredLook?: HearAnsweredLook,
+  ): Promise<GateOutcome>;
+
+  judgeTrunk(
+    project: ProjectConfig,
+    commit: CommitId,
+    isGivenUp?: IsWaitGivenUp,
+    hearAnsweredLook?: HearAnsweredLook,
+  ): Promise<TrunkJudgement>;
 
   readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit>;
 }
@@ -36,6 +48,8 @@ export interface CheckOnTrunkKeeper {
   keepCheckOnTrunk(check: CheckOnTrunk): Awaitable<void>;
   checksOnTrunkOf(origin: Origin): Awaitable<CheckOnTrunk[]>;
 }
+
+export class ForgeGaveNoAnswer extends Error {}
 
 export const ForgeSilenceSchema = z.object({ since: InstantSchema, firstFailure: z.string() }).readonly();
 export type ForgeSilence = z.infer<typeof ForgeSilenceSchema>;

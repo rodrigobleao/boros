@@ -15,7 +15,7 @@ const SHORT_ORDERS_TO_REPOSITORY: ReadonlySet<Effect["kind"]> = new Set([
 
 export function isShortOrderThatEnded(
   { effect }: PendingEffect,
-  { kind }: { readonly kind: "done" | "failed" | "waits" },
+  { kind }: { readonly kind: "done" | "failed" | "waits" | "forge_silent" },
 ): boolean {
   return kind === "done" && SHORT_ORDERS_TO_REPOSITORY.has(effect.kind);
 }

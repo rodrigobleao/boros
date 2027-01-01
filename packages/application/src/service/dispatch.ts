@@ -23,13 +23,20 @@ import { isStillPending, stopWorkOfEffects } from "../agent/work.ts";
 import { carryOutEntryGates } from "../gates/carry-out-entry-gates.ts";
 import { carryOutChecks, carryOutGates } from "../gates/carry-out-gates.ts";
 import { readTrunkAfterEntry } from "../gates/read-trunk-after-entry.ts";
-import { type NextOfWaitForTrunk, settleWaitForTrunk, type WaitForTrunk } from "../gates/wait-for-trunk.ts";
+import type { WaitForTrunk } from "../gates/wait-for-trunk.ts";
 import { handleCommand, NotRecorded, systemCommandMeta } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy, subjectThatEnded } from "../log/troubles.ts";
+import { subjectThatEnded } from "../log/troubles.ts";
 import { carryOutSeal } from "../merge/carry-out-seal.ts";
 import { closeRecord } from "../merge/change-record.ts";
 import { recordThatIntegrationBegan } from "../merge/entry-line.ts";
+import {
+  type Attempt,
+  type AttemptOrWait,
+  keepWaitingOrEndAttempt,
+  tellSilenceFromFailure,
+} from "../notifications/settle-silence-of-forge.ts";
+import { endSilenceOnceForgeAnswers } from "../notifications/silent-forge.ts";
 import { type IdsOfPauses, isEffectHeldByPause, readIdsOfPauses } from "../orders/pauses-of-project.ts";
 import { carryOutPlanning } from "../planning/carry-out-planning.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
@@ -55,12 +62,6 @@ import { integrateChange } from "./integrate-change.ts";
  * bad moment.
  */
 const MAX_EFFECT_ATTEMPTS = 3;
-
-type Attempt =
-  | { readonly kind: "done"; readonly answer: Answer | undefined }
-  | { readonly kind: "failed"; readonly why: string };
-
-type AttemptOrWait = Attempt | { readonly kind: "waits"; readonly next: NextOfWaitForTrunk };
 
 /**
  * What of a change fits in a report. A file that does not fit is counted, never dropped in silence
@@ -167,7 +168,7 @@ async function attemptEffect(
     return { kind: "done", answer };
   } catch (error) {
     if (error instanceof WaitGivenUp) throw error;
-    return { kind: "failed", why: saidBy(error) };
+    return tellSilenceFromFailure(error);
   }
 }
 
@@ -236,16 +237,14 @@ async function recordReport(
 function settleEffect(
   app: Application,
   pending: PendingEffect,
-  result: AttemptOrWait,
+  ended: AttemptOrWait,
   giveUp: GiveUpWaits,
 ): Promise<readonly PendingEffect[]> {
   return app.store.transaction(async (tx) => {
-    const giveUpWait = isShortOrderThatEnded(pending, result) ? giveUp.ifDropped : giveUp.ifDroppedOrPaused;
+    const giveUpWait = isShortOrderThatEnded(pending, ended) ? giveUp.ifDropped : giveUp.ifDroppedOrPaused;
     await giveUpWait(tx);
-    if (result.kind === "waits") {
-      await settleWaitForTrunk(tx, pending, result.next);
-      return [];
-    }
+    const result = await keepWaitingOrEndAttempt(app, tx, pending, ended);
+    if (!result) return [];
     if (result.kind === "failed") {
       const failures = await tx.countEffectFailure(pending.id);
       // A stream told to stop waits only for a last word, and its work was told never to start again.
@@ -296,8 +295,9 @@ export async function dispatch(app: Application, pending: PendingEffect): Promis
   if (pausesKnown === undefined) return;
   const troubles = new TroublesHeldBack(app.troubles);
   const giveUp = giveUpWaitsOfEffect(pending, pausesKnown, troubles);
+  const hearing = endSilenceOnceForgeAnswers(app, pending);
   try {
-    const dropped = await attemptAndSettle({ ...app, troubles }, pending, giveUp);
+    const dropped = await attemptAndSettle({ ...hearing, troubles }, pending, giveUp);
     troubles.tellWhatWasHeldBack();
     await stopWorkOfEffects(app, dropped);
   } catch (error) {

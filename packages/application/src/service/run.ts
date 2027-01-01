@@ -23,6 +23,7 @@ import { NoticesBesideWork } from "../log/notices-beside-work.ts";
 import { type OpenStream, readOpenStreams } from "../log/open-streams.ts";
 import { waitsForTurnInLine } from "../merge/entry-line.ts";
 import { isWaitForRemote } from "../merge/sides-of-entry.ts";
+import { listInstantsToTellSilences, tellSilentForges } from "../notifications/silent-forge.ts";
 import { readPausedProjects } from "../orders/pauses-of-project.ts";
 import {
   endTroublesAndReadDrainNotices,
@@ -206,7 +207,7 @@ export async function runUntilIdle(
     const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, streamsAtWorkHere));
     const rehearsalDue = await rehearsals.findRehearsalDue(disk);
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
-    await tellRedTrunks(app);
+    await tellTroublesOfRemoteChecks(app);
     for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
       const carried = underWay.keepUntilItEnds(pending, carryOutUnlessClosing(app, pending, underWay));
       app.closing?.keepWorkUntilItEnds(carried);
@@ -230,6 +231,14 @@ export async function runUntilIdle(
     }
   }
   return ROOM;
+}
+
+function tellTroublesOfRemoteChecks(app: Application): Promise<void> {
+  return app.store.transaction(async (tx) => {
+    const pending = await tx.pendingEffects();
+    await tellRedTrunks(app, tx, pending);
+    tellSilentForges(app, pending);
+  });
 }
 
 export function readWorkAsPassWould({
@@ -311,7 +320,10 @@ export function nextWake(
       ...(await readNoticesOfStopsAhead(app, tx)),
       ...(await readNoticesOfDrainsAhead(app, tx)),
     ];
-    const planned = [...revisits, ...rehearsals, ...notices].filter((instant) => instant > since);
+    const silences = listInstantsToTellSilences(app, effects);
+    const planned = [...revisits, ...rehearsals, ...notices, ...silences].filter(
+      (instant) => instant > since,
+    );
     const retries = retriesIn(effects, since);
     const instants = [...released, ...retries, ...planned, ...disk];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));

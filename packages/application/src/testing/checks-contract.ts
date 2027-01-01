@@ -6,6 +6,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { describeChecksWhoseReadingsFail } from "./checks-failed-readings-contract.ts";
 import { describeJobsOfCommit } from "./checks-jobs-contract.ts";
+import { describeLooksThatAreHeard } from "./checks-looks-contract.ts";
 import { describeChecksThatPrintKeys } from "./checks-print-keys-contract.ts";
 import { describeChecksStartedLate } from "./checks-started-late-contract.ts";
 import { failureOf, type MakeChecks, refusalOf, WHY } from "./checks-under-test.ts";
@@ -295,4 +296,5 @@ export function describeRemoteChecks(name: string, make: MakeChecks): void {
   describeChecksThatPrintKeys(name, make);
   describeChecksThatTellUnnoticedChanges(name, make);
   describeJobsOfCommit(name, make);
+  describeLooksThatAreHeard(name, make);
 }

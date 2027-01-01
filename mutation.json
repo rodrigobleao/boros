@@ -12,6 +12,7 @@
     "packages/adapters/issues-github/src/checks/tests/checks-could-not-tell.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-late-start.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-long-names.test.ts",
+    "packages/adapters/issues-github/src/checks/tests/checks-looks-heard.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-many-runs.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-trunk.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-unjudged.test.ts",

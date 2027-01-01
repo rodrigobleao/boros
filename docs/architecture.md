@@ -152,7 +152,7 @@ The rows are the order of the folders, from the top.
 | 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
 | 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
-| 3    | `notifications` | What waits for the owner of a project, listed from the store alone                                |
+| 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
@@ -623,6 +623,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 6. When a stream entered the trunk, the trunk is read after it, behind its notice: the checks at the remote, when the project names some, are asked about the commit that the trunk moved to.
    What they say is written in the log of that stream, which stays in the trunk whatever it is.
    The stream waits for nothing, so what they say answers no ask of it: it names the commit and the number of the reading instead.
+   While the forge gives no answer the reading goes on waiting, as "Checks that run where the remote is" says, and it is not given up for that.
    A notice or a reading that is given up after its tries is told once as a trouble, because no stream is told of it and nothing else would say that it was lost.
 
 Gates that refuse the work are asked again on the same work before the refusal counts, as many times as the policy says: once, unless it says otherwise.
@@ -941,6 +942,7 @@ A round of its unheld gates that began before the wait does not make its integra
 So no other stream of boros enters between the moment the first is put on top of the trunk and the moment it ends, and the next is put on the trunk that the first left, once, unless someone outside boros moves it.
 A first that is refused there, clashes, is parked or is cancelled leaves the line, and the next goes on in the pass that follows, while an agent repairs the one that left.
 One whose integration failed and waits for its next try is still the first, and the others wait for it until it enters or is parked.
+So is one about whose round the forge gives no answer, for as long as that lasts and also after a boros that died: no number of such reads parks it, and meanwhile no stream behind it, urgent or not, is put on the trunk or asked about for its entry.
 An integration is under way from the moment the work loop takes its effect up until that effect is done or given up, so also while it waits for its next try and after the boros that began it died.
 That it began is recorded in the store in the transaction that takes the effect up, in the place of the instant of its next try, as the first instant there is, which holds nothing back.
 So the starts, the wait for a place, the next wake and `boros status` all find the same line, whichever process asks: a stream whose assessment, review or notice is just ending does not count among those under way, and neither does one whose integration was given up by a cancel.
@@ -981,7 +983,7 @@ A round whose jobs are still not listed three minutes after it was sent, or that
 A round at the forge is never cancelled to make room: the rule has no such answer.
 `readLineOfRounds`, in `packages/application/src/sending/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
 A round that waits for a refused trunk is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream, unless the log says that it is told stuck.
-One that waits for its next try after a failure is left out too, until fifteen seconds before that try, which is as long as a round that waits its turn is put off: the store keeps one instant for both, so the reader tells them apart by how far it is.
+One that waits for its next try after a failure, or after a read that the forge did not answer, is left out too, until fifteen seconds before that try, which is as long as a round that waits its turn is put off: the store keeps one instant for both, so the reader tells them apart by how far it is.
 
 The key `sendChecksInOrder` under `gates` in the policy, true or false, turns that order on, for every project.
 It has no default: left out or false, every round is sent as soon as it is asked and the log says nothing of it, and a policy that leaves it out keeps the hash that it had before the key.
@@ -1116,6 +1118,8 @@ Some things go wrong and stop no work:
 
 - a trunk that a check at the remote refuses by itself, for as long as streams wait for it, and once more when that wait is over
 
+- a forge that gives no answer about the checks of a project, for as long as its streams wait for one after the time of the policy
+
 - a map that could not be made
 
 - a place where work is asked that could not be read
@@ -1168,6 +1172,10 @@ A subject that this boros looks at again may work again: its trouble lasts until
 A refused commit is one: each look at the trunk tells it again while the trunk is at that commit, and it is over when the trunk is back at the commit that runs, or when a newer commit is ready to run.
 A trunk that a check refuses by itself is one too: each pass tells it while streams wait for it, and the end of that wait is told once, by the pass that finds it, and is over at the pass after.
 That end is the one good news that is told there, since the owner may be at work on what broke the trunk.
+A forge that gives no answer is one too, one for each project however many of its streams wait, by `tellSilentForges` in `packages/application/src/notifications/silent-forge.ts`.
+Each pass tells it from the silences that the store keeps with the pending effects, once the oldest of the project has lasted for `forgeReads.tellAfterMinutes` of the policy, and that instant is a wake of the work unless a pause holds the effect.
+It names the project, since when the forge is silent and the first call that failed, and says that the streams keep their place and that boros goes on asking: all from the oldest silence, so neither another stream nor a later failure makes other words, and a boros that starts anew tells the same.
+It is over when no silence of the project has lasted that long, whether the forge answered or the stream that waited was cancelled, and a first look that is answered ends it at once, as "Checks that run where the remote is" says.
 A subject that ended may have no later moment at which it works: an effect that was given up, a run or a gate that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, the temporary folder of a round that was stopped, the work that could not be ended for its place, and the temporary folder of a run.
 So are a check that could not be asked about the trunk by itself, which is asked again only while streams wait for it or at the next refusal that fits, and the trunk that streams wait for when it could not be read, since that wait may end without another reading.
 Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report or the gate its answer, a later removal of the temporary folder of that run goes well, or the next question about that check or that trunk is answered.
@@ -1609,6 +1617,7 @@ Under a pause nothing of the project goes on, whatever a drain of the other scop
   That a pause ends the runs and the gates under way is not built: they go on to their end, and keep their place until then.
   What a run, a round of gates or a check at the remote answers is not recorded, by `giveUpLongWaitsOnPause`, in `packages/application/src/agent/waits-under-pause.ts`: the effect stays pending as it was, as when boros dies before the report, and is asked again once the pause is over, when the answer is found where it was left.
   The same holds when the pause was lifted before the end was seen: what was taken up before a pause is asked again after it, whichever way it ended.
+  Only a silence of the forge that the effect had met is taken away when the forge answers, as "Checks that run where the remote is" says.
   So a failure of such work is counted nowhere: no attempt, no failed try, no wait before the next one, no park, no stop of the queue and no trouble.
   A run or a round that an effect had not begun by then does not begin.
   A short order to the repository, which seals, reads the change or enters the trunk, ends and is recorded, and what follows it waits; one that fails is asked again and counts nothing.
@@ -1875,11 +1884,22 @@ When nothing else refused the work, the judgement fails and says which check it 
 No attempt is spent, no job is run again, and the question is asked again after the pause of the policy: it takes the same commit to the forge, which starts nothing for it, and reads the same runs.
 When it fails as many times as the policy tries an effect, the stream stops with `effect_failed`, as above.
 
-A read of the forge that brings no answer says nothing about the work, so the kernel has rules that repeat one for as long as the silence lasts, in `packages/kernel/src/scheduling/effect-tries.ts`.
-`nextForgeReadAt` pauses for as long as the forge has been silent, at least 15 seconds and never more than `forgeReads.maxPauseSeconds` of the policy, 300 when left out, and `hasForgeBeenSilentTooLong` says when to tell the owner: from `forgeReads.tellAfterMinutes` on, 30 when left out.
-The store has room, with each pending effect, for since when the forge gives it no answer and in what words the first read failed, apart from the count of its failures and from the instant of its next try: what a later read said changes neither, until the silence is taken away.
+A read of the forge that brings no answer says nothing about the work, so it is made again for as long as the silence lasts, by the rules in `packages/kernel/src/scheduling/effect-tries.ts`.
+An adapter says it by throwing `ForgeGaveNoAnswer`, whose message names the call.
+Who does not look for that error meets a failure like any other, and the two places that turn a failed question about the trunk into an answer, `read-trunk-after-entry.ts` and `ask-trunk.ts`, pass it on.
+An `AwaitChecks`, of a step, of a change or of an integration, or a `ReadTrunk` that ends with it stays pending, by `packages/application/src/notifications/settle-silence-of-forge.ts`: no failure is counted, so it is not given up after three tries, no attempt is spent, nothing is written in the log, and the stream keeps its state and its place in the line.
+`nextForgeReadAt` pauses for as long as the forge has been silent, at least 15 seconds and never more than `forgeReads.maxPauseSeconds` of the policy, 300 when left out, and `tellSilentForgeAt` says from when on the owner is told, as "What goes wrong and stops no work" says: after `forgeReads.tellAfterMinutes`, 30 when left out.
+The store keeps, with each pending effect, since when the forge gives it no answer and in what words the first read failed, apart from the count of its failures and from the instant of its next try: what a later read said changes neither, until the silence is taken away.
 A silence that cannot be read is taken for none, and its effect is still carried out.
-Nothing uses the two rules or the two settings yet, and nothing records a silence, so a read that fails is still a failure of its effect.
+Any other end of a read takes the silence away: an answer, a refusal, or a failure of another kind, which is counted with those that came before the silence and gives the effect up at the third.
+An effect that its stream does not wait for any more is not kept for a silence: an `AwaitChecks` fails as any effect does, and a `ReadTrunk` ends with nothing recorded.
+For any other kind of effect the error is a failure like any other.
+A pause, a cancel and a boros that closes act on such a wait as on any other, and a stopped queue holds back no wait for the forge.
+The wait for checks that still run may last long after the forge is back, so `judge` and `judgeTrunk` tell whoever asked, through an optional argument, each time a whole look at the checks got its answers, and not for a reading that failed, and go on once that was heard.
+The first such look takes the silence of its effect away in the store, and the trouble back when no other effect of the project has been without an answer for that long; the later looks of that wait write nothing.
+A silence that begins later in the same wait counts from its own start.
+Under a pause such a look does the same, since it says something of the forge and nothing of the work, and for a wait that was given up as boros closes it writes nothing.
+No adapter throws the error yet, so a wait that the adapter gives up after 20 failed readings in a row, as told above, is still a failure of its effect.
 
 When several checks did not pass, one that refused the work is named before one that the forge ended, that could tell nothing or whose log could not be read.
 Those are named after it, by how they ended.
@@ -1897,7 +1917,8 @@ Red means red twice.
 A first refusal is not red: the log says that the trunk was asked again, and only a second refusal records it as red.
 A pass at either reading records it as green.
 A pass may name the earlier run of the checks that the trunk stands on, and the event keeps it as it was told: such a trunk is green like any other, and no rule reads the name.
-A question that nothing answered records it as unread, which is neither, and fails nothing.
+A question that failed, as when nothing judged the commit, records it as unread, which is neither, and fails nothing.
+A forge that gave no answer records nothing: the same reading is made again until it answers, as told above.
 Each reading is numbered, so the answer of an earlier one that comes back after a crash counts no more, and once the trunk is read any answer adds nothing.
 What was read of the trunk is no part of the work of the stream, whose time ends at its entry in the report, in its notice and in what is said of the longest streams.
 A project without checks at its remote has nothing to read the trunk with, and its log says nothing of it.
@@ -2016,6 +2037,7 @@ Each commit of the trunk is asked about once for each check, and the store keeps
 When the check passes there, that is kept too, and the refusals count as any other.
 When another check is the one that refuses it, nothing is kept and no trouble is told: the refusal counts, and the next refusal that fits asks again.
 The same holds when the forge does not judge that commit or when it could not be taken to the remote, but for a trouble, which says that no answer came and why.
+A forge that gave no answer, as told under "Checks that run where the remote is", is not that: the refusal does not count without the answer, no trouble is told, and the same question is asked again after a pause.
 
 When the check refuses the trunk, a stream that it refuses on that commit waits: its effect stays pending, no refusal is written in its log, it spends no attempt and it holds no place.
 The effect is looked at again each minute, and only that look ends the wait, also when the check had passed there since at the question of another stream.

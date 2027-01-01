@@ -111,6 +111,8 @@ function findChecksNamedBy(project: ProjectConfig): NonNullable<ProjectConfig["c
   return project.checks;
 }
 
+type QuestionToChecks = Parameters<RemoteChecks["judge"]>;
+
 /** One look at the checks of a commit: what it needs, and what the judgement it is part of keeps. */
 type Look = MomentsOfJudgement & {
   /** How GitHub is reached this time. */
@@ -261,15 +263,13 @@ export class GitHubChecks implements RemoteChecks {
     return this.settle(look, answering, dropped, { blind, unread });
   }
 
-  judge(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<GateOutcome> {
-    return this.judgeChecksOf(project, commit, { trunkBranch: undefined, isGivenUp });
+  judge(...asked: QuestionToChecks): Promise<GateOutcome> {
+    return this.judgeChecksOf(undefined, asked);
   }
 
-  judgeTrunk(project: ProjectConfig, commit: CommitId, isGivenUp?: IsWaitGivenUp): Promise<TrunkJudgement> {
-    return this.judgeChecksOf(project, commit, {
-      trunkBranch: project.remote?.branch ?? project.trunk,
-      isGivenUp,
-    });
+  judgeTrunk(...asked: QuestionToChecks): Promise<TrunkJudgement> {
+    const [{ remote, trunk }] = asked;
+    return this.judgeChecksOf(remote?.branch ?? trunk, asked);
   }
 
   async readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit> {
@@ -278,13 +278,14 @@ export class GitHubChecks implements RemoteChecks {
   }
 
   private async judgeChecksOf(
-    project: ProjectConfig,
-    commit: CommitId,
-    question: Pick<Look, "trunkBranch" | "isGivenUp">,
+    trunkBranch: string | undefined,
+    [project, commit, isGivenUp, hearAnsweredLook]: QuestionToChecks,
   ): Promise<TrunkJudgement> {
     const asked = findChecksNamedBy(project);
     const started = this.now();
     const kept = {
+      trunkBranch,
+      isGivenUp,
       rerunAskedMs: new Map<number, number>(),
       firstInProgressMs: new Map<number, number>(),
       firstNotStartedMs: new Map<number, number>(),
@@ -295,10 +296,11 @@ export class GitHubChecks implements RemoteChecks {
       const look = await failedListings.readListingUnlessUnanswered(async () => {
         const reach = await this.reach(project);
         const nowMs = this.now();
-        const asking = { reach, asked, commit, ...kept, ...question, nowMs, waitedMs: nowMs - started };
+        const asking = { reach, asked, commit, ...kept, nowMs, waitedMs: nowMs - started };
         return { ...asking, answering: await fetchAnsweringChecks(asking) };
       });
       const outcome = look && (await this.look(look));
+      if (look) await hearAnsweredLook?.();
       if (outcome) return outcome;
       await this.pause(POLL_MS);
     }

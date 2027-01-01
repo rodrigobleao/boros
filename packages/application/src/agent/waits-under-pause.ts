@@ -30,8 +30,8 @@ export function giveUpLongWaitsOnPause(app: Application, giveUpIfPaused: GiveUpI
       forgetRound: (ref) => gates.forgetRound(ref),
     },
     checks: {
-      judge: (project, commit) => waitUnlessPaused(() => checks.judge(project, commit)),
-      judgeTrunk: (project, commit) => waitUnlessPaused(() => checks.judgeTrunk(project, commit)),
+      judge: (...asked) => waitUnlessPaused(() => checks.judge(...asked)),
+      judgeTrunk: (...asked) => waitUnlessPaused(() => checks.judgeTrunk(...asked)),
       readJobsOfCommit: (project, commit) => waitUnlessPaused(() => checks.readJobsOfCommit(project, commit)),
     },
   };

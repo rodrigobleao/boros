@@ -30,6 +30,6 @@ export function nextForgeReadAt(silentSince: Instant, now: Instant, policy: Poli
   return InstantSchema.parse(now + Math.min(longestPauseMs, grownPauseMs));
 }
 
-export function hasForgeBeenSilentTooLong(silentSince: Instant, now: Instant, policy: Policy): boolean {
-  return now - silentSince >= policy.forgeReads.tellAfterMinutes * MS_PER_MINUTE;
+export function tellSilentForgeAt(silentSince: Instant, policy: Policy): Instant {
+  return InstantSchema.parse(silentSince + policy.forgeReads.tellAfterMinutes * MS_PER_MINUTE);
 }

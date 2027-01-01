@@ -7,6 +7,7 @@ import {
   type SubjectOfTrouble,
   type TroublesOfBoros,
 } from "../log/troubles.ts";
+import { TROUBLE_SUBJECT_OF_A_SILENT_FORGE } from "../notifications/silent-forge.ts";
 
 /** How the troubles of a runtime are named, whichever runtime it is. */
 const RUNTIME_TROUBLES = "the runtime ";
@@ -37,6 +38,7 @@ export class RecordedTroubles implements TroublesOfBoros {
   readonly ofDrains: Telling[] = [];
   readonly ofProcessesLeft: Telling[] = [];
   readonly ofModels: Telling[] = [];
+  readonly ofSilentForges: Telling[] = [];
   readonly ofLogsThatRead: Telling[] = [];
   readonly ofTemporaryFoldersGone: Telling[] = [];
   readonly kindOfEachSubject = new Map<string, SubjectOfTrouble["kind"]>();
@@ -49,6 +51,7 @@ export class RecordedTroubles implements TroublesOfBoros {
     if (about.startsWith(TROUBLES_OF_DRAINS)) return this.ofDrains;
     if (about.startsWith(TROUBLE_SUBJECT_OF_PROCESSES_LEFT)) return this.ofProcessesLeft;
     if (about.startsWith(TROUBLE_SUBJECT_OF_A_MODEL)) return this.ofModels;
+    if (about.startsWith(TROUBLE_SUBJECT_OF_A_SILENT_FORGE)) return this.ofSilentForges;
     if (isAllWell && about.startsWith(TROUBLES_OF_LOGS)) return this.ofLogsThatRead;
     if (isAllWell && about.startsWith(TROUBLES_OF_TEMPORARY_FOLDERS)) return this.ofTemporaryFoldersGone;
     return about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told;
