@@ -18,10 +18,6 @@ const TESTS = ["**/*.test.ts"];
 /** What only the tests use, when the project does not say: it is not tried, since no test is written for it. */
 const NOT_TRIED = ["**/testing/**", "**/fixtures/**"];
 
-/**
- * What is true of a project and not of every project. Each entry is a list of patterns of paths
- * from the root, as a shell writes them: `*` for a name, `**` for any folders.
- */
 export type Settings = {
   /** Where the code is that is tried. */
   readonly sources: readonly string[];
@@ -32,6 +28,7 @@ export type Settings = {
   /** What a copy of the project leaves behind: what no test reads, and is large. */
   readonly notCopied: readonly string[];
   readonly notInARun: readonly string[];
+  readonly keptVerdicts: boolean;
 };
 
 const Patterns = z.array(z.string());
@@ -43,12 +40,13 @@ export const ToldSchema = z.strictObject({
   notTried: Patterns.optional(),
   notCopied: Patterns.optional(),
   notInARun: Patterns.optional(),
+  keptVerdicts: z.boolean().optional(),
 });
 
 /** The part of a package file that this tool reads: the packages of a workspace of npm. */
 const PackageSchema = z.object({ workspaces: Patterns.optional() });
 
-const HOW_TO_TELL = `Its keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root. Correct what is named above, or take it out.`;
+const HOW_TO_TELL = `Its keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root, and "keptVerdicts", which is true or false. Correct what is named above, or take it out.`;
 
 /** Whether one of the patterns names the file. */
 export function named(file: string, patterns: readonly string[]): boolean {
@@ -138,5 +136,6 @@ export function settingsOf(root: string): Settings {
     notTried: told.notTried ?? NOT_TRIED,
     notCopied: told.notCopied ?? [],
     notInARun: told.notInARun ?? [],
+    keptVerdicts: told.keptVerdicts ?? true,
   };
 }

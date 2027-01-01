@@ -43,9 +43,9 @@ export function workAskedByOptions(options: OptionsOfWork): WorkAsked {
   const folder = options.prepared;
   const startedShards = startedShardsFromOption(options["needed-of"]);
   if (startedShards !== undefined) {
-    if (shard !== undefined || part !== undefined || folder !== undefined)
+    if (shard !== undefined || part !== undefined)
       throw new Error(
-        "--needed-of only says how many shards the change needs, so it does not go with --shard, --prepare or --prepared: give --needed-of <n> without them, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
+        "--needed-of only says how many shards the change needs, so it does not go with --shard or --prepare: give --needed-of <n>, alone or with --prepared <folder>, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
       );
     return { kind: "count the needed shards", startedShards };
   }
@@ -63,7 +63,7 @@ export function workAskedByOptions(options: OptionsOfWork): WorkAsked {
   if (folder === undefined) return { kind: "try", shard };
   if (shard === undefined)
     throw new Error(
-      "--prepared names the folder of the prepared parts, and does nothing alone: give it with --prepare <i>/<n>, which writes a part there, or with --shard <i>/<n>, which uses the parts there.",
+      "--prepared names the folder of the prepared parts, and does nothing alone: give it with --prepare <i>/<n>, which writes a part there, with --shard <i>/<n>, which uses the parts there, or with --needed-of <n>, which leaves out what the verdicts kept there spare.",
     );
   return { kind: "try with prepared parts", shard, folder };
 }

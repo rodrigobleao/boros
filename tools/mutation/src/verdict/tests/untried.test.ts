@@ -29,6 +29,31 @@ describe("what the verdict says it did not try, or tried only in part", () => {
     ]);
   });
 
+  it("says how many were taken from kept verdicts and how many were tried, which an unjudged one was not", () => {
+    const unjudged = outcome("src/serve.ts", 7, "`listen();` left out", "unjudged");
+    const verdict = verdictOf(found({ outcomes: [...noticed(2), unjudged], lines: 9, takenAsKept: 5 }));
+    expect(verdict.passes).toBe(true);
+    expect(reportOf(verdict).split("\n").slice(3, 6)).toEqual([
+      "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 1 more was not judged here.",
+      "Taken as noticed from the verdicts that earlier rounds kept: 5 wrong changes of the whole change. Tried by this call: 2.",
+      SEED_GIVEN,
+    ]);
+  });
+
+  it("says that every one was taken only when one was, and not that there was nothing to try", () => {
+    expect(reportOf(verdictOf(found({ lines: 1, takenAsKept: 1 })))).toBe(
+      "Mutation: every wrong change that this change offers was taken as noticed, and none was left to try.\nTaken as noticed from the verdicts that earlier rounds kept: 1 wrong change of the whole change. Tried by this call: 0.",
+    );
+    const excused = [{ file: "src/a.ts", line: 1, reason: "quiet: shown to nobody" }];
+    expect(
+      reportOf(verdictOf(found({ excused, lines: 1 })))
+        .split("\n")
+        .at(-1),
+    ).toBe(
+      "Mutation: 0 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 1 line says that no test can see it go wrong.",
+    );
+  });
+
   it("says how many were noticed only because the tests ran out of time, and passes them", () => {
     const late = (line: number) => outcome("src/loop.ts", line, "`left -= 100;` left out", "timed out");
     const verdict = verdictOf(found({ outcomes: [...noticed(3), late(7), late(9)], lines: 5 }));

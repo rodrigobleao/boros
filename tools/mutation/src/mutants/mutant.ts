@@ -58,6 +58,14 @@ export type Mutant = Change & {
   readonly scope: number;
 };
 
+type IdentityOfWrongChange = Pick<Mutant, "file" | "start" | "end" | "replacement"> & {
+  readonly kind: string;
+};
+
+export function identifyWrongChange({ file, start, end, kind, replacement }: IdentityOfWrongChange): string {
+  return JSON.stringify([file, start, end, kind, replacement]);
+}
+
 /** The text of a file with one wrong change made to it. */
 export function changed(text: string, change: Pick<Change, "start" | "end" | "replacement">): string {
   return `${text.slice(0, change.start)}${change.replacement}${text.slice(change.end)}`;

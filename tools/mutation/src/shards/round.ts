@@ -2,11 +2,21 @@ import { writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { MS_PER_SECOND } from "@boros/kernel";
 import { PROGRESS_EVERY, WORKERS_PER_COPY } from "../constants.ts";
+import { keepNoticedVerdicts } from "../kept/kept-verdicts.ts";
 import { changed, MODULE } from "../mutants/mutant.ts";
 import { findTestsOfChange, pairTestsWithPreparation, prepareInCopies } from "../preparation/preparation.ts";
 import { countCopiesForTasks, shareTasksAmongCopies, workInCopies } from "../runs/copies.ts";
 import { limitsOnWrongChange, PATIENCE_WITH_WRONG_CHANGES, type Patience } from "../runs/limits.ts";
-import type { Copy, Judgement, Outcome, Passing, Preparation, Round, Target } from "../runs/outcome.ts";
+import type {
+  Copy,
+  Judgement,
+  Outcome,
+  Passing,
+  Preparation,
+  Round,
+  Target,
+  TriedInCopy,
+} from "../runs/outcome.ts";
 import { brokenAtTop, reachKey } from "../runs/reach.ts";
 import { type Limits, type Runner, runTests, type TestRun } from "../runs/tests.ts";
 import { packageOf } from "../runs/tree.ts";
@@ -33,6 +43,7 @@ export type Ways = {
   readonly settings: Settings;
   readonly insideARun: boolean;
   readonly preparation?: Preparation | undefined;
+  readonly preparedFolder?: string | undefined;
 };
 
 /** What the round of wrong changes works with. */
@@ -169,7 +180,7 @@ export async function tryEachWrongChange(
   wrongs: readonly Wrong[],
   trial: Trial,
   unheld: ReadonlySet<string>,
-): Promise<Outcome[]> {
+): Promise<TriedInCopy[]> {
   const { copies, passing, patience, say } = trial;
   let tried = 0;
   return shareTasksAmongCopies(wrongs, copies, async (wrong, copy) => {
@@ -181,7 +192,7 @@ export async function tryEachWrongChange(
       say(`Not noticed: ${mutant.file}:${mutant.line} ${mutant.shown}`);
     tried += 1;
     if (tried % PROGRESS_EVERY === 0) say(`Tried ${tried} of ${wrongs.length} wrong changes.`);
-    return { mutant, ...judgement };
+    return { outcome: { mutant, ...judgement }, copy };
   });
 }
 
@@ -193,6 +204,7 @@ export async function tryEachWrongChange(
  */
 export async function tryAll(root: string, targets: readonly Target[], ways: Ways): Promise<Round> {
   const { say, patience = PATIENCE_WITH_WRONG_CHANGES, mostCopies, settings, insideARun } = ways;
+  const { preparedFolder } = ways;
   const wanted = targets.reduce((sum, target) => sum + target.mutants.length, 0);
   const { toRun, notRun } = findTestsOfChange(root, targets, settings, insideARun);
   const count = countCopiesForTasks(wanted, mostCopies);
@@ -208,8 +220,10 @@ export async function tryAll(root: string, targets: readonly Target[], ways: Way
     const unheld = await unheldOf(root, targets, judged, trial);
     for (const file of unheld)
       say(`No test fails when ${file} is broken at its top: its wrong changes are not tried.`);
+    const tried = await tryEachWrongChange(judged, trial, unheld);
+    if (preparedFolder !== undefined) keepNoticedVerdicts(preparedFolder, tried, settings, say);
     const outcomes = [
-      ...(await tryEachWrongChange(judged, trial, unheld)),
+      ...tried.map(({ outcome }) => outcome),
       ...unjudged.map(({ mutant }): Outcome => ({ mutant, result: "unjudged" })),
     ];
     return { outcomes, failing, unheld: [...unheld], notRun: notRun.map(({ file }) => file) };

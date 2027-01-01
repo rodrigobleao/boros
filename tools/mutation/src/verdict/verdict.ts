@@ -19,6 +19,7 @@ export type Found = {
   readonly lines: number;
   /** How many wrong changes the change offered beyond the ones that were tried. */
   readonly notTried: number;
+  readonly takenAsKept: number;
   readonly unheld: readonly string[];
   readonly notRun: readonly string[];
 };
@@ -77,7 +78,8 @@ export function nothingTriedOf({ codeAdded, codeRemoved, testFiles }: Touched): 
 }
 
 export function reportOf(verdict: Verdict): string {
-  if (verdict.outcomes.length === 0 && verdict.excused.length === 0) return NOTHING_TO_TRY;
+  if (verdict.outcomes.length === 0 && verdict.excused.length === 0 && verdict.takenAsKept === 0)
+    return NOTHING_TO_TRY;
   const full = [
     ...section(
       "These test files fail with the code as it is. They were left out, and can notice nothing:",

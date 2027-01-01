@@ -30,7 +30,7 @@ export function isJudgedResult(result: Result): boolean {
 
 export type Judgement =
   | { readonly result: "noticed"; readonly noticedBy: string | undefined }
-  | { readonly result: Exclude<Result, "noticed"> };
+  | { readonly result: Exclude<Result, "noticed">; readonly noticedBy?: never };
 
 export type Outcome = Judgement & { readonly mutant: Mutant };
 
@@ -56,3 +56,5 @@ export type PreparedTest = Omit<Passing, "runner"> | (Omit<Test, "runner"> & Fai
 export type Preparation = readonly PreparedTest[];
 
 export type Copy = { readonly dir: string; readonly marks: string };
+
+export type TriedInCopy = { readonly outcome: Outcome; readonly copy: Copy };

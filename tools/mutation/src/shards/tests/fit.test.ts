@@ -23,6 +23,7 @@ const SETTINGS: Settings = {
   notTried: ["**/testing/**"],
   notCopied: [],
   notInARun: [],
+  keptVerdicts: true,
 };
 
 describe("a project that the tool can judge", () => {

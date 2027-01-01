@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Mutant } from "../mutants/mutant.ts";
+import { identifyWrongChange, type Mutant } from "../mutants/mutant.ts";
 import type { PlaceOfPart } from "../preparation/preparation-part.ts";
 import type { Target } from "../runs/outcome.ts";
 import { countIn } from "../verdict/offer.ts";
@@ -47,8 +47,7 @@ export function startedShardsFromOption(given: string | undefined): number | und
 }
 
 function shardOfMutant(mutant: Mutant, count: number): number {
-  const place = JSON.stringify([mutant.file, mutant.start, mutant.end, mutant.kind, mutant.replacement]);
-  return (createHash(HASH).update(place).digest().readUInt32BE(0) % count) + 1;
+  return (createHash(HASH).update(identifyWrongChange(mutant)).digest().readUInt32BE(0) % count) + 1;
 }
 
 function targetsOfShard(targets: readonly Target[], shard: Shard): Target[] {

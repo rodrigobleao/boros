@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { isAnythingAtPath, isNoSuchProcess, isNothingThere, unlessNothingThere } from "../absent.ts";
+import {
+  isAnythingAtPath,
+  isNameTaken,
+  isNoSuchProcess,
+  isNothingThere,
+  unlessNothingThere,
+} from "../absent.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-absent-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -34,6 +40,19 @@ describe("a failure that means a process is gone", () => {
     "is not any other: %s",
     (thrown) => {
       expect(isNoSuchProcess(thrown)).toBe(false);
+    },
+  );
+});
+
+describe("a failure that means a name is taken", () => {
+  it("is one that says EEXIST", () => {
+    expect(isNameTaken(failureWithCode("EEXIST"))).toBe(true);
+  });
+
+  it.each([failureWithCode("EACCES"), failureWithCode("ENOENT"), { code: "EEXIST" }])(
+    "is not any other: %s",
+    (thrown) => {
+      expect(isNameTaken(thrown)).toBe(false);
     },
   );
 });

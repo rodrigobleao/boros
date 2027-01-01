@@ -130,7 +130,14 @@ describe("the package of a file", () => {
 });
 
 /** How this small repository names its tests, and what a copy of it takes: everything. */
-const TESTS = { sources: [], tests: ["**/*.test.ts"], notTried: [], notCopied: [], notInARun: [] };
+const TESTS = {
+  sources: [],
+  tests: ["**/*.test.ts"],
+  notTried: [],
+  notCopied: [],
+  notInARun: [],
+  keptVerdicts: true,
+};
 
 describe("the test files of a package", () => {
   it("are every file named as a test under its folder, in the order of their names, and none of what is installed", () => {

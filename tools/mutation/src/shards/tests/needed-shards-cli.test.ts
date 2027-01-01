@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { commitProjectOfTest } from "../../testing/commits.ts";
+import { keepAsNoticed, listWrongChangesOfPatch } from "../../testing/kept-in-folder.ts";
 import { runMutationTool } from "../../testing/mutation-tool.ts";
 import { makeProject, patchOf, type Sample, TOLD, told } from "../../testing/projects.ts";
-import { addingAll, namesCode, writeIn } from "../../testing/shop.ts";
+import { addingAll, LOCK_THAT_NAMES_VITEST, namesCode, writeIn } from "../../testing/shop.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -127,6 +128,41 @@ describe("the mutation tool asked how many of the started shards a change needs"
   });
 });
 
+describe("the mutation tool asked for the needed shards of a change with kept verdicts", () => {
+  function makeChangeWithKeptVerdicts(offered: number, kept: number) {
+    const sample = sampleOfNames(offered);
+    const files = { ...sample.files, "pnpm-lock.yaml": LOCK_THAT_NAMES_VITEST };
+    const { inside, root, asPatch } = makeChange({ ...sample, files });
+    const folder = join(inside, "parts");
+    keepAsNoticed(root, folder, listWrongChangesOfPatch(root, patchOf(sample)).slice(0, kept), TEST);
+    return { root, asked: [...asPatch, "--needed-of", "16", "--prepared", folder] };
+  }
+
+  it.each([
+    [161, 1, 160, 2],
+    [162, 1, 161, 3],
+    [161, 161, 0, 2],
+  ])(
+    "offers %i, and with %i taken counts the shards for the %i that are left: %i, in a project where nothing is installed",
+    (offered, kept, left, needed) => {
+      const { root, asked } = makeChangeWithKeptVerdicts(offered, kept);
+      expect(existsSync(join(root, "node_modules"))).toBe(false);
+      expect(runMutationTool(asked)).toEqual({
+        status: 0,
+        printed: `Wrong changes that the change offers: ${offered}\nWrong changes that are left to try: ${left}\nShards that the change needs: ${needed}\n`,
+        usage: "",
+      });
+    },
+  );
+
+  it("answers as without them when none is kept, or the project turned them off", () => {
+    expect(runMutationTool(makeChangeWithKeptVerdicts(161, 0).asked)).toEqual(answerOf(161, 3));
+    const { root, asked } = makeChangeWithKeptVerdicts(161, 1);
+    writeIn(root, "mutation.json", '{ "keptVerdicts": false }');
+    expect(runMutationTool(asked)).toEqual(answerOf(161, 3));
+  });
+});
+
 describe("the mutation tool asked for the needed shards of what it cannot judge", () => {
   it("tells no number for a folder that is no project, and says why", () => {
     const root = join(top, "no-project");
@@ -171,11 +207,10 @@ describe("the option --needed-of", () => {
   it.each([
     ["--shard", ["--shard", "1/4"]],
     ["--prepare", ["--prepare", "1/4"]],
-    ["--prepared", ["--prepared", join(top, "parts")]],
   ])("tells nothing beside %s, and says how to ask", (_, others) => {
     expect(runMutationTool(["--needed-of", "4", ...others])).toEqual(
       nothingToldFor(
-        "--needed-of only says how many shards the change needs, so it does not go with --shard, --prepare or --prepared: give --needed-of <n> without them, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
+        "--needed-of only says how many shards the change needs, so it does not go with --shard or --prepare: give --needed-of <n>, alone or with --prepared <folder>, and then --shard <i>/<needed> or --prepare <i>/<needed> in other calls, with the number that it says.",
       ),
     );
   });
@@ -184,14 +219,18 @@ describe("the option --needed-of", () => {
     const { status, usage } = runMutationTool([]);
 
     expect(status).toBe(2);
-    expect(usage).toContain("[--prepared <folder>]\n                     [--needed-of <n>]\n");
+    expect(usage).toContain(
+      "[--prepared <folder>]\n                     [--needed-of <n> [--prepared <folder>]]\n",
+    );
     expect(usage).toContain(`
 --needed-of n tries nothing, prepares nothing and starts no test. It says how many of the n shards
 that a pipeline started the change needs: one for each 80 wrong changes, rounded up, at least 2 and at
 most n. It counts what the change offers before --most leaves any out. It prints two lines, each with
 its number at the end: "Wrong changes that the change offers: " and "Shards that the change needs: ".
+With --prepared <folder>, it counts the shards from what the verdicts kept there leave to try, and when
+they spare any, a line between the two says how many are left: "Wrong changes that are left to try: ".
 The needed shards are then called with --shard i/needed and --prepare i/needed: --needed-of does not
-go with --shard, --prepare or --prepared in one call.
+go with --shard or --prepare in one call.
 `);
   });
 });

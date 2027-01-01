@@ -1,6 +1,6 @@
 import { MIN_TEST_FILES_TO_PREPARE_IN_PARTS, MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS } from "../constants.ts";
 import type { Sample } from "./projects.ts";
-import { namesCode } from "./shop.ts";
+import { LOCK_THAT_NAMES_VITEST, namesCode } from "./shop.ts";
 
 export const CODE_WITH_ONE_TEST_FILE = "packages/few/src/names.ts";
 
@@ -21,7 +21,8 @@ it("holds the names", () => {
 `;
 }
 
-export function changeJustLargeEnoughForParts(starts: string): Sample {
+export function changeJustLargeEnoughForParts(starts: string, wrongChangesMore = 0): Sample {
+  const names = NAMES_WITH_ONE_TEST_FILE + wrongChangesMore;
   const manyTests = Array.from({ length: MIN_TEST_FILES_TO_PREPARE_IN_PARTS - 1 }, (_, place) => [
     `packages/many/src/name-${place}.test.ts`,
     testOfFirstNames(starts, 1, "name.ts"),
@@ -30,9 +31,10 @@ export function changeJustLargeEnoughForParts(starts: string): Sample {
     files: {
       "package.json": '{ "name": "large", "private": true, "type": "module" }\n',
       "pnpm-workspace.yaml": 'packages:\n  - "packages/*"\n',
+      "pnpm-lock.yaml": LOCK_THAT_NAMES_VITEST,
       "packages/few/package.json": '{ "name": "few", "private": true, "type": "module" }\n',
-      [CODE_WITH_ONE_TEST_FILE]: namesCode(NAMES_WITH_ONE_TEST_FILE),
-      [TEST_OF_ALMOST_ALL_WRONG_CHANGES]: testOfFirstNames(starts, NAMES_WITH_ONE_TEST_FILE, "names.ts"),
+      [CODE_WITH_ONE_TEST_FILE]: namesCode(names),
+      [TEST_OF_ALMOST_ALL_WRONG_CHANGES]: testOfFirstNames(starts, names, "names.ts"),
       "packages/many/package.json": '{ "name": "many", "private": true, "type": "module" }\n',
       [CODE_WITH_MANY_TEST_FILES]: namesCode(1),
       ...Object.fromEntries(manyTests),

@@ -103,6 +103,9 @@ export function makeShop(root: string): void {
 /** The test file beside the price file, named after it. */
 export const PRICE_TEST = "packages/shop/src/price.test.ts";
 
+export const LOCK_THAT_NAMES_VITEST =
+  "packages:\n\n  vitest@5.1.2:\n    resolution: {integrity: sha512-one}\n";
+
 const BARE = ["package.json", "vitest.config.ts", "packages/shop/package.json"];
 
 /**

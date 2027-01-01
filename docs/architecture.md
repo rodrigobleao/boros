@@ -234,7 +234,7 @@ The rows are the order of the folders, from the top.
 | 1    | `proof`       | The lines of a sweep that need no wrong change, proved by its tables of names and the syntax trees      |
 | 2    | `preparation` | The tests run on the code as it is, before any wrong change: in parts, in files, and joined             |
 | 2    | `verdict`     | Which lines offer a wrong change, which are excused, and what the gate says at its end                  |
-| 2    | `kept`        | What a verdict rests on, as one mark, so that it can be known again while nothing of that changed       |
+| 2    | `kept`        | The verdicts of noticed wrong changes, each in a file named by one mark of all that it rests on         |
 | 3    | `runs`        | The runs of tests: the copies of the project, their time limits, what each run reached and how it ended |
 | 4    | `mutants`     | The wrong changes that a line of code offers, by their kind, and the reading of that code               |
 | 5    | `shared`      | Small helpers of no subject: the patch, the commit it counts from, the settings of the project          |

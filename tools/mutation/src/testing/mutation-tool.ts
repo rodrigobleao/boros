@@ -1,5 +1,7 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { closeSync, openSync, readFileSync } from "node:fs";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
 const PROGRAM_OF_MUTATION_TOOL = fileURLToPath(new URL("../cli.ts", import.meta.url));
@@ -21,6 +23,17 @@ export function runMutationTool(args: readonly string[], variables: Readonly<Rec
     encoding: "utf8",
   });
   return { status: ended.status, printed: ended.stdout, usage: ended.stderr };
+}
+
+export async function runMutationToolBesideOthers(args: readonly string[]) {
+  const tool = spawn(process.execPath, [PROGRAM_OF_MUTATION_TOOL, ...args], {
+    env: environmentOutsideARun(),
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const ended = once(tool, "close");
+  const printed = await text(tool.stdout);
+  await ended;
+  return { status: tool.exitCode, printed };
 }
 
 export function runMutationToolPrintingToFile(args: readonly string[], file: string) {

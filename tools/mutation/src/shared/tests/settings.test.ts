@@ -21,6 +21,7 @@ const USUAL = {
   notTried: ["**/testing/**", "**/fixtures/**"],
   notCopied: [],
   notInARun: [],
+  keptVerdicts: true,
 };
 
 describe("a file that patterns name", () => {
@@ -88,6 +89,7 @@ describe("what is true of a project", () => {
       notTried: ["lib/made/**"],
       notCopied: ["data"],
       notInARun: ["spec/serving/**"],
+      keptVerdicts: false,
     };
     const whole = project({ "package.json": "{}", "mutation.json": JSON.stringify(all) });
     expect(settingsOf(whole)).toEqual(all);
@@ -97,6 +99,18 @@ describe("what is true of a project", () => {
       "mutation.json": '{ "notTried": [] }',
     });
     expect(settingsOf(some)).toEqual({ ...USUAL, sources: ["packages/*/src/**"], notTried: [] });
+  });
+
+  it("keeps verdicts when the project says so, as when it says nothing of them", () => {
+    const root = project({ "package.json": "{}", "mutation.json": '{ "keptVerdicts": true }' });
+    expect(settingsOf(root)).toEqual({ ...USUAL, sources: ["src/**"] });
+  });
+
+  it.each(['"yes"', "1", "[]", "null"])("refuses %s for whether verdicts are kept", (value) => {
+    const root = project({ "package.json": "{}", "mutation.json": `{ "keptVerdicts": ${value} }` });
+    expect(() => settingsOf(root)).toThrow(
+      /^mutation\.json is not what this tool reads\.\n✖ .*\n {2}→ at keptVerdicts\nIts keys are .*, and "keptVerdicts", which is true or false\. Correct what is named above, or take it out\.$/,
+    );
   });
 
   it("does not read how the packages are named when the project tells where its code is", () => {
@@ -111,7 +125,7 @@ describe("what is true of a project", () => {
     const root = project({ "package.json": "{}", "mutation.json": '{ "source": ["lib/**"] }' });
     expect(() => settingsOf(root)).toThrow(
       new Error(
-        'mutation.json is not what this tool reads.\n✖ Unrecognized key: "source"\nIts keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root. Correct what is named above, or take it out.',
+        'mutation.json is not what this tool reads.\n✖ Unrecognized key: "source"\nIts keys are "sources", "tests", "notTried", "notCopied" and "notInARun", each a list of patterns of paths from the root, and "keptVerdicts", which is true or false. Correct what is named above, or take it out.',
       ),
     );
   });

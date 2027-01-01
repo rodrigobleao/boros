@@ -74,7 +74,7 @@ function refuseToTellByTimeLimit(outcomes: readonly Outcome[]): void {
 export async function tryNamedWrongChangesAgain(
   root: string,
   { refusedLines, changedPaths }: WrongChangesToTryAgain,
-  ways: Omit<Ways, "preparation">,
+  ways: Omit<Ways, "preparation" | "preparedFolder">,
 ): Promise<Outcome[]> {
   const { say, patience = PATIENCE_WITH_WRONG_CHANGES, mostCopies, settings } = ways;
   const files = filesIn(root, "", settings.notCopied);
@@ -95,7 +95,8 @@ export async function tryNamedWrongChangesAgain(
       throw new Error(
         `These named test files fail with the code as it is: ${listPaths(failing.map(({ file }) => file))}`,
       );
-    const outcomes = await tryEachWrongChange(wrongs, { copies, passing, patience, say }, new Set());
+    const tried = await tryEachWrongChange(wrongs, { copies, passing, patience, say }, new Set());
+    const outcomes = tried.map(({ outcome }) => outcome);
     refuseToTellByTimeLimit(outcomes);
     return outcomes;
   });

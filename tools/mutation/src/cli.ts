@@ -13,14 +13,18 @@ import {
   PATCH_VARIABLE,
   WRONG_CHANGES_FOR_EACH_SHARD,
 } from "./constants.ts";
+import { FOLDER_OF_KEPT_VERDICTS } from "./kept/kept-verdicts.ts";
+import { takeKeptVerdicts } from "./kept/taken-verdicts.ts";
 import { leftToTry } from "./proof/swept.ts";
 import { isInsideARun } from "./runs/inside-a-run.ts";
-import type { Outcome, Round, Target } from "./runs/outcome.ts";
+import type { Outcome, Round } from "./runs/outcome.ts";
 import { writeOutcomesFile } from "./runs/outcomes-file.ts";
 import { refuseUnfit } from "./shards/fit.ts";
 import type { ChangeOfProject } from "./shards/large-change.ts";
 import {
+  type OfferToShare,
   sayNeededShards,
+  WORDS_BEFORE_COUNT_LEFT_TO_TRY,
   WORDS_BEFORE_COUNT_OF_WRONG_CHANGES,
   WORDS_BEFORE_NEEDED_SHARDS,
 } from "./shards/needed-shards.ts";
@@ -38,6 +42,7 @@ import { workAskedByOptions } from "./shards/work-asked.ts";
 import { readPatch } from "./shared/patch.ts";
 import { SETTINGS_FILE, settingsOf } from "./shared/settings.ts";
 import { patchSince } from "./shared/since.ts";
+import { describeTakenVerdicts } from "./verdict/closing-lines.ts";
 import { countIn, limited, offeredIn, touchedBy } from "./verdict/offer.ts";
 import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict/verdict.ts";
 
@@ -45,7 +50,7 @@ const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root 
                      [--shard <i>/<n>]
                      [--outcomes <file>]
                      [--prepare <i>/<n>] [--prepared <folder>]
-                     [--needed-of <n>]
+                     [--needed-of <n> [--prepared <folder>]]
                      [--again]
 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
@@ -77,19 +82,27 @@ it is, and takes its wrong changes by the time their tests are expected to take.
 missing, cut short, or made for another commit or another change, it says why in one line, uses none
 of them, prepares by itself and takes its wrong changes as without --prepared.
 
-A small change has fewer than ${MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS} wrong changes, or fewer than ${MIN_TEST_FILES_TO_PREPARE_IN_PARTS} test files to run: --prepare says
+A small change has fewer than ${MIN_WRONG_CHANGES_TO_PREPARE_IN_PARTS} wrong changes to try, or fewer than ${MIN_TEST_FILES_TO_PREPARE_IN_PARTS} test files to run: --prepare says
 so and writes nothing, and each shard prepares by itself.
 
 With --prepared, a shard prints one line that names its split: "${WORDS_BEFORE_NAME_OF_SPLIT}"
 and the name of the joined preparation, or "${NAME_OF_SPLIT_BY_HASH}". The shards count together only when all of
 them name the same split.
 
+With --prepared, a shard also keeps the verdict of each wrong change that a test noticed, in the
+folder ${FOLDER_OF_KEPT_VERDICTS} inside that folder, unless ${SETTINGS_FILE} holds "keptVerdicts": false. Every call
+with --prepared first takes the verdicts kept there whose wrong change, files, lock and settings are
+what they were: these wrong changes count as noticed, and only the others are left to try. Hand every
+call of one round the same kept verdicts, as they were before its first shard started.
+
 --needed-of n tries nothing, prepares nothing and starts no test. It says how many of the n shards
 that a pipeline started the change needs: one for each ${WRONG_CHANGES_FOR_EACH_SHARD} wrong changes, rounded up, at least ${MIN_SHARDS_NEEDED} and at
 most n. It counts what the change offers before --most leaves any out. It prints two lines, each with
 its number at the end: "${WORDS_BEFORE_COUNT_OF_WRONG_CHANGES}" and "${WORDS_BEFORE_NEEDED_SHARDS}".
+With --prepared <folder>, it counts the shards from what the verdicts kept there leave to try, and when
+they spare any, a line between the two says how many are left: "${WORDS_BEFORE_COUNT_LEFT_TO_TRY}".
 The needed shards are then called with --shard i/needed and --prepare i/needed: --needed-of does not
-go with --shard, --prepare or --prepared in one call.
+go with --shard or --prepare in one call.
 
 --again makes only the wrong changes that a refusal named, against named test files alone. It reads
 both from the variable ${VARIABLE_OF_WRONG_CHANGES}, as JSON:
@@ -158,12 +171,8 @@ function sayVerdictForExitCode(found: Found, outcomesPath: string | undefined): 
   return verdict.passes ? EXIT_OK : EXIT_REFUSED;
 }
 
-function sayNeededShardsForExitCode(
-  offered: readonly Target[],
-  startedShards: number,
-  outcomesPath: string | undefined,
-): number {
-  sayNeededShards({ wrongChanges: countIn(offered), startedShards }, say);
+function sayNeededShardsForExitCode(offer: OfferToShare, outcomesPath: string | undefined): number {
+  sayNeededShards(offer, say);
   writeOutcomesWhenAsked(outcomesPath, []);
   return EXIT_OK;
 }
@@ -176,7 +185,7 @@ async function tryAgainForExitCode(
   const asked = readWrongChangesToTryAgain(process.env[VARIABLE_OF_WRONG_CHANGES]);
   const ways = { say, mostCopies, settings: settingsOf(root), insideARun: isInsideARun(process.env) };
   const outcomes = await tryNamedWrongChangesAgain(root, asked, ways);
-  const nothingElse = { excused: [], unkinded: [], lines: 0, notTried: 0 };
+  const nothingElse = { excused: [], unkinded: [], lines: 0, notTried: 0, takenAsKept: 0 };
   return sayVerdictForExitCode({ ...NOTHING_TRIED, ...nothingElse, outcomes }, outcomesPath);
 }
 
@@ -199,18 +208,23 @@ async function main(): Promise<number> {
   if (proven > 0)
     say(`Mutation: changed lines left out, since the proof of the sweep covers them: ${proven}.`);
   const { targets: offered, excused, unkinded, lines } = offeredIn(root, left, settings);
-  if (work.kind === "count the needed shards")
-    return sayNeededShardsForExitCode(offered, work.startedShards, values.outcomes);
-  const targets = limited(offered, most);
-  const notTried = countIn(offered) - countIn(targets);
-  const change = { root, patch, targets, settings, insideARun: isInsideARun(process.env) };
+  const project = { root, settings, insideARun: isInsideARun(process.env) };
+  const { taken, left: toTry } = takeKeptVerdicts({ ...project, offered }, values.prepared);
+  const takenAsKept = taken.length;
+  if (work.kind === "count the needed shards") {
+    const offer = { wrongChanges: countIn(offered), startedShards: work.startedShards, takenAsKept };
+    return sayNeededShardsForExitCode(offer, values.outcomes);
+  }
+  const targets = limited(toTry, most);
+  const notTried = countIn(toTry) - countIn(targets);
+  const change = { ...project, patch, targets };
   if (work.kind === "prepare a part") {
     await preparePartOfLargeChange(change, work, { say, mostCopies });
     writeOutcomesWhenAsked(values.outcomes, []);
     return EXIT_OK;
   }
   const dealt = work.kind === "try" ? undefined : dealToPreparedShard(change, work, say);
-  if (targets.length === 0 && excused.length === 0) {
+  if (targets.length === 0 && excused.length === 0 && takenAsKept === 0) {
     writeOutcomesWhenAsked(values.outcomes, []);
     say(nothingTriedOf(touchedBy(read, settings)));
     return EXIT_OK;
@@ -218,13 +232,13 @@ async function main(): Promise<number> {
   const { shard } = work;
   return tryShardForExitCode(
     change,
-    { excused, unkinded, lines, notTried },
+    { excused, unkinded, lines, notTried, takenAsKept },
     { values, shard, dealt, mostCopies },
   );
 }
 
 type ShardToTry = {
-  readonly values: { readonly outcomes?: string | undefined };
+  readonly values: { readonly outcomes?: string | undefined; readonly prepared?: string | undefined };
   readonly shard: Shard | undefined;
   readonly dealt: DealtByTime | undefined;
   readonly mostCopies: number | undefined;
@@ -232,23 +246,25 @@ type ShardToTry = {
 
 async function tryShardForExitCode(
   { root, targets, settings, insideARun }: ChangeOfProject,
-  { excused, unkinded, lines, notTried }: Omit<Found, keyof Round>,
+  foundBefore: Omit<Found, keyof Round>,
   { values, shard, dealt, mostCopies }: ShardToTry,
 ): Promise<number> {
-  const untried = { ...NOTHING_TRIED, excused, unkinded, lines, notTried };
+  const untried = { ...NOTHING_TRIED, ...foundBefore };
   if (targets.length === 0) return sayVerdictForExitCode(untried, values.outcomes);
   const passesAsWhole = verdictOf(untried).passes;
   const asked = targetsAskedOfShard(targets, shard, !passesAsWhole, dealt?.targets);
   say(asked.startLine);
   if (asked.targets.length === 0) {
+    for (const line of describeTakenVerdicts(foundBefore.takenAsKept, 0)) say(line);
     writeOutcomesWhenAsked(values.outcomes, []);
     return passesAsWhole ? EXIT_OK : EXIT_REFUSED;
   }
   const started = performance.now();
   const preparation = dealt?.preparation;
-  const round = await tryAll(root, asked.targets, { say, mostCopies, settings, insideARun, preparation });
+  const ways = { say, mostCopies, settings, insideARun, preparation, preparedFolder: values.prepared };
+  const round = await tryAll(root, asked.targets, ways);
   say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
-  return sayVerdictForExitCode({ ...round, excused, unkinded, lines, notTried }, values.outcomes);
+  return sayVerdictForExitCode({ ...round, ...foundBefore }, values.outcomes);
 }
 
 /**

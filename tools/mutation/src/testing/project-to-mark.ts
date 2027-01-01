@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type MarkOfVerdict, markVerdicts, type NoticedWrongChange } from "../kept/mark-of-verdict.ts";
-import { writeIn } from "./shop.ts";
+import { LOCK_THAT_NAMES_VITEST, writeIn } from "./shop.ts";
 
 export type TextOfEachFile = Readonly<Record<string, string>>;
 
@@ -17,7 +17,7 @@ export const NOTICED: NoticedWrongChange = {
 
 export const PROJECT_TO_MARK: TextOfEachFile = {
   "package.json": '{ "name": "shop", "private": true }\n',
-  "pnpm-lock.yaml": "packages:\n\n  vitest@5.1.2:\n    resolution: {integrity: sha512-one}\n",
+  "pnpm-lock.yaml": LOCK_THAT_NAMES_VITEST,
   "vitest.config.ts": `import { defineConfig } from "vitest/config";
 import { LIMIT } from "./vitest.limits.ts";
 export default defineConfig({ test: { setupFiles: ["./vitest.seed.ts"], testTimeout: LIMIT } });

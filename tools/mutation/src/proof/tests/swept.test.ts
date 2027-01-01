@@ -20,6 +20,7 @@ const SETTINGS: Settings = {
   notTried: [],
   notCopied: [],
   notInARun: [],
+  keptVerdicts: true,
 };
 
 const FILE = "src/text.ts";

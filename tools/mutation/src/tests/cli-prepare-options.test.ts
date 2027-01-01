@@ -53,7 +53,7 @@ describe("the options of the mutation tool that prepare parts and use them", () 
     [
       "--prepared with neither of the two",
       ["--prepared", parts],
-      "--prepared names the folder of the prepared parts, and does nothing alone: give it with --prepare <i>/<n>, which writes a part there, or with --shard <i>/<n>, which uses the parts there.",
+      "--prepared names the folder of the prepared parts, and does nothing alone: give it with --prepare <i>/<n>, which writes a part there, with --shard <i>/<n>, which uses the parts there, or with --needed-of <n>, which leaves out what the verdicts kept there spare.",
     ],
     [
       "a part that is none",
@@ -87,12 +87,18 @@ it is, and takes its wrong changes by the time their tests are expected to take.
 missing, cut short, or made for another commit or another change, it says why in one line, uses none
 of them, prepares by itself and takes its wrong changes as without --prepared.
 
-A small change has fewer than 100 wrong changes, or fewer than 100 test files to run: --prepare says
+A small change has fewer than 100 wrong changes to try, or fewer than 100 test files to run: --prepare says
 so and writes nothing, and each shard prepares by itself.
 
 With --prepared, a shard prints one line that names its split: "Split of the wrong changes: "
 and the name of the joined preparation, or "hash". The shards count together only when all of
 them name the same split.
+
+With --prepared, a shard also keeps the verdict of each wrong change that a test noticed, in the
+folder noticed inside that folder, unless mutation.json holds "keptVerdicts": false. Every call
+with --prepared first takes the verdicts kept there whose wrong change, files, lock and settings are
+what they were: these wrong changes count as noticed, and only the others are left to try. Hand every
+call of one round the same kept verdicts, as they were before its first shard started.
 `);
   });
 });

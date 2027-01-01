@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { takeKeptVerdicts } from "../kept/taken-verdicts.ts";
+import type { Mutant } from "../mutants/mutant.ts";
 import { readPreparationPart } from "../preparation/preparation-file.ts";
 import { OutcomesFileSchema } from "../runs/outcomes-file.ts";
 import { findLargeChangeToPrepare, LEAST_SIZE_TO_PREPARE_IN_PARTS } from "../shards/large-change.ts";
@@ -20,6 +23,7 @@ import { settingsOf } from "../shared/settings.ts";
 import { commitOfProjectFolder } from "../shared/since.ts";
 import { commitProjectOfTest } from "../testing/commits.ts";
 import { SEED_GIVEN } from "../testing/found.ts";
+import { keepAsNoticed } from "../testing/kept-in-folder.ts";
 import {
   CODE_WITH_ONE_TEST_FILE,
   changeJustLargeEnoughForParts,
@@ -45,13 +49,13 @@ const STARTED = "started for names.ts";
 
 let projects = 0;
 
-function makeLargeProject() {
+function makeLargeProject(wrongChangesMore = 0) {
   const inside = join(top, `large-${++projects}`);
   const root = join(inside, "project");
   const starts = join(inside, "starts");
   const patch = join(inside, "change.patch");
   const folder = join(inside, "parts");
-  const sample = changeJustLargeEnoughForParts(starts);
+  const sample = changeJustLargeEnoughForParts(starts, wrongChangesMore);
   makeProject(root, sample);
   writeFileSync(patch, patchOf(sample));
   writeFileSync(starts, "");
@@ -63,7 +67,11 @@ function makeLargeProject() {
     const ended = runMutationTool(["--root", root, "--patch", patch, "--copies", "1", ...args]);
     return { ...ended, started: readFileSync(starts, "utf8").split("\n").filter(Boolean) };
   };
-  return { inside, root, folder, change, runToolOnProject };
+  const keep = (mutants: readonly Mutant[]) => {
+    keepAsNoticed(root, folder, mutants, TEST_OF_ALMOST_ALL_WRONG_CHANGES);
+    return takeKeptVerdicts({ root, offered: targets, settings, insideARun: false }, folder);
+  };
+  return { inside, root, folder, change, runToolOnProject, keep };
 }
 
 type LargeProject = ReturnType<typeof makeLargeProject>;
@@ -118,8 +126,10 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
     writeMadeUpPartsFrom(2, project);
     const outcomes = join(project.inside, "outcomes.json");
     const names = [2, 3].map((index) => {
+      const folder = join(project.inside, `parts-of-shard-${index}`);
+      cpSync(project.folder, folder, { recursive: true });
       const shard = project.runToolOnProject(
-        ...["--shard", `${index}/100`, "--prepared", project.folder, "--outcomes", outcomes],
+        ...["--shard", `${index}/100`, "--prepared", folder, "--outcomes", outcomes],
       );
       const lines = shard.printed.split("\n");
       expect(lines.slice(1, 4)).toEqual([
@@ -137,10 +147,45 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
       expect(tried).toMatchObject([{ file: CODE_WITH_ONE_TEST_FILE, line: index, result: "noticed" }]);
       const onceBrokenAtItsTopAndOnceForTheWrongChange = [STARTED, STARTED];
       expect(shard.started).toEqual(onceBrokenAtItsTopAndOnceForTheWrongChange);
+      expect(readdirSync(join(folder, "noticed"))).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
       return lines[0];
     });
     expect(names[0]).toMatch(/^Split of the wrong changes: [0-9a-f]{12}$/);
     expect(names[1]).toBe(names[0]);
+  });
+
+  it("prepares and splits what the kept verdicts leave, and takes a change that they make small for one", () => {
+    const project = makeLargeProject(1);
+    const { root, folder, change } = project;
+    commitProjectOfTest(root);
+    const mutants = change.targets.flatMap((target) => target.mutants);
+    const { left } = project.keep(mutants.slice(0, 1));
+    expect(countIn(left)).toBe(COUNT);
+
+    const preparing = project.runToolOnProject("--prepare", "1/100", "--prepared", folder);
+    expect([preparing.status, preparing.started]).toEqual([0, [STARTED]]);
+    writeMadeUpPartsFrom(2, { ...project, change: { ...change, targets: left } });
+    const { status, printed } = project.runToolOnProject("--shard", "100/100", "--prepared", folder);
+    const lines = printed.trimEnd().split("\n");
+    expect(lines.slice(0, 2)).toEqual([
+      expect.stringMatching(/^Split of the wrong changes: [0-9a-f]{12}$/),
+      "Mutation: shard 100 of 100: 1 of the 100 wrong changes to try, in 1 files. The verdict comes last, at the end of what is printed: until then nothing is judged.",
+    ]);
+    expect(lines).toContain(
+      "Taken as noticed from the verdicts that earlier rounds kept: 1 wrong change of the whole change. Tried by this call: 1.",
+    );
+    expect(lines.at(-1)).toMatch(
+      /^packages\/many\/src\/name\.ts:1 .*, in code that no test of its package runs$/,
+    );
+    expect(status).toBe(1);
+
+    project.keep(mutants.slice(0, 2));
+    expect(project.runToolOnProject("--prepare", "1/100", "--prepared", folder)).toMatchObject({
+      status: 0,
+      printed:
+        "Mutation: nothing is prepared in parts for a small change, one with fewer than 100 wrong changes or fewer than 100 test files to run: each shard prepares by itself.\n",
+      started: [],
+    });
   });
 
   it("says why it uses none of the parts when they are refused, and does all else as without them", () => {
@@ -164,6 +209,7 @@ describe("the mutation tool asked to prepare a part of a change just large enoug
     const seventh = join(folder, "part-7-of-100.json");
     const seventhPart = readFileSync(seventh);
     const expectRefused = (reason: string): void => {
+      rmSync(join(folder, "noticed"), { recursive: true, force: true });
       const { status, printed, started } = project.runToolOnProject(...shard, "--prepared", folder);
       const [refusal, split, ...others] = leaveOutTimeOfRound(printed).split("\n");
       expect(refusal).toBe(`The prepared parts are not used, and this shard prepares by itself. ${reason}`);

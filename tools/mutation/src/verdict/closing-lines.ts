@@ -26,15 +26,29 @@ function sayLinesExcuseThemselves(lines: number): string {
     : `${lines} lines say that no test can see them go wrong`;
 }
 
+export function describeTakenVerdicts(takenAsKept: number, triedHere: number): string[] {
+  if (takenAsKept === 0) return [];
+  const taken = countWithOneOrMany(takenAsKept, "wrong change", "wrong changes");
+  return [
+    `Taken as noticed from the verdicts that earlier rounds kept: ${taken} of the whole change. Tried by this call: ${triedHere}.`,
+  ];
+}
+
+function countJudgedChanges({ outcomes, unjudged }: Verdict): number {
+  return outcomes.length - unjudged.length;
+}
+
 function countWrongChangesInHeadline(verdict: Verdict): string {
-  const { outcomes, unnoticed, unjudged, excused, notTried } = verdict;
-  const made = outcomes.length - unjudged.length;
+  const { outcomes, unnoticed, unjudged, excused, notTried, takenAsKept } = verdict;
+  const made = countJudgedChanges(verdict);
   const tried = countWithOneOrMany(made, "wrong change was", "wrong changes were");
   const noticed =
     unnoticed.length === 0
       ? "a test noticed every one"
       : `a test noticed ${made - unnoticed.length}. Every one has to be noticed`;
   const told = excused.length === 0 ? "" : ` ${sayLinesExcuseThemselves(excused.length)}.`;
+  if (outcomes.length === 0 && takenAsKept > 0)
+    return `Mutation: every wrong change that this change offers was taken as noticed, and none was left to try.${told}`;
   const left = notTried === 0 ? "" : ` ${notTried} more were not tried.`;
   const beyond =
     unjudged.length === 0
@@ -117,6 +131,7 @@ function refuseExcusesWithoutKind({ unkinded }: Verdict): string[] {
 export function composeClosingLines(verdict: Verdict): string {
   const sentences = [
     countWrongChangesInHeadline(verdict),
+    ...describeTakenVerdicts(verdict.takenAsKept, countJudgedChanges(verdict)),
     ...describeSeedOfTestRuns(verdict),
     ...countNoticedByTimeLimit(verdict),
     ...nameTestFilesThatFailAnyway(verdict),

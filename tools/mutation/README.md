@@ -58,19 +58,19 @@ A project may keep that line as a script of its `package.json`:
 { "scripts": { "mutation": "node ../boros/tools/mutation/src/cli.ts" } }
 ```
 
-| Option                | What it does                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--since <commit>`    | The change is what the folder holds now and that commit would not: committed or not.                                                                                                  |
-| `--patch <file>`      | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project.                                                                            |
-| `--root <folder>`     | The folder of the project, when the tool is started somewhere else.                                                                                                                   |
-| `--most <n>`          | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.                                                                             |
-| `--copies <n>`        | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.                                                                                |
-| `--shard <i>/<n>`     | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.                                                                               |
-| `--prepare <i>/<n>`   | Tries nothing: runs part i of the test files on the code as it is, for the shards to use. Nothing is run or written for a small change. See "Prepare once for many shards".           |
-| `--prepared <folder>` | Where `--prepare` writes its part, and where `--shard` finds the parts. A shard that refuses them says why and prepares by itself, and each shard prints a line that names its split. |
-| `--needed-of <n>`     | Tries nothing: says how many of the n shards that a pipeline started the change needs. See "How many shards a change needs".                                                          |
-| `--outcomes <file>`   | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                                                                                            |
-| `--again`             | Makes only the wrong changes that a refusal named, against named test files alone. See "Make the refused wrong changes again".                                                        |
+| Option                | What it does                                                                                                                                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--since <commit>`    | The change is what the folder holds now and that commit would not: committed or not.                                                                                                                                                                                                                    |
+| `--patch <file>`      | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project.                                                                                                                                                                                              |
+| `--root <folder>`     | The folder of the project, when the tool is started somewhere else.                                                                                                                                                                                                                                     |
+| `--most <n>`          | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.                                                                                                                                                                                               |
+| `--copies <n>`        | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.                                                                                                                                                                                                  |
+| `--shard <i>/<n>`     | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.                                                                                                                                                                                                 |
+| `--prepare <i>/<n>`   | Tries nothing: runs part i of the test files on the code as it is, for the shards to use. Nothing is run or written for a small change. See "Prepare once for many shards".                                                                                                                             |
+| `--prepared <folder>` | Where `--prepare` writes its part, and where `--shard` finds the parts. A shard that refuses them says why and prepares by itself, and each shard prints a line that names its split. Each call first takes the verdicts kept there, and a shard keeps its own there. See "The verdicts that are kept". |
+| `--needed-of <n>`     | Tries nothing: says how many of the n shards that a pipeline started the change needs, with `--prepared <folder>` from what the verdicts kept there leave to try. See "How many shards a change needs".                                                                                                 |
+| `--outcomes <file>`   | Writes every wrong change that was tried, and its result, to that file as JSON. See below.                                                                                                                                                                                                              |
+| `--again`             | Makes only the wrong changes that a refusal named, against named test files alone. See "Make the refused wrong changes again".                                                                                                                                                                          |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
@@ -88,12 +88,13 @@ up, and a sentence before the list says how many lines are left out, if any are.
 A large change may be split across machines with `--shard`. Each wrong change goes to one part by a
 hash of its file, its place and its kind, so every machine splits it the same way, every wrong change
 is tried in exactly one part, and the change passes only when every part passes. `--most` counts over
-the whole change, before it is split: a change too large for it is refused in every part that tries
-something, and so is a part that holds none of them. A shard that is given `--prepared` may be split
+the whole change, or over what kept verdicts leave of it, before it is split: a change too large for it is
+refused in every part that tries something, and so is a part that holds none of them. A shard that is given `--prepared` may be split
 another way: see "Prepare once for many shards".
 
 With `--outcomes` the tool also writes a list to the file named, one entry for each wrong change that it
-tried in this run: its `file`, its `line`, what was done (`shown`) and its `result`. The result is
+tried in this run, so none that it took from a kept verdict: its `file`, its `line`, what was done (`shown`)
+and its `result`. The result is
 `noticed`, `timed out`, `unnoticed`, `unreached` (no test of the package runs that code), `unheld` (the
 tests of the package pass even with the file broken at its top) or `unjudged` (left to the forge, only
 inside a run of boros). The first two count as noticed, and the last as neither. The list is written whether the change passes or is refused, and is empty when there was nothing to try, as with `--prepare` and `--needed-of`. When the
@@ -123,9 +124,12 @@ shard does it again. It can be done once, in as many parts as there are shards:
 ```sh
 node ../boros/tools/mutation/src/cli.ts --since main --prepare 1/2 --prepared ../parts
 node ../boros/tools/mutation/src/cli.ts --since main --prepare 2/2 --prepared ../parts
+cp -R ../parts ../parts-of-shard-2
 node ../boros/tools/mutation/src/cli.ts --since main --shard 1/2 --prepared ../parts
-node ../boros/tools/mutation/src/cli.ts --since main --shard 2/2 --prepared ../parts
+node ../boros/tools/mutation/src/cli.ts --since main --shard 2/2 --prepared ../parts-of-shard-2
 ```
+
+Each shard gets a folder of its own, since a shard also keeps verdicts there: see "The verdicts that are kept".
 
 Each call may be on a machine of its own, when the parts are brought together in one folder before the
 shards start. `--prepare i/n` runs its share of the test files, tries no wrong change and writes one file,
@@ -138,15 +142,16 @@ is. The wrong changes are dealt to the shards by the time their tests are expect
 in every shard, each to exactly one.
 
 **A small change is not prepared in parts**, since to bring the parts together costs a wait: one with fewer
-than 100 wrong changes to try, over all the shards, or with fewer than 100 test files to run. `--prepare`
+than 100 wrong changes to try, over all the shards and without those taken from kept verdicts, or with fewer
+than 100 test files to run. `--prepare`
 then says so, runs nothing, writes nothing and ends with 0, and each shard prepares by itself and takes its
 part by the hash, as without `--prepared`. Every call counts both from the change, so all of them agree.
 
 **Parts are used all together or not at all.** A shard refuses them when one is missing, there twice, cut
 short or no part at all; when they were made in another number of parts than there are shards; when they
 were made at another commit, or git names no commit that the project is at; and when they were made for
-another change at the same commit: another patch, other wrong changes, as with another `--most`, or other
-test files. It then says why in one line, prepares by itself, takes its part by the hash and ends as without
+another change at the same commit: another patch, other wrong changes, as with another `--most` or other kept
+verdicts, or other test files. It then says why in one line, prepares by itself, takes its part by the hash and ends as without
 `--prepared`.
 
 **The shards count together only when all of them name the same split.** With `--prepared` every shard
@@ -162,6 +167,70 @@ hash, beside shards that were split by time, leaves wrong changes that nobody tr
 passes, and no shard can know it alone. So whoever starts the shards compares their lines, and when they
 differ the change was not judged. The words before the name are `WORDS_BEFORE_NAME_OF_SPLIT` and the name
 `hash` is `NAME_OF_SPLIT_BY_HASH`, both in `src/shards/prepared-shard.ts`.
+
+### The verdicts that are kept
+
+A wrong change that a test noticed is not tried again while nothing that its verdict rests on changed. With
+`--shard i/n --prepared <folder>`, a shard keeps the verdict of each of its wrong changes that a test noticed, in
+the folder `noticed` inside that folder. It does so whether the change passes or is refused, whether it used the
+parts or not, and for a small change too. A pipeline that hands that folder to the next round spares it those
+wrong changes.
+
+**Every call with `--prepared <folder>` first takes what is kept there**: `--shard`, `--prepare` and `--needed-of`.
+For each kept verdict of a wrong change that this change offers, it makes the mark again from the files as they are
+now. It takes the verdict when that mark is the name of its file, and when the test that noticed is still a test
+file of the package of the wrong change that this call may run: one that `tests` names and, inside a run of boros,
+`notInARun` does not. A wrong change whose verdict is taken counts as noticed and is not tried. All the rest works
+on what is left: `--most`, whether the change is small, the test files to prepare, the parts, the split, and the
+files broken at their top.
+
+The closing lines say how many wrong changes of the whole change were taken, and how many this call tried. A shard
+that holds none of what is left says it too:
+
+```text
+Taken as noticed from the verdicts that earlier rounds kept: 112 wrong changes of the whole change. Tried by this call: 23.
+```
+
+When every wrong change was taken, the result says so and passes. What refuses a change for another reason, as too
+many excused lines, still refuses it.
+
+**Every call of one round has to find the same kept verdicts**, the ones that were there before its first shard
+started. Shards that find others may count other wrong changes as left, refuse the parts and name other splits, and
+the round is then not judged. So give each shard a copy of the folder of its own, as when each is on another
+machine, and bring together what they kept once the round is over.
+
+There is one file for each verdict. Its whole name is the mark of the verdict, a sha256 in hex, with no `.json`
+at its end, since a shard takes each `.json` under that folder for a part. The mark is made of:
+
+- the wrong change: its file, its place, its kind and what stands there instead;
+- the test file that noticed it;
+- what the changed file, that test file and every file of the project that the two import, directly or not, hold;
+- the lock of the packages, `pnpm-lock.yaml` or `package-lock.json` at the root;
+- the settings of the tests, with the files that they name or import.
+
+All of it is taken from the copy in which the wrong change was tried, so an edit of the project while a round runs
+changes no mark. When any of it changes, the mark is another one, so a verdict under the name of its mark is never
+out of date. The file says, as JSON, the wrong change (`mutant`) and the test file (`noticedBy`): with both, a later
+round makes the mark again and compares.
+
+**The mark covers what the two files import, and nothing else of the project.** A file that a test reads or starts in
+another way, such as data that it opens or a program that it runs, is not in the mark: when only that file changes,
+the verdict is still taken. Where that matters, turn kept verdicts off, or start a round with none.
+
+Only `noticed` with a test file that is known is kept, and no other result. A verdict also gets no mark, and is not
+kept, when the tool cannot tell all that it rests on: the project has no lock at its root, or one of those files
+imports a path that is not a plain text, say.
+
+A verdict that is there already is never replaced, whatever its file holds, and several shards may keep in one
+folder at once, also the same verdict. A file gets the name of a mark only once it is whole. A shard that was killed
+while it wrote may leave a file there under another name, which is no verdict.
+
+A kept file that cannot be read, is cut short, is not what this tool writes, or has a name that is not the mark of
+what it holds is as if it were not there: the wrong change is tried, and the call does not fail. So is a folder that
+is missing or cannot be read.
+
+When verdicts cannot be written, the shard says so in one line, with the reason, and judges and ends as it would
+have. `"keptVerdicts": false` in `mutation.json` turns all of this off: nothing is kept and nothing is taken.
 
 ### How many shards a change needs
 
@@ -180,25 +249,35 @@ Wrong changes that the change offers: 161
 Shards that the change needs: 3
 ```
 
-When the proof of the sweep covers some of the changed lines, a line before these two says how many, as in
-every other call: they are in neither number.
+With `--prepared <folder>` the needed shards are counted from what the verdicts kept there leave to try. When any is
+taken, one more line says how many are left. The first line still counts the whole change:
 
-The first number counts the whole change, as the shards would share it, before `--most` leaves any out. The
-second comes from the first and from n alone: one shard for each 80 wrong changes, rounded up, at least 2
+```text
+Wrong changes that the change offers: 161
+Wrong changes that are left to try: 23
+Shards that the change needs: 2
+```
+
+When the proof of the sweep covers some of the changed lines, a line before all these says how many, as in
+every other call: they are in none of the numbers.
+
+The first number counts the whole change, before `--most` leaves any out. The number of shards comes from the wrong
+changes that are left to try, which are all of them when no verdict is taken, and from n alone: one shard for
+each 80 wrong changes, rounded up, at least 2
 and at most n. So 0 to 160 wrong changes need 2 shards and 161 need 3, and with n = 1 the answer is 1. Every
-machine that asks with the same n at the same commit gets the same two numbers.
+machine that asks with the same n at the same commit, and with the same kept verdicts, gets the same numbers.
 
 **The shards that are needed are then called with that number**, and not with the number that was started:
 `--prepare <i>/<needed>` and `--shard <i>/<needed>`, with i from 1 to it. When all of them name the same
-split, every wrong change is tried in exactly one of them. `--needed-of` does not go with `--shard`,
-`--prepare` or `--prepared` in one call.
+split, every wrong change that is left is tried in exactly one of them. When the count was made with kept
+verdicts, these calls get the same ones. `--needed-of` does not go with `--shard` or `--prepare` in one call.
 
 The call needs only what the tool itself needs: the packages of the project need not be installed yet, and
 nobody looks for its vitest. When the change or the project cannot be judged for another reason, it ends
-with 2, says why and prints neither line.
+with 2, says why and prints none of these lines.
 
-The words before the numbers are `WORDS_BEFORE_COUNT_OF_WRONG_CHANGES` and `WORDS_BEFORE_NEEDED_SHARDS`,
-both in `src/shards/needed-shards.ts`.
+The words before the numbers are `WORDS_BEFORE_COUNT_OF_WRONG_CHANGES`, `WORDS_BEFORE_COUNT_LEFT_TO_TRY` and
+`WORDS_BEFORE_NEEDED_SHARDS`, all in `src/shards/needed-shards.ts`.
 
 ## Run it in a pipeline
 
@@ -296,6 +375,12 @@ the end, such a job works too, and no shard has to count or to look for the part
 
 The workflow of boros does all this, with sixteen shards, in the jobs `mutation-shard` and `mutation` of
 `.github/workflows/verify.yml`.
+
+**To spare a round what earlier ones noticed**, a pipeline also carries the verdicts that "The verdicts that are kept"
+describes. Before step 1, each shard brings the files that earlier rounds kept into the folder `noticed` of each folder
+that it names with `--prepared`, the same files in every shard. It gives `--prepared` to the call of step 1 too, which
+then asks for fewer shards. After step 7 it uploads what its folder `noticed` holds, whatever the verdict was, for the
+next round and not for the shards of this one. A file that is lost or spoiled on the way costs only another try.
 
 ## Run it as a gate of boros
 
@@ -454,8 +539,8 @@ the sandbox only the first. There, and at the forge, `notInARun` changes nothing
 | Where the runner is started | The nearest folder, going up, with a `vitest.config.*` or a `vite.config.*`, or the root     |
 
 What is not so in a project, the project tells in `mutation.json` at its root. Every key may be left
-out, each is a list of patterns of paths from the root (`*` for a name, `**` for any folders), and a
-key that is not one of these five is refused:
+out. Each is a list of patterns of paths from the root (`*` for a name, `**` for any folders), but for
+`keptVerdicts`, which is `true` or `false`. A key that is not one of these six is refused:
 
 ```json
 {
@@ -463,17 +548,19 @@ key that is not one of these five is refused:
   "tests": ["spec/**/*.spec.ts"],
   "notTried": ["lib/generated/**"],
   "notCopied": ["data"],
-  "notInARun": ["spec/serving/**"]
+  "notInARun": ["spec/serving/**"],
+  "keptVerdicts": false
 }
 ```
 
-| Key         | What it names                              | Left out, it is                       |
-| ----------- | ------------------------------------------ | ------------------------------------- |
-| `sources`   | Where the code is that is tried            | What the table above says             |
-| `tests`     | Which files are tests                      | `["**/*.test.ts"]`                    |
-| `notTried`  | Files among the sources that are not tried | `["**/testing/**", "**/fixtures/**"]` |
-| `notCopied` | What a copy of the project leaves behind   | `[]`                                  |
-| `notInARun` | Test files that cannot pass inside a run   | `[]`                                  |
+| Key            | What it tells                                                                   | Left out, it is                       |
+| -------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
+| `sources`      | Where the code is that is tried                                                 | What the table above says             |
+| `tests`        | Which files are tests                                                           | `["**/*.test.ts"]`                    |
+| `notTried`     | Files among the sources that are not tried                                      | `["**/testing/**", "**/fixtures/**"]` |
+| `notCopied`    | What a copy of the project leaves behind                                        | `[]`                                  |
+| `notInARun`    | Test files that cannot pass inside a run                                        | `[]`                                  |
+| `keptVerdicts` | Whether what a test noticed is kept and taken: see "The verdicts that are kept" | `true`                                |
 
 A key that is told takes the place of what it is when left out, and adds nothing to it. Tests and files
 that only declare types (`.d.ts`) are never tried, whatever `notTried` says. The copies always leave
@@ -538,6 +625,8 @@ layout are left out. The owner of boros decided it on 2026-12-24.
   wrong changes in one round, unless `--most` says otherwise: the rest is counted and said, and a
   round that left some untried does not pass. A change that only takes lines of code out, and one
   that touches tests and no code, is tried by nothing, and the result says so for its reviewer.
+- **What a kept verdict rests on.** Its mark covers what the changed file and the noticing test import. A file that a
+  test reads or starts in another way is not in it: see "The verdicts that are kept".
 - **Which tests count.** Only the tests of the package that the line is in, and of those only the test
   files that run its function. A test of another package that would notice does not count.
 - **A wrong change that does what the right code does** is not noticed by any test. The code is made

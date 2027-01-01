@@ -32,6 +32,7 @@ export function found(parts: Partial<Found>): Found {
     excused: [],
     lines: 0,
     notTried: 0,
+    takenAsKept: 0,
     unheld: [],
     notRun: [],
     unkinded: [],
