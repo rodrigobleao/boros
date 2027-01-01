@@ -1,7 +1,7 @@
 import type { ProjectConfig } from "@boros/application";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { isAncestor } from "../candidate/checkout.ts";
-import { branchRef, gitOutput } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer, branchRef, gitOutput, trunkOf } from "../shared/git.ts";
 import { mergedTree } from "./rebase.ts";
 import { followRemoteOfProject, type RemoteReading, remoteOf } from "./remote.ts";
 
@@ -18,6 +18,23 @@ export async function makeCommitWithDatesOf(
   const variables = { GIT_AUTHOR_DATE: written, GIT_COMMITTER_DATE: committed };
   const made = ["commit-tree", tree, "-p", onto, "-m", message];
   return CommitIdSchema.parse(await gitOutput(repository, made, undefined, variables));
+}
+
+function writeMessageOfCandidateOnTrunk(candidate: CommitId, top: string): string {
+  return `The candidate ${candidate} on the trunk at ${top}`;
+}
+
+export async function isCandidatePutOnTrunk(
+  project: ProjectConfig,
+  candidate: CommitId,
+  commit: string,
+): Promise<boolean> {
+  const { repository } = project;
+  const asked = ["log", "-1", "--format=%P%n%B", commit];
+  const { output } = await askGitAndRefuseCutAnswer(repository, asked);
+  const [under = "", ...message] = output.split("\n");
+  if (message.join("\n") !== writeMessageOfCandidateOnTrunk(candidate, under)) return false;
+  return isAncestor(repository, under, trunkOf(project));
 }
 
 /**
@@ -46,6 +63,6 @@ export async function onTrunkOf(
   const failed = `The candidate ${candidate} could not be put on ${top}`;
   const merged = await mergedTree(repository, undefined, { ours: top, theirs: candidate }, failed);
   if (merged.kind === "clashed") return candidate;
-  const message = `The candidate ${candidate} on the trunk at ${top}`;
+  const message = writeMessageOfCandidateOnTrunk(candidate, top);
   return makeCommitWithDatesOf(repository, candidate, { tree: merged.tree, onto: top, message });
 }

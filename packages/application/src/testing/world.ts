@@ -158,6 +158,7 @@ export class FakeWorld
     return this.memory.export(stream, candidate);
   };
   onTrunk: Workspaces["onTrunk"] = async (_, _stream, candidate) => this.memory.repository.onTrunk(candidate);
+  findOfferedRound = this.memory.findOfferedRound;
   hasFilesPassedByRemoteChecks = this.memory.passedFiles.hasFilesPassedByRemoteChecks;
   keepFilesPassedByRemoteChecks = this.memory.passedFiles.keepFilesPassedByRemoteChecks;
   trunkHead = async () => this.trunk;

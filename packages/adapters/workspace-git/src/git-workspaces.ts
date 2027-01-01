@@ -22,7 +22,7 @@ import { removeFolder } from "./shared/remove.ts";
 import { queueOperationsByRepository } from "./shared/repository-turns.ts";
 import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
 import { answerFromHeldTrunk } from "./trunk/held-trunk.ts";
-import { offerTo, offerTrunkAnew } from "./trunk/offer.ts";
+import { answerOffersAtRemote } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
 import { listLinesAddedByStream, takeCandidateWithPatch } from "./trunk/own-change.ts";
 import { endMoveLeftHalfDone, forgetMarksNotCommitted, putWorkOnTrunk } from "./trunk/put-work-on-trunk.ts";
@@ -54,6 +54,7 @@ export class GitWorkspaces implements Workspaces {
   private readonly readied = new Readied();
   private readonly otherBoros: OtherBoros | undefined;
   private readonly inTurn = queueOperationsByRepository();
+  private readonly offers = answerOffersAtRemote((project) => this.repositoryReady(project));
   private readonly heldTrunk = answerFromHeldTrunk((project) => this.repositoryReady(project));
 
   /**
@@ -262,10 +263,9 @@ export class GitWorkspaces implements Workspaces {
     this.repositoryReady(project).then(() => listFilesChangedSince(project.repository, commits));
   compareWithTrunk: Workspaces["compareWithTrunk"] = async (project, stream, known) =>
     compareWorkWithTrunk(await this.findAsLeft(project, stream), known, await this.trunkHead(project));
-  offer: Workspaces["offer"] = (project, stream, candidate) =>
-    this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
-  offerTrunk: Workspaces["offerTrunk"] = (project, trunk, round) =>
-    this.repositoryReady(project).then(() => offerTrunkAnew(project, trunk, round));
+  offer = this.offers.offer;
+  offerTrunk = this.offers.offerTrunk;
+  findOfferedRound = this.offers.findOfferedRound;
 
   /**
    * The files that git tracks in the workspace of a stream, as paths from its top. It is not a

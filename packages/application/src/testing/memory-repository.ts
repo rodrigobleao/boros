@@ -243,6 +243,11 @@ export class MemoryRepository {
     this.onTrunks.set(key, made);
     return made;
   }
+
+  keepOnlyRoundOfCandidate(candidate: CommitId, offered: CommitId | undefined): CommitId | undefined {
+    const putOnTrunk = this.lineOf(this.trunk).map((under) => this.onTrunks.get(`${candidate} on ${under}`));
+    return [candidate, ...putOnTrunk].find((round) => round === offered);
+  }
 }
 
 export class MemoryPassedFiles {

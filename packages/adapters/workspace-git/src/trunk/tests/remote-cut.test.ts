@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitOutput } from "../../shared/git.ts";
 import { expectOrderFailsWhenCut, whileGitFailsAt } from "../../testing/cut-git.ts";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "../../testing/index.ts";
+import { letRealGitAnswer, playGitAsked } from "../../testing/played-git.ts";
 import { followRemote, type Remote } from "../remote.ts";
 
 vi.mock("node:child_process", async (actual) => ({
@@ -60,5 +62,27 @@ describe("the trunk of boros that follows a remote, when the limit of git cuts o
     await follow();
     expect(await commitAt(repository, TRUNK)).toBe(start);
     expect(await commitAt(remote.url, TRUNK)).toBe(start);
+  });
+});
+
+describe("a git that reaches the remote, when its time ends", () => {
+  it("is told as a remote that gave no answer, for the read and for the sending", async () => {
+    await follow();
+    const ours = await gitOutput(repository, ["commit-tree", `${start}^{tree}`, "-p", start, "-m", "Ours"]);
+    await gitOutput(repository, ["update-ref", TRUNK, ours]);
+    const said = "Git said: git was cut by its limit of 600000 ms";
+    const calls = {
+      [`fetch --no-tags -- ${remote.url} ${TRUNK}`]: `The branch main of the remote could not be read. ${said}`,
+      [`push -- ${remote.url} ${ours}:${TRUNK}`]: `The remote did not take the trunk main of boros. ${said}`,
+    };
+    try {
+      for (const [words, message] of Object.entries(calls)) {
+        playGitAsked(words, "cut");
+        await expect(follow()).rejects.toThrow(new ForgeGaveNoAnswer(message));
+        await expect(follow()).rejects.toThrow(ForgeGaveNoAnswer);
+      }
+    } finally {
+      letRealGitAnswer();
+    }
   });
 });

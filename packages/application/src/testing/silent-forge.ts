@@ -6,7 +6,7 @@ import type { ProjectConfig } from "../project/project.ts";
 import { PROJECT_CHECKED_AFTER_EVERY_STEP, PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
 import { FakeChecks } from "./checks.ts";
 import { handClock, sequentialIds } from "./clocks.ts";
-import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./fakes.ts";
+import { FakeWorld, TEST_POLICY, testApplication } from "./fakes.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { RecordedTroubles } from "./troubles.ts";
 
@@ -149,7 +149,7 @@ export function readPendingEffects({ store }: { readonly store: WorkStore }): Pr
   return store.transaction((tx) => tx.pendingEffects());
 }
 
-export async function readOnlyPendingEffect(app: TestApplication): Promise<PendingEffect> {
+export async function readOnlyPendingEffect(app: { readonly store: WorkStore }): Promise<PendingEffect> {
   const [only, ...others] = await readPendingEffects(app);
   if (!only || others.length > 0) throw new Error("There is not one effect that waits.");
   return only;

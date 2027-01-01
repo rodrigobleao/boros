@@ -40,7 +40,12 @@ export interface RemoteChecks {
   readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit>;
 }
 
-export interface TrunkOfferer {
+export interface RoundsAtRemote {
+  findOfferedRound(
+    project: ProjectConfig,
+    stream: StreamId,
+    candidate: CommitId,
+  ): Promise<CommitId | undefined>;
   offerTrunk(project: ProjectConfig, trunk: CommitId, round: EffectId): Promise<CommitId>;
 }
 

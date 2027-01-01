@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { describeOfferedRounds } from "./offered-round-contract.ts";
 import { first, labelOf, type MakeWorkspaces, roundOf, STARTING_FILES } from "./workspaces-under-test.ts";
 
 /**
@@ -103,4 +104,6 @@ export function describeOnTrunk(name: string, make: MakeWorkspaces): void {
       expect(await under.offered(first)).toBe(commit);
     });
   });
+
+  describeOfferedRounds(name, make);
 }

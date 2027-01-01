@@ -1824,7 +1824,7 @@ The event changes nothing of the stream: the ask keeps its number, so the answer
 `recordChecksSentIn`, in `packages/application/src/sending/record-checks-sent.ts`, gives the command when `gates.sendChecksInOrder` of the policy is true, and nothing gives it otherwise.
 It does so before the commit is offered to the remote, in a transaction of its own, which for a round that waits its turn reads the line again, so no round is at the forge that the log does not know, and a boros that died in between finds the event and sends the same round.
 The round is named by the id of its effect, or, when it goes out anew after the wait for a refused trunk, by the id that `nameRoundInLine` gives it, and the line of rounds is read by the same names.
-Each round is recorded once for each commit: asked about again after a death or a failed try it adds nothing, and when the trunk moved meanwhile the same round goes out with another commit, which is recorded too.
+Each round is recorded once for each commit: asked about again after a death or a failed try it adds nothing, and when the trunk moved before the forge took the commit, or the one it took stands on a trunk that is red by itself, the same round goes out with another commit, which is recorded too.
 When the stream refuses the command, nothing is sent and the effect ends without a report.
 A round whose files the remote already passed is not sent, as below, so it is not recorded either.
 
@@ -1863,6 +1863,18 @@ So a check that the trunk cured while the stream was at work, or was parked, doe
 When the two changed the same lines it goes as it is, and the clash is found and told on the way into the trunk, or before the run that answers a refusal of these checks.
 The workspace, its branch and the candidate that sealing commits are left as they are.
 
+A round that the forge already took is awaited, and not sent anew.
+At every try of a wait, also the first, since a boros that died leaves no mark of its try, boros first reads which commit the branch of the stream for checks holds at the remote, with `findOfferedRound`.
+When that is the round of this very wait, it is the commit that is judged: nothing is put on top of the trunk again and nothing is sent, also when the trunk moved meanwhile, and a round that passed while the forge gave no answer is found so.
+The round of a wait is the candidate chosen for it, or the commit that boros made of that candidate on a commit that the trunk still holds.
+The adapter of git tells the second by its message, which names the two and is written and read in `packages/adapters/workspace-git/src/trunk/on-trunk.ts`, and by the commit it stands on, so nothing is written down for it.
+A commit that the repository of boros does not hold, or one made of another candidate, is not the round, and then the candidate is put on the trunk as it is now, sent and judged, as above.
+So is a round asked anew, after a refusal that does not count yet, after a trunk that passes since or once a stream is taken up again, since its candidate is another one.
+One round of this wait is left behind too: one on a commit of the trunk that the kept record of checks says is red, as "A trunk that a check refuses by itself" says, or a stream that waited for that trunk would be judged on it for ever.
+When the remote gives no answer to that look, nothing is sent, and the wait goes on as any that the forge gave no answer, as told below.
+A round that passes on an older trunk lets in no files that the forge did not pass: the way into the trunk puts the stream on the newer one and has it judged again there, as for any trunk that moved.
+The choice is in `packages/application/src/sending/round-at-remote.ts`.
+
 Files that these checks already passed are not sent to them again.
 When they pass, boros keeps the commit that they judged in the repository that it owns, under a name of its own for the stream, as it keeps the candidate, and a later pass takes the place of the one before.
 The next commit of that stream that would go there, as it would be in the trunk at that moment, is compared with it by its files alone.
@@ -1890,12 +1902,19 @@ The forge has none when it answers 404 or 410, at its API or at the address that
 A log could not be read when nothing answered or the time for it ran out, when the forge answered with anything else than a redirect to an address reached the way its API is, or when the download failed or broke off in the middle.
 Such a log may have said that the check could tell nothing, so a check that failed and whose log could not be read refuses nothing by itself.
 When nothing else refused the work, the judgement fails and says which check it was and why its log could not be read, never the address of the log, which carries a signature.
-No attempt is spent, no job is run again, and the question is asked again after the pause of the policy: it takes the same commit to the forge, which starts nothing for it, and reads the same runs.
+No attempt is spent, no job is run again, and the question is asked again after the pause of the policy: it finds the same commit on the branch at the remote, sends nothing, and reads the same runs.
 When it fails as many times as the policy tries an effect, the stream stops with `effect_failed`, as above.
 
 A read of the forge that brings no answer says nothing about the work, so it is made again for as long as the silence lasts, by the rules in `packages/kernel/src/scheduling/effect-tries.ts`.
 An adapter says it by throwing `ForgeGaveNoAnswer`, whose message names the call.
 Who does not look for that error meets a failure like any other, and the two places that turn a failed question about the trunk into an answer, `read-trunk-after-entry.ts` and `ask-trunk.ts`, pass it on.
+The adapter of git throws it when git could not read the branch of the trunk, after its last try, could not send the trunk of boros there, or could not read or send what a stream or the trunk offers to its checks.
+Only these failures of git count as no answer: git was ended for its time, the name was not resolved, the connection was refused, timed out, was reset or broke off, or the answer was a 5xx or a 429.
+They are told by the words of git, of curl and of SSH, which `packages/adapters/workspace-git/src/trunk/silence-of-remote.ts` alone reads, and a git that reaches the remote is told to speak English, since one with no language set may take that of the machine.
+A secret or a key that the remote does not take, an address that is not there, a push that it rejects and a protocol that is not allowed are failures like any other, also when the connection was closed right after.
+So are words that boros does not know, and the sentences that git ends with whatever the cause, as `Could not read from remote repository` and `the remote end hung up unexpectedly`, when nothing else says why: a refusal is never asked for ever.
+Before a commit goes to a branch for checks, boros reads which commit that branch holds at the remote, and sends nothing when it is that very one, so a push that was taken while its answer was lost is not made again.
+When that branch cannot be read, nothing is sent.
 An `AwaitChecks`, of a step, of a change or of an integration, or a `ReadTrunk` that ends with it stays pending, by `packages/application/src/notifications/settle-silence-of-forge.ts`: no failure is counted, so it is not given up after three tries, no attempt is spent, nothing is written in the log, and the stream keeps its state and its place in the line.
 `nextForgeReadAt` pauses for as long as the forge has been silent, at least 15 seconds and never more than `forgeReads.maxPauseSeconds` of the policy, 300 when left out, and `tellSilentForgeAt` says from when on the owner is told, as "What goes wrong and stops no work" says: after `forgeReads.tellAfterMinutes`, 30 when left out.
 The store keeps, with each pending effect, since when the forge gives it no answer and in what words the first read failed, apart from the count of its failures and from the instant of its next try: what a later read said changes neither, until the silence is taken away.
@@ -1908,7 +1927,7 @@ The wait for checks that still run may last long after the forge is back, so `ju
 The first such look takes the silence of its effect away in the store, and the trouble back when no other effect of the project has been without an answer for that long; the later looks of that wait write nothing.
 A silence that begins later in the same wait counts from its own start.
 Under a pause such a look does the same, since it says something of the forge and nothing of the work, and for a wait that was given up as boros closes it writes nothing.
-No adapter throws the error yet, so a wait that the adapter gives up after 20 failed readings in a row, as told above, is still a failure of its effect.
+The adapter of git throws the error, and that of GitHub does not yet, so a wait that the adapter of GitHub gives up after 20 failed readings in a row, as told above, is still a failure of its effect.
 
 When several checks did not pass, one that refused the work is named before one that the forge ended, that could tell nothing or whose log could not be read.
 Those are named after it, by how they ended.
@@ -3159,6 +3178,11 @@ Everything boros knows is in the store, so the process may be killed and started
 
 - A stream numbers what it asks, and takes a report only for the ask it waits on.
   A report that arrives twice, or after the stream moved on, is refused by the rules of the stream, and work whose effect is no longer pending reports nothing.
+
+- A round of checks at the remote is asked of the forge once, wherever boros dies and however often a read fails.
+  Each try first looks at which commit the remote holds for the stream, and takes up the round of its own candidate when it finds it there, also when the trunk moved since.
+  A boros that died before the push finds none and sends one, and one that died after it, or whose push was taken while its answer was lost, sends nothing more.
+  Only a round on a trunk that is known to be red is sent again, on the newer trunk.
 
 - Only the commit that passed the gates may enter the trunk.
   If the branch moved after it was verified, the gates run again.

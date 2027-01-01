@@ -100,6 +100,9 @@ export class MemoryWorkspaces {
     return this.offers.get(stream);
   }
 
+  findOfferedRound: Workspaces["findOfferedRound"] = async (_, stream, candidate) =>
+    this.repository.keepOnlyRoundOfCandidate(candidate, this.offers.get(stream));
+
   /** The commit that the branch of a stream is at. */
   headOf = (stream: StreamId): CommitId => this.branchOf(stream).head;
 

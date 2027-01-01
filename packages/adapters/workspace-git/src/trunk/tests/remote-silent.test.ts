@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterAll, describe, expect, it } from "vitest";
 import { gitOutput } from "../../shared/git.ts";
 import { createRepository } from "../../testing/index.ts";
@@ -48,15 +50,47 @@ describe("a remote that accepts the connection and never answers", () => {
       try {
         await gitOutput(repository, ["config", `${forAddress}.lowSpeedLimit`, "0"]);
         await gitOutput(repository, ["config", `${forAddress}.lowSpeedTime`, "600"]);
-        await expect(followRemote(repository, "main", remote, ONE_TRY, ONE_SECOND)).rejects.toThrow(
-          /^The branch main of the remote could not be read\. Git said: [\s\S]*$/,
-        );
+        const read = followRemote(repository, "main", remote, ONE_TRY, ONE_SECOND);
+        await expect(read).rejects.toThrow(/^The branch main of the remote could not be read\. Git said: \S/);
+        await expect(read).rejects.toThrow(ForgeGaveNoAnswer);
         expect(silent.accepted()).toBeGreaterThan(0);
       } finally {
         await silent.close();
       }
     },
   );
+});
+
+describe("a remote that answers an HTTP call with no repository", () => {
+  it.each([
+    { answer: "500", isNoAnswer: true },
+    { answer: "503", isNoAnswer: true },
+    { answer: "429", isNoAnswer: true },
+    { answer: "nothing, and ends the connection", isNoAnswer: true },
+    { answer: "401", isNoAnswer: false },
+    { answer: "403", isNoAnswer: false },
+    { answer: "404", isNoAnswer: false },
+  ])("gave no answer: $isNoAnswer, when it says $answer", async ({ answer, isNoAnswer }) => {
+    const repository = await createRepository(mkdtempSync(join(root, "http-")), { "README.md": "A shop.\n" });
+    const server = createHttpServer((request, response) => {
+      const status = Number(answer);
+      if (Number.isNaN(status)) request.socket.destroy();
+      else response.writeHead(status, { "WWW-Authenticate": 'Basic realm="shop"' }).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    const remote = { url: `http://127.0.0.1:${port}/shop.git`, branch: "main", credentials: undefined };
+    try {
+      const failure = await followRemote(repository, "main", remote, ONE_TRY).catch(
+        (error: unknown) => error,
+      );
+      expect(String(failure)).toContain("The branch main of the remote could not be read. Git said: ");
+      expect(failure instanceof ForgeGaveNoAnswer).toBe(isNoAnswer);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
 
 describe("the lowest speed that git is told for a remote", () => {

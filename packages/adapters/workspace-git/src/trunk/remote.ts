@@ -11,6 +11,7 @@ import {
   gitOutput,
 } from "../shared/git.ts";
 import type { Retries } from "./rebase.ts";
+import { makeErrorOfFailedRemoteCall } from "./silence-of-remote.ts";
 
 /** Where a project is kept besides the repository of boros: the address, and the branch that is the trunk there. */
 export type Remote = {
@@ -126,6 +127,9 @@ export function protocolOfAddress(address: string): string {
   return ADDRESS_OF_HOST_AND_PATH.test(address) ? "ssh" : "file";
 }
 
+// why: a git with no language set may still take the one of the machine, and boros reads its words in English; held by "is asked in English, whatever the language of the machine"
+const ENGLISH_MESSAGES = { LC_MESSAGES: "C" };
+
 /** Runs a git that works with the remote of a project. */
 function runGitReachingRemote(
   repository: string,
@@ -138,6 +142,7 @@ function runGitReachingRemote(
     ...reachOf(process.env, limits),
     ...lowestSpeedVariables(limits),
     ...allowProtocolAlone(protocolOfAddress(remote.url)),
+    ...ENGLISH_MESSAGES,
   };
   // unobservable: duration: a test would wait ten minutes to see the longer time
   return git(repository, [...settings, ...args], undefined, reach, REMOTE_TIMEOUT_MS);
@@ -153,21 +158,17 @@ async function readBranchOfRemote(
   // why: a fetch that wrote the mark would lose how far the remote was known to be before the two are compared; held by "keeps the mark until the trunk is back, so the next read follows it back and sends nothing"
   const kept = "FETCH_HEAD";
   const wanted = branchRef(remote.branch);
-  let said = "";
-  // The first try waits for nothing. Each of the others comes after its wait.
-  for (const wait of [undefined, ...retries.pausesMs]) {
-    if (wait !== undefined) await retries.pause(wait);
-    // The two dashes: whatever the address looks like, git takes it for an address and no option.
-    const fetched = await runGitReachingRemote(
-      repository,
-      remote,
-      ["fetch", "--no-tags", "--", remote.url, wanted],
-      limits,
-    );
-    if (fetched.ok) return gitOutput(repository, ["rev-parse", kept]);
-    said = fetched.output;
+  // why: git takes an address that starts with a dash for an option; held by "takes an address that looks like an option for an address, when it reads and when it writes"
+  const args = ["fetch", "--no-tags", "--", remote.url, wanted];
+  const fetchBranch = () => runGitReachingRemote(repository, remote, args, limits);
+  let fetched = await fetchBranch();
+  for (const wait of retries.pausesMs) {
+    if (fetched.ok) break;
+    await retries.pause(wait);
+    fetched = await fetchBranch();
   }
-  throw new Error(`The branch ${remote.branch} of the remote could not be read. Git said: ${said}`);
+  if (fetched.ok) return gitOutput(repository, ["rev-parse", kept]);
+  throw makeErrorOfFailedRemoteCall(`The branch ${remote.branch} of the remote could not be read.`, fetched);
 }
 
 type RemoteTroubles = { readonly troubles: Troubles | undefined; readonly project: string };
@@ -227,6 +228,11 @@ export function replace(repository: string, commit: string, remote: Remote): Pro
   ]);
 }
 
+export function listBranchOfRemote(repository: string, remote: Remote): Promise<GitResult> {
+  const wanted = branchRef(remote.branch);
+  return runGitReachingRemote(repository, remote, ["ls-remote", "--", remote.url, wanted]);
+}
+
 /** Takes a branch away from the remote. For a branch that is boros's own there, and never for a trunk. */
 export function withdraw(repository: string, remote: Remote): Promise<GitResult> {
   return runGitReachingRemote(repository, remote, [
@@ -255,7 +261,7 @@ export async function followRemote(
   if (ahead === undefined) return;
   const sent = await publish(repository, ahead, remote);
   if (!sent.ok)
-    throw new Error(`The remote did not take the trunk ${trunk} of boros. Git said: ${sent.output}`);
+    throw makeErrorOfFailedRemoteCall(`The remote did not take the trunk ${trunk} of boros.`, sent);
   await markRemoteBranchAt(repository, trunk, ahead);
 }
 

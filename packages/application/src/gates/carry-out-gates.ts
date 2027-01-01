@@ -13,6 +13,7 @@ import type { Application, MarkLeft, PendingEffect, StoredEvent } from "../ports
 import type { GateSpec, ProjectConfig } from "../project/project.ts";
 import { nameRoundInLine } from "../sending/name-of-round.ts";
 import type { AwaitedChecks } from "../sending/record-checks-sent.ts";
+import { findRoundOrPutOnTrunk } from "../sending/round-at-remote.ts";
 import {
   askForTurnOfRound,
   isRoundSentInTurn,
@@ -264,7 +265,8 @@ export async function carryOutChecks(
   const chooseCommits =
     purpose === "change" ? chooseSealedChangeForRemoteChecks : chooseCandidateForRemoteChecks;
   const { judged, sent } = await chooseCommits(app, project, pending, { history, renewedAs, ask });
-  const sentOnTrunk = await app.workspaces.onTrunk(project, stream, sent);
+  const waited = { candidate: sent, checksOnTrunk: checks };
+  const sentOnTrunk = await findRoundOrPutOnTrunk(app, project, stream, waited);
   const there = await remotelyChecked(app, project, stream, sentOnTrunk, () =>
     recordSendingInTurn(app, pending, turn, { round, purpose, ask, commit: sentOnTrunk }),
   );

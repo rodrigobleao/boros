@@ -23,7 +23,7 @@ import type { EnderOfProcessesLeft, EnderOfWorkForNow, ListerOfRunsOfStream } fr
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
-import type { ForgeSilence, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
+import type { ForgeSilence, RemoteChecks, RoundsAtRemote } from "./gates/remote-checks.ts";
 import type { Examinable } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationKeeper } from "./installation/installation-keeper.ts";
@@ -228,7 +228,7 @@ export type MarkLeft = {
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
  */
-export interface Workspaces extends ReaderOfChanges, WayOntoTrunk, TrunkOfferer {
+export interface Workspaces extends ReaderOfChanges, WayOntoTrunk, RoundsAtRemote {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void>;

@@ -45,6 +45,10 @@ const counted: [string, Call][] = [
   ["taking a candidate", (app) => app.workspaces.candidate(TEST_PROJECT, stream, round)],
   ["copying a candidate", (app) => app.workspaces.export(TEST_PROJECT, stream, app.world.trunk)],
   [
+    "looking for the round that the remote holds",
+    (app) => app.workspaces.findOfferedRound(TEST_PROJECT, stream, app.world.trunk),
+  ],
+  [
     "putting a candidate on the trunk",
     (app) => app.workspaces.onTrunk(TEST_PROJECT, stream, app.world.trunk),
   ],
