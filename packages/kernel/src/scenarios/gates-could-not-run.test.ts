@@ -129,7 +129,8 @@ describe.each([
         const beside = besideOnceTakenUp(round, ask + 1);
         expect(again.after).toEqual({ ...round, ...forgotten, ask, lastAsk: undefined, ...beside.state });
         const kind = round.awaits === "gates" ? "RunGates" : "AwaitChecks";
-        expect(effectsOfTurn(again)).toEqual([{ kind, purpose, ask }, ...beside.effects]);
+        const ofMend = round.openMend === undefined ? {} : { mendOpen: true };
+        expect(effectsOfTurn(again)).toEqual([{ kind, purpose, ask, ...ofMend }, ...beside.effects]);
       });
     });
   },

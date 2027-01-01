@@ -131,6 +131,22 @@ describe("a change to a file that a command of the project runs", () => {
     });
   });
 
+  it("is read as one too when the file is in no folder and is the first word after the program", async () => {
+    const gates = [{ name: "check", command: ["node", "check.mjs"] }];
+    const app = testApplication({
+      policy: withReviewer,
+      project: ProjectConfigSchema.parse({ ...TEST_PROJECT, gates }),
+    });
+    app.world.onChange = () => ({ paths: ["check.mjs", "src/a.ts"], lines: 6 });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    const assessed = (await historyOf(app, stream)).find((event) => event.body.type === "ChangeAssessed");
+    expect(assessed?.body).toMatchObject({
+      tier: "T2",
+      because: "check.mjs decides how a change is judged.",
+    });
+  });
+
   it("is ordinary code when no command runs the file", async () => {
     const app = testApplication({ policy: withReviewer, project });
     app.world.onChange = () => ({ paths: ["scripts/other.mjs", "node"], lines: 6 });

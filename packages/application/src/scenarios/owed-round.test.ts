@@ -2,13 +2,13 @@ import { type GateOutcome, PolicySchema } from "@boros/kernel";
 import { describe, expect, it, vi } from "vitest";
 import { ProjectConfigSchema } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
-import { PROJECT_WITH_ENTRY_GATE } from "../testing/entry-gates.ts";
 import { type TestApplication, testApplication } from "../testing/fakes.ts";
 import { runsOfSteps } from "../testing/newer-trunk.ts";
 import {
   benchWithShortMend,
   bodiesOfStream,
   REFUSED_OVER_ONE_LINE,
+  SHORT_MENDS_BEFORE_ENTRY_GATE,
   SHORT_MENDS_LET_IN,
   workOnStream,
 } from "../testing/owed-rounds.ts";
@@ -18,7 +18,7 @@ const WORK = `src/${stream}.ts`;
 const FOLDER = `memory://${stream}`;
 const NO_TRY_AFTER_SHORT_MEND = PolicySchema.parse({ ...SHORT_MENDS_LET_IN, maxAttemptsPerStep: 2 });
 const COULD_NOT_RUN: GateOutcome = { kind: "could_not_run", gate: "rules", detail: "The machine was lost." };
-const { checks: _checks, ...UNCHECKED } = PROJECT_WITH_ENTRY_GATE;
+const { checks: _checks, ...UNCHECKED } = SHORT_MENDS_BEFORE_ENTRY_GATE;
 const PROJECT_WITHOUT_CHECKS = ProjectConfigSchema.parse(UNCHECKED);
 const ENTRY = ["gates stream-1", "unheld gate", "offer stream-1", "record", "merge stream-1"];
 const ROUND_AT_REMOTE = ["offer stream-1", "remote"];
@@ -54,7 +54,7 @@ function goOnWith(app: TestApplication, more: Parameters<typeof testApplication>
     policy,
     checks,
     records,
-    project: PROJECT_WITH_ENTRY_GATE,
+    project: SHORT_MENDS_BEFORE_ENTRY_GATE,
     ...more,
   });
 }
@@ -65,7 +65,12 @@ describe("a stream whose mend went the short way, once it is at the trunk", () =
     const integrate = vi.spyOn(app.world, "integrate");
     await workOnStream(app);
 
-    const letInOnlyOncePassed = [PROJECT_WITH_ENTRY_GATE, stream, app.world.trunk, { kind: "round_owed" }];
+    const letInOnlyOncePassed = [
+      SHORT_MENDS_BEFORE_ENTRY_GATE,
+      stream,
+      app.world.trunk,
+      { kind: "round_owed" },
+    ];
     expect(integrate.mock.calls).toEqual([letInOnlyOncePassed, letInOnlyOncePassed]);
     expect(listLogFromReviewOn(app)).toEqual([...ROUND_AT_REMOTE, ...ENTRY]);
     expect(await kindsFromReviewOn(app)).toEqual([

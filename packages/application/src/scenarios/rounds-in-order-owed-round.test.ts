@@ -5,7 +5,7 @@ import { runUntilIdle } from "../service/run.ts";
 import { handNews } from "../testing/beside-lasting-run.ts";
 import { first, second, third } from "../testing/entry-line.ts";
 import type { TestApplication } from "../testing/fakes.ts";
-import { REFUSED_OVER_ONE_LINE, SHORT_MENDS_LET_IN, StoreWhereMendsGoShort } from "../testing/owed-rounds.ts";
+import { REFUSED_OVER_ONE_LINE, SHORT_MENDS_LET_IN } from "../testing/owed-rounds.ts";
 import { TEST_POLICY } from "../testing/projects.ts";
 import {
   BROKEN,
@@ -25,6 +25,7 @@ import {
   serveShopInOrder,
 } from "../testing/rounds-in-line.ts";
 import { policyWithGates, sendingsRecordedIn } from "../testing/rounds-recorded.ts";
+import { mendWithTestsAlone, PROJECT_WITH_SHORT_MENDS } from "../testing/short-mends.ts";
 
 const POLICY = policyWithGates(
   { sendChecksInOrder: true },
@@ -36,10 +37,9 @@ const sendingsOf = async (app: TestApplication, stream: StreamId) =>
   sendingsRecordedIn(await historyOf(app, stream));
 
 async function openWithSecondHoldingThird(): Promise<ServedShop> {
-  const shop = serveShopInOrder({
-    ...partsOfShopInOrder({ policy: POLICY }),
-    store: new StoreWhereMendsGoShort(),
-  });
+  const parts = partsOfShopInOrder({ policy: POLICY, project: PROJECT_WITH_SHORT_MENDS });
+  mendWithTestsAlone(parts.world);
+  const shop = serveShopInOrder(parts);
   shop.checks.jobsOf.set(first, "no_job_waits").set(second, "job_waits");
   await shop.ask(first, second, third);
   expect(shop.sent()).toEqual([first, second]);
@@ -92,8 +92,9 @@ it("the round that a stream owes before the trunk never stands in the line of ro
 
 it("the round that a stream owes before the trunk goes on at once, as the same round, when a trunk that was mended meanwhile refused it", async () => {
   const policy = PolicySchema.parse({ ...POLICY, maxAttemptsPerStep: 2, replan: { times: 0 } });
-  const shop = openShop({ ...shopWhoseTrunkBreaks({ policy }), store: new StoreWhereMendsGoShort() });
+  const shop = openShop({ ...shopWhoseTrunkBreaks({ policy }), project: PROJECT_WITH_SHORT_MENDS });
   const { app, checks, world } = shop;
+  mendWithTestsAlone(world);
   const { onChecks } = checks;
   const { onTrunk } = world;
   const { repository } = world.memory;

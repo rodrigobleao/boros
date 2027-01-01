@@ -24,6 +24,7 @@ import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { CandidateRefused } from "./candidate.ts";
 import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
 import type { EndingOfRound } from "./gate-runner.ts";
+import { judgeOpenMend } from "./judge-open-mend.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
 import { isFirstWaitForBranchCommit, lastCommitOfBranch } from "./sealed-commit.ts";
@@ -173,8 +174,11 @@ export async function carryOutGates(
     const outcome = withCertainty(here, request.gates);
     return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
   }
-  if (isRemoteNextAfterLocalGates(project, purpose)) return { type: "ReportLocalGatesPassed" };
-  return { type: "ReportGates", outcome: namingWhatPassed({ kind: "passed" }, project, { commit }) };
+  const mendWent = await judgeOpenMend(app, project, pending, { candidate: commit, request });
+  if (mendWent?.kind !== "short" && isRemoteNextAfterLocalGates(project, purpose))
+    return { type: "ReportLocalGatesPassed", ...(mendWent && { mendWent }) };
+  const passed = { kind: "passed", ...(mendWent && { mendWent }) } as const;
+  return { type: "ReportGates", outcome: namingWhatPassed(passed, project, { commit }) };
 }
 
 type CommitsForRemoteChecks = { readonly judged: CommitId; readonly sent: CommitId };

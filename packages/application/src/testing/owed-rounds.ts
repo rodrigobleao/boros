@@ -1,10 +1,16 @@
-import { EventIdSchema, type GateOutcome, type Policy, PolicySchema, SequenceSchema } from "@boros/kernel";
-import type { Awaitable, StoredEvent, WorkTransaction } from "../ports.ts";
+import { type GateOutcome, type Policy, PolicySchema } from "@boros/kernel";
 import { runUntilIdle } from "../service/run.ts";
-import { benchWithEntryGate, type EntryBench, READ_BY_A_REVIEWER } from "./entry-gates.ts";
+import {
+  benchWithEntryGate,
+  type EntryBench,
+  PROJECT_WITH_ENTRY_GATE,
+  READ_BY_A_REVIEWER,
+} from "./entry-gates.ts";
 import type { TestApplication, testApplication } from "./fakes.ts";
-import { MemoryStore } from "./memory-store.ts";
 import { historyOf, oneStep, plan, stream } from "./requests.ts";
+import { mendWithTestsAlone, nameWrongChangesIn } from "./short-mends.ts";
+
+export const SHORT_MENDS_BEFORE_ENTRY_GATE = nameWrongChangesIn(PROJECT_WITH_ENTRY_GATE);
 
 export const SHORT_MENDS_LET_IN: Policy = PolicySchema.parse({
   ...READ_BY_A_REVIEWER,
@@ -22,40 +28,6 @@ export const REFUSED_OVER_ONE_LINE: Extract<GateOutcome, { kind: "failed" }> = {
   },
 };
 
-function isMendOpenIn(history: readonly StoredEvent[]): boolean {
-  const last = history.findLast(({ body }) => body.type === "ShortMendOpened" || body.type === "MendWent");
-  return last?.body.type === "ShortMendOpened";
-}
-
-function sayMendWentShort(events: readonly StoredEvent[]): StoredEvent[] {
-  const [first] = events;
-  if (first === undefined) return [];
-  const mend: StoredEvent = {
-    meta: { ...first.meta, id: EventIdSchema.parse(`${first.meta.id}-mend`) },
-    body: { type: "MendWent", way: { kind: "short" } },
-  };
-  const moved = events.map(({ meta, body }) => ({
-    meta: { ...meta, sequence: SequenceSchema.parse(meta.sequence + 1) },
-    body,
-  }));
-  return [mend, ...moved];
-}
-
-export class StoreWhereMendsGoShort extends MemoryStore {
-  override transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {
-    return super.transaction((tx) =>
-      work({
-        ...tx,
-        append: async (events) => {
-          const passed = events.find(({ body }) => body.type === "GatesPassed" && body.purpose === "step");
-          const isSaid = passed !== undefined && isMendOpenIn(await tx.eventsOf(passed.meta.stream));
-          await tx.append(isSaid ? sayMendWentShort(events) : events);
-        },
-      }),
-    );
-  }
-}
-
 export function answerQuestionsInOrder(
   { app, checks }: Pick<EntryBench, "app" | "checks">,
   answers: readonly GateOutcome[],
@@ -72,9 +44,10 @@ export function benchWithShortMend(
 ): EntryBench {
   const bench = benchWithEntryGate([], {
     policy: SHORT_MENDS_LET_IN,
-    store: new StoreWhereMendsGoShort(),
+    project: SHORT_MENDS_BEFORE_ENTRY_GATE,
     ...more,
   });
+  mendWithTestsAlone(bench.app.world);
   answerQuestionsInOrder(bench, [REFUSED_OVER_ONE_LINE, ...laterAnswers]);
   return bench;
 }

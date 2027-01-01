@@ -1,8 +1,9 @@
-import { EffectIdSchema } from "@boros/kernel";
+import { EffectIdSchema, EffectSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import type { PendingEffect } from "../../ports.ts";
 import { runUntilIdle, startReadyStreams } from "../../service/run.ts";
 import { mortal } from "../../testing/deaths.ts";
-import { type FakeEnding, testApplication } from "../../testing/fakes.ts";
+import { type FakeEnding, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { oneStep, plan, statusOf, stream, tell, until } from "../../testing/requests.ts";
 import { stopStrays } from "../work.ts";
 
@@ -68,4 +69,29 @@ describe("work that a boros that died left going", () => {
     expect(await stopStrays(app)).toBe(1);
     expect(app.world.stopped).toEqual([{ kind: "gates", ref: stray }]);
   });
+
+  it.each([
+    { told: "they say that it is open", of: { mendOpen: true }, stopped: [] },
+    { told: "they say nothing of it", of: {}, stopped: ["gates-wrong-changes"] },
+  ])(
+    "is told apart from the round that tries a short mend, which is awaited only beside gates that are told of one: $told",
+    async ({ of, stopped }) => {
+      const app = testApplication({});
+      const { organization, id: project } = TEST_PROJECT;
+      const gates: PendingEffect = {
+        id: EffectIdSchema.parse("gates"),
+        stream,
+        origin: { organization, project },
+        effect: EffectSchema.parse({ kind: "RunGates", ask: 4, purpose: "step", ...of }),
+      };
+      await app.store.transaction((tx) => tx.enqueue([gates]));
+      app.world.left = ["gates", "gates-wrong-changes"].map((id) => ({
+        kind: "gates",
+        ref: { stream, id: EffectIdSchema.parse(id) },
+      }));
+
+      expect(await stopStrays(app)).toBe(stopped.length);
+      expect(app.world.stopped.map(({ ref }) => ref.id)).toEqual(stopped);
+    },
+  );
 });

@@ -9,8 +9,13 @@ import type { Asked } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 import type { Wanted } from "./effects.ts";
 
+function askForGates(after: StreamState, purpose: GatePurpose): Wanted {
+  const isMendOpen = after.status === "verifying" && after.openMend !== undefined;
+  return { kind: "RunGates", purpose, ...(isMendOpen ? { mendOpen: true } : {}) };
+}
+
 export function roundAskedAgain(after: StreamState, purpose: GatePurpose): Wanted[] {
-  if (purpose !== "change") return [{ kind: "RunGates", purpose }];
+  if (purpose !== "change") return [askForGates(after, purpose)];
   return [{ kind: "AwaitChecks", purpose, ...(isOwedRoundAwaited(after) ? { roundOwed: true } : {}) }];
 }
 
@@ -18,7 +23,7 @@ export function partOfRoundAwaited(
   after: StateIn<"verifying" | "reverifying">,
   purpose: PurposeReachingRemote,
 ): Wanted[] {
-  return [{ kind: after.awaits === "checks" ? "AwaitChecks" : "RunGates", purpose }];
+  return [after.awaits === "checks" ? { kind: "AwaitChecks", purpose } : askForGates(after, purpose)];
 }
 
 export function unheldRoundBesideChecks(after: StateIn<"reverifying">): Wanted[] {

@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { effectsAfter } from "../effects/effects.ts";
+import { type Effect, effectsAfter } from "../effects/effects.ts";
 import { type StreamCommand, StreamCommandSchema } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
@@ -47,6 +47,12 @@ function leaveOutOpenMends(state: StreamState): object {
   return withoutOpenMend;
 }
 
+function leaveOutThatMendIsOpen(effect: Effect): Effect {
+  if (effect.kind !== "RunGates") return effect;
+  const { mendOpen: _mendOpen, ...bare } = effect;
+  return bare;
+}
+
 function takeShortMendsAsWhole(command: StreamCommand): StreamCommand {
   if (command.type !== "ReportGates" || command.outcome.kind !== "passed") return command;
   if (command.outcome.mendWent?.kind !== "short") return command;
@@ -69,14 +75,15 @@ async function forEveryWalk(
 }
 
 describe("what a stream is told of the unnoticed changes of a refusal, and of how a mend that went the whole way did", () => {
-  it("changes no attempt, no rung and nothing asked of the outside, and an older log, with none of it, folds as before", async () => {
+  it("changes no attempt, no rung and nothing asked of the outside but that gates are told of it, and an older log, with none of it, folds as before", async () => {
     const reached = new Set<string>();
     await forEveryWalk((start, turns) => {
       let untold = start;
       for (const { before, command, policy: limits, events, after } of turns) {
         const bare = apply(untold, leaveOutWordsOfMends(command), limits);
         expect(bare.events).toStrictEqual(leaveOutEventsOfMends(events).map(leaveOutUnnoticedChanges));
-        expect(effectsAfter(untold, bare.events).effects).toStrictEqual(effectsAfter(before, events).effects);
+        const asked = effectsAfter(before, events).effects.map(leaveOutThatMendIsOpen);
+        expect(effectsAfter(untold, bare.events).effects).toStrictEqual(asked);
         expect(bare.after).toStrictEqual(leaveOutOpenMends(after));
         untold = bare.after;
         for (const event of events) for (const what of nameWhatIsSaidOfMend(event, events)) reached.add(what);

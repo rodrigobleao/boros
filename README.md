@@ -310,8 +310,14 @@ trunk in one session.
   and the stream stops with what GitHub answered. `"wrongChanges"` there names the check that makes wrong
   changes, such as `{ "name": "mutation", "command": ["pnpm", "mutation", "--again"], "timeoutMs": 600000 }`:
   its `name` at the forge, the `command` that makes named wrong changes again on this machine, and its time
-  limit, five minutes when left out. With it, the log says which lines had a wrong change that no test
-  noticed when that check alone refused a change. Nothing runs the command yet.
+  limit, five minutes when left out. With it, a refusal by that check alone over few lines, up to
+  `gates.shortMendLines` of the policy, 5 when left out and 0 to turn this off, is mended the short way. The
+  agent is told only those lines and writes the tests. boros, and not the agent, looks at what it changed: when
+  that only adds to tests, it runs the command on this machine, held as the gates are, with the lines and the
+  changed files in the variable `BOROS_WRONG_CHANGES`. When the command ends with 0 the change goes to its
+  review, and GitHub is asked once, before the trunk, which no change enters before GitHub passed its very
+  files. When it ends with 1 a wrong change is still unnoticed, and with any other end boros cannot tell: then,
+  as when the mend touched anything else, GitHub judges the change before its review, and no attempt is spent.
 - **A gate that nothing holds.** `"unheld": true` in one of the `gates`, false when left out, is for a check
   that cannot run in a sandbox. It is asked last, after the forge and the reviewer let the change
   through, right before the trunk, of a clean copy of the commit that boros made. With no sandbox around

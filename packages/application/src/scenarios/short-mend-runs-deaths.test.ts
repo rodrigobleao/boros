@@ -8,6 +8,7 @@ import {
   CALLS_OF_A_STEP,
   CALLS_OF_LOOKING_FOR_A_GUIDE,
   CALLS_THAT_COMPARE_WITH_PASSED_FILES,
+  FILES_OF_MEND_READ,
 } from "../testing/calls.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../testing/checked-projects.ts";
 import { sequentialIds } from "../testing/clocks.ts";
@@ -30,6 +31,7 @@ const CALLS =
   CALLS_OF_A_REMOTE_REFUSAL +
   STEPS_LOOKED_UP +
   CALLS_OF_A_STEP +
+  FILES_OF_MEND_READ +
   CALLS_OF_A_REMOTE_PASS +
   CALLS_OF_LOOKING_FOR_A_GUIDE +
   REVIEWER_RUN +

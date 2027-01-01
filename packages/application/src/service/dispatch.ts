@@ -33,6 +33,7 @@ import { recordThatIntegrationBegan } from "../merge/entry-line.ts";
 import { type IdsOfPauses, isEffectHeldByPause, readIdsOfPauses } from "../orders/pauses-of-project.ts";
 import { carryOutPlanning } from "../planning/carry-out-planning.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
+import { listFilesRunByName } from "../project/files-run-by-name.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { stopQueueWhenCauseIsShared } from "../queue/stop-queue-of-project.ts";
 import { isHeldByStoppedQueue } from "../queue/stopped-queue.ts";
@@ -80,27 +81,12 @@ function withinLimits(change: Change): Change {
   };
 }
 
-/** How a command names a file of the folder it runs in, when it says so. */
-const HERE = "./";
-const FOLDER_SEPARATOR = "/";
-
-/**
- * The files of the repository that a command names. Its arguments may each be one. Its program is
- * one only when it is given as a path: a bare name is looked for among the programs of the machine.
- */
-function filesNamedBy(command: readonly string[]): string[] {
-  const [program, ...args] = command;
-  const words = program?.includes(FOLDER_SEPARATOR) ? [program, ...args] : args;
-  return words.map((word) => (word.startsWith(HERE) ? word.slice(HERE.length) : word));
-}
-
 /**
  * The files that the commands of a project run by name, among the ones a change touched. A gate
  * that is a script of the repository is one of its checks whatever it is called.
  */
 function runByGates(project: ProjectConfig, change: Change): Change {
-  const commands = [...project.setup, ...project.gates].map((gate) => gate.command);
-  const named = new Set(commands.flatMap(filesNamedBy));
+  const named = new Set(listFilesRunByName([...project.setup, ...project.gates]));
   const run = change.paths.filter((path) => named.has(path));
   return run.length === 0 ? change : { ...change, runByGates: run };
 }

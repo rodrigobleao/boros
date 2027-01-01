@@ -1,0 +1,6 @@
+{
+  "kind": "RunGates",
+  "purpose": "step",
+  "mendOpen": true,
+  "ask": 11
+}

@@ -85,7 +85,12 @@ export const EffectSchema = z.discriminatedUnion("kind", [
   ReplanWorkSchema,
   AnalyzeSpendingSchema,
   AnalyzeLadderEndSchema,
-  z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
+  z.object({
+    kind: z.literal("RunGates"),
+    ...asked,
+    purpose: GatePurposeSchema,
+    mendOpen: z.literal(true).optional(),
+  }),
   /** Asks for the rest of a round whose gates of this machine passed: what the checks at the remote say. */
   z.object({
     kind: z.literal("AwaitChecks"),
@@ -230,7 +235,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "RunStarted":
       return runOf(after);
     case "RunSucceeded":
-      return [{ kind: "RunGates", purpose: "step" }];
+      return roundAskedAgain(after, "step");
     case "ChecksAwaited":
       return [{ kind: "AwaitChecks", purpose: event.purpose }];
     case "GatesPassed":

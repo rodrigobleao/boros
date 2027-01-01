@@ -20,6 +20,12 @@ export function setupOf(pending: Pick<PendingEffect, "stream" | "id">): EffectRe
   return { stream: pending.stream, id: EffectIdSchema.parse(`${pending.id}${SETUP_SUFFIX}`) };
 }
 
+const WRONG_CHANGES_SUFFIX = "-wrong-changes";
+
+export function nameRoundOfWrongChanges({ stream, id }: Pick<PendingEffect, "stream" | "id">): EffectRef {
+  return { stream, id: EffectIdSchema.parse(`${id}${WRONG_CHANGES_SUFFIX}`) };
+}
+
 /**
  * What carrying out an effect starts outside boros: a session of an agent, a round of gates, or
  * both, since a run is preceded by the commands that make its workspace ready. The effects that
@@ -42,7 +48,12 @@ export function workOf(pending: PendingEffect): Work[] {
     case "AnalyzeLadderEnd":
       return [{ kind: "run", ref }];
     case "RunGates":
-      return [{ kind: "gates", ref }];
+      return pending.effect.mendOpen
+        ? [
+            { kind: "gates", ref },
+            { kind: "gates", ref: nameRoundOfWrongChanges(pending) },
+          ]
+        : [{ kind: "gates", ref }];
     default:
       return [];
   }

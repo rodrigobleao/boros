@@ -127,6 +127,7 @@ export {
   type StepFailure,
   totalTokens,
 } from "./plan/run.ts";
+export type { OpenMend, TriedMendWent } from "./plan/short-mend.ts";
 export { changedPathsOutsideStep, MAX_NAMED_OUTSIDE_PATHS, type Outside } from "./plan/step-paths.ts";
 export { type UnnoticedChanges, UnnoticedChangesSchema } from "./plan/unnoticed.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";

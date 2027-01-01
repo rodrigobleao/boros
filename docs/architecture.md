@@ -639,7 +639,7 @@ Both answer each start that had processes ended, now or before, with its work, a
 From the same folders both answer each start that was lost too, named by the same text, with how it ended and what else its folder keeps of it, so no second walk over the folders is needed.
 Asked again, also by a boros that starts later, they answer the same.
 Work under way is left alone, with everything it started.
-A boros that starts asks the first, and asks the second after each effect that it carried out, whether the effect answered or failed, for every run and round of gates that the effect started, the setup of a run included (`processes-left.ts`).
+A boros that starts asks the first, and asks the second after each effect that it carried out, whether the effect answered or failed, for every run and round of gates that the effect started, the setup of a run and the round that tries a short mend included (`processes-left.ts`).
 What could not be ended is said as a trouble, stops neither the start of boros nor any stream, and is tried again at the next start.
 
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
@@ -1719,7 +1719,29 @@ The stream keeps the open mend in `openMend` through the tries, a rescue, a park
 The report that these gates passed may say in `mendWent` how the open mend went, and the decision records it as `MendWent` before the event of the pass.
 It is `short`, which only a `ReportGates` of a step may say, or `whole` with why: `not_only_tests`, `loosens_test`, `still_unnoticed` or `could_not_be_tried`.
 With no mend open that word counts for nothing, and a pass that says nothing of an open mend closes it without the event.
-Neither event changes the rung, the attempt or the feedback, no report fills `mendWent` yet, and the command is not run.
+Neither event changes the rung, the attempt or the feedback.
+
+Whether an open mend goes `short` is judged by boros and never by the agent, in `packages/application/src/gates/judge-open-mend.ts`, once its own checks and the gates of this machine passed on the candidate of a step.
+Each part answers for one thing:
+
+1. The workspaces say what the candidate changed since the refused commit, and the kernel says by `judgeMend` whether that only adds to tests.
+   A file that the setup, a gate or the command of `wrongChanges` runs by name is no test there.
+2. The command of `wrongChanges` makes the same wrong changes again, and runs the changed test files on the code as it is.
+   It gets the refused lines and the changed paths in `BOROS_WRONG_CHANGES`, which is said last, so that no variable of the project takes its place.
+   It is held as the gates are, on the same work: in the workspace that they left ready, or in the container of the project, on the copy that they judged.
+3. Its exit code decides: with 0 the mend goes `short`, and with 1 it goes `whole`, with `still_unnoticed`.
+   Any other end is `could_not_be_tried`: another exit code, its time limit, a signal, or a command that did not run, as the evidence of the round tells it.
+
+A project that no longer names the command has its mend go `whole` with `could_not_be_tried` too, and so has one whose files could not be read or whose round could not be started, which is also told as a trouble.
+None of these refuses the work, parks the stream or spends an attempt: the round at the remote judges it, as it judges any other.
+A mend that goes `short` is reported by `ReportGates`, and nothing of it goes to the remote then, also in a project with `everyStep`.
+When the gates of this machine refuse the mend, nothing of it is tried and it stays open.
+The gates that follow a rebase try no mend, since a pass of theirs may not stand for a round at the remote.
+
+The command is a round of its own, named after the effect of the gates and marked `-wrong-changes`.
+The `RunGates` of a step says `mendOpen` when a short mend is open, and only then does `workOf` name that round beside the gates.
+So a boros that starts again finds it and does not run it twice, and a stream that is told to stop has it ended; with no mend open, nothing is asked about a mend or about such a round.
+Gates that were asked for without the word, by an older boros, try no mend, and a pass of theirs closes it as one that says nothing.
 
 The run that answers the refusal which opened a short mend, in its session, in a new one or as the rescue, gets a brief of its own, `briefOfShortMend` in `packages/application/src/briefs/brief.ts`.
 It names each refused line with what went unnoticed there and asks for the tests that notice it, and then holds what every run is told: the gates of this machine, that boros commits, the text of `implement` and the report.
@@ -2972,7 +2994,7 @@ The workspaces also tell what a candidate changed since an earlier commit of its
 A file that moved is one gone and one new, and a binary file or a name that is no text is said as such and never left out.
 From that answer `judgeMend`, in `packages/kernel/src/plan/mend.ts`, says whether a mend only added to tests, touched something that is no test, or loosened a test that was there; what it cannot tell counts against the mend.
 A new file that is binary, or no plain file, is taken for no test.
-Nothing in boros asks either yet.
+Both are asked about the mend of a refusal over few lines, as "Checks that run where the remote is" says.
 
 A stream whose work is never to enter the trunk can be discarded, by the operation `discard` of the port of the workspaces.
 It gives back the same as a stream that entered, whatever a boros that died left of it: its folder and what the repository knows of that folder, the copy and the patch that its gates read, its branch, and every name that the repository keeps of the stream.
