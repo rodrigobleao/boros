@@ -136,7 +136,6 @@ export class FakeWorld
   putOnTrunk = this.memory.putOnTrunk;
   clearAndKeepReviewed = (project: ProjectConfig, stream: StreamId, reviewed: CommitId) =>
     this.prepare(project, stream).then(() => this.memory.keepReviewed(reviewed));
-
   locate = async (_project: ProjectConfig, stream: StreamId) => this.memory.locate(stream);
   trunkCommitUnder: Workspaces["trunkCommitUnder"] = async (_, stream, candidate) =>
     this.memory.trunkCommitUnder(stream, candidate);
@@ -174,6 +173,7 @@ export class FakeWorld
   putOnTopOfTrunk = this.memory.wayOntoTrunk.putOnTopOfTrunk;
   putOwnCommitsOnTopOf = this.memory.wayOntoTrunk.putOwnCommitsOnTopOf;
   takeBackToOwnCommits = this.memory.wayOntoTrunk.takeBackToOwnCommits;
+  moveTrunkToLastOfBatch = this.memory.wayOntoTrunk.moveTrunkToLastOfBatch;
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);

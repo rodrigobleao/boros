@@ -74,6 +74,10 @@ const counted: [string, Call][] = [
     "taking a stream back to its own commits",
     (app) => app.workspaces.takeBackToOwnCommits(TEST_PROJECT, stream),
   ],
+  [
+    "moving the trunk to the last of a batch",
+    (app) => app.workspaces.moveTrunkToLastOfBatch(TEST_PROJECT, stream, app.world.trunk),
+  ],
   ["entering the trunk", (app) => app.workspaces.integrate(TEST_PROJECT, stream, app.world.trunk)],
   ["shelving a workspace", (app) => app.workspaces.shelve(TEST_PROJECT, stream)],
   ["running the gates", (app) => app.gates.runRound(gatesOf(app))],

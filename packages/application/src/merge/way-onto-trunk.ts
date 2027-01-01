@@ -16,6 +16,9 @@ export type PlaceForStream =
 
 export type RoundOwed = { readonly kind: "round_owed" };
 
+export type EntryOfBatchOutcome =
+  Extract<PutOnTrunkOutcome, { readonly kind: "in_trunk" }> | { readonly kind: "left_behind" } | RoundOwed;
+
 export type OrderToIntegrate<Owed extends RoundOwed> = readonly [
   project: ProjectConfig,
   stream: StreamId,
@@ -38,4 +41,9 @@ export interface WayOntoTrunk extends ReaderOfTrunk {
     place: PlaceForStream,
   ): Promise<PutOnTrunkOutcome>;
   takeBackToOwnCommits(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
+  moveTrunkToLastOfBatch(
+    project: ProjectConfig,
+    last: StreamId,
+    verified: CommitId,
+  ): Promise<EntryOfBatchOutcome>;
 }

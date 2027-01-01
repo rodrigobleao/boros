@@ -61,6 +61,7 @@ export class MemoryWorkspaces {
   readonly wayOntoTrunk = answerWayOntoTrunkInMemory(this.repository, {
     findBranch: (stream) => this.found(stream),
     holdCommit: (stream, commit) => this.hold(stream, this.repository.filesOf(commit)),
+    hasPassedFiles: (stream, commit) => this.passedFiles.isSameAsPassedFiles(stream, commit),
   });
 
   private static refOf(stream: StreamId): WorkspaceRef {

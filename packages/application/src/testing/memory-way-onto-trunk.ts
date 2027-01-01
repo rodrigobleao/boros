@@ -11,11 +11,12 @@ import { putBranchOnTrunkInMemory } from "./memory-trunk-entry.ts";
 type FoldersOfBranches = {
   readonly findBranch: (stream: StreamId) => BranchOfOwnCommits | undefined;
   readonly holdCommit: (stream: StreamId, commit: CommitId) => void;
+  readonly hasPassedFiles: (stream: StreamId, commit: CommitId) => boolean;
 };
 
 export function answerWayOntoTrunkInMemory(
   repository: MemoryRepository,
-  { findBranch, holdCommit }: FoldersOfBranches,
+  { findBranch, holdCommit, hasPassedFiles }: FoldersOfBranches,
 ) {
   const existingBranch = (stream: StreamId): BranchOfOwnCommits => {
     const found = findBranch(stream);
@@ -52,5 +53,21 @@ export function answerWayOntoTrunkInMemory(
     return branch.head;
   };
 
-  return { moveBranchOnTrunk, putOnTopOfTrunk, putOwnCommitsOnTopOf, takeBackToOwnCommits };
+  const moveTrunkToLastOfBatch: WayOntoTrunk["moveTrunkToLastOfBatch"] = async (project, last, verified) => {
+    const { trunk } = repository;
+    if (repository.isAncestor(verified, trunk)) return { kind: "in_trunk", commit: verified };
+    const { head } = existingBranch(last);
+    if (head !== verified || !repository.isAncestor(trunk, verified)) return { kind: "left_behind" };
+    if (project.checks && !hasPassedFiles(last, verified)) return { kind: "round_owed" };
+    repository.trunk = verified;
+    return { kind: "in_trunk", commit: verified };
+  };
+
+  return {
+    moveBranchOnTrunk,
+    putOnTopOfTrunk,
+    putOwnCommitsOnTopOf,
+    takeBackToOwnCommits,
+    moveTrunkToLastOfBatch,
+  };
 }

@@ -264,7 +264,6 @@ export class GitWorkspaces implements Workspaces {
     compareWorkWithTrunk(await this.findAsLeft(project, stream), known, await this.trunkHead(project));
   offer: Workspaces["offer"] = (project, stream, candidate) =>
     this.repositoryReady(project).then(() => offerTo(project, stream, candidate));
-
   offerTrunk: Workspaces["offerTrunk"] = (project, trunk, round) =>
     this.repositoryReady(project).then(() => offerTrunkAnew(project, trunk, round));
 
@@ -304,6 +303,7 @@ export class GitWorkspaces implements Workspaces {
   putOnTopOfTrunk = this.moves.putOnTopOfTrunk;
   putOwnCommitsOnTopOf = this.moves.putOwnCommitsOnTopOf;
   takeBackToOwnCommits = this.moves.takeBackToOwnCommits;
+  moveTrunkToLastOfBatch = this.moves.moveTrunkToLastOfBatch;
 
   async shelve(project: ProjectConfig, stream: StreamId): Promise<void> {
     const { checkout, ...shelf } = await this.findAsLeft(project, stream);

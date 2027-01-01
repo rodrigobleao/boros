@@ -11,6 +11,11 @@ import { branchHead, isAncestor } from "./candidate/checkout.ts";
 import { isTreeOfPassedFiles } from "./reading/passed-files.ts";
 import { sealedNothing } from "./seal/seal.ts";
 import { askGitAndRefuseCutAnswer, type Bound, branchRef, gitOutput } from "./shared/git.ts";
+import {
+  answerBatchNotTaken,
+  type EntryOfBatchOutcome,
+  judgeBatchAgainstTrunk,
+} from "./trunk/entry-of-batch.ts";
 import { offeredBranch } from "./trunk/offer.ts";
 import {
   putOwnCommitsOnPlace,
@@ -69,7 +74,7 @@ type MoveInTurn = <Outcome>(
 
 type MovesOfStreams = Pick<
   Workspaces,
-  "integrate" | "putOnTopOfTrunk" | "putOwnCommitsOnTopOf" | "takeBackToOwnCommits"
+  "integrate" | "putOnTopOfTrunk" | "putOwnCommitsOnTopOf" | "takeBackToOwnCommits" | "moveTrunkToLastOfBatch"
 >;
 
 type InTrunk = Extract<PutOnTrunkOutcome, { readonly kind: "in_trunk" }>;
@@ -281,6 +286,18 @@ async function takeStreamBack(integration: Integration): Promise<CommitId> {
   return takeStreamBackToOwnCommits(bindStreamToMove(integration, checkout, trunk));
 }
 
+async function moveTrunkToBatch(integration: Integration, verified: CommitId): Promise<EntryOfBatchOutcome> {
+  const { repository, trunk, project } = integration;
+  const trunkRead = await readTrunkUnderMove(integration, readRemoteAndSendNothing);
+  const batch = { repository, trunk, trunkRead, branchOfLast: integration.leftovers.branch, verified };
+  const standing = await judgeBatchAgainstTrunk(batch);
+  if (standing.kind !== "on_top") return standing;
+  const roundOwed: RoundOwed | undefined = project.checks && { kind: "round_owed" };
+  const moved = await moveTrunkToVerified(integration, verified, trunkRead, roundOwed);
+  if (moved === true) return { kind: "in_trunk", commit: verified };
+  return moved === false ? answerBatchNotTaken(batch) : moved;
+}
+
 export function answerMovesInTurn(moveInTurn: MoveInTurn): MovesOfStreams {
   const enterTrunk: Workspaces["integrate"] = (project, stream, verified, roundOwed) =>
     moveInTurn(project, stream, (integration) => integrateStream(integration, verified, roundOwed));
@@ -291,5 +308,7 @@ export function answerMovesInTurn(moveInTurn: MoveInTurn): MovesOfStreams {
     putOwnCommitsOnTopOf: (project, stream, verified, place) =>
       moveInTurn(project, stream, (integration) => putOwnCommitsOnTop(integration, verified, place)),
     takeBackToOwnCommits: (project, stream) => moveInTurn(project, stream, takeStreamBack),
+    moveTrunkToLastOfBatch: (project, last, verified) =>
+      moveInTurn(project, last, (integration) => moveTrunkToBatch(integration, verified)),
   };
 }
