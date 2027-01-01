@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { HEARTBEAT_MS, LOST_STARTS_FILE, OUTPUT_FILE, OWN_EXIT_FILE } from "./constants.ts";
+import {
+  HEARTBEAT_MS,
+  LONGEST_OUTPUT_END_BYTES,
+  LOST_STARTS_FILE,
+  OUTPUT_FILE,
+  OWN_EXIT_FILE,
+} from "./constants.ts";
 import { idOfStart, whenBorosEndedLeader } from "./ended-processes.ts";
 import {
   isStopped,
@@ -36,6 +42,10 @@ const LostStartSchema = z.object({
   outputEnd: z.string().optional(),
 });
 export type LostStart = z.infer<typeof LostStartSchema>;
+
+export function isEndOfOutputCut({ outputEnd = "" }: Pick<LostStart, "outputEnd">): boolean {
+  return Buffer.byteLength(outputEnd) >= LONGEST_OUTPUT_END_BYTES;
+}
 
 const OwnExitSchema = z.object({ start: z.string().optional(), exitCode: z.number() });
 

@@ -1,3 +1,4 @@
+import { type LostStartKeptByJob, takeLostStartFromJob } from "../agent/lost-start.ts";
 import type { EffectRef, RunEnding, RunReport } from "../agent/run-contract.ts";
 import type { LeftByWork } from "../agent/work.ts";
 import { RoundCutShort } from "../gates/gate-runner.ts";
@@ -67,6 +68,7 @@ export type LeftRunning = {
   readonly start: string;
   readonly count: number;
   isRunning: boolean;
+  lost?: LostStartKeptByJob;
   whyItCannotBeEnded?: string;
 };
 
@@ -86,12 +88,19 @@ function endUnlessItCannotBeEnded(left: LeftRunning): void {
   if (left.whyItCannotBeEnded === undefined) left.isRunning = false;
 }
 
-function tellWhatWasLeft({ work, start, count, isRunning, whyItCannotBeEnded }: LeftRunning): LeftByWork[] {
+function tellWhatWasLeft(left: LeftRunning): LeftByWork[] {
+  const { work, start, count, isRunning, lost, whyItCannotBeEnded } = left;
   if (isRunning && whyItCannotBeEnded !== undefined) {
     const why = `What ${nameOfWork(work)} left may still be running: ${whyItCannotBeEnded}`;
     return [{ kind: "failed", why }];
   }
-  return isRunning || work === undefined ? [] : [{ kind: "ended", work, start, count }];
+  if (isRunning || work === undefined) return [];
+  return [
+    ...(lost === undefined
+      ? []
+      : [{ kind: "lost" as const, work, start, lost: takeLostStartFromJob(lost, false) }]),
+    ...(count === 0 ? [] : [{ kind: "ended" as const, work, start, count }]),
+  ];
 }
 
 export class FakeProcessesLeft {
@@ -103,6 +112,10 @@ export class FakeProcessesLeft {
     const left = { work, count, start: `start ${this.starts} of ${nameOfWork(work)}`, isRunning: true };
     this.left.push(left);
     return left;
+  }
+
+  loseStart(work: Work, lost: LostStartKeptByJob, count = 0): LeftRunning {
+    return Object.assign(this.leave(work, count), { lost });
   }
 
   private leftByWork(work: Work): LeftRunning[] {

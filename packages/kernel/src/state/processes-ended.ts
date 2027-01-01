@@ -15,7 +15,7 @@ const workOfProcess = { work: z.enum(["run", "gates"]), effect: EffectIdSchema }
 
 export const ProcessesEndedSchema = z.object({ ...workOfProcess, count: z.number().int().positive() });
 
-const EndingOfLostStartSchema = z.discriminatedUnion("kind", [
+export const EndingOfLostStartSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("exit_code"), exitCode: z.number().int().nonnegative() }),
   z.object({
     kind: z.literal("signal"),

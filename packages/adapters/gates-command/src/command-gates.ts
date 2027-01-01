@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   type EffectRef,
   type EndingOfRound,
@@ -24,7 +24,6 @@ import {
   foldersIn,
   foldersOfJobsUnderWay,
   isUnderWay,
-  type LeftByEndedJob,
   letOwnerRemoveFolder,
   OUTPUT_FILE,
   processesEndedAfterJobs,
@@ -32,7 +31,6 @@ import {
   stopMarkOf,
   TemporaryFolderRefused,
 } from "@boros/jobs";
-import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import {
   endEveryGateOfRound,
   endGateNoLongerAsked,
@@ -60,6 +58,8 @@ import {
 import { doesProbeWorkIn, PROBE } from "./gate-probe.ts";
 import { tellTimeOfGate } from "./gate-times.ts";
 import { variablesOfBorosNamed } from "./gate-variables.ts";
+import { nameRoundOfFolder, tellWhatGateLeft } from "./left-by-gates.ts";
+import { describeGateWithoutAnswer, type JobOfRound, runGateTellingItsLoss } from "./lost-gate.ts";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
@@ -107,12 +107,17 @@ export type GateOptions = {
 };
 
 type JobForGate = {
+  readonly called: string;
   readonly request: GateRequest;
   readonly gate: GateOfRound;
   readonly dir: string;
   readonly command: Pick<ExecSpec, "program" | "args" | "timeoutMs">;
   readonly hold: ExecWrapper | undefined;
 };
+
+function jobInItsRound({ called, request, dir }: JobForGate): JobOfRound {
+  return { called, round: request.ref, dir };
+}
 
 export class CommandGates implements GateRunner {
   private readonly evidenceDir: string;
@@ -164,6 +169,10 @@ export class CommandGates implements GateRunner {
     }
   }
 
+  private runTellingLoss(job: JobForGate): Promise<ExecResult | undefined> {
+    return runGateTellingItsLoss(jobInItsRound(job), this.options.troubles, () => this.runForGate(job));
+  }
+
   private async runForGate(job: JobForGate): Promise<ExecResult | undefined> {
     const { request, gate, dir, command, hold } = job;
     mkdirSync(dir, { recursive: true });
@@ -194,15 +203,14 @@ export class CommandGates implements GateRunner {
     const { gate, dir } = job;
     let result: ExecResult | undefined;
     try {
-      result = await this.runForGate(job);
+      result = await this.runTellingLoss(job);
     } catch (failure) {
       if (failure instanceof TemporaryFolderRefused || !existsSync(stopMarkOf(dirname(dir)))) throw failure;
       throw new RoundCutShort(
         `The round was stopped before the gate ${gate.name} started. Its folder is ${dir}.`,
       );
     }
-    if (!result)
-      throw new RoundCutShort(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
+    if (!result) throw new RoundCutShort(await describeGateWithoutAnswer(jobInItsRound(job)));
     return result;
   }
 
@@ -221,7 +229,8 @@ export class CommandGates implements GateRunner {
       refuseToStartOnceGivenUp(gate, isGivenUp);
       const command = { program, args, timeoutMs: gate.timeoutMs };
       const runGate = async () => {
-        const result = await this.runGateOfRound({ request, gate, dir, command, hold });
+        const called = `gate ${gate.name}`;
+        const result = await this.runGateOfRound({ called, request, gate, dir, command, hold });
         times.push(tellTimeOfGate(gate, indexInRound, result));
         return result;
       };
@@ -233,7 +242,8 @@ export class CommandGates implements GateRunner {
 
   private async doesProbeWork(request: GateRequest, gate: GateOfRound, dir: string): Promise<boolean> {
     const hold = this.options.wrap?.(request);
-    return doesProbeWorkIn(dir, gate, () => this.runForGate({ request, gate, dir, command: PROBE, hold }));
+    const probe = { called: `probe for the gate ${gate.name}`, request, gate, dir, command: PROBE, hold };
+    return doesProbeWorkIn(jobInItsRound(probe), () => this.runTellingLoss(probe));
   }
 
   async evidenceOfFailedGate(
@@ -281,38 +291,16 @@ export class CommandGates implements GateRunner {
   async underWay(): Promise<EffectRef[]> {
     const gates = await foldersOfJobsUnderWay(this.evidenceDir, GATE_DEPTH);
     const rounds = new Set(gates.map((gate) => dirname(gate)));
-    return [...rounds].flatMap((round) => this.roundsNamedByFolder(round));
-  }
-
-  private roundsNamedByFolder(folder: string): EffectRef[] {
-    const [streamName, roundName] = relative(this.evidenceDir, folder).split(sep);
-    const stream = StreamIdSchema.safeParse(streamName);
-    const id = EffectIdSchema.safeParse(roundName);
-    return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
-  }
-
-  private tellWhatGateLeft(left: LeftByEndedJob): LeftByWork[] {
-    const { folder } = left;
-    if (left.kind === "failed")
-      return [
-        { kind: "failed", why: `What ended gates left in ${folder} may still be running: ${left.why}` },
-      ];
-    const start = `${relative(this.evidenceDir, folder)}:${left.start}`;
-    return this.roundsNamedByFolder(folder).map((ref) => ({
-      kind: "ended",
-      work: { kind: "gates", ref },
-      start,
-      count: left.count,
-    }));
+    return [...rounds].flatMap((round) => nameRoundOfFolder(this.evidenceDir, round));
   }
 
   async endProcessesLeftByEndedRounds(): Promise<LeftByWork[]> {
     const left = await endProcessesLeftByEndedJobs(this.evidenceDir, GATE_DEPTH);
-    return left.flatMap((each) => this.tellWhatGateLeft(each));
+    return left.flatMap((each) => tellWhatGateLeft(this.evidenceDir, each));
   }
 
   async processesEndedAfterRound(round: EffectRef): Promise<LeftByWork[]> {
     const left = await processesEndedAfterJobs(this.folderOf(round), GATE_DEPTH_IN_ITS_ROUND);
-    return left.flatMap((each) => this.tellWhatGateLeft(each));
+    return left.flatMap((each) => tellWhatGateLeft(this.evidenceDir, each));
   }
 }

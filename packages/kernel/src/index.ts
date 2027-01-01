@@ -131,7 +131,6 @@ export { changedPathsOutsideStep, MAX_NAMED_OUTSIDE_PATHS, type Outside } from "
 export { type UnnoticedChanges, UnnoticedChangesSchema } from "./plan/unnoticed.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export type { Forecast, MergedStream } from "./policy/forecast.ts";
-export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
 export { type Opening, policyOfStream, type StartConditions } from "./policy/request.ts";
@@ -274,6 +273,7 @@ export {
 } from "./state/evolution.ts";
 export { holdOn, movedAfter, rememberLatestHold, type Start } from "./state/held.ts";
 export { hasAnythingMoved, type Moved } from "./state/movement.ts";
+export { EndingOfLostStartSchema, MAX_LOST_OUTPUT_END_CHARS } from "./state/processes-ended.ts";
 export { canGoOnPastForecast } from "./state/progress.ts";
 export { type NamedLine, readLinesNamedInRefusal } from "./state/refused-lines.ts";
 export {

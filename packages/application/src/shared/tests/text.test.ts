@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  durationShown,
   keepFirstTextsThatFit,
   keepVisibleTextOfEveryLine,
   splitIntoVisibleLines,
@@ -19,6 +20,18 @@ describe("the first texts that fit in a room", () => {
 
   it("are none of none", () => {
     expect(keepFirstTextsThatFit([], ", ", 0)).toEqual([]);
+  });
+});
+
+describe("how long something took, as a person reads it", () => {
+  it.each([
+    [400, "0s"],
+    [59_499, "59s"],
+    [59_500, "1m 0s"],
+    [61_000, "1m 1s"],
+    [3_422_250, "57m 2s"],
+  ])("is in whole seconds, and in minutes from the first one on: %i ms", (ms, shown) => {
+    expect(durationShown(ms)).toBe(shown);
   });
 });
 

@@ -112,6 +112,7 @@ describeUnderWay("the runs in processes and the gates as commands, as the cli wi
     },
     startThatLeavesProcess: (work) => left.startThatLeavesProcess(work),
     killWithNobodyWaiting: (work) => left.killWithNobodyWaiting(work),
+    loseStartThatPrintsKey: (work, way) => left.loseStartThatPrintsKey(work, way),
     startProcessOfNoJob: () => left.startProcessOfNoJob(),
     makeImpossibleToEnd: (work) => left.makeImpossibleToEnd(work),
     leaveFromTwoGatesAndProbe: (round) => left.leaveFromTwoGatesAndProbe(round),

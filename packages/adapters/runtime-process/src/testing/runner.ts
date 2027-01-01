@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "../run-as-job.ts";
 import { actInTemporaryFolder } from "./temporary-words.ts";
+
+const EXIT_CODE_OF_RUNNER_THAT_EXITS = 7;
 
 const SLEEPER = ["-e", "setTimeout(() => {}, 60000)"];
 
@@ -22,6 +24,8 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
   if (word === "hang") await sleep(60_000);
   if (word === "obey" || word === "refused")
     await sleep(60_000, undefined, { signal: stop }).catch(() => undefined);
+  if (word === "print") writeSync(process.stdout.fd, readFileSync(inWorkspace("words.txt")));
+  if (word === "exit") process.exit(EXIT_CODE_OF_RUNNER_THAT_EXITS);
   if (word === "crash") throw new Error("the vendor is down");
   if (word === "die") process.kill(process.pid, "SIGKILL");
 }

@@ -1,6 +1,6 @@
-import { oneLine } from "@boros/application";
+import { durationShown, oneLine } from "@boros/application";
 import { type RunUsage, totalTokens } from "@boros/kernel";
-import { costShown, durationShown, tokensShown } from "../shared/format.ts";
+import { costShown, tokensShown } from "../shared/format.ts";
 
 export function consumptionShown(usage: RunUsage): string {
   const tokens = `${tokensShown(totalTokens(usage))} tokens`;

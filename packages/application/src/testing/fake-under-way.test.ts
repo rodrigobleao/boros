@@ -1,7 +1,13 @@
+import type { LostStartKeptByJob } from "../agent/lost-start.ts";
 import type { GateRequest, Work } from "../ports.ts";
 import { GateSpecSchema } from "../project/project.ts";
 import { FakeWorld } from "./fakes.ts";
-import type { ProcessLeftRunning } from "./left-by-work-contract.ts";
+import {
+  EXIT_CODE_OF_LOST_START,
+  type ProcessLeftRunning,
+  type WayToLoseStart,
+} from "./left-by-work-contract.ts";
+import { TEXT_WITH_KEY } from "./printed-keys.ts";
 import { until } from "./requests.ts";
 import { runRequest } from "./runtime-contract.ts";
 import { describeUnderWay } from "./under-way-contract.ts";
@@ -10,6 +16,12 @@ import type { LeftRunning } from "./work-outside.ts";
 function processOf(left: Pick<LeftRunning, "isRunning">): ProcessLeftRunning {
   return { isRunning: () => left.isRunning, untilGone: () => until(() => !left.isRunning) };
 }
+
+const ENDING_OF_EACH_WAY: Readonly<Record<WayToLoseStart, LostStartKeptByJob["ending"]>> = {
+  exits_with_code: { kind: "exit_code", exitCode: EXIT_CODE_OF_LOST_START },
+  killed_by_signal: { kind: "signal", signal: "SIGKILL" },
+  ends_with_no_boros: { kind: "not_known" },
+};
 
 const TWO_GATES = ["lint", "tests"].map((name) => GateSpecSchema.parse({ name, command: [name] }));
 
@@ -70,6 +82,16 @@ describeUnderWay("the world in memory", () => {
     },
     async killWithNobodyWaiting(work) {
       world.left = world.left.filter((each) => each !== work);
+      const left = leftBy.get(work);
+      if (left !== undefined) left.lost = { ending: { kind: "not_known" } };
+    },
+    async loseStartThatPrintsKey(work, way) {
+      const life = { lastAliveAtMs: 1_800_000_000_000, ranForMs: 3_422_250 };
+      world.processesLeft.loseStart(work, {
+        ending: ENDING_OF_EACH_WAY[way],
+        ...life,
+        outputEnd: TEXT_WITH_KEY,
+      });
     },
     startProcessOfNoJob: async () => processOf({ isRunning: true }),
     async makeImpossibleToEnd(work) {

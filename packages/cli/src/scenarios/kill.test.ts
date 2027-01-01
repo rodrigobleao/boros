@@ -13,6 +13,7 @@ import {
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "../testing/installation.ts";
+import { describeLossWithTimesHidden, HOW_NOT_KNOWN, hideTimesOfLoss } from "../testing/words-of-loss.ts";
 
 const TIMEOUT_MS = 60_000;
 const BOROS = join(import.meta.dirname, "..", "..", "bin", "boros.mjs");
@@ -234,9 +235,8 @@ describe("the stop command", () => {
       const runs = join(realpathSync(installed.folder), "data", "runs", "slow");
       const run = readdirSync(runs).join();
       const again = boros("run", ...withProject);
-      expect(again.stderr).toBe(
-        `boros: The run ${run} of the stream slow was lost without a report, and is started again. Its folder is ${join(runs, run)}.\n`,
-      );
+      const told = describeLossWithTimesHidden(run, "slow", "boros ended its process", join(runs, run));
+      expect(hideTimesOfLoss(again.stderr)).toBe(told);
       expect(again.stdout).toMatch(/^slow {2}merged at [0-9a-f]{10} {2}\(1 session, /);
     },
     TIMEOUT_MS,
@@ -267,7 +267,7 @@ const KILLS = [
       process.kill(run, "SIGKILL");
       // Two folders would be joined into a name that the line below does not match.
       const folder = runsOf("books").join();
-      return `boros: The run ${basename(folder)} of the stream books was lost without a report, and is started again. Its folder is ${folder}.\n`;
+      return describeLossWithTimesHidden(basename(folder), "books", HOW_NOT_KNOWN, folder);
     },
   },
   {
@@ -296,7 +296,7 @@ describe("the boros process, killed for real", () => {
       const expectedError = await kill(doomed, once(doomed, "exit"));
 
       const survivor = boros("run", ...withProject);
-      expect(survivor.stderr).toBe(expectedError);
+      expect(hideTimesOfLoss(survivor.stderr)).toBe(expectedError);
       expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d sessions, .+50\.00\n$/);
       expect(await subjectsOf(installed.project.repository, "main")).toEqual(DELIVERED);
       expect(await fileAt(installed.project.repository, "main", "model.txt")).toBe("a book");

@@ -30,7 +30,8 @@ vi.mock("node:timers/promises", async () => ({
 const LONG_AGO = new Date(0);
 
 const job = jobOnMachineInMemory();
-const endAll = (depth = 1) => endProcessesLeftByEndedJobs(job.root, depth);
+const endAll = async (depth = 1) =>
+  (await endProcessesLeftByEndedJobs(job.root, depth)).filter(({ kind }) => kind !== "lost");
 
 describe("what is left alone while the rest is ended", () => {
   it("is a job that runs and one that is starting, with everything they started", async () => {

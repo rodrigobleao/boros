@@ -60,7 +60,11 @@ export {
   runsOfInterviewsIn,
   SHOP_OF_INTERVIEWS,
 } from "./kept-interviews.ts";
-export type { ProcessLeftRunning } from "./left-by-work-contract.ts";
+export {
+  EXIT_CODE_OF_LOST_START,
+  type ProcessLeftRunning,
+  type WayToLoseStart,
+} from "./left-by-work-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { DRAIN_ENDED_NOTICE, MERGED_NOTICE, PARKED_NOTICE, QUEUE_STOP_NOTICE } from "./notices.ts";
 export { type Delivery, describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";

@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectConfigSchema } from "@boros/application";
+import { durationShown, ProjectConfigSchema } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { compose } from "../../commands/compose.ts";
-import { costShown, durationShown, tokensShown, usageShown } from "../../shared/format.ts";
+import { costShown, tokensShown, usageShown } from "../../shared/format.ts";
 import {
   deniedOnThisMachine,
   foldersRelativePathsStartIn,

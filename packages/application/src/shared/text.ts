@@ -1,4 +1,10 @@
-import { type Instant, MAX_OWN_REQUEST_CHARS, TARGET_OWN_REQUEST_CHARS } from "@boros/kernel";
+import {
+  type Instant,
+  MAX_OWN_REQUEST_CHARS,
+  MS_PER_SECOND,
+  SECONDS_PER_MINUTE,
+  TARGET_OWN_REQUEST_CHARS,
+} from "@boros/kernel";
 import { z } from "zod";
 
 export const OWN_STREAM_PREFIX = "improve-";
@@ -60,6 +66,12 @@ export function keepVisibleTextOfEveryLine(text: string): string {
 
 export function writeInstantAsDate(instant: Instant): string {
   return z.coerce.date().parse(instant).toISOString();
+}
+
+export function durationShown(ms: number): string {
+  const seconds = Math.round(ms / MS_PER_SECOND);
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
+  return minutes === 0 ? `${seconds}s` : `${minutes}m ${seconds % SECONDS_PER_MINUTE}s`;
 }
 
 export function countWithNoun(count: number, thing: string): string {

@@ -13,6 +13,7 @@ import {
   type TestInstallation,
 } from "../testing/installation.ts";
 import { PID_FILE_VARIABLE } from "../testing/pid-file-variable.ts";
+import { describeLossWithTimesHidden, HOW_NOT_KNOWN, hideTimesOfLoss } from "../testing/words-of-loss.ts";
 
 const TIMEOUT_MS = 60_000;
 const BOROS = join(import.meta.dirname, "..", "..", "bin", "boros.mjs");
@@ -97,7 +98,7 @@ const saidOfProcesses = (history: string) =>
 
 describe("a process in a group of its own, deaf to the signal to end, of a run that died after its boros", () => {
   it(
-    "is ended by the boros that starts again, which leaves one of no job alone, and the history says how many, also after a third start",
+    "is ended by the boros that starts again, which leaves one of no job alone, and the history says how the run was lost and how many it left, also after a third start",
     async () => {
       expect(boros("submit", "books.json").stdout).toBe("books  accepted\n");
       const { run, left } = await killBorosThenItsRun();
@@ -109,14 +110,17 @@ describe("a process in a group of its own, deaf to the signal to end, of a run t
       const again = boros("run");
 
       const folder = join(installed.dataDir, RUNS_FOLDER, "books", run);
-      expect(again.stderr).toBe(
-        `boros: The run ${run} of the stream books was lost without a report, and is started again. Its folder is ${folder}.\n`,
+      expect(hideTimesOfLoss(again.stderr)).toBe(
+        describeLossWithTimesHidden(run, "books", HOW_NOT_KNOWN, folder),
       );
       expect(again.stdout).toMatch(/^books {2}merged at /);
       await waitUntilGone(left);
       expect(await startOf(ofNoJob)).toBeDefined();
       const history = historyOfBooks();
-      expect(saidOfProcesses(history)).toEqual([`1 process left by the run ${run} was ended`]);
+      expect(saidOfProcesses(hideTimesOfLoss(history))).toEqual([
+        `a start of the run ${run} was lost: ${HOW_NOT_KNOWN}, last alive at <instant>, had run for <time>`,
+        `1 process left by the run ${run} was ended`,
+      ]);
 
       expect(boros("run").status).toBe(EXIT_OK);
       expect(historyOfBooks()).toBe(history);

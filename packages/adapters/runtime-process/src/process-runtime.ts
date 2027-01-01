@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import {
   type AgentRuntime,
+  describeLossInFolder,
   type EffectRef,
   type LeftByWork,
   type RunReport,
@@ -10,11 +11,14 @@ import {
   type SubjectOfTrouble,
   subjectThatEnded,
   type Troubles,
+  takeLostStartFromJob,
 } from "@boros/application";
 import {
   endJobForNow,
   endProcessesLeftByEndedJobs,
+  findLastStartIfLost,
   foldersOfJobsUnderWay,
+  isEndOfOutputCut,
   type JobCommand,
   type JobEnd,
   type LeftByEndedJob,
@@ -43,12 +47,17 @@ function reportLeftByEndedRun(result: unknown, dir: string): RunReport {
   );
 }
 
+async function findLossOfRun(dir: string) {
+  const lost = await findLastStartIfLost(dir);
+  return lost && takeLostStartFromJob(lost, isEndOfOutputCut(lost));
+}
+
 function subjectOfLostRun(run: EffectRef): SubjectOfTrouble {
   return subjectThatEnded(`the run ${run.id} of the stream ${run.stream}`);
 }
 
-function describeRunLostWithoutReport(run: EffectRef, dir: string): string {
-  return `The run ${run.id} of the stream ${run.stream} was lost without a report, and is started again. Its folder is ${dir}.`;
+function nameLossOfRun({ id, stream }: EffectRef): string {
+  return `The run ${id} of the stream ${stream} was lost without a report, and is started again`;
 }
 
 export class ProcessRuntime implements AgentRuntime {
@@ -83,8 +92,11 @@ export class ProcessRuntime implements AgentRuntime {
   async resume(run: EffectRef): Promise<RunReport | undefined> {
     const end = await this.waitUntilRunLeftNothing(run);
     if (end.state === "ended") return reportLeftByEndedRun(end.result, this.folderOfRun(run));
-    if (end.state === "lost")
-      this.troubles?.tell(subjectOfLostRun(run), [describeRunLostWithoutReport(run, this.folderOfRun(run))]);
+    if (end.state === "lost") {
+      const dir = this.folderOfRun(run);
+      const words = describeLossInFolder(nameLossOfRun(run), dir, await findLossOfRun(dir));
+      this.troubles?.tell(subjectOfLostRun(run), [words.withWhatItPrinted]);
+    }
     return undefined;
   }
 
@@ -115,12 +127,11 @@ export class ProcessRuntime implements AgentRuntime {
     if (left.kind === "failed")
       return [{ kind: "failed", why: `What ended runs left in ${folder} may still be running: ${left.why}` }];
     const start = `${relative(this.runsDir, folder)}:${left.start}`;
-    return this.runsNamedByFolder(folder).map((ref) => ({
-      kind: "ended",
-      work: { kind: "run", ref },
-      start,
-      count: left.count,
-    }));
+    const fact =
+      left.kind === "ended"
+        ? { kind: left.kind, count: left.count }
+        : { kind: left.kind, lost: takeLostStartFromJob(left.lost, isEndOfOutputCut(left.lost)) };
+    return this.runsNamedByFolder(folder).map((ref) => ({ ...fact, work: { kind: "run", ref }, start }));
   }
 
   async endProcessesLeftByEndedRuns(): Promise<LeftByWork[]> {
@@ -139,7 +150,10 @@ export class ProcessRuntime implements AgentRuntime {
     writeRequestAllAtOnce(join(dir, REQUEST_FILE), request);
     await startRunInOwnTemporaryFolder(this.describeFolder(request.run), this.runner(dir));
     const end = await this.waitUntilRunLeftNothing(request.run);
-    if (end.state !== "ended") throw new Error(`The run ended without a report. Its folder is ${dir}.`);
+    if (end.state !== "ended")
+      throw new Error(
+        describeLossInFolder("The run ended without a report", dir, await findLossOfRun(dir)).howItEnded,
+      );
     this.troubles?.tell(subjectOfLostRun(request.run), []);
     return reportLeftByEndedRun(end.result, dir);
   }

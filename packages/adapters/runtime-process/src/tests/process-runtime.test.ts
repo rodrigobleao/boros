@@ -129,6 +129,11 @@ describe("a run whose runtime fails", () => {
   });
 });
 
+const withoutTimes = (words: string) =>
+  words
+    .replace(/last alive at \S+Z,/, "last alive at <instant>,")
+    .replace(/had run for (?:less than 1s|\d+s)\./, "had run for <time>.");
+
 describe("a run whose process is killed", () => {
   it("leaves no report: boros is told so, finds nothing to pick up, and may start it again", async () => {
     const request = asked("count die");
@@ -154,13 +159,14 @@ describe("a run that was lost", () => {
     expect(await telling.resume(request.run)).toBeUndefined();
     expect(await telling.resume(request.run)).toBeUndefined();
 
-    const told = {
-      about: `the run ${id} of the stream ${stream}`,
-      wrong: [
-        `The run ${id} of the stream ${stream} was lost without a report, and is started again. Its folder is ${telling.folderOfRun(request.run)}.`,
-      ],
-    };
-    expect(troubles.told).toEqual([told, told]);
+    const [first, second, ...others] = troubles.told;
+    expect(others).toEqual([]);
+    expect(second).toEqual(first);
+    const told = { ...first, about: `the run ${id} of the stream ${stream}` };
+    expect(first).toEqual(told);
+    expect(told.wrong?.map(withoutTimes)).toEqual([
+      `The run ${id} of the stream ${stream} was lost without a report, and is started again: its process was ended by the signal SIGKILL, last alive at <instant>, had run for <time>. Its folder is ${telling.folderOfRun(request.run)}.`,
+    ]);
     expect(troubles.kindOfEachSubject.get(told.about)).toBe("ended");
     expect(troubles.ofRuntimes).toEqual([]);
   });

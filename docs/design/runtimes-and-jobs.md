@@ -147,16 +147,19 @@ The jobs:
   It ends what a job left as above only when these lists show that it left something, after it looked once more whether that job is starting or running.
   A lost job that left nothing has its leader looked at once more and then its ending noted as complete, so that it costs no pause when it is asked about again.
   It answers, for each start that had processes ended, now or by an earlier ending, the folder, the id of the start and how many there were.
+  Before them it answers, for each folder, every record of a lost start that the folder keeps, as told below; when one of the two files cannot be read, the other is still answered.
   A job whose processes do not end, or whose folder cannot be read, is answered with its folder and why, keeps no other from being ended, and is tried again by the next call.
   So is a job that is over and started one under the same root that is still under way: what the inner one started belongs to both, and nothing of a job under way is ended.
   So is a machine that cannot be listed after those few looks, with the root in the place of the folder: what was ended before is still answered.
 - `processesEndedAfterJobs`, in the same file, answers the same from the folders under a root alone: it ends nothing and lists nothing of the machine.
 - The two adapters put both behind the port `UnderWay`, and `underWayOf` (`packages/cli/src/commands/compose.ts`) joins them in one list.
   The process runtime answers a run for its own job, and the gates adapter answers a round for each of its gates and probes.
+  Both take the record of a lost start as the log takes it, without its keys (`takeLostStartFromJob`), which needs to know whether the text was cut at its start: `isEndOfOutputCut` says so when it fills `LONGEST_OUTPUT_END_BYTES`.
   The text that names a start is the folder under the root and the id of the start, since every start of an older boros has the same empty id.
   A folder whose names are no stream and effect has its processes ended too, and is answered for nobody; what could not be ended is answered with the folder, whatever its names.
 - The file `lost.json` of the folder keeps one record for each start that is gone without a result, known by the id of that start: how its process ended, when it was last alive, how long it had run by then, and the end of what it printed (`packages/jobs/src/lost-starts.ts`).
   `lostStartsOfFolder` answers these records in the order in which they were kept, and the last start too when it is lost and has no record yet.
+  `findLastStartIfLost` answers only the last start, and nothing when it is not lost or was told to stop: the adapters take the words of a trouble and of a failure from it.
   A job that left a result, or that was told to stop for good by its own mark or by the one it shares, has none.
 - How a process ended is an exit code, a signal, `ended_by_boros` or `not_known`.
   The boros that started the job hears the exit and keeps the record at once (`exits-heard.ts`), and whoever looks at the folder in that boros before the exit was heard waits for it.

@@ -27,7 +27,8 @@ vi.mock("node:timers/promises", async () => ({
 }));
 
 const job = jobOnMachineInMemory();
-const endAll = () => endProcessesLeftByEndedJobs(job.root, 1);
+const endAll = async () =>
+  (await endProcessesLeftByEndedJobs(job.root, 1)).filter(({ kind }) => kind !== "lost");
 const filesOfJob = () => readdirSync(job.dir).toSorted();
 const longPauses = () => sleep.mock.calls.filter(([ms]) => ms === PAUSE_BEFORE_SECOND_LOOK_MS).length;
 

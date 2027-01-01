@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync, writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { VendorRuntime } from "@boros/application";
 import { startStubbornNodeScript } from "@boros/jobs/testing";
 import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "@boros/runtime-process";
 import { COUNT_FILE_VARIABLE } from "./count-file-variable.ts";
+import { EXIT_CODE_OF_RUN_VARIABLE, OWN_PID_FILE_VARIABLE, WORDS_OF_RUN_VARIABLE } from "./loss-variables.ts";
 import { PID_FILE_VARIABLE } from "./pid-file-variable.ts";
 
 /**
@@ -19,6 +20,14 @@ const LASTING_MS = 10 * MS_PER_MINUTE;
 /** A run that was told to stop has nothing to finish, so it is given little time to say so. */
 const GRACE_MS = 500;
 
+function printWordsAndExitIfAsked(environment: Readonly<Record<string, string>>): void {
+  writeSync(process.stdout.fd, environment[WORDS_OF_RUN_VARIABLE] ?? "");
+  const exitCode = environment[EXIT_CODE_OF_RUN_VARIABLE];
+  if (exitCode !== undefined) process.exit(Number(exitCode));
+  const ownPidFile = environment[OWN_PID_FILE_VARIABLE];
+  if (ownPidFile !== undefined) writeFileSync(ownPidFile, `${process.pid}\n`);
+}
+
 const lasting: VendorRuntime = {
   async start({ environment }, stop) {
     const countFile = environment[COUNT_FILE_VARIABLE];
@@ -26,6 +35,7 @@ const lasting: VendorRuntime = {
       appendFileSync(countFile, "x");
       return { ending: { kind: "answered", answer: "done" }, usage: NO_USAGE };
     }
+    printWordsAndExitIfAsked(environment);
     const pidFile = environment[PID_FILE_VARIABLE];
     if (pidFile !== undefined)
       spawn(process.execPath, ["-e", startStubbornNodeScript(pidFile)], { stdio: "ignore" });

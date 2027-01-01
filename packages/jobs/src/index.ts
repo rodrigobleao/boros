@@ -32,8 +32,8 @@ export {
   processesEndedAfterJobs,
 } from "./left-by-ended-jobs.ts";
 export { lookUpStartAFewTimes as startOf } from "./looks-again.ts";
-export type { LostStart } from "./lost-starts.ts";
-export { lostStartsOfFolder } from "./lost-starts-of-folder.ts";
+export { isEndOfOutputCut, type LostStart } from "./lost-starts.ts";
+export { findLastStartIfLost, lostStartsOfFolder } from "./lost-starts-of-folder.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export {
   findPlaceHeldForPath,

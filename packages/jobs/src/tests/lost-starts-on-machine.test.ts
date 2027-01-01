@@ -99,7 +99,8 @@ describe("a lost start of a real job", () => {
     const told = await lostStartsOfFolder(dir);
     expect(told).toEqual(lostWith({ kind: "not_known" }));
 
-    expect(await endProcessesLeftByEndedJobs(root, 1)).toEqual([]);
+    const answered = told.map((lost) => ({ kind: "lost", folder: dir, start: lost.start, lost }));
+    expect(await endProcessesLeftByEndedJobs(root, 1)).toEqual(answered);
     expect(lostStartsWrittenIn(dir)).toEqual(told);
   });
 });

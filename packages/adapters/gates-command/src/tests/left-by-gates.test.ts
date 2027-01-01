@@ -1,7 +1,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EffectRef } from "@boros/application";
-import { leaveFolderOfEndedJob, makeEndingsUnreadable } from "@boros/jobs/testing";
+import { PRINTED_KEY, TEXT_WITH_KEY, TEXT_WITH_MARK } from "@boros/application/testing";
+import { leaveFolderOfEndedJob, leaveFolderOfLostJob, makeEndingsUnreadable } from "@boros/jobs/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommandGates } from "../command-gates.ts";
 import { gateOfNode, makeTemporaryFolder, roundOfGates } from "../testing/rounds-of-gates.ts";
@@ -13,6 +14,8 @@ beforeEach(() => {
   evidence = join(folder, "evidence");
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+const LONGEST_OUTPUT_END_BYTES = 4 * 1024;
 
 const startedAgain = () => new CommandGates(evidence, { slowestPollMs: 50 });
 
@@ -53,6 +56,39 @@ describe("the processes that were ended after gates", () => {
     expect(toldOfFirst).toEqual(expect.arrayContaining(ofFirst));
     expect(await startedAgain().processesEndedAfterRound(second())).toEqual(ofSecond);
     expect(await startedAgain().processesEndedAfterRound(roundOfGates(folder, [], "never").ref)).toEqual([]);
+  });
+
+  it("are told beside each start of a gate that was lost, with what it printed but for its keys, also once the gate was asked something else", async () => {
+    const asked = roundOfGates(folder, [gateOfNode("0")]);
+    const gate = join(startedAgain().folderOf(asked.ref), "1-tests");
+    leaveFolderOfEndedJob(gate, "5f0c", 2);
+    leaveFolderOfLostJob(gate, {
+      start: "77dd",
+      ending: { kind: "signal", signal: "SIGKILL" },
+      ranForMs: 40,
+      outputEnd: TEXT_WITH_KEY,
+    });
+    const lost = {
+      kind: "lost",
+      work: { kind: "gates", ref: asked.ref },
+      start: "stream-1/round-1/1-tests:77dd",
+      lost: { ending: { kind: "signal", signal: "SIGKILL" }, ranForMs: 40, outputEnd: TEXT_WITH_MARK },
+    };
+    const told = [lost, endedAfter(asked.ref, "stream-1/round-1/1-tests:5f0c", 2)];
+    expect(await startedAgain().processesEndedAfterRound(asked.ref)).toEqual(told);
+    expect(await startedAgain().endProcessesLeftByEndedRounds()).toEqual(told);
+
+    expect(await startedAgain().runRound(asked)).toMatchObject({ kind: "passed" });
+    expect(await startedAgain().processesEndedAfterRound(asked.ref)).toEqual(told);
+  });
+
+  it("are told with no part of a key that was cut where the output that is kept begins", async () => {
+    const printed = `${PRINTED_KEY.slice(9)} was refused\n`;
+    const outputEnd = printed + ".".repeat(LONGEST_OUTPUT_END_BYTES - printed.length);
+    const lost = { start: "77dd", ending: { kind: "not_known" }, outputEnd } as const;
+    leaveFolderOfLostJob(join(evidence, "stream-1/round-1/1-lint"), lost);
+    const [told] = await startedAgain().processesEndedAfterRound(first());
+    expect(told).toMatchObject({ lost: { outputEnd: expect.stringMatching(/^ was refused\n\.+$/) } });
   });
 
   it("are told for nobody when the names of the folder are not a stream and a round", async () => {

@@ -6,6 +6,7 @@ import {
   Closing,
   type CommandResult,
   countWithNoun,
+  durationShown,
   gateRefusalBehindPark,
   giveUpLongWaitsOnClosing,
   listRedTrunksOf,
@@ -53,14 +54,7 @@ import { DailyReadings } from "../service/daily-readings.ts";
 import { takeDataFolderToWork } from "../service/data-folder-at-work.ts";
 import { ReadingsInTurn } from "../service/readings-in-turn.ts";
 import { startWakeTimer, Wakes } from "../service/wakes.ts";
-import {
-  costShown,
-  durationShown,
-  looksShown,
-  shortened,
-  tokensShown,
-  usageShown,
-} from "../shared/format.ts";
+import { costShown, looksShown, shortened, tokensShown, usageShown } from "../shared/format.ts";
 import { Readings } from "../shared/readings.ts";
 
 /**

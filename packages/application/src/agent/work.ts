@@ -1,6 +1,7 @@
 import { EffectIdSchema, isWaitingForLastWord } from "@boros/kernel";
 import { logOf } from "../log/log.ts";
 import type { Application, PendingEffect, Work, WorkTransaction } from "../ports.ts";
+import type { LostStartOfWork } from "./lost-start.ts";
 import type { EffectRef } from "./run-contract.ts";
 
 /** What starts the name of every run in which boros proposes work. No effect has a name like it. */
@@ -86,6 +87,7 @@ export async function stopStrays(app: Pick<Application, "store" | "underWay">): 
 
 export type LeftByWork =
   | { readonly kind: "ended"; readonly work: Work; readonly start: string; readonly count: number }
+  | { readonly kind: "lost"; readonly work: Work; readonly start: string; readonly lost: LostStartOfWork }
   | { readonly kind: "failed"; readonly why: string };
 
 export interface EnderOfWorkForNow {

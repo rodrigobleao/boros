@@ -1,6 +1,7 @@
 export { clipTo } from "./agent/ask-runtime.ts";
 export { Closing, giveUpLongWaitsOnClosing, type IsWaitGivenUp, WaitGivenUp } from "./agent/closing.ts";
 export { FILES_OF_EACH_BRIEF } from "./agent/files-of-briefs.ts";
+export { describeLossInFolder, describeLostStartInFull, takeLostStartFromJob } from "./agent/lost-start.ts";
 export { doPathsOverlap, foldPathName, listNamesOfPath } from "./agent/path-names.ts";
 export {
   type EffectRef,
@@ -33,20 +34,7 @@ export { describeWhyMendWentWhole } from "./briefs/failures-told.ts";
 export { type Candidate, CandidateRefused } from "./gates/candidate.ts";
 export { gateRefusalBehindPark } from "./gates/gate-refusal-behind-park.ts";
 export { refuseUnheldGateInContainer } from "./gates/gate-request.ts";
-export {
-  cutToFirstLinesOfGate,
-  type EndingOfGate,
-  type EndingOfRound,
-  type GateEvidence,
-  type GateOfRound,
-  type GateRunner,
-  MAX_FIRST_LINES_OF_GATE,
-  MAX_FIRST_LINES_OF_GATE_CHARS,
-  type OutcomeOfGateNotPassed,
-  PATCH_VARIABLE,
-  RoundCutShort,
-  type TimeOfGate,
-} from "./gates/gate-runner.ts";
+export * from "./gates/gate-runner.ts";
 export { keepLineOfRefusedLists, NO_LISTS_YET, readKeptLists } from "./gates/kept-refused-lists.ts";
 export {
   describeRedTrunkAsFirstTold,
@@ -292,6 +280,7 @@ export {
 } from "./shared/lines-that-hold-keys.ts";
 export {
   countWithNoun,
+  durationShown,
   oneLine,
   splitIntoVisibleLines,
   withoutTerminalSequences,

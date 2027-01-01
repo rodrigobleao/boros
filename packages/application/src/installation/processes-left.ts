@@ -1,4 +1,4 @@
-import { CommandIdSchema } from "@boros/kernel";
+import { CommandIdSchema, type StreamCommand } from "@boros/kernel";
 import { type LeftByWork, stopStrays, workOf } from "../agent/work.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { originOf } from "../log/history.ts";
@@ -14,28 +14,35 @@ type Teller = Pick<
   "store" | "underWay" | "troubles" | "clock" | "ids" | "policy" | "startConditions"
 >;
 
-type EndedAfterStart = Extract<LeftByWork, { readonly kind: "ended" }>;
+type ToldOfStart = Exclude<LeftByWork, { readonly kind: "failed" }>;
 
-function describeStartForCommandId({ work: { kind, ref }, start }: EndedAfterStart): string {
-  return JSON.stringify({ processesEndedAfter: kind, stream: ref.stream, effect: ref.id, start });
+const FACT_NAMED_IN_COMMAND_ID = { ended: "processesEndedAfter", lost: "startLostOf" } as const;
+
+function describeFactForCommandId({ kind, work, start }: ToldOfStart): string {
+  const { stream, id: effect } = work.ref;
+  return JSON.stringify({ [FACT_NAMED_IN_COMMAND_ID[kind]]: work.kind, stream, effect, start });
 }
 
-function tellStreamOfProcessesEnded(app: Teller, ended: EndedAfterStart): Promise<void> {
-  const { work, count } = ended;
-  const { stream, id: effect } = work.ref;
+function commandThatRecordsFact(told: ToldOfStart): StreamCommand {
+  const ofWork = { work: told.work.kind, effect: told.work.ref.id };
+  switch (told.kind) {
+    case "ended":
+      return { type: "RecordProcessesEnded", ...ofWork, count: told.count };
+    case "lost":
+      return { type: "RecordWorkStartLost", ...ofWork, ...told.lost };
+  }
+}
+
+function tellStreamOfItsStart(app: Teller, told: ToldOfStart): Promise<void> {
+  const { stream } = told.work.ref;
   return app.store.transaction(async (tx) => {
     const { history, state } = await logOf(tx, stream);
     const origin = originOf(history);
     // why: a stream whose log cannot be read rejects the command, which would be a duplicate once the log is mended; held by "is told to a stream whose log could not be read once that log is mended"
     if (origin === undefined || state.status === "inconsistent") return;
-    const id = CommandIdSchema.parse(app.ids.of(describeStartForCommandId(ended)));
+    const id = CommandIdSchema.parse(app.ids.of(describeFactForCommandId(told)));
     const meta = { ...systemCommandMeta(app, origin), id };
-    await handleCommand(app, tx, meta, stream, {
-      type: "RecordProcessesEnded",
-      work: work.kind,
-      effect,
-      count,
-    });
+    await handleCommand(app, tx, meta, stream, commandThatRecordsFact(told));
   });
 }
 
@@ -50,7 +57,7 @@ async function answerFailureAsLeft(asked: Promise<LeftByWork[]>): Promise<LeftBy
 
 async function tellWhatWasLeft(app: Teller, by: string, asked: Promise<LeftByWork[]>): Promise<void> {
   const left = await answerFailureAsLeft(asked);
-  for (const each of left) if (each.kind === "ended") await tellStreamOfProcessesEnded(app, each);
+  for (const each of left) if (each.kind !== "failed") await tellStreamOfItsStart(app, each);
   const wrong = left.flatMap((each) => (each.kind === "failed" ? [each.why] : []));
   app.troubles.tell(subjectThatEnded(`${TROUBLE_SUBJECT_OF_PROCESSES_LEFT} ${by}`), wrong);
 }

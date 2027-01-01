@@ -183,7 +183,8 @@ Each of these is a decision to take before boros works for people who do not tru
 - **What the service says of itself says something of the machine.**
   Whoever holds a token reads in `GET /v1/service` the version and the commit of boros, since when it serves, how much it works on, the bounds of its policy and the words of each trouble that is open.
   Those words may name a path of the machine, such as the folder of a run that was lost, and a project, a stream, a commit, a program or the address of a server, and they may quote what the system, git or a forge said, and what failed in boros as the API served a request.
-  The secret of a remote and the one of GitHub are kept out of them, as threats 26 and 30 say, and nothing looks into them for anything else that should not be said.
+  The trouble of a run or a gate that was lost quotes the end of what its process printed, which may be anything that an agent or a command of the project wrote: a line that holds a key of a known format is replaced by a mark that names the kind, and the rest of a key that was cut at the start of that text is dropped.
+  The secret of a remote and the one of GitHub are kept out of them, as threats 26 and 30 say, and nothing else looks into them for what should not be said.
   They are given whole: `boros status` and `boros service status` take out what commands a terminal, and another client of the API does that by itself.
 
 - **A change that weakens its own checks is caught by a reader, not by a proof.**

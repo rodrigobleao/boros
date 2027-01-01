@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { LeftByWork } from "../agent/work.ts";
 import type { UnderWay, Work } from "../ports.ts";
+import { TEXT_WITH_MARK } from "./printed-keys.ts";
 
 export type ProcessLeftRunning = {
   isRunning(): boolean | Promise<boolean>;
   untilGone(): Promise<void>;
 };
+
+export type WayToLoseStart = "exits_with_code" | "killed_by_signal" | "ends_with_no_boros";
+
+export const EXIT_CODE_OF_LOST_START = 1;
 
 export type WorkThatLeavesProcesses = {
   readonly underWay: UnderWay;
@@ -13,6 +18,7 @@ export type WorkThatLeavesProcesses = {
   again(): UnderWay | Promise<UnderWay>;
   startThatLeavesProcess(work: Work): Promise<ProcessLeftRunning>;
   killWithNobodyWaiting(work: Work): Promise<void>;
+  loseStartThatPrintsKey(work: Work, way: WayToLoseStart): Promise<void>;
   startProcessOfNoJob(): Promise<ProcessLeftRunning>;
   makeImpossibleToEnd(work: Work): Promise<void>;
   leaveFromTwoGatesAndProbe(round: Work): Promise<void>;
@@ -34,8 +40,20 @@ const JOBS_OF_TWO_GATES_AND_PROBE = 3;
 
 const oneEndedAfter = (work: Work) => ({ kind: "ended", work, start: expect.any(String), count: 1 });
 
+const oneLostAfter = (work: Work, facts: object) => ({
+  kind: "lost",
+  work,
+  start: expect.any(String),
+  lost: expect.objectContaining(facts),
+});
+
+const leftByDeath = (work: Work) => [
+  oneLostAfter(work, { ending: { kind: "not_known" } }),
+  oneEndedAfter(work),
+];
+
 const startsOf = (told: readonly LeftByWork[]) =>
-  told.map((each) => (each.kind === "ended" ? each.start : each.why));
+  told.map((each) => (each.kind === "failed" ? each.why : each.start));
 
 function expectToldInAnyOrder(told: readonly LeftByWork[], expected: readonly unknown[]): void {
   expect(told).toHaveLength(expected.length);
@@ -56,7 +74,7 @@ function describeWhatOneKindLeft(name: string, kind: Work["kind"], { world, work
     const left = await leaveAndKill(bench, over);
 
     const next = await bench.again();
-    expect(await next.endProcessesLeftByEndedWork()).toEqual([oneEndedAfter(over)]);
+    expectToldInAnyOrder(await next.endProcessesLeftByEndedWork(), leftByDeath(over));
     await left.untilGone();
   });
 
@@ -67,7 +85,7 @@ function describeWhatOneKindLeft(name: string, kind: Work["kind"], { world, work
     const stay = [await bench.startThatLeavesProcess(live), await bench.startProcessOfNoJob()];
     const left = await leaveAndKill(bench, over);
 
-    expect(await bench.underWay.endProcessesLeftByEndedWork()).toEqual([oneEndedAfter(over)]);
+    expectToldInAnyOrder(await bench.underWay.endProcessesLeftByEndedWork(), leftByDeath(over));
     await left.untilGone();
     for (const each of stay) expect(await each.isRunning()).toBe(true);
     expect(await bench.underWay.list()).toEqual([live]);
@@ -80,7 +98,7 @@ function describeWhatOneKindLeft(name: string, kind: Work["kind"], { world, work
     await leaveAndKill(bench, over);
 
     const told = await bench.underWay.endProcessesLeftByEndedWork();
-    expect(told).toEqual([oneEndedAfter(over)]);
+    expectToldInAnyOrder(told, leftByDeath(over));
     for (const asked of [bench.underWay, await bench.again()]) {
       expect(await asked.endProcessesLeftByEndedWork()).toEqual(told);
       expect(await asked.processesEndedAfterWork(over)).toEqual(told);
@@ -98,9 +116,9 @@ function describeWhatOneKindLeft(name: string, kind: Work["kind"], { world, work
 
     const all = [over, another, ofTheOtherKind];
     for (const each of [another, ofTheOtherKind]) await leaveAndKill(bench, each);
-    expectToldInAnyOrder(await bench.underWay.endProcessesLeftByEndedWork(), all.map(oneEndedAfter));
+    expectToldInAnyOrder(await bench.underWay.endProcessesLeftByEndedWork(), all.flatMap(leftByDeath));
     for (const each of all)
-      expect(await bench.underWay.processesEndedAfterWork(each)).toEqual([oneEndedAfter(each)]);
+      expectToldInAnyOrder(await bench.underWay.processesEndedAfterWork(each), leftByDeath(each));
   });
 
   it(`answers each start of one ${name} under a text of its own`, async () => {
@@ -110,7 +128,7 @@ function describeWhatOneKindLeft(name: string, kind: Work["kind"], { world, work
     await leaveAndKill(bench, over);
 
     const told = await bench.underWay.endProcessesLeftByEndedWork();
-    expect(told).toEqual([oneEndedAfter(over), oneEndedAfter(over)]);
+    expectToldInAnyOrder(told, [...leftByDeath(over), ...leftByDeath(over)]);
     expect(new Set(startsOf(told)).size).toBe(2);
     expect(await bench.underWay.processesEndedAfterWork(over)).toEqual(told);
   });
@@ -125,9 +143,55 @@ function describeWhatOneKindLeft(name: string, kind: Work["kind"], { world, work
 
     const { stream, id } = refused.ref;
     const failed = { kind: "failed", why: expect.stringMatching(new RegExp(`${stream}/${id}.*: .+`)) };
-    expectToldInAnyOrder(await bench.underWay.endProcessesLeftByEndedWork(), [oneEndedAfter(over), failed]);
+    expectToldInAnyOrder(await bench.underWay.endProcessesLeftByEndedWork(), [...leftByDeath(over), failed]);
     await left.untilGone();
     expect(await bench.underWay.processesEndedAfterWork(refused)).toEqual([failed]);
+  });
+}
+
+const LIFE_OF_LOST_START = { lastAliveAt: expect.any(Number), ranForMs: expect.any(Number) };
+
+const ENDING_OF_EACH_LOSS = [
+  {
+    way: "exits_with_code",
+    facts: { ending: { kind: "exit_code", exitCode: EXIT_CODE_OF_LOST_START } },
+  },
+  {
+    way: "killed_by_signal",
+    facts: { ending: { kind: "signal", signal: "SIGKILL" }, outputEnd: TEXT_WITH_MARK },
+  },
+  { way: "ends_with_no_boros", facts: { ending: { kind: "not_known" }, outputEnd: TEXT_WITH_MARK } },
+] as const;
+
+function describeLostStartsOfOneKind(name: string, kind: Work["kind"], { world, work }: Bench): void {
+  it.each(ENDING_OF_EACH_LOSS)(
+    `answers once how a ${name} that left no process was lost, with its life and what it printed but for its keys, also to a boros that starts again: $way`,
+    async ({ way, facts }) => {
+      const bench = await world();
+      const over = work(kind);
+      await bench.loseStartThatPrintsKey(over, way);
+
+      const told = await bench.underWay.endProcessesLeftByEndedWork();
+      expect(told).toEqual([oneLostAfter(over, { ...LIFE_OF_LOST_START, ...facts })]);
+      for (const asked of [bench.underWay, await bench.again()]) {
+        expect(await asked.endProcessesLeftByEndedWork()).toEqual(told);
+        expect(await asked.processesEndedAfterWork(over)).toEqual(told);
+      }
+    },
+  );
+
+  it(`answers each lost start of one ${name} under a text of its own`, async () => {
+    const bench = await world();
+    const over = work(kind);
+    for (const way of ["killed_by_signal", "ends_with_no_boros"] as const)
+      await bench.loseStartThatPrintsKey(over, way);
+
+    const told = await bench.underWay.endProcessesLeftByEndedWork();
+    expect(told).toEqual([
+      oneLostAfter(over, { ending: { kind: "signal", signal: "SIGKILL" } }),
+      oneLostAfter(over, { ending: { kind: "not_known" } }),
+    ]);
+    expect(new Set(startsOf(told)).size).toBe(2);
   });
 }
 
@@ -135,7 +199,10 @@ export function describeWhatEndedWorkLeft(bench: Bench): void {
   const { world, work } = bench;
 
   describe("asked for what ended work left running", () => {
-    for (const [name, kind] of NAME_OF_EACH_KIND) describeWhatOneKindLeft(name, kind, bench);
+    for (const [name, kind] of NAME_OF_EACH_KIND) {
+      describeWhatOneKindLeft(name, kind, bench);
+      describeLostStartsOfOneKind(name, kind, bench);
+    }
 
     it("answers nothing for work that left nothing, or that never existed", async () => {
       const { underWay, start } = await world();

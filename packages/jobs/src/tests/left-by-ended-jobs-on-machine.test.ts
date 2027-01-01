@@ -35,7 +35,8 @@ afterEach(() => {
   rmSync(top, { recursive: true, force: true });
 });
 
-const endAll = () => endProcessesLeftByEndedJobs(root, DEPTH_OF_RUNS);
+const endAll = async () =>
+  (await endProcessesLeftByEndedJobs(root, DEPTH_OF_RUNS)).filter(({ kind }) => kind !== "lost");
 const leaderOf = (dir: string) => recordOf(dir)?.pid ?? 0;
 const startIn = (dir: string) => String(readJson(join(dir, "spawned")));
 const go = () => join(top, "go");

@@ -1,11 +1,5 @@
-import { countWithNoun, type WorkReport } from "@boros/application";
-import {
-  MICRO_USD_PER_USD,
-  MS_PER_SECOND,
-  type RunUsage,
-  SECONDS_PER_MINUTE,
-  totalTokens,
-} from "@boros/kernel";
+import { countWithNoun, durationShown, type WorkReport } from "@boros/application";
+import { MICRO_USD_PER_USD, type RunUsage, totalTokens } from "@boros/kernel";
 
 const THOUSAND = 1_000;
 const MILLION = 1_000_000;
@@ -27,12 +21,6 @@ export function tokensShown(tokens: number): string {
   if (tokens >= MILLION) return `${(tokens / MILLION).toFixed(1)}M`;
   if (tokens >= THOUSAND) return `${(tokens / THOUSAND).toFixed(1)}k`;
   return String(tokens);
-}
-
-export function durationShown(ms: number): string {
-  const seconds = Math.round(ms / MS_PER_SECOND);
-  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
-  return minutes === 0 ? `${seconds}s` : `${minutes}m ${seconds % SECONDS_PER_MINUTE}s`;
 }
 
 export function costShown(microUsd: number): string {

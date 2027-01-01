@@ -13,6 +13,7 @@ import { processesOfJobAmong } from "./job-processes.ts";
 import { foldersAtDepth } from "./jobs-under-way.ts";
 import { lookAFewTimes, lookUntilAnswered } from "./looks-again.ts";
 import { answerWithLooksForgotten, looksKeptOfStartIfReadable } from "./looks-kept.ts";
+import { type LostStart, lostStartsKeptInFolder } from "./lost-starts.ts";
 import { listMarkedProcesses } from "./machine-processes.ts";
 import { isOneOfProcesses, type LivingProcess, type MarkedProcess } from "./process-rows.ts";
 import { listMembersOfEveryGroup, type Member } from "./process-table.ts";
@@ -27,6 +28,7 @@ import {
 
 export type LeftByEndedJob =
   | ({ readonly kind: "ended"; readonly folder: string } & EndedProcessesOfStart)
+  | { readonly kind: "lost"; readonly folder: string; readonly start: string; readonly lost: LostStart }
   | { readonly kind: "failed"; readonly folder: string; readonly why: string };
 
 type JobInFolder = { readonly folder: string };
@@ -149,21 +151,33 @@ function jobsAtDepth(root: string, depth: number, failures: FailureOfEachFolder)
   return foldersAtDepth(root, depth, foldersInside).map((folder) => ({ folder }));
 }
 
-async function tellWhatWasEnded(
+function lostStartsToldByFolder({ folder }: JobInFolder): LeftByEndedJob[] {
+  return lostStartsKeptInFolder(folder).map((lost) => ({ kind: "lost", folder, start: lost.start, lost }));
+}
+
+function endedProcessesToldByFolder({ folder }: JobInFolder): LeftByEndedJob[] {
+  const counted = countEndedProcessesOfEachStart(folder).filter(({ count }) => count > 0);
+  return counted.map((one) => ({ kind: "ended", folder, ...one }));
+}
+
+async function tellWhatFoldersKeep(
   jobs: readonly JobInFolder[],
   failures: FailureOfEachFolder,
 ): Promise<LeftByEndedJob[]> {
-  const ended: LeftByEndedJob[] = [];
-  await actOnEachDespiteFailures(jobs, failures, ({ folder }) => {
-    const counted = countEndedProcessesOfEachStart(folder).filter(({ count }) => count > 0);
-    ended.push(...counted.map((one) => ({ kind: "ended" as const, folder, ...one })));
-  });
-  return [...ended, ...[...failures].map(([folder, why]) => ({ kind: "failed" as const, folder, why }))];
+  const told: LeftByEndedJob[] = [];
+  for (const job of jobs) {
+    for (const readFolder of [lostStartsToldByFolder, endedProcessesToldByFolder]) {
+      await actOnEachDespiteFailures([job], failures, () => {
+        told.push(...readFolder(job));
+      });
+    }
+  }
+  return [...told, ...[...failures].map(([folder, why]) => ({ kind: "failed" as const, folder, why }))];
 }
 
 export async function processesEndedAfterJobs(root: string, depth: number): Promise<LeftByEndedJob[]> {
   const failures: FailureOfEachFolder = new Map();
-  return tellWhatWasEnded(jobsAtDepth(root, depth, failures), failures);
+  return tellWhatFoldersKeep(jobsAtDepth(root, depth, failures), failures);
 }
 
 export async function endProcessesLeftByEndedJobs(root: string, depth: number): Promise<LeftByEndedJob[]> {
@@ -178,5 +192,5 @@ export async function endProcessesLeftByEndedJobs(root: string, depth: number): 
     const allOfThem = [{ folder: root }];
     await actOnEachDespiteFailures(allOfThem, failures, () => endWhatOverStartsLeft(starts, failures));
   }
-  return tellWhatWasEnded(jobs, failures);
+  return tellWhatFoldersKeep(jobs, failures);
 }

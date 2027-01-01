@@ -1,5 +1,4 @@
-import type { StoredEvent } from "@boros/application";
-import { durationShown } from "../shared/format.ts";
+import { durationShown, type StoredEvent } from "@boros/application";
 
 type RunPastLimit = Extract<StoredEvent["body"], { type: "RunPastLimit" }>;
 

@@ -163,7 +163,7 @@ The rows are the order of the folders, from the top.
 | 5    | `gates`         | The rounds of gates, the checks at the remote, and what each of them refused                      |
 | 6    | `sending`       | The round of remote checks that goes to the forge: its line, its turn, and what the log says      |
 | 7    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
-| 7    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, the processes left behind   |
+| 7    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, what ended work left behind |
 | 7    | `merge`         | The way into the trunk: the seal, the line of streams, and the record of the change               |
 | 7    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
 | 8    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
@@ -636,6 +636,7 @@ While the checks at the remote and the last gates before the trunk go on at the 
 A run or a round of gates may leave processes behind.
 The port `UnderWay` ends what is left of all work that is over (`endProcessesLeftByEndedWork`), and says of one piece of work what was ended after it, ending and listing nothing (`processesEndedAfterWork`).
 Both answer each start that had processes ended, now or before, with its work, a text that names that start alone and how many there were, and a sentence for what could not be ended.
+From the same folders both answer each start that was lost too, named by the same text, with how it ended and what else its folder keeps of it, so no second walk over the folders is needed.
 Asked again, also by a boros that starts later, they answer the same.
 Work under way is left alone, with everything it started.
 A boros that starts asks the first, and asks the second after each effect that it carried out, whether the effect answered or failed, for every run and round of gates that the effect started, the setup of a run included (`processes-left.ts`).
@@ -647,14 +648,16 @@ A stream takes it whatever it is doing, also stopping, parked, merged or divided
 Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent`, `ChecksToldStuck`, `StuckChecksWentOn`, the event of a start that was lost and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
 `boros history` says it in one line.
 
-The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
-Work of no stream, as a daily reading or a rehearsal, has its processes ended and is told to nobody.
+The id of that command, and of the one for a start that was lost, is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
+Work of no stream, as a daily reading or a rehearsal, has its processes ended, and neither they nor a lost start of it are told to any stream.
 So has the work of a stream whose log cannot be read, and that stream is told at the first start of boros after its log is mended.
 
 A start of a run or of a round of gates is lost when its process is gone and left no result.
-The log can say so in one `WorkStartLost` for each such start, which the command `RecordWorkStartLost` gives; nothing in boros gives that command yet.
+The log says so in one `WorkStartLost` for each such start, which the command `RecordWorkStartLost` gives.
+It is recorded where `ProcessesEnded` is, by the same readings: for all ended work when boros starts, and after each effect for the runs and rounds that it started, so two lost starts of one run are two events.
 It holds the work and the id of its effect, and how the process ended: with an exit code, by a signal, by boros, or `not_known` when boros was not there to see it.
 When they are known, it also holds the instant the start was last alive, how long it had run and the end of what it printed; what is not known is left out.
+What it printed may hold keys, so `takeLostStartFromJob` (`packages/application/src/agent/lost-start.ts`) puts a mark in place of each line that holds one, and drops what may be the rest of a key where the text was cut at its start, before the words reach the event, a trouble or a failure.
 A stream takes it as it takes `ProcessesEnded`: in the same statuses, with nothing of the stream changed, and left out by whatever leaves that event out.
 `boros history` says in one line which run or round of gates it was, how it ended and each of the other facts that the event holds, and says that boros does not know how it ended when nobody saw it.
 What the start printed is put on that line without what could command a terminal, and is left out when nothing of it can be seen.
@@ -1141,6 +1144,8 @@ Some things go wrong and stop no work:
 
 - a temporary folder of a run that could not be taken away
 
+- a run or a gate whose process is gone and left no result
+
 No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
 A runtime that did not open is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and why is told as a trouble of that runtime until a run opens it again.
 The report of such a run is `postponed` with `unopened`, which means one of two things.
@@ -1152,16 +1157,20 @@ A run that is `answered` carries what the agent answered, in the shape that was 
 A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
 That one is over only when a run on that model was answered, so a hold that ends and is renewed does not say it again.
 A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
-That is said too of a run that `boros stop` ended, or that was ended for now, when it is next carried out.
+It says how the process ended, or that boros does not know, when it was last alive, how long it had run and, last, as much of the end of what it printed as the one line of a trouble has room for, so that no fact before it is cut away.
+A gate whose process is gone without an answer is told the same way, naming the gate, its round and its folder, as soon as the round finds it, and before it is started again when it was lost with no boros there; that trouble is over when the gate leaves its answer.
+So is the probe that asks whether a gate could run at all.
+The failure of the effect that waited for either says how the process ended too, and not what it printed, since a stream that is parked for it shows those words in a notice and in its issue.
+The trouble of a lost run is told too of a run that `boros stop` ended, or that was ended for now, when it is next carried out.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
 Who tells a trouble says which of three kinds its subject is, so a new one has to choose, in `packages/application/src/log/troubles.ts`.
 A subject that this boros looks at again may work again: its trouble lasts until it is told that it does.
 A refused commit is one: each look at the trunk tells it again while the trunk is at that commit, and it is over when the trunk is back at the commit that runs, or when a newer commit is ready to run.
 A trunk that a check refuses by itself is one too: each pass tells it while streams wait for it, and the end of that wait is told once, by the pass that finds it, and is over at the pass after.
 That end is the one good news that is told there, since the owner may be at work on what broke the trunk.
-A subject that ended may have no later moment at which it works: an effect that was given up, a run that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, the temporary folder of a round that was stopped, the work that could not be ended for its place, and the temporary folder of a run.
+A subject that ended may have no later moment at which it works: an effect that was given up, a run or a gate that was lost, the record of a change at the forge, the steps behind one refusal, what ended work left running, the git that failed as boros starts, since only the next start asks it again, the temporary folder of a round that was stopped, the work that could not be ended for its place, and the temporary folder of a run.
 So are a check that could not be asked about the trunk by itself, which is asked again only while streams wait for it or at the next refusal that fits, and the trunk that streams wait for when it could not be read, since that wait may end without another reading.
-Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report, a later removal of the temporary folder of that run goes well, or the next question about that check or that trunk is answered.
+Its trouble is shown for one day at the most, and is over sooner when it is told to work again, as when the run that was started again leaves its report or the gate its answer, a later removal of the temporary folder of that run goes well, or the next question about that check or that trunk is answered.
 A subject of momentary troubles has each of them over as soon as it is told, and the next one is another: a request that the API failed to serve, and a branch of a remote that was moved back, which the trunk of boros follows at once.
 Each is said every time it is told, even in the same words, and is shown for one day from then, beside the others of its subject that happened meanwhile; one that comes again in the same words is shown once, for a day from the last time.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.

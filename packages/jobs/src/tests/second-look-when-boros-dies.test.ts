@@ -104,13 +104,18 @@ async function atEachDeath(
 
 const DEATHS_AT_EACH_CALL = 2;
 
+const LOST_ONCE = { start: MARK, ending: { kind: "not_known" }, ...LIFE_OF_LOST_JOB };
+
 describe("a job that is waited for, when boros dies before or after a call", () => {
   it.each([
     { next: "waits for it", ask: () => waitForJob(job.dir), answer: { state: "lost" } },
     {
       next: "ends what ended jobs left",
       ask: () => endProcessesLeftByEndedJobs(job.root, 1),
-      answer: [{ kind: "ended", folder: expect.any(String), start: MARK, count: 1 }],
+      answer: [
+        { kind: "lost", folder: expect.any(String), start: MARK, lost: LOST_ONCE },
+        { kind: "ended", folder: expect.any(String), start: MARK, count: 1 },
+      ],
     },
   ])(
     "is told lost by the next boros that $next, with what it left ended and one record kept",
@@ -123,9 +128,7 @@ describe("a job that is waited for, when boros dies before or after a call", () 
         expect(await one.ask()).toEqual(one.answer);
         expect(await inspectJob(job.dir)).toEqual({ state: "lost" });
         expect(job.pidsLeft()).toEqual([400]);
-        expect(lostStartsKeptInFolder(job.dir)).toEqual([
-          { start: MARK, ending: { kind: "not_known" }, ...LIFE_OF_LOST_JOB },
-        ]);
+        expect(lostStartsKeptInFolder(job.dir)).toEqual([LOST_ONCE]);
         expect(countEndedProcessesOfEachStart(job.dir)).toEqual([{ start: MARK, count: 1 }]);
       });
       const looksAtLeader = ["first", "second", "as its group is ended", "again, until nothing is left"];

@@ -41,7 +41,8 @@ vi.mock("node:timers/promises", async () => ({
 }));
 
 const job = jobOnMachineInMemory();
-const endAll = (depth = 1) => endProcessesLeftByEndedJobs(job.root, depth);
+const endAll = async (depth = 1) =>
+  (await endProcessesLeftByEndedJobs(job.root, depth)).filter(({ kind }) => kind !== "lost");
 
 describe("what the ended jobs under a folder left", () => {
   it("is ended by mark, by list and by group, whether the job was lost or left its result, and told with its count", async () => {

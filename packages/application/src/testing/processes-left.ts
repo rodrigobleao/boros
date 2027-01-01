@@ -19,6 +19,12 @@ export function processesEndedIn(history: readonly StoredEvent[]): ProcessesEnde
   return history.flatMap(({ body }) => (body.type === "ProcessesEnded" ? [body] : []));
 }
 
+type WorkStartLost = Extract<StoredEvent["body"], { type: "WorkStartLost" }>;
+
+export function startsLostIn(history: readonly StoredEvent[]): WorkStartLost[] {
+  return history.flatMap(({ body }) => (body.type === "WorkStartLost" ? [body] : []));
+}
+
 export function bodiesWithoutProcessesEnded(history: readonly StoredEvent[]): StoredEvent["body"][] {
   return history.map(({ body }) => body).filter(({ type }) => type !== "ProcessesEnded");
 }

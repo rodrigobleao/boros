@@ -8,7 +8,12 @@ import { callsIn, everyDeath, mortal } from "../../testing/deaths.ts";
 import { DONE } from "../../testing/endings.ts";
 import { FakeWorld, TEST_PROJECT, type TestApplication, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
-import { bodiesWithoutProcessesEnded, processesEndedIn, workNamed } from "../../testing/processes-left.ts";
+import {
+  bodiesWithoutProcessesEnded,
+  processesEndedIn,
+  startsLostIn,
+  workNamed,
+} from "../../testing/processes-left.ts";
 import { historyOf, oneStep, plan, stream } from "../../testing/requests.ts";
 
 const STRAY_STOPPED = 1;
@@ -22,6 +27,12 @@ const LEFT_BY_THE_SETUP = 3;
 const LEFT_BY_THE_RUN = 4;
 const LEFT_BY_THE_GATES = 5;
 
+const EXIT_CODE_OF_THE_ENDED_JOB = 11;
+const EXIT_CODE_OF_THE_SETUP = 13;
+const EXIT_CODES_OF_THE_RUN = [14, 15];
+
+const exitedWith = (exitCode: number) => ({ ending: { kind: "exit_code", exitCode } }) as const;
+
 const project = ProjectConfigSchema.parse({
   ...TEST_PROJECT,
   setup: [{ name: "install", command: ["install-the-packages"] }],
@@ -32,15 +43,22 @@ function worldThatADeadBorosLeft(): FakeWorld {
   const { processesLeft } = world;
   const stray = workNamed("gates", stream, "round-that-goes-on");
   world.left = [stray];
-  processesLeft.leave(workNamed("run", stream, "run-that-ended"), LEFT_BY_AN_ENDED_JOB);
+  const runsThatLostStarts = new Set<string>();
+  const ended = workNamed("run", stream, "run-that-ended");
+  processesLeft.loseStart(ended, exitedWith(EXIT_CODE_OF_THE_ENDED_JOB), LEFT_BY_AN_ENDED_JOB);
   processesLeft.leave(stray, LEFT_BY_THE_STRAY);
   world.onRun = ({ run }) => {
-    processesLeft.leave({ kind: "run", ref: run }, LEFT_BY_THE_RUN);
+    const work = { kind: "run", ref: run } as const;
+    processesLeft.leave(work, LEFT_BY_THE_RUN);
+    if (!runsThatLostStarts.has(run.id))
+      for (const code of EXIT_CODES_OF_THE_RUN) processesLeft.loseStart(work, exitedWith(code));
+    runsThatLostStarts.add(run.id);
     return DONE;
   };
   world.onGate = ({ name }, _, { ref }) => {
     const isSetupOfRun = ref.id.endsWith("-setup");
-    if (isSetupOfRun) processesLeft.leave({ kind: "gates", ref }, LEFT_BY_THE_SETUP);
+    if (isSetupOfRun)
+      processesLeft.loseStart({ kind: "gates", ref }, exitedWith(EXIT_CODE_OF_THE_SETUP), LEFT_BY_THE_SETUP);
     else if (name === "tests") processesLeft.leave({ kind: "gates", ref }, LEFT_BY_THE_GATES);
     return { kind: "passed" };
   };
@@ -58,9 +76,13 @@ const startBoros = (app: Application) => workUntilTold(app, { before: () => {}, 
 async function whatHistorySays(app: TestApplication) {
   const history = await historyOf(app, stream);
   const ended = processesEndedIn(history).map(({ work, count }) => ({ work, count }));
+  const lost = startsLostIn(history).map(({ work, ending }) => ({ work, ending }));
   return {
     ended: ended.toSorted((one, next) => one.count - next.count),
-    types: bodiesWithoutProcessesEnded(history).map(({ type }) => type),
+    lost: lost.toSorted((one, next) => JSON.stringify(one).localeCompare(JSON.stringify(next))),
+    types: bodiesWithoutProcessesEnded(history)
+      .map(({ type }) => type)
+      .filter((type) => type !== "WorkStartLost"),
   };
 }
 
@@ -70,6 +92,12 @@ const EVERY_START_ONCE = [
   { work: "gates", count: LEFT_BY_THE_SETUP },
   { work: "run", count: LEFT_BY_THE_RUN },
   { work: "gates", count: LEFT_BY_THE_GATES },
+];
+
+const EVERY_LOSS_ONCE = [
+  { work: "gates", ...exitedWith(EXIT_CODE_OF_THE_SETUP) },
+  { work: "run", ...exitedWith(EXIT_CODE_OF_THE_ENDED_JOB) },
+  ...EXIT_CODES_OF_THE_RUN.map((code) => ({ work: "run", ...exitedWith(code) })),
 ];
 
 const TYPES_OF_A_LIFE = [
@@ -82,15 +110,17 @@ const TYPES_OF_A_LIFE = [
   "StreamMerged",
 ];
 
+const WHOLE_LIFE = { ended: EVERY_START_ONCE, lost: EVERY_LOSS_ONCE, types: TYPES_OF_A_LIFE };
+
 describe("the process dying while boros ends what jobs left as it starts, and while it tells what its own work left", () => {
   it("dies at every call that the work makes: none is left out", async () => {
     const app = testApplication(await partsWithStreamPlanned());
     expect(await callsIn(app, startBoros)).toBe(CALLS);
-    expect(await whatHistorySays(app)).toEqual({ ended: EVERY_START_ONCE, types: TYPES_OF_A_LIFE });
+    expect(await whatHistorySays(app)).toEqual(WHOLE_LIFE);
   });
 
   it.each(everyDeath(CALLS))(
-    "at call $atCall, $moment it took effect: the stream ends as one that lived, told once of each start, also when boros starts a third time",
+    "at call $atCall, $moment it took effect: the stream ends as one that lived, told once of each start and of each loss, also when boros starts a third time",
     async (death) => {
       const parts = await partsWithStreamPlanned();
       const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
@@ -100,7 +130,7 @@ describe("the process dying while boros ends what jobs left as it starts, and wh
       for (const start of ["second", "third"]) {
         const survivor = testApplication({ ...parts, ids: sequentialIds(start) });
         await startBoros(survivor);
-        expect(await whatHistorySays(survivor)).toEqual({ ended: EVERY_START_ONCE, types: TYPES_OF_A_LIFE });
+        expect(await whatHistorySays(survivor)).toEqual(WHOLE_LIFE);
       }
     },
   );
