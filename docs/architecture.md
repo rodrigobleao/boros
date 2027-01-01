@@ -1730,7 +1730,8 @@ Once one is, a check that refused the work is answered first, then one past its 
 The boros after one that died counts anew what is counted from a look, and not what is counted from a start that the forge says.
 
 A reading of the checks that fails, with no answer, an answer that cannot be read or a failure of the forge itself, is read again at the next poll and is no failure of the effect that waits, and 20 such readings in a row fail the wait.
-A refusal of the forge, such as of a secret that it does not take, ends the wait at once.
+A secret that the credential program did not hand over in its time is such a reading too: the secret and the lists of one poll are one reading, so a secret that came sets the count back only when the lists were read.
+A refusal of the forge, such as of a secret that it does not take, ends the wait at once, and so does a credential program that fails or hands over no secret.
 
 A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review, but for a mend that went the short way, which is judged there after its review and before the trunk.
 After every rebase the gates of this machine run, and the remote is asked again only when the rebase changed the files.
@@ -3085,6 +3086,10 @@ Everything boros knows is in the store, so the process may be killed and started
 - That is done once for each place.
   A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.
   Only a stream that is discarded and has no workspace has the locks on its names removed each time, since no git works on the names of a stream that has none.
+
+- A git that its time limit cut is no answer, whatever it ended with.
+  When boros was busy past the limit, such a git may have ended well and its output was lost, so the result is not ok, says that the limit cut it, marks that by `isCutByLimit`, and holds neither its status nor what it had printed.
+  Where a git that fails is taken to say that a commit is not in the trunk, that a branch is not there or that nothing is kept aside, a cut one fails the order, and the next order that comes asks again.
 
 - A failure of the system is not read as an absence.
   A workspace, its link, the record of the files left marked and such a file are absent when the system says that they are not there, or that a file stands where a folder over them was, since a run may settle a clash so.

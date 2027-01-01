@@ -2,7 +2,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectConfig, subjectOfMomentaryTroubles, type Troubles } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { isAncestor } from "../candidate/checkout.ts";
-import { allowProtocolAlone, branchRef, type GitResult, git, gitOutput } from "../shared/git.ts";
+import {
+  allowProtocolAlone,
+  askGitAndRefuseCutAnswer,
+  branchRef,
+  type GitResult,
+  git,
+  gitOutput,
+} from "../shared/git.ts";
 import type { Retries } from "./rebase.ts";
 
 /** Where a project is kept besides the repository of boros: the address, and the branch that is the trunk there. */
@@ -262,7 +269,7 @@ async function bringTrunkFromRemote(
 ): Promise<string | undefined> {
   const theirs = await readBranchOfRemote(repository, remote, retries, limits);
   const trunkRef = branchRef(trunk);
-  const found = await git(repository, ["rev-parse", trunkRef]);
+  const found = await askGitAndRefuseCutAnswer(repository, ["rev-parse", trunkRef]);
   const ours = found.ok ? found.output : "";
   const known = await gitOutput(repository, [
     "for-each-ref",

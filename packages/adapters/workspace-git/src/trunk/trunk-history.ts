@@ -2,7 +2,7 @@ import type { ProjectConfig } from "@boros/application";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { isAncestor } from "../candidate/checkout.ts";
 import { pathsChangedBetween } from "../reading/changes.ts";
-import { git } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer } from "../shared/git.ts";
 
 const COMMIT_ID_OR_ITS_START = /^[0-9a-f]{7,40}$/;
 
@@ -12,7 +12,7 @@ export async function findCommitInHistory(
   tip: CommitId,
 ): Promise<CommitId | undefined> {
   if (!COMMIT_ID_OR_ITS_START.test(named)) return undefined;
-  const { output } = await git(repository, ["rev-parse", `${named}^{commit}`]);
+  const { output } = await askGitAndRefuseCutAnswer(repository, ["rev-parse", `${named}^{commit}`]);
   return (await isAncestor(repository, output, tip)) ? CommitIdSchema.parse(output) : undefined;
 }
 

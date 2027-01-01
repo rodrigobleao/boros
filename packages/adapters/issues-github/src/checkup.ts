@@ -210,7 +210,6 @@ export class GitHubCheckup implements Examinable {
         ...about,
         status: "wrong",
         seen: "The credential program of the project handed over no secret for github.com.",
-        // One of two sentences of this adapter, which never repeat what the program printed.
         said: saidBy(failure),
         advice:
           "Run the program of `remote.credentials` by hand with the word `get` after its own, and give it the lines `protocol=https` and `host=github.com` and an empty line: it has to print a line that starts with `password=`.",

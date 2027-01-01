@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type CommitId, CommitIdSchema, type EffectId } from "@boros/kernel";
 import { INDEX_VARIABLE } from "../reading/export.ts";
-import { type Bound, git, gitOutput, outputInside } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer, type Bound, git, gitOutput, outputInside } from "../shared/git.ts";
 import { headOf } from "./checkout.ts";
 import { exceptLinks, refuseRepositories } from "./nested.ts";
 
@@ -101,7 +101,7 @@ export async function keptCandidateOf(checkout: Bound, branch: string): Promise<
 
 /** What the candidate that is kept of a branch holds, as a tree. With none kept, what its workspace holds now. */
 export async function treeKept(checkout: Bound, repository: string, branch: string): Promise<string> {
-  const kept = await git(repository, ["rev-parse", `${candidateRef(branch)}^{tree}`]);
+  const kept = await askGitAndRefuseCutAnswer(repository, ["rev-parse", `${candidateRef(branch)}^{tree}`]);
   return kept.ok ? kept.output : heldBy(checkout);
 }
 

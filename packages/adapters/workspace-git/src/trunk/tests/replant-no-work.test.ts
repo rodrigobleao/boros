@@ -132,4 +132,16 @@ describe("a stream whose work was replanted, and whose trunk moves again", () =>
     await workspaces.reopen(project, stream);
     expect(readFileSync(join(path, "prices.txt"), "utf8")).toContain("=======\n8\n");
   });
+
+  it("has none of its files named where the trunk shows marks, also when the link of its workspace is gone by then", async () => {
+    const path = await sealFiles({ "prices.txt": "8\n" });
+    await moveTrunk("prices.txt", "<<<<<<< how a clash looks\n");
+    await workspaces.replant(project, stream);
+    watchBefore('case "$*" in *"merge-base --is-ancestor HEAD "*) rm .git ;; esac');
+    await workspaces.prepare(project, stream);
+    unwatch();
+
+    expect(existsSync(join(path, ".git"))).toBe(false);
+    expect(await workspaces.marksLeft(project, stream)).toEqual([]);
+  });
 });

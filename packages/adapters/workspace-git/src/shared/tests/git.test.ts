@@ -1,12 +1,28 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { watchingGit } from "../../testing/index.ts";
 import { whileShut } from "../../testing/shut-paths.ts";
 import { git } from "../git.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-git-call-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+let unwatch = () => {};
+afterEach(() => unwatch());
+
+const cutByLimitOf = (limitMs: number) => ({
+  ok: false,
+  output: `git was cut by its limit of ${limitMs} ms`,
+  status: undefined,
+  isCutByLimit: true,
+});
+
+function holdThisProcessPastLimit(limitMs: number, lastActOfGit: string): void {
+  const cell = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  while (!existsSync(lastActOfGit)) Atomics.wait(cell, 0, 0, 5);
+  Atomics.wait(cell, 0, 0, 2 * limitMs);
+}
 
 /** A folder that has the folder where a git leaves the file that says it is at work. Answers both. */
 function keeping(name: string) {
@@ -52,10 +68,71 @@ async function expectReasonWhenRecordsHaveMode(mode: number): Promise<void> {
 }
 
 describe("a call to git", () => {
-  it("is ended when it takes longer than it may, and answers that it failed", async () => {
+  it("is ended when it takes longer than it may, and answers that its limit cut it", async () => {
     // This command reads what it is given until that ends, and nothing ever ends it here.
     const waiting = await git(tmpdir(), ["hash-object", "--stdin"], undefined, {}, 300);
-    expect(waiting.ok).toBe(false);
+    expect(waiting).toStrictEqual(cutByLimitOf(300));
+  });
+
+  it.each([0, 1])(
+    "is cut when this process was busy past the limit, though git printed and ended with %s",
+    async (exitCode) => {
+      const limitMs = 50;
+      const ended = join(root, `ended-with-${exitCode}`);
+      const said = `alias.say=!echo printed; echo said >&2; : > '${ended}'; exit ${exitCode}`;
+      const asked = git(tmpdir(), ["-c", said, "say"], undefined, {}, limitMs);
+      holdThisProcessPastLimit(limitMs, ended);
+
+      expect(await asked).toStrictEqual(cutByLimitOf(limitMs));
+    },
+  );
+
+  it("is cut when it goes on past the limit with its output closed, though it then ends with 0", async () => {
+    const before = "trap 'exit 0' TERM; echo printed; exec >&- 2>&-; while :; do sleep 0.05; done";
+    unwatch = watchingGit(join(root, "goes-on"), { before });
+    expect(await git(tmpdir(), ["status"], undefined, {}, 300)).toStrictEqual(cutByLimitOf(300));
+  });
+
+  it.each([
+    { exitCode: 0, held: "its output", closes: "2>/dev/null" },
+    { exitCode: 1, held: "what it says beside that", closes: ">/dev/null" },
+  ])(
+    "is cut when it ended with $exitCode and what it started holds $held past the limit",
+    async ({ exitCode, closes }) => {
+      const hold = join(root, `held-after-${exitCode}`);
+      writeFileSync(hold, "");
+      const goesOn = `(while [ -e '${hold}' ]; do sleep 0.05; done) ${closes} &`;
+      const said = `alias.say=!${goesOn} echo printed; echo said >&2; exit ${exitCode}`;
+      const ended = await git(tmpdir(), ["-c", said, "say"], undefined, {}, 300);
+      rmSync(hold);
+      expect(ended).toStrictEqual(cutByLimitOf(300));
+    },
+  );
+
+  it("leaves no record when its limit cut it, and still answers why it was on none", async () => {
+    const { place, atWork } = keeping("cut");
+    const waitForEver = () => git(place, ["hash-object", "--stdin"], undefined, {}, 300);
+    expect(await waitForEver()).toStrictEqual(cutByLimitOf(300));
+    expect(readdirSync(atWork)).toEqual([]);
+
+    const notOnRecord = expect.stringMatching(/^EACCES: permission denied, open /);
+    const expectReason = async () =>
+      expect(await waitForEver()).toStrictEqual({ ...cutByLimitOf(300), notOnRecord });
+    await whileShut(atWork, expectReason, 0o500);
+  });
+
+  it("is told as one that failed, and not as cut, when it printed more than is held", async () => {
+    const tooMuch = "alias.much=!head -c 10000001 /dev/zero | tr '\\0' x";
+    expect(await git(tmpdir(), ["-c", tooMuch, "much"])).toStrictEqual({
+      ok: false,
+      output: "x".repeat(10_000_000),
+      status: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+    });
+  });
+
+  it("is told as one that failed when it could not be started", async () => {
+    const nowhere = join(root, "nowhere");
+    expect(await git(nowhere, ["status"])).toStrictEqual({ ok: false, output: "", status: "ENOENT" });
   });
 
   it("may print far more than a megabyte", async () => {

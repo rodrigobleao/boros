@@ -18,7 +18,7 @@ import { trackedFiles } from "./reading/tracked.ts";
 import { sealStep } from "./seal/seal.ts";
 import { listPathsChangedBySeal } from "./seal/step-paths.ts";
 import { findStepsBehindLines } from "./seal/steps-of-lines.ts";
-import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./shared/git.ts";
+import { type Bound, git, gitOutput, hasBranchNamed, inside, outputInside, trunkOf } from "./shared/git.ts";
 import { removeFolder } from "./shared/remove.ts";
 import { queueOperationsByRepository } from "./shared/repository-turns.ts";
 import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
@@ -96,7 +96,7 @@ export class GitWorkspaces implements Workspaces {
     await mkdir(this.workspacesDir, { recursive: true });
     await git(project.repository, ["worktree", "prune"]);
     const branch = `${BRANCH_PREFIX}${stream}`;
-    const hasBranch = (await git(project.repository, ["rev-parse", branchRef(branch)])).ok;
+    const hasBranch = await hasBranchNamed(project.repository, branch);
     // A stream that starts now starts from what the remote holds now.
     const remote = hasBranch ? undefined : remoteOf(project);
     if (remote) await followRemoteOfProject(project, remote, this.remoteReading);

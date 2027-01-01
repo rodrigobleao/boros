@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ProjectConfig } from "@boros/application";
 import { branchHead, headOf, isAncestor } from "../candidate/checkout.ts";
 import { forgetMarked, hasMarkedRecord, recordMarked, unmergedPaths } from "../reading/marks.ts";
-import { type Bound, git, gitOutput, inside, outputInside } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer, type Bound, gitOutput, inside, outputInside } from "../shared/git.ts";
 
 /**
  * Where boros keeps the commits of a stream while their work is put on top of the trunk. Outside
@@ -31,7 +31,8 @@ const TRUNK_STAGE = 2;
  */
 async function trunkTaken(checkout: Bound, paths: readonly string[]): Promise<void> {
   for (const path of paths) {
-    const onTrunk = await inside(checkout, ["cat-file", "-e", `:${TRUNK_STAGE}:${path}`]);
+    const asked = ["cat-file", "-e", `:${TRUNK_STAGE}:${path}`];
+    const onTrunk = await askGitAndRefuseCutAnswer(checkout.workTree, asked, checkout);
     if (onTrunk.ok) {
       // Git takes the path as it is here, and not as a pattern: such a file may hold any character.
       await outputInside(checkout, ["checkout-index", "--force", `--stage=${TRUNK_STAGE}`, "--", path]);
@@ -105,7 +106,7 @@ async function isHalfReplanted(
   branch: string,
   trunk: string,
 ): Promise<boolean> {
-  const kept = await git(repository, ["rev-parse", keptOf(branch)]);
+  const kept = await askGitAndRefuseCutAnswer(repository, ["rev-parse", keptOf(branch)]);
   if (!kept.ok || (await hasMarkedRecord(checkout))) return false;
   const head = await branchHead(repository, branch);
   return head === kept.output || isAncestor(repository, head, trunk);

@@ -66,6 +66,7 @@ export type GitHubChecksOptions = {
   readonly machine?: Readonly<Record<string, string | undefined>>;
   /** How long GitHub may take to answer one call. */
   readonly timeoutMs?: number;
+  readonly credentialTimeoutMs?: number;
   /** The clock, and the way to wait between two questions. A test brings its own. */
   readonly now?: () => number;
   readonly pause?: (ms: number) => Promise<unknown>;
@@ -122,12 +123,13 @@ type Look = MomentsOfJudgement & {
   readonly trunkBranch: string | undefined;
   readonly isGivenUp: IsWaitGivenUp | undefined;
   readonly firstEveryEndedMs: Map<number, number>;
-  readonly failedListings: FailedListingsInARow;
+  readonly answering: AnsweringChecks;
 };
 
 export class GitHubChecks implements RemoteChecks {
   private readonly api: string;
   private readonly timeoutMs: number;
+  private readonly credentialTimeoutMs: number;
   private readonly machine: Readonly<Record<string, string | undefined>>;
   private readonly now: () => number;
   private readonly pause: (ms: number) => Promise<unknown>;
@@ -135,12 +137,14 @@ export class GitHubChecks implements RemoteChecks {
   constructor({
     api = GITHUB_API,
     timeoutMs = CALL_TIMEOUT_MS,
+    credentialTimeoutMs = CREDENTIAL_TIMEOUT_MS,
     machine = process.env,
     now = Date.now,
     pause = sleep,
   }: GitHubChecksOptions = {}) {
     this.api = api;
     this.timeoutMs = timeoutMs;
+    this.credentialTimeoutMs = credentialTimeoutMs;
     this.machine = machine;
     this.now = now;
     this.pause = pause;
@@ -149,8 +153,7 @@ export class GitHubChecks implements RemoteChecks {
   /** What a call needs. The secret is asked of the program of the project at each look, and kept nowhere. */
   private async reach(project: ProjectConfig): Promise<Reach> {
     const program = project.remote?.credentials ?? [];
-    // unobservable: duration: a test would wait ten seconds for a program that says nothing
-    const asking = { machine: this.machine, timeoutMs: CREDENTIAL_TIMEOUT_MS };
+    const asking = { machine: this.machine, timeoutMs: this.credentialTimeoutMs };
     return { api: this.api, token: await tokenFrom(program, asking), timeoutMs: this.timeoutMs };
   }
 
@@ -209,12 +212,8 @@ export class GitHubChecks implements RemoteChecks {
   }
 
   private async look(look: Look): Promise<TrunkJudgement | undefined> {
-    const { reach, commit } = look;
+    const { reach, commit, answering } = look;
     const { repository, timeoutMinutes, startTimeoutMinutes } = look.asked;
-    const answering = await look.failedListings.readListingUnlessGitHubFails(() =>
-      fetchAnsweringChecks(look),
-    );
-    if (answering === undefined) return undefined;
     const runs = answeringRunOfEachCheck(answering.every);
     const unended = runs.filter((run) => run.status !== "completed" || look.rerunAskedMs.has(run.id));
     const awaited = unended.map((run) => findAwaitedCheck(look, answering.every, run));
@@ -290,13 +289,16 @@ export class GitHubChecks implements RemoteChecks {
       firstInProgressMs: new Map<number, number>(),
       firstNotStartedMs: new Map<number, number>(),
       firstEveryEndedMs: new Map<number, number>(),
-      failedListings: new FailedListingsInARow(),
     };
+    const failedListings = new FailedListingsInARow();
     for (;;) {
-      const reach = await this.reach(project);
-      const nowMs = this.now();
-      const waitedMs = nowMs - started;
-      const outcome = await this.look({ reach, asked, commit, ...kept, ...question, nowMs, waitedMs });
+      const look = await failedListings.readListingUnlessUnanswered(async () => {
+        const reach = await this.reach(project);
+        const nowMs = this.now();
+        const asking = { reach, asked, commit, ...kept, ...question, nowMs, waitedMs: nowMs - started };
+        return { ...asking, answering: await fetchAnsweringChecks(asking) };
+      });
+      const outcome = look && (await this.look(look));
       if (outcome) return outcome;
       await this.pause(POLL_MS);
     }

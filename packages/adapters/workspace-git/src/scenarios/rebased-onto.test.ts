@@ -81,6 +81,22 @@ async function moveBranchTo(commit: string): Promise<string> {
 const commitTree = (source: string, parents: readonly string[], message: string) =>
   git(["commit-tree", `${source}^{tree}`, ...parents.flatMap((parent) => ["-p", parent]), "-m", message]);
 
+describe("a stream that boros puts on top of the trunk while the link of its workspace goes away", () => {
+  it("is on the trunk commit that boros says", async () => {
+    const verified = await sealStep(second, { "endpoint.txt": "GET /books\n" });
+    const trunk = await enterTrunkFirst({ "model.txt": "a book\n" });
+    const { path } = await workspaces.locate(project, second);
+    unwatch = watchingGit(join(folder, "watching"), {
+      before: 'case "$*" in *"merge-base --octopus "*) rm .git ;; esac',
+    });
+    const outcome = await workspaces.integrate(project, second, verified);
+
+    expect(readdirSync(path)).not.toContain(".git");
+    const head = await commitAt(project.repository, BRANCH);
+    expect(outcome).toStrictEqual({ kind: "rebased", head, onto: trunk });
+  });
+});
+
 describe("a stream that boros put on top of the trunk, moved since by a git that is not of boros", () => {
   it("is on no trunk commit that boros says, once a commit that changes no file was added", async () => {
     const { verified, head } = await rebaseByBoros();

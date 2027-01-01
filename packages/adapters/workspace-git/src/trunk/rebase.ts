@@ -5,7 +5,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { exportTree } from "../reading/export.ts";
-import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "../shared/git.ts";
+import {
+  askGitAndRefuseCutAnswer,
+  type Bound,
+  branchRef,
+  git,
+  gitOutput,
+  inside,
+  outputInside,
+} from "../shared/git.ts";
 
 /**
  * How a rebase that git could not carry out is tried again: how long to wait before each new try,
@@ -188,7 +196,8 @@ export async function findTrunkCommitUnderOwnRebase(
   checkout: Bound,
   { verified, head, trunk }: { readonly verified: CommitId; readonly head: CommitId; readonly trunk: string },
 ): Promise<CommitId | undefined> {
-  const shared = await inside(checkout, ["merge-base", "--octopus", verified, head, trunk]);
+  const asked = ["merge-base", "--octopus", verified, head, trunk];
+  const shared = await askGitAndRefuseCutAnswer(checkout.workTree, asked, checkout);
   if (!shared.ok) return undefined;
   const under = await outputInside(checkout, ["merge-base", head, trunk]);
   // why: the folder holds the files of the new head by now, and the rebase merged by the attributes of the verified commit; held by "is said for a rebase that merged by attributes that the trunk no longer has"

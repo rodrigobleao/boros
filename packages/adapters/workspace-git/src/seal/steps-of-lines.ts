@@ -2,7 +2,7 @@ import type { ProjectConfig } from "@boros/application";
 import { type CommitId, CommitIdSchema, type NamedLine, type StreamId } from "@boros/kernel";
 import { branchHead } from "../candidate/checkout.ts";
 import { pathsChangedBetween } from "../reading/changes.ts";
-import { git, gitOutput, trunkOf } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer, gitOutput, trunkOf } from "../shared/git.ts";
 import { COMMIT_ID_AND_MESSAGE_ENDED_BY_ZERO_BYTE, ENTRY_END } from "./seal.ts";
 import { listStepsNamedInMessage } from "./seal-message.ts";
 
@@ -39,7 +39,8 @@ async function readStepOfEachLine(
   const stepOfCommit = new Map<string | undefined, number>(ofSteps.map(({ commit, step }) => [commit, step]));
   const asked = ["blame", "--incremental", "--no-textconv", `${fork}..${head}`, "--", path];
   const stepOfLine = new Map<number, number>();
-  for (const printed of (await git(repository, asked)).output.split("\n")) {
+  const { output } = await askGitAndRefuseCutAnswer(repository, asked);
+  for (const printed of output.split("\n")) {
     const [commit, , first, count] = printed.split(" ");
     const step = stepOfCommit.get(commit);
     if (step === undefined) continue;

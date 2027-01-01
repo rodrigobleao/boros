@@ -77,6 +77,17 @@ describe("a file that a program makes, when the work of a stream is put on top o
     expect(marks.map((mark) => mark.path)).toEqual(["prices.txt", "prices.txt"]);
   });
 
+  it("is taken from the trunk also when the link of the workspace is gone by then", async () => {
+    await refused({ [LOCK]: "lock: 2\n" }, { [LOCK]: "lock: 3\n" });
+    unwatch = watchingGit(join(folder, "watching"), {
+      before: 'case "$*" in *"cat-file -e :"*) rm .git ;; esac',
+    });
+    const { path } = await workspaces.replant(project, second);
+
+    expect(existsSync(join(path, ".git"))).toBe(false);
+    expect(readFileSync(join(path, LOCK), "utf8")).toBe("lock: 2\n");
+  });
+
   it("is taken from the trunk also when its name would be read as an option", async () => {
     const dashed = "-lock.yaml";
     project = ProjectConfigSchema.parse({ ...project, generated: [dashed] });

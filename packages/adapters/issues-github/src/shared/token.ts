@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, type ExecFileException, execFile } from "node:child_process";
 import { GITHUB_HOST } from "../constants.ts";
 
 /** What git says to a credential helper to ask for the secret of a host that it reaches over HTTPS. */
@@ -16,7 +16,12 @@ const USABLE = /^[\x21-\x7e]+$/;
 const FAILED =
   "The credential program of the project did not hand over the secret of github.com: it failed, or took too long.";
 
+const NOT_IN_TIME =
+  "The credential program of the project did not hand over the secret of github.com: it did not answer in time.";
+
 const NO_SECRET = "The credential program of the project answered with no secret for github.com.";
+
+export class SecretNotInTime extends Error {}
 
 export type Asking = {
   /** How long the program may take. */
@@ -24,6 +29,13 @@ export type Asking = {
   /** The variables of the machine. The program gets two of them: where programs are, and the folder of the user. */
   readonly machine: Readonly<Record<string, string | undefined>>;
 };
+
+function isProgramCutByTimeLimit(program: ChildProcess, failure: ExecFileException | null): boolean {
+  // why: Node also kills a program that prints more than execFile holds, and says so only in the code of its error; held by "is not called late when the program printed more than is held"
+  if (typeof failure?.code === "string") return false;
+  // why: when the limit passes before the exit of the program was handled, Node tells no error and an empty text; held by "did not come in time when this process was busy past the limit, though the program printed it and ended with %s"
+  return program.killed || program.stdout?.readableEnded === false;
+}
 
 /**
  * Asks the credential program of a project for the secret of GitHub, the way git asks a credential
@@ -36,6 +48,7 @@ export function tokenFrom(program: readonly string[], { timeoutMs, machine }: As
   const env = { PATH: machine["PATH"] ?? "", HOME: machine["HOME"] ?? "" };
   return new Promise((resolve, reject) => {
     const asked = execFile(command, [...words, GET], { env, timeout: timeoutMs }, (failure, printed) => {
+      if (isProgramCutByTimeLimit(asked, failure)) return reject(new SecretNotInTime(NOT_IN_TIME));
       if (failure) return reject(new Error(FAILED));
       const secret = PASSWORD_LINE.exec(printed)?.[1] ?? "";
       if (!USABLE.test(secret)) return reject(new Error(NO_SECRET));

@@ -14,7 +14,7 @@ import {
 import { branchHead, isAncestor } from "./candidate/checkout.ts";
 import { isTreeOfPassedFiles } from "./reading/passed-files.ts";
 import { sealedNothing } from "./seal/seal.ts";
-import { type Bound, branchRef, git, gitOutput } from "./shared/git.ts";
+import { askGitAndRefuseCutAnswer, type Bound, branchRef, gitOutput } from "./shared/git.ts";
 import { offeredBranch } from "./trunk/offer.ts";
 import {
   backOnBranch,
@@ -87,8 +87,7 @@ async function moveTrunkToVerified<Owed extends RoundOwed>(
     return roundOwed;
   const trunkRef = branchRef(integration.trunk);
   // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
-  // unobservable: fence: only another process moves the trunk between the reading and this line
-  if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
+  if (!remote) return (await askGitAndRefuseCutAnswer(repository, ["update-ref", trunkRef, head, trunk])).ok;
   const sent = await publish(repository, head, remote);
   if (!sent.ok) {
     await followRemoteOfProject(integration.project, remote, integration.remoteReading);
@@ -112,7 +111,7 @@ async function moveTrunkToVerified<Owed extends RoundOwed>(
 async function mustHoldItsWork(at: Integration, head: CommitId): Promise<void> {
   const { repository, stream } = at;
   const kept = keptOf(at.leftovers.branch);
-  const aside = await git(repository, ["rev-parse", kept]);
+  const aside = await askGitAndRefuseCutAnswer(repository, ["rev-parse", kept]);
   if (aside.ok && (await sealedNothing(repository, at.leftovers.branch, head))) {
     throw new Error(
       `The stream ${stream} was put on top of the trunk again and sealed nothing: its work is in no commit of its branch, and is kept under ${kept}.`,

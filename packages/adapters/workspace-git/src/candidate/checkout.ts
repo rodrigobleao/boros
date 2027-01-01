@@ -3,7 +3,7 @@ import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type CommitId, CommitIdSchema, isAbsence } from "@boros/kernel";
 import { readIfThere } from "../shared/absence.ts";
-import { type Bound, branchRef, git, gitOutput, outputInside } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer, type Bound, branchRef, gitOutput, outputInside } from "../shared/git.ts";
 
 /** The file that ties a workspace to its data in the repository. */
 const LINK = ".git";
@@ -74,5 +74,6 @@ export async function branchHead(repository: string, branch: string): Promise<Co
 
 /** Whether one commit of a repository has another among the commits it grew from, or is that commit. */
 export async function isAncestor(repository: string, ancestor: string, descendant: string): Promise<boolean> {
-  return (await git(repository, ["merge-base", "--is-ancestor", ancestor, descendant])).ok;
+  const question = ["merge-base", "--is-ancestor", ancestor, descendant];
+  return (await askGitAndRefuseCutAnswer(repository, question)).ok;
 }

@@ -3,10 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { type CommitId, CommitIdSchema, StreamIdSchema } from "@boros/kernel";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
 import { gitOutput } from "../../shared/git.ts";
+import { expectOrderFailsWhenCut, whileGitFailsAt } from "../../testing/cut-git.ts";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "../../testing/index.ts";
+
+vi.mock("node:child_process", async (actual) => ({
+  ...(await actual<object>()),
+  execFile: (await import("../../testing/played-git.ts")).execFile,
+}));
 
 const root = mkdtempSync(join(tmpdir(), "boros-git-steps-of-lines-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -98,6 +104,18 @@ describe("the steps that wrote the lines of a refusal, read from git", () => {
     expect(await asked(head, "model.txt", 1)).toEqual([0]);
     expect(await asked(head, "model.txt", 2)).toEqual([1]);
     expect(existsSync(ran)).toBe(false);
+  });
+
+  it("are not every step that changed the file when the limit of git cut the answer", async () => {
+    const start = await commitAt(project.repository, "refs/heads/main");
+    await sealStep(0, { "model.txt": "a book\n" });
+    const head = await sealStep(1, { "model.txt": "a book\na page\n" });
+    const words = `blame --incremental --no-textconv ${start}..${head} -- model.txt`;
+    const ask = () => asked(head, "model.txt", 2);
+
+    await expectOrderFailsWhenCut(project.repository, { words, folder: project.repository }, ask);
+    expect(await whileGitFailsAt(words, ask)).toEqual([0, 1]);
+    expect(await ask()).toEqual([1]);
   });
 
   it("are not told of a commit that the repository does not hold", async () => {

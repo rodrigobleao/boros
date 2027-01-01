@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { credentialProgram } from "../../testing/credentials.ts";
+import { credentialProgram, silentProgram } from "../../testing/credentials.ts";
 import { COMMIT, RUNS, type Run, run } from "../../testing/judging.ts";
 import { API } from "../../testing/log-reading.ts";
 import { BLOG, REPOSITORY, shopWith } from "../../testing/shop.ts";
@@ -106,6 +106,25 @@ describe("a GitHub that does not say what the jobs of a commit do", () => {
     await expect(askWhatJobsDo(neverAnswer, 50).jobs).rejects.toThrow(
       `GitHub gave no answer to GET ${RUNS}: `,
     );
+  });
+
+  it("fails the question, and tries nothing again, when the secret does not come in time", async () => {
+    const calls = vi.fn();
+    vi.stubGlobal("fetch", calls);
+    const folder = mkdtempSync(join(tmpdir(), "boros-jobs-"));
+    folders.push(folder);
+    const silent = silentProgram(folder);
+    const project = shopWith(silent.program, { checks: { repository: REPOSITORY } });
+    const pause = vi.fn(async () => {});
+    const checks = new GitHubChecks({ api: API, credentialTimeoutMs: 200, pause });
+
+    await expect(checks.readJobsOfCommit(project, COMMIT)).rejects.toThrow(
+      new Error(
+        "The credential program of the project did not hand over the secret of github.com: it did not answer in time.",
+      ),
+    );
+    expect(calls).not.toHaveBeenCalled();
+    expect(pause).not.toHaveBeenCalled();
   });
 
   it("is not asked about a project that names no checks: the question fails", async () => {

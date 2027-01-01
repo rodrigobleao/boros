@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, type ExecFileException, execFile } from "node:child_process";
 import { accessSync, constants, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { type ProjectConfig, saidBy } from "@boros/application";
@@ -160,10 +160,17 @@ export function trunkOf(project: ProjectConfig): string {
 export type GitResult = {
   readonly ok: boolean;
   readonly output: string;
-  /** The status that git ended with when it failed. Nothing when it succeeded, or was ended before it said one. */
   readonly status: number | string | null | undefined;
   readonly notOnRecord?: string;
+  readonly isCutByLimit?: true;
 };
+
+function isGitCutByTimeLimit(started: ChildProcess, failure: ExecFileException | null): boolean {
+  // why: Node also kills a git that prints more than execFile holds, and says so only in the code of its error; held by "is told as one that failed, and not as cut, when it printed more than is held"
+  if (typeof failure?.code === "string") return false;
+  // why: when the limit passes before the exit of git was handled, Node tells no error and an empty text; held by "is cut when this process was busy past the limit, though git printed and ended with %s"
+  return started.killed || failure?.killed === true || started.stdout?.readableEnded === false;
+}
 
 function writeRecordAtWork(record: string): Pick<GitResult, "notOnRecord"> {
   try {
@@ -194,6 +201,10 @@ export function git(
     const child = execFile(program, [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
       // why: a removal from a folder that may not be entered throws, and the call would never answer; held by "answers why it is not on record when the folder of records may not be entered"
       if (written.notOnRecord === undefined) rmSync(record, { force: true });
+      if (isGitCutByTimeLimit(child, error)) {
+        const cut = `git was cut by its limit of ${timeoutMs} ms`;
+        return resolve({ ok: false, output: cut, status: undefined, isCutByLimit: true, ...written });
+      }
       const status = error?.code;
       const output = error ? `${stdout}${stderr}`.trim() : stdout.trim();
       resolve({ ok: !error, output, status, ...written });
@@ -201,6 +212,24 @@ export function git(
     const record = join(bound?.gitDir ?? cwd, AT_WORK, `${child.pid}${STARTED_BY}${process.pid}`);
     const written = writeRecordAtWork(record);
   });
+}
+
+function describeFailedGit(cwd: string, args: readonly string[], { output }: GitResult): string {
+  return `git ${args.join(" ")} failed in ${cwd}: ${output}`;
+}
+
+export async function askGitAndRefuseCutAnswer(
+  cwd: string,
+  args: readonly string[],
+  bound?: Bound,
+): Promise<GitResult> {
+  const result = await git(cwd, args, bound);
+  if (result.isCutByLimit) throw new Error(describeFailedGit(cwd, args, result));
+  return result;
+}
+
+export async function hasBranchNamed(repository: string, branch: string): Promise<boolean> {
+  return (await askGitAndRefuseCutAnswer(repository, ["rev-parse", branchRef(branch)])).ok;
 }
 
 /** Runs git and answers what it printed. Throws when git fails, with what it said. */
@@ -211,7 +240,7 @@ export async function gitOutput(
   more: Readonly<Record<string, string>> = {},
 ): Promise<string> {
   const result = await git(cwd, args, bound, more);
-  if (!result.ok) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.output}`);
+  if (!result.ok) throw new Error(describeFailedGit(cwd, args, result));
   return result.output;
 }
 

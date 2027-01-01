@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { credentialProgram, silentProgram } from "../../testing/credentials.ts";
-import { tokenFrom } from "../token.ts";
+import { SecretNotInTime, tokenFrom } from "../token.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-token-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -18,12 +18,25 @@ const place = () => join(root, `case-${++cases}`);
 
 const FAILED =
   "The credential program of the project did not hand over the secret of github.com: it failed, or took too long.";
+const NOT_IN_TIME =
+  "The credential program of the project did not hand over the secret of github.com: it did not answer in time.";
 const NO_SECRET = "The credential program of the project answered with no secret for github.com.";
 
 /** How the tests ask: with time to spare, and a machine that holds more than the program may see. */
 function asking(more: { timeoutMs?: number } = {}) {
   const machine = { PATH: process.env["PATH"], HOME: "/home/someone", OTHER_SECRET: "kept out" };
   return { timeoutMs: 5_000, machine, ...more };
+}
+
+const failureOf = (asked: Promise<string>): Promise<unknown> =>
+  asked.then(
+    () => "the secret was handed over",
+    (failure: unknown) => failure,
+  );
+
+function holdThisProcessUntil(isMet: () => boolean): void {
+  const cell = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  while (!isMet()) Atomics.wait(cell, 0, 0, 5);
 }
 
 describe("the secret of GitHub, asked of the credential program of a project", () => {
@@ -71,7 +84,43 @@ describe("the secret of GitHub, asked of the credential program of a project", (
     // No clock is read here: the program never answers, so only the limit can end the asking, and
     // an asking that waited for the program would go on until the time limit of this test.
     const helper = silentProgram(place());
-    await expect(tokenFrom(helper.program, asking({ timeoutMs: 200 }))).rejects.toThrow(new Error(FAILED));
+    await expect(tokenFrom(helper.program, asking({ timeoutMs: 200 }))).rejects.toThrow(
+      new Error(NOT_IN_TIME),
+    );
+  });
+
+  it.each([
+    { how: "goes on", after: (goesOn: string) => goesOn },
+    { how: "goes on with its output closed", after: (goesOn: string) => `exec >&- 2>&-\n${goesOn}` },
+    { how: "ends with 0 while what it started holds its output", after: (goesOn: string) => `${goesOn} &` },
+  ])("did not come in time when the program prints it and then $how", async ({ after }) => {
+    const folder = place();
+    const goesOn = `while [ -e '${folder}' ]; do sleep 0.1; done`;
+    const helper = credentialProgram(folder, "unused", `echo password=printed-before\n${after(goesOn)}`);
+
+    expect(await failureOf(tokenFrom(helper.program, asking({ timeoutMs: 200 })))).toStrictEqual(
+      new SecretNotInTime(NOT_IN_TIME),
+    );
+  });
+
+  it.each([0, 3])(
+    "did not come in time when this process was busy past the limit, though the program printed it and ended with %s",
+    async (exitCode) => {
+      const timeoutMs = 50;
+      const ended = place();
+      const words = `echo password=a-secret-of-the-test; : > '${ended}'; exit ${exitCode}`;
+      const asked = failureOf(tokenFrom(["/bin/sh", "-c", words], asking({ timeoutMs })));
+      const askedAtMs = performance.now();
+      holdThisProcessUntil(() => existsSync(ended) && performance.now() - askedAtMs > 2 * timeoutMs);
+
+      expect(await asked).toStrictEqual(new SecretNotInTime(NOT_IN_TIME));
+    },
+  );
+
+  it("is not called late when the program printed more than is held", async () => {
+    const answer = "echo password=printed-before-too-much\nhead -c 1100000 /dev/zero";
+    const helper = credentialProgram(place(), "unused", answer);
+    expect(await failureOf(tokenFrom(helper.program, asking()))).toStrictEqual(new Error(FAILED));
   });
 
   it.each([

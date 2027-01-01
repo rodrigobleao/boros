@@ -11,7 +11,7 @@ import {
   recordMarkedNamedIn,
   writeLineNamingMarked,
 } from "../reading/marks.ts";
-import { type Bound, branchRef, gitOutput, inside, outputInside } from "../shared/git.ts";
+import { askGitAndRefuseCutAnswer, type Bound, branchRef, gitOutput, outputInside } from "../shared/git.ts";
 import type { queueOperationsByRepository } from "../shared/repository-turns.ts";
 import { mergeLeavingMarks, type PlaceOfChange } from "./merge-with-marks.ts";
 import { listCommitsAsWritten, makeWrittenCommitAgain, mergeByAttributesOfCommit } from "./rebase.ts";
@@ -116,7 +116,8 @@ async function endMoveOntoTrunk({ checkout, project, branch }: PlaceOfStream): P
 }
 
 export async function forgetMarksNotCommitted(checkout: Bound, trunk: string): Promise<void> {
-  const isAllInTrunk = (await inside(checkout, ["merge-base", "--is-ancestor", "HEAD", trunk])).ok;
+  const asked = ["merge-base", "--is-ancestor", "HEAD", trunk];
+  const isAllInTrunk = (await askGitAndRefuseCutAnswer(checkout.workTree, asked, checkout)).ok;
   const committed = isAllInTrunk ? [] : await listMarkedPathsStillHoldingMarks(checkout);
   // why: a step that clashed is sealed with its marks, and forgotten they would enter the trunk; held by "holds the work of every sealed step once its workspace is made ready again, and still names the marks that a sealed step holds"
   if (committed.length === 0) await forgetMarked(checkout);

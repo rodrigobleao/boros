@@ -161,7 +161,7 @@ describe("a look at GitHub, with a credential program that says nothing", () => 
     const found = await part.examine({ projects: [shopWith(silent.program)] });
 
     expect(found[0]?.said).toBe(
-      "The credential program of the project did not hand over the secret of github.com: it failed, or took too long.",
+      "The credential program of the project did not hand over the secret of github.com: it did not answer in time.",
     );
     expect(opened.github.calls).toEqual([]);
   });

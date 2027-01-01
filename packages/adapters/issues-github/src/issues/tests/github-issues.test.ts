@@ -192,7 +192,11 @@ describe("the issues that wait for a project", () => {
     const slow = credentialProgram(`${folder}/slow`, "unused", "exec sleep 30");
     const issues = new GitHubIssues({ api: github.url, credentialTimeoutMs: 200 });
 
-    await expect(issues.waiting(shopWith(slow.program))).rejects.toThrow("did not hand over the secret");
+    await expect(issues.waiting(shopWith(slow.program))).rejects.toThrow(
+      new Error(
+        "The credential program of the project did not hand over the secret of github.com: it did not answer in time.",
+      ),
+    );
     expect(helper.times()).toBe(0);
     expect(github.calls).toEqual([]);
   });

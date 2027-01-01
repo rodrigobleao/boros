@@ -3,11 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema, type Troubles } from "@boros/application";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitWorkspaces } from "../../git-workspaces.ts";
 import { gitOutput, gitOutputWithFilesAllowed } from "../../shared/git.ts";
+import { expectOrderFailsWhenCut, whileGitFailsAt } from "../../testing/cut-git.ts";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "../../testing/index.ts";
 import { REBASE_RETRIES } from "../rebase.ts";
+
+vi.mock("node:child_process", async (actual) => ({
+  ...(await actual<object>()),
+  execFile: (await import("../../testing/played-git.ts")).execFile,
+}));
 
 const root = mkdtempSync(join(tmpdir(), "boros-trunk-reading-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -116,6 +122,21 @@ describe("a commit that is named by the start of its id", () => {
     const tag = await gitOutput(alone.repository, ["rev-parse", "sold"]);
     expect(tag).not.toBe(start);
     expect(await workspaces.findCommitOnTrunk(alone, tag, start)).toBe(start);
+  });
+});
+
+describe("a commit asked of the history of the trunk, when the limit of git cuts the answer", () => {
+  const find = () => workspaces.findCommitOnTrunk(alone, start.slice(0, 7), start);
+  const listPaths = () => workspaces.listPathsChangedOnTrunk(alone, start, start);
+
+  it.each([
+    ["its name", () => `rev-parse ${start.slice(0, 7)}^{commit}`, find],
+    ["whether it is there", () => `merge-base --is-ancestor ${start} ${start}`, listPaths],
+  ])("is not said to be missing from it: %s", async (_what, wordsOf, ask) => {
+    const words = wordsOf();
+    await expectOrderFailsWhenCut(alone.repository, { words, folder: alone.repository }, ask);
+    expect(await whileGitFailsAt<unknown>(words, ask)).toBeUndefined();
+    expect(await ask()).toBeDefined();
   });
 });
 
