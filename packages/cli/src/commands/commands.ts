@@ -5,6 +5,7 @@ import {
   askForWork,
   Closing,
   type CommandResult,
+  countRoundsAheadOfEachStream,
   countWithNoun,
   durationShown,
   gateRefusalBehindPark,
@@ -22,9 +23,7 @@ import {
 } from "@boros/application";
 import {
   ActorIdSchema,
-  areBothRoundsAwaited,
   type Hold,
-  isUnheldRoundBesideChecks,
   PlanSchema,
   StepPathsSchema,
   type StreamId,
@@ -41,12 +40,15 @@ import {
   describePartsOfDivided,
   describePlaceAsPart,
   describePositionInEntryLine,
+  describeWaitOnTopOfTrunk,
+  describeWaitToBeSent,
 } from "../reports/overview-parts.ts";
 import { describeWaitForTrunk } from "../reports/overview-red-trunk.ts";
 import {
   changeReadLines,
   describeReworkInOneLine,
   describeShareOfFirstPlanGroup,
+  remoteRoundLines,
   reworkLines,
 } from "../reports/report-lines.ts";
 import { showWhyParked } from "../reports/why-parked.ts";
@@ -149,12 +151,6 @@ const WHY_ANALYST_IS_ASKED = {
   ladder_end: "as its step used every try",
 } as const;
 
-function describeWaitOnTopOfTrunk(state: StreamState): string {
-  if (areBothRoundsAwaited(state))
-    return "waiting for the checks at the remote and for its last gates before the trunk";
-  return isUnheldRoundBesideChecks(state) ? "waiting for the checks at the remote" : state.status;
-}
-
 function describeState(state: StreamState, history: readonly StoredEvent[]): string {
   switch (state.status) {
     case "merged":
@@ -204,9 +200,13 @@ export async function overview(app: Application): Promise<string[]> {
     const streams = await streamsOf(app, project);
     const positions = await positionsInEntryLine(app, streams);
     const redTrunks = await listRedTrunksOf(app, project);
+    const roundsAhead = await countRoundsAheadOfEachStream(app, project);
     for (const { id, state, history, sessions, usage } of streams) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
-      const where = describeWaitForTrunk(id, state, redTrunks) ?? describeState(state, history);
+      const where =
+        describeWaitForTrunk(id, state, redTrunks) ??
+        describeWaitToBeSent(state, roundsAhead.get(id)) ??
+        describeState(state, history);
       const inLine = describePositionInEntryLine(positions.get(id));
       const forecast = describeForecastAndLastAnswer(state, history);
       const besideForecast = forecast === "" ? "" : `  ${forecast}`;
@@ -296,6 +296,7 @@ export function reportLines(found: WorkReport): string[] {
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
     ...reworkLines(found),
     ...changeReadLines(found.reviewsByChangeRead),
+    ...remoteRoundLines(found.roundsOfRemoteChecks),
     ...splitLines(found),
     `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,

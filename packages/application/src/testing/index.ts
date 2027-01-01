@@ -115,6 +115,7 @@ export {
   twoSteps,
   until,
 } from "./requests.ts";
+export { partsOfShopInOrder, serveShopInOrder } from "./rounds-in-line.ts";
 export {
   describeAgentRuntime,
   type RuntimeUnderTest,
@@ -125,6 +126,7 @@ export { endStopOfQueue, stopQueue } from "./stopped-queues.ts";
 export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";
 export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.ts";
+export { sayUrgency } from "./urgency.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";

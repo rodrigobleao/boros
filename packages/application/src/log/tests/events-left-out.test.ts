@@ -25,6 +25,7 @@ import { summaryOf } from "../../reports/summary.ts";
 import { streamOf } from "../../service/front.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
+import { leaveOutRoundsOfReport } from "../../testing/remote-rounds-told.ts";
 import { historyOfBodies, planned, stored } from "../../testing/stored.ts";
 import * as readings from "../history.ts";
 import { streamsNamedUntilFirstStart } from "../named-streams.ts";
@@ -194,7 +195,7 @@ describe("what is read of a stream in which processes left by its work were ende
     },
   );
 
-  it.each(Object.entries(READINGS))(
+  it.each(Object.entries({ ...READINGS, report: leaveOutRoundsOfReport }))(
     "is the same without the events that say its checks were sent, told stuck and went on: %s",
     async (_name, read) => {
       let told = 0;

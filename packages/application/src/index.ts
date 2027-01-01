@@ -239,6 +239,7 @@ export {
 export type { CandidateAndCommitBefore } from "./review/reader-of-changes.ts";
 export { reviewBriefOf } from "./review/review-brief.ts";
 export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./runs/run-answer.ts";
+export { countRoundsAheadOfEachStream } from "./sending/line-of-rounds.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./service/follow.ts";
 export {
   type Asked,

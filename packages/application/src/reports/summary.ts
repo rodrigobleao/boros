@@ -39,7 +39,6 @@ import {
 import { refusalsNotRepeated } from "../log/refused-change.ts";
 import type { StoredEvent } from "../ports.ts";
 import { cutIntentToShow } from "../requests/intent-shown.ts";
-import { NO_RUNS_OF_INTERVIEWS, sumSessionsOfNoStream } from "./interview-runs.ts";
 import {
   type Look,
   LooksCountSchema,
@@ -47,6 +46,8 @@ import {
   looksCounted,
   NO_LOOKS,
   NO_RECORDED_LOOKS,
+  NO_RUNS_OF_INTERVIEWS,
+  sumSessionsOfNoStream,
 } from "./look.ts";
 import { ReadingSchema } from "./reading.ts";
 import { SignalSchema, SignalsLeftOutSchema, type WaitingForOwner, WaitingForOwnerSchema } from "./signal.ts";

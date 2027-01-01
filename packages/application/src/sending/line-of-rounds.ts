@@ -14,6 +14,8 @@ import {
 import { logOf } from "../log/log.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "../ports.ts";
+import { originOfProject } from "../project/origin-of-project.ts";
+import type { ProjectConfig } from "../project/project.ts";
 import { nameRoundInLine } from "./name-of-round.ts";
 
 export const ROUND_LOOK_INTERVAL_MS = 15 * MS_PER_SECOND;
@@ -86,4 +88,16 @@ export async function readLineOfRounds(
     notSent.filter(({ asked }) => asked.round === next.round).map(({ stream }) => ({ ...next, stream })),
   );
   return { waiting, sent };
+}
+
+export async function countRoundsAheadOfEachStream(
+  app: Pick<Application, "clock" | "ids" | "policy" | "store">,
+  project: ProjectConfig,
+): Promise<ReadonlyMap<StreamId, number>> {
+  // why: without the order the log never says that a round was sent, and each would be read as waiting to be; held by "are not counted when the policy does not order the rounds, though none is said to be sent"
+  if (!app.policy.gates.sendChecksInOrder) return new Map();
+  const { waiting } = await app.store.transaction((tx) =>
+    readLineOfRounds(app, tx, originOfProject(project)),
+  );
+  return new Map(waiting.map(({ stream }, roundsAhead) => [stream, roundsAhead]));
 }

@@ -15,10 +15,16 @@ import { changedNothing, sessionsInPlace, stateOf, usageOf } from "../log/histor
 import { refusalsNotRepeated } from "../log/refused-change.ts";
 import type { StoredEvent } from "../ports.ts";
 import { medianOf } from "../shared/median.ts";
-import { NO_RUNS_OF_INTERVIEWS, sumSessionsOfNoStream } from "./interview-runs.ts";
-import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
+import {
+  LooksCountSchema,
+  looksCounted,
+  NO_RECORDED_LOOKS,
+  NO_RUNS_OF_INTERVIEWS,
+  sumSessionsOfNoStream,
+} from "./look.ts";
 import { countReviewsByChangeRead, ReviewsByChangeReadSchema } from "./report-changes-read.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
+import { countRoundsOfRemoteChecks, RoundsOfRemoteChecksSchema } from "./report-remote-rounds.ts";
 import { countReworkOfStreams, ReworkReportSchema } from "./report-rework.ts";
 import {
   FIRST_PLAN_SIZES,
@@ -91,6 +97,7 @@ const PeriodReportSchema = z.object({
   mergedWithoutOwner: count,
   rework: ReworkReportSchema,
   reviewsByChangeRead: ReviewsByChangeReadSchema,
+  roundsOfRemoteChecks: RoundsOfRemoteChecksSchema.optional(),
 });
 const StreamsReportSchema = PeriodReportSchema.omit({ looks: true });
 type StreamsReport = z.infer<typeof StreamsReportSchema>;
@@ -270,5 +277,6 @@ function countStreams(
     mergedWithoutOwner: merged.filter((history) => !steppedIn(ownerStepsOf(history))).length,
     rework: countReworkOfStreams(inTime, merged),
     reviewsByChangeRead: countReviewsByChangeRead(inTime),
+    roundsOfRemoteChecks: countRoundsOfRemoteChecks(inTime),
   };
 }

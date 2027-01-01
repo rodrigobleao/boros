@@ -5,7 +5,14 @@ import {
   type StoredEvent,
   withoutTerminalSequences,
 } from "@boros/application";
-import type { CommitId, NamesOfParts, PartOfRequest } from "@boros/kernel";
+import {
+  areBothRoundsAwaited,
+  type CommitId,
+  isUnheldRoundBesideChecks,
+  type NamesOfParts,
+  type PartOfRequest,
+  type StreamState,
+} from "@boros/kernel";
 import { shortCommitShown } from "../history/history-words.ts";
 
 const REQUEST_HELD_ALREADY = "the request already held, nothing was changed";
@@ -23,6 +30,23 @@ export function describePartsOfDivided(parts: NamesOfParts): string {
 
 export function describePositionInEntryLine(found: PositionInEntryLine | undefined): string {
   return found === undefined ? "" : `, ${found.position} of ${found.streamsInLine} in the line to the trunk`;
+}
+
+export function describeWaitOnTopOfTrunk(state: StreamState): string {
+  if (areBothRoundsAwaited(state))
+    return "waiting for the checks at the remote and for its last gates before the trunk";
+  return isUnheldRoundBesideChecks(state) ? "waiting for the checks at the remote" : state.status;
+}
+
+export function describeWaitToBeSent(
+  state: StreamState,
+  roundsAhead: number | undefined,
+): string | undefined {
+  if (roundsAhead === undefined) return undefined;
+  const ahead = roundsAhead === 0 ? "no round" : countWithNoun(roundsAhead, "round");
+  const waiting = `waiting to be sent to the checks at the remote, ${ahead} ahead of it`;
+  if (state.status !== "verifying") return waiting;
+  return `${waiting}, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}`;
 }
 
 export function describePlaceAsPart(part: PartOfRequest | undefined): string {

@@ -604,6 +604,10 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    What was recorded without a hash or a commit is one entry that names none.
    Under `rework`, the whole period and each of those entries say how often work came back: the streams merged with no retry granted and no new plan, as a share of the merged ones, and the retries granted for a clash with the trunk, as a share of all the retries granted.
    They also say how many streams had such a retry, how many each gate refused at least once and how many were cancelled, also when taken up again afterwards, each as a share of all the streams.
+   Under `roundsOfRemoteChecks` they say, in milliseconds, how long the rounds of remote checks waited in boros to be sent and how long they then took at the forge, each as a median beside how many were sent, and `boros report` has one line with those of the period.
+   `packages/application/src/reports/report-remote-rounds.ts` reads both from the log alone: the wait goes from the event that asked for the round to its first `ChecksSent`, and the time at the forge from there to the word of the gates that ended it.
+   A round that is not back, or whose stream was parked, cancelled or sent back first, has its wait and no time at the forge; one renewed after a refused trunk counts as one more, from its own sending and with no wait, since the log does not say when it was asked anew.
+   With no round said to be sent, as without `gates.sendChecksInOrder`, neither the field nor the line is there.
    Under `byFirstPlanSize` the same numbers come once more in three groups, always all there: the streams whose first plan had one step, two steps, and three or more, whether boros made that plan or the request brought its steps.
    A stream counts whole in the group of its first plan, its first review too, and stays there when it is planned again; one that was never planned is in none.
    A stream that comes after others does not start, and so is not planned, before every one of them is merged: until then it holds no place, takes none that is free, and keeps no later stream from starting.
@@ -948,6 +952,11 @@ That it began is recorded in the store in the transaction that takes the effect 
 So the starts, the wait for a place, the next wake and `boros status` all find the same line, whichever process asks: a stream whose assessment, review or notice is just ending does not count among those under way, and neither does one whose integration was given up by a cancel.
 Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the store.
 `boros status` says, after the status of each stream in a line, its position there and how many are in it, as `integrating, 2 of 3 in the line to the trunk`, and works it out at each reading from the logs and the effects that wait, by the rule of the work loop.
+Of a stream whose round of remote checks waits in boros to be sent, which is not in that line, `boros status` says so in place of the wait for the checks, with how many rounds are ahead of it, as `waiting to be sent to the checks at the remote, 2 rounds ahead of it`, and the first says `no round ahead of it`.
+A round of a step is followed by its step and attempt, as `no round ahead of it, step 1 of 2, attempt 1`.
+Those ahead are the ones before it in the line of rounds of its project, told below, so neither a round at the forge nor one of a stream that enters the trunk counts.
+`countRoundsAheadOfEachStream`, beside `readLineOfRounds`, answers the counts at each reading from the store alone, so they are right also when no boros works, and the forge is not asked.
+A round that the line leaves out, since it waits for a refused trunk or for its next try after a failure, is said as it was before there was an order, and so is every round when the policy does not turn the order on.
 
 Which streams of that line enter the trunk together, as one batch, is the rule of `chooseNextOfEntryBatch`, in `packages/kernel/src/scheduling/entry-batch.ts`.
 It takes the line of one project, the number of streams that may enter together and what is known of the batch, and names the one stream that goes on now and what it does, with all others behind it; `KnownOfEntryBatchSchema` is what is known.

@@ -1,4 +1,10 @@
-import { countWithNoun, oneLine, type WorkReport, withoutTerminalSequences } from "@boros/application";
+import {
+  countWithNoun,
+  durationShown,
+  oneLine,
+  type WorkReport,
+  withoutTerminalSequences,
+} from "@boros/application";
 
 type CountsOfRework = Pick<WorkReport, "streams" | "merged" | "rework">;
 type ReviewsByChangeRead = WorkReport["reviewsByChangeRead"];
@@ -22,6 +28,18 @@ export function changeReadLines({ whole, sinceApproval, notRecorded }: ReviewsBy
       ? []
       : [`readings  ${countWithNoun(notRecorded, "review")} whose reading was not recorded`]),
   ];
+}
+
+function describeMedianTime(ms: number | undefined): string {
+  return ms === undefined ? "none yet" : durationShown(ms);
+}
+
+export function remoteRoundLines(rounds: WorkReport["roundsOfRemoteChecks"]): string[] {
+  if (rounds === undefined) return [];
+  const { sent, medianMsToBeSent, medianMsAtForge } = rounds;
+  const waited = `median wait in boros to be sent ${describeMedianTime(medianMsToBeSent)}`;
+  const judged = `median time at the forge ${describeMedianTime(medianMsAtForge)}`;
+  return [`rounds    ${countWithNoun(sent, "round")} of remote checks sent, ${waited}, ${judged}`];
 }
 
 function describeRetriesForTrunkClash({ streams, rework }: CountsOfRework): string {

@@ -5,11 +5,13 @@ import {
   NO_USAGE,
   OrganizationIdSchema,
   ProjectIdSchema,
+  type RunUsage,
   RunUsageSchema,
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
 import type { RunEnding } from "../agent/run-contract.ts";
+import type { InterviewRunEntry } from "../requests/interview-home.ts";
 import { IssuesReadingSchema } from "./issue-answer.ts";
 import { type Reading, ReadingSchema } from "./reading.ts";
 
@@ -84,5 +86,19 @@ export function looksCounted(looks: readonly Look[], inPeriod: (look: Look) => b
     runs: taken.length,
     askedForWork: taken.filter((look) => look.opened.length > 0).length,
     usage: taken.reduce((total, look) => addUsage(total, look.usage), NO_USAGE),
+  };
+}
+
+export const NO_RUNS_OF_INTERVIEWS: readonly InterviewRunEntry[] = [];
+
+export function sumSessionsOfNoStream(
+  looks: LooksCount,
+  runsOfInterviews: readonly InterviewRunEntry[],
+  isKeptInPeriod: (run: InterviewRunEntry) => boolean,
+): { readonly usage: RunUsage; readonly sessions: number } {
+  const counted = runsOfInterviews.filter(isKeptInPeriod);
+  return {
+    usage: counted.reduce((total, run) => addUsage(total, run.usage), looks.usage),
+    sessions: looks.runs + counted.length,
   };
 }
