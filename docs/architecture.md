@@ -899,8 +899,20 @@ A stream that waits for those checks and for its unheld gates at the same time i
 Its wait for the remote never waits for a place, for room on the disk or for a stopped queue, while the unheld gates wait for each of them, and that wait alone does not count as work under way here when the places are given out.
 Neither does a diagnosis, a planning of what is left, an analyst or a review that waits for its runtime, until the instant its hold ends, from which its work is due.
 When those checks answer, or that hold ends, the stream wants a place again for what comes next on this machine: a round of gates asked again, the list of what it changed, a review, a diagnosis or a new plan, the analyst, the gates of a rebase.
-If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, wait for no place, and the move of the trunk waits only for the turn of its stream in the line.
-So the streams that hold a place are never more than the limit: the scheduler gives the places to those whose work is under way first, then to the others in the order the streams were created, and nothing new is recorded for it.
+If every place is taken, that work waits, and the stream takes the first place to be left, ahead of every stream that waits for a start but an urgent one, since it is the oldest work; a seal and the move of the trunk, which only touch the repository, wait for no place, and the move of the trunk waits only for the turn of its stream in the line.
+So the streams that hold a place are never more than the limit, and nothing new is recorded for it.
+Who holds a place, who waits for one, who may start and which sessions to end are four answers of one rule, `giveOutPlaces`, in `packages/kernel/src/scheduling/places.ts`, which `placesHeld`, `waitingForPlace`, `selectStartable` and `selectSessionsToEnd` ask, so they agree with each other.
+
+- Work under way keeps its place, and the places left go by turn, and within a turn by the order in which the streams were created: to the urgent streams that wait only for a place, for a start or for their next work; to the other streams already going; to those that gave their place; to the rest.
+- A stream that waits for a hold, for a stream it comes after or for its turn in the line, that waits for its last word, or that takes no place, does not wait only for a place, urgent or not.
+  Neither does a seal or a move of the trunk, so an urgent stream takes the place that one would count for.
+- When urgent streams are still left without a place, the rule names one session to end for each that no place on its way will serve: one of a stream whose work is under way and that was told to give its place or is stopping for a cancel.
+- It names only sessions under way of streams that are not urgent and may be told to give their place: first one that the caller gives no beginning of, since it has not begun yet and loses nothing, then the one that began last, and of two that began together the one of the younger stream.
+  With none to end it names none, and the urgent stream takes the first place to be left.
+- When fewer places are open than streams are at work, a place on its way serves an urgent stream only if the streams that keep theirs are then fewer than the open places, so the rule names more sessions while the ones told have not ended, and in all only as many as free a place for each urgent stream.
+- The caller says of each stream whether it is urgent, in `isUrgent`, and when its session began, in `sessionBeganAt`; one of which it says nothing is not urgent.
+  No caller says so yet and none asks which session to end, so the places are given out as they were before there was urgency.
+
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 A caller may tell the scheduler how many places are open; when none does, as today, they are as many as `maxConcurrentStreams`.
 When that number falls under the streams whose work is under way, each keeps its place until that work ends, and no other stream gets one until fewer are held than are open.
@@ -2274,7 +2286,7 @@ Its log then says so in `AfterReplaced`, with the name it was and the name it is
 Only a stream that is `queued`, `ready` or parked as `after_ended` takes the command; it changes nothing of what the stream is doing, asks for nothing and spends no attempt, and the next pass judges the stream by the new name.
 The rules of a stream see that stream alone, so they do not look for the new name among the streams of the project, nor for two streams that would wait on each other: whoever gives the command does, which is the request that says `replaces`, under "Ask for work".
 A pass looks at the streams that wait in the order of their edges, a named one before the one that names it, whichever is older, so a whole line is parked or taken up in one pass.
-The free places still go to the oldest that may start.
+The free places go to those that may start in the order that `giveOutPlaces` gives, told under "A step that keeps failing": among equals, the oldest first.
 A part of a divided plan that ends short of the trunk parks the parts after it so, and whoever waits on the last one, and they are taken up again with it.
 
 A stream may be said to be urgent, and that may be taken back, by the command `SayUrgency`; each change is an event of its log, `UrgencySaid` or `UrgencyTakenBack`, and a request that says `urgent` has the first right after the event that opens its stream.

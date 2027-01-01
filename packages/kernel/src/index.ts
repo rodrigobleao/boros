@@ -181,6 +181,7 @@ export {
   holdsInForce,
   nextRelease,
   type StreamSnapshot,
+  selectSessionsToEnd,
   selectStartable,
   waitingForPlace,
 } from "./scheduling/schedule.ts";

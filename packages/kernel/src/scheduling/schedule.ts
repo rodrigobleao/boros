@@ -11,20 +11,13 @@ import {
   startOn,
 } from "../state/held.ts";
 import { forecastThatHoldsNextRun } from "../state/progress.ts";
-import {
-  type Hold,
-  hasReadingGivenPlace,
-  type StreamState,
-  type StreamStatus,
-  wantsPlace,
-} from "../state/state.ts";
+import { type Hold, hasReadingGivenPlace, type StreamState } from "../state/state.ts";
 import { type NamedStream, waitOf } from "./after.ts";
+import { giveOutPlaces, type StreamSharingPlaces } from "./places.ts";
 
 export { type Holds, heldUntil, type RuntimeHolds } from "../state/held.ts";
 
-export type StreamSnapshot = {
-  readonly id: StreamId;
-  readonly state: StreamState;
+export type StreamSnapshot = StreamSharingPlaces & {
   readonly after?: readonly NamedStream[];
 };
 
@@ -79,16 +72,31 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
   );
 }
 
-const STATUSES_OF_THE_REPOSITORY_ALONE: ReadonlySet<StreamStatus> = new Set(["sealing", "integrating"]);
-
 const NO_STREAMS: ReadonlySet<StreamId> = new Set();
 
-function streamsWantingPlace(
+function mayStartAfterNamedStreams({ after }: StreamSnapshot): boolean {
+  return after === undefined || waitOf(after).kind === "free";
+}
+
+function giveOutPlacesOfPolicy(
   streams: readonly StreamSnapshot[],
+  policy: Policy,
   now: Instant,
+  underWay: ReadonlySet<StreamId>,
   takingNoPlace: ReadonlySet<StreamId>,
-): StreamSnapshot[] {
-  return streams.filter(({ id, state }) => wantsPlace(state, now) && !takingNoPlace.has(id));
+  openPlaces: number,
+) {
+  const holds = holdsOf(streams);
+  const takesWork = (state: StreamState) => {
+    const routing = nextRoutingOf(state, policy);
+    return routing !== undefined && startOn(routing, holds, now) !== undefined;
+  };
+  const takingPlaces = streams.filter(({ id }) => !takingNoPlace.has(id));
+  const mayStart = takingPlaces.filter(
+    (stream) => mayStartAfterNamedStreams(stream) && takesWork(stream.state),
+  );
+  const freeToStart = new Set(mayStart.map(({ id }) => id));
+  return giveOutPlaces({ streams: takingPlaces, freeToStart, underWay, now, openPlaces });
 }
 
 export function placesHeld(
@@ -99,12 +107,7 @@ export function placesHeld(
   takingNoPlace = NO_STREAMS,
   openPlaces: number = policy.maxConcurrentStreams,
 ): StreamId[] {
-  const wanting = streamsWantingPlace(streams, now, takingNoPlace);
-  const workGoesOn = (stream: StreamSnapshot) =>
-    underWay.has(stream.id) && !STATUSES_OF_THE_REPOSITORY_ALONE.has(stream.state.status);
-  const atWork = wanting.filter(workGoesOn);
-  const first = [...atWork, ...wanting.filter((stream) => !workGoesOn(stream))];
-  return first.slice(0, Math.max(openPlaces, atWork.length)).map((stream) => stream.id);
+  return giveOutPlacesOfPolicy(streams, policy, now, underWay, takingNoPlace, openPlaces).held;
 }
 
 export function waitingForPlace(
@@ -115,14 +118,18 @@ export function waitingForPlace(
   takingNoPlace = NO_STREAMS,
   openPlaces: number = policy.maxConcurrentStreams,
 ): StreamId[] {
-  const held = new Set(placesHeld(streams, policy, now, underWay, takingNoPlace, openPlaces));
-  return streamsWantingPlace(streams, now, takingNoPlace)
-    .filter(({ id, state }) => !STATUSES_OF_THE_REPOSITORY_ALONE.has(state.status) && !held.has(id))
-    .map((stream) => stream.id);
+  return giveOutPlacesOfPolicy(streams, policy, now, underWay, takingNoPlace, openPlaces).waiting;
 }
 
-function mayStartAfterNamedStreams({ after }: StreamSnapshot): boolean {
-  return after === undefined || waitOf(after).kind === "free";
+export function selectSessionsToEnd(
+  streams: readonly StreamSnapshot[],
+  policy: Policy,
+  now: Instant,
+  underWay: ReadonlySet<StreamId>,
+  takingNoPlace = NO_STREAMS,
+  openPlaces: number = policy.maxConcurrentStreams,
+): StreamId[] {
+  return giveOutPlacesOfPolicy(streams, policy, now, underWay, takingNoPlace, openPlaces).sessionsToEnd;
 }
 
 export function selectStartable(
@@ -131,17 +138,8 @@ export function selectStartable(
   now: Instant,
   takingNoPlace = NO_STREAMS,
   openPlaces: number = policy.maxConcurrentStreams,
+  // why: a caller that names no work under way may have some, and an urgent start would go over the places; held by "starts in no place that another stream wants, when nobody says whose work is under way"
+  underWay: ReadonlySet<StreamId> = new Set(streams.map(({ id }) => id)),
 ): StreamId[] {
-  const wanting = streamsWantingPlace(streams, now, takingNoPlace).length;
-  const free = Math.max(0, openPlaces - wanting);
-  const holds = holdsOf(streams);
-  const takesWork = (state: StreamState) => {
-    const routing = nextRoutingOf(state, policy);
-    return routing !== undefined && startOn(routing, holds, now) !== undefined;
-  };
-  return streams
-    .filter(({ id }) => !takingNoPlace.has(id))
-    .filter((stream) => mayStartAfterNamedStreams(stream) && takesWork(stream.state))
-    .slice(0, free)
-    .map((stream) => stream.id);
+  return giveOutPlacesOfPolicy(streams, policy, now, underWay, takingNoPlace, openPlaces).startable;
 }

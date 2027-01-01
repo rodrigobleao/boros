@@ -22,7 +22,8 @@ workspace and one branch.
 ### Place
 
 The room for one stream to be at work on this machine. `maxConcurrentStreams` in the policy sets how many
-places there are. Streams not yet begun that wait for a place start in the order the streams were asked.
+places there are. Work under way keeps its place. A place that is left goes first to an urgent stream, then
+to one already going, then to one that gave its place, then to the rest, and among equals to the one asked first.
 
 ## Step
 
