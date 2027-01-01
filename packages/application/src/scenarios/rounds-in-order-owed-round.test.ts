@@ -41,7 +41,7 @@ async function openWithSecondHoldingThird(): Promise<ServedShop> {
   mendWithTestsAlone(parts.world);
   const shop = serveShopInOrder(parts);
   shop.checks.jobsOf.set(first, "no_job_waits").set(second, "job_waits");
-  await shop.ask(first, second, third);
+  for (const stream of [first, second, third]) await shop.ask(stream);
   expect(shop.sent()).toEqual([first, second]);
   return shop;
 }

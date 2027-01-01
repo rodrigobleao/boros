@@ -79,7 +79,7 @@ export function openHeldBench(): HeldBench {
       await plan(older, stream, oneStep);
       await workUntil(older, () => older.world.requests.length === 1);
       await plan(older, WAITING_STREAM, oneStep);
-      const runtime = { start: waitForEver, resume: waitForEver };
+      const runtime = { start: waitForEver, resume: waitForEver, listLostStarts: waitForEver };
       await workUntil({ ...older, runtime }, async () => (await readPending(older)).length === 2);
       store.close();
       rewriteStoreAsOlderBorosLeft(database, 1);

@@ -86,6 +86,7 @@
     "packages/cli/src/scenarios/judges-scenario.test.ts",
     "packages/cli/src/scenarios/keys-scenario.test.ts",
     "packages/cli/src/scenarios/kill.test.ts",
+    "packages/cli/src/scenarios/lost-run-goes-on-scenario.test.ts",
     "packages/cli/src/scenarios/ladder-scenario.test.ts",
     "packages/cli/src/scenarios/notices-scenario.test.ts",
     "packages/cli/src/scenarios/open-troubles-scenario.test.ts",

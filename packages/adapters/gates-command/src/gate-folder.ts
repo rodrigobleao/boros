@@ -15,8 +15,11 @@ export function nameFolderOfProbe(folderOfGate: string): string {
 }
 
 export function writeWhatGateIsAsked(gate: GateOfRound, request: GateRequest): string {
-  const asked = [gate.command, gate.timeoutMs, request.environment, request.inContainer?.container];
-  return JSON.stringify(gate.unheld ? [...asked, { unheld: true }] : asked);
+  const { command, timeoutMs, unheld, lostStartsOfItsRun } = gate;
+  const asked: unknown[] = [command, timeoutMs, request.environment, request.inContainer?.container];
+  if (unheld) asked.push({ unheld: true });
+  if (lostStartsOfItsRun) asked.push({ lostStartsOfItsRun });
+  return JSON.stringify(asked);
 }
 
 export function listWhatFoldersAreAsked(request: GateRequest): Map<string, string> {

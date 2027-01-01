@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeAgentRuntime, runRequest } from "@boros/application/testing";
 import { nodeJob } from "@boros/jobs";
 import { holdUpLoopOnceLookBegan } from "@boros/jobs/testing";
-import { afterAll } from "vitest";
+import { afterAll, expect } from "vitest";
 import { ProcessRuntime } from "../process-runtime.ts";
 import { readTemporaryFolderFoundBy } from "../testing/notes-of-run.ts";
 
@@ -14,6 +14,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const RUNNER = fileURLToPath(new URL("../testing/runner.ts", import.meta.url));
 const POLL_MS = 50;
+const WAIT_FOR_START = { timeout: 20_000, interval: 25 };
 const LIMITS_OF_RUN_THAT_OUTLASTS = { costUsd: 1, timeoutMs: 60_000 };
 
 const runtimeOfBorosStartedAnew = () =>
@@ -26,10 +27,22 @@ describeAgentRuntime("a runtime in a process of its own", () => {
   mkdirSync(path);
   const requestTo = (instructions: string) => (id: string) =>
     runRequest({ path, id: `contract-${id}-${++cases}`, instructions });
+  const runtime = runtimeOfBorosStartedAnew();
   return {
-    runtime: runtimeOfBorosStartedAnew(),
+    runtime,
     request: requestTo("look"),
     unopened: requestTo("unopened"),
+    loseStart: async (asked, way) => {
+      const instructions = way === "killed" ? "die" : "count hang";
+      const lost = expect(runtime.start({ ...asked, instructions })).rejects.toThrow(
+        "ended without a report",
+      );
+      if (way === "ended_by_boros") {
+        await expect.poll(() => existsSync(join(path, "count.txt")), WAIT_FOR_START).toBe(true);
+        await runtime.endForNow(asked.run);
+      }
+      await lost;
+    },
     temporaryFolderFoundThenUsedBy: (run) => readTemporaryFolderFoundBy({ run, workspace: { path } }),
     isTemporaryFolderThere: existsSync,
     waiterHeldUp: {

@@ -23,6 +23,7 @@ export function giveUpLongWaitsOnPause(app: Application, giveUpIfPaused: GiveUpI
     runtime: {
       resume: (run) => waitUnlessPaused(() => runtime.resume(run)),
       start: (request) => waitUnlessPaused(() => runtime.start(request)),
+      listLostStarts: (run) => runtime.listLostStarts(run),
     },
     gates: {
       runRound: (request) => waitUnlessPaused(() => gates.runRound(request)),

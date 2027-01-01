@@ -3,7 +3,7 @@ import { filled } from "@boros/kernel/testing";
 import { describe, expect, it } from "vitest";
 import { BriefSchema } from "../../agent/run-contract.ts";
 import { GateSpecSchema } from "../../project/project.ts";
-import { briefOfShortMend } from "../brief.ts";
+import { briefOfShortMend } from "../brief-of-short-mend.ts";
 
 const MOST_LINES_OF_A_SHORT_MEND = 20;
 const gates = [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })];

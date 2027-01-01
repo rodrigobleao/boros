@@ -9,7 +9,11 @@ export const PATCH_VARIABLE = "BOROS_PATCH";
 export const MAX_FIRST_LINES_OF_GATE = 20;
 export const MAX_FIRST_LINES_OF_GATE_CHARS = 2_000;
 
-export type GateOfRound = GateSpec & { readonly unheld?: boolean; readonly judgesNoWork?: boolean };
+export type GateOfRound = GateSpec & {
+  readonly unheld?: boolean;
+  readonly judgesNoWork?: boolean;
+  readonly lostStartsOfItsRun?: number;
+};
 
 export type EndingOfGate =
   | { readonly kind: "exited"; readonly exitCode: number }

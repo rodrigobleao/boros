@@ -1,12 +1,4 @@
-import {
-  type Answer,
-  type Continuation,
-  type Effect,
-  type GateFailure,
-  NO_USAGE,
-  type RunOutcome,
-  type StreamId,
-} from "@boros/kernel";
+import { type Answer, type Effect, type GateFailure, NO_USAGE, type RunOutcome } from "@boros/kernel";
 import {
   cutAgentWordsWithoutKeys,
   findReportOfEarlierRun,
@@ -20,20 +12,19 @@ import { reportPartOfBorosNamedIn } from "../agent/part-of-boros-answer.ts";
 import type { Brief, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { refuseRunToldToEnd } from "../agent/start-of-agent.ts";
 import { setupOf } from "../agent/work.ts";
-import { briefOf, briefOfShortMend } from "../briefs/brief.ts";
+import { briefOf } from "../briefs/brief.ts";
+import { briefOfShortMend } from "../briefs/brief-of-short-mend.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
-import {
-  isCurrentTrunkNeeded,
-  openWorkspaceOnCurrentTrunk,
-  readWorkPutOnNewerTrunk,
-} from "../briefs/newer-trunk.ts";
+import { isCurrentTrunkNeeded, readWorkPutOnNewerTrunk } from "../briefs/newer-trunk.ts";
 import { keepBeginningOfDetail } from "../gates/carry-out-gates.ts";
 import { listHeldGates, requestSetupOfWorkspace } from "../gates/gate-request.ts";
 import { readJudgeOfRefusedChange, readWholeChangeRefusedOnceSealed } from "../gates/refused-whole.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "../log/history.ts";
+import { logOf } from "../log/log.ts";
 import { findShortMendAnsweredByRun } from "../log/refused-change.ts";
 import type { Application, PendingEffect, StoredEvent, WorkspaceRef } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { type OpenedForRun, openWorkspaceOfRun, type RunToOpen } from "./open-workspace-of-run.ts";
 import { RUN_VERDICT_JSON_SCHEMA, type RunVerdict, RunVerdictSchema } from "./run-answer.ts";
 
 type RunEffect = Extract<Effect, { kind: "ExecuteRun" }>;
@@ -76,68 +67,46 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
 
 async function runSetupOfWorkspace(
   app: Pick<Application, "gates">,
-  project: ProjectConfig,
-  pending: PendingEffect,
+  { project, pending, lostStarts }: RunToOpen,
   workspace: WorkspaceRef,
 ): Promise<GateFailure | undefined> {
   if (project.setup.length === 0) return undefined;
   const setup = requestSetupOfWorkspace(project, { ref: setupOf(pending), workspace });
-  const gates = setup.gates.map((command) => ({ ...command, judgesNoWork: true }));
+  // why: the round of the setup has the name of the run, so the answers from before the loss would be found and no command would run; held by "runs the setup again in the folder of a lost run, before its agent"
+  const lostStartsOfItsRun = lostStarts.length;
+  const gates = setup.gates.map((command) => ({ ...command, judgesNoWork: true, lostStartsOfItsRun }));
   const outcome = await app.gates.runRound({ ...setup, gates });
   if (outcome.kind === "passed") return undefined;
   return { gate: outcome.gate, detail: keepBeginningOfDetail(outcome.detail) };
 }
 
-function goesOnFromLastRun({ interrupted, faultOutside }: Continuation): boolean {
-  return interrupted || faultOutside !== undefined;
-}
+type PreparedRun = {
+  readonly effect: RunEffect;
+  readonly history: readonly StoredEvent[];
+  readonly needsCurrentTrunk: boolean;
+  readonly opened: OpenedForRun;
+};
 
-/**
- * The workspace of a run. The first run of a step starts from a clean one, and so does a run that
- * starts the step again after others failed it: at the last commit that passed, with their work put
- * aside. A run that goes on from an earlier one keeps what is there. A run that answers a trunk
- * that changed the same lines gets the work of the stream put on top of that trunk first. Not when
- * a run was cut short and goes on: what it had settled by then is in the folder, and is kept.
- */
-function opened(
-  app: Application,
-  project: ProjectConfig,
-  stream: StreamId,
-  continues: Continuation | undefined,
-  needsCurrentTrunk: boolean,
-): Promise<WorkspaceRef> {
-  const startsAgain = continues?.clean === true && !goesOnFromLastRun(continues);
-  if (!continues || startsAgain) return app.workspaces.prepare(project, stream);
-  const clashed = continues.feedback?.kind === "conflict" && !goesOnFromLastRun(continues);
-  if (clashed) return app.workspaces.replant(project, stream);
-  if (needsCurrentTrunk && !goesOnFromLastRun(continues))
-    return openWorkspaceOnCurrentTrunk(app, project, stream);
-  return app.workspaces.reopen(project, stream);
-}
-
-/**
- * What the gates answered to the earlier attempts at the step, read from the log, for a run that
- * starts the step again. A run that goes on from the work of the last one is told that failure alone.
- */
-function refusalsFor(history: readonly StoredEvent[], effect: RunEffect): GateFailure[] {
-  if (!effect.continues?.clean) return [];
-  return refusalsOf(failedAttempts(history, effect.step));
+function listRefusalsToldAtCleanStart({ effect, history, opened }: PreparedRun): GateFailure[] {
+  const { step, continues } = effect;
+  const startsAgain = continues?.clean || opened.afterLosses?.startedFrom !== undefined;
+  return startsAgain ? refusalsOf(failedAttempts(history, step)) : [];
 }
 
 async function writeBriefOfRun(
   app: Application,
   project: ProjectConfig,
   { stream }: PendingEffect,
-  effect: RunEffect,
-  needsCurrentTrunk: boolean,
+  run: PreparedRun,
 ): Promise<Brief> {
-  const { step, title, instructions, intent, part, steps, continues, diagnosis } = effect;
-  const history = continues ? await app.store.transaction((tx) => tx.eventsOf(stream)) : [];
+  const { step, title, instructions, intent, part, steps, continues, diagnosis } = run.effect;
+  const { history, opened } = run;
+  const { afterLosses } = opened;
   const gates = listHeldGates(project);
   const remoteChecks = project.checks;
   const guidance = app.skills.implement;
   const mend = continues && findShortMendAnsweredByRun(continues, history);
-  if (mend) return briefOfShortMend({ mend, gates, remoteChecks, guidance, continues });
+  if (mend) return briefOfShortMend({ mend, gates, remoteChecks, guidance, continues, afterLosses });
   return briefOf({
     intent,
     part,
@@ -153,41 +122,60 @@ async function writeBriefOfRun(
     guidance,
     continues,
     diagnosis,
-    refusals: refusalsFor(history, effect),
+    refusals: listRefusalsToldAtCleanStart(run),
     owed: findingsOwed(history),
     refusedWhole: readWholeChangeRefusedOnceSealed(project, history),
     judgeOfChange: readJudgeOfRefusedChange(history),
-    onNewerTrunk: needsCurrentTrunk
+    onNewerTrunk: run.needsCurrentTrunk
       ? await readWorkPutOnNewerTrunk(app, project, stream, history)
       : undefined,
+    afterLosses,
   });
+}
+
+function findSessionToPickUp({ effect, opened }: PreparedRun): Pick<RunRequest, "session"> {
+  const session = effect.continues?.session;
+  // why: after a clean start the session of before knows a folder that was put aside, and may be what the runs die of; held by "picks up no session at the clean start, nor at a start after it"
+  const isSessionOfWorkPutAside = opened.afterLosses?.startedFrom !== undefined;
+  return session === undefined || isSessionOfWorkPutAside ? {} : { session };
 }
 
 async function writeRequestOfRun(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
-  effect: RunEffect,
-  { workspace, needsCurrentTrunk }: { readonly workspace: WorkspaceRef; readonly needsCurrentTrunk: boolean },
+  run: PreparedRun,
 ): Promise<RunRequest> {
-  const { step, attempt, instructions, route, continues } = effect;
-  const brief = await writeBriefOfRun(app, project, pending, effect, needsCurrentTrunk);
+  const { step, attempt, instructions, route } = run.effect;
+  const brief = await writeBriefOfRun(app, project, pending, run);
   return {
     run: { stream: pending.stream, id: pending.id },
     purpose: "implement",
-    workspace,
+    workspace: run.opened.workspace,
     step,
     attempt,
     route,
     instructions,
     brief,
-    ...(continues?.session === undefined ? {} : { session: continues.session }),
+    ...findSessionToPickUp(run),
     limits: limitsOf(app),
     ...isolationFor(app, project),
     environment: project.environment,
     access: "write",
     answer: RUN_VERDICT_JSON_SCHEMA,
   };
+}
+
+function readHistoryForRun(
+  { store }: Pick<Application, "store">,
+  { stream }: PendingEffect,
+  { continues }: RunEffect,
+): Promise<readonly StoredEvent[]> {
+  return store.transaction(async (tx) => {
+    if (continues) return tx.eventsOf(stream);
+    // why: nothing of the log is told to a run that goes on from no other, so a log that cannot be read does not keep it from being carried out; held by "carries out once the effect that such a stream still waited for, and is rid of it: the report is rejected"
+    return (await logOf(tx, stream)).history;
+  });
 }
 
 /** Carries out a run of a step, unless it already happened, and turns its report into the one for the stream. */
@@ -200,11 +188,14 @@ export async function carryOutRun(
   const earlier = await findReportOfEarlierRun(app, pending);
   if (earlier !== undefined) return answerWithReportOfRun(app, project, pending, earlier);
   await refuseRunToldToEnd(app, pending);
-  const { stream } = pending;
+  const { stream, id } = pending;
   const { continues } = effect;
+  const history = await readHistoryForRun(app, pending, effect);
   const needsCurrentTrunk = continues !== undefined && (await isCurrentTrunkNeeded(app, stream, continues));
-  const workspace = await opened(app, project, stream, continues, needsCurrentTrunk);
-  const setupThatCouldNotRun = await runSetupOfWorkspace(app, project, pending, workspace);
+  const lostStarts = await app.runtime.listLostStarts({ stream, id });
+  const run = { project, pending, effect, history, needsCurrentTrunk, lostStarts };
+  const opened = await openWorkspaceOfRun(app, run);
+  const setupThatCouldNotRun = await runSetupOfWorkspace(app, run, opened.workspace);
   if (setupThatCouldNotRun !== undefined) {
     return {
       type: "ReportRun",
@@ -212,7 +203,7 @@ export async function carryOutRun(
       usage: NO_USAGE,
     };
   }
-  const request = await writeRequestOfRun(app, project, pending, effect, { workspace, needsCurrentTrunk });
+  const request = await writeRequestOfRun(app, project, pending, { ...run, opened });
   return answerWithReportOfRun(app, project, pending, await startRunOfEffect(app, pending, request));
 }
 

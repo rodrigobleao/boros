@@ -1,4 +1,4 @@
-import { type LostStartKeptByJob, takeLostStartFromJob } from "../agent/lost-start.ts";
+import { type LostStartKeptByJob, type LostStartOfWork, takeLostStartFromJob } from "../agent/lost-start.ts";
 import type { EffectRef, RunEnding, RunReport } from "../agent/run-contract.ts";
 import type { LeftByWork } from "../agent/work.ts";
 import { RoundCutShort } from "../gates/gate-runner.ts";
@@ -116,6 +116,16 @@ export class FakeProcessesLeft {
 
   loseStart(work: Work, lost: LostStartKeptByJob, count = 0): LeftRunning {
     return Object.assign(this.leave(work, count), { lost });
+  }
+
+  loseStartEndedByBoros(work: Work): Error {
+    this.loseStart(work, { ending: { kind: "ended_by_boros" } });
+    return new Error("The run ended without a report.");
+  }
+
+  listLostStarts(run: EffectRef): LostStartOfWork[] {
+    const starts = this.leftByWork({ kind: "run", ref: run });
+    return starts.flatMap(({ lost }) => (lost ? [takeLostStartFromJob(lost, false)] : []));
   }
 
   private leftByWork(work: Work): LeftRunning[] {

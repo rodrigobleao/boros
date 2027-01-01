@@ -77,9 +77,13 @@ const CUT_SHORT = "You were cut short. Go on with the step from where you stoppe
 
 const TAKEN_UP_SINCE = "The step was taken up again since. See first whether that still stops you.";
 
+function describeFaultToNewAgent(faultOutside: string): string {
+  return `An earlier run of this step said that what stopped it is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE}`;
+}
+
 export function describeStopToNewAgent({ interrupted, faultOutside }: Continuation): string {
   if (faultOutside === undefined) return interrupted ? CUT_SHORT_HERE : "";
-  return `An earlier run of this step said that what stopped it is outside this folder: ${faultOutside}\n${TAKEN_UP_SINCE} Part of its work may be in this folder: look at what changed before you go on.`;
+  return `${describeFaultToNewAgent(faultOutside)} Part of its work may be in this folder: look at what changed before you go on.`;
 }
 
 function describeFaultToSameAgent(faultOutside: string): string {
@@ -89,4 +93,84 @@ function describeFaultToSameAgent(faultOutside: string): string {
 export function describeStopToSameAgent({ interrupted, faultOutside }: Continuation): string | undefined {
   if (faultOutside !== undefined) return describeFaultToSameAgent(faultOutside);
   return interrupted ? CUT_SHORT : undefined;
+}
+
+export type WorkInCleanFolder = "none_of_the_step" | "committed_work" | "work_put_on_trunk";
+
+export type WhatLostRunAnswers = Pick<Continuation, "feedback" | "faultOutside" | "clean">;
+
+export type StartAfterLosses =
+  | { readonly kind: "goes_on"; readonly startedFrom?: WorkInCleanFolder }
+  | { readonly kind: "starts_clean"; readonly startedFrom: WorkInCleanFolder };
+
+type ToldToNewAgent = Readonly<{
+  refusal: string;
+  owed: string;
+  howToSettle: string;
+  judgeOfChange?: JudgeOfWholeChange | undefined;
+}>;
+
+const PUT_ASIDE_AFTER_LOSSES =
+  "Earlier runs of this step were cut short before they left a report, and what they did was put aside.";
+
+const YOU_START_AGAIN_FROM: Readonly<Record<WorkInCleanFolder, string>> = {
+  none_of_the_step: "This folder is as it was before the step, and you start the step again.",
+  committed_work:
+    "This folder holds the work that was committed before them and nothing else, and you start the step again from there.",
+  work_put_on_trunk:
+    "This folder holds the work of this request as it was before them, and you start the step again from there.",
+};
+
+const STEP_WAS_STARTED_AGAIN_FROM: Readonly<Record<WorkInCleanFolder, string>> = {
+  none_of_the_step:
+    "What was done before was put aside, and the step was started again in a folder as it was before the step.",
+  committed_work:
+    "What was done before was put aside, and the step was started again from the work that was committed.",
+  work_put_on_trunk:
+    "What was done before was put aside, and the step was started again from the work of this request, put on top of the trunk.",
+};
+
+const LOST_RUN_WAS_ASKED_THIS =
+  "You were cut short, and may not have heard what you were asked last. Part of the work may be in this folder: look at what changed before you go on. You were asked this:";
+
+const GO_ON_FROM_WHAT_IS_HERE =
+  "You were cut short. Part of the work may be in this folder: look at what changed, and go on with the step from there.";
+
+const FAILURES_OF_A_TRY: ReadonlySet<StepFailure["kind"]> = new Set([
+  "run_failed",
+  "past_limit",
+  "out_of_reach",
+  "gate_failed",
+]);
+
+function isOfWorkPutAside({ kind }: StepFailure, from: WorkInCleanFolder | undefined): boolean {
+  return from === "none_of_the_step" || (from !== undefined && FAILURES_OF_A_TRY.has(kind));
+}
+
+export function tellNewAgentOfLosses(
+  start: StartAfterLosses,
+  { feedback, faultOutside, clean }: WhatLostRunAnswers,
+  { refusal, owed, howToSettle, judgeOfChange }: ToldToNewAgent,
+): string[] {
+  const from = start.startedFrom ?? (clean ? "none_of_the_step" : undefined);
+  const startsAgain = from === undefined ? "" : STEP_WAS_STARTED_AGAIN_FROM[from];
+  return [
+    feedback && isOfWorkPutAside(feedback, from) ? failureTold(feedback, judgeOfChange) : refusal,
+    owed,
+    faultOutside === undefined ? "" : describeFaultToNewAgent(faultOutside),
+    start.kind === "starts_clean"
+      ? `${PUT_ASIDE_AFTER_LOSSES} ${YOU_START_AGAIN_FROM[start.startedFrom]}`
+      : startsAgain,
+    from === "work_put_on_trunk" ? howToSettle : "",
+    start.kind === "goes_on" ? CUT_SHORT_HERE : "",
+  ];
+}
+
+export function repeatWhatLostRunWasAsked(
+  { faultOutside, clean }: WhatLostRunAnswers,
+  { refusal, owed }: Pick<ToldToNewAgent, "refusal" | "owed">,
+): string {
+  const fault = faultOutside === undefined ? "" : describeFaultToSameAgent(faultOutside);
+  const asked = [fault, clean ? "" : refusal, owed].filter((part) => part.length > 0);
+  return (asked.length === 0 ? [GO_ON_FROM_WHAT_IS_HERE] : [LOST_RUN_WAS_ASKED_THIS, ...asked]).join("\n\n");
 }

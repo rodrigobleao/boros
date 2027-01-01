@@ -24,6 +24,7 @@ export const EndingOfLostStartSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("ended_by_boros") }),
   z.object({ kind: z.literal("not_known") }),
 ]);
+export type EndingOfLostStart = z.infer<typeof EndingOfLostStartSchema>;
 
 export const WorkStartLostSchema = z.object({
   ...workOfProcess,

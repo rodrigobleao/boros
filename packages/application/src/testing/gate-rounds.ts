@@ -125,8 +125,9 @@ function evidenceOfEndedGate(gate: GateSpec, ended: FakeGateNotPassed): GateEvid
 
 function askedOf(request: GateRequest, gate: GateOfRound): string {
   const { environment, inContainer } = request;
-  const isUnheld = gate.unheld === true;
-  return JSON.stringify([gate.command, gate.timeoutMs, environment, inContainer?.container, isUnheld]);
+  const { command, timeoutMs, unheld = false, lostStartsOfItsRun = 0 } = gate;
+  const container = inContainer?.container;
+  return JSON.stringify({ command, timeoutMs, environment, container, unheld, lostStartsOfItsRun });
 }
 
 class RoundsUnderWay {

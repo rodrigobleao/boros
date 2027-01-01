@@ -159,7 +159,7 @@ The rows are the order of the folders, from the top.
 | 4    | `queue`         | What a stopped queue of a project needs, the taking up of effects, and the putting of a batch     |
 | 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
 | 4    | `review`        | The run that reviews a change: its brief and its use case                                         |
-| 4    | `runs`          | The run that carries out a step: its answer and its use case                                      |
+| 4    | `runs`          | The run that carries out a step: how its workspace is opened, its answer and its use case         |
 | 5    | `gates`         | The rounds of gates, the checks at the remote, and what each of them refused                      |
 | 6    | `sending`       | The round of remote checks that goes to the forge: its line, its turn, and what the log says      |
 | 7    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
@@ -662,6 +662,7 @@ The log says so in one `WorkStartLost` for each such start, which the command `R
 It is recorded where `ProcessesEnded` is, by the same readings: for all ended work when boros starts, and after each effect for the runs and rounds that it started, so two lost starts of one run are two events.
 It holds the work and the id of its effect, and how the process ended: with an exit code, by a signal, by boros, or `not_known` when boros was not there to see it.
 When they are known, it also holds the instant the start was last alive, how long it had run and the end of what it printed; what is not known is left out.
+How the next run of the step starts is decided by these events and by what the folder of that run keeps, as "When a run is lost" says.
 What it printed may hold keys, so `takeLostStartFromJob` (`packages/application/src/agent/lost-start.ts`) puts a mark in place of each line that holds one, and drops what may be the rest of a key where the text was cut at its start, before the words reach the event, a trouble or a failure.
 A stream takes it as it takes `ProcessesEnded`: in the same statuses, with nothing of the stream changed, and left out by whatever leaves that event out.
 `boros history` says in one line which run or round of gates it was, how it ended and each of the other facts that the event holds, and says that boros does not know how it ended when nobody saw it.
@@ -694,6 +695,7 @@ Three failures go past the first rungs, straight to a new plan: a review that fi
    It spends no attempt and no money, takes no rung, and is not counted as a run without a turn.
    The clock takes the stream up, as "Stopping a stream, and taking it up again" says, so one bad moment of a network mends itself.
    Taken up again, the stream waits for the start of the same attempt as if that run had never been asked for, so a first run is not told that an earlier one was cut short.
+   The starts that the runs of the step lost before it still count, as "When a run is lost" says.
    When the last two of these failures of a project, of a setup or of gates, are of two streams, name the same command and begin with the same five lines, but for ids, numbers and addresses, and nothing recorded between them shows that the command ran, `findCauseSharedByLastFailures`, in `packages/kernel/src/scheduling/shared-cause.ts`, tells them as one cause.
    The second of them then stops the queue of the project, as "What goes wrong and stops no work" says.
    The first of those lines says how the command ended, so another exit code there is another cause.
@@ -1196,7 +1198,7 @@ With a `model`, spelled as the route of the request spells it, only that model o
 A run that is `answered` carries what the agent answered, in the shape that was asked, and what it means is for the application to read.
 A model that does not exist, or that the account may not use, is told as a trouble of its own, with every place of the policy file that uses it, since waiting does not bring it back.
 That one is over only when a run on that model was answered, so a hold that ends and is renewed does not say it again.
-A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
+A run whose process is gone without a report is one more: it is started again and paid again, a run of a step in the folder with what it had done, and the trouble names the run and its folder.
 It says how the process ended, or that boros does not know, when it was last alive, how long it had run and, last, as much of the end of what it printed as the one line of a trouble has room for, so that no fact before it is cut away.
 A gate whose process is gone without an answer is told the same way, naming the gate, its round and its folder, as soon as the round finds it, and before it is started again when it was lost with no boros there; that trouble is over when the gate leaves its answer.
 So is the probe that asks whether a gate could run at all.
@@ -1466,6 +1468,7 @@ Only the last round of a stream before the trunk has such a gate, for one that t
   With a home of its own, what it is given does not lead it to the settings, the caches and the credentials of the owner, and what it writes at home does not stay for the next gate.
 - That nothing holds it is part of what was asked of it, so the answer of a held gate is never taken for that of one that nothing held, nor the other way.
   For a gate that does not say it, what is written is what it always was, so a round under way when boros is updated is not run anew.
+  How many starts its run had lost, for a command of the setup of such a run, is part of it in the same way.
 - Its probe is held by nothing either, with the same variables and a home and a temporary folder of the probe's own, which are made and go as those of the gate, and its evidence says nothing of a sandbox.
 - A request that has such a gate and a container is refused before anything starts, with an error that says so.
   A project file that names both is refused when it is read, and so is a command of the setup that says `unheld`.
@@ -1788,10 +1791,11 @@ The `RunGates` of a step says `mendOpen` when a short mend is open, and only the
 So a boros that starts again finds it and does not run it twice, and a stream that is told to stop has it ended; with no mend open, nothing is asked about a mend or about such a round.
 Gates that were asked for without the word, by an older boros, try no mend, and a pass of theirs closes it as one that says nothing.
 
-The run that answers the refusal which opened a short mend, in its session, in a new one or as the rescue, gets a brief of its own, `briefOfShortMend` in `packages/application/src/briefs/brief.ts`.
+The run that answers the refusal which opened a short mend, in its session, in a new one or as the rescue, gets a brief of its own, `briefOfShortMend` in `packages/application/src/briefs/brief-of-short-mend.ts`.
 It names each refused line with what went unnoticed there and asks for the tests that notice it, and then holds what every run is told: the gates of this machine, that boros commits, the text of `implement` and the report.
 It holds nothing else of the work: not the goal, the plan, the step, the design notes, the setup, the checks at the remote, what the check printed beside the lines, or which steps wrote them.
 A session that was cut short, or that something outside stopped, is told only that, as in any other run, and a new one is told it after the lines.
+When the process of the run itself was lost, the session is told the lines again, since it may never have heard them, as "When a run is lost" says.
 The folder stays as the refused work left it, also when the trunk took other work since: what the mend changed is read against the refused commit, and files of the trunk would count as touched by the mend.
 A later failure of the same mend, as of a gate of this machine, is told as in any other step, in that same folder.
 
@@ -2586,8 +2590,8 @@ It is one refusal of the review: it adds no event, spends no attempt, and the ro
 The run is told every finding, and that the work was put on the newer trunk.
 Where the two changed the same lines it is told what a run that answers a clash is told, and which lines of which files hold the marks.
 It is told of the files that a program makes whenever the work was put there, since such a file is taken from the trunk and leaves no mark that would show it clashed.
-A run that goes on from one that was cut short, or that something outside its folder stopped, keeps what is in the folder, as after a clash.
-When the process dies in the middle, the next one looks at the trunk and at the stream again: it puts the work there when that was not done, or when the trunk moved once more, and otherwise goes on with the folder as it finds it.
+A run that goes on from one that was cut short, or that something outside its folder stopped, keeps what is in the folder, as after a clash, and so does one whose own process was lost, until it starts clean.
+When boros dies in the middle and no process of the run was lost, the next one looks at the trunk and at the stream again: it puts the work there when that was not done, or when the trunk moved once more, and otherwise goes on with the folder as it finds it.
 So what the run is told does not rest on which process put the work there: the commit of the trunk under the stream is compared with where the refused work stood, which is the `base` of the last run that succeeded, or the commit that a later rebase put it `onto`, and a log that names neither counts as another commit.
 
 A refusal of the whole change by a check at the remote does the same, after the last seal or on top of a trunk that moved: that check judged the change on the trunk of its moment, so what it refused may be in no file of a folder that stands on an older one.
@@ -2641,13 +2645,14 @@ No event says which notes a run was given: the brief kept in the folder of the r
 - A run or a round of gates that is under way is ended in one of two ways, both of the port `UnderWay`, and each with everything that it started.
   `stop` is for good: it leaves a mark, a run is given a moment to say what it consumed, and what has that mark never starts again under that name.
   A cancel uses it, and so does an order to give a place, as "Stopping a stream, and taking it up again" says.
-  `endForNow` leaves no mark and gives no such moment, as `boros stop` does: asked for again under the same name, the run starts anew, and the round goes on from the gate that was ended, with the answers of the gates before it.
+  `endForNow` leaves no mark and gives no such moment, as `boros stop` does: asked for again under the same name, the run starts again in its folder as it was left, as "When a run is lost" says, and the round goes on from the gate that was ended, with the answers of the gates before it.
   A result that was already there is kept by both, and is the answer when the work is asked for again.
   `endForNow` ends what runs at that moment and nothing after it: whoever still waits for a round gives that wait up first, or the round may start its next gate when the one before ended by itself.
   What `stop` ended stays ended for good, whichever of the two comes first, and neither touches the workspace.
   No order uses `endForNow` yet.
 
 - The first run of a step starts from a clean workspace.
+  One whose own job was lost is opened as "When a run is lost" says.
   A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one, but for a rescue of another model, which starts a session of its own.
 
 - The report says how the run ended and what it consumed.
@@ -2665,7 +2670,7 @@ No event says which notes a run was given: the brief kept in the folder of the r
 
 - A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.
   The run is not started again: it was carried out and paid.
-  Only a run whose process is gone without a report is started again, and that is told as a trouble.
+  Only a run whose process is gone without a report is started again, in its folder as it was left, and that is told as a trouble.
 
 A run goes through two seams, and each has its contract suite.
 The application asks for it at the first, `AgentRuntime`: what starts a run, or finds one that already started.
@@ -2680,6 +2685,36 @@ A reading ends the process group of the program it started, and fails, naming th
 That port has no contract suite.
 
 `docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md` have the reasons.
+
+### When a run is lost
+
+A run of a step is lost when its process is gone and left no report: it was killed, the machine went down, or boros ended it for now.
+It spends no attempt, and the same run is asked for again.
+Plannings, reviews and the other sessions that are lost start again as if they had never started; what follows is of the runs of a step alone.
+
+`decideStartAfterLosses`, in `packages/kernel/src/retry/start-after-losses.ts`, says how a run starts from the losses in a row of its step:
+
+- **As it is asked**, when nothing was lost.
+  So starts a run whose own process never started too, unless it is asked to go on from one that was cut short, or the losses before it call for a clean start.
+- **It goes on**, when a start of it was lost.
+  Its workspace is opened as it was left: not prepared, not replanted and not put on a newer trunk, whether it is the first run of the step or answers a refusal, a clash or a clean start.
+- **It starts clean**, when the last loss makes `LOSSES_IN_ROW_BEFORE_CLEAN_START` of them, or as many again.
+  Its workspace is prepared from the last commit that passed, and no session is picked up, neither by it nor by a start after it until a run leaves a report.
+  A run whose work was put on top of the trunk, as after a clash, has that work in no commit of its branch, so preparing would lose it: it is replanted instead, from the commits that the replanting kept.
+
+The losses in a row are those of the runs of the step since the last one that left a report, or since the step was planned again.
+They count over several runs, since the third failed try gives the effect up, the stream is parked as `effect_failed`, and the run asked for when it is taken up has another name and folder.
+Those of the run that starts come from its folder, by `listLostStarts` of the port `AgentRuntime`, which only reads and may know more than the log.
+Those of the runs before it come from the log, by `listLossesOfEarlierRuns` (`packages/application/src/runs/losses-of-step.ts`), which leaves out what the log tells of the run that starts, so none counts twice.
+A start that boros itself ended goes on in its folder too, and does not count.
+
+The commands of the setup run again in the folder before the agent, since what was cut short may have left it in any state.
+Their round has the name of the run, so each is asked with how many starts that run has lost: it is another question after each loss, and the same one for a boros that died in the middle of the setup, which goes on with the command it was at.
+The folder of a command keeps the starts that the command itself lost.
+
+`packages/application/src/briefs/earlier-tries-told.ts` holds what the agent is told.
+A new session is told that an earlier run was cut short and that part of the work may be there, or, at a clean start, that what was done was put aside and where the step starts again from; a refusal or findings to answer are told beside it.
+A session that is picked up is told that it was cut short, and again what the lost run was asked, since it may never have heard it.
 
 ## What a run may touch
 

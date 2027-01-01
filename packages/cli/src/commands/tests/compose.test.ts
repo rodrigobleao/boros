@@ -47,6 +47,7 @@ function watched(app: Application): { app: Application; requests: RunRequest[] }
   const requests: RunRequest[] = [];
   const runtime = {
     resume: app.runtime.resume.bind(app.runtime),
+    listLostStarts: app.runtime.listLostStarts.bind(app.runtime),
     start: (request: RunRequest) => {
       requests.push(request);
       return app.runtime.start(request);

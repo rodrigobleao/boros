@@ -5,6 +5,7 @@ import {
   describeLossInFolder,
   type EffectRef,
   type LeftByWork,
+  type LostStartOfWork,
   type RunReport,
   RunReportSchema,
   type RunRequest,
@@ -22,6 +23,8 @@ import {
   type JobCommand,
   type JobEnd,
   type LeftByEndedJob,
+  type LostStart,
+  lostStartsOfFolder,
   processesEndedAfterJobs,
   stopJob,
   waitForJob,
@@ -48,9 +51,13 @@ function reportLeftByEndedRun(result: unknown, dir: string): RunReport {
   );
 }
 
-async function findLossOfRun(dir: string) {
+function readLostStart(lost: LostStart): LostStartOfWork {
+  return takeLostStartFromJob(lost, isEndOfOutputCut(lost));
+}
+
+async function findLossOfRun(dir: string): Promise<LostStartOfWork | undefined> {
   const lost = await findLastStartIfLost(dir);
-  return lost && takeLostStartFromJob(lost, isEndOfOutputCut(lost));
+  return lost && readLostStart(lost);
 }
 
 function subjectOfLostRun(run: EffectRef): SubjectOfTrouble {
@@ -101,6 +108,10 @@ export class ProcessRuntime implements AgentRuntime {
     return undefined;
   }
 
+  async listLostStarts(run: EffectRef): Promise<LostStartOfWork[]> {
+    return (await lostStartsOfFolder(this.folderOfRun(run))).map(readLostStart);
+  }
+
   async stop(run: EffectRef): Promise<void> {
     await stopJob(this.folderOfRun(run));
     await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
@@ -139,7 +150,7 @@ export class ProcessRuntime implements AgentRuntime {
     const fact =
       left.kind === "ended"
         ? { kind: left.kind, count: left.count }
-        : { kind: left.kind, lost: takeLostStartFromJob(left.lost, isEndOfOutputCut(left.lost)) };
+        : { kind: left.kind, lost: readLostStart(left.lost) };
     return this.runsNamedByFolder(folder).map((ref) => ({ ...fact, work: { kind: "run", ref }, start }));
   }
 

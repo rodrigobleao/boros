@@ -183,6 +183,7 @@ export class FakeWorld
   };
   discard: Workspaces["discard"] = async (_, stream) => this.memory.discard(stream);
 
+  listLostStarts = async (run: EffectRef) => this.processesLeft.listLostStarts(run);
   resume = async (run: EffectRef) => (this.remembers ? this.inFlight.findReport(run) : undefined);
 
   async start(request: RunRequest): Promise<RunReport> {
@@ -214,7 +215,7 @@ export class FakeWorld
   }
 
   async endForNow(work: Work): Promise<void> {
-    this.takeFromWorkUnderWay(work)?.kill(new Error("The run ended without a report."));
+    this.takeFromWorkUnderWay(work)?.kill(this.processesLeft.loseStartEndedByBoros(work));
     this.processesLeft.endAfterWork(work);
   }
 
@@ -229,7 +230,6 @@ export class FakeWorld
   listRunsUnderWayOfStream = pickRunsOfStreamFromList;
   endProcessesLeftByEndedWork = async () => this.processesLeft.endAfterAllWorkBut(await this.list());
   processesEndedAfterWork = async (work: Work) => this.processesLeft.tellAfterWork(work);
-
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     return this.onSession(request) ?? this.endingByPurpose(request);
   }

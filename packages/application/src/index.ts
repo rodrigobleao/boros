@@ -1,7 +1,12 @@
 export { clipTo } from "./agent/ask-runtime.ts";
 export { Closing, giveUpLongWaitsOnClosing, type IsWaitGivenUp, WaitGivenUp } from "./agent/closing.ts";
 export { FILES_OF_EACH_BRIEF } from "./agent/files-of-briefs.ts";
-export { describeLossInFolder, describeLostStartInFull, takeLostStartFromJob } from "./agent/lost-start.ts";
+export {
+  describeLossInFolder,
+  describeLostStartInFull,
+  type LostStartOfWork,
+  takeLostStartFromJob,
+} from "./agent/lost-start.ts";
 export { doPathsOverlap, foldPathName, listNamesOfPath } from "./agent/path-names.ts";
 export {
   type EffectRef,

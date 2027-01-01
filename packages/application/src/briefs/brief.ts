@@ -7,7 +7,6 @@ import type {
   StepFailure,
 } from "@boros/kernel";
 import type { Brief } from "../agent/run-contract.ts";
-import type { AnsweredShortMend } from "../log/refused-change.ts";
 import type { GateSpec } from "../project/project.ts";
 import { diagnosisTold } from "./diagnosis-told.ts";
 import { COMMIT_MESSAGE_WRITTEN_BY_BOROS } from "./done-by-boros.ts";
@@ -16,6 +15,10 @@ import {
   describeStopToSameAgent,
   describeWorkPutAside,
   refusalsTold,
+  repeatWhatLostRunWasAsked,
+  type StartAfterLosses,
+  tellNewAgentOfLosses,
+  type WhatLostRunAnswers,
 } from "./earlier-tries-told.ts";
 import { FIX_EACH, findingsOwedTold, listFindingsWithEvidence } from "./findings-told.ts";
 import {
@@ -29,11 +32,9 @@ import type { WorkOnNewerTrunk } from "./newer-trunk.ts";
 import { isLastPart } from "./part-told.ts";
 import { tellNextRunToGoOn } from "./past-limit-told.ts";
 import {
-  askForMissingTests,
   askToMendRefusedChange,
   askToMendWorkOnTop,
   type BrokenOnTop,
-  FRAME_OF_SHORT_MEND,
   type JudgeOfWholeChange,
   type RefusedChange,
   type WholeChange,
@@ -66,6 +67,7 @@ export type BriefInput = {
   readonly refusedWhole?: WholeChange | undefined;
   readonly judgeOfChange?: JudgeOfWholeChange | undefined;
   readonly onNewerTrunk?: WorkOnNewerTrunk | undefined;
+  readonly afterLosses?: StartAfterLosses | undefined;
 };
 
 const FRAME = "You are carrying out one step of a larger piece of work in this repository.";
@@ -80,7 +82,7 @@ export const CHECK_NOT_GIVEN_WHAT_IT_NEEDS =
 
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
-const REPORT =
+export const REPORT =
   "End with your report: whether the step is done, you are blocked because the work itself cannot be done, what is left is out of your reach, or what stops you is a fault outside this folder that no change in it can mend; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
 
 /** A part of a command as a person would type it: quoted only when it has to be. */
@@ -96,9 +98,9 @@ function isStepChecked({ gates, remoteChecks }: BriefInput): boolean {
   return gates.length > 0 || remoteChecks?.everyStep === true;
 }
 
-type ChecksOfRun = Pick<BriefInput, "gates" | "remoteChecks">;
+export type ChecksOfRun = Pick<BriefInput, "gates" | "remoteChecks">;
 
-function describeChecksOfThisMachine({ gates, remoteChecks }: ChecksOfRun): string {
+export function describeChecksOfThisMachine({ gates, remoteChecks }: ChecksOfRun): string {
   if (gates.length > 0) return [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
   return remoteChecks ? "" : NO_CHECKS;
 }
@@ -235,9 +237,23 @@ function lastRun({ feedback, clean }: Continuation, input: BriefInput): string {
   return describeWorkPutAside(feedback, input.judgeOfChange);
 }
 
-function earlierRun(continues: Continuation, input: BriefInput, owed: string): string {
-  const parts = [lastRun(continues, input), owed, describeStopToNewAgent(continues)];
-  return parts.filter((part) => part.length > 0).join("\n\n");
+function tellOfLossesAndRefusal(
+  start: StartAfterLosses,
+  continues: WhatLostRunAnswers,
+  input: BriefInput,
+  owed: string,
+): string[] {
+  const { feedback } = continues;
+  const { judgeOfChange } = input;
+  const refusal = feedback ? feedbackToldToNewAgent(feedback, input) : "";
+  const isSettlingTold = feedback?.kind === "conflict" || input.onNewerTrunk !== undefined;
+  const howToSettle = isSettlingTold ? "" : settleOf(input);
+  return tellNewAgentOfLosses(start, continues, { refusal, owed, howToSettle, judgeOfChange });
+}
+
+function tellOfEarlierRuns(continues: Continuation | undefined, input: BriefInput, owed: string): string[] {
+  if (input.afterLosses) return tellOfLossesAndRefusal(input.afterLosses, continues ?? {}, input, owed);
+  return continues ? [lastRun(continues, input), owed, describeStopToNewAgent(continues)] : [];
 }
 
 /**
@@ -245,10 +261,15 @@ function earlierRun(continues: Continuation, input: BriefInput, owed: string): s
  * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
  */
 function followUpOf(continues: Continuation, input: BriefInput, owed: string): string | undefined {
+  const { feedback } = continues;
+  if (input.afterLosses) {
+    const refusal = feedback ? feedbackToldToSameAgent(feedback, input) : "";
+    return `${repeatWhatLostRunWasAsked(continues, { refusal, owed })}\n\n${REPORT}`;
+  }
   const stop = describeStopToSameAgent(continues);
   if (stop !== undefined) return `${stop}\n\n${REPORT}`;
-  if (continues.clean || !continues.feedback) return undefined;
-  const told = feedbackToldToSameAgent(continues.feedback, input);
+  if (continues.clean || !feedback) return undefined;
+  const told = feedbackToldToSameAgent(feedback, input);
   return [told, owed, REPORT].filter((part) => part.length > 0).join("\n\n");
 }
 
@@ -279,7 +300,7 @@ export function briefOf(input: BriefInput): Brief {
     setupOf(setup ?? []),
     guidance.trim(),
     input.designNotes ?? "",
-    ...(continues ? [earlierRun(continues, input, owed)] : []),
+    ...tellOfEarlierRuns(continues, input, owed),
     refusals,
     diagnosisTold(diagnosis),
     REPORT,
@@ -288,26 +309,4 @@ export function briefOf(input: BriefInput): Brief {
     .join("\n\n");
   const followUp = continues ? followUpOf(continues, input, owed) : undefined;
   return followUp === undefined ? { opening } : { opening, followUp };
-}
-
-type ShortMendBriefInput = ChecksOfRun & {
-  readonly guidance: string;
-  readonly mend: AnsweredShortMend;
-  readonly continues: Continuation;
-};
-
-export function briefOfShortMend(input: ShortMendBriefInput): Brief {
-  const asked = askForMissingTests(input.mend);
-  const opening = [
-    `${FRAME_OF_SHORT_MEND}\n\n${asked}`,
-    describeChecksOfThisMachine(input),
-    COMMIT_MESSAGE_WRITTEN_BY_BOROS,
-    input.guidance.trim(),
-    describeStopToNewAgent(input.continues),
-    REPORT,
-  ];
-  return {
-    opening: opening.filter((part) => part.length > 0).join("\n\n"),
-    followUp: `${describeStopToSameAgent(input.continues) ?? asked}\n\n${REPORT}`,
-  };
 }

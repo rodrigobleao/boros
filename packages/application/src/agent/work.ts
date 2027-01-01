@@ -101,6 +101,10 @@ export type LeftByWork =
   | { readonly kind: "lost"; readonly work: Work; readonly start: string; readonly lost: LostStartOfWork }
   | { readonly kind: "failed"; readonly why: string };
 
+export interface ReaderOfLostStarts {
+  listLostStarts(run: EffectRef): Promise<readonly LostStartOfWork[]>;
+}
+
 export interface EnderOfWorkForNow {
   endForNow(work: Work): Promise<void>;
 }
@@ -113,3 +117,5 @@ export interface EnderOfProcessesLeft {
   endProcessesLeftByEndedWork(): Promise<LeftByWork[]>;
   processesEndedAfterWork(work: Work): Promise<LeftByWork[]>;
 }
+
+export type KeeperOfWorkOutside = EnderOfProcessesLeft & EnderOfWorkForNow & ListerOfRunsOfStream;

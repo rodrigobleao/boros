@@ -14,6 +14,7 @@ import {
 
 /** A world whose runtime cannot be started for the runs asked of it under these instructions. */
 const UNOPENED = "Open a runtime that is not there.";
+const NEVER_END = "Go on until boros ends the run.";
 const OUTLAST_THE_HOLD_UP = "Go on until whoever waits is no longer held up.";
 
 function worldWithRuntimes(): RuntimeUnderTest {
@@ -26,6 +27,7 @@ function worldWithRuntimes(): RuntimeUnderTest {
     const path = temporaryFolders.folderOf(run);
     found.set(path, { path, names: z.array(z.string()).parse(temporaryFolders.namesIn(path)) });
     temporaryFolders.leaveFileIn(path, "left-by-run");
+    if (instructions === NEVER_END) return new Promise(() => {});
     return instructions === OUTLAST_THE_HOLD_UP ? endOfHoldUp.promise : DONE;
   };
   const request = (id: string, parts: Partial<RunRequest> = {}) =>
@@ -34,6 +36,18 @@ function worldWithRuntimes(): RuntimeUnderTest {
     runtime: fake,
     request: (id) => request(id),
     unopened: (id) => request(id, { instructions: UNOPENED }),
+    loseStart: async (asked, way) => {
+      const work: Work = { kind: "run", ref: asked.run };
+      if (way === "killed") {
+        fake.processesLeft.loseStart(work, { ending: { kind: "signal", signal: "SIGKILL" } });
+        return;
+      }
+      const ended = expect(fake.start({ ...asked, instructions: NEVER_END })).rejects.toThrow(
+        "The run ended without a report.",
+      );
+      await fake.endForNow(work);
+      await ended;
+    },
     temporaryFolderFoundThenUsedBy: (run) =>
       found.get(temporaryFolders.folderOf(run)) ?? { path: "", names: ["none was found"] },
     isTemporaryFolderThere: (path) => temporaryFolders.namesIn(path) !== undefined,

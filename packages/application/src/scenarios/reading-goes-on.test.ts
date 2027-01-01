@@ -84,7 +84,7 @@ async function cutFirstSession(
     else await onceGoneOn();
     return report;
   };
-  const app = { ...whole, runtime: { start, resume: world.resume } };
+  const app = { ...whole, runtime: { start, resume: world.resume, listLostStarts: world.listLostStarts } };
   await session.start(app);
   return app;
 }

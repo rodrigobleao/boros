@@ -98,7 +98,7 @@ Constants that several packages need (`#1984`):
 - `#1981` changes no table and no statement beyond joining the writes; the changes of the tables are `docs/design/store.md`'s.
 - `#1981` leaves the making of the ids of effects (`handle-command.ts:48-76`), which `#1983` changes.
 - `#1982` changes no behaviour, and adds no way to add a project while boros runs.
-- `#1835` decides in the application whether the run of this very effect had started; which workspace a first run gets is the kernel's word (`docs/design/stream-state.md`).
+- `#1835` decides in the kernel how a run starts, from the losses that the application reads; which workspace a run that lost none gets is the kernel's word too (`docs/design/stream-state.md`).
 - `#1984` moves constants and changes no value.
 - The text helpers and `text.ts` are `docs/design/readings.md`'s.
 

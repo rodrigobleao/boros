@@ -7,7 +7,7 @@ import {
   RecordedTroubles,
   TEXT_WITH_KEY,
 } from "@boros/application/testing";
-import type { ExecWrapper } from "@boros/jobs";
+import { type ExecWrapper, lostStartsOfFolder } from "@boros/jobs";
 import { leaveFolderOfLostJob } from "@boros/jobs/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommandGates, type GateOptions } from "../command-gates.ts";
@@ -111,6 +111,20 @@ describe("a gate that was lost", () => {
       { about: ABOUT, wrong: [] },
     ]);
     expect(wasStartedWhenTold).toEqual([false, true]);
+  });
+
+  it("keeps the starts that it lost in its folder when its run lost one too and it is started anew", async () => {
+    const { gates } = gatesThatTell();
+    const asked = roundOfGates(folder, [gateOfNode("0")]);
+    const dir = join(gates.folderOf(asked.ref), "1-tests");
+    const lost = { start: "5f0c", ending: { kind: "not_known" } } as const;
+    leaveFolderOfLostJob(dir, lost);
+    for (const gate of asked.gates) writeFileSync(join(dir, ASKED_FILE), writeWhatGateIsAsked(gate, asked));
+
+    const again = { ...asked, gates: asked.gates.map((gate) => ({ ...gate, lostStartsOfItsRun: 1 })) };
+    expect(await gates.runRound(again)).toMatchObject({ kind: "passed" });
+
+    expect(await lostStartsOfFolder(dir)).toEqual([expect.objectContaining(lost)]);
   });
 
   it("is told with no part of a key that was cut where the output that is kept begins", async () => {

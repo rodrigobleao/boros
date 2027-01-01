@@ -19,7 +19,7 @@ import type {
 import type { Closing } from "./agent/closing.ts";
 import type { EffectRef, Isolation, KnownPlacesOfRun, RunReport, RunRequest } from "./agent/run-contract.ts";
 import type { Skills } from "./agent/skills.ts";
-import type { EnderOfProcessesLeft, EnderOfWorkForNow, ListerOfRunsOfStream } from "./agent/work.ts";
+import type { KeeperOfWorkOutside, ReaderOfLostStarts } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
@@ -318,7 +318,7 @@ export interface Workspaces extends ReaderOfChanges, WayOntoTrunk, RoundsAtRemot
  * is found is waited for instead of being carried out again. What carries it out, an agent of a
  * vendor or a script, is a `VendorRuntime`.
  */
-export interface AgentRuntime {
+export interface AgentRuntime extends ReaderOfLostStarts {
   /**
    * The report of a run that already started: at once if it finished, or when it finishes if it
    * is still running. Nothing when the run never started or left no report, and so has to start.
@@ -356,7 +356,7 @@ export type Work = {
 };
 
 /** What goes on outside boros on behalf of the streams, and the way to end it. */
-export interface UnderWay extends EnderOfProcessesLeft, EnderOfWorkForNow, ListerOfRunsOfStream {
+export interface UnderWay extends KeeperOfWorkOutside {
   /**
    * Ends a piece of work for good: what runs is ended with everything it started, and what has not
    * started never will. It may be asked twice, and of work that never existed.
