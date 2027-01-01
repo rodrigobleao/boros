@@ -165,7 +165,7 @@ export type GitResult = {
   readonly isCutByLimit?: true;
 };
 
-function isGitCutByTimeLimit(started: ChildProcess, failure: ExecFileException | null): boolean {
+export function isChildCutByTimeLimit(started: ChildProcess, failure: ExecFileException | null): boolean {
   // why: Node also kills a git that prints more than execFile holds, and says so only in the code of its error; held by "is told as one that failed, and not as cut, when it printed more than is held"
   if (typeof failure?.code === "string") return false;
   // why: when the limit passes before the exit of git was handled, Node tells no error and an empty text; held by "is cut when this process was busy past the limit, though git printed and ended with %s"
@@ -201,7 +201,7 @@ export function git(
     const child = execFile(program, [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
       // why: a removal from a folder that may not be entered throws, and the call would never answer; held by "answers why it is not on record when the folder of records may not be entered"
       if (written.notOnRecord === undefined) rmSync(record, { force: true });
-      if (isGitCutByTimeLimit(child, error)) {
+      if (isChildCutByTimeLimit(child, error)) {
         const cut = `git was cut by its limit of ${timeoutMs} ms`;
         return resolve({ ok: false, output: cut, status: undefined, isCutByLimit: true, ...written });
       }

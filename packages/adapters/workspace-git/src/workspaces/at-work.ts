@@ -3,15 +3,17 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectConfig, saidBy } from "@boros/application";
-import { failedWith, isAbsence } from "@boros/kernel";
+import { failedWith, isAbsence, MS_PER_SECOND } from "@boros/kernel";
 import { CANDIDATE_INDEX_LOCK } from "../candidate/candidate.ts";
 import { REVIEWED_PREFIX } from "../reading/reviewed.ts";
-import { AT_WORK, branchRef, STARTED_BY } from "../shared/git.ts";
+import { AT_WORK, branchRef, isChildCutByTimeLimit, STARTED_BY } from "../shared/git.ts";
 import type { Retries } from "../trunk/rebase.ts";
 import { namesKeptOfStream } from "./stream-names.ts";
 
 /** The program that says what a process is. */
 const PS = "/bin/ps";
+
+const PS_TIMEOUT_MS = 5 * MS_PER_SECOND;
 
 /** How the system names git when it is asked what a process is: by this name, or by a path that ends in it. */
 const GIT = "git";
@@ -44,11 +46,15 @@ function isThere(pid: number): boolean {
   }
 }
 
+function describeCutLook(place: string, pid: string): string {
+  return `boros could not tell whether a git that an earlier boros left at work in ${place} is still there: process ${pid}. ps was cut by its limit of ${PS_TIMEOUT_MS} ms.`;
+}
+
 /**
  * Whether a process is a git that runs now. The system is asked what program the process is: its
  * number may have been given to something else since the file that names it was written.
  */
-function isGit(pid: string): Promise<boolean> {
+function isGit(place: string, pid: string): Promise<boolean> {
   const asked = [
     "-o",
     "comm=",
@@ -56,8 +62,11 @@ function isGit(pid: string): Promise<boolean> {
     "-p",
     pid,
   ];
-  return new Promise((resolve) => {
-    execFile(PS, asked, (_error, named) => resolve(basename(named.trim()) === GIT));
+  return new Promise((resolve, reject) => {
+    const ps = execFile(PS, asked, { timeout: PS_TIMEOUT_MS }, (error, named) => {
+      if (isChildCutByTimeLimit(ps, error)) return reject(new Error(describeCutLook(place, pid)));
+      resolve(basename(named.trim()) === GIT);
+    });
   });
 }
 
@@ -72,7 +81,7 @@ async function end(place: string, pid: string, waits: Retries): Promise<void> {
   }
   for (const wait of waits.pausesMs) {
     await waits.pause(wait);
-    if (!(await isGit(pid))) return;
+    if (!(await isGit(place, pid))) return;
   }
   throw new Error(
     `A git that an earlier boros left at work in ${place} could not be ended: process ${pid}.${refusal}`,
@@ -99,7 +108,7 @@ async function endLeftAtWork(place: string, waits: Retries): Promise<void> {
   for (const record of await namesInFolderIfThere(records)) {
     const [pid = "", starter = ""] = record.split(STARTED_BY);
     if (isThere(Number(starter))) continue;
-    if (await isGit(pid)) await end(place, pid, waits);
+    if (await isGit(place, pid)) await end(place, pid, waits);
     await rm(join(records, record), { force: true });
   }
   await mkdir(records, { recursive: true });

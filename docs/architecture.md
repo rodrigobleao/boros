@@ -3091,6 +3091,7 @@ Everything boros knows is in the store, so the process may be killed and started
   The workspaces can be told, when they are built, that another boros may be at work in the same repositories: then no lock is removed on what the workspaces of a repository share, which is its packed names, its trunk and the names of reviewed commits, since a git of the other may hold it.
   A git whose boros is gone is still ended then, and the locks on a workspace and on the names of its stream are still removed.
   A folder of those files, or of the names of reviewed commits, that is there and cannot be read fails the order before any lock is removed, and the next order that comes tries again.
+  A look at such a git that is cut by its time limit fails the order before any lock is removed, and the next order that comes looks again.
 
 - That is done once for each place.
   A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.

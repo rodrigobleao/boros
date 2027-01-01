@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { holdThisProcessPastLimit } from "../../testing/hold-this-process.ts";
 import { watchingGit } from "../../testing/index.ts";
 import { whileShut } from "../../testing/shut-paths.ts";
 import { git } from "../git.ts";
@@ -17,12 +18,6 @@ const cutByLimitOf = (limitMs: number) => ({
   status: undefined,
   isCutByLimit: true,
 });
-
-function holdThisProcessPastLimit(limitMs: number, lastActOfGit: string): void {
-  const cell = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-  while (!existsSync(lastActOfGit)) Atomics.wait(cell, 0, 0, 5);
-  Atomics.wait(cell, 0, 0, 2 * limitMs);
-}
 
 /** A folder that has the folder where a git leaves the file that says it is at work. Answers both. */
 function keeping(name: string) {
