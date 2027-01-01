@@ -4,7 +4,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type GateRequest, PATCH_VARIABLE } from "@boros/application";
-import { type ExecSpec, type ExecWrapper, nodeJob } from "@boros/jobs";
+import {
+  type ExecSpec,
+  type ExecWrapper,
+  followPathToItsPlace,
+  type HeldCommand,
+  nodeJob,
+  refuseWhatIsNoRealFile,
+  refuseWhatIsNoRealFolder,
+} from "@boros/jobs";
 import type { ContainerRun } from "./command-line.ts";
 import {
   DOCKER,
@@ -81,6 +89,15 @@ export async function checkContainer(request: GateRequest): Promise<void> {
   );
 }
 
+function refuseMountsThatLeadElsewhere(tree: string, patch: string | undefined): () => void {
+  const placeOfTree = followPathToItsPlace(tree).place;
+  const files = patch === undefined ? [] : [{ path: patch, place: followPathToItsPlace(patch).place }];
+  return () => {
+    refuseWhatIsNoRealFolder(tree, placeOfTree);
+    for (const { path, place } of files) refuseWhatIsNoRealFile(path, place);
+  };
+}
+
 /**
  * Holds each command of a round of gates in a container of its own. The command works on a copy of
  * the files of the stream, with no network and nothing else of the machine, and what it writes is
@@ -96,7 +113,8 @@ export function containerFor(request: GateRequest): ExecWrapper {
   // Inside the container the change of the stream is always at the same place, said last so that
   // no variable of the project can name another.
   const told = patch === undefined ? {} : { [PATCH_VARIABLE]: PATCH };
-  return (spec: ExecSpec, dir: string): ExecSpec => {
+  const makeFolderReady = refuseMountsThatLeadElsewhere(tree, patch);
+  return (spec: ExecSpec, dir: string): HeldCommand => {
     const run: ContainerRun = {
       name: containerNameOf(dir),
       image: container.image,
@@ -112,7 +130,8 @@ export function containerFor(request: GateRequest): ExecWrapper {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, RUN_FILE);
     writeFileSync(file, JSON.stringify(run));
-    return { ...spec, ...nodeJob(CONTAINER_MAIN, [file]), env: { ...spec.env, ...ofDocker() } };
+    const env = { ...spec.env, ...ofDocker() };
+    return { ...spec, ...nodeJob(CONTAINER_MAIN, [file]), env, makeFolderReady };
   };
 }
 

@@ -21,6 +21,7 @@ import {
   type PathHeldToPlace,
   PathLeadsElsewhere,
   refusePathThatLeadsElsewhere,
+  refuseWhatIsNoRealFile,
   refuseWhatIsNoRealFolder,
 } from "../places-of-paths.ts";
 
@@ -259,5 +260,30 @@ describe("a folder that boros made", () => {
     expect(readdirSync(path)).toEqual([]);
     expect(refusalOfFolder(path, path)).toBe(`${path}${REFUSED}`);
     expect(refusalOfFolder(path, null)).toBe(`${path}${REFUSED}`);
+  });
+});
+
+describe("a file that boros made", () => {
+  const REFUSED =
+    ": take away what is there and start the work again, and boros writes the file anew. boros made a real file there, but what is there now is no file or leads elsewhere, so no command is started.";
+  const refusalOfFile = (path: string, place: string | null) =>
+    refusalOf(() => refuseWhatIsNoRealFile(path, place));
+
+  it("is not refused while it is a real file at its place, also below a link", () => {
+    const file = join(real, "change.patch");
+    writeFileSync(file, "");
+    expect(refusalOfFile(file, file)).toBe("nothing was refused");
+    expect(refusalOfFile(join(linkTo("real"), "change.patch"), file)).toBe("nothing was refused");
+  });
+
+  it("is refused once it is a link, a folder or gone, or a folder above it leads elsewhere", () => {
+    const file = join(real, "change.patch");
+    writeFileSync(file, "");
+    const link = linkTo(file);
+    expect(refusalOfFile(link, file)).toBe(`${link}${REFUSED}`);
+    expect(refusalOfFile(file, join(root, "before", "change.patch"))).toBe(`${file}${REFUSED}`);
+    expect(refusalOfFile(real, real)).toBe(`${real}${REFUSED}`);
+    unlinkSync(file);
+    expect(refusalOfFile(file, file)).toBe(`${file}${REFUSED}`);
   });
 });

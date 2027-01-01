@@ -49,6 +49,7 @@ export {
   type PlaceHeld,
   type PlacesOnRecord,
   refusePathThatLeadsElsewhere,
+  refuseWhatIsNoRealFile,
   refuseWhatIsNoRealFolder,
 } from "./places-of-paths.ts";
 export { killGroup, ownStart } from "./process-table.ts";

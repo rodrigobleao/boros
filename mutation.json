@@ -2,6 +2,7 @@
   "notTried": ["**/testing/**", "**/fixtures/**", "**/smoke*.ts"],
   "notCopied": [".claude"],
   "notInARun": [
+    "packages/adapters/container-docker/src/tests/mounts-moved-while-running.test.ts",
     "packages/adapters/gates-command/**",
     "packages/adapters/issues-github/src/issues/tests/announce.test.ts",
     "packages/adapters/issues-github/src/issues/tests/autonomy-label.test.ts",

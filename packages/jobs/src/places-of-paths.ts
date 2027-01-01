@@ -164,3 +164,11 @@ export function refuseWhatIsNoRealFolder(
     `${path}: take away what is there and put the folder back${orIfMoved}. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
   );
 }
+
+export function refuseWhatIsNoRealFile(path: string, place: string | null): void {
+  const isFile = lookAtNameItself(path)?.isFile() === true;
+  if (isFile && followPathToItsPlace(path).place === place) return;
+  throw new PathLeadsElsewhere(
+    `${path}: take away what is there and start the work again, and boros writes the file anew. boros made a real file there, but what is there now is no file or leads elsewhere, so no command is started.`,
+  );
+}

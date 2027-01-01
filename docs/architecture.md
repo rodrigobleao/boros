@@ -2565,6 +2565,9 @@ It opens no database and starts nothing, and writes only the record of the place
 A project may name a container, and then its gates run there and not in the workspace.
 Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.
 What it writes is gone with the container, and the container ends with the job that started it.
+No command of a container can change what the next one is given: the folder of files and the patch are the two things of the machine that are mounted, for reading only, and the working folder, the home and the temporary folder are of the container.
+Docker follows a link where a mount starts, so right before a container starts that folder and that file must still be a real folder and a real file, at the place they had when the round began; otherwise the container is not started, and the round ends as one that could not run, with a detail that names which of them it is and says what to do.
+A data folder that is itself reached through a link works, and a gate that ended or still runs is not looked at again.
 boros pulls no image: the one that the project names has to be on the machine.
 The setup of the project still makes the workspace ready for the agent, and the container makes its own copy ready.
 
@@ -3137,6 +3140,9 @@ These ports each have one contract suite, which the adapter and the fake of the 
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
   Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
   Its part `describeRoundOwedBeforeTrunk` holds the order that lets a stream in only when its very files passed.
+
+One more suite belongs to no port: `describeHolderOfCommands`, for whatever holds a command, which says that the next command is given what the first was after that one changed its folders, or is refused by the name of the folder.
+Three adapters pass it: `sandbox-srt`, by the settings it writes and in the real sandbox; `runtime-claude`, in two runs and in one session; and `container-docker`, by the arguments that Docker is given, in one round and in two.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
 The repository in memory is simpler than git in two things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.

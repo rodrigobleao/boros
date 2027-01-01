@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Container, ContainerSchema, type GateRequest } from "@boros/application";
-import { type ExecResult, OUTPUT_FILE, runCommand } from "@boros/jobs";
+import { type ExecResult, type HeldCommand, OUTPUT_FILE, runCommand } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { onTestFailed, onTestFinished } from "vitest";
 import { containerFor, containerNameOf } from "../container.ts";
@@ -25,6 +25,7 @@ export type Asked = Partial<Container> & {
   timeoutMs?: number;
   environment?: Record<string, string>;
   patch?: string;
+  tree?: string;
 };
 
 export type Harness = ReturnType<typeof harness>;
@@ -46,14 +47,14 @@ export function harness() {
   let jobs = 0;
 
   function requestFor(parts: Asked): GateRequest {
-    const { timeoutMs: _, environment, patch, ...container } = parts;
+    const { timeoutMs: _, environment, patch, tree: mounted = tree, ...container } = parts;
     return {
       ref: { stream, id: EffectIdSchema.parse(`round-${jobs}`) },
       workspace: { stream, path: tree },
       repository: join(root, "shop.git"),
       gates: [],
       environment: environment ?? {},
-      inContainer: { container: ContainerSchema.parse({ image: TEST_IMAGE, ...container }), tree },
+      inContainer: { container: ContainerSchema.parse({ image: TEST_IMAGE, ...container }), tree: mounted },
       ...(patch === undefined ? {} : { patch }),
     };
   }
@@ -68,6 +69,10 @@ export function harness() {
     parts: Asked = {},
   ): { dir: string; ended: Promise<ExecResult | undefined> } {
     const dir = newFolder();
+    return { dir, ended: runCommand(dir, holdScript(script, parts, dir), 50) };
+  }
+
+  function holdScript(script: string, parts: Asked, dir: string): HeldCommand {
     const request = requestFor(parts);
     const spec = {
       program: "sh",
@@ -76,7 +81,7 @@ export function harness() {
       env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "", ...request.environment },
       timeoutMs: parts.timeoutMs ?? 20_000,
     };
-    return { dir, ended: runCommand(dir, containerFor(request)(spec, dir), 50) };
+    return containerFor(request)(spec, dir);
   }
 
   /** Runs a shell script in a container to its end, and answers how it ended and what it printed. */
@@ -94,6 +99,7 @@ export function harness() {
     requestFor,
     nextFolder,
     newFolder,
+    holdScript,
     started,
     inContainer,
     remove: () => rmSync(root, { recursive: true, force: true }),
