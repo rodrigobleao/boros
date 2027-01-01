@@ -164,7 +164,7 @@ The rows are the order of the folders, from the top.
 | 6    | `sending`       | The round of remote checks that goes to the forge: its line, its turn, and what the log says      |
 | 7    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
 | 7    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, what ended work left behind |
-| 7    | `merge`         | The way into the trunk: the seal, the line of streams, and the record of the change               |
+| 7    | `merge`         | The way into the trunk: the seal, the line of streams, the joining of a clash, the change record  |
 | 7    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
 | 8    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
 | 9    | `orders`        | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
@@ -202,7 +202,7 @@ The rows are the order of the folders, from the top.
 | ---- | ------------ | ----------------------------------------------------------------------------------------------------- |
 | 1    | `workspaces` | The end of a stream's workspace: its release, its names, and the programs still at work in it         |
 | 2    | `seal`       | The commit of a step: the seal and its message, the paths it changed, the step behind each line       |
-| 2    | `trunk`      | The trunk and the remote: reading, comparing, rebasing, replanting, moving all the work, offering     |
+| 2    | `trunk`      | The trunk and the remote: reading, comparing, rebasing, joining, replanting, moving work, offering    |
 | 3    | `candidate`  | What a checkout holds: the candidate the gates judge, its shelf, a mark of a seal, inner repositories |
 | 4    | `reading`    | What is read of the work: the changes, the patch, the export, the marks of a clash, the code of boros |
 | 5    | `shared`     | Small helpers of no subject: git itself, absence, the turns of a repository, the removal of a folder  |
@@ -2507,6 +2507,11 @@ Nothing else in boros sends that command, and the API and the command line give 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
 An agent settles them in the next attempt of the last step, told what happened.
+`joinChangesOfBothSides`, in `packages/application/src/merge/joined-place.ts`, is the rule by which a program may join one place where git stopped: when no line of the common base was changed or deleted by both sides, it keeps both changes in the order of the base, those of the trunk first where both added lines at one point.
+It joins nothing where several equal lines leave in doubt whether both touched the same one, where a line with no end would have another after it, in a file that both sides created, or in a place over its limit of lines; no use case calls it yet.
+`joinWorkWithTrunk`, in `packages/adapters/workspace-git/src/trunk/join-work.ts`, joins by that rule all the work of a stream that clashes with a commit of the trunk, or none of it: it makes the commits of the stream again on that commit, moves no branch, and is not reached from the port yet.
+It finds each place by comparing the versions that git names, and takes it only when the file that git wrote for the clash holds the same lines with its marks at those places, so a mark that a file holds as its own text is never taken for one of git.
+It joins nothing when a file that clashed is named in `generated`, is no UTF-8 text, was moved, deleted or created by both, or changed its mode or kind, or when the commits made again end with other files than the whole work joined at once.
 The report of the clash names the files that git could not put together, those that a program makes included, measured on the whole work of the stream against the trunk that refused it, or on the commit that clashed when the whole work clashes in no file.
 The event that grants that attempt, or that asks an analyst when none is left, keeps the first of them and how many there were, and says no file when git names none.
 `boros history` says in the line of that attempt how many files clashed and names the first, and says neither for a clash recorded without them; the line of the question to an analyst says only that it was a clash.

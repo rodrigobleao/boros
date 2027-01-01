@@ -62,12 +62,24 @@ type Clashed = { readonly kind: "clashed"; readonly paths: readonly string[] };
 
 export type ClashWithTrunk = Extract<PutOnTrunkOutcome, { readonly kind: "conflict" }>;
 
+export type SidesOfMerge = { readonly ours: string; readonly theirs: string };
+
+type Merged = { readonly kind: "merged"; readonly tree: string };
+
+type MergeRefused = Clashed | { readonly kind: "nothing_joined" };
+
+type MergeOfSides<Refused> = (
+  merging: Bound,
+  sides: SidesOfMerge,
+  failed: string,
+) => Promise<Merged | Refused>;
+
 export async function mergedTree(
   cwd: string,
   bound: Bound | undefined,
-  commits: { readonly ours: string; readonly theirs: string },
+  commits: SidesOfMerge,
   failed: string,
-): Promise<{ readonly kind: "merged"; readonly tree: string } | Clashed> {
+): Promise<Merged | Clashed> {
   // Given two commits, git writes the tree of their merge and prints its name, and no more when they do not clash.
   const merged = await git(cwd, [...MERGE_NAMING_CLASHING_PATHS, commits.ours, commits.theirs], bound);
   if (merged.status === CLASH_STATUS) {
@@ -135,6 +147,10 @@ export function makeWrittenCommitAgain(
   return gitOutput(checkout.workTree, same, checkout, { ...by, GIT_COMMITTER_DATE: committed });
 }
 
+function stopAtAnyClash(merging: Bound, sides: SidesOfMerge, failed: string): Promise<Merged | Clashed> {
+  return mergedTree(merging.workTree, merging, sides, failed);
+}
+
 /**
  * A commit is the change from its first parent, whatever else it grew from. Git merges it into what
  * was made so far through a commit of that parent which holds the files made so far: the parent is
@@ -145,19 +161,20 @@ export function makeWrittenCommitAgain(
  * dates. So the same commits on the same trunk give the same commits, whoever makes them and
  * whenever: a rebase that is done again ends where the first one did.
  */
-async function madeAgain(
+export async function madeAgain<Refused extends MergeRefused>(
   checkout: Bound,
   from: string,
   trunk: string,
+  mergeSides: MergeOfSides<Refused>,
   place: string = trunk,
-): Promise<{ readonly kind: "made"; readonly head: string } | Clashed> {
+): Promise<{ readonly kind: "made"; readonly head: string } | Refused> {
   let onto = place;
   let held = await outputInside(checkout, ["rev-parse", `${place}^{tree}`]);
   for (const written of await listCommitsAsWritten(checkout, from, trunk)) {
     const { commit } = written;
     const ours = await outputInside(checkout, ["commit-tree", held, "-p", `${commit}^`, "-m", commit]);
     const failed = `The commit ${commit} could not be made again on ${onto}`;
-    const merged = await mergedTree(checkout.workTree, checkout, { ours, theirs: commit }, failed);
+    const merged = await mergeSides(checkout, { ours, theirs: commit }, failed);
     if (merged.kind !== "merged") return merged;
     if (merged.tree === held) continue;
     onto = await makeWrittenCommitAgain(checkout, written, { tree: merged.tree, onto });
@@ -206,7 +223,7 @@ export async function findTrunkCommitUnderOwnRebase(
   const under = await outputInside(checkout, ["merge-base", head, trunk]);
   // why: the folder holds the files of the new head by now, and the rebase merged by the attributes of the verified commit; held by "is said for a rebase that merged by attributes that the trunk no longer has"
   const again = await mergeByAttributesOfCommit(checkout, verified, (merging) =>
-    madeAgain(merging, verified, under),
+    madeAgain(merging, verified, under, stopAtAnyClash),
   );
   return isDeepStrictEqual(again, { kind: "made", head }) ? CommitIdSchema.parse(under) : undefined;
 }
@@ -223,7 +240,7 @@ export async function makeOwnCommitsAgainOn(
 ): Promise<{ readonly kind: "made"; readonly head: CommitId } | ClashWithTrunk> {
   // why: the folder holds the attributes of whatever is under the stream now, and the same commits must give the same commit on the same place; held by "merges by the attributes of its own commits, wherever it was before"
   const made = await mergeByAttributesOfCommit(checkout, own, (merging) =>
-    madeAgain(merging, own, since, place),
+    madeAgain(merging, own, since, stopAtAnyClash, place),
   );
   if (made.kind === "made") return { kind: "made", head: CommitIdSchema.parse(made.head) };
   // why: compared from where the two lines parted, a stream under it that left the trunk earlier would be told as clashing with what the trunk did since; held by "names only the files of its own commits in a clash with a stream that left the trunk earlier"
@@ -262,7 +279,7 @@ export async function rebaseOn(
     if (wait !== undefined) await retries.pause(wait);
     const was = await outputInside(checkout, ["rev-parse", branchRef(branch)]);
     const top = await outputInside(checkout, ["rev-parse", trunk]);
-    const made = await madeAgain(checkout, was, top);
+    const made = await madeAgain(checkout, was, top, stopAtAnyClash);
     if (made.kind !== "made") {
       return { kind: "conflict", paths: await findClashingPathsOfWholeWork(checkout, was, top, made.paths) };
     }

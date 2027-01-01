@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareLinesOfTexts } from "./line-diff.ts";
+import { compareLinesOfTexts, listHunksOfTexts } from "./line-diff.ts";
 
 describe("the comparison of the lines of two texts, as the world in memory makes it", () => {
   it("takes a line that repeats one of the text before for an added line, where git does", () => {
@@ -26,5 +26,13 @@ describe("the comparison of the lines of two texts, as the world in memory makes
 
   it("takes a last line that lost what ends it for a line that changed", () => {
     expect(compareLinesOfTexts("a\nb\n", "a\nb")).toEqual({ added: [{ line: 2, text: "b" }], removed: 1 });
+  });
+
+  it("tells each hunk by the lines it took out and put in, without what ends them", () => {
+    expect(listHunksOfTexts("a\nb\nc\nd\n", "x\na\ny\nd\nz")).toEqual([
+      { removed: [], added: ["x"] },
+      { removed: ["b", "c"], added: ["y"] },
+      { removed: [], added: ["z"] },
+    ]);
   });
 });

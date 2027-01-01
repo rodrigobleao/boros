@@ -133,6 +133,7 @@ export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./mer
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export type { EntryBatchKeeper } from "./merge/entry-batch.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
+export { type JoinedPlace, joinChangesOfBothSides, type PlaceOfClash } from "./merge/joined-place.ts";
 export type { ComparisonWithTrunk, EntryOfTrunk, FileMove, FilesOfTrunk } from "./merge/reader-of-trunk.ts";
 export type { PlaceForStream, PutOnTrunkOutcome, RebasedStream, RoundOwed } from "./merge/way-onto-trunk.ts";
 export {

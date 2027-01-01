@@ -1,4 +1,5 @@
 import type { HunkOfLines } from "@boros/kernel";
+import { listHunksBetween, listMovesBetween } from "../merge/line-moves.ts";
 import type { LineOfChange } from "../review/approved-comparison.ts";
 
 export type LineOfText = Readonly<{ line: number; text: string }>;
@@ -7,39 +8,6 @@ export type LinesCompared = Readonly<{ added: readonly LineOfText[]; removed: nu
 
 function linesWithEndsOf(text: string): string[] {
   return text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-}
-
-function linesKeptFromEachPair(before: readonly string[], after: readonly string[]): number[][] {
-  const kept = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
-  const keptAt = (from: number, to: number) => kept[from]?.[to] ?? 0;
-  for (let from = before.length - 1; from >= 0; from--) {
-    const row = kept[from] ?? [];
-    for (let to = after.length - 1; to >= 0; to--)
-      row[to] =
-        before[from] === after[to]
-          ? keptAt(from + 1, to + 1) + 1
-          : Math.max(keptAt(from + 1, to), keptAt(from, to + 1));
-  }
-  return kept;
-}
-
-type MoveBetweenTexts = Readonly<{ kind: "kept" | "removed" | "added"; from: number; to: number }>;
-
-function listMovesBetween(before: readonly string[], after: readonly string[]): MoveBetweenTexts[] {
-  const kept = linesKeptFromEachPair(before, after);
-  const keptAt = (from: number, to: number) => kept[from]?.[to] ?? 0;
-  const moves: MoveBetweenTexts[] = [];
-  let from = 0;
-  let to = 0;
-  while (from < before.length || to < after.length) {
-    const isSame = from < before.length && to < after.length && before[from] === after[to];
-    const isRemoval = !isSame && from < before.length && keptAt(from + 1, to) >= keptAt(from, to + 1);
-    const kind = isSame ? "kept" : isRemoval ? "removed" : "added";
-    moves.push({ kind, from, to });
-    if (kind !== "added") from += 1;
-    if (kind !== "removed") to += 1;
-  }
-  return moves;
 }
 
 export function compareLinesOfTexts(beforeText: string, afterText: string): LinesCompared {
@@ -73,22 +41,11 @@ export function listChangedLinesOfTexts(beforeText: string, afterText: string): 
 
 export function listHunksOfTexts(beforeText: string, afterText: string): HunkOfLines[] {
   const before = linesWithEndsOf(beforeText);
-  const after = linesWithEndsOf(afterText);
-  const hunks: { removed: string[]; added: string[] }[] = [];
-  let open: { removed: string[]; added: string[] } | undefined;
-  for (const { kind, from, to } of listMovesBetween(before, after)) {
-    if (kind === "kept") {
-      open = undefined;
-      continue;
-    }
-    if (open === undefined) {
-      open = { removed: [], added: [] };
-      hunks.push(open);
-    }
-    const line = kind === "removed" ? before[from] : after[to];
-    open[kind].push((line ?? "").replace(/\n$/, ""));
-  }
-  return hunks;
+  const textsOf = (lines: readonly string[]) => lines.map((line) => line.replace(/\n$/, ""));
+  return listHunksBetween(before, linesWithEndsOf(afterText)).map(({ from, until, added }) => ({
+    removed: textsOf(before.slice(from, until)),
+    added: textsOf(added),
+  }));
 }
 
 export function lineBeforeChange(beforeText: string, afterText: string, line: number): number | undefined {
