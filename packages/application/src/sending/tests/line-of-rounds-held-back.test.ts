@@ -11,6 +11,7 @@ import {
   commitSent,
   lastRoundAskedBy,
   readLine,
+  recordLastRoundToldStuck,
   recordRoundSent,
   streamsWaiting,
 } from "../../testing/rounds-asked.ts";
@@ -100,5 +101,20 @@ describe("a round whose stream waits for a refused trunk", () => {
       { round: ofMaps, commit: commitSent("b"), sentAt: 1_000 },
       { round: renewed, commit: commitSent("c"), sentAt: 1_000 },
     ]);
+  });
+
+  it("holds the line under its new name, though it was told stuck under the old one", async () => {
+    const shop = await openShopWaitingForTrunk();
+    const { app } = shop;
+    const old = await recordRoundSent(app, books, commitSent("a"));
+    await recordLastRoundToldStuck(app, books);
+    await passTrunkAndTakeUp(shop, await pendingRoundOf(app, books));
+    const renewed = EffectIdSchema.parse(app.ids.of(JSON.stringify([old, 1])));
+    expect(await streamsWaiting(app)).toEqual([books]);
+
+    await recordRoundSent(app, books, commitSent("c"), renewed);
+    expect((await readLine(app)).sent).toEqual([{ round: renewed, commit: commitSent("c"), sentAt: 1_000 }]);
+    await recordLastRoundToldStuck(app, books);
+    expect(await readLine(app)).toEqual({ waiting: [], sent: [] });
   });
 });

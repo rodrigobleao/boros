@@ -9,7 +9,7 @@ import { checkingWholeChange } from "../testing/telling.ts";
 import { apply, type Turn, walk, walkFrom } from "../testing/walk.ts";
 import { isOfMend, leaveOutEventsOfMends } from "../testing/walk-mends.ts";
 
-const SAME_WALKS_EVERY_TIME = { numRuns: 100, seed: 1 };
+const SAME_WALKS_EVERY_TIME = { numRuns: 200, seed: 1 };
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 function leaveOutWordsOfMends(command: StreamCommand): StreamCommand {

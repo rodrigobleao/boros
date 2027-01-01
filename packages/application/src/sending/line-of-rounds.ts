@@ -2,6 +2,7 @@ import {
   type CommitId,
   type EffectId,
   findChecksAwaitedBy,
+  findJobsToldStuckInRound,
   type Instant,
   isUrgent,
   MS_PER_SECOND,
@@ -70,9 +71,15 @@ export async function readLineOfRounds(
     const { history, state } = await logOf(tx, stream);
     const round = nameRoundInLine({ ids }, pending, checks);
     const sentRound = findSentRound(history, round);
-    if (sentRound) sent.push(sentRound);
-    else if (!roundOwed && findChecksAwaitedBy(state)?.ask === ask && canRoundGoOnNow(pending, checks, now))
+    if (sentRound) {
+      if (findJobsToldStuckInRound(history, round) === undefined) sent.push(sentRound);
+    } else if (
+      !roundOwed &&
+      findChecksAwaitedBy(state)?.ask === ask &&
+      canRoundGoOnNow(pending, checks, now)
+    ) {
       notSent.push({ stream, asked: { round, purpose, isStreamUrgent: isUrgent(state) } });
+    }
   }
   const { line } = orderRoundsToSend(notSent.map(({ asked }) => asked));
   const waiting = line.flatMap((next) =>

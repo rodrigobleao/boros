@@ -154,13 +154,15 @@ export async function askForTurnOfRound(
     : { kind: "waits" };
 }
 
-async function hasRoundBeenSentSince(
+async function hasLineGainedHolderSince(
   tx: Pick<WorkTransaction, "eventsAfter" | "lastCursor">,
   { origin }: PendingEffect,
   readUpTo: Cursor,
 ): Promise<boolean> {
   const recordedSince = await tx.eventsAfter(origin, readUpTo, await tx.lastCursor());
-  return recordedSince.some(({ event }) => event.body.type === "ChecksSent");
+  return recordedSince.some(
+    ({ event: { body } }) => body.type === "ChecksSent" || body.type === "StuckChecksWentOn",
+  );
 }
 
 function recordFirstOfLineSent(
@@ -172,7 +174,7 @@ function recordFirstOfLineSent(
   return app.store.transaction(async (tx) => {
     if (app.closing?.hasBegun() || (await isEffectHeldByPause(tx, pending))) throw new WaitGivenUp();
     const { isAwaited, isFirst } = await readPlaceOfRound(app, tx, pending, sending);
-    const mayLeave = isFirst && !(await hasRoundBeenSentSince(tx, pending, readUpTo));
+    const mayLeave = isFirst && !(await hasLineGainedHolderSince(tx, pending, readUpTo));
     if (isAwaited && !mayLeave) return { kind: "waits_for_turn" };
     return (await recordChecksSentIn(app, tx, pending, sending)) ? undefined : { kind: "not_awaited" };
   });

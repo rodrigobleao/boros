@@ -8,7 +8,13 @@ import { testApplication } from "../testing/fakes.ts";
 import { ON_SHOP } from "../testing/orders-to-hold-back.ts";
 import { liftPauseOn, pauseOn, readWhatPauseKeeps } from "../testing/pauses-given.ts";
 import { historyOf, statusOf, tell } from "../testing/requests.ts";
-import { giveCommand, roundsAskedBy, streamsWaiting } from "../testing/rounds-asked.ts";
+import {
+  giveCommand,
+  recordLastRoundToldStuck,
+  recordStuckRoundWentOn,
+  roundsAskedBy,
+  streamsWaiting,
+} from "../testing/rounds-asked.ts";
 import {
   ABOUT_JOBS,
   countRoundsSentBy,
@@ -151,6 +157,19 @@ describe("the first round of the line, when something changes while the forge is
     expect(await countRoundsSentBy(shop.app, second)).toBe(0);
     await shop.letTimePass(ROUND_LOOK_INTERVAL_MS);
     expect(shop.sent()).toEqual([first, first, second]);
+  });
+
+  it("is not sent when a round told stuck, which the forge was not asked about, went on meanwhile", async () => {
+    const shop = await openWithFirstAtForge();
+    await recordLastRoundToldStuck(shop.app, first);
+    onceFilesAreCompared(shop, second, () => recordStuckRoundWentOn(shop.app, first));
+    await shop.letTimePass(ROUND_LOOK_INTERVAL_MS);
+    await shop.letTimePass(ROUND_LOOK_INTERVAL_MS);
+    expect(shop.sent()).toEqual([first]);
+    expect(await countRoundsSentBy(shop.app, second)).toBe(0);
+    shop.checks.jobsOf.set(first, "no_job_waits");
+    await shop.letTimePass(ROUND_LOOK_INTERVAL_MS);
+    expect(shop.sent()).toEqual([first, second]);
   });
 
   it("is sent on that answer though another stream was asked meanwhile, and only what came since is read", async () => {

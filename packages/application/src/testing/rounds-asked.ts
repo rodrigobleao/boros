@@ -23,7 +23,8 @@ import {
 } from "./entry-line.ts";
 import { type TestApplication, testApplication } from "./fakes.ts";
 import { TEST_POLICY } from "./projects.ts";
-import { fromOwner } from "./requests.ts";
+import { fromOwner, historyOf } from "./requests.ts";
+import { sendingsRecordedIn } from "./rounds-recorded.ts";
 
 export const SHOP: Origin = originOfProject(PROJECT_CHECKED_ONCE_WHOLE);
 
@@ -86,4 +87,29 @@ export async function recordRoundSent(
   const { kind } = await giveCommand(app, stream, { type: "RecordChecksSent", ask, purpose, commit, round });
   if (kind !== "accepted") throw new Error(`That the round ${round} was sent was ${kind}.`);
   return round;
+}
+
+async function lastRoundSentBy(app: TestApplication, stream: StreamId) {
+  const { ask } = await lastRoundAskedBy(app, stream);
+  const sent = sendingsRecordedIn(await historyOf(app, stream)).at(-1);
+  if (sent === undefined) throw new Error(`The stream ${stream} sent no round.`);
+  const { purpose, commit, round } = sent;
+  return { ask, purpose, commit, round };
+}
+
+export async function recordLastRoundToldStuck(app: TestApplication, stream: StreamId): Promise<void> {
+  const { kind } = await giveCommand(app, stream, {
+    type: "RecordChecksToldStuck",
+    ...(await lastRoundSentBy(app, stream)),
+    stuckJobs: ["verify"],
+    jobsWaiting: 1,
+    jobsRunning: 0,
+  });
+  if (kind !== "accepted") throw new Error(`That the round of ${stream} is stuck was ${kind}.`);
+}
+
+export async function recordStuckRoundWentOn(app: TestApplication, stream: StreamId): Promise<void> {
+  const { ask, purpose, round } = await lastRoundSentBy(app, stream);
+  const { kind } = await giveCommand(app, stream, { type: "RecordStuckChecksWentOn", ask, purpose, round });
+  if (kind !== "accepted") throw new Error(`That the round of ${stream} went on was ${kind}.`);
 }

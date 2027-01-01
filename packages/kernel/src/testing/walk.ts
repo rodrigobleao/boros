@@ -205,13 +205,9 @@ export function steering(): StreamCommand[] {
 function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
   const ask = Math.max(askOf(state), 1);
   const usage = usageAt(turn);
-  const stuck = stuckChecksAt(turn, state);
-  const requestAgain: StreamCommand[] = [
+  return [
     { type: "PlanStream", intent: "the same request again", plan },
     { type: "OpenStream", intent: "the same request again" },
-  ];
-  return [
-    ...(stuck.length > 0 ? stuck : requestAgain),
     { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
     { type: "StartWork" },
     endOfNamedStreamAt(turn),
@@ -231,6 +227,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),
+    ...stuckChecksAt(turn, state),
   ];
 }
 

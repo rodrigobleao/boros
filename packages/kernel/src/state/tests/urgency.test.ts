@@ -16,7 +16,7 @@ import { type StreamCommand, StreamCommandSchema } from "../commands.ts";
 import { type StreamEvent, StreamEventSchema } from "../events.ts";
 import { ABSENT, isUrgent, type StreamState, type StreamStatus } from "../state.ts";
 
-const SEEDS_THAT_REACH_EVERY_CHANGE = [1, 2];
+const SEEDS_THAT_REACH_EVERY_CHANGE = [1, 7];
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 const say = { type: "SayUrgency", urgent: true } as const;
