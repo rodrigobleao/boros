@@ -22,6 +22,7 @@ import { quotaLines } from "../reports/quota.ts";
 import { summaryLines } from "../reports/summary.ts";
 import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } from "../service/serve.ts";
 import type { service, thisMachine } from "../service/service.ts";
+import type { commitOf } from "../updates/commit.ts";
 import type { putRuntimeBack } from "../updates/put-back.ts";
 import {
   type overview,
@@ -42,6 +43,11 @@ import {
   refuseWithSentence,
   streamGiven,
 } from "./given.ts";
+import {
+  type CommandThatAnswersForTrial,
+  carriedOutWhileVersionIsHeld,
+  refusedWhileVersionIsHeld,
+} from "./held-command.ts";
 import type { initiate } from "./init.ts";
 import type { Opening } from "./installed.ts";
 import { type sayKeptCommit, sayResult } from "./orders.ts";
@@ -70,6 +76,7 @@ export type PartsOfCommandLine = {
   readonly backup: typeof backup;
   readonly chooseTrunkFollowedWhileServing: typeof chooseTrunkFollowedWhileServing;
   readonly clock: Clock;
+  readonly commitOf: typeof commitOf;
   readonly compose: typeof compose;
   readonly doctor: typeof doctor;
   readonly initiate: typeof initiate;
@@ -195,78 +202,83 @@ async function showWhatIssuesCameTo(handed: HandedToCommandOfProject): Promise<n
   return EXIT_FAILED;
 }
 
-type CommandOfProject = (handed: HandedToCommandOfProject) => Promise<number>;
+type CommandOfProject = CommandThatAnswersForTrial<HandedToCommandOfProject>;
 
 const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
   Object.entries<CommandOfProject>({
-    async submit({ asked, project, opening, parts, say }) {
+    submit: refusedWhileVersionIsHeld(async ({ asked, project, opening, parts, say }) => {
       if (!asked.argument) return printUsageAndRefuse();
       const request = RequestSchema.parse(parseJsonOfFile(asked.argument));
       const { stream, result } = await parts.submit(opening.open(), project, request);
       return sayResult(say, stream, result);
-    },
-    cancel(handed) {
+    }),
+    cancel: refusedWhileVersionIsHeld((handed) => {
       const { why } = handed.asked;
       return giveOrderToStream(handed, { type: "CancelStream", ...(why ? { why } : {}) });
-    },
-    resume: (handed) => giveOrderToStream(handed, { type: "ResumeStream" }),
-    async authorize(handed) {
+    }),
+    resume: refusedWhileVersionIsHeld((handed) => giveOrderToStream(handed, { type: "ResumeStream" })),
+    authorize: refusedWhileVersionIsHeld(async (handed) => {
       const { commit } = handed.asked;
       if (commit === undefined) return giveOrderToStream(handed, { type: "AuthorizeStream" });
       const head = commitGiven(commit);
       if (head.kind !== "read") return answerUnreadableValue(head);
       return giveOrderToStream(handed, { type: "AuthorizeStream", head: head.value });
-    },
-    run: async ({ asked, opening, parts, say }) => {
+    }),
+    run: refusedWhileVersionIsHeld(async ({ asked, opening, parts, say }) => {
       await parts.workUntilToldToStop(opening.open(), asked.dataDir, asked.wait, parts.waitForSignalToStop());
       return sayEachLine(say, await parts.overview(opening.open()));
-    },
-    async status({ project, opening, parts, say }) {
+    }),
+    status: carriedOutWhileVersionIsHeld(async ({ project, opening, parts, say }) => {
       return sayEachLine(say, await parts.status(opening.open(), project));
-    },
-    async stop({ asked, opening, parts, say }) {
+    }),
+    stop: carriedOutWhileVersionIsHeld(async ({ asked, opening, parts, say }) => {
       opening.check();
       const { worker, jobs } = await parts.stopAll(asked.dataDir);
       say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
       return EXIT_OK;
-    },
-    "put-back": ({ asked, opening, parts, say }) => parts.putRuntimeBack(opening.open(), asked, say),
-    async quota({ opening, parts, say }) {
+    }),
+    "put-back": carriedOutWhileVersionIsHeld(({ asked, opening, parts, say }) =>
+      parts.putRuntimeBack(opening.open(), asked, say),
+    ),
+    quota: carriedOutWhileVersionIsHeld(async ({ opening, parts, say }) => {
       return sayEachLine(say, quotaLines(await parts.quotasOf(opening.open())));
-    },
-    serve: serveUntilToldToStop,
-    report: ({ asked, project, opening, parts, say }) =>
+    }),
+    serve: carriedOutWhileVersionIsHeld(serveUntilToldToStop),
+    report: carriedOutWhileVersionIsHeld(({ asked, project, opening, parts, say }) =>
       overReportDays(asked.days, async (days) => {
         const found = await parts.reportOn(opening.open(), project, days);
         return sayEachLine(say, asked.json ? [JSON.stringify(found)] : reportLines(found));
       }),
-    summary: ({ asked, project, opening, parts, say }) =>
+    ),
+    summary: carriedOutWhileVersionIsHeld(({ asked, project, opening, parts, say }) =>
       overReportDays(asked.days, async (days) => {
         const found = await parts.summaryOver(opening.open(), project, days ?? DEFAULT_SUMMARY_DAYS);
         return sayEachLine(say, asked.json ? [JSON.stringify(found)] : summaryLines(found));
       }),
-    async history({ asked, project, opening, parts, say, complain }) {
+    ),
+    history: carriedOutWhileVersionIsHeld(async ({ asked, project, opening, parts, say, complain }) => {
       const stream = streamGiven(asked.argument);
       if (stream.kind !== "read") return answerUnreadableValue(stream);
       const found = await parts.streamOf(opening.open(), project, stream.value);
       if (found) return sayEachLine(say, historyLines(found.history));
       complain(`no stream ${stream.value} in project ${project.id}`);
       return EXIT_FAILED;
-    },
-    issues: showWhatIssuesCameTo,
-    async backup({ asked, project, opening, parts, say }) {
+    }),
+    issues: carriedOutWhileVersionIsHeld(showWhatIssuesCameTo),
+    backup: carriedOutWhileVersionIsHeld(async ({ asked, project, opening, parts, say }) => {
       if (!asked.argument) return printUsageAndRefuse();
       opening.check();
       const folder = resolve(asked.argument);
       const { streams, events } = await parts.backup(asked.dataDir, [project], folder, parts.clock.now());
       say(`backed up ${streams} streams and ${events} events to ${folder}`);
       return EXIT_OK;
-    },
-    async rehearse({ asked, project, parts, say }) {
+    }),
+    rehearse: carriedOutWhileVersionIsHeld(async ({ asked, project, parts, say }) => {
       if (!asked.argument) return printUsageAndRefuse();
       const trunks = { [project.id]: project.trunk };
       return sayWhatRehearsalFound(say, await parts.rehearse(resolve(asked.argument), trunks));
-    },
+    }),
+    init: carriedOutWhileVersionIsHeld(({ project, parts, say }) => parts.initiate(project, say)),
   }),
 );
 
@@ -275,5 +287,5 @@ export async function carryOutCommandOfProject(
   handed: HandedToCommandOfProject,
 ): Promise<number> {
   const command = COMMANDS_OF_PROJECT.get(name);
-  return command ? await command(handed) : printUsageAndRefuse();
+  return command ? await command.carryOutUnlessHeld(handed) : printUsageAndRefuse();
 }

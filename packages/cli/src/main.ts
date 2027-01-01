@@ -13,6 +13,7 @@ import { loadSettings } from "./installation/settings.ts";
 import { endProcessIfToldToStop, stopAll, waitForSignalToStop } from "./installation/stop.ts";
 import { addToken, loadAccess, serve } from "./service/serve.ts";
 import { service, thisMachine } from "./service/service.ts";
+import { commitOf } from "./updates/commit.ts";
 import { putRuntimeBack } from "./updates/put-back.ts";
 
 const WORDS_BEFORE_COMMAND_LINE = 2;
@@ -28,6 +29,7 @@ process.exitCode = await carryOutCommandLine(
     backup,
     chooseTrunkFollowedWhileServing,
     clock: CLOCK,
+    commitOf,
     compose,
     doctor,
     initiate,

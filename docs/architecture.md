@@ -2909,7 +2909,8 @@ Work that cannot begin by then ends the process, for the service to start it aga
 A trial that cannot be read is not taken for one that is closed: a held version stays held, and a boros that starts and cannot read whether it is on trial does not start, and says why.
 When the hold begins and when it ends is said once on the error output, and the hold is no pass, so the watch of the passes does not count it.
 A held version that is told to end closes like any other.
-Only the API is held: a command such as `boros submit` writes to the store past it, also during a trial.
+The command line is held as the API is: `boros submit`, `cancel`, `resume`, `authorize` and `run`, which write to the store beside the API, are refused before the store is opened, so they record nothing, end no work and change no table, and every other command works as before.
+Each command says beside itself which of the two it is, in `command-table.ts` or `command-line.ts` of `packages/cli/src/commands`, and one that does not say it does not compile.
 
 What launchd starts is neither boros nor the judge, but the launcher of the service, one small file that `boros service install` copies from `packages/cli/src/service/service-launcher.ts` into the data folder, as `service-launcher.mts`.
 It is the part that stands outside the code that was taken, and it is in the data folder and not in the folder of boros because launchd starts a path: while the folder of boros is replaced that path is gone for a moment, and a kill right then would leave nothing to start.

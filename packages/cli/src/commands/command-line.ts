@@ -13,6 +13,7 @@ import {
   restoreBackupOfProjects,
 } from "./command-table.ts";
 import { printUsageAndRefuse } from "./given.ts";
+import { type CommandThatAnswersForTrial, carriedOutWhileVersionIsHeld } from "./held-command.ts";
 import { Opening } from "./installed.ts";
 import { sayTroublesOfInstalledService } from "./service-troubles.ts";
 
@@ -75,20 +76,31 @@ function carryOutCommandOfService({ asked, parts }: HandedToCommand): number {
   return code;
 }
 
+const COMMANDS_OF_NO_PROJECT: ReadonlyMap<
+  string | undefined,
+  CommandThatAnswersForTrial<HandedToCommand>
+> = new Map(
+  Object.entries<CommandThatAnswersForTrial<HandedToCommand>>({
+    token: carriedOutWhileVersionIsHeld(makeTokenForApi),
+    service: carriedOutWhileVersionIsHeld(carryOutCommandOfService),
+    doctor: carriedOutWhileVersionIsHeld(({ asked, parts, say }) => parts.doctor(asked, say)),
+    restore: carriedOutWhileVersionIsHeld((handed) =>
+      restoreBackupOfProjects(handed, handed.asked.projectFiles.map(readProjectFile)),
+    ),
+  }),
+);
+
 async function carryOutInvocation(
   handed: HandedToCommand,
   writeErrorOutput: OutputsOfCommandLine["writeErrorOutput"],
 ): Promise<number> {
-  const { asked, parts, say } = handed;
+  const { asked, parts } = handed;
   const { command, dataDir, policyFile, listen } = asked;
-  if (command === "token") return makeTokenForApi(handed);
-  if (command === "service") return carryOutCommandOfService(handed);
-  if (command === "doctor") return await parts.doctor(asked, say);
+  const commandOfNoProject = COMMANDS_OF_NO_PROJECT.get(command);
+  if (commandOfNoProject) return await commandOfNoProject.carryOutUnlessHeld(handed);
   const projects = asked.projectFiles.map(readProjectFile);
-  if (command === "restore") return await restoreBackupOfProjects(handed, projects);
   const [project, ...others] = projects;
   if (!command || !project || (others.length > 0 && command !== "serve")) return printUsageAndRefuse();
-  if (command === "init") return await parts.initiate(project, say);
   const openApplication = () => {
     const settings = parts.loadSettings(dataDir, policyFile);
     return parts.compose({ dataDir, project, others, settings, listen });

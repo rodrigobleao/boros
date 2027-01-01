@@ -383,8 +383,9 @@ trunk in one session.
   no issue, sends no notice, takes no backup and looks for no newer commit; in place of a pass, it reads
   the work that waits. The runs and gates that were under way go on. Once it proved itself, the same
   process works and takes orders, and the order that was refused can be sent again. The log of the service
-  says when this begins and ends. A command such as `boros submit` is not held: what it records during a
-  trial is written at once.
+  says when this begins and ends. `boros submit`, `cancel`, `resume`, `authorize` and `run` are refused
+  too: they record nothing, end no work, and say to ask again in some minutes. When no service runs any
+  more, `boros service install` ends the trial. Every other command works as before.
 - **Going back from an update.** `boros put-back --project <project.json>`, with the `--data` and
   `--policy` of the installation, puts the folder of boros back at the commit that its last update left.
   The `boros doctor` of that version looks at the installation first: when it finds that it cannot work

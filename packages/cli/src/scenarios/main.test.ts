@@ -14,6 +14,7 @@ import { loadSettings } from "../installation/settings.ts";
 import { stopAll, waitForSignalToStop } from "../installation/stop.ts";
 import { addToken, loadAccess, serve } from "../service/serve.ts";
 import { service, thisMachine } from "../service/service.ts";
+import { commitOf } from "../updates/commit.ts";
 import { putRuntimeBack } from "../updates/put-back.ts";
 
 const handed = vi.hoisted((): { all: unknown[][] } => ({ all: [] }));
@@ -52,6 +53,7 @@ it("gives the command line the words, the outputs and every part of this machine
         backup,
         chooseTrunkFollowedWhileServing,
         clock: CLOCK,
+        commitOf,
         compose,
         doctor,
         initiate,

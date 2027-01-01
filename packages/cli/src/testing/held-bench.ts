@@ -35,6 +35,19 @@ export type HeldBench = {
   remove(): void;
 };
 
+export function openTrialThatHoldsVersion(dataDir: string, change: Partial<TrialOfUpdate> = {}): void {
+  replaceTrialOfUpdate(dataDir, {
+    folder: "/boros",
+    left: LEFT,
+    taken: ON_TRIAL,
+    limits: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
+    tablesOfLeft: SCHEMA_VERSION - 1,
+    judgeBegan: true,
+    timesStarted: 1,
+    ...change,
+  });
+}
+
 const readPending = ({ store }: TestApplication) => store.transaction((tx) => tx.pendingEffects());
 
 async function workUntil(app: TestApplication, holds: () => boolean | Promise<boolean>): Promise<void> {
@@ -57,17 +70,7 @@ export function openHeldBench(): HeldBench {
   return {
     dataDir,
     run,
-    openTrial: (change = {}) =>
-      replaceTrialOfUpdate(dataDir, {
-        folder: "/boros",
-        left: LEFT,
-        taken: ON_TRIAL,
-        limits: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
-        tablesOfLeft: SCHEMA_VERSION - 1,
-        judgeBegan: true,
-        timesStarted: 1,
-        ...change,
-      }),
+    openTrial: (change) => openTrialThatHoldsVersion(dataDir, change),
     closeTrial: () => closeTrialOfUpdate(dataDir),
     leaveWorkOfOlderBoros: async () => {
       const store = new SqliteStore(database);
