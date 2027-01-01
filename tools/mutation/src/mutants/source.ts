@@ -31,8 +31,8 @@ function lineStartsOf(text: string): number[] {
 export class Reader {
   private readonly compiler = new API();
 
-  read(text: string): Source {
-    const { sourceFile } = this.compiler.createSourceFile(NAME, text);
+  read(text: string, name: string = NAME): Source {
+    const { sourceFile } = this.compiler.createSourceFile(name, text);
     return { text, root: sourceFile, lineStarts: lineStartsOf(text) };
   }
 

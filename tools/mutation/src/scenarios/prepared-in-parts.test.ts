@@ -7,7 +7,7 @@ import { joinPreparationParts } from "../preparation/joined-preparation.ts";
 import { findTestsOfChange, prepareRound } from "../preparation/preparation.ts";
 import { writePreparationPart } from "../preparation/preparation-file.ts";
 import { testsOfPart } from "../preparation/preparation-part.ts";
-import type { Preparation } from "../runs/outcome.ts";
+import type { Preparation, Round } from "../runs/outcome.ts";
 import { tryAll } from "../shards/round.ts";
 import { changedLines } from "../shared/patch.ts";
 import { settingsOf } from "../shared/settings.ts";
@@ -76,6 +76,10 @@ function reachedBodiesOf(...names: readonly string[]): Set<string> {
   return new Set([-1, ...bodies].map((scope) => `${CODE_FILE_OF_MANY_TESTS}:${scope}`));
 }
 
+function resultsWithoutNoticingTest({ outcomes }: Round) {
+  return outcomes.map(({ mutant, result }) => ({ mutant, result }));
+}
+
 const [HOLDS_ONE, ONLY_RUNS, ONLY_LOADS, HOLDS_TWO] = PASSING_ONES_OF_MANY_TESTS;
 
 describe("a preparation made in parts over a project with a real runner", () => {
@@ -106,7 +110,7 @@ describe("a preparation made in parts over a project with a real runner", () => 
     }
   });
 
-  it("gives a round the outcomes of a round that prepares for itself", async () => {
+  it("gives a round the results of a round that prepares for itself, each noticed by a test that holds the code", async () => {
     const { preparation } = await prepareInParts(2);
     const tryChange = (given: Preparation | undefined) =>
       tryAll(root, targets, { ...ways, insideARun: false, preparation: given });
@@ -117,7 +121,9 @@ describe("a preparation made in parts over a project with a real runner", () => 
       [8, "unreached"],
     ]);
     const byItself = await tryChange(undefined);
-    expect(given.outcomes).toEqual(byItself.outcomes);
+    expect(resultsWithoutNoticingTest(given)).toEqual(resultsWithoutNoticingTest(byItself));
+    for (const { outcomes } of [given, byItself])
+      expect([HOLDS_ONE, HOLDS_TWO]).toContain(Reflect.get(Object(outcomes[0]), "noticedBy"));
     expect(given.unheld).toEqual(byItself.unheld);
     expect(given.failing.map(({ file }) => file)).toEqual([FAILING_ONE_OF_MANY_TESTS]);
     expect(byItself.failing.map(({ file }) => file)).toEqual([FAILING_ONE_OF_MANY_TESTS]);

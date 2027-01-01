@@ -25,7 +25,7 @@ const TOOLS_IN_FOLDERS: readonly PackageInFolders[] = [
     source: "tools/mutation/src/",
     rowsOfFoldersFromTheTop: [
       ["shards", "proof"],
-      ["preparation", "verdict"],
+      ["preparation", "verdict", "kept"],
       ["runs"],
       ["mutants"],
       ["shared"],

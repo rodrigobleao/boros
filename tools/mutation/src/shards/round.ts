@@ -6,9 +6,9 @@ import { changed, MODULE } from "../mutants/mutant.ts";
 import { findTestsOfChange, pairTestsWithPreparation, prepareInCopies } from "../preparation/preparation.ts";
 import { countCopiesForTasks, shareTasksAmongCopies, workInCopies } from "../runs/copies.ts";
 import { limitsOnWrongChange, PATIENCE_WITH_WRONG_CHANGES, type Patience } from "../runs/limits.ts";
-import type { Copy, Outcome, Passing, Preparation, Result, Round, Target } from "../runs/outcome.ts";
+import type { Copy, Judgement, Outcome, Passing, Preparation, Round, Target } from "../runs/outcome.ts";
 import { brokenAtTop, reachKey } from "../runs/reach.ts";
-import { type Ending, type Limits, type Runner, runTests } from "../runs/tests.ts";
+import { type Limits, type Runner, runTests, type TestRun } from "../runs/tests.ts";
 import { packageOf } from "../runs/tree.ts";
 import { isLeftToTestsNotRun, type Wrong, wrongsOf } from "../runs/wrong.ts";
 import type { Settings } from "../shared/settings.ts";
@@ -52,22 +52,31 @@ export class RunnerBroke extends Error {
   }
 }
 
+type RunThatJudges = Exclude<TestRun, { readonly ending: "broke" }>;
+
 async function notice(
   copy: Copy,
   tests: readonly Passing[],
   limits: Limits,
   runner: Runner,
-): Promise<Exclude<Ending, "broke">> {
+): Promise<RunThatJudges> {
   const files = tests.map((test) => test.file);
   const first = await runTests(copy.dir, files, limits, runner);
   const run = first.ending === "broke" ? await runTests(copy.dir, files, limits, runner) : first;
   // why: a broken runner taken for a notice lets every wrong change through; held by "starts the runner once more where the package says, and once only, before it takes its word"
   if (run.ending === "broke") throw new RunnerBroke(run.output);
-  return run.ending;
+  return run;
 }
 
-function noticedBy(ending: "failed" | "timed out"): Result {
-  return ending === "timed out" ? "timed out" : "noticed";
+function judgeWrongChangeByRun(run: RunThatJudges): Judgement {
+  switch (run.ending) {
+    case "passed":
+      return { result: "unnoticed" };
+    case "timed out":
+      return { result: "timed out" };
+    case "failed":
+      return { result: "noticed", noticedBy: run.failedFiles[0] };
+  }
 }
 
 type WrongText = { readonly file: string; readonly right: string; readonly wrong: string };
@@ -79,14 +88,14 @@ async function runOrderedTestsOnWrongText(
   { file, right, wrong }: WrongText,
   { firstAlone, others }: OrderedTests,
   patience: Patience,
-): Promise<Exclude<Ending, "broke">> {
+): Promise<RunThatJudges> {
   const path = join(copy.dir, file);
   const runnerOfTheirPackage = firstAlone.runner;
   writeFileSync(path, wrong);
   try {
     const limitsOfFirst = limitsOnWrongChange([firstAlone], 1, patience);
-    const endingOfFirst = await notice(copy, [firstAlone], limitsOfFirst, runnerOfTheirPackage);
-    if (endingOfFirst !== "passed" || others.length === 0) return endingOfFirst;
+    const runOfFirst = await notice(copy, [firstAlone], limitsOfFirst, runnerOfTheirPackage);
+    if (runOfFirst.ending !== "passed" || others.length === 0) return runOfFirst;
     const limitsOfOthers = limitsOnWrongChange(others, WORKERS_PER_COPY, patience);
     return await notice(copy, others, limitsOfOthers, runnerOfTheirPackage);
   } finally {
@@ -104,12 +113,12 @@ async function tryOne(
   { mutant, text }: Wrong,
   tests: readonly Passing[],
   patience: Patience,
-): Promise<Result> {
+): Promise<Judgement> {
   const [first, ...others] = tests;
-  if (!first) return "unreached";
+  if (!first) return { result: "unreached" };
   const wrongText = { file: mutant.file, right: text, wrong: changed(text, mutant) };
-  const ending = await runOrderedTestsOnWrongText(copy, wrongText, { firstAlone: first, others }, patience);
-  return ending === "passed" ? "unnoticed" : noticedBy(ending);
+  const run = await runOrderedTestsOnWrongText(copy, wrongText, { firstAlone: first, others }, patience);
+  return judgeWrongChangeByRun(run);
 }
 
 /**
@@ -147,7 +156,7 @@ async function unheldOf(
   const unheld = await shareTasksAmongCopies(controls, copies, async ({ target, tests }, copy) => {
     const { file, text } = target;
     const wrongText = { file, right: text, wrong: brokenAtTop(text) };
-    const ending = await runOrderedTestsOnWrongText(copy, wrongText, tests, patience);
+    const { ending } = await runOrderedTestsOnWrongText(copy, wrongText, tests, patience);
     return ending === "passed" ? [file] : [];
   });
   const seconds = Math.round((performance.now() - started) / MS_PER_SECOND);
@@ -165,14 +174,14 @@ export async function tryEachWrongChange(
   let tried = 0;
   return shareTasksAmongCopies(wrongs, copies, async (wrong, copy) => {
     const { mutant } = wrong;
-    const result = unheld.has(mutant.file)
-      ? "unheld"
+    const judgement: Judgement = unheld.has(mutant.file)
+      ? { result: "unheld" }
       : await tryOne(copy, wrong, testsFor(wrong, passing), patience);
-    if (result === "unnoticed" || result === "unreached")
+    if (judgement.result === "unnoticed" || judgement.result === "unreached")
       say(`Not noticed: ${mutant.file}:${mutant.line} ${mutant.shown}`);
     tried += 1;
     if (tried % PROGRESS_EVERY === 0) say(`Tried ${tried} of ${wrongs.length} wrong changes.`);
-    return { mutant, result };
+    return { mutant, ...judgement };
   });
 }
 

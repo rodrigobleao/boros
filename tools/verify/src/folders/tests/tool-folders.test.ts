@@ -13,6 +13,7 @@ const TOOLS_WITH_AN_ORDER = [
       { folder: "proof", row: 1 },
       { folder: "preparation", row: 2 },
       { folder: "verdict", row: 2 },
+      { folder: "kept", row: 2 },
       { folder: "runs", row: 3 },
       { folder: "mutants", row: 4 },
       { folder: "shared", row: 5 },

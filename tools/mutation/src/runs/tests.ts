@@ -61,6 +61,16 @@ function upFrom(folder: string): string[] {
   return [...names.map((_, above) => names.slice(0, names.length - above).join(BETWEEN_FOLDERS)), ""];
 }
 
+export type SettingsOfRunner = { readonly folder: string; readonly files: readonly string[] };
+
+export function findSettingsOfRunner(root: string, inPackage: string): SettingsOfRunner {
+  for (const folder of upFrom(inPackage)) {
+    const names = readdirSync(join(root, folder)).filter((name) => SETUP.test(name));
+    if (names.length > 0) return { folder, files: names.map((name) => join(folder, name)) };
+  }
+  return { folder: "", files: [] };
+}
+
 /**
  * How the tests of a package are run, found in the project: with the runner that is installed
  * nearest to the package, started in the nearest folder that tells it how to run, or at the root
@@ -81,8 +91,7 @@ export function runnerOf(root: string, inPackage: string): Runner {
       `The vitest that is installed for ${whose} is ${version}, and this tool runs the tests with vitest ${OLDEST_VITEST} or later. An older one does not know how it is told to keep nothing from one run to the next.`,
     );
   }
-  const told = folders.find((folder) => readdirSync(join(root, folder)).some((name) => SETUP.test(name)));
-  return { folder: told ?? "", program };
+  return { folder: findSettingsOfRunner(root, inPackage).folder, program };
 }
 
 /** The file, in the copy, where the runner writes how many tests failed. Without it, nothing is known to have failed. */
@@ -118,10 +127,13 @@ const KILL = "SIGKILL";
  * file that failed. A runner that ended badly and counted none could not run: it `broke`, and that
  * says nothing about the code.
  */
-export type Ending = "passed" | "failed" | "timed out" | "broke";
+export type EndingOfRun =
+  | { readonly ending: "passed" }
+  | { readonly ending: "timed out" }
+  | { readonly ending: "broke" }
+  | { readonly ending: "failed"; readonly failedFiles: readonly string[] };
 
-export type TestRun = {
-  readonly ending: Ending;
+export type TestRun = EndingOfRun & {
   readonly ms: number;
   /** The end of what the run printed. */
   readonly output: string;
@@ -152,13 +164,39 @@ export function endAll(): number {
 
 const FAILED_FILES = "numFailedTestSuites";
 
-function endingByCount(file: string): Ending {
-  if (!isAnythingAtPath(file)) return "broke";
+const CountedFileSchema = z.object({
+  name: z.string(),
+  status: z.string(),
+  message: z.string(),
+  assertionResults: z.array(z.object({ status: z.string() })),
+});
+
+type CountedFile = z.infer<typeof CountedFileSchema>;
+
+function saysWhatFailed({ message, assertionResults }: CountedFile): boolean {
+  return message !== "" || assertionResults.some(({ status }) => status === "failed");
+}
+
+function listFailedFilesFromRoot(counts: unknown, copy: string): string[] {
+  const listed: unknown = Reflect.get(Object(counts), "testResults");
+  const failed = (Array.isArray(listed) ? listed : []).flatMap((entry: unknown) => {
+    const counted = CountedFileSchema.safeParse(entry);
+    return counted.success && counted.data.status === "failed" ? [counted.data] : [];
+  });
+  // why: the runner also counts as failed a file that it never ran, since another one failed first; held by "names first the file that says what failed, before one that was cut short"
+  const surestFirst = [...failed.filter(saysWhatFailed), ...failed.filter((file) => !saysWhatFailed(file))];
+  const root = `${realpathSync(copy)}/`;
+  return surestFirst.flatMap(({ name }) => (name.startsWith(root) ? [name.slice(root.length)] : []));
+}
+
+function endingByCount(file: string, copy: string): EndingOfRun {
+  if (!isAnythingAtPath(file)) return { ending: "broke" };
   try {
     const counts: unknown = JSON.parse(readFileSync(file).toString());
-    return Number(Reflect.get(Object(counts), FAILED_FILES)) > 0 ? "failed" : "broke";
+    if (!(Number(Reflect.get(Object(counts), FAILED_FILES)) > 0)) return { ending: "broke" };
+    return { ending: "failed", failedFiles: listFailedFilesFromRoot(counts, copy) };
   } catch (error) {
-    if (error instanceof SyntaxError) return "broke";
+    if (error instanceof SyntaxError) return { ending: "broke" };
     throw error;
   }
 }
@@ -227,7 +265,8 @@ export function runTests(
   return new Promise((resolve, reject) => {
     let output = "";
     let timedOut = false;
-    const done = (ending: Ending): void => resolve({ ending, ms: performance.now() - started, output });
+    const resolveWithEnding = (ending: EndingOfRun): void =>
+      resolve({ ...ending, ms: performance.now() - started, output });
     const runner = spawn(node, [join(copy, program), ...asked], {
       cwd: join(copy, folder),
       // why: with inputs drawn anew a wrong change passes one round and is refused in the next; held by "gives the same list of results in two rounds, whatever seed the environment held"
@@ -266,9 +305,12 @@ export function runTests(
     runner.on("close", (code) => {
       stopLooking();
       for (const pid of groups) underWay.delete(pid);
-      if (timedOut) done("timed out");
-      else if (code === 0) done("passed");
-      else Promise.resolve(counts).then(endingByCount).then(done, reject);
+      if (timedOut) resolveWithEnding({ ending: "timed out" });
+      else if (code === 0) resolveWithEnding({ ending: "passed" });
+      else
+        Promise.resolve(counts)
+          .then((file) => endingByCount(file, copy))
+          .then(resolveWithEnding, reject);
     });
   });
 }

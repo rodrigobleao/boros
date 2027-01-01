@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, expectTypeOf, it } from "vitest";
 import { outcome } from "../../testing/found.ts";
-import { isJudgedResult, isNoticedResult, RESULTS } from "../outcome.ts";
+import { isJudgedResult, isNoticedResult, type Outcome, RESULTS } from "../outcome.ts";
 import { OutcomesFileSchema, writeOutcomesFile } from "../outcomes-file.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-mutation-outcomes-file-"));
@@ -35,6 +35,16 @@ describe("the file of the outcomes", () => {
     expect(OutcomesFileSchema.safeParse([ENTRY]).success).toBe(true);
     for (const wrong of [{ more: 1 }, { line: 0 }, { line: 1.5 }, { result: "passed" }])
       expect(OutcomesFileSchema.safeParse([{ ...ENTRY, ...wrong }]).success).toBe(false);
+  });
+});
+
+describe("the test file that noticed a wrong change", () => {
+  it("is there to name only where the result is that a test noticed it", () => {
+    type Naming = Extract<Outcome, { readonly noticedBy: unknown }>;
+    expectTypeOf<Naming["result"]>().toEqualTypeOf<"noticed">();
+    expectTypeOf<Exclude<Outcome, Naming>["result"]>().toEqualTypeOf<
+      "timed out" | "unnoticed" | "unreached" | "unheld" | "unjudged"
+    >();
   });
 });
 

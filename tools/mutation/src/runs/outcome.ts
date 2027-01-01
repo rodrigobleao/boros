@@ -28,7 +28,11 @@ export function isJudgedResult(result: Result): boolean {
   return result !== "unjudged";
 }
 
-export type Outcome = { readonly mutant: Mutant; readonly result: Result };
+export type Judgement =
+  | { readonly result: "noticed"; readonly noticedBy: string | undefined }
+  | { readonly result: Exclude<Result, "noticed"> };
+
+export type Outcome = Judgement & { readonly mutant: Mutant };
 
 export type Failing = { readonly kind: "failing"; readonly file: string; readonly output: string };
 

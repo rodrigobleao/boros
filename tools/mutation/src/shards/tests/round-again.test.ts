@@ -70,8 +70,12 @@ describe("wrong changes made again in a package that has a runner of its own", (
       },
       { say: () => {}, mostCopies: 1, settings: settingsOf(root), insideARun: false },
     );
-    expect(outcomes.map(({ mutant, result }) => [mutant.file, mutant.line, result])).toEqual([
-      [code, 2, "noticed"],
+    expect(outcomes).toEqual([
+      {
+        mutant: expect.objectContaining({ file: code, line: 2 }),
+        result: "noticed",
+        noticedBy: "packages/cart/src/more.test.ts",
+      },
     ]);
   });
 });
