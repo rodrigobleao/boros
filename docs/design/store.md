@@ -43,6 +43,7 @@ The tables:
 Rows that cannot be read:
 
 - A pending effect row is left out when any part of it cannot be read: its body, its id, its stream, its origin or the instant of its next try.
+  Only a silence of the forge that cannot be read leaves its effect in, as having none, since the next failed read records it anew.
 - `eventsAfter` (`packages/application/src/ports.ts:141`) answers `{ events, reached }`: `reached` is the cursor of the last row it read, readable or not, and `after` when it read none.
 - The feed goes on from `reached` (`packages/api/src/feed.ts:150`).
 

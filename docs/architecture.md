@@ -1737,6 +1737,12 @@ When nothing else refused the work, the judgement fails and says which check it 
 No attempt is spent, no job is run again, and the question is asked again after the pause of the policy: it takes the same commit to the forge, which starts nothing for it, and reads the same runs.
 When it fails as many times as the policy tries an effect, the stream stops with `effect_failed`, as above.
 
+A read of the forge that brings no answer says nothing about the work, so the kernel has rules that repeat one for as long as the silence lasts, in `packages/kernel/src/scheduling/effect-tries.ts`.
+`nextForgeReadAt` pauses for as long as the forge has been silent, at least 15 seconds and never more than `forgeReads.maxPauseSeconds` of the policy, 300 when left out, and `hasForgeBeenSilentTooLong` says when to tell the owner: from `forgeReads.tellAfterMinutes` on, 30 when left out.
+The store has room, with each pending effect, for since when the forge gives it no answer and in what words the first read failed, apart from the count of its failures and from the instant of its next try: what a later read said changes neither, until the silence is taken away.
+A silence that cannot be read is taken for none, and its effect is still carried out.
+Nothing uses the two rules or the two settings yet, and nothing records a silence, so a read that fails is still a failure of its effect.
+
 When several checks did not pass, one that refused the work is named before one that the forge ended, that could tell nothing or whose log could not be read.
 Those are named after it, by how they ended.
 So the log of every check that failed is read before the answer, wherever the check comes in the order.

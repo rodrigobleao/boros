@@ -43,6 +43,7 @@ export {
   MAX_FIRST_LINES_OF_GATE,
   MAX_FIRST_LINES_OF_GATE_CHARS,
   type OutcomeOfGateNotPassed,
+  PATCH_VARIABLE,
   RoundCutShort,
   type TimeOfGate,
 } from "./gates/gate-runner.ts";
@@ -59,6 +60,8 @@ export {
 export { type RefusingCheck, shareDetailAmongRefusingChecks } from "./gates/refusing-checks.ts";
 export {
   type CheckOnTrunkKeeper,
+  type ForgeSilence,
+  ForgeSilenceSchema,
   isCheckCoveredByCertainName,
   type JobsOfCommit,
   type RemoteChecks,
@@ -186,7 +189,6 @@ export type {
   Workspaces,
   WorkTransaction,
 } from "./ports.ts";
-export { PATCH_VARIABLE } from "./ports.ts";
 export {
   type Container,
   ContainerSchema,

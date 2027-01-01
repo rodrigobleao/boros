@@ -12,7 +12,14 @@ import {
   TEST_PROJECT,
   testApplication,
 } from "@boros/application/testing";
-import { OrganizationIdSchema, ProjectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
+import {
+  EffectIdSchema,
+  InstantSchema,
+  OrganizationIdSchema,
+  ProjectIdSchema,
+  type StreamId,
+  StreamIdSchema,
+} from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { SqliteStore } from "../sqlite-store.ts";
 
@@ -211,6 +218,35 @@ describe("the store on disk, over an effect that was written past it", () => {
     ]);
     store.close();
   });
+
+  it.each([
+    ["that is not JSON", "{ this is cut sho"],
+    ["with no instant", JSON.stringify({ firstFailure: "The read was cut." })],
+    ["with an instant that is none", JSON.stringify({ since: "noon", firstFailure: "The read was cut." })],
+    ["with no words", JSON.stringify({ since: 5 })],
+  ])(
+    "hands out an effect whose silence of the forge is one %s as having none, until it is recorded anew",
+    async (_, text) => {
+      const file = newFile();
+      new SqliteStore(file).close();
+      const db = new DatabaseSync(file);
+      db.prepare(insert).run("effect-1", "stream-a", originText, JSON.stringify(gates));
+      db.prepare("update effects set forge_silence = ?, retry_at = 9").run(text);
+      db.close();
+
+      const store = new SqliteStore(file);
+      const pending = { id: EffectIdSchema.parse("effect-1"), stream: "stream-a", origin, effect: gates };
+      expect(await store.transaction((tx) => tx.pendingEffects())).toStrictEqual([
+        { ...pending, retryAt: 9 },
+      ]);
+      const forgeSilence = { since: InstantSchema.parse(7), firstFailure: "The read ran out of time." };
+      await store.transaction((tx) => tx.recordForgeSilence(pending.id, forgeSilence));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toStrictEqual([
+        { ...pending, retryAt: 9, forgeSilence },
+      ]);
+      store.close();
+    },
+  );
 });
 
 describe("boros, over a database that holds a row it cannot read", () => {

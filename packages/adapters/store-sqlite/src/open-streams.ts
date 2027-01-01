@@ -44,6 +44,6 @@ create index pending_effects on effects (position) where done = 0;
  */
 export const OPEN_STREAMS = "select stream from streams where open = 1 order by position";
 export const PENDING_EFFECTS =
-  "select id, stream, origin, body, retry_at from effects where done = 0 order by position";
+  "select id, stream, origin, body, retry_at, forge_silence from effects where done = 0 order by position";
 export const AN_EVENT_THAT_SAYS_URGENCY =
   "select 1 from events where stream = ? and case when json_valid(body) then json_extract(body, '$.type') end = 'UrgencySaid'";

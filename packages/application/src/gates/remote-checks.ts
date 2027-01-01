@@ -1,4 +1,13 @@
-import type { CommitId, EffectId, GateOutcome, JobsOfSentRound, Place, StreamId } from "@boros/kernel";
+import {
+  type CommitId,
+  type EffectId,
+  type GateOutcome,
+  InstantSchema,
+  type JobsOfSentRound,
+  type Place,
+  type StreamId,
+} from "@boros/kernel";
+import { z } from "zod";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Awaitable, Origin } from "../ports.ts";
@@ -26,6 +35,9 @@ export interface CheckOnTrunkKeeper {
   keepCheckOnTrunk(check: CheckOnTrunk): Awaitable<void>;
   checksOnTrunkOf(origin: Origin): Awaitable<CheckOnTrunk[]>;
 }
+
+export const ForgeSilenceSchema = z.object({ since: InstantSchema, firstFailure: z.string() }).readonly();
+export type ForgeSilence = z.infer<typeof ForgeSilenceSchema>;
 
 export async function remotelyChecked(
   app: Pick<Application, "workspaces" | "checks">,

@@ -23,6 +23,7 @@ import {
 import { InstantSchema } from "../shared/instant.ts";
 import type { Hold } from "../state/state.ts";
 import { markRiskPatternsToCome } from "./patterns-to-come.ts";
+import { forgeReadsUnder, isPlaceMarkedUnder } from "./settings-from-draws.ts";
 import { CHANGES } from "./walk.ts";
 import { shortMendLinesAt } from "./walk-mends.ts";
 
@@ -273,17 +274,13 @@ const policyWithoutLimitOnSteps = fc
 
 const LIMITS_ON_STEPS = [1, 2, 3];
 
-function isPlaceMarkedUnder({ quota }: Policy): (place: number) => boolean {
-  const placesBetweenMarks = quota.retryMinutes % 4;
-  return (place) => placesBetweenMarks > 0 && place % placesBetweenMarks === 0;
-}
-
 // why: a limit drawn at random would move every draw after it, and the walks sampled from a fixed seed would reach less; held by "is reached by the walks with each of its conditions said, and with each left out"
 export const policy = policyWithoutLimitOnSteps.map((limits) => {
   const maxStepsPerStream = LIMITS_ON_STEPS[(limits.revisit.afterMinutes % 12) - 4];
   const risk = markRiskPatternsToCome(limits.risk, isPlaceMarkedUnder(limits));
   const gates = { ...limits.gates, shortMendLines: shortMendLinesAt(limits.quota.longestHoldMinutes) };
-  return PolicySchema.parse({ ...limits, maxStepsPerStream, risk, gates });
+  const forgeReads = forgeReadsUnder(limits);
+  return PolicySchema.parse({ ...limits, maxStepsPerStream, risk, gates, forgeReads });
 });
 
 export function carryingEveryPlanWhole(limits: Policy): Policy {

@@ -218,6 +218,10 @@ create table interviews (
 ) strict;
 `;
 
+export const A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT = `
+alter table effects add column forge_silence text;
+`;
+
 export const MIGRATIONS: readonly string[] = [
   FIRST_TABLES,
   WHO_ASKED_WHAT,
@@ -235,6 +239,7 @@ export const MIGRATIONS: readonly string[] = [
   A_NOTICE_OF_AN_ORDER_NOT_TAKEN,
   THE_FACTS_OF_PLACES,
   THE_INTERVIEWS,
+  A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

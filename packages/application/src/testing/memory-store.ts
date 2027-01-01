@@ -6,6 +6,7 @@ import {
   type Instant,
   type StreamId,
 } from "@boros/kernel";
+import type { ForgeSilence } from "../gates/remote-checks.ts";
 import {
   type InstallationRecord,
   InstallationRecordSchema,
@@ -39,6 +40,7 @@ type EffectRow = {
   done: boolean;
   failures: number;
   retryAt?: Instant | undefined;
+  forgeSilence?: ForgeSilence | undefined;
 };
 
 type Tables = {
@@ -182,7 +184,11 @@ function transactionOver(draft: Tables): WorkTransaction {
     pendingEffects: () =>
       draft.effects
         .filter((row) => !row.done && isReadable(row.pending))
-        .map(({ pending, retryAt }) => (retryAt === undefined ? pending : { ...pending, retryAt })),
+        .map(({ pending, retryAt, forgeSilence }) => ({
+          ...pending,
+          ...(retryAt === undefined ? {} : { retryAt }),
+          ...(forgeSilence === undefined ? {} : { forgeSilence }),
+        })),
     completeEffect: (id) => {
       effect(id).done = true;
     },
@@ -193,6 +199,10 @@ function transactionOver(draft: Tables): WorkTransaction {
     },
     postponeEffect: (id, until) => {
       effect(id).retryAt = until;
+    },
+    recordForgeSilence: (id, silence) => {
+      const row = effect(id);
+      row.forgeSilence = silence && (row.forgeSilence ?? silence);
     },
     streams: () => streamsIn(draft.events),
     streamsOf: ({ organization, project }) => streamsIn(draft.events, { organization, project }),

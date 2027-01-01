@@ -1,6 +1,6 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { PATCH_VARIABLE } from "../ports.ts";
+import { PATCH_VARIABLE } from "../gates/gate-runner.ts";
 import { ProjectConfigSchema } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "../testing/fakes.ts";

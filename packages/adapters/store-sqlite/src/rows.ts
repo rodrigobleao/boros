@@ -1,6 +1,8 @@
 import {
   type Cursor,
   CursorSchema,
+  type ForgeSilence,
+  ForgeSilenceSchema,
   type InstallationRecord,
   InstallationRecordSchema,
   type Look,
@@ -33,7 +35,8 @@ import { z } from "zod";
 
 const OriginSchema = z.object({ organization: OrganizationIdSchema, project: ProjectIdSchema });
 const EventRowSchema = z.object({ meta: z.string(), body: z.string() });
-const EffectRowSchema = z.object({
+const SilenceRowSchema = z.object({ forge_silence: z.string().nullable() });
+const EffectRowSchema = SilenceRowSchema.extend({
   id: z.string(),
   stream: z.string(),
   origin: z.string(),
@@ -78,11 +81,17 @@ export function toCursor(row: unknown): Cursor {
   return CursorSchema.parse(PlaceRowSchema.parse(row).position);
 }
 
+export function forgeSilenceIn(row: unknown): ForgeSilence | undefined {
+  const { forge_silence: text } = SilenceRowSchema.parse(row);
+  return ForgeSilenceSchema.safeParse(jsonIn(String(text))).data;
+}
+
 /** The effect of a row, or none when it is no effect that this program reads: nothing could carry it out. */
 export function pendingIn(row: unknown): PendingEffect[] {
   const { id, stream, origin, body, retry_at: retryAt } = EffectRowSchema.parse(row);
   const effect = EffectSchema.safeParse(storedEffect(jsonIn(body)));
   if (!effect.success) return [];
+  const forgeSilence = forgeSilenceIn(row);
   return [
     {
       id: EffectIdSchema.parse(id),
@@ -90,6 +99,7 @@ export function pendingIn(row: unknown): PendingEffect[] {
       origin: OriginSchema.parse(JSON.parse(origin)),
       effect: effect.data,
       ...(retryAt === null ? {} : { retryAt: InstantSchema.parse(retryAt) }),
+      ...(forgeSilence === undefined ? {} : { forgeSilence }),
     },
   ];
 }

@@ -7,10 +7,11 @@ import {
   type GateEvidence,
   type GateOfRound,
   type OutcomeOfGateNotPassed,
+  PATCH_VARIABLE,
   RoundCutShort,
   type TimeOfGate,
 } from "../gates/gate-runner.ts";
-import { type GateRequest, PATCH_VARIABLE, type Work } from "../ports.ts";
+import type { GateRequest, Work } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import type { FakeProcessesLeft } from "./work-outside.ts";

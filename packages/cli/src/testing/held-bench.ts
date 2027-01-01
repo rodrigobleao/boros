@@ -14,7 +14,7 @@ import {
 } from "@boros/application/testing";
 import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { SCHEMA_VERSION, SqliteStore } from "@boros/store-sqlite";
-import { openStoreOfOlderBoros } from "@boros/store-sqlite/testing";
+import { rewriteStoreAsOlderBorosLeft } from "@boros/store-sqlite/testing";
 import { CLOCK } from "../commands/compose.ts";
 import { DATABASE_FILE, FIRST_PASS_FILE } from "../constants.ts";
 import { closeTrialOfUpdate, replaceTrialOfUpdate, type TrialOfUpdate } from "../updates/update-trial.ts";
@@ -70,7 +70,7 @@ export function openHeldBench(): HeldBench {
       }),
     closeTrial: () => closeTrialOfUpdate(dataDir),
     leaveWorkOfOlderBoros: async () => {
-      const store = openStoreOfOlderBoros(database, 1);
+      const store = new SqliteStore(database);
       const older = testApplication({ store, clock: CLOCK });
       older.world.onRun = () => run.promise;
       await plan(older, stream, oneStep);
@@ -79,6 +79,7 @@ export function openHeldBench(): HeldBench {
       const runtime = { start: waitForEver, resume: waitForEver };
       await workUntil({ ...older, runtime }, async () => (await readPending(older)).length === 2);
       store.close();
+      rewriteStoreAsOlderBorosLeft(database, 1);
       return older;
     },
     openVersionOnTrial: (older) => {

@@ -6,12 +6,13 @@ import { START_OF_LOG } from "@boros/application";
 import {
   CommandIdSchema,
   EffectIdSchema,
+  InstantSchema,
   OrganizationIdSchema,
   ProjectIdSchema,
   StreamIdSchema,
 } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
-import { MIGRATIONS, SCHEMA_VERSION } from "../schema.ts";
+import { A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT, MIGRATIONS, SCHEMA_VERSION } from "../schema.ts";
 import { SqliteStore } from "../sqlite-store.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-migrations-"));
@@ -105,6 +106,7 @@ describe("the store on disk, opened over a database of an earlier version", () =
       "done",
       "failures",
       "retry_at",
+      "forge_silence",
     ]);
     reopened.close();
 
@@ -194,6 +196,42 @@ describe("the store on disk, opened over a database of an earlier version", () =
     expect(indexed.all().map((column) => column["name"])).toEqual(["organization", "project", "position"]);
     reopened.close();
     expect(existsSync(`${file}.before-version-${SCHEMA_VERSION}`)).toBe(true);
+  });
+
+  it("brings a database from before the silence of the forge up to date: its effects have none, and keep their count and their next try", async () => {
+    const file = newFile();
+    const versionBefore = MIGRATIONS.indexOf(A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT);
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS.slice(0, versionBefore).join("\n"));
+    const insert = old.prepare(
+      "insert into effects (id, stream, origin, body, failures, retry_at) values (?, ?, ?, ?, ?, ?)",
+    );
+    const origin = { organization: "acme", project: "shop" };
+    const effect = { kind: "RunGates", ask: 1, purpose: "step" };
+    insert.run("effect-1", "stream-1", JSON.stringify(origin), JSON.stringify(effect), 2, 60_000);
+    insert.run("effect-2", "stream-2", JSON.stringify(origin), JSON.stringify(effect), 0, null);
+    old.exec(`pragma user_version = ${versionBefore}`);
+    old.close();
+
+    const store = new SqliteStore(file);
+    const failedTwice = { id: EffectIdSchema.parse("effect-1"), stream: "stream-1", origin, effect };
+    const neverFailed = { id: "effect-2", stream: "stream-2", origin, effect };
+    const forgeSilence = { since: InstantSchema.parse(5), firstFailure: "The read ran out of time." };
+    await store.transaction(async (tx) => {
+      expect(await tx.pendingEffects()).toStrictEqual([{ ...failedTwice, retryAt: 60_000 }, neverFailed]);
+      await tx.recordForgeSilence(failedTwice.id, forgeSilence);
+      expect(await tx.pendingEffects()).toStrictEqual([
+        { ...failedTwice, retryAt: 60_000, forgeSilence },
+        neverFailed,
+      ]);
+      expect(await tx.countEffectFailure(failedTwice.id)).toBe(3);
+    });
+    store.close();
+
+    const kept = new DatabaseSync(`${file}.before-version-${SCHEMA_VERSION}`);
+    expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: versionBefore });
+    expect(kept.prepare("select count(*) as effects from effects").get()).toEqual({ effects: 2 });
+    kept.close();
   });
 
   it("keeps no copy when there is nothing to change, or nothing to lose", () => {

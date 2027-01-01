@@ -23,7 +23,7 @@ import type { EnderOfProcessesLeft, EnderOfWorkForNow } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
-import type { CheckOnTrunkKeeper, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
+import type { CheckOnTrunkKeeper, ForgeSilence, RemoteChecks, TrunkOfferer } from "./gates/remote-checks.ts";
 import type { Examinable } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationKeeper } from "./installation/installation-keeper.ts";
@@ -90,6 +90,7 @@ export type PendingEffect = {
   readonly origin: Origin;
   readonly effect: Effect;
   readonly retryAt?: Instant;
+  readonly forgeSilence?: ForgeSilence;
 };
 
 /** A command as the store keeps it: who asked, of which stream, what kind of thing, and what came of it. */
@@ -153,6 +154,7 @@ export interface WorkTransaction
    * one. The effect stays pending, and one that was completed stays completed.
    */
   postponeEffect(id: EffectId, until?: Instant): Awaitable<void>;
+  recordForgeSilence(id: EffectId, silence: ForgeSilence | undefined): Awaitable<void>;
   /**
    * Every stream, in the order they were created: for a copy or a check of the whole store. The
    * work does not read it, since it grows with every stream that ended.
@@ -328,8 +330,6 @@ export interface AgentRuntime {
   /** Carries out the run in its workspace, and answers when it ends. */
   start(request: RunRequest): Promise<RunReport>;
 }
-
-export const PATCH_VARIABLE = "BOROS_PATCH";
 
 export type GateRequest = {
   /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */

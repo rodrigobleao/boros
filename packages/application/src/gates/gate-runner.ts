@@ -5,6 +5,7 @@ import type { GateRequest } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 
+export const PATCH_VARIABLE = "BOROS_PATCH";
 export const MAX_FIRST_LINES_OF_GATE = 20;
 export const MAX_FIRST_LINES_OF_GATE_CHARS = 2_000;
 

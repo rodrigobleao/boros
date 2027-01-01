@@ -97,6 +97,16 @@ describe("the policies that a property draws", () => {
       (n: number) => ({ quota: { longestHoldMinutes: n } }),
       (l: Policy) => l.quota.longestHoldMinutes,
     ],
+    [
+      "pause between reads of a silent forge",
+      (n: number) => ({ forgeReads: { maxPauseSeconds: n } }),
+      (l: Policy) => l.forgeReads.maxPauseSeconds,
+    ],
+    [
+      "silence of a forge before it is told",
+      (n: number) => ({ forgeReads: { tellAfterMinutes: n } }),
+      (l: Policy) => l.forgeReads.tellAfterMinutes,
+    ],
   ])("go from the lowest to the highest %s that the schema takes", (_what, tuned, tunedValueOf) => {
     const values = drawn.map(tunedValueOf);
     const takes = (n: number) => PolicySchema.safeParse({ ...TEST_POLICY, ...tuned(n) }).success;

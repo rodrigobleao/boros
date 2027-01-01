@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
   type Cursor,
+  type ForgeSilence,
   type InstallationRecord,
   isAnotherQueueStopStanding,
   isQueueStopStanding,
@@ -31,7 +32,15 @@ import { insertInstallationRecord } from "./installation-records.ts";
 import { AN_EVENT_THAT_SAYS_URGENCY, OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { type KeeperOfRecordsBesideTheLog, keepRecordsBesideTheLogIn } from "./records-beside-the-log.ts";
-import { eventIn, installationRecordIn, lookIn, pendingIn, queueStopIn, toCursor } from "./rows.ts";
+import {
+  eventIn,
+  forgeSilenceIn,
+  installationRecordIn,
+  lookIn,
+  pendingIn,
+  queueStopIn,
+  toCursor,
+} from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, RECORDS_IN_ORDER_OF_RECORDING } from "./schema.ts";
 import { bringTablesUpToDate } from "./tables-up-to-date.ts";
 
@@ -127,6 +136,14 @@ class SqliteTransaction
 
   postponeEffect(id: EffectId, until?: Instant): void {
     this.db.prepare("update effects set retry_at = ? where id = ?").run(until ?? null, id);
+  }
+
+  recordForgeSilence(id: EffectId, silence: ForgeSilence | undefined): void {
+    const row = this.db.prepare("select forge_silence from effects where id = ?").get(id);
+    if (silence !== undefined && forgeSilenceIn(row) !== undefined) return;
+    this.db
+      .prepare("update effects set forge_silence = ? where id = ?")
+      .run(silence === undefined ? null : JSON.stringify(silence), id);
   }
 
   streams(): StreamId[] {
