@@ -1,9 +1,14 @@
 import type { Place } from "../plan/place.ts";
-import { CommitIdSchema, NOTHING_ASKED, type PurposeReachingRemote } from "../plan/plan.ts";
-import { EffectIdSchema } from "../shared/ids.ts";
+import {
+  CommitIdSchema,
+  MAX_GATE_NAME_CHARS,
+  NOTHING_ASKED,
+  type PurposeReachingRemote,
+} from "../plan/plan.ts";
+import { EffectIdSchema, ID_MAX_CHARS } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { MS_PER_SECOND } from "../shared/units.ts";
-import type { StreamCommand } from "../state/commands.ts";
+import { isToldOfRemoteChecks, type StreamCommand, type ToldOfRemoteChecks } from "../state/commands.ts";
 import { findTrunkCommitAfterEntry } from "../state/events-trunk.ts";
 import { findChecksAwaitedBy } from "../state/evolution.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
@@ -36,14 +41,33 @@ const PURPOSE_OF_CHECKS_WHILE: Partial<Record<StreamStatus, PurposeReachingRemot
   reverifying: "integration",
 };
 
-function sendChecksAt(turn: number, state: StreamState): StreamCommand {
+function roundToldOfAt(turn: number, state: StreamState) {
   return {
-    type: "RecordChecksSent",
     ask: "ask" in state ? state.ask : NOTHING_ASKED + 1,
     purpose: PURPOSE_OF_CHECKS_WHILE[state.status] ?? "step",
-    commit: COMMIT_SENT_IN_A_WALK,
     round: EffectIdSchema.parse(`effect-${turn}`),
   };
+}
+
+function sendChecksAt(turn: number, state: StreamState): StreamCommand {
+  return { type: "RecordChecksSent", ...roundToldOfAt(turn, state), commit: COMMIT_SENT_IN_A_WALK };
+}
+
+export function stuckChecksAt(turn: number, state: StreamState): StreamCommand[] {
+  if (findChecksAwaitedBy(state) === undefined) return [];
+  const told = roundToldOfAt(turn, state);
+  const seen = { stuckJobs: ["verify", `mutation (${turn})`], jobsWaiting: 2, jobsRunning: 0 };
+  return [
+    { type: "RecordChecksToldStuck", ...told, commit: COMMIT_SENT_IN_A_WALK, ...seen },
+    { type: "RecordStuckChecksWentOn", ...told },
+  ];
+}
+
+export function fillToldOfRemoteChecks(command: ToldOfRemoteChecks): ToldOfRemoteChecks {
+  const round = EffectIdSchema.parse(command.round.padEnd(ID_MAX_CHARS, "x"));
+  if (command.type !== "RecordChecksToldStuck") return { ...command, round };
+  const stuckJobs = command.stuckJobs.map((job) => job.padEnd(MAX_GATE_NAME_CHARS, "x"));
+  return { ...command, round, stuckJobs };
 }
 
 type StartLost = Extract<StreamCommand, { type: "RecordWorkStartLost" }>;
@@ -81,8 +105,9 @@ export function besideWorkAt(turn: number, state: StreamState): StreamCommand {
   return { type: "SayUrgency", urgent: Math.floor(turn / URGENCY_IN_A_WALK_EVERY) % 2 === 0 };
 }
 
-export function isToldBesideWork({ type }: StreamCommand): boolean {
-  return ["RecordProcessesEnded", "RecordWorkStartLost", "RecordChecksSent", "SayUrgency"].includes(type);
+export function isToldBesideWork(command: StreamCommand): boolean {
+  if (isToldOfRemoteChecks(command)) return true;
+  return ["RecordProcessesEnded", "RecordWorkStartLost", "SayUrgency"].includes(command.type);
 }
 
 export function leaveOutUrgency({ urgent: _urgent, ...rest }: StreamState): StreamState {

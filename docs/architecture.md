@@ -644,7 +644,7 @@ What could not be ended is said as a trouble, stops neither the start of boros n
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
 The command `RecordProcessesEnded` gives that event.
 A stream takes it whatever it is doing, also stopping, parked, merged or divided, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
-Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent`, the event of a start that was lost and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
+Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent`, `ChecksToldStuck`, `StuckChecksWentOn`, the event of a start that was lost and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
 `boros history` says it in one line.
 
 The id of that command is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
@@ -1777,6 +1777,13 @@ The round is named by the id of its effect, or, when it goes out anew after the 
 Each round is recorded once for each commit: asked about again after a death or a failed try it adds nothing, and when the trunk moved meanwhile the same round goes out with another commit, which is recorded too.
 When the stream refuses the command, nothing is sent and the effect ends without a report.
 A round whose files the remote already passed is not sent, as below, so it is not recorded either.
+
+The log can say too that such a round was told stuck, in the event `ChecksToldStuck`: the `purpose`, `commit` and `round` of `ChecksSent`, the names of the stuck jobs as the forge gives them, and how many jobs that boros asked waited for a machine and how many ran in the look that told it.
+The event `StuckChecksWentOn` says that the round is no longer stuck, because a job of it was started or none of its jobs waits any more.
+The commands `RecordChecksToldStuck` and `RecordStuckChecksWentOn` give them, and nothing gives those commands yet.
+A stream takes and refuses them as it does `RecordChecksSent`, and neither event changes anything of it.
+`findJobsToldStuckInRound`, in the kernel, is the one answer to whether a round is told stuck now: all the jobs named since it last went on, with the counts of the newest telling, or nothing when it was never told or went on since.
+`boros history` says each event in one line.
 
 The report of a seal says, in `checksNext`, that the checks of the whole change are next, whenever the project names checks.
 After the seal of the last step such a stream waits for those checks, in the status `checking`, and its change is assessed, and so reviewed, only once they passed.

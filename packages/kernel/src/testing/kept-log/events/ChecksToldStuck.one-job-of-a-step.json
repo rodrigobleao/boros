@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "id": "search-box-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 9,
+    "causedBy": "search-box-command-08",
+    "occurredAt": 1767186540000
+  },
+  "body": {
+    "type": "ChecksToldStuck",
+    "purpose": "step",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "round": "search-box-effect-04",
+    "stuckJobs": ["verify"],
+    "jobsWaiting": 1,
+    "jobsRunning": 0
+  }
+}

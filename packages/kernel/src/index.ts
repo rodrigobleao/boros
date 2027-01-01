@@ -265,6 +265,7 @@ export {
   type StreamEvent,
   StreamEventSchema,
 } from "./state/events.ts";
+export { findJobsToldStuckInRound, type JobsToldStuck } from "./state/events-beside-work.ts";
 export {
   areBothRoundsAwaited,
   findChecksAwaitedBy,

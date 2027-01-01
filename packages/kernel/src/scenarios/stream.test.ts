@@ -42,6 +42,8 @@ const TOLD_THE_SAME_AGAIN: ReadonlySet<StreamCommand["type"]> = new Set([
   "ReplaceAfter",
   "RecordProcessesEnded",
   "RecordChecksSent",
+  "RecordChecksToldStuck",
+  "RecordStuckChecksWentOn",
   "RecordWorkStartLost",
 ]);
 

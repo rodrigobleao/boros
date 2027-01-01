@@ -33,18 +33,20 @@ import {
 } from "../plan/run.ts";
 import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../plan/step-paths.ts";
 import { EffectIdSchema, ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
-import type {
-  AnalysisOutcome,
-  DiagnosisOutcome,
-  GateOutcome,
-  IntegrationOutcome,
-  PlanningOutcome,
-  ReviewOutcome,
-  RunOutcome,
-  StreamCommand,
+import {
+  type AnalysisOutcome,
+  type DiagnosisOutcome,
+  type GateOutcome,
+  type IntegrationOutcome,
+  isToldOfRemoteChecks,
+  type PlanningOutcome,
+  type ReviewOutcome,
+  type RunOutcome,
+  type StreamCommand,
 } from "../state/commands.ts";
 import { MAX_LOST_OUTPUT_END_CHARS, MAX_SIGNAL_NAME_CHARS } from "../state/processes-ended.ts";
 import type { TrunkOutcome } from "../state/trunk.ts";
+import { fillToldOfRemoteChecks } from "./asked-by-nothing.ts";
 import { enterWithAsManyAsMay } from "./walk-integration.ts";
 import { fullUnnoticedChanges } from "./walk-mends.ts";
 
@@ -244,6 +246,7 @@ function fullStartLost({ effect, ending, outputEnd, ...told }: StartLost): Start
  * are: `fullPlanOf` gives a test the long ones.
  */
 export function atItsLimits(command: StreamCommand): StreamCommand {
+  if (isToldOfRemoteChecks(command)) return fillToldOfRemoteChecks(command);
   switch (command.type) {
     case "OpenStream":
       return {
@@ -290,8 +293,6 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return { ...command, record: fullPlace(command.record) };
     case "RecordProcessesEnded":
       return { ...command, effect: EffectIdSchema.parse(filled(command.effect, ID_MAX_CHARS)) };
-    case "RecordChecksSent":
-      return { ...command, round: EffectIdSchema.parse(filled(command.round, ID_MAX_CHARS)) };
     case "RecordWorkStartLost":
       return fullStartLost(command);
     case "ReportSeal":

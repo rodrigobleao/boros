@@ -20,9 +20,9 @@ import { describeGivingOfPlace } from "./history-place.ts";
 import { describeProcessesEnded } from "./history-processes-ended.ts";
 import {
   describeChecksThatAreNext,
-  describeChecksThatWereSent,
   describePassedRound,
   describeRefusedRound,
+  describeWhatRemoteChecksDid,
 } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepShown } from "./history-steps.ts";
@@ -171,7 +171,9 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "OwedRoundAwaited":
       return describeChecksThatAreNext(event);
     case "ChecksSent":
-      return describeChecksThatWereSent(event);
+    case "ChecksToldStuck":
+    case "StuckChecksWentOn":
+      return describeWhatRemoteChecksDid(event);
     case "GatesPassed":
       return describePassedRound(event);
     case "GatesFailed":

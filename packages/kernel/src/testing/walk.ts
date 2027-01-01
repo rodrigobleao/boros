@@ -8,7 +8,7 @@ import type { StreamCommand } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { ABSENT, hasReadingGivenPlace, isAtWork, type StreamState } from "../state/state.ts";
 import { FIRST_READING } from "../state/trunk.ts";
-import { besideWorkAt, recordAt, trunkReports } from "./asked-by-nothing.ts";
+import { besideWorkAt, recordAt, stuckChecksAt, trunkReports } from "./asked-by-nothing.ts";
 import {
   numberNoLongerAwaited,
   outOfPlaceForUnheldRound,
@@ -205,9 +205,13 @@ export function steering(): StreamCommand[] {
 function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
   const ask = Math.max(askOf(state), 1);
   const usage = usageAt(turn);
-  return [
+  const stuck = stuckChecksAt(turn, state);
+  const requestAgain: StreamCommand[] = [
     { type: "PlanStream", intent: "the same request again", plan },
     { type: "OpenStream", intent: "the same request again" },
+  ];
+  return [
+    ...(stuck.length > 0 ? stuck : requestAgain),
     { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
     { type: "StartWork" },
     endOfNamedStreamAt(turn),

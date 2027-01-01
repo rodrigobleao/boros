@@ -2,6 +2,7 @@ import { copyPartWhenGiven } from "../plan/part.ts";
 import { FIRST_ATTEMPT } from "../plan/plan.ts";
 import type { StepFailure } from "../plan/run.ts";
 import type { StreamEvent } from "../state/events.ts";
+import { isEventOfRemoteChecks } from "../state/events-beside-work.ts";
 import { type EventOf, from, holdOf, inconsistent, isIn, towardsTheTrunk } from "../state/evolution.ts";
 import { afterRequestCalledInvalid } from "../state/invalid-request.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
@@ -10,7 +11,7 @@ import { progressWithoutStatusFields, WITH_NO_SESSION_BEFORE } from "../state/pr
 import type { StreamState } from "../state/state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
-import { afterChecksSent, afterGates, afterStreamRebased } from "./evolve-gates.ts";
+import { afterGates, afterStreamRebased, keepStateAwaitingRemoteChecks } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterMendWent, afterShortMendOpened } from "./evolve-mend.ts";
 import { afterPlaceGiven, afterPlaceTakenAgain, afterToldToGivePlace } from "./evolve-place.ts";
@@ -142,6 +143,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
 function applied(state: StreamState, event: StreamEvent): StreamState {
   if (isTrunkRead(event)) return afterTrunkRead(state, event);
   if (isAnalystEvent(event)) return afterAnalyst(state, event);
+  if (isEventOfRemoteChecks(event)) return keepStateAwaitingRemoteChecks(state, event);
   switch (event.type) {
     case "StreamOpened":
       return afterOpened(state, event);
@@ -220,8 +222,6 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterShortMendOpened(state, event);
     case "MendWent":
       return afterMendWent(state, event);
-    case "ChecksSent":
-      return afterChecksSent(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
     case "DiagnosisStarted":

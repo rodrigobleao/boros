@@ -5,6 +5,7 @@ import { EventMetaSchema } from "../envelope/event.ts";
 import { evolve } from "../evolve/evolve.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
+import { findJobsToldStuckInRound, isEventOfRemoteChecks } from "../state/events-beside-work.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import { storedEffect, storedEvent } from "../state/stored.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
@@ -181,6 +182,29 @@ describe("the kept log", () => {
         refusals: [],
       },
     });
+  });
+
+  it("has no round told stuck in a stream whose log tells of none, as every one written before the event", () => {
+    const rounds = Object.values(KEPT_STREAMS).flatMap((text) => {
+      const kept = readKeptStream(text);
+      if (kept.some(({ body }) => body.type === "ChecksToldStuck")) return [];
+      const sent = kept.flatMap(({ body }) => (body.type === "ChecksSent" ? [body.round] : []));
+      return sent.map((round) => findJobsToldStuckInRound(kept, round));
+    });
+    expect(rounds.length).toBeGreaterThan(0);
+    expect(rounds.filter((toldStuck) => toldStuck !== undefined)).toEqual([]);
+  });
+
+  it("has the jobs of a round told stuck from when its log tells it until it says that they went on", () => {
+    const kept = readKeptStream(KEPT_STREAMS["../testing/kept-log/streams/told-stuck-and-went-on.jsonl"]);
+    const jobsAfterEach = kept.flatMap(({ body }, place) =>
+      isEventOfRemoteChecks(body)
+        ? [findJobsToldStuckInRound(kept.slice(0, place + 1), body.round)?.stuckJobs]
+        : [],
+    );
+    const ofStep = [undefined, ["verify"], undefined];
+    const ofWholeChange = [undefined, ["verify"], ["verify", "static"], undefined, ["static"], undefined];
+    expect(jobsAfterEach).toEqual([...ofStep, ...ofWholeChange]);
   });
 
   it("has the analyst of a stream that it ended asked before any run, when the older log that took it up says no order", () => {

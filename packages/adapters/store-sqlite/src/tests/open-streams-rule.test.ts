@@ -40,7 +40,13 @@ function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
   return state.status !== "parked" || !REASONS_NEWER_THAN_THE_CHANGE.has(state.reason);
 }
 
-const KINDS_BESIDE_WORK: ReadonlySet<string> = new Set(["ProcessesEnded", "WorkStartLost", "ChecksSent"]);
+const KINDS_BESIDE_WORK: ReadonlySet<string> = new Set([
+  "ProcessesEnded",
+  "WorkStartLost",
+  "ChecksSent",
+  "ChecksToldStuck",
+  "StuckChecksWentOn",
+]);
 
 const isKindFromBeforeTheChange = ({ type }: { type: string }) =>
   !type.startsWith("Trunk") && !type.startsWith("Urgency") && !KINDS_BESIDE_WORK.has(type);

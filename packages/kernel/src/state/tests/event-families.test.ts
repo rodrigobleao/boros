@@ -39,6 +39,8 @@ const MEMBERS_OF_EACH_FAMILY = {
     "RequestCalledInvalid",
     "ChecksAwaited",
     "ChecksSent",
+    "ChecksToldStuck",
+    "StuckChecksWentOn",
     "GatesPassed",
     "GatesFailed",
     "GatesAskedAgain",

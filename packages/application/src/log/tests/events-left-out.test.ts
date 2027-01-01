@@ -54,6 +54,14 @@ const awaited = { type: "ChecksAwaited", purpose: "change" };
 const checksSentFor = (purpose: string) =>
   StreamEventSchema.parse({ type: "ChecksSent", purpose, commit: "5e".repeat(20), round: "effect-9" });
 const checksSent = checksSentFor("change");
+const oneJobWaits = { stuckJobs: ["verify"], jobsWaiting: 1, jobsRunning: 0 };
+const tellingsOfChecksFor = (purpose: string): StreamEvent[] => [
+  checksSentFor(purpose),
+  StreamEventSchema.parse({ ...checksSentFor(purpose), type: "ChecksToldStuck", ...oneJobWaits }),
+  StreamEventSchema.parse({ type: "StuckChecksWentOn", purpose, round: "effect-9" }),
+];
+const [, toldStuck, wentOn] = tellingsOfChecksFor("change");
+const TOLD_OF_CHECKS: ReadonlySet<string> = new Set(tellingsOfChecksFor("change").map(({ type }) => type));
 const upToTheTrunk = [
   started,
   { type: "RunSucceeded", step: 0, attempt: 1, usage: NO_USAGE, summary: "Done." },
@@ -84,14 +92,14 @@ function leaveOutMendOfState(history: readonly StoredEvent[]): unknown {
   return { ...readings.stateOf(history), openMend: undefined };
 }
 
-function putChecksSentWhereTaken(bodies: readonly StreamEvent[]): StreamEvent[] {
+function tellOfChecksWhereTaken(bodies: readonly StreamEvent[]): StreamEvent[] {
   let state = ABSENT;
   return bodies.flatMap((body) => {
     state = evolve(state, body);
-    const sent = ["step", "change", "integration"]
-      .map(checksSentFor)
+    const told = ["step", "change", "integration"]
+      .flatMap(tellingsOfChecksFor)
       .filter((event) => evolve(state, event).status !== "inconsistent");
-    return [body, ...sent];
+    return [body, ...told];
   });
 }
 
@@ -187,16 +195,16 @@ describe("what is read of a stream in which processes left by its work were ende
   );
 
   it.each(Object.entries(READINGS))(
-    "is the same without the events that say its checks were sent: %s",
+    "is the same without the events that say its checks were sent, told stuck and went on: %s",
     async (_name, read) => {
       let told = 0;
       await fc.assert(
         fc.property(lives, ([steps, limits, picks]) => {
           const bodies = walk(steps, limits, picks, true)
             .flatMap(({ events }) => events)
-            .filter(({ type }) => type !== "ChecksSent");
-          const history = minuteByMinute(...putChecksSentWhereTaken(bodies));
-          const without = history.filter(({ body }) => body.type !== "ChecksSent");
+            .filter(({ type }) => !TOLD_OF_CHECKS.has(type));
+          const history = minuteByMinute(...tellOfChecksWhereTaken(bodies));
+          const without = history.filter(({ body }) => !TOLD_OF_CHECKS.has(body.type));
           expect(without.map(({ body }) => body)).toEqual(bodies);
           expect(read(history)).toEqual(read(without));
           told += history.length - without.length;
@@ -238,6 +246,8 @@ describe("what is read of a stream in which processes left by its work were ende
     expect(isFirstWait(sealed, awaited, startLost, awaited)).toBe(false);
     expect(isFirstWait(sealed, awaited, said, takenBack)).toBe(true);
     expect(isFirstWait(sealed, awaited, checksSent)).toBe(true);
+    expect(isFirstWait(sealed, awaited, checksSent, toldStuck, wentOn)).toBe(true);
+    expect(isFirstWait(sealed, awaited, checksSent, toldStuck, wentOn, awaited)).toBe(false);
     expect(isFirstWait(sealed, awaited, checksSent, awaited, checksSent)).toBe(false);
     expect(isFirstWait(sealed, processesEnded, awaited, processesEnded)).toBe(true);
     expect(isFirstWait(sealed, awaited, processesEnded, awaited)).toBe(false);

@@ -66,6 +66,8 @@ const REPEATED = [
   "RunStarted",
   "ProcessesEnded",
   "ChecksSent",
+  "ChecksToldStuck",
+  "StuckChecksWentOn",
   "WorkStartLost",
   "UrgencySaid",
   "UrgencyTakenBack",

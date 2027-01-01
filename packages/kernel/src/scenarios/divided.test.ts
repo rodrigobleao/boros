@@ -149,6 +149,7 @@ describe("what is never divided", () => {
 
 const usage = NO_USAGE;
 const ask = 1;
+const ofRound = { ask, purpose: "change", round: EffectIdSchema.parse("effect-7") } as const;
 type RefusedWhenDivided = Exclude<
   StreamCommand["type"],
   "RecordProcessesEnded" | "RecordWorkStartLost" | "SayUrgency"
@@ -170,13 +171,16 @@ const EVERY_COMMAND: { readonly [Type in RefusedWhenDivided]: Extract<StreamComm
   ReportReview: { type: "ReportReview", ask, usage, outcome: { kind: "approved" } },
   ReportIntegration: { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: SEALED } },
   ReportEffectFailure: { type: "ReportEffectFailure", ask, why: "the adapter failed" },
-  RecordChecksSent: {
-    type: "RecordChecksSent",
-    ask,
-    purpose: "change",
+  RecordChecksSent: { type: "RecordChecksSent", ...ofRound, commit: SEALED },
+  RecordChecksToldStuck: {
+    type: "RecordChecksToldStuck",
+    ...ofRound,
     commit: SEALED,
-    round: EffectIdSchema.parse("effect-7"),
+    stuckJobs: ["verify"],
+    jobsWaiting: 1,
+    jobsRunning: 0,
   },
+  RecordStuckChecksWentOn: { type: "RecordStuckChecksWentOn", ...ofRound },
   CancelStream: { type: "CancelStream" },
   ResumeStream: { type: "ResumeStream" },
   AuthorizeStream: { type: "AuthorizeStream" },

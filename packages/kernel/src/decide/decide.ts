@@ -7,7 +7,7 @@ import type { Held } from "../policy/request.ts";
 import { analystRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import type { StreamId } from "../shared/ids.ts";
 import { accept } from "../shared/result.ts";
-import type { EndingShortOfTrunk, StreamCommand } from "../state/commands.ts";
+import { type EndingShortOfTrunk, isToldOfRemoteChecks, type StreamCommand } from "../state/commands.ts";
 import { type CommandOf, type Decision, reject, roundAnsweredBy } from "../state/decision.ts";
 import {
   type RoutingOfStart,
@@ -39,7 +39,13 @@ import {
   onSayUrgency,
   sayUrgencyOfRequest,
 } from "./decide-steering.ts";
-import { onChecksSent, onLocalGatesPassed, onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
+import {
+  onLocalGatesPassed,
+  onRunReport,
+  onSealReport,
+  onStepGates,
+  onToldOfRemoteChecks,
+} from "./decide-step.ts";
 
 export type { Rejection } from "../state/decision.ts";
 
@@ -148,7 +154,7 @@ function onAfterEnded(state: StreamState, command: CommandOf<"AfterEnded">): Dec
  * A pure function. It reads no clock and calls nothing, so the same input always decides the same.
  */
 export function decide(state: StreamState, command: StreamCommand, policy: Held): Decision {
-  if (command.type === "RecordChecksSent") return onChecksSent(state, command);
+  if (isToldOfRemoteChecks(command)) return onToldOfRemoteChecks(state, command);
   const round = "ask" in command ? roundAnsweredBy(state, command.ask) : state;
   if (round === undefined) return reject(state, "stale_report");
   if ("ask" in command && state.status === "stopping") return onLastWord(state, command);

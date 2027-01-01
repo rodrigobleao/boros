@@ -1,0 +1,10 @@
+{
+  "type": "RecordChecksToldStuck",
+  "ask": 4,
+  "purpose": "step",
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "round": "search-box-effect-04",
+  "stuckJobs": ["verify"],
+  "jobsWaiting": 1,
+  "jobsRunning": 0
+}

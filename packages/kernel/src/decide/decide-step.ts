@@ -10,6 +10,7 @@ import type {
   GateRefusal,
   GateThatCouldNotRun,
   SetupThatCouldNotRun,
+  ToldOfRemoteChecks,
 } from "../state/commands.ts";
 import {
   type CommandOf,
@@ -218,11 +219,21 @@ export function onLocalGatesPassed(
   return accept([...went, awaited, ...(areBothNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
 }
 
-export function onChecksSent(state: StreamState, command: CommandOf<"RecordChecksSent">): Decision {
-  const { ask, purpose, commit, round } = command;
+function eventOfToldRemoteChecks({ ask: _ask, ...told }: ToldOfRemoteChecks): StreamEvent {
+  switch (told.type) {
+    case "RecordChecksSent":
+      return { ...told, type: "ChecksSent" };
+    case "RecordChecksToldStuck":
+      return { ...told, type: "ChecksToldStuck" };
+    case "RecordStuckChecksWentOn":
+      return { ...told, type: "StuckChecksWentOn" };
+  }
+}
+
+export function onToldOfRemoteChecks(state: StreamState, command: ToldOfRemoteChecks): Decision {
   const awaited = findChecksAwaitedBy(state);
-  if (awaited?.ask !== ask || awaited.purpose !== purpose) return reject(state, "stale_report");
-  return accept([{ type: "ChecksSent", purpose, commit, round }]);
+  const isAwaited = awaited?.ask === command.ask && awaited.purpose === command.purpose;
+  return isAwaited ? accept([eventOfToldRemoteChecks(command)]) : reject(state, "stale_report");
 }
 
 export function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">): Decision {

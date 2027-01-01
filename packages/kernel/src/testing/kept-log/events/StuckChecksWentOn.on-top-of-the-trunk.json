@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "search-box-event-21",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 21,
+    "causedBy": "search-box-command-20",
+    "occurredAt": 1767187260000
+  },
+  "body": {
+    "type": "StuckChecksWentOn",
+    "purpose": "integration",
+    "round": "search-box-effect-12"
+  }
+}

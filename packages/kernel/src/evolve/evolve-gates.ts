@@ -1,5 +1,6 @@
 import type { GatePurpose } from "../plan/plan.ts";
 import type { Feedback } from "../plan/run.ts";
+import type { RemoteChecksEvent } from "../state/events-beside-work.ts";
 import {
   type EventOf,
   findChecksAwaitedBy,
@@ -210,7 +211,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
   }
 }
 
-export function afterChecksSent(state: StreamState, event: EventOf<"ChecksSent">): StreamState {
+export function keepStateAwaitingRemoteChecks(state: StreamState, event: RemoteChecksEvent): StreamState {
   return findChecksAwaitedBy(state)?.purpose === event.purpose ? state : inconsistent(state, event);
 }
 

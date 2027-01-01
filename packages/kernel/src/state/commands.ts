@@ -31,7 +31,7 @@ import { TriedMendWentSchema, TriedMendWentWholeSchema } from "../plan/short-men
 import { OutsideSchema } from "../plan/step-paths.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
-import { ChecksSentSchema } from "./events-beside-work.ts";
+import { ChecksSentSchema, ChecksToldStuckSchema, StuckChecksWentOnSchema } from "./events-beside-work.ts";
 import { EnteredTogetherSchema } from "./events-trunk.ts";
 import { InvalidRequestSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema, WorkStartLostSchema } from "./processes-ended.ts";
@@ -297,6 +297,8 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
   z.object({ type: z.literal("RecordProcessesEnded"), ...ProcessesEndedSchema.shape }),
   z.object({ type: z.literal("RecordChecksSent"), ...answering, ...ChecksSentSchema.shape }),
+  z.object({ type: z.literal("RecordChecksToldStuck"), ...answering, ...ChecksToldStuckSchema.shape }),
+  z.object({ type: z.literal("RecordStuckChecksWentOn"), ...answering, ...StuckChecksWentOnSchema.shape }),
   z.object({ type: z.literal("RecordWorkStartLost"), ...WorkStartLostSchema.shape }),
   z.object({
     type: z.literal("ReportTrunk"),
@@ -313,10 +315,20 @@ export function canCommandRecordPlan(command: StreamCommand): boolean {
 }
 
 /** The answer to one thing a stream asked of the outside world. */
-export type Report = Exclude<
-  Extract<StreamCommand, { readonly ask: number }>,
-  { readonly type: "RecordChecksSent" }
+export type Report = Exclude<Extract<StreamCommand, { readonly ask: number }>, ToldOfRemoteChecks>;
+
+export type ToldOfRemoteChecks = Extract<
+  StreamCommand,
+  { readonly type: "RecordChecksSent" | "RecordChecksToldStuck" | "RecordStuckChecksWentOn" }
 >;
+
+export function isToldOfRemoteChecks(command: StreamCommand): command is ToldOfRemoteChecks {
+  return (
+    command.type === "RecordChecksSent" ||
+    command.type === "RecordChecksToldStuck" ||
+    command.type === "RecordStuckChecksWentOn"
+  );
+}
 
 type Unaddressed<Command> = Command extends unknown ? Omit<Command, "ask"> : never;
 
