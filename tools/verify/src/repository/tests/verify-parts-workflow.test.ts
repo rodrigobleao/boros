@@ -57,9 +57,9 @@ describe("the parts of the job verify", () => {
     ]);
   });
 
-  it("start at once, have 20 minutes each, and do not stop each other when one fails", () => {
+  it("start at once, have 30 minutes each, and do not stop each other when one fails", () => {
     expect(verify.strategy).toEqual({ "fail-fast": false, matrix: expect.anything() });
-    expect(verify["timeout-minutes"]).toBe(20);
+    expect(verify["timeout-minutes"]).toBe(30);
   });
 
   it("cannot fail unseen, as a whole or in a step", () => {
