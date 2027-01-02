@@ -46,7 +46,7 @@ export type InterviewBriefInput = {
   readonly trunk: string;
   readonly commit: CommitId;
   readonly now: Instant;
-  readonly textsOfGuideFiles: ReadonlyMap<string, string>;
+  readonly textsOfGuideFiles: ReadonlyMap<string, string | undefined>;
   readonly histories: readonly (readonly StoredEvent[])[];
   readonly issuesRead: AnswersOfIssues;
   readonly command: string;
@@ -81,7 +81,7 @@ function quoteBetweenMarks(heading: string, text: string, mark = findMarkThatIsN
 
 type GuideOfProject = { readonly path: string; readonly text: string };
 
-function findGuideOfProject(texts: ReadonlyMap<string, string>): GuideOfProject | undefined {
+function findGuideOfProject(texts: InterviewBriefInput["textsOfGuideFiles"]): GuideOfProject | undefined {
   return GUIDE_FILES.map((path) => ({ path, text: texts.get(path) ?? "" })).find(
     ({ text }) => text.trim() !== "",
   );

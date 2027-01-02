@@ -1,7 +1,9 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { propose } from "../../improve/propose.ts";
+import { answerInterview } from "../../interviews/interview.ts";
 import { runUntilIdle } from "../../service/run.ts";
+import { COMMAND, INTERVIEW, interviewToAsk } from "../../testing/asked-interviews.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { EVERY_RUNG } from "../../testing/past-limit.ts";
 import { measured } from "../../testing/proposing.ts";
@@ -37,6 +39,13 @@ async function requestsOfProposer(): Promise<RunRequest[]> {
   return app.world.requests.slice(before);
 }
 
+async function requestsOfInterview(): Promise<RunRequest[]> {
+  const { app } = interviewToAsk();
+  const asking = { kind: "command", interview: INTERVIEW, command: COMMAND } as const;
+  await answerInterview({ ...app, knownPlaces }, TEST_PROJECT, asking);
+  return app.world.requests;
+}
+
 describe("what every run is kept from writing", () => {
   it("is what the installation protects, and the repository of the project, each once", async () => {
     const parts = testApplication({});
@@ -54,9 +63,10 @@ describe("the known places of the folders that a run may write", () => {
       ...(await requestsOfStreamReviewed()),
       ...(await requestsOfStreamThatNothingFinishes()),
       ...(await requestsOfProposer()),
+      ...(await requestsOfInterview()),
     ];
     expect(new Set(asked.map(({ purpose }) => purpose))).toEqual(
-      new Set(["plan", "implement", "review", "diagnose", "replan", "analyze", "propose"]),
+      new Set(["plan", "implement", "review", "diagnose", "replan", "analyze", "propose", "interview"]),
     );
     for (const request of asked) {
       expect(request.knownPlaces, request.purpose).toEqual(knownPlaces);

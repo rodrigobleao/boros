@@ -5,7 +5,7 @@ import { withTypeScriptParser } from "../../typescript-parser.ts";
 import { applicationFolderFindings } from "../application-folders.ts";
 
 const ROWS_FROM_THE_TOP = [
-  ["improve", "issues"],
+  ["improve", "interviews", "issues"],
   ["service"],
   ["notifications", "recovery", "rounds"],
   ["planning", "queue", "reports", "review", "runs"],

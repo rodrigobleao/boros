@@ -150,11 +150,12 @@ The rows are the order of the folders, from the top.
 | Row  | Folder          | What lives there                                                                                  |
 | ---- | --------------- | ------------------------------------------------------------------------------------------------- |
 | 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
+| 1    | `interviews`    | The use case that asks an interview, corrects its answer or goes on to its next stage             |
 | 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
-| 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
+| 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, an interview's brief and runs  |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
 | 4    | `queue`         | What a stopped queue needs, the taking up of effects, and the putting, judging, entry of a batch  |
 | 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
@@ -1279,6 +1280,7 @@ A disk that fills up is not charged to the work either.
 The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
 The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
 While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis, analyst, daily reading or reading of issues starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
+An interview starts no run then either, and waits for nothing: it ends, and its reason says so.
 Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out, and so is the wait for the checks at the remote.
 When the first of a line has its gates to run on top of the trunk, they wait for room, and the streams behind it wait with it.
 The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
@@ -2532,6 +2534,7 @@ There are three orders, on the command line and in the API.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later either.
 A boros that starts ends whatever no pending effect waits for, and the work of a stream that was told to stop or to give its place (`stopStrays`).
+It leaves the run of a look and that of an interview at work: each is of no stream and writes nowhere, and whoever asks again finds it by its name.
 It then ends what jobs that are over left running, the ones it just ended included, before it does any other work, and `boros history` says how many processes there were.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
@@ -2717,7 +2720,21 @@ A run is asked for with everything it needs: the goal of the stream, the step, t
 The application writes the brief.
 An adapter only delivers it.
 The texts of `packages/cli/skills`, which say how to work, are read once, when boros puts its parts together.
-The text of an interview is read with them, and whoever answers one is the route `interview` of the policy, or whoever plans when none is named: no use case asks for an interview yet.
+The text of an interview is read with them, and whoever answers one is the route `interview` of the policy, or whoever plans when none is named.
+`packages/application/src/interviews/interview.ts` asks for one: it takes the id of an interview and a command, and answers the answer that it kept, until when the runtime takes no work, or the reason why there is none.
+Asked to correct an earlier answer, it takes a new command with the id of that answer, hands the run both, the answer whole, and keeps a new answer under the new id that says which one it corrects.
+Asked for the next stage of an earlier answer, it takes the id of that answer alone, asks with the command of that answer as it was typed, hands the answer to the run, and reads the trunk as it is now and not at the commit of that answer.
+The earlier answer is found by its id in the same project and is never changed; an id that is not there, an interview that gave no answer, an answer that this boros cannot read and, for a next stage, an answer that lists fewer than two stages are each refused in words of their own, before the remote is read and before any run.
+No entry point calls it yet.
+A command that is blank, or longer than `MAX_INTERVIEW_COMMAND_CHARS`, 40,000 characters, is refused before the remote is read and before any run.
+The head of the trunk is asked once, and the guide, the brief and the files that the sources of the answer name are all of that commit.
+Each run has the purpose `interview` and stands where the run of a look stands: in the repository of the project, where no file is checked out and it may write nowhere.
+It is named `interview-<id>-<attempt>` under the id of the project, so one that already started, also by a boros that died, is found again and waited for, and never paid twice.
+What a run read is kept nowhere while it is at work, so when the trunk moved before it was found again, its sources are checked at the new head, which is the commit that the answer names: one that is gone from there becomes a judgment.
+An answer that the code refuses is told back once, in the session of the run that gave it when the next run is of the same runtime; a second refusal ends the interview with its reason, and so does a run that failed or whose request was invalid, which is not asked again.
+A run that was put off is followed by one on the route that the policy names for while its own is held, by the rule of a look, and when neither takes work the interview ends with the instant at which the first of them does: nothing waits for it.
+What each run consumed is kept as soon as it ended, and the last one in the transaction that keeps the answer; asked again under an id whose answer is kept, it gives that answer and starts nothing.
+It opens no stream, no effect and no timer, and holds no place of the policy.
 The brief of an interview is written by `packages/application/src/rounds/interview-brief.ts` from values alone, and never passes `MAX_INTERVIEW_BRIEF_CHARS`, 100,000 characters.
 In it the command, the text and an earlier answer go whole, but for the quotes, the paths and the addresses of that answer, and a brief that they alone would pass is not written: the function says so.
 The lists of the streams and of the issues that boros has read each have a limit, and take a sixth of the room that is left when that is less; the guide is cut to the rest, with the command that prints all of it.
@@ -3045,7 +3062,7 @@ The eighth is what an interview leaves, in a table of its own, `interviews`: an 
 It is not among the looks, since a row there is one run, written once, that the report and the summary count as a look, and each round of the daily reading and of the reading of issues reads them all, so it would load every command and every answer.
 An entry is only added: the same one kept twice is one, and another under a name that is taken changes nothing.
 The entry of a run holds what it consumed, once under its name in the project, whether an answer came of it or not.
-The entry of the answer holds the command as it was typed, the answer as it was checked and as it was shown, the commit it was read at, the research with each question that left the machine, and the id of the earlier answer that it corrects or goes on from.
+The entry of the answer holds the command as it was typed, the answer as it was checked and as it was shown, the commit it was read at, the route that answered, what its units are expected to cost when that could be guessed, the research with each question that left the machine, and the id of the earlier answer that it corrects or goes on from.
 The command as typed stays in that entry: no event, effect, trouble or file of a repository holds it.
 The entry names no folder of a run, so an answer is read from the database alone.
 It is read by a schema of its own, which holds no text to a length and no list to a count, so a boros with smaller limits still reads it.

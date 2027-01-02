@@ -5,6 +5,7 @@ import {
   InstantSchema,
   OrganizationIdSchema,
   ProjectIdSchema,
+  RouteSchema,
   RunUsageSchema,
   TierSchema,
 } from "@boros/kernel";
@@ -17,6 +18,7 @@ import {
   KINDS_OF_WORK_ASKED,
 } from "./interview-answer.ts";
 import type { InterviewCheck } from "./interview-checks.ts";
+import type { GuessedCostOfUnits } from "./interview-cost.ts";
 import type {
   FittedInterviewAnswer,
   InterviewImprovement,
@@ -144,6 +146,11 @@ const KeptResearchSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+const KeptExpectedCostSchema = z.object({
+  costMicroUsd: z.number(),
+  mergedStreams: z.number(),
+} satisfies SchemaOfEachField<GuessedCostOfUnits>);
+
 export const InterviewIdSchema = z.string().min(1).max(ID_MAX_CHARS).brand<"InterviewId">();
 export type InterviewId = z.infer<typeof InterviewIdSchema>;
 
@@ -167,6 +174,8 @@ const InterviewAnswerEntrySchema = z
     checked: KeptCheckSchema,
     shown: z.string(),
     commitRead: CommitIdSchema,
+    route: RouteSchema,
+    expectedCost: KeptExpectedCostSchema.optional(),
     research: KeptResearchSchema,
     goesOnFrom: z
       .object({ kind: z.enum(["correction", "next_stage"]), answer: InterviewIdSchema })

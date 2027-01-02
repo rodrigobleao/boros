@@ -117,6 +117,8 @@ export function interviewAnswerEntry(changed: Partial<InterviewAnswerEntry> = {}
     checked: CHECK_WITH_EVERY_FIELD,
     shown: "What was understood\n\n  The owner wants the orders in a file\n",
     commitRead: CommitIdSchema.parse("a".repeat(40)),
+    route: { runtime: "fake", model: "the-interviewer", effort: "high", variant: "careful" },
+    expectedCost: { costMicroUsd: 21_000_000, mergedStreams: 7 },
     research: {
       kind: "made",
       questionsThatLeft: ["How does a shop let its owner export orders?", "Which days can be picked?"],

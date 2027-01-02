@@ -30,6 +30,16 @@ describe("a reading of a project that is under way", () => {
     });
   });
 
+  it("is no run of an interview, which hides neither kind of reading beside it", async () => {
+    const interview = workOf("interview-issues-1");
+    expect(await kindsUnderWay(interview)).toEqual({ daily: false, issues: false });
+    expect(await kindsUnderWay(interview, workOf("propose-5-1"))).toEqual({ daily: true, issues: false });
+    expect(await kindsUnderWay(interview, workOf("propose-issues-5-1"))).toEqual({
+      daily: false,
+      issues: true,
+    });
+  });
+
   it("is none of another project, and no work of a stream", async () => {
     const others = [workOf("propose-issues-5-1", "blog"), workOf("propose-5-1", "blog"), workOf("run-1")];
     expect(await kindsUnderWay(...others)).toEqual({ daily: false, issues: false });

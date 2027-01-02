@@ -12,7 +12,7 @@ import {
 import type { RunEnding } from "../agent/run-contract.ts";
 
 // why: nothing says how long to wait for it; held by "waits for no route whose runtime gave no instant: its own is asked again at the next look"
-const NOT_WAITED_FOR = InstantSchema.parse(0);
+export const NOT_WAITED_FOR = InstantSchema.parse(0);
 
 export type Asking = Start & { readonly holds: readonly Hold[] };
 

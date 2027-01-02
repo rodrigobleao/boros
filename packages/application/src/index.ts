@@ -83,6 +83,7 @@ export {
 } from "./installation/installation.ts";
 export * from "./installation/kept-places.ts";
 export * from "./installation/settings-without-files.ts";
+export { answerInterview, type InterviewOutcome, type InterviewToAnswer } from "./interviews/interview.ts";
 export {
   type IssueFound,
   IssueFoundSchema,

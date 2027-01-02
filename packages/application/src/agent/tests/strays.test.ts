@@ -94,4 +94,17 @@ describe("work that a boros that died left going", () => {
       expect(app.world.stopped.map(({ ref }) => ref.id)).toEqual(stopped);
     },
   );
+
+  it("is told apart from a run of no stream, of a reading or of an interview, which is found again and not ended", async () => {
+    const app = testApplication({});
+    const workNamed = (id: string) =>
+      ({ kind: "run", ref: { stream, id: EffectIdSchema.parse(id) } }) as const;
+    const ofNoStream = [workNamed("propose-5-1"), workNamed("interview-orders-1")];
+    const stray = workNamed("an-interview-orders-1");
+    app.world.left = [...ofNoStream, stray];
+
+    expect(await stopStrays(app)).toBe(1);
+    expect(app.world.stopped).toEqual([stray]);
+    expect(await app.world.list()).toEqual(ofNoStream);
+  });
 });

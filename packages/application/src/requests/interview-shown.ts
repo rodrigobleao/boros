@@ -36,7 +36,7 @@ export type InterviewToShow = {
   readonly commitRead: CommitId;
   readonly route: Route;
   readonly usageOfRuns: readonly RunUsage[];
-  readonly researchMade: boolean;
+  readonly research: { readonly kind: InterviewAnswerEntry["research"]["kind"] };
   readonly expectedCost?: GuessedCostOfUnits | undefined;
   readonly goesOnFrom?: InterviewAnswerEntry["goesOnFrom"];
 };
@@ -85,12 +85,12 @@ function writeWhatWasUnderstood({ asks, understood, said }: FittedInterviewAnswe
   return { heading: "What was understood", lines };
 }
 
-function writeWhatOthersDo({ check, researchMade }: InterviewToShow): PartOfText {
+function writeWhatOthersDo({ check, research }: InterviewToShow): PartOfText {
   const { answer, marketEntriesNotFound } = check;
   const entries = answer.market.flatMap(({ id, does, source }) =>
     writeEntryUnderMark(id, [writeFactOfAnswer("does", does), ...writePageThatSaysIt(source)]),
   );
-  const lines = researchMade ? entries : ["  No research was made.", ...entries];
+  const lines = research.kind === "made" ? entries : ["  No research was made.", ...entries];
   if (marketEntriesNotFound > 0) {
     const leftOut = countWithNoun(marketEntriesNotFound, "more thing");
     lines.push(`  Left out, since the page or its words were not found: ${leftOut} that others do.`);

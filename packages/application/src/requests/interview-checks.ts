@@ -10,7 +10,7 @@ import {
 } from "./interview-fitting.ts";
 import { findProblemsOfImprovement } from "./interview-improvements.ts";
 
-type TextsByPath = ReadonlyMap<string, string>;
+type TextsByPath = ReadonlyMap<string, string | undefined>;
 
 export type InterviewAnswerToCheck = {
   readonly answer: FittedInterviewAnswer;

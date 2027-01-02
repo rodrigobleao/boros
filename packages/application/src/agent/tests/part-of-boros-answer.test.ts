@@ -157,7 +157,7 @@ describe("the field of an answer that names a part of boros", () => {
       name: {
         type: "string",
         description:
-          "Which one. For a brief, the kind of work it is for, one of these: review, implement, plan, replan, diagnose, analyze, propose, read_issues. For a rule, a gate or a setup, the path, from the root of the repository of boros, of the file that would have to change",
+          "Which one. For a brief, the kind of work it is for, one of these: review, implement, plan, replan, diagnose, analyze, propose, read_issues, interview. For a rule, a gate or a setup, the path, from the root of the repository of boros, of the file that would have to change",
       },
     },
     required: ["kind", "name"],

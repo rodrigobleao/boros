@@ -59,7 +59,7 @@ function showWordsInEveryField(words: string): string {
     commitRead: CommitIdSchema.parse("a".repeat(40)),
     route: { runtime: "claude", model: words },
     usageOfRuns: [NO_USAGE],
-    researchMade: true,
+    research: { kind: "made" },
     goesOnFrom: { kind: "correction", answer: interviewNamed(words) },
   };
   return writeInterviewAsText(shown);

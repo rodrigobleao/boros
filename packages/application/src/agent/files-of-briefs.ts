@@ -1,6 +1,6 @@
 import type { RunRequest } from "./run-contract.ts";
 
-type WorkWithBrief = Exclude<RunRequest["purpose"], "interview" | "research">;
+type WorkWithBrief = Exclude<RunRequest["purpose"], "research">;
 
 const FILES_THAT_TELL_EARLIER_TRIES = [
   "packages/application/src/briefs/earlier-tries-told.ts",
@@ -139,6 +139,26 @@ export const FILES_OF_EACH_BRIEF: Readonly<Record<WorkWithBrief | "read_issues",
     "packages/application/src/rounds/trunk-told.ts",
     "packages/application/src/rounds/streams-told.ts",
     "packages/application/src/reports/issue-answer.ts",
+    "packages/kernel/src/plan/plan.ts",
+    "packages/application/src/shared/text.ts",
+    "packages/application/src/agent/ask-runtime.ts",
+  ],
+  interview: [
+    "packages/cli/skills/interview.md",
+    "packages/application/src/rounds/interview-runs.ts",
+    "packages/application/src/rounds/interview-brief.ts",
+    "packages/application/src/rounds/earlier-answer-told.ts",
+    "packages/application/src/rounds/issues-told.ts",
+    "packages/application/src/rounds/trunk-told.ts",
+    "packages/application/src/rounds/streams-told.ts",
+    "packages/application/src/briefs/comment-rule.ts",
+    "packages/application/src/requests/interview-words-shown.ts",
+    "packages/application/src/requests/interview-json-schema.ts",
+    "packages/application/src/requests/interview-improvement-json-schema.ts",
+    "packages/application/src/requests/interview-answer.ts",
+    "packages/application/src/requests/interview-fitting.ts",
+    "packages/application/src/requests/interview-checks.ts",
+    "packages/application/src/requests/interview-improvements.ts",
     "packages/kernel/src/plan/plan.ts",
     "packages/application/src/shared/text.ts",
     "packages/application/src/agent/ask-runtime.ts",

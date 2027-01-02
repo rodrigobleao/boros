@@ -27,7 +27,7 @@ const EVERY_FIELD: InterviewToShow = {
     },
     { ...NO_USAGE, inputTokens: 10, costMicroUsd: 60_000 },
   ],
-  researchMade: true,
+  research: { kind: "made" },
   expectedCost: { costMicroUsd: 10_500_000, mergedStreams: 7 },
   goesOnFrom: { kind: "correction", answer: interviewNamed("books") },
 };
@@ -223,7 +223,7 @@ function showWhereNothingWasFound(
     commitRead: CommitIdSchema.parse("a".repeat(40)),
     route: { runtime: "claude" },
     usageOfRuns: [{ ...NO_USAGE, inputTokens: 1 }],
-    researchMade: true,
+    research: { kind: "made" },
     ...changed,
   });
 }
@@ -250,7 +250,9 @@ describe("an answer of an interview as the owner reads it", () => {
       unsettled: [],
     });
     const { expectedCost } = EVERY_FIELD;
-    expect(showWhereNothingWasFound(answer, { researchMade: false, expectedCost })).toBe(TEXT_WITH_NO_UNIT);
+    expect(showWhereNothingWasFound(answer, { research: { kind: "none" }, expectedCost })).toBe(
+      TEXT_WITH_NO_UNIT,
+    );
   });
 
   it("says nothing of a cost, a cut or a lost source when there is none", () => {
@@ -298,7 +300,7 @@ What was decided
   });
 
   it("keeps an entry of what others do, though no research is said to have been made", () => {
-    expect(writeInterviewAsText({ ...EVERY_FIELD, researchMade: false })).toContain(`What others do
+    expect(writeInterviewAsText({ ...EVERY_FIELD, research: { kind: "none" } })).toContain(`What others do
 
   No research was made.
   m1  does: Another shop lets its owner pick two days
@@ -309,7 +311,9 @@ What was decided
   it("counts one thing that others do when one was left out, with no research too", () => {
     const answer = changeAnswerWithEveryField({ market: [] });
     const check = { ...CHECK_WITH_EVERY_FIELD, answer, marketEntriesNotFound: 1 };
-    expect(writeInterviewAsText({ ...EVERY_FIELD, check, researchMade: false })).toContain(`What others do
+    expect(
+      writeInterviewAsText({ ...EVERY_FIELD, check, research: { kind: "none" } }),
+    ).toContain(`What others do
 
   No research was made.
   Left out, since the page or its words were not found: 1 more thing that others do.
