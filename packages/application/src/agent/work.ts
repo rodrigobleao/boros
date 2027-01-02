@@ -96,6 +96,14 @@ export async function stopStrays(app: Pick<Application, "store" | "underWay">): 
   return toStop.length;
 }
 
+export async function wasEffectEndedForNow(
+  { underWay }: Pick<Application, "underWay">,
+  pending: PendingEffect,
+): Promise<boolean> {
+  for (const work of workOf(pending)) if (await underWay.wasEndedForNow(work)) return true;
+  return false;
+}
+
 export type LeftByWork =
   | { readonly kind: "ended"; readonly work: Work; readonly start: string; readonly count: number }
   | { readonly kind: "lost"; readonly work: Work; readonly start: string; readonly lost: LostStartOfWork }
@@ -107,6 +115,7 @@ export interface ReaderOfLostStarts {
 
 export interface EnderOfWorkForNow {
   endForNow(work: Work): Promise<void>;
+  wasEndedForNow(work: Work): Promise<boolean>;
 }
 
 export interface ListerOfRunsOfStream {

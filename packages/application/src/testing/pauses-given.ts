@@ -2,6 +2,7 @@ import type { StreamId } from "@boros/kernel";
 import { expect } from "vitest";
 import { giveOrderToHoldBack, liftOrderToHoldBack } from "../orders/give-order.ts";
 import type { ScopeOfOrder } from "../orders/order-to-hold-back.ts";
+import { type AnswerToPause, giveOrderToPause } from "../pauses/pause-work.ts";
 import type { PendingEffect, WorkStore } from "../ports.ts";
 import { nextWake, runUntilIdle } from "../service/run.ts";
 import { handClock } from "./clocks.ts";
@@ -14,6 +15,12 @@ const SHORT_DISK = { kind: "short", freeBytes: 0 } as const;
 
 export async function pauseOn(app: TestApplication, scope: ScopeOfOrder): Promise<void> {
   expect((await giveOrderToHoldBack(app, scope, PAUSE)).kind).toBe("given");
+}
+
+export async function pauseAndEndWorkOn(app: TestApplication, scope: ScopeOfOrder): Promise<AnswerToPause> {
+  const answer = await giveOrderToPause(app, scope);
+  expect(answer).toMatchObject({ kind: "given", notEnded: [] });
+  return answer;
 }
 
 export async function liftPauseOn(app: TestApplication, scope: ScopeOfOrder): Promise<void> {

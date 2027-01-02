@@ -1,11 +1,13 @@
 import { type GateOutcome, InstantSchema, MS_PER_MINUTE, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import type { IsWaitGivenUp } from "../../agent/closing.ts";
+import type { GateRequest } from "../../ports.ts";
 import { nextWake, runUntilIdle } from "../../service/run.ts";
 import { handClock } from "../../testing/clocks.ts";
 import { entriesInOrder } from "../../testing/entry-line.ts";
 import { testApplication } from "../../testing/fakes.ts";
 import { ON_SHOP } from "../../testing/orders-to-hold-back.ts";
-import { liftPauseOn, pauseOn, readWhatPauseKeeps } from "../../testing/pauses-given.ts";
+import { liftPauseOn, pauseAndEndWorkOn, pauseOn, readWhatPauseKeeps } from "../../testing/pauses-given.ts";
 import { oneStep, plan, stream, until } from "../../testing/requests.ts";
 import {
   abortGatesOf,
@@ -86,6 +88,21 @@ describe("the rehearsal of a stopped queue, under a pause", () => {
     },
   );
 
+  it("is ended when the pause is given, leaves the stop and the streams as they were, and is made again", async () => {
+    const { app, listTroubles, working, roundsBefore } = await shopWithRehearsalUnderWay();
+    const [kept, stops] = [await readWhatPauseKeeps(app), await readStopsOf(app)];
+    expect((await pauseAndEndWorkOn(app, ON_SHOP)).ended).toBe(1);
+    await working;
+    expect(await app.world.list()).toEqual([]);
+    expect([await readWhatPauseKeeps(app), await readStopsOf(app)]).toEqual([kept, stops]);
+    expect(listTroubles()).toEqual([]);
+
+    await liftPauseOn(app, ON_SHOP);
+    await runUntilIdle(app);
+    expect(app.world.rounds[roundsBefore + 1]?.ref).toEqual(app.world.rounds[roundsBefore]?.ref);
+    expect(entriesInOrder(app).toSorted()).toEqual([stream, second]);
+  });
+
   it("starts no round when the pause came while its workspace was made ready, and tells no trouble", async () => {
     const { app, listTroubles } = await shopWithStoppedQueue();
     const roundsBefore = app.world.rounds.length;
@@ -115,5 +132,41 @@ describe("the rehearsal of a stopped queue, under a pause", () => {
     expect(await readStopsOf(app)).toEqual(stops);
     expect(listTroubles()).toEqual([]);
     app.world.prepare = prepare;
+  });
+
+  it("asks for no evidence of a gate when the pause came as the gate ended", async () => {
+    const { app, listTroubles } = await shopWithStoppedQueue();
+    const { onGates, evidenceOfFailedGate } = app.world;
+    const asked: string[] = [];
+    app.world.evidenceOfFailedGate = async () => {
+      asked.push("evidence");
+      return undefined;
+    };
+    app.world.onGates = async () => {
+      app.world.onGates = onGates;
+      await pauseOn(app, ON_SHOP);
+      return { kind: "could_not_run", gate, detail };
+    };
+    await runUntilIdle(app);
+    expect([asked, listTroubles()]).toEqual([[], []]);
+    app.world.evidenceOfFailedGate = evidenceOfFailedGate;
+    await liftPauseOn(app, ON_SHOP);
+    await runUntilIdle(app);
+    expect(entriesInOrder(app).toSorted()).toEqual([stream, second]);
+  });
+
+  it("says to whoever gathers the evidence of a gate that the wait is given up, from the moment of the pause", async () => {
+    const { app } = await shopWithStoppedQueue();
+    abortGatesOf(app, () => true);
+    const said: (boolean | undefined)[] = [];
+    const gather = async (_request: GateRequest, isGivenUp?: IsWaitGivenUp) => {
+      said.push(await isGivenUp?.());
+      await pauseOn(app, ON_SHOP);
+      said.push(await isGivenUp?.());
+      return undefined;
+    };
+    Object.assign(app.world, { evidenceOfFailedGate: gather });
+    await runUntilIdle(app);
+    expect(said).toEqual([false, true]);
   });
 });

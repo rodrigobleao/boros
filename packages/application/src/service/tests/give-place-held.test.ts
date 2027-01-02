@@ -5,7 +5,7 @@ import { handClock } from "../../testing/clocks.ts";
 import { TEST_PROJECT, type TestApplication, testApplication } from "../../testing/fakes.ts";
 import { REVIEW } from "../../testing/invalid-requests.ts";
 import { ON_SHOP } from "../../testing/orders-to-hold-back.ts";
-import { liftPauseOn, pauseOn } from "../../testing/pauses-given.ts";
+import { liftPauseOn, pauseAndEndWorkOn, pauseOn } from "../../testing/pauses-given.ts";
 import { oneStep, open, plan, statusOf, stream, until } from "../../testing/requests.ts";
 import {
   givePlace,
@@ -148,6 +148,42 @@ describe("an order that comes before a run was ever started", () => {
     expect(app.world.requests).toHaveLength(1);
     expect(app.world.opened).toEqual(["prepare stream-1", "prepare stream-1"]);
     expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+});
+
+describe("an order to give a place that comes after a pause", () => {
+  it("finds that no agent began when the pause came during the setup, and the next start is as clean as that one", async () => {
+    const app = testApplication({ project });
+    let setups = 0;
+    app.world.onGates = async ({ ref }) => {
+      if (isSetup(ref.id) && setups++ === 0) await pauseOn(app, ON_SHOP);
+      return { kind: "passed" };
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    expect(app.world.requests).toEqual([]);
+    await givePlace(app);
+    await runUntilIdle(app);
+    expect(await placeGivenIn(app)).toEqual(NEVER_BEGAN);
+
+    await liftPauseOn(app, ON_SHOP);
+    await runUntilIdle(app);
+    expect(app.world.opened).toEqual(["prepare stream-1", "prepare stream-1"]);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("finds that the agent began when the pause ended its session, and goes on from what it left", async () => {
+    const { app, working } = await runAtWork();
+    await pauseAndEndWorkOn(app, ON_SHOP);
+    await working;
+    await givePlace(app);
+    await runUntilIdle(app);
+    expect(await placeGivenIn(app)).toMatchObject({ agentBegan: true });
+
+    await liftPauseOn(app, ON_SHOP);
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect(app.world.memory.trunkFile(HALF_DONE)).toBe("half\n");
   });
 });
 

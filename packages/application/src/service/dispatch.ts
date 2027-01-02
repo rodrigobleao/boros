@@ -268,8 +268,9 @@ async function attemptAndSettle(
   giveUp: GiveUpWaits,
 ): Promise<readonly PendingEffect[]> {
   const { pending } = takenUp;
-  const waiting = giveUpLongWaitsOnPause(app, giveUp.ifDroppedOrPaused);
-  const result = await attemptEffect(waiting, takenUp, giveUp.ifDroppedOrPaused);
+  const { forbidsStart, ifDroppedOrPaused: giveUpIfPaused } = giveUp;
+  const waiting = giveUpLongWaitsOnPause(app, { forbidsStart, giveUpIfPaused });
+  const result = await attemptEffect(waiting, takenUp, giveUpIfPaused);
   try {
     return await settleEffect(app, pending, result, giveUp);
   } catch (error) {

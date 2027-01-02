@@ -16,9 +16,9 @@ import type {
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
-import type { Closing } from "./agent/closing.ts";
 import type { EffectRef, KnownPlacesOfRun, RunReport, RunRequest } from "./agent/run-contract.ts";
 import type { Skills } from "./agent/skills.ts";
+import type { WaitsGivenUp } from "./agent/waits-under-pause.ts";
 import type { KeeperOfWorkOutside, ReaderOfLostStarts } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
@@ -429,5 +429,4 @@ export type Application = IsolationAsInstalled & {
   readonly knownPlaces: KnownPlacesOfRun;
   /** The parts of the installation that can look at themselves, in the order their findings are told. */
   readonly parts: readonly Examinable[];
-  readonly closing?: Closing;
-};
+} & WaitsGivenUp;

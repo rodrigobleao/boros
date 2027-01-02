@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runRequest } from "@boros/application/testing";
+import { RecordedTroubles, runRequest } from "@boros/application/testing";
 import { nodeJob } from "@boros/jobs";
 import { waitUntilGone } from "@boros/jobs/testing";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,8 @@ const RUNNER = fileURLToPath(new URL("../testing/runner.ts", import.meta.url));
 const POLL_MS = 50;
 const WAIT = { timeout: 20_000, interval: 25 };
 
-const startedAgain = () => new ProcessRuntime(join(root, "runs"), (dir) => nodeJob(RUNNER, [dir]), POLL_MS);
+const startedAgain = (troubles?: RecordedTroubles) =>
+  new ProcessRuntime(join(root, "runs"), (dir) => nodeJob(RUNNER, [dir]), POLL_MS, troubles);
 
 let cases = 0;
 function askFor(instructions: string) {
@@ -43,13 +44,17 @@ describe("a run that is ended for now", () => {
     await ended;
     await waitUntilGone(child);
     expect(await startedAgain().underWay()).toEqual([]);
-    expect(await startedAgain().resume(request.run)).toBeUndefined();
+    const troubles = new RecordedTroubles();
+    expect(await startedAgain(troubles).resume(request.run)).toBeUndefined();
+    expect(troubles.told).toEqual([]);
+    expect(await startedAgain().wasEndedForNow(request.run)).toBe(true);
     expect(readFileSync(join(path, "work.txt"), "utf8")).toBe("half done");
     expect(readFileSync(join(path, "count.txt"), "utf8")).toBe("x");
 
     const report = await startedAgain().start({ ...request, instructions: "count" });
     expect(report.ending).toEqual({ kind: "answered", answer: { status: "done", summary: "count" } });
     expect(readFileSync(join(path, "count.txt"), "utf8")).toBe("xx");
+    expect(await startedAgain().wasEndedForNow(request.run)).toBe(false);
   });
 
   it("keeps the report that it had already left", async () => {

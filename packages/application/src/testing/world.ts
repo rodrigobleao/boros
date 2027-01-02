@@ -34,7 +34,7 @@ import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 import { leaveOutWork, pickRunsOfStreamFromList } from "./work-listed.ts";
-import { RunsInFlight, refuseStoppedWork, textWrittenByRun } from "./work-outside.ts";
+import { RunsInFlight, textWrittenByRun } from "./work-outside.ts";
 
 /**
  * A world in memory behind the ports that carry out effects. Like the real adapters, every
@@ -50,9 +50,6 @@ export class FakeWorld
   implements AgentRuntime, Workspaces, GateRunner, UnderWay, CodeMap
 {
   readonly log: string[] = [];
-  /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
-  readonly stopped: Work[] = [];
-  left: Work[] = [];
   /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
   /** Every round of gates, as it was asked for. */
@@ -185,7 +182,7 @@ export class FakeWorld
   resume = async (run: EffectRef) => (this.remembers ? this.inFlight.findReport(run) : undefined);
 
   async start(request: RunRequest, _stop?: AbortSignal, saySession?: SaySession): Promise<RunReport> {
-    refuseStoppedWork(this.stopped, { kind: "run", ref: request.run });
+    this.startUnlessStopped({ kind: "run", ref: request.run });
     this.requests.push(request);
     const flight = this.inFlight.begin(request.run);
     const session = this.saySessionOfStart(request, saySession);
@@ -214,6 +211,7 @@ export class FakeWorld
   }
 
   async endForNow(work: Work): Promise<void> {
+    this.noteEndedForNow(work, await this.list());
     this.takeFromWorkUnderWay(work)?.kill(this.processesLeft.loseStartEndedByBoros(work));
     this.processesLeft.endAfterWork(work);
   }
@@ -286,7 +284,7 @@ export class FakeWorld
 
   async runRound(request: GateRequest, isGivenUp?: IsWaitGivenUp): Promise<EndingOfRound> {
     refuseUnheldGateInContainer(request);
-    refuseStoppedWork(this.stopped, { kind: "gates", ref: request.ref });
+    this.startUnlessStopped({ kind: "gates", ref: request.ref });
     this.log.push(`gates ${request.workspace.stream}`);
     this.rounds.push(request);
     return this.answered.waitForScriptedRound(request, this.onGates(request, isGivenUp));

@@ -55,6 +55,8 @@ export function underWayOf(runtime: ProcessRuntime, gates: CommandGates): UnderW
   return {
     stop: (work) => (work.kind === "run" ? runtime.stop(work.ref) : gates.stop(work.ref)),
     endForNow: ({ kind, ref }) => (kind === "run" ? runtime.endForNow(ref) : gates.endForNow(ref)),
+    wasEndedForNow: ({ kind, ref }) =>
+      kind === "run" ? runtime.wasEndedForNow(ref) : gates.wasEndedForNow(ref),
     list: async () => [
       ...(await runtime.underWay()).map((ref): Work => ({ kind: "run", ref })),
       ...(await gates.underWay()).map((ref): Work => ({ kind: "gates", ref })),

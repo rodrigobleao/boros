@@ -82,12 +82,19 @@ export async function readIdsOfPauses(tx: ReaderOfOrders, origin: Origin): Promi
   return new Set(pauses.map(({ id }) => id));
 }
 
-export async function hasPauseComeSince(
+async function hasPauseComeSince(tx: ReaderOfOrders, origin: Origin, known: IdsOfPauses): Promise<boolean> {
+  return [...(await readIdsOfPauses(tx, origin))].some((id) => !known.has(id));
+}
+
+export async function hasPauseReachedProject(
   tx: ReaderOfOrders,
   origin: Origin,
   known: IdsOfPauses,
 ): Promise<boolean> {
-  return [...(await readIdsOfPauses(tx, origin))].some((id) => !known.has(id));
+  return (
+    (await readWhatHoldsBackProject(tx, origin)).kind === "pause" ||
+    (await hasPauseComeSince(tx, origin, known))
+  );
 }
 
 export async function isAnswerHeldByPause(

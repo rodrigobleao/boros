@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { endJobForNow, stopJob } from "../control.ts";
+import { endJobForNow, stopJob, wasJobEndedForNow } from "../control.ts";
 import { countEndedProcessesOfEachStart, stopMarkOf } from "../index.ts";
 import { writeWhole } from "../job-files.ts";
 import {
@@ -51,6 +51,7 @@ describe("a job that is ended for now", () => {
     expect(table.killGroup).toHaveBeenCalledExactlyOnceWith(LEADER);
     expect(await inspectJob(job.dir)).toEqual({ state: "lost" });
     expect(existsSync(stopMarkOf(job.dir))).toBe(false);
+    expect(wasJobEndedForNow(job.dir)).toBe(true);
     expect(countEndedProcessesOfEachStart(job.dir)).toEqual([{ start: MARK, count: 1 }]);
   });
 
@@ -60,6 +61,7 @@ describe("a job that is ended for now", () => {
     await endJobForNow(job.dir);
     expect(await inspectJob(job.dir)).toEqual(ENDED);
     expect(signalled()).toEqual([301]);
+    expect(wasJobEndedForNow(job.dir)).toBe(false);
   });
 
   it("waits for a job that is starting to name itself, and then ends it", async () => {

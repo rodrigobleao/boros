@@ -8,6 +8,7 @@ export {
   startJob,
   stopJob,
   waitForJob,
+  wasJobEndedForNow,
 } from "./control.ts";
 export {
   countEndedProcessesOfEachStart,

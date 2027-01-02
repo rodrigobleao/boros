@@ -1,6 +1,7 @@
 import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { Application } from "../../ports.ts";
+import type { Application, GateRequest } from "../../ports.ts";
+import { waitForEver } from "../../testing/closing-boros.ts";
 import { callsIn, everyDeath, mortal } from "../../testing/deaths.ts";
 import { FakeWorld, type TestApplication, testApplication } from "../../testing/fakes.ts";
 import type { FakeGate } from "../../testing/gate-rounds.ts";
@@ -188,7 +189,13 @@ describe("what a rehearsal finds of one whose process died", () => {
     const { world } = app;
     const walkRound = world.onGates;
     world.onGates = () => new Promise(() => {});
-    void rehearseTrunk(app, REHEARSED);
+    const { evidenceOfFailedGate, forgetRound } = world;
+    const startRoundAndDie = (request: GateRequest) => {
+      void world.runRound(request).catch(() => {});
+      return waitForEver();
+    };
+    const gates = { runRound: startRoundAndDie, evidenceOfFailedGate, forgetRound };
+    void rehearseTrunk({ ...app, gates }, REHEARSED);
     await until(() => world.rounds.length === 1);
     expect(await world.list()).toEqual([{ kind: "gates", ref: world.rounds[0]?.ref }]);
 

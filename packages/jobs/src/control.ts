@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  ENDED_FOR_NOW_FILE,
   FILES_OF_ONE_START,
   FIRST_POLL_MS,
   JOB_FILE,
@@ -198,7 +199,12 @@ export async function endJobForNow(dir: string): Promise<void> {
   const pause = pauses(STOP_POLL_MS_FOR_WHOEVER_WAITS);
   // why: the ending passes over a job that has not named itself, which would then go on; held by "waits for a job that is starting to name itself, and then ends it"
   while ((await inspectJob(dir)).state === "starting") await pause();
+  if ((await inspectJob(dir)).state === "running") writeWhole(join(dir, ENDED_FOR_NOW_FILE), "");
   await reapJob(dir);
+}
+
+export function wasJobEndedForNow(dir: string): boolean {
+  return existsSync(join(dir, ENDED_FOR_NOW_FILE));
 }
 
 /**

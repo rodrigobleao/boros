@@ -19,6 +19,7 @@ import type { CommandResult } from "../log/handle-command.ts";
 import { originOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
+import { endWorkUnderPauses } from "../pauses/pause-work.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { reportOf, type WorkReport } from "../reports/report.ts";
@@ -273,6 +274,7 @@ function earliest(...instants: (Instant | undefined)[]): number | undefined {
 
 export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
   await endStraysAndWhatWorkLeft(app);
+  await endWorkUnderPauses(app);
   await takeUpStreamsAfterNewVersion(app);
   await shift.before();
   await letWorkUnderWayEndAfter(app, shift.passes, async () => {

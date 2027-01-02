@@ -69,7 +69,10 @@ const STOPPED: Ended = { kind: "ended", ending: { kind: "stopped" } };
 
 const NO_EVIDENCE_KEPT = "The gates kept no evidence of it.";
 
-function nameRehearsal(ids: Pick<IdSource, "of">, { organization, id }: ProjectConfig): NamesOfRehearsal {
+export function nameRehearsal(
+  ids: Pick<IdSource, "of">,
+  { organization, id }: ProjectConfig,
+): NamesOfRehearsal {
   const nameFor = (role: string) =>
     `${PREFIX_OF_REHEARSAL_NAMES}${ids.of(JSON.stringify(["rehearsal of the trunk", role, organization, id]))}`;
   const stream = StreamIdSchema.parse(nameFor("stream"));

@@ -29,6 +29,7 @@ import {
   endTroublesAndReadDrainNotices,
   readNoticesOfDrainsAhead,
 } from "../orders/tell-drains-that-ended.ts";
+import { endWorkUnderPauses } from "../pauses/pause-work.ts";
 import type { Application, Origin, PendingEffect } from "../ports.ts";
 import { RehearsalsBesideWork, readRehearsalsAhead } from "../queue/rehearse-stopped-queue.ts";
 import {
@@ -200,6 +201,7 @@ export async function runUntilIdle(
     // why: work that ends while the store is read leaves its stream with more to do; held by "is followed by what it left to do, though that reading saw nothing left"
     const underWayBefore = listAllUnderWay();
     const lookedSince = app.clock.now();
+    await endWorkUnderPauses(app);
     await revisitStopped(app);
     const disk = await lookAtDisk(app);
     await startReadyStreams(app, disk, streamsAtWorkHere);

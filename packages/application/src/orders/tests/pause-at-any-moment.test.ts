@@ -1,5 +1,7 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { hasAgentBegun } from "../../agent/start-of-agent.ts";
+import { workOf } from "../../agent/work.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
 import { nextWake, runUntilIdle } from "../../service/run.ts";
 import { ChecksWithTrunkReadApart, PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
@@ -71,6 +73,18 @@ async function countTransactionsOfWholeLife(): Promise<number> {
 const TRANSACTIONS_OF_WHOLE_LIFE = await countTransactionsOfWholeLife();
 const EVERY_MOMENT = Array.from({ length: TRANSACTIONS_OF_WHOLE_LIFE }, (_, index) => index + 1);
 
+async function listAgentsFalselySaidToBegin(app: TestApplication): Promise<string[]> {
+  return app.store.transaction(async (tx) => {
+    const neverAsked: string[] = [];
+    for (const pending of await tx.pendingEffects()) {
+      const asksForSession = workOf(pending).some(({ kind }) => kind === "run");
+      const wasAsked = app.world.requests.some(({ run }) => run.id === pending.id);
+      if (asksForSession && !wasAsked && (await hasAgentBegun(tx, pending))) neverAsked.push(pending.id);
+    }
+    return neverAsked;
+  });
+}
+
 async function expectWholeLifeAskedOnce({ app, countWorkAsked }: ReturnType<typeof shopWithOneRequest>) {
   await runUntilIdle(app);
   expect(await kindsInLogOf(app, stream)).toEqual(KINDS_OF_WHOLE_LIFE);
@@ -97,6 +111,8 @@ describe("a pause given before any transaction of the whole life of a stream", (
       expect(recorded).toBeGreaterThan(0);
       expect(countWorkAsked()).toEqual(asked);
       expect(KINDS_TOLD_BY_SHORT_ORDERS).toEqual(expect.arrayContaining(kinds.slice(recorded)));
+
+      expect(await listAgentsFalselySaidToBegin(app)).toEqual([]);
 
       const kept = await readWhatPauseKeeps(app);
       expect(kept.failures.every((failures) => failures === 0)).toBe(true);

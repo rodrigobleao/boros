@@ -94,6 +94,15 @@ export function describeStuckJobs(name: string, make: MakeChecks): void {
       if (startedOver) expect(await startedOver()).toBe(2);
     });
 
+    it("run a stuck job again when whoever waits has to look first, and says that the wait goes on", async () => {
+      const { checks, project, commit, startedOver } = await make();
+      const sent = await commit([{ kind: "ends-well-when-run-again", name: "verify" }]);
+      const stillWaits = async () => false;
+      const judging = checks.judge(project, sent, stillWaits, undefined, callEveryWaitingJobStuck);
+      expect(await judging).toEqual({ kind: "passed" });
+      if (startedOver) expect(await startedOver()).toBe(1);
+    });
+
     it("run nothing again once the wait was given up, and throw as it is what the question throws for it", async () => {
       const { checks, project, commit, startedOver } = await make();
       const sent = await commit([{ kind: "ends-well-when-run-again", name: "verify" }]);

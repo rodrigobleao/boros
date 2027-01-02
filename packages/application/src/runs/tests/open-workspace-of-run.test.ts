@@ -28,21 +28,25 @@ async function openFor({ losses = THREE_LOSSES, continues, log = [], step = 0 }:
   await app.world.prepare(TEST_PROJECT, stream);
   app.world.opened.length = 0;
   app.world.streamHead = async () => COMMIT_OF_STEP;
-  const { afterLosses } = await openWorkspaceOfRun(app, {
-    project: TEST_PROJECT,
-    pending,
-    effect: {
-      ...pending.effect,
-      step,
-      continues: continues && { interrupted: false, ...continues },
+  const { afterLosses } = await openWorkspaceOfRun(
+    app,
+    {
+      project: TEST_PROJECT,
+      pending,
+      effect: {
+        ...pending.effect,
+        step,
+        continues: continues && { interrupted: false, ...continues },
+      },
+      history: [
+        ...(await historyOf(app, stream)),
+        ...log.map((body, index) => stored(stream, 100 + index, 1, body)),
+      ],
+      needsCurrentTrunk: false,
+      lostStarts: losses,
     },
-    history: [
-      ...(await historyOf(app, stream)),
-      ...log.map((body, index) => stored(stream, 100 + index, 1, body)),
-    ],
-    needsCurrentTrunk: false,
-    lostStarts: losses,
-  });
+    false,
+  );
   return { orders: app.world.opened, afterLosses };
 }
 

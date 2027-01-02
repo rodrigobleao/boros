@@ -7,13 +7,13 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import { passOverWaitGivenUp, WaitGivenUp } from "../agent/closing.ts";
-import { type GiveUpIfPaused, giveUpLongWaitsOnPause, giveUpWhen } from "../agent/waits-under-pause.ts";
+import { type GiveUpIfPaused, giveUpLongWaitsOnPause, watchForPause } from "../agent/waits-under-pause.ts";
 import type { DiskReading } from "../installation/disk.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { describeFailureToRecord, saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
-import { hasPauseComeSince, type IdsOfPauses, readIdsOfPauses } from "../orders/pauses-of-project.ts";
+import { type IdsOfPauses, readIdsOfPauses } from "../orders/pauses-of-project.ts";
 import { mayRehearsalStartUnderOrders } from "../orders/streams-held-by-orders.ts";
 import type { Application, StoredEvent, WorkTransaction } from "../ports.ts";
 import { originOfProject } from "../project/origin-of-project.ts";
@@ -153,9 +153,9 @@ async function rehearseStoppedQueue(app: Application, due: QueueDue): Promise<{ 
   const { project, stop, pausesKnown } = due;
   const { id } = project;
   const origin = originOfProject(project);
-  const giveUpIfPaused = giveUpWhen((tx) => hasPauseComeSince(tx, origin, pausesKnown));
-  const queue = { project, stop, giveUpIfPaused };
-  const rehearsal = await tryRehearsal(giveUpLongWaitsOnPause(app, giveUpIfPaused), project);
+  const pause = watchForPause({ origin, known: pausesKnown });
+  const queue = { project, stop, giveUpIfPaused: pause.giveUpIfPaused };
+  const rehearsal = await tryRehearsal(giveUpLongWaitsOnPause(app, pause), project);
   const mayQueueGoOn = rehearsal.kind === "passed" || rehearsal.kind === "nothing_to_rehearse";
   const notEnded = mayQueueGoOn
     ? await describeFailureUnlessGivenUp(endStopAndResumeStreams(app, queue))

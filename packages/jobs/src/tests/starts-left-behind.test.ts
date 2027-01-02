@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { endJobForNow, markStopped, reapJob, startJob } from "../control.ts";
+import { endJobForNow, markStopped, reapJob, startJob, wasJobEndedForNow } from "../control.ts";
 import { lostStartsOfFolder } from "../index.ts";
 import { recordOf, writeWhole } from "../job-files.ts";
 import { table } from "../testing/machine-in-memory.ts";
@@ -22,6 +22,17 @@ vi.mock("node:timers/promises", async () => ({
 
 const job = playedJobs();
 const signs = { lastAliveAtMs: expect.any(Number), ranForMs: expect.any(Number) };
+
+describe("a job that was ended for now", () => {
+  it("is said to be so until its folder is started again", async () => {
+    await job.play("waits");
+    await endJobForNow(job.dir);
+    expect(wasJobEndedForNow(job.dir)).toBe(true);
+    const again = await job.play("waits");
+    expect(wasJobEndedForNow(job.dir)).toBe(false);
+    signal(again.pid);
+  });
+});
 
 describe("a start that had not named itself when the folder was started again", () => {
   it("has its exit kept as its own, and never as that of the start that came after", async () => {

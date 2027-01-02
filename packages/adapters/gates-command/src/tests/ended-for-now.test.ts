@@ -46,9 +46,23 @@ describe("a round of gates that is ended for now", () => {
     await waitUntilGone(left);
     expect(await startedAgain().underWay()).toEqual([]);
     expect(["lint", "tests", "types"].map(timesRun)).toEqual([1, 1, 0]);
+    expect(await startedAgain().wasEndedForNow(asked.ref)).toBe(true);
 
     expect(await startedAgain().runRound(asked)).toMatchObject({ kind: "passed" });
     expect(["lint", "tests", "types"].map(timesRun)).toEqual([1, 2, 1]);
+    expect(await startedAgain().wasEndedForNow(asked.ref)).toBe(false);
+  });
+
+  it("starts no other gate once whoever waits says, between two of them, that the wait is given up", async () => {
+    const asked = roundOfGates(folder, [gateThatCounts("lint"), gateThatCounts("tests")]);
+    const isGivenUp = async () => timesRun("lint") === 1;
+    await expect(startedAgain().runRound(asked, isGivenUp)).rejects.toThrow(
+      "Nobody waits for the round any more, so the gate tests is not started.",
+    );
+    expect(["lint", "tests"].map(timesRun)).toEqual([1, 0]);
+
+    expect(await startedAgain().runRound(asked)).toMatchObject({ kind: "passed" });
+    expect(["lint", "tests"].map(timesRun)).toEqual([1, 1]);
   });
 
   it("keeps the refusal of a gate that had already ended", async () => {

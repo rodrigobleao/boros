@@ -18,12 +18,14 @@ export function refuseRunToldToEnd(app: Pick<Application, "store">, pending: Pen
   return app.store.transaction((tx) => throwIfRunToldToEnd(tx, pending));
 }
 
+// why: a pause that came between this record and the start would leave an agent said to have begun that never did; held by "lets no session, round or question at the remote begin, records no answer of one, and costs nothing once lifted: transaction %i"
 export function recordThatAgentBegins(
-  app: Pick<Application, "store" | "closing">,
+  app: Pick<Application, "store" | "closing" | "giveUpIfPaused">,
   pending: PendingEffect,
 ): Promise<void> {
   return app.store.transaction(async (tx) => {
     if (app.closing?.hasBegun()) throw new WaitGivenUp();
+    await app.giveUpIfPaused?.(tx);
     await throwIfRunToldToEnd(tx, pending);
     await tx.postponeEffect(pending.id, AGENT_BEGAN_AND_DUE_AT_ONCE);
   });

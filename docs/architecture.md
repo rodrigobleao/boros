@@ -153,6 +153,7 @@ The rows are the order of the folders, from the top.
 | 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
+| 3    | `pauses`        | What is under way in the scope of a pause, and the use case that gives one and ends it            |
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
@@ -341,7 +342,7 @@ It does four things, and each rule below is written there once.
   - what this boros is and how its work stands (`service.ts`)
 
 - **Work until told to stop.**
-  boros ends what a boros that died left under way and the processes that jobs that are over left running, then takes up again the streams that a part of boros stopped and that this version changed, as "Stopping a stream, and taking it up again" says, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
+  boros ends what a boros that died left under way and the processes that jobs that are over left running, and what is under way in the scope of a pause, then takes up again the streams that a part of boros stopped and that this version changed, as "Stopping a stream, and taking it up again" says, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
   A `boros serve` that is held by the trial of its version opens its door first, and all of this comes once the trial is closed.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
   The entry point also hands in the timer of the next wake, which ends a wait on effects under way too: a stream that stopped for a reason outside its work is taken up again at its instant, also while the run of another stream goes on.
@@ -1237,7 +1238,7 @@ It says how the process ended, or that boros does not know, when it was last ali
 A gate whose process is gone without an answer is told the same way, naming the gate, its round and its folder, as soon as the round finds it, and before it is started again when it was lost with no boros there; that trouble is over when the gate leaves its answer.
 So is the probe that asks whether a gate could run at all.
 The failure of the effect that waited for either says how the process ended too, and not what it printed, since a stream that is parked for it shows those words in a notice and in its issue.
-The trouble of a lost run is told too of a run that `boros stop` ended, or that was ended for now, when it is next carried out.
+The trouble of a lost run is told too of a run that `boros stop` ended, when it is next carried out, and not of one that a pause ended for now.
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
 Who tells a trouble says which of three kinds its subject is, so a new one has to choose, in `packages/application/src/log/troubles.ts`.
 A subject that this boros looks at again may work again: its trouble lasts until it is told that it does.
@@ -1687,14 +1688,33 @@ Under a pause nothing of the project goes on, whatever a drain of the other scop
   A pause may come after a pass read an effect, so whether one stands is asked once more in the transaction that takes the effect up.
 
 - **What was under way as it was given.**
-  That a pause ends the runs and the gates under way is not built: they go on to their end, and keep their place until then.
-  What a run, a round of gates or a check at the remote answers is not recorded, by `giveUpLongWaitsOnPause`, in `packages/application/src/agent/waits-under-pause.ts`: the effect stays pending as it was, as when boros dies before the report, and is asked again once the pause is over, when the answer is found where it was left.
+  `giveOrderToPause`, in `packages/application/src/pauses/pause-work.ts`, records the order first and then ends the runs and the rounds of gates under way in its scope, whether or not a boros is at work, and says how many it ended.
+  It ends them by `endForNow` of the port `UnderWay`, so each starts again under its name.
+  The scope of a project is the work of its streams, the runs that read its days and its issues, and the rehearsal of its trunk; that of the installation is everything that is listed.
+  Work of a project that is not paused is never ended, and whether the pause still stands is asked again before each ending.
+  Given again, it ends what is left.
+  One that cannot be ended keeps no other from being ended, and is named in the answer.
+  A boros that starts ends first what is left in the scope of each pause, before its door opens, and one that works does so at each pass that finds a pause, by `endWorkUnderPauses`.
+  So a process that died between the record and the ending, or work that started in that moment, leaves nothing running once a boros looked.
+  What a pass could not end is told as a trouble, and tried again at the next one.
+  The wait for the checks at the remote is not ended: they run there, and may end.
+
+- **What does not start.**
+  Whether a pause stands is asked in the store right before each round, each gate of a round and each look at the evidence of a gate, by `giveUpLongWaitsOnPause`, in `packages/application/src/agent/waits-under-pause.ts`, and by `giveUpReadingsOnPause` for the sessions of the readings, which are of no stream.
+  For the session of a stream it is asked in the transaction that records that its agent begins (`recordThatAgentBegins`), and not again before the start, so no agent that a pause kept from starting is said to have begun.
+  What was not started gives its wait up as when boros closes, with nothing recorded.
+  The last word of a stream that was told to stop is still recorded, and starts nothing for it.
+
+- **What is recorded of it.**
+  What a run, a round of gates or a check at the remote answers is not recorded, by `giveUpLongWaitsOnPause` too: the effect stays pending as it was, as when boros dies before the report, and is asked again once the pause is over, when the answer is found where it was left.
   The same holds when the pause was lifted before the end was seen: what was taken up before a pause is asked again after it, whichever way it ended.
   Only a silence of the forge that the effect had met is taken away when the forge answers, as "Checks that run where the remote is" says.
   So a failure of such work is counted nowhere: no attempt, no failed try, no wait before the next one, no park, no stop of the queue and no trouble.
-  A run or a round that an effect had not begun by then does not begin.
+  Only the start that the pause ended is written beside the work, as a `WorkStartLost` ended by boros, which counts as no loss and changes no state.
   A short order to the repository, which seals, reads the change or enters the trunk, ends and is recorded, and what follows it waits; one that fails is asked again and counts nothing.
   A rehearsal of the stopped queue that was under way changes neither the stop nor its instants, and is made again.
+  A daily reading or a reading of the issues that was under way records no answer and no trouble and spends no run of its round, and the first look after the pause takes it again; the readings of the other projects go on in the same turn.
+  When the pause ended the run that asks a reader of issues for shorter requests, or came before it, the first answer is found where it was left, and that run alone is asked again.
 
 - **What wakes the work.**
   Nothing that a pause holds does: not a next try, a revisit, a hold that ends, a rehearsal or a short disk.
@@ -1703,6 +1723,7 @@ Under a pause nothing of the project goes on, whatever a drain of the other scop
 
 - **How it goes on.**
   Once it is lifted, each stream goes on from where it was, in the order it had, and the line to the trunk has the first and the places it had.
+  A run that the pause ended starts again under its name and its attempt, in the workspace as it was left, with a session of its own unless it had one to go on from, and a round goes on from the gate that was ended.
   A hold or a revisit whose instant passed meanwhile is due at once, and counts once.
   A stopped queue beside it holds what it holds, whichever is over first.
 
@@ -2343,7 +2364,7 @@ The one piece of work that boros asks by itself is for a queue that stopped, as 
 - **When.**
   `packages/cli/src/service/daily-readings.ts` looks for a reading that is due before `boros run` works, and when boros starts to serve and every `DAILY_READING_LOOK_EVERY_MS` after that.
   A look that finds none due reads the looks that the store keeps of the project, and no log of a stream.
-  None starts while an order to drain or to pause reaches the project, and the first one after it reads the days that were missed.
+  None starts while an order to drain or to pause reaches the project, a pause ends the one under way, and the first one after it reads the days that were missed.
   `at` in `improve` is the hour of the reading, by the clock of `zone`, a name as `America/Sao_Paulo`; left out, they are `DEFAULT_HOUR_OF_READING` and `DEFAULT_ZONE_OF_READING`.
   An hour that the clock says twice on the day it goes back counts at its first, and one that it skips on the day it goes forward counts as the one of the day before.
   `perDay` and `open`, which bounded what a model proposed, are still read and bind nothing.
@@ -2425,7 +2446,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
 - **When it runs.**
   `boros serve` looks every `ISSUES_LOOK_EVERY_MS` whether a project has issues to read, by `packages/cli/src/service/issue-readings.ts`, and `boros run` never does.
   A look runs beside the work and holds no place of the policy, so no stream waits for it, and no command and no route starts one.
-  While an order to drain or to pause reaches the project, a look asks the forge nothing and starts no run.
+  While an order to drain or to pause reaches the project, a look asks the forge nothing and starts no run, and a pause ends the run under way.
   In a project that has both, the daily reading and this one go one at a time, by `packages/cli/src/service/readings-in-turn.ts`: a look that finds the other under way, also in a run left by a boros that died, starts nothing and tells nothing, and the next look asks again.
   That look asks only for the runs under way of the stream of the project (`listRunsUnderWayOfStream`), so it opens the folder of no other stream and of no gate, and does not cost more as their history grows.
 
@@ -2456,7 +2477,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
 - **What survives a kill.**
   Before its run starts, a round records which issues it asks about, with their digests, and the commit of the trunk that is read.
   So a boros that starts again finds the run by its name and judges its answer against that commit, wherever the trunk went since.
-  The run that asks for shorter requests has one fixed name in the round, `-again` after it, so it is found again in the same way and never started twice.
+  The run that asks for shorter requests has one fixed name in the round, `-again` after it, so it is found again in the same way and never started twice, unless a pause ended it.
   What both runs consumed and the answers are recorded in one transaction, which ends the round: until then the next boros takes both answers from their runs.
 
 - **What the agent is told.**
@@ -2752,13 +2773,14 @@ No event says which notes a run was given: the brief kept in the folder of the r
 - A run or a round of gates that is under way is ended in one of two ways, both of the port `UnderWay`, and each with everything that it started.
   `stop` is for good: it leaves a mark, a run is given a moment to say what it consumed, and what has that mark never starts again under that name.
   A cancel uses it, and so does an order to give a place, as "Stopping a stream, and taking it up again" says.
-  `endForNow` leaves no mark and gives no such moment, as `boros stop` does: asked for again under the same name, the run starts again in its folder as it was left, as "When a run is lost" says, and the round goes on from the gate that was ended, with the answers of the gates before it.
+  `endForNow` keeps nothing from starting again and gives no such moment, as `boros stop` does: asked for again under the same name, the run starts again in its folder as it was left, as "When a run is lost" says, and the round goes on from the gate that was ended, with the answers of the gates before it.
   A result that was already there is kept by both, and is the answer when the work is asked for again.
-  `endForNow` ends what runs at that moment and nothing after it: whoever still waits for a round gives that wait up first, or the round may start its next gate when the one before ended by itself.
+  `endForNow` ends what runs at that moment and nothing after it: a round starts its next gate when the one before ended by itself, unless whoever waits for it says, when it asks before that gate, that the wait is given up.
+  It leaves a file in the folder of the job, `ended-for-now`, which the next start of that job takes away, and `wasEndedForNow` says by it that the work was ended so and has not started since.
   What `stop` ended stays ended for good, whichever of the two comes first, and neither touches the workspace.
-  No order uses `endForNow` yet.
+  The order to pause is the one that uses `endForNow`, as "The orders to drain and to pause" says.
 
-- The first run of a step starts from a clean workspace.
+- The first run of a step starts from a clean workspace, unless a pause ended the setup before it: it then finds the workspace as it was left.
   One whose own job was lost is opened as "When a run is lost" says.
   A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one, but for a rescue of another model, which starts a session of its own.
 

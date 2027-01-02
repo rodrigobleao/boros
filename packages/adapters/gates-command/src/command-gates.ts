@@ -35,6 +35,7 @@ import {
   endEveryGateOfRound,
   endGateNoLongerAsked,
   endGatesOfRoundForNow,
+  hasGateEndedForNow,
   refuseToStartOnceGivenUp,
 } from "./end-gates-of-round.ts";
 import {
@@ -226,7 +227,7 @@ export class CommandGates implements GateRunner {
       const [program, ...args] = gate.command;
       if (program === undefined)
         return { kind: "failed", gate: gate.name, detail: "The gate has no command.", indexInRound, times };
-      refuseToStartOnceGivenUp(gate, isGivenUp);
+      await refuseToStartOnceGivenUp(gate, isGivenUp);
       const command = { program, args, timeoutMs: gate.timeoutMs };
       const runGate = async () => {
         const called = `gate ${gate.name}`;
@@ -259,7 +260,7 @@ export class CommandGates implements GateRunner {
       isHeld: !gate.unheld && (isInContainer || this.options.wrap !== undefined),
       isInContainer,
       doesProbeWork: async () => {
-        refuseToStartOnceGivenUp(gate, isGivenUp);
+        await refuseToStartOnceGivenUp(gate, isGivenUp);
         return this.doesProbeWork(request, gate, join(folder, nameFolderOfProbe(name)));
       },
     });
@@ -285,6 +286,10 @@ export class CommandGates implements GateRunner {
 
   async endForNow(ref: EffectRef): Promise<void> {
     await endGatesOfRoundForNow(this.folderOf(ref));
+  }
+
+  async wasEndedForNow(ref: EffectRef): Promise<boolean> {
+    return hasGateEndedForNow(this.folderOf(ref));
   }
 
   /** The rounds that have a gate under way, whoever started them. */

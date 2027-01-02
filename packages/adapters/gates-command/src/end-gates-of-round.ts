@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type GateOfRound, type IsWaitGivenUp, RoundCutShort } from "@boros/application";
-import { endJobForNow, foldersIn, markStopped, stopJob } from "@boros/jobs";
+import { endJobForNow, foldersIn, markStopped, stopJob, wasJobEndedForNow } from "@boros/jobs";
 import { ASKED_FILE } from "./gate-folder.ts";
 
 const ASKED_BY_NO_ONE = "";
@@ -27,7 +27,14 @@ export async function endGatesOfRoundForNow(folderOfRound: string): Promise<void
   for (const folderOfGate of listFoldersOfGates(folderOfRound)) await endJobForNow(folderOfGate);
 }
 
-export function refuseToStartOnceGivenUp(gate: GateOfRound, isGivenUp: IsWaitGivenUp | undefined): void {
-  if (isGivenUp?.())
+export function hasGateEndedForNow(folderOfRound: string): boolean {
+  return listFoldersOfGates(folderOfRound).some(wasJobEndedForNow);
+}
+
+export async function refuseToStartOnceGivenUp(
+  gate: GateOfRound,
+  isGivenUp: IsWaitGivenUp | undefined,
+): Promise<void> {
+  if (await isGivenUp?.())
     throw new RoundCutShort(`Nobody waits for the round any more, so the gate ${gate.name} is not started.`);
 }

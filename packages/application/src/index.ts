@@ -148,6 +148,7 @@ export {
   type ScopeOfOrder,
 } from "./orders/order-to-hold-back.ts";
 export { readWhatHoldsBackProject, type WhatHoldsBackProject } from "./orders/what-holds-back.ts";
+export { type AnswerToPause, giveOrderToPause } from "./pauses/pause-work.ts";
 export type {
   AgentRuntime,
   Application,

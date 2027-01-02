@@ -102,7 +102,7 @@ describe("what boros measured in the work of a project", () => {
       "own: improve-tests » boros asked for it by itself, and it is parked, cancelled",
       "own: improve-lint » boros asked for it by itself, and it is queued",
       "numbers: streams » 11 streams, 6 in the trunk, 1 under way",
-      "numbers: time to the trunk » a stream took 2 sessions and 21 minutes, at the median",
+      "numbers: time to the trunk » a stream took 2 sessions and 22 minutes, at the median",
       "numbers: steps » 8 steps committed, 5 at their first run",
       "numbers: readings » 2 changes read, 1 approved at the first reading",
       "assumed: books: One author per book. » its planner took this for granted",

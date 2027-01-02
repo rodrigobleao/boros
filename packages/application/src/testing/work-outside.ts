@@ -3,6 +3,7 @@ import type { EffectRef, RunEnding, RunReport } from "../agent/run-contract.ts";
 import type { LeftByWork } from "../agent/work.ts";
 import { RoundCutShort } from "../gates/gate-runner.ts";
 import type { Work } from "../ports.ts";
+import { FakeNotifier } from "./fake-notifier.ts";
 import { FakeTemporaryFolders } from "./fake-temporary-folders.ts";
 
 type RunInFlight = {
@@ -78,9 +79,13 @@ export function nameOfWork(work: Work | undefined): string {
   return work === undefined ? NAMES_OF_NO_STREAM : `${work.kind} ${work.ref.stream}/${work.ref.id}`;
 }
 
-export function refuseStoppedWork(stopped: readonly Work[], work: Work): void {
+function isSameWork(one: Work, other: Work): boolean {
+  return nameOfWork(one) === nameOfWork(other);
+}
+
+function refuseStoppedWork(stopped: readonly Work[], work: Work): void {
   const Refusal = work.kind === "gates" ? RoundCutShort : Error;
-  if (stopped.some((each) => nameOfWork(each) === nameOfWork(work)))
+  if (stopped.some((each) => isSameWork(each, work)))
     throw new Refusal(`The ${work.kind} ${work.ref.id} was stopped and does not start.`);
 }
 
@@ -150,4 +155,22 @@ export class FakeProcessesLeft {
     const forgotten = this.leftByWork(work);
     this.left = this.left.filter((each) => !forgotten.includes(each));
   }
+}
+
+export class FakeWorkOutside extends FakeNotifier {
+  readonly stopped: Work[] = [];
+  left: Work[] = [];
+  readonly processesLeft = new FakeProcessesLeft();
+  private readonly endedForNow = new Set<string>();
+
+  protected startUnlessStopped(work: Work): void {
+    refuseStoppedWork(this.stopped, work);
+    this.endedForNow.delete(nameOfWork(work));
+  }
+
+  protected noteEndedForNow(work: Work, underWay: readonly Work[]): void {
+    if (underWay.some((each) => isSameWork(each, work))) this.endedForNow.add(nameOfWork(work));
+  }
+
+  wasEndedForNow = async (work: Work) => this.endedForNow.has(nameOfWork(work));
 }

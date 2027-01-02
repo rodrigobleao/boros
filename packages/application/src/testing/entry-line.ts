@@ -1,4 +1,5 @@
 import { type CommitId, type GateOutcome, type StreamId, StreamIdSchema } from "@boros/kernel";
+import { leaveOutEventsBesideWork } from "../log/events-left-out.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { handNews } from "./beside-lasting-run.ts";
@@ -89,6 +90,10 @@ export async function workUntilForgeAskedAboutEach(
 
 export async function kindsInLogOf(app: TestApplication, stream: StreamId): Promise<string[]> {
   return (await historyOf(app, stream)).map(({ body }) => body.type);
+}
+
+export async function kindsOfWorkInLogOf(app: TestApplication, stream: StreamId): Promise<string[]> {
+  return leaveOutEventsBesideWork(await historyOf(app, stream)).map(({ body }) => body.type);
 }
 
 export function entriesInOrder({ world }: TestApplication): string[] {

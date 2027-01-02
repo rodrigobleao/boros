@@ -81,11 +81,19 @@ async function clearWorkspaceForCleanStart(
   return needsCurrentTrunk ? openWorkspaceOnCurrentTrunk(app, project, stream) : prepared;
 }
 
-export async function openWorkspaceOfRun(app: Opener, run: RunToOpen): Promise<OpenedForRun> {
+export async function openWorkspaceOfRun(
+  app: Opener,
+  run: RunToOpen,
+  wasEndedForNow: boolean,
+): Promise<OpenedForRun> {
   const start = decideStartOfRun(run);
+  const reopenWorkspaceAsLeft = () => app.workspaces.reopen(run.project, run.pending.stream);
+  // why: a pause that ended the setup before the run leaves its work in the folder, and the round goes on from the gate it ended; held by "finds its workspace as it was left too when the pause ended the setup before it"
+  if (start.kind === "as_asked" && wasEndedForNow)
+    return { workspace: await reopenWorkspaceAsLeft(), afterLosses: undefined };
   if (start.kind === "as_asked")
     return { workspace: await openWorkspaceAsAsked(app, run), afterLosses: undefined };
-  const workspace = await app.workspaces.reopen(run.project, run.pending.stream);
+  const workspace = await reopenWorkspaceAsLeft();
   if (start.kind === "goes_on" && !start.hasStartedClean)
     return { workspace, afterLosses: { kind: "goes_on" } };
   const { kind } = start;

@@ -1,7 +1,7 @@
 import { EffectIdSchema, EffectSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { Closing, giveUpLongWaitsOnClosing, WaitGivenUp } from "../../agent/closing.ts";
-import { giveUpLongWaitsOnPause, giveUpWhen } from "../../agent/waits-under-pause.ts";
+import { giveUpLongWaitsOnPause, watchForPause } from "../../agent/waits-under-pause.ts";
 import type { JobsOfCommit } from "../../gates/remote-checks.ts";
 import { endSilenceOnceForgeAnswers } from "../../notifications/silent-forge.ts";
 import type { Application, PendingEffect } from "../../ports.ts";
@@ -20,7 +20,7 @@ const pending: PendingEffect = {
   effect: EffectSchema.parse({ kind: "AwaitChecks", ask: 7, purpose: "change" }),
 };
 
-const notPaused = giveUpWhen(async () => false);
+const notPaused = watchForPause({ origin: pending.origin, known: new Set() }, async () => false);
 
 describe.each<{ wrapper: string; wrap: (app: Application) => Application }>([
   { wrapper: "a boros that may close", wrap: (app) => giveUpLongWaitsOnClosing(app, new Closing()) },

@@ -1,7 +1,9 @@
 import {
   type Application,
   Closing,
+  giveOrderToPause,
   giveUpLongWaitsOnClosing,
+  liftOrderToHoldBack,
   type ProjectConfig,
   ProjectConfigSchema,
   type Work,
@@ -14,7 +16,7 @@ import {
   waitForEver,
   worthDoing,
 } from "@boros/application/testing";
-import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, ProjectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { DailyReadings } from "../daily-readings.ts";
 import { IssueReadings } from "../issue-readings.ts";
@@ -140,6 +142,58 @@ describe("the daily reading and the reading of the issues of one project", () =>
       expect(troubles.told).toEqual([]);
       expect(runs()).toHaveLength(1);
       expect(openIssues.timesListed).toBe(listed);
+    },
+  );
+
+  it("tell what went wrong in a reading that ended as boros closed", async () => {
+    const { app: ofShop, openIssues, troubles } = await shopWithBothReadingsDue();
+    const closing = new Closing();
+    openIssues.listOpenIssues = async () => {
+      closing.beginClosing();
+      throw new Error("No list.");
+    };
+    await readingsOf(giveUpLongWaitsOnClosing(ofShop, closing)).issues();
+    expect(troubles.told).toEqual([
+      { about: OF_ISSUES, wrong: ["In the project shop: The open issues were not read. No list."] },
+    ]);
+  });
+
+  it.each([
+    ["daily", RUN_OF_DAYS],
+    ["issues", RUN_OF_ISSUES],
+  ] as const)(
+    "go on to the other projects in the same turn when a pause of one project ends the run it waits for, tell nothing, and are taken again after it: the %s one",
+    async (kind, run) => {
+      const { app: ofShop, project, openIssues, runs, troubles, answers } = await shopWithBothReadingsDue();
+      const blog = ProjectConfigSchema.parse({ ...project, id: "blog" });
+      openIssues.open(blog);
+      await ofShop.store.transaction((tx) =>
+        tx.append(
+          parkedStream("posts", BEFORE_THE_HOUR_READ).map((event) => ({
+            ...event,
+            meta: { ...event.meta, project: ProjectIdSchema.parse("blog") },
+          })),
+        ),
+      );
+      const readOf = () => ofShop.world.requests.map((request) => request.workspace.stream);
+      const app = { ...ofShop, projects: directoryOf(project, blog) };
+      const readings = readingsOf(app);
+      ofShop.world.onPropose = (request) => (request.workspace.stream === "shop" ? waitForEver() : answers);
+      const reading = readings[kind]();
+      await expect.poll(readOf).toEqual(["shop"]);
+      const scope = { kind: "project", origin: { organization: project.organization, project: project.id } };
+      expect(await giveOrderToPause(app, { ...scope, kind: "project" })).toMatchObject({ ended: 1 });
+      await reading;
+      expect(readOf()).toEqual(["shop", "blog"]);
+      expect(troubles.told.filter(({ about }) => about.endsWith("shop"))).toEqual([]);
+      expect(troubles.told.filter(({ about }) => about.endsWith("blog"))).toHaveLength(1);
+
+      ofShop.world.onPropose = () => answers;
+      await liftOrderToHoldBack(app, { ...scope, kind: "project" });
+      await readings[kind]();
+      expect(readOf().slice(0, 3)).toEqual(["shop", "blog", "shop"]);
+      expect(runs()[2]).toBe(runs()[0]);
+      expect(runs()[0]).toMatch(run);
     },
   );
 

@@ -45,10 +45,18 @@ export function givePlace(app: Application, id: StreamId = stream): Promise<Comm
 }
 
 export function withStop<App extends Application>(app: App, stop: UnderWay["stop"]): App {
-  const { list, listRunsUnderWayOfStream, endForNow } = app.underWay;
+  const { list, listRunsUnderWayOfStream, endForNow, wasEndedForNow } = app.underWay;
   const { endProcessesLeftByEndedWork, processesEndedAfterWork } = app.underWay;
-  const asking = { list, listRunsUnderWayOfStream, processesEndedAfterWork };
-  return { ...app, underWay: { ...asking, stop, endForNow, endProcessesLeftByEndedWork } };
+  const underWay: UnderWay = {
+    stop,
+    list,
+    listRunsUnderWayOfStream,
+    endForNow,
+    wasEndedForNow,
+    endProcessesLeftByEndedWork,
+    processesEndedAfterWork,
+  };
+  return { ...app, underWay };
 }
 
 export async function runAtWork(app = testApplication({})) {

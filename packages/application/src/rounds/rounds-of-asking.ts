@@ -13,9 +13,11 @@ import { clip, isolationFor, limitsOf } from "../agent/ask-runtime.ts";
 import { WaitGivenUp } from "../agent/closing.ts";
 import { tellWhetherModelIsMissing } from "../agent/missing-model.ts";
 import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts";
+import { giveUpReadingsOnPause, type RuntimeOfReadings } from "../agent/waits-under-pause.ts";
 import { PROPOSING } from "../agent/work.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { Application, WorkTransaction } from "../ports.ts";
+import { originOfProject } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssuesReading } from "../reports/issue-answer.ts";
 import { endingOfLook, type Look } from "../reports/look.ts";
@@ -31,8 +33,8 @@ const PLACE_OF_SECOND_QUESTION = "again";
 
 export type AskerInRounds = Pick<
   Application,
-  "store" | "clock" | "policy" | "runtime" | "isolation" | "knownPlaces" | "troubles"
->;
+  "store" | "clock" | "policy" | "isolation" | "knownPlaces" | "troubles"
+> & { readonly runtime: RuntimeOfReadings };
 
 export type QuestionOfRound = {
   readonly round: string;
@@ -155,14 +157,15 @@ export async function askInRounds(
   project: ProjectConfig,
   question: QuestionOfRound,
 ): Promise<LastRunOfRound> {
+  const runtime = await giveUpReadingsOnPause(app, originOfProject(project));
   const { own, whileHeld } = proposeRoutingOf(app.policy);
   let asking: Asking = { route: own, holds: [] };
   let most = MAX_ROUND_RUNS;
   for (let attempt = FIRST_ATTEMPT; ; attempt += 1) {
     const run = nameRunOfRound(project, question.round, attempt);
-    const earlier = await app.runtime.resume(run);
+    const earlier = await runtime.resume(run);
     const request = buildRequestOfRound(app, project, question, run, attempt, asking.route);
-    const report = earlier ?? (await app.runtime.start(request));
+    const report = earlier ?? (await runtime.start(request));
     if (earlier === undefined) tellWhetherModelIsMissing(app, asking.route, report.ending);
     const ran = { run, report, route: asking.route };
     if (report.ending.kind === "answered") return ran;
@@ -195,7 +198,8 @@ export async function findRunOfSecondQuestion(
   round: string,
 ): Promise<RunOfRound | undefined> {
   const run = nameRunOfRound(project, round, PLACE_OF_SECOND_QUESTION);
-  const report = await app.runtime.resume(run);
+  const runtime = await giveUpReadingsOnPause(app, originOfProject(project));
+  const report = await runtime.resume(run);
   return report === undefined ? undefined : { run, report };
 }
 
@@ -212,5 +216,6 @@ export async function askSecondQuestionOfRound(
     brief: { opening, followUp },
     ...(session === undefined ? {} : { session }),
   };
-  return { run, report: await startRunOfSecondQuestion(app, request) };
+  const runtime = await giveUpReadingsOnPause(app, originOfProject(project));
+  return { run, report: await startRunOfSecondQuestion({ ...app, runtime }, request) };
 }

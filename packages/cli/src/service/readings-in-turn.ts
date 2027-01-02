@@ -59,8 +59,8 @@ export class ReadingsInTurn {
   async takeOfEachProject(reading: ReadingToTake): Promise<void> {
     for (const project of this.app.projects.all()) {
       const taken = await this.takeOrTellWhyNot(project, reading);
-      if (taken === "wait_given_up") return;
-      if (taken === undefined) continue;
+      if (taken === "wait_given_up" && this.app.closing?.hasBegun()) return;
+      if (taken === undefined || taken === "wait_given_up") continue;
       const wrong = taken.problems.map((problem) => inTheProject(project, problem));
       const subject = subjectThatMayWorkAgain(`${reading.subject} of the project ${project.id}`);
       this.app.troubles.tell(subject, wrong);

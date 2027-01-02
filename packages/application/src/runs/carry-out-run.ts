@@ -11,7 +11,7 @@ import {
 import { reportPartOfBorosNamedIn } from "../agent/part-of-boros-answer.ts";
 import type { Brief, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
 import { refuseRunToldToEnd } from "../agent/start-of-agent.ts";
-import { setupOf } from "../agent/work.ts";
+import { setupOf, wasEffectEndedForNow } from "../agent/work.ts";
 import { briefOf } from "../briefs/brief.ts";
 import { briefOfShortMend } from "../briefs/brief-of-short-mend.ts";
 import { joinDesignNotesFromTrunk } from "../briefs/design-notes.ts";
@@ -199,7 +199,7 @@ export async function carryOutRun(
   const needsCurrentTrunk = continues !== undefined && (await isCurrentTrunkNeeded(app, stream, continues));
   const lostStarts = await app.runtime.listLostStarts({ stream, id });
   const run = { project, pending, effect, history, needsCurrentTrunk, lostStarts };
-  const opened = await openWorkspaceOfRun(app, run);
+  const opened = await openWorkspaceOfRun(app, run, await wasEffectEndedForNow(app, pending));
   const setupThatCouldNotRun = await runSetupOfWorkspace(app, run, opened.workspace);
   if (setupThatCouldNotRun !== undefined) {
     return {

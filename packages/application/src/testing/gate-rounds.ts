@@ -179,7 +179,7 @@ export class RememberedGates {
   }
 
   /** The gates run one after the other, and the first that does not pass ends the round. */
-  walk(request: GateRequest, onGate: OnGate, isGivenUp?: IsWaitGivenUp): EndingOfRound {
+  async walk(request: GateRequest, onGate: OnGate, isGivenUp?: IsWaitGivenUp): Promise<EndingOfRound> {
     const placed = request.gates.map((gate, index) => ({
       gate,
       place: placeOf(request, gate, index + 1),
@@ -188,7 +188,7 @@ export class RememberedGates {
     for (const { place, asked } of placed) if (this.kept.get(place)?.asked !== asked) this.kept.delete(place);
     const times: TimeOfGate[] = [];
     for (const [indexInRound, { gate, place, asked }] of placed.entries()) {
-      if (isGivenUp?.()) throw new RoundCutShort(`Nobody waits for the gate ${gate.name}.`);
+      if (await isGivenUp?.()) throw new RoundCutShort(`Nobody waits for the gate ${gate.name}.`);
       const ended =
         this.kept.get(place)?.ended ?? onGate(gate, variablesSeenByGate(request, gate, place), request);
       this.kept.set(place, { asked, ended });

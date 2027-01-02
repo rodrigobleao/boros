@@ -38,7 +38,7 @@ export async function runStuckJobsAgain(question: QuestionOfStuckJobs): Promise<
     if (!stuck) continue;
     const told = `the check ${stuck.check.name} was stuck. Times it was asked to run: ${stuck.timesRun}.`;
     if (stuck.timesRun > reruns) return told;
-    if (isGivenUp?.()) return `${told} It was not run again: nobody waits for it any more.`;
+    if (await isGivenUp?.()) return `${told} It was not run again: nobody waits for it any more.`;
     runJobAgain(stuck);
     readingsLeft = READINGS_IN_TIME_TO_START;
   }

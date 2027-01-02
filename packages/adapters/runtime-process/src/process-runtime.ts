@@ -28,6 +28,7 @@ import {
   processesEndedAfterJobs,
   stopJob,
   waitForJob,
+  wasJobEndedForNow,
 } from "@boros/jobs";
 import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
@@ -101,7 +102,7 @@ export class ProcessRuntime implements AgentRuntime {
   async resume(run: EffectRef): Promise<RunReport | undefined> {
     const end = await this.waitUntilRunLeftNothing(run);
     if (end.state === "ended") return reportLeftByEndedRun(end.result, this.folderOfRun(run));
-    if (end.state === "lost") {
+    if (end.state === "lost" && !(await this.wasEndedForNow(run))) {
       const dir = this.folderOfRun(run);
       const words = describeLossInFolder(nameLossOfRun(run), dir, await findLossOfRun(dir));
       this.troubles?.tell(subjectOfLostRun(run), [words.withWhatItPrinted]);
@@ -125,6 +126,10 @@ export class ProcessRuntime implements AgentRuntime {
   async endForNow(run: EffectRef): Promise<void> {
     await endJobForNow(this.folderOfRun(run));
     await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
+  }
+
+  async wasEndedForNow(run: EffectRef): Promise<boolean> {
+    return wasJobEndedForNow(this.folderOfRun(run));
   }
 
   private runsNamedByFolder(folder: string): EffectRef[] {

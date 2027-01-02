@@ -88,6 +88,33 @@ function describeOneKindEndedForNow(name: string, kind: Work["kind"], { world, w
     expect(listed).toEqual(expect.arrayContaining(others));
   });
 
+  it(`says of a ${name} that it was ended for now until it starts again, also to a boros that starts again`, async () => {
+    const { underWay, start, again } = await world();
+    const ended = work(kind);
+    expect(await underWay.wasEndedForNow(ended)).toBe(false);
+    await start(ended);
+    expect(await underWay.wasEndedForNow(ended)).toBe(false);
+
+    await underWay.endForNow(ended);
+    await underWay.endForNow(ended);
+    expect(await underWay.wasEndedForNow(ended)).toBe(true);
+    expect(await (await again()).wasEndedForNow(ended)).toBe(true);
+    expect(await underWay.wasEndedForNow(work(kind))).toBe(false);
+
+    await start(ended);
+    expect(await underWay.wasEndedForNow(ended)).toBe(false);
+  });
+
+  it(`does not say it of a ${name} that had ended by itself, or that never started`, async () => {
+    const { underWay, carryOutToItsEnd } = await world();
+    const [over, never] = [work(kind), work(kind)];
+    await carryOutToItsEnd(over);
+    for (const each of [over, never]) {
+      await underWay.endForNow(each);
+      expect(await underWay.wasEndedForNow(each)).toBe(false);
+    }
+  });
+
   it(`never starts again a ${name} that was stopped, whether it was ended for now before or after`, async () => {
     const { underWay, start } = await world();
     const stoppedFirst = work(kind);

@@ -22,7 +22,7 @@ import { type Serving, serve } from "../serve.ts";
 import type { Ending } from "../watch.ts";
 
 const LOOK_EVERY_MS = 1_000;
-const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 3;
+const TRANSACTIONS_BEFORE_THE_DOOR_OPENS = 4;
 
 let dataDir: string;
 let serving: Serving | undefined;
@@ -60,6 +60,7 @@ function stuckInTheFirstPass() {
     stop: async () => {},
     listRunsUnderWayOfStream: async () => [],
     endForNow: async () => {},
+    wasEndedForNow: async () => false,
     endProcessesLeftByEndedWork: async () => [],
     processesEndedAfterWork: async () => [],
   };

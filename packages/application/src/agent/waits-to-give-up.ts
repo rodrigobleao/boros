@@ -3,8 +3,7 @@ import type { HearTelling, SubjectOfTrouble, TroublesOfBoros } from "../log/trou
 import { type IdsOfPauses, isAnswerHeldByPause } from "../orders/pauses-of-project.ts";
 import type { PendingEffect } from "../ports.ts";
 import { WorkDropped } from "./closing.ts";
-import type { GiveUpIfPaused } from "./waits-under-pause.ts";
-import { giveUpWhen } from "./waits-under-pause.ts";
+import { type GiveUpIfPaused, type PauseOverWork, watchForPause } from "./waits-under-pause.ts";
 import { isStillPending } from "./work.ts";
 
 const SHORT_ORDERS_TO_REPOSITORY: ReadonlySet<Effect["kind"]> = new Set([
@@ -43,14 +42,20 @@ export class TroublesHeldBack implements TroublesOfBoros {
   }
 }
 
-export type GiveUpWaits = { readonly ifDropped: GiveUpIfPaused; readonly ifDroppedOrPaused: GiveUpIfPaused };
+export type GiveUpWaits = Pick<PauseOverWork, "forbidsStart"> & {
+  readonly ifDropped: GiveUpIfPaused;
+  readonly ifDroppedOrPaused: GiveUpIfPaused;
+};
 
 export function giveUpWaitsOfEffect(
   pending: PendingEffect,
   pausesKnown: IdsOfPauses,
   troubles: TroublesHeldBack,
 ): GiveUpWaits {
-  const giveUpIfPaused = giveUpWhen((tx) => isAnswerHeldByPause(tx, pending, pausesKnown));
+  const { forbidsStart, giveUpIfPaused } = watchForPause(
+    { origin: pending.origin, known: pausesKnown },
+    (tx) => isAnswerHeldByPause(tx, pending, pausesKnown),
+  );
   const ifDropped: GiveUpIfPaused = async (tx) => {
     if (!(await isStillPending(tx, pending))) throw new WorkDropped();
     troubles.tellWhatWasHeldBack();
@@ -59,5 +64,5 @@ export function giveUpWaitsOfEffect(
     await ifDropped(tx);
     await giveUpIfPaused(tx);
   };
-  return { ifDropped, ifDroppedOrPaused };
+  return { forbidsStart, ifDropped, ifDroppedOrPaused };
 }

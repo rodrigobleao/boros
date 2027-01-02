@@ -30,7 +30,7 @@ const waitForEvidence = (app: TestApplication) => {
     askedWith.push(isGivenUp);
     return waitForEver();
   };
-  return () => askedWith.length === 1 && askedWith[0]?.() === false;
+  return async () => askedWith.length === 1 && (await askedWith[0]?.()) === false;
 };
 
 describe("a boros that closes beside a stopped queue", () => {

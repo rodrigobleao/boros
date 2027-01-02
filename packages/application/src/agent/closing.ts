@@ -1,6 +1,6 @@
-import type { Application } from "../ports.ts";
+import type { Application, Awaitable } from "../ports.ts";
 
-export type IsWaitGivenUp = () => boolean;
+export type IsWaitGivenUp = () => Awaitable<boolean>;
 
 export class WaitGivenUp extends Error {}
 
@@ -11,7 +11,7 @@ export class Closing {
   private readonly waitsToGiveUp = new Set<() => void>();
   private readonly workUnderWay = new Set<Promise<void>>();
 
-  readonly hasBegun: IsWaitGivenUp = () => this.begun;
+  readonly hasBegun = (): boolean => this.begun;
 
   beginClosing(): void {
     this.begun = true;
@@ -50,6 +50,10 @@ export function passOverWaitGivenUp(failure: unknown): void {
 export function giveUpLongWaitsOnClosing(app: Application, closing: Closing): Application {
   const { runtime, gates, checks } = app;
   const { hasBegun: isGivenUp } = closing;
+  const isGivenUpHereOr =
+    (isGivenUpByCaller: IsWaitGivenUp = isGivenUp): IsWaitGivenUp =>
+    async () =>
+      isGivenUp() || isGivenUpByCaller();
   return {
     ...app,
     closing,
@@ -60,9 +64,12 @@ export function giveUpLongWaitsOnClosing(app: Application, closing: Closing): Ap
       findKeptSession: (run) => runtime.findKeptSession(run),
     },
     gates: {
-      runRound: (request) => closing.waitUntilClosing(() => gates.runRound(request, isGivenUp)),
-      evidenceOfFailedGate: (request) =>
-        closing.waitUntilClosing(() => gates.evidenceOfFailedGate(request, isGivenUp)),
+      runRound: (request, isGivenUpByCaller) =>
+        closing.waitUntilClosing(() => gates.runRound(request, isGivenUpHereOr(isGivenUpByCaller))),
+      evidenceOfFailedGate: (request, isGivenUpByCaller) =>
+        closing.waitUntilClosing(() =>
+          gates.evidenceOfFailedGate(request, isGivenUpHereOr(isGivenUpByCaller)),
+        ),
       forgetRound: (ref) => gates.forgetRound(ref),
     },
     checks: {

@@ -2,11 +2,12 @@ import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { JobsOfCommit } from "../../gates/remote-checks.ts";
 import type { Application } from "../../ports.ts";
+import { originOfProject } from "../../project/origin-of-project.ts";
 import { FakeChecks, tellOneJobWaitsBehindRunning } from "../../testing/checks.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { until } from "../../testing/requests.ts";
 import { Closing, giveUpLongWaitsOnClosing, WaitGivenUp } from "../closing.ts";
-import { giveUpLongWaitsOnPause, giveUpWhen } from "../waits-under-pause.ts";
+import { giveUpLongWaitsOnPause, watchForPause } from "../waits-under-pause.ts";
 
 const COMMIT = CommitIdSchema.parse("a".repeat(40));
 const JOB_WAITS = tellOneJobWaitsBehindRunning(COMMIT);
@@ -33,7 +34,7 @@ function wrapForPause(app: Application) {
   return {
     wrapped: giveUpLongWaitsOnPause(
       app,
-      giveUpWhen(async () => isPaused),
+      watchForPause({ origin: originOfProject(TEST_PROJECT), known: new Set() }, async () => isPaused),
     ),
     stop,
   };

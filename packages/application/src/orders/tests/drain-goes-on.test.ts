@@ -7,6 +7,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { handleCommand } from "../../log/handle-command.ts";
 import { nextWake, runUntilIdle } from "../../service/run.ts";
 import { failToReachRemote } from "../../testing/beside-lasting-run.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
@@ -15,18 +16,31 @@ import { answerPlanning, carryingAtMost, firstPart, secondPart } from "../../tes
 import { DONE } from "../../testing/endings.ts";
 import { ChecksAnsweredByHand, kindsInLogOf } from "../../testing/entry-line.ts";
 import { TEST_POLICY, type TestApplication, testApplication } from "../../testing/fakes.ts";
-import { drainOn, liftDrainOn, ON_SHOP } from "../../testing/orders-to-hold-back.ts";
+import { drainNaming, drainOn, liftDrainOn, newOrder, ON_SHOP } from "../../testing/orders-to-hold-back.ts";
 import { runPastPauses } from "../../testing/pauses.ts";
-import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps, until } from "../../testing/requests.ts";
+import {
+  fromOwner,
+  historyOf,
+  oneStep,
+  open,
+  plan,
+  statusOf,
+  stream,
+  twoSteps,
+  until,
+} from "../../testing/requests.ts";
 import { historyOfBodies, planned } from "../../testing/stored.ts";
 
 const [second, held] = [StreamIdSchema.parse("stream-2"), StreamIdSchema.parse("held-back")];
 const HOLD_MS = 5 * MS_PER_MINUTE;
 const REVISIT_MS = 10 * MS_PER_MINUTE;
 
-async function planOneAndDrain(app: TestApplication): Promise<void> {
-  await plan(app, held, oneStep);
-  await drainOn(app, ON_SHOP);
+function planOneAndDrain(app: TestApplication): Promise<void> {
+  const planHeld = { type: "PlanStream", intent: "Sell books", plan: oneStep } as const;
+  return app.store.transaction(async (tx) => {
+    await handleCommand(app, tx, fromOwner("plan-held-back"), held, planHeld);
+    await tx.recordOrderToHoldBack(newOrder(ON_SHOP, "drain-of-shop", drainNaming()));
+  });
 }
 
 function drainOnce(app: TestApplication): () => Promise<void> {

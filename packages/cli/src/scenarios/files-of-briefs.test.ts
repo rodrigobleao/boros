@@ -37,6 +37,9 @@ const MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG = [
   nameWords("KEY_KINDS", "packages/kernel/src/keys/formats.ts"),
   nameWords("PATTERN_OF_KEY_KIND", "packages/kernel/src/keys/formats.ts"),
 ];
+const REFUSAL_THAT_A_READING_GIVES_UP_BEFORE_TELLING = [
+  nameWords("NOT_STARTED_UNDER_PAUSE", inApplication("agent/waits-under-pause")),
+];
 const WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED = [
   "HEADINGS_ABOVE_NAMES",
   "START_OF_CLOSING_SENTENCE",
@@ -119,6 +122,7 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
       ...WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED,
+      ...REFUSAL_THAT_A_READING_GIVES_UP_BEFORE_TELLING,
     ],
     toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
   },
@@ -129,6 +133,7 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
       REASONS_LOOKED_FOR_IN_OLD_ANSWERS_OF_ISSUES,
+      ...REFUSAL_THAT_A_READING_GIVES_UP_BEFORE_TELLING,
     ],
     toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWERS_OF_ISSUES, JUDGING_OF_THE_LENGTH_OF_A_REQUEST],
   },

@@ -82,8 +82,14 @@ describe("a stream that is cancelled while an agent works on it", () => {
     let finish: (ending: FakeEnding) => void = () => {};
     app.world.onRun = () => new Promise<FakeEnding>((resolve) => (finish = resolve));
     // Nothing ends this run when it is told to stop: it is as if it had ended a moment before.
-    const { listRunsUnderWayOfStream, endProcessesLeftByEndedWork, processesEndedAfterWork } = app.world;
-    const asking = { listRunsUnderWayOfStream, endProcessesLeftByEndedWork, processesEndedAfterWork };
+    const { listRunsUnderWayOfStream, endProcessesLeftByEndedWork, processesEndedAfterWork, wasEndedForNow } =
+      app.world;
+    const asking = {
+      listRunsUnderWayOfStream,
+      endProcessesLeftByEndedWork,
+      processesEndedAfterWork,
+      wasEndedForNow,
+    };
     const ending = { stop: async () => {}, endForNow: async () => {} };
     const deaf = { ...app, underWay: { ...asking, ...ending, list: () => app.world.list() } };
     await plan(app, stream, oneStep);

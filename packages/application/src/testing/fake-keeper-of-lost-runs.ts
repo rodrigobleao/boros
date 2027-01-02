@@ -1,10 +1,8 @@
 import type { EffectRef, RunReport, RunRequest } from "../agent/run-contract.ts";
 import type { SaySession } from "../agent/vendor-runtime.ts";
-import { FakeNotifier } from "./fake-notifier.ts";
-import { FakeProcessesLeft, nameOfRun } from "./work-outside.ts";
+import { FakeWorkOutside, nameOfRun } from "./work-outside.ts";
 
-export class FakeKeeperOfLostRuns extends FakeNotifier {
-  readonly processesLeft = new FakeProcessesLeft();
+export class FakeKeeperOfLostRuns extends FakeWorkOutside {
   sessionSaidIn: (request: RunRequest) => string | undefined = ({ run, session }) =>
     session ?? `session-of-${run.id}`;
   private readonly sessionsKept = new Map<string, string>();

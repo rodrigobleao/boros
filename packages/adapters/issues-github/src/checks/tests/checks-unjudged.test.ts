@@ -120,7 +120,7 @@ describe("a check that GitHub ended before it judged the work", () => {
         `${NOT_JUDGED} the check verify ended as cancelled. Times it was run: 1. ${SEEN(7)} It was not run again: nobody waits for it any more.`,
       ),
     );
-    await expect(checks.judgeTrunk(project, COMMIT, () => true)).rejects.toThrow(
+    await expect(checks.judgeTrunk(project, COMMIT, async () => true)).rejects.toThrow(
       "nobody waits for it any more.",
     );
     expect(changed()).toEqual([]);

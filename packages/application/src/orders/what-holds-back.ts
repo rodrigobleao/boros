@@ -28,6 +28,13 @@ export async function readWhatHoldsBackProject(
   return drains.length > 0 ? { kind: "drain", drains } : { kind: "nothing" };
 }
 
+export async function isInstallationPaused(
+  tx: Pick<WorkTransaction, "ordersToHoldBackOf">,
+): Promise<boolean> {
+  const orders = await tx.ordersToHoldBackOf({ kind: "installation" });
+  return orders.some((order) => isOrderStanding(order) && order.kind !== "drain");
+}
+
 export async function isProjectHeldBack(
   { store }: Pick<Application, "store">,
   project: ProjectConfig,
