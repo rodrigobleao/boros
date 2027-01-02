@@ -18,7 +18,8 @@ import { hasAnythingMovedSinceAnyAnalyst } from "../state/movement.ts";
 import { canGoOnPastForecast, groundsToGoOnPastForecast } from "../state/progress.ts";
 import type { AnalyzingAtLadderEnd, AnalyzingPastForecast, AtWork } from "../state/state.ts";
 import { DIAGNOSIS, FINDING, OUTSIDE_OF_A_STEP, PARTS_OF_BOROS } from "./walk-examples.ts";
-import { mendWentAt, mendWentWholeAt, unnoticedChangesAt } from "./walk-mends.ts";
+import { mendWentAt, unnoticedChangesAt } from "./walk-mends.ts";
+import { type JudgedBy, localGatesPassedAt, timesAt } from "./walk-times.ts";
 
 // why: a walk whose runs all cost little seldom passes its forecast, and one whose runs all cost a lot does little else; held by "usually cost little, and now and then a lot"
 const COSTLY_EVERY = 6;
@@ -136,13 +137,12 @@ export function gatesReportsAt(
   turn: number,
   ask: number,
   commit: CommitId,
-  awaits: "gates" | "checks",
+  judgedBy: JudgedBy,
 ): StreamCommand[] {
   const ofTheRound = [passedAt(turn, commit), refusedAt(turn, commit), couldNotRunAt(turn)].map(
-    (outcome) => ({ type: "ReportGates", ask, outcome }) as const,
+    (outcome) => ({ type: "ReportGates", ask, outcome: { ...outcome, ...timesAt(turn, judgedBy) } }) as const,
   );
-  if (awaits === "checks") return ofTheRound;
-  return [...ofTheRound, { type: "ReportLocalGatesPassed", ask, ...mendWentWholeAt(turn) }];
+  return judgedBy === "gates" ? [...ofTheRound, localGatesPassedAt(turn, ask)] : ofTheRound;
 }
 
 export const CALLED_INVALID = {

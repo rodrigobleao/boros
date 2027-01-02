@@ -73,7 +73,16 @@ it(
       expect(history.filter(({ type }) => type === "StepSealed")).toMatchObject([{ commit: entered }]);
       expect(history.filter(({ type }) => type === "GatesPassed")).toEqual([
         expect.objectContaining({ purpose: "step", gates: ["check"] }),
-        { type: "GatesPassed", purpose: "entry", commit: entered, gates: ["look"] },
+        {
+          type: "GatesPassed",
+          purpose: "entry",
+          commit: entered,
+          gates: ["look"],
+          times: [
+            { gate: "install", tookMs: expect.any(Number), limitMs: 300_000 },
+            { gate: "look", tookMs: expect.any(Number), limitMs: 300_000 },
+          ],
+        },
       ]);
       expect(readdirSync(exports)).toEqual([]);
     } finally {

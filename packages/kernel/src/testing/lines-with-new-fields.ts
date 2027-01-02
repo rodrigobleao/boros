@@ -1,3 +1,5 @@
+import { EVENTS_HOLDING_TIMES } from "./lines-that-hold-times.ts";
+
 export type Line = Readonly<Record<string, unknown>>;
 
 export type Holder = Readonly<{
@@ -62,10 +64,12 @@ export const VALID = {
   trunkMovedTo: COMMIT,
   outsideTryBecause: { kind: "gone_on_stream", stream: STREAM },
   outsideTry: { number: 1, because: { kind: "gone_on_stream", stream: STREAM }, asksAgain: "gates" },
+  times: [{ gate: "tests", tookMs: 29_000, limitMs: 180_000 }],
 };
 export type NewField = keyof typeof VALID;
 
 export const EVENTS_WITH_NEW_FIELDS: readonly Holder[] = [
+  ...EVENTS_HOLDING_TIMES,
   {
     name: "StreamOpened",
     read: "event",
@@ -225,7 +229,7 @@ export const EVENTS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "event",
     line: { type: "GatesPassed", purpose: "step" },
     inOutcome: false,
-    fields: ["commit", "gates", "remote", "trunkUnder"],
+    fields: ["commit", "gates", "remote", "trunkUnder", "times"],
   },
   {
     name: "StreamRebased",

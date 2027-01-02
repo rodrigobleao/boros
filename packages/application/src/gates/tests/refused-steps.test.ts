@@ -288,7 +288,7 @@ describe("a refusal that is not of the remote about a whole change", () => {
       const { app } = await deliver({ answers, world });
 
       expect(await refusalsIn(app)).toStrictEqual([
-        { type: "GatesFailed", purpose: "integration", gate: "tests", detail },
+        { type: "GatesFailed", purpose: "integration", gate: "tests", detail, times: expect.any(Array) },
       ]);
       const brief = lastRunOf(app)?.brief;
       expect(brief?.opening).toContain("There the check tests refused it.");

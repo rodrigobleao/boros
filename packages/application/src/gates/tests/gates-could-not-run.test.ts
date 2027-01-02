@@ -17,6 +17,7 @@ import { handClock } from "../../testing/clocks.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "../../testing/requests.ts";
 import { historyOfBodies, parked, planned, refused } from "../../testing/stored.ts";
+import { timesOfFakeGates } from "../../testing/times-of-gates.ts";
 import { carryOutChecks, carryOutGates } from "../carry-out-gates.ts";
 
 const SAID = { gate: "tests", detail: "The program ended before it said anything." };
@@ -59,13 +60,16 @@ async function answeredByChecks(outcome: GateOutcome) {
 }
 
 describe.each([
-  { of: "a gate of this machine", answered: answeredByGates },
-  { of: "a check at the remote", answered: answeredByChecks },
-])("the report of $of that could not run", ({ answered }) => {
+  { of: "a gate of this machine", answered: answeredByGates, measured: { times: timesOfFakeGates("tests") } },
+  { of: "a check at the remote", answered: answeredByChecks, measured: {} },
+])("the report of $of that could not run", ({ answered, measured }) => {
   const CUT_MARK = "\n[the end of the output is not shown]";
 
   it("is passed on as it was said, and is not certain though the project says that the gate is", async () => {
-    expect(await answered(COULD_NOT_RUN)).toStrictEqual({ type: "ReportGates", outcome: COULD_NOT_RUN });
+    expect(await answered(COULD_NOT_RUN)).toStrictEqual({
+      type: "ReportGates",
+      outcome: { ...COULD_NOT_RUN, ...measured },
+    });
     expect(await answered({ ...COULD_NOT_RUN, kind: "failed" })).toMatchObject({
       outcome: { kind: "failed", certain: true },
     });
@@ -76,7 +80,7 @@ describe.each([
     expect(detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
     expect(await answered({ ...COULD_NOT_RUN, detail })).toStrictEqual({
       type: "ReportGates",
-      outcome: { ...COULD_NOT_RUN, detail },
+      outcome: { ...COULD_NOT_RUN, detail, ...measured },
     });
   });
 
@@ -86,7 +90,7 @@ describe.each([
     expect(kept).toHaveLength(MAX_GATE_DETAIL_CHARS);
     expect(await answered({ ...COULD_NOT_RUN, detail })).toStrictEqual({
       type: "ReportGates",
-      outcome: { ...COULD_NOT_RUN, detail: kept },
+      outcome: { ...COULD_NOT_RUN, detail: kept, ...measured },
     });
   });
 });

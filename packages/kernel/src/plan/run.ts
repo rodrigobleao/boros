@@ -169,11 +169,25 @@ export const ChangeFailureSchema = GateFailureSchema.extend({
 
 const JUDGED_ON_TRUNK = { trunkUnder: CommitIdSchema.optional() };
 
+// why: a round runs at most each command of the setup and each gate that a project file may name; held by "keeps the time of every command of the longest round that a project file may ask for"
+export const MAX_TIMED_COMMANDS = 100;
+
+export const GateTimeSchema = z.object({
+  gate: GateNameSchema,
+  tookMs: CountSchema,
+  limitMs: CountSchema,
+});
+export type GateTime = z.infer<typeof GateTimeSchema>;
+
+export const timedFields = { times: z.array(GateTimeSchema).max(MAX_TIMED_COMMANDS).optional() };
+
 export const RefusalInRoundSchema = ChangeFailureSchema.extend({
   ...JUDGED_ON_TRUNK,
+  ...timedFields,
   unnoticedChanges: UnnoticedChangesSchema.optional(),
 });
-export const DoubtInRoundSchema = GateFailureSchema.extend(JUDGED_ON_TRUNK);
+export const DoubtInRoundSchema = GateFailureSchema.extend({ ...JUDGED_ON_TRUNK, ...timedFields });
+export const NotRunInRoundSchema = GateFailureSchema.extend(timedFields);
 
 export const MAX_PASSED_GATES = 100;
 
@@ -182,6 +196,7 @@ export const GatePassSchema = z.object({
   gates: z.array(GateNameSchema).max(MAX_PASSED_GATES).optional(),
   remote: z.literal(true).optional(),
   ...JUDGED_ON_TRUNK,
+  ...timedFields,
 });
 
 export const TimeWentToSchema = z.enum(["commands", "model", "not_known"]);

@@ -68,7 +68,7 @@ const orderOf = ({ world }: TestApplication) =>
   world.log.flatMap((line) => /^(gates|commit|offer|review|merge)/.exec(line)?.[0] ?? []);
 
 const onTrunk = { trunkUnder: FakeWorld.commit(0) };
-const passedHere = { type: "GatesPassed", purpose: "step", gates: ["tests"] };
+const passedHere = { type: "GatesPassed", purpose: "step", gates: ["tests"], times: expect.any(Array) };
 const passedWhole = { type: "GatesPassed", purpose: "change", gates: ["tests"], remote: true };
 
 function answeringInOrder(...answers: readonly GateOutcome[]): ChecksWithTrunkReadApart {
@@ -113,7 +113,7 @@ describe("a stream of three steps whose project names checks at its remote", () 
     const candidates = app.world.candidates.taken.map(({ commit }) => commit);
     expect(checks.judged).toEqual(candidates);
     expect(await roundsPassed(app)).toStrictEqual([
-      ...candidates.map((commit) => ({ ...passedHere, ...onTrunk, commit, remote: true })),
+      ...candidates.map((commit) => ({ ...passedWhole, ...onTrunk, purpose: "step", commit })),
       { ...passedWhole, commit: (await commitsSealed(app)).at(-1) },
     ]);
   });

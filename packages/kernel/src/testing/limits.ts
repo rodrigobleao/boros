@@ -49,6 +49,7 @@ import type { TrunkOutcome } from "../state/trunk.ts";
 import { fillToldOfRemoteChecks } from "./asked-by-nothing.ts";
 import { enterWithAsManyAsMay } from "./walk-integration.ts";
 import { fullUnnoticedChanges } from "./walk-mends.ts";
+import { fullTimes } from "./walk-times.ts";
 
 /**
  * Commands whose every text is as long as its field holds, and whose lists are as long as theirs
@@ -194,10 +195,8 @@ function fullAnalysis(outcome: AnalysisOutcome): AnalysisOutcome {
 
 function fullGates(outcome: GateOutcome): GateOutcome {
   if (outcome.kind === "passed") {
-    const { gates } = outcome;
-    if (gates === undefined) return outcome;
-    const longest = every(MAX_PASSED_GATES, (index) => filled(`gate-${index}`, MAX_GATE_NAME_CHARS));
-    return { ...outcome, gates: longest };
+    const gates = every(MAX_PASSED_GATES, (index) => filled(`gate-${index}`, MAX_GATE_NAME_CHARS));
+    return outcome.gates === undefined ? outcome : { ...outcome, gates };
   }
   if (outcome.kind === "could_not_run") return { ...outcome, ...fullGateFailure(outcome) };
   return { ...outcome, ...fullGateFailure(outcome), ...fullUnnoticedChanges(outcome) };
@@ -266,7 +265,9 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "ReportAnalysis":
       return { ...withFullSession(command), outcome: fullAnalysis(command.outcome) };
     case "ReportGates":
-      return { ...command, outcome: fullGates(command.outcome) };
+      return { ...command, outcome: { ...fullGates(command.outcome), ...fullTimes(command.outcome) } };
+    case "ReportLocalGatesPassed":
+      return { ...command, ...fullTimes(command) };
     case "ReportChange":
       return { ...command, change: fullChange(command.change) };
     case "ReportReview":
@@ -304,7 +305,6 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
     case "ReportTrunk":
       return { ...command, outcome: fullTrunk(command.outcome) };
     case "StartWork":
-    case "ReportLocalGatesPassed":
     case "ResumeStream":
     case "AuthorizeStream":
     case "SayUrgency":

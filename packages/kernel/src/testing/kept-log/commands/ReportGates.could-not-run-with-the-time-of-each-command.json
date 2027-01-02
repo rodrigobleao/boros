@@ -1,0 +1,21 @@
+{
+  "type": "ReportGates",
+  "ask": 5,
+  "outcome": {
+    "kind": "could_not_run",
+    "gate": "sandbox",
+    "detail": "The program of the gate ended before it said anything.",
+    "times": [
+      {
+        "gate": "install",
+        "tookMs": 2100,
+        "limitMs": 300000
+      },
+      {
+        "gate": "tests",
+        "tookMs": 166000,
+        "limitMs": 180000
+      }
+    ]
+  }
+}

@@ -6,6 +6,7 @@ import { benchWithEntryGate, PROJECT_WITH_ENTRY_GATE, REFUSAL_AT_ENTRY } from ".
 import { type TestApplication, testApplication } from "../testing/fakes.ts";
 import { namesOfGatesIn } from "../testing/rehearsals.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell } from "../testing/requests.ts";
+import { timesOfFakeGates } from "../testing/times-of-gates.ts";
 
 const SETUP_OF_A_RUN = "gates stream-1";
 const UP_TO_THE_REVIEW = [
@@ -16,6 +17,7 @@ const UP_TO_THE_REVIEW = [
   "review stream-1 round 1",
 ];
 const ONE_STEP_UP_TO_THE_REVIEW = [SETUP_OF_A_RUN, "run stream-1 step 0 attempt 1", ...UP_TO_THE_REVIEW];
+const TIMES_OF_LAST_ROUND = timesOfFakeGates("install", "sandbox");
 const LAST_ROUND = ["gates stream-1", "unheld gate"];
 const RECORD = ["offer stream-1", "record"];
 const ENTRY = [...RECORD, "merge stream-1"];
@@ -117,7 +119,13 @@ describe("a gate that says it is unheld", () => {
     expect(foldersOfUnheldGate).toHaveLength(2);
     const refusals = (await historyOf(app, stream)).filter(({ body }) => body.type === "GatesFailed");
     expect(refusals.map(({ body }) => body)).toEqual([
-      { type: "GatesFailed", purpose: "entry", ...REFUSAL_AT_ENTRY, writtenBySteps: [0] },
+      {
+        type: "GatesFailed",
+        purpose: "entry",
+        ...REFUSAL_AT_ENTRY,
+        writtenBySteps: [0],
+        times: TIMES_OF_LAST_ROUND,
+      },
     ]);
     const { opening, followUp } = world.requests.findLast(({ purpose }) => purpose === "implement")
       ?.brief ?? { opening: "" };
@@ -163,6 +171,7 @@ describe("a gate that says it is unheld", () => {
         purpose: "entry",
         gate,
         detail: "ended by a signal, with no exit code\nno memory",
+        times: gate === "install" ? timesOfFakeGates("install") : TIMES_OF_LAST_ROUND,
       });
       expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "could_not_run" });
     },

@@ -12,6 +12,7 @@ import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { cutDetailToReportLength, nameStepsThatWroteRefusedLines, withCertainty } from "./carry-out-gates.ts";
 import { listUnheldGates, requestUnheldGatesInCopy } from "./gate-request.ts";
+import { tellTimesMeasured } from "./gate-runner.ts";
 import { isSealedByBoros } from "./sealed-commit.ts";
 
 function readHistory(
@@ -107,8 +108,9 @@ export async function judgeHeadByUnheldGates(
   const path = await app.workspaces.export(project, stream, commit);
   const request = requestUnheldGatesInCopy(project, { ref: { stream, id }, workspace: { stream, path } });
   const ending = await app.gates.runRound(request);
-  if (ending.kind !== "passed") return withCertainty(ending, request.gates);
-  return { kind: "passed", commit, gates: listUnheldGates(project).map(({ name }) => name) };
+  const measured = tellTimesMeasured(ending.times);
+  if (ending.kind !== "passed") return { ...withCertainty(ending, request.gates), ...measured };
+  return { kind: "passed", commit, gates: listUnheldGates(project).map(({ name }) => name), ...measured };
 }
 
 export async function carryOutEntryGates(

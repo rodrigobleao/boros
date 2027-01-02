@@ -145,7 +145,8 @@ export function askedAgain(
   if (refusal.certain === true) return [];
   if (state.doubts.length >= policy.gates.rerunsOnFailure) return [];
   const { gate, detail } = refusal;
-  return [{ type: "GatesAskedAgain", purpose, gate, detail, ...copyTrunkUnderWhenNamed(refusal) }];
+  const conditions = { ...copyTrunkUnderWhenNamed(refusal), ...copyTimesWhenTold(refusal) };
+  return [{ type: "GatesAskedAgain", purpose, gate, detail, ...conditions }];
 }
 
 export function parkWhenOutsideCauseStands(judged: JudgedByGates, { gate }: GateRefusal): StreamEvent[] {
@@ -164,9 +165,13 @@ export function copyUnnoticedChangesWhenTold({ unnoticedChanges }: Pick<GateRefu
   return unnoticedChanges === undefined ? {} : { unnoticedChanges };
 }
 
+export function copyTimesWhenTold({ times }: Pick<GateRefusal, "times">) {
+  return times === undefined ? {} : { times };
+}
+
 export function gatesPassedAsReported(
   purpose: GatePurpose,
-  { commit, gates, remote, trunkUnder }: Extract<GateOutcome, { readonly kind: "passed" }>,
+  { commit, gates, remote, trunkUnder, times }: Extract<GateOutcome, { readonly kind: "passed" }>,
 ): StreamEvent {
   return {
     type: "GatesPassed",
@@ -175,15 +180,16 @@ export function gatesPassedAsReported(
     ...(gates === undefined ? {} : { gates }),
     ...(remote === undefined ? {} : { remote }),
     ...copyTrunkUnderWhenNamed({ trunkUnder }),
+    ...copyTimesWhenTold({ times }),
   };
 }
 
 export function parkWhenGateCouldNotRun(
   purpose: GatePurpose,
-  { gate, detail }: GateThatCouldNotRun,
+  { gate, detail, times }: GateThatCouldNotRun,
 ): StreamEvent[] {
   return [
-    { type: "GatesCouldNotRun", purpose, gate, detail },
+    { type: "GatesCouldNotRun", purpose, gate, detail, ...copyTimesWhenTold({ times }) },
     parkedAsCouldNotRun(`The gate ${gate}`, detail),
   ];
 }
@@ -207,6 +213,7 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
     gate,
     detail,
     ...copyTrunkUnderWhenNamed(command.outcome),
+    ...copyTimesWhenTold(command.outcome),
     ...copyUnnoticedChangesWhenTold(command.outcome),
   };
   const parkedOutside = parkWhenOutsideCauseStands(state, command.outcome);
@@ -222,13 +229,15 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
  */
 export function onLocalGatesPassed(
   state: StreamState,
-  { entryGatesNext, mendWent }: CommandOf<"ReportLocalGatesPassed">,
+  { entryGatesNext, mendWent, times }: CommandOf<"ReportLocalGatesPassed">,
 ): Decision {
   const isJudged = state.status === "verifying" || state.status === "reverifying";
   if (!isJudged || state.awaits === "checks") return reject(state, "stale_report");
   const went = recordHowOpenMendWent(state, mendWent);
-  if (state.status === "verifying") return accept([...went, { type: "ChecksAwaited", purpose: "step" }]);
-  const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration" };
+  const measured = copyTimesWhenTold({ times });
+  if (state.status === "verifying")
+    return accept([...went, { type: "ChecksAwaited", purpose: "step", ...measured }]);
+  const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration", ...measured };
   const areBothNext = entryGatesNext && !isRoundOwed(state);
   return accept([...went, awaited, ...(areBothNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
 }

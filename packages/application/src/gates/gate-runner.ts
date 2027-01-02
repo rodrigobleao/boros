@@ -33,7 +33,9 @@ export type GateEvidence = LeftByFailedGate &
     | { readonly kind: "could_not_run"; readonly ending: EndingOfGate }
   );
 
-export type OutcomeOfGateNotPassed = Exclude<GateOutcome, { kind: "passed" }>;
+export type WithoutTimes<Outcome> = Outcome extends unknown ? Omit<Outcome, "times"> : never;
+
+export type OutcomeOfGateNotPassed = WithoutTimes<Exclude<GateOutcome, { kind: "passed" }>>;
 
 export type TimeOfGate = {
   readonly gate: string;
@@ -43,9 +45,16 @@ export type TimeOfGate = {
 };
 
 export type EndingOfRound = (
-  | Extract<GateOutcome, { kind: "passed" }>
+  | WithoutTimes<Extract<GateOutcome, { kind: "passed" }>>
   | (OutcomeOfGateNotPassed & { readonly indexInRound: number })
 ) & { readonly times: readonly TimeOfGate[] };
+
+export function tellTimesMeasured(ofRound: readonly TimeOfGate[]): Pick<GateOutcome, "times"> {
+  const times = ofRound.flatMap(({ gate, tookMs, limitMs }) =>
+    tookMs === undefined ? [] : [{ gate, tookMs, limitMs }],
+  );
+  return times.length === 0 ? {} : { times };
+}
 
 export class RoundCutShort extends Error {}
 

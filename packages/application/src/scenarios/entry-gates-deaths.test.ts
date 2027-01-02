@@ -14,6 +14,7 @@ import { testApplication } from "../testing/fakes.ts";
 import { MemoryStore } from "../testing/memory-store.ts";
 import { namesOfGatesIn } from "../testing/rehearsals.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "../testing/requests.ts";
+import { timesOfFakeGates } from "../testing/times-of-gates.ts";
 
 const SETUP_OF_THE_RUN = 1;
 const STEP_SEALED = 1;
@@ -199,6 +200,7 @@ describe.each(lives)("the process dying at any call, with a last gate that $that
         purpose: "entry",
         commit: world.trunk,
         gates: ["sandbox"],
+        times: timesOfFakeGates("install", "sandbox"),
       });
       expect(history.filter(({ type }) => type === "GatesFailed")).toHaveLength(life.answers.length);
       const last = world.rounds.findLast((round) => namesOfGatesIn(round).includes("sandbox"));

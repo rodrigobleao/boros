@@ -60,5 +60,5 @@ export function lastGatesReportsAt(
   commit: CommitId,
   trunk: CommitId,
 ): StreamCommand[] {
-  return [...gatesReportsAt(turn, ask, commit, "checks"), ...movedTrunkReportsAt(turn, ask, commit, trunk)];
+  return [...gatesReportsAt(turn, ask, commit, "entry"), ...movedTrunkReportsAt(turn, ask, commit, trunk)];
 }

@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "gift-cards-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 10,
+    "causedBy": "gift-cards-command-09",
+    "occurredAt": 1798100600000
+  },
+  "body": {
+    "type": "GatesCouldNotRun",
+    "purpose": "entry",
+    "gate": "sandbox",
+    "detail": "The program of the gate ended before it said anything.",
+    "times": [
+      {
+        "gate": "install",
+        "tookMs": 2100,
+        "limitMs": 300000
+      },
+      {
+        "gate": "sandbox",
+        "tookMs": 60000,
+        "limitMs": 60000
+      }
+    ]
+  }
+}

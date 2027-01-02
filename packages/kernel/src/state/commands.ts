@@ -23,9 +23,11 @@ import {
   GatePassSchema,
   HoldSchema,
   ModelNameSchema,
+  NotRunInRoundSchema,
   RefusalInRoundSchema,
   RunUsageSchema,
   SessionRefSchema,
+  timedFields,
 } from "../plan/run.ts";
 import { TriedMendWentSchema, TriedMendWentWholeSchema } from "../plan/short-mend.ts";
 import { OutsideSchema } from "../plan/step-paths.ts";
@@ -84,7 +86,7 @@ const GateOutcomeSchema = z.discriminatedUnion("kind", [
      */
     certain: z.boolean().optional(),
   }),
-  z.object({ kind: z.literal("could_not_run"), ...GateFailureSchema.shape }),
+  z.object({ kind: z.literal("could_not_run"), ...NotRunInRoundSchema.shape }),
 ]);
 export type GateOutcome = z.infer<typeof GateOutcomeSchema>;
 
@@ -260,6 +262,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("ReportLocalGatesPassed"),
     ...answering,
+    ...timedFields,
     entryGatesNext: z.literal(true).optional(),
     mendWent: TriedMendWentWholeSchema.optional(),
   }),

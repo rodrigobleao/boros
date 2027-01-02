@@ -1462,7 +1462,10 @@ However a round ended, its answer also holds the time of each of its commands th
 A command that never ran, as those after the one that ended the round, has no time there.
 The job of the command measures that time, in milliseconds and also when boros killed it at its limit, with a clock that does not jump when the time of the machine is set, and writes it in the result in the folder of the gate.
 So a round asked again answers the same times, and a gate that a boros that died had started has its whole time; a result that an older boros wrote has none, and its command is told without one.
-Nothing is decided by these times, and no event holds them.
+Nothing is decided by these times.
+The event that ends a round of a stream on this machine keeps them in `times`, each with the name of its command and its limit: `GatesPassed`, `GatesFailed`, `GatesAskedAgain` and `GatesCouldNotRun`, or `ChecksAwaited` when the checks at the remote are next, and then what those checks answer has none.
+The round that judges the last of a batch for all is kept so by that stream alone, and the command that tries a short mend, which is no gate, is in no list.
+A command told without a time is left out of that list, and a round with no time at all has no list, as has a refusal that boros makes by itself before any gate runs.
 The port of the gates can be asked for more once a round ended at a gate that did not pass, by the operation `evidenceOfFailedGate`: its exit code, or why it has none, the first lines of what it printed, and whether it ran and failed or could not run.
 
 - The evidence knows more than the round, and may say otherwise: that a gate the round says failed could not run, or that one the round says could not run, as one that a signal ended or that went past its time limit and printed nothing, ran and failed.

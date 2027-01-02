@@ -21,9 +21,9 @@ import {
   DoubtInRoundSchema,
   FeedbackSchema,
   FindingsSchema,
-  GateFailureSchema,
   GatePassSchema,
   HoldSchema,
+  NotRunInRoundSchema,
   RefusalInRoundSchema,
   RouteSchema,
   RunUsageSchema,
@@ -31,6 +31,7 @@ import {
   StartSchema,
   StepFailureSchema,
   TimeWentToSchema,
+  timedFields,
 } from "../plan/run.ts";
 import { mendEventSchemas } from "../plan/short-mend.ts";
 import { OutsideSchema } from "../plan/step-paths.ts";
@@ -132,15 +133,11 @@ export const stepEventSchemas = [
   }),
   z.object({ type: z.literal("RunBlockedOutside"), ...ranFields, why: SummarySchema }),
   setupCouldNotRunSchema,
-  z.object({
-    type: z.literal("RunPostponed"),
-    ...ranFields,
-    ...heldFields,
-  }),
+  z.object({ type: z.literal("RunPostponed"), ...ranFields, ...heldFields }),
   ...placeEventSchemas,
   requestCalledInvalidSchema,
   /** The gates of this machine passed, and only the checks at the remote are left of the round. */
-  z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema }),
+  z.object({ type: z.literal("ChecksAwaited"), purpose: PurposeReachingRemoteSchema, ...timedFields }),
   ...remoteChecksEventSchemas,
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema, ...GatePassSchema.shape }),
   z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...RefusalInRoundSchema.shape }),
@@ -149,7 +146,7 @@ export const stepEventSchemas = [
    * A check that fails now and then is not the work being wrong.
    */
   z.object({ type: z.literal("GatesAskedAgain"), purpose: GatePurposeSchema, ...DoubtInRoundSchema.shape }),
-  z.object({ type: z.literal("GatesCouldNotRun"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
+  z.object({ type: z.literal("GatesCouldNotRun"), purpose: GatePurposeSchema, ...NotRunInRoundSchema.shape }),
   ...mendEventSchemas,
   z.object({
     type: z.literal("StepRetryGranted"),

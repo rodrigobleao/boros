@@ -16,6 +16,7 @@ import {
   wentWhole,
 } from "../../testing/shop-with-short-mend.ts";
 import { isRoundOfWrongChanges, PROJECT_WITH_SHORT_MENDS } from "../../testing/short-mends.ts";
+import { timesOfFakeGates } from "../../testing/times-of-gates.ts";
 import { RecordedTroubles } from "../../testing/troubles.ts";
 import { carryOutGates } from "../carry-out-gates.ts";
 
@@ -58,6 +59,7 @@ it("the gates of a rebase try no short mend, since a pass of theirs may not stan
   const asked = { purpose: "integration", mendOpen: true } as const;
   expect(await carryOutGatesOver(upToOpening, asked, { world })).toStrictEqual({
     type: "ReportLocalGatesPassed",
+    times: timesOfFakeGates("tests"),
   });
   expect(roundsOfWrongChanges(app)).toHaveLength(tried);
 });
@@ -85,6 +87,13 @@ describe("the gates of a step whose run mended a refusal", () => {
     const answer = await carryOutGatesOver(upToMend, told, { world });
     expect(answer).toMatchObject({ type: "ReportGates", outcome: { mendWent: { kind: "short" } } });
     expect(countTriedSince()).toBe(1);
+  });
+
+  it("say how long the gates took, and nothing of the command that tried the mend, which is no gate", async () => {
+    const { world, upToMend, countTriedSince } = await workUpToMend();
+    const answer = await carryOutGatesOver(upToMend, told, { world });
+    expect(countTriedSince()).toBe(1);
+    expect(answer).toMatchObject({ outcome: { kind: "passed", times: timesOfFakeGates("tests") } });
   });
 
   it("say that it could not be tried, which is no trouble, when the project names no checks any more", async () => {

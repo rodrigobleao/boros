@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "gift-cards-event-11",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 11,
+    "causedBy": "gift-cards-command-10",
+    "occurredAt": 1798100660000
+  },
+  "body": {
+    "type": "ChecksAwaited",
+    "purpose": "integration",
+    "times": [
+      {
+        "gate": "install",
+        "tookMs": 2100,
+        "limitMs": 300000
+      },
+      {
+        "gate": "tests",
+        "tookMs": 166000,
+        "limitMs": 180000
+      }
+    ]
+  }
+}

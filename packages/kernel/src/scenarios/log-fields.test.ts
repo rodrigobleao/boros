@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PART_OF_BOROS_NAME_CHARS } from "../plan/part-of-boros.ts";
 import { MAX_GATE_NAME_CHARS } from "../plan/plan.ts";
-import { MAX_PASSED_GATES } from "../plan/run.ts";
+import { MAX_PASSED_GATES, MAX_TIMED_COMMANDS } from "../plan/run.ts";
 import { StreamCommandSchema } from "../state/commands.ts";
 import { StreamEventSchema } from "../state/events.ts";
 import { MAX_STREAMS_ENTERED_WITH } from "../state/events-trunk.ts";
@@ -40,6 +40,7 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "trunkMovedTo",
   "outsideTryBecause",
   "outsideTry",
+  "times",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -90,6 +91,8 @@ const NOT_WHYS_TRIED_NOW: readonly unknown[] = [
   { kind: "gone_on_stream" },
   ...NOT_STREAM_IDS.map((stream) => ({ kind: "gone_on_stream", stream })),
 ];
+const TIME = { gate: "tests", tookMs: 29_000, limitMs: 180_000 };
+const NOT_WHOLE_NUMBERS: readonly unknown[] = [-1, 0.5, "29000", null];
 const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   base: NOT_COMMIT_IDS,
   commit: NOT_COMMIT_IDS,
@@ -136,6 +139,18 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
     ...[undefined, ...NOT_WHYS_TRIED_NOW].map((because) => ({ ...VALID.outsideTry, because })),
   ],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
+  times: [
+    "tests",
+    null,
+    TIME,
+    [null],
+    [{ gate: "tests", tookMs: 29_000 }],
+    [{ gate: "tests", limitMs: 180_000 }],
+    [{ tookMs: 29_000, limitMs: 180_000 }],
+    ...NOT_GATE_NAMES.map((gate) => [{ ...TIME, gate }]),
+    ...NOT_WHOLE_NUMBERS.map((tookMs) => [TIME, { ...TIME, tookMs }]),
+    ...NOT_WHOLE_NUMBERS.map((limitMs) => [TIME, { ...TIME, limitMs }]),
+  ],
 };
 
 function lineWithField(holder: Holder, field: NewField, written: unknown): Line {
@@ -203,6 +218,24 @@ describe("the conditions of a stream that an event or a command says", () => {
       const names = Array.from({ length: MAX_STREAMS_ENTERED_WITH }, (_, place) => `stream-${place}`);
       expect(isReadWith(holder, "enteredWith", names)).toBe(true);
       expect(isReadWith(holder, "enteredWith", [...names, "one-more"])).toBe(false);
+    },
+  );
+
+  it.each(HOLDERS.filter((holder) => holder.fields.includes("times")))(
+    "$name takes the times of as many commands as the bound and refuses one more",
+    (holder) => {
+      const times = Array.from({ length: MAX_TIMED_COMMANDS }, () => TIME);
+      expect(isReadWith(holder, "times", [])).toBe(true);
+      expect(isReadWith(holder, "times", times.slice(1))).toBe(true);
+      expect(isReadWith(holder, "times", times)).toBe(true);
+      expect(isReadWith(holder, "times", [...times, TIME])).toBe(false);
+    },
+  );
+
+  it.each(HOLDERS.filter((holder) => holder.fields.includes("times")))(
+    "$name takes a command that took no time, and a limit of none",
+    (holder) => {
+      expect(isReadWith(holder, "times", [{ ...TIME, tookMs: 0, limitMs: 0 }])).toBe(true);
     },
   );
 });

@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "gift-cards-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "gift-cards",
+    "sequence": 8,
+    "causedBy": "gift-cards-command-07",
+    "occurredAt": 1798100480000
+  },
+  "body": {
+    "type": "GatesFailed",
+    "purpose": "integration",
+    "gate": "tests",
+    "detail": "1 test failed: the price of an order",
+    "times": [
+      {
+        "gate": "install",
+        "tookMs": 2100,
+        "limitMs": 300000
+      },
+      {
+        "gate": "tests",
+        "tookMs": 166000,
+        "limitMs": 180000
+      }
+    ]
+  }
+}

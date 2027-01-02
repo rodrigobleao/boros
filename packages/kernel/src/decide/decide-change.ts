@@ -23,6 +23,7 @@ import type { StreamState } from "../state/state.ts";
 import { sayHowMendOfRefusalGoes } from "./decide-mend.ts";
 import {
   askedAgain,
+  copyTimesWhenTold,
   copyTrunkUnderWhenNamed,
   copyUnnoticedChangesWhenTold,
   gatesPassedAsReported,
@@ -236,6 +237,7 @@ export function onGatesOfCommittedChange(
     purpose,
     ...refused,
     ...copyTrunkUnderWhenNamed(outcome),
+    ...copyTimesWhenTold(outcome),
     ...copyUnnoticedChangesWhenTold(outcome),
   };
   const parkedOutside = parkWhenOutsideCauseStands(state, outcome);

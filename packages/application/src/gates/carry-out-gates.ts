@@ -24,7 +24,7 @@ import {
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
 import { CandidateRefused } from "./candidate.ts";
 import { listHeldGates, requestGatesOnCandidate } from "./gate-request.ts";
-import type { EndingOfRound } from "./gate-runner.ts";
+import { type EndingOfRound, tellTimesMeasured } from "./gate-runner.ts";
 import { judgeOpenMend } from "./judge-open-mend.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
 import { type GateRefusal, remotelyChecked } from "./remote-checks.ts";
@@ -171,14 +171,15 @@ export async function carryOutGates(
   }
   const request = await requestGatesOnCandidate(app, project, { ref, workspace }, taken);
   const here = await app.gates.runRound(request);
+  const measured = tellTimesMeasured(here.times);
   if (here.kind !== "passed") {
     const outcome = withCertainty(here, request.gates);
-    return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };
+    return { type: "ReportGates", outcome: { ...cutDetailToReportLength(outcome), ...measured } };
   }
   const mendWent = await judgeOpenMend(app, project, pending, { candidate: commit, request });
   if (mendWent?.kind !== "short" && isRemoteNextAfterLocalGates(project, purpose))
-    return { type: "ReportLocalGatesPassed", ...(mendWent && { mendWent }) };
-  const passed = { kind: "passed", ...(mendWent && { mendWent }) } as const;
+    return { type: "ReportLocalGatesPassed", ...(mendWent && { mendWent }), ...measured };
+  const passed = { kind: "passed", ...(mendWent && { mendWent }), ...measured } as const;
   return { type: "ReportGates", outcome: namingWhatPassed(passed, project, { commit }) };
 }
 

@@ -13,6 +13,7 @@ import {
 import { type TestApplication, testApplication } from "../testing/fakes.ts";
 import { namesOfGatesIn } from "../testing/rehearsals.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell } from "../testing/requests.ts";
+import { timesOfFakeGates } from "../testing/times-of-gates.ts";
 
 const { checks: _checks, ...UNCHECKED } = PROJECT_WITH_ENTRY_GATE;
 const PROJECT_WITHOUT_CHECKS = ProjectConfigSchema.parse(UNCHECKED);
@@ -90,7 +91,13 @@ describe.each(MOMENTS)("a trunk that moved from outside %s", (moment) => {
     expect(foldersOfUnheldGate).toHaveLength(1);
     expect(lastRoundsIn(app)).toBe(1);
     expect(await lastGatesPassedIn(app)).toEqual([
-      { type: "GatesPassed", purpose: "entry", commit: enteredAs, gates: ["sandbox"] },
+      {
+        type: "GatesPassed",
+        purpose: "entry",
+        commit: enteredAs,
+        gates: ["sandbox"],
+        times: timesOfFakeGates("install", "sandbox"),
+      },
     ]);
     expect(world.log.slice(logged).filter((line) => !line.startsWith("review"))).toEqual([
       ...JUDGED_ON_TOP,

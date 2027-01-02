@@ -21,6 +21,7 @@ import {
   TEST_OF_MEND,
   WRONG_CHANGES_AGAIN,
 } from "../testing/short-mends.ts";
+import { timesOfFakeGates } from "../testing/times-of-gates.ts";
 
 describe("a mend that only adds to tests, when each wrong change is noticed here", () => {
   it("goes to its review with nothing sent, and the remote is asked once, before the trunk", async () => {
@@ -74,6 +75,7 @@ describe("a mend that only adds to tests, when each wrong change is noticed here
       purpose: "step",
       commit: world.candidates.taken.at(-1)?.commit,
       gates: ["tests"],
+      times: timesOfFakeGates("tests"),
     });
   });
 

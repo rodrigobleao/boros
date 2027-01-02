@@ -1,3 +1,4 @@
+import { COMMANDS_HOLDING_TIMES } from "./lines-that-hold-times.ts";
 import {
   COMMIT,
   DIAGNOSIS,
@@ -9,6 +10,7 @@ import {
 } from "./lines-with-new-fields.ts";
 
 export const COMMANDS_WITH_NEW_FIELDS: readonly Holder[] = [
+  ...COMMANDS_HOLDING_TIMES,
   {
     name: "OpenStream",
     read: "command",
@@ -95,7 +97,7 @@ export const COMMANDS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "command",
     line: { type: "ReportGates", ask: 1, outcome: { kind: "passed" } },
     inOutcome: true,
-    fields: ["commit", "gates", "remote", "trunkUnder"],
+    fields: ["commit", "gates", "remote", "trunkUnder", "times"],
   },
   {
     name: "the outcome rebased of ReportIntegration",

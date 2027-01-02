@@ -1,0 +1,21 @@
+{
+  "type": "ReportGates",
+  "ask": 5,
+  "outcome": {
+    "kind": "passed",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "gates": ["tests"],
+    "times": [
+      {
+        "gate": "install",
+        "tookMs": 2100,
+        "limitMs": 300000
+      },
+      {
+        "gate": "tests",
+        "tookMs": 166000,
+        "limitMs": 180000
+      }
+    ]
+  }
+}

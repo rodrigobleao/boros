@@ -11,6 +11,7 @@ import { ProjectConfigSchema } from "../../project/project.ts";
 import { FakeChecks } from "../../testing/checks.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { stream } from "../../testing/requests.ts";
+import { timesOfFakeGates } from "../../testing/times-of-gates.ts";
 import { carryOutChecks, carryOutGates } from "../carry-out-gates.ts";
 
 const gatesOf: PendingEffect = {
@@ -101,7 +102,7 @@ describe("the gates of a step whose candidate adds a key", () => {
       `export const token = "${madeUp}";\n`,
     );
 
-    expect(answer).toEqual({ type: "ReportLocalGatesPassed" });
+    expect(answer).toEqual({ type: "ReportLocalGatesPassed", times: timesOfFakeGates("tests") });
     expect(app.world.rounds).toHaveLength(1);
     const there = await carryOutChecks(app, keyedProject, checksOf, OF_A_STEP);
     expect(there).toEqual({

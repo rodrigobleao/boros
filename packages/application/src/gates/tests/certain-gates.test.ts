@@ -4,6 +4,7 @@ import type { PendingEffect } from "../../ports.ts";
 import { ProjectConfigSchema } from "../../project/project.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { stream } from "../../testing/requests.ts";
+import { timesOfFakeGates } from "../../testing/times-of-gates.ts";
 import { carryOutGates } from "../carry-out-gates.ts";
 
 const gatesOfStep: PendingEffect = {
@@ -32,7 +33,7 @@ describe("a gate that refuses under the name of a command of the setup", () => {
 
     expect(await carryOutGates(app, project, gatesOfStep, { purpose: "step" })).toEqual({
       type: "ReportGates",
-      outcome,
+      outcome: { ...outcome, times: timesOfFakeGates("build", "build") },
     });
   });
 });

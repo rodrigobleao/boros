@@ -4,6 +4,7 @@ import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "../testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "../testing/requests.ts";
+import { timesOfFakeGates } from "../testing/times-of-gates.ts";
 
 const REFUSAL = {
   kind: "failed",
@@ -69,6 +70,7 @@ describe("a check that refuses the work once and passes when it is asked again",
       purpose: "step",
       gate: "tests",
       detail: REFUSAL.detail,
+      times: timesOfFakeGates("tests"),
     });
   });
 

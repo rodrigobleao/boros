@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { CommitId } from "../plan/plan.ts";
-import type { Feedback } from "../plan/run.ts";
+import type { Feedback, GateTime } from "../plan/run.ts";
 import type { UnnoticedChanges } from "../plan/unnoticed.ts";
 import type { Policy } from "../policy/policy.ts";
 import { describeStepFailure, takeNextRung } from "../retry/ladder.ts";
@@ -49,6 +49,7 @@ type Broken = {
   readonly feedback: Extract<Feedback, { kind: "broken_after_rebase" }>;
   readonly trunkUnder: CommitId | undefined;
   readonly unnoticedChanges: UnnoticedChanges | undefined;
+  readonly times: readonly GateTime[] | undefined;
 };
 
 /** The turns of a walk in which the gates refused a stream put on top of the trunk, and the refusal counted. */
@@ -58,11 +59,12 @@ function brokenIn(turns: readonly Turn[]): Broken[] {
     if (state.status !== "reverifying" || command.type !== "ReportGates") return [];
     if (command.ask !== state.ask) return [];
     if (command.outcome.kind !== "failed" || events[0]?.type !== "GatesFailed") return [];
+    if (command.ask !== state.ask) return [];
     const { gate, detail, ...told } = command.outcome;
     if (findStandingCause(state.outsideTries, { gate, refusedBy: state.awaits }) !== undefined) return [];
-    const { trunkUnder, unnoticedChanges } = told;
+    const { trunkUnder, unnoticedChanges, times } = told;
     const feedback = { kind: "broken_after_rebase", gate, detail } as const;
-    return [{ turn, state, feedback, trunkUnder, unnoticedChanges }];
+    return [{ turn, state, feedback, trunkUnder, unnoticedChanges, times }];
   });
 }
 
@@ -101,10 +103,10 @@ describe("a stream that its gates refuse once it was put on top of a trunk that 
   });
 
   it("climbs the ladder as a committed change, told that the trunk moved under the work", async () => {
-    await eachBroken(({ turn, state, feedback, trunkUnder, unnoticedChanges }, limits) => {
+    await eachBroken(({ turn, state, feedback, trunkUnder, unnoticedChanges, times }, limits) => {
       const { gate, detail } = feedback;
       expect(leaveOutEventsOfMends(turn.events)).toEqual([
-        { type: "GatesFailed", purpose: "integration", gate, detail, trunkUnder, unnoticedChanges },
+        { type: "GatesFailed", purpose: "integration", gate, detail, trunkUnder, unnoticedChanges, times },
         ...takeNextRung(state, limits, feedback),
       ]);
     });

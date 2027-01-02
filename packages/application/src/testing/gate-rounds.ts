@@ -10,6 +10,7 @@ import {
   PATCH_VARIABLE,
   RoundCutShort,
   type TimeOfGate,
+  type WithoutTimes,
 } from "../gates/gate-runner.ts";
 import type { GateRequest, Work } from "../ports.ts";
 import type { GateSpec } from "../project/project.ts";
@@ -30,9 +31,12 @@ export type OnGate = (
   request: GateRequest,
 ) => FakeGate;
 
-export type ScriptedRound = (GateOutcome | (OutcomeOfGateNotPassed & { readonly indexInRound: number })) & {
-  readonly times?: readonly TimeOfGate[];
-};
+type ScriptedTime = Omit<TimeOfGate, "indexInRound"> & Partial<Pick<TimeOfGate, "indexInRound">>;
+
+export type ScriptedRound = (
+  | WithoutTimes<GateOutcome>
+  | (OutcomeOfGateNotPassed & { readonly indexInRound: number })
+) & { readonly times?: readonly ScriptedTime[] | undefined };
 
 export type OnRound = (
   request: GateRequest,
@@ -52,14 +56,15 @@ function timesOfScriptedGates(gates: readonly GateSpec[]): TimeOfGate[] {
 }
 
 function completeEndingOfScriptedRound({ gates }: GateRequest, scripted: ScriptedRound): EndingOfRound {
+  const scriptedTimes = scripted.times?.map((time, place) => ({ indexInRound: place, ...time }));
   if (scripted.kind === "passed") {
-    return { ...scripted, times: scripted.times ?? timesOfScriptedGates(gates) };
+    return { ...scripted, times: scriptedTimes ?? timesOfScriptedGates(gates) };
   }
   const indexInRound =
     "indexInRound" in scripted
       ? scripted.indexInRound
       : gates.findIndex(({ name }) => name === scripted.gate);
-  const times = scripted.times ?? timesOfScriptedGates(gates.slice(0, indexInRound + 1));
+  const times = scriptedTimes ?? timesOfScriptedGates(gates.slice(0, indexInRound + 1));
   return { ...scripted, indexInRound, times };
 }
 

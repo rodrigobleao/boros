@@ -7,6 +7,7 @@ import { runUntilIdle } from "../../service/run.ts";
 import { callsIn } from "../../testing/deaths.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { historyOf, oneStep, plan, stream } from "../../testing/requests.ts";
+import { timesOfFakeGates } from "../../testing/times-of-gates.ts";
 
 const gatesOf: PendingEffect = {
   id: EffectIdSchema.parse("gates-of-the-step"),
@@ -46,6 +47,7 @@ const preparedProjectCheckedAtEveryStep = ProjectConfigSchema.parse({
 });
 
 const GATES_WITHOUT_THE_SETUP = ["types", "tests", "lint"];
+const MEASURED = { times: timesOfFakeGates("install", "types", "tests", "lint") };
 const PASSED_AS_A_WHOLE = {
   type: "GatesPassed",
   purpose: "change",
@@ -62,18 +64,23 @@ describe("a round that passed on this machine", () => {
 
     expect(await carryOutGates(app, preparedProject, gatesOf, OF_A_STEP)).toStrictEqual({
       type: "ReportGates",
-      outcome: { kind: "passed", commit: FIRST_COMMIT_AFTER_THE_TRUNK, gates: GATES_WITHOUT_THE_SETUP },
+      outcome: {
+        kind: "passed",
+        commit: FIRST_COMMIT_AFTER_THE_TRUNK,
+        gates: GATES_WITHOUT_THE_SETUP,
+        ...MEASURED,
+      },
     });
     const ran = app.world.rounds.flatMap((round) => round.gates.map((gate) => gate.name));
     expect(ran).toEqual(["install", "types", "tests", "lint"]);
   });
 
   it.each([
-    { where: "on this machine alone", project: preparedProject, ofStep: {}, ofChange: [] },
+    { where: "on this machine alone", project: preparedProject, ofStep: MEASURED, ofChange: [] },
     {
       where: "at the remote once the change is whole",
       project: preparedProjectWithChecks,
-      ofStep: {},
+      ofStep: MEASURED,
       ofChange: [JUDGED_AS_A_WHOLE],
     },
     {
@@ -106,6 +113,7 @@ async function passedOnThisMachine() {
   await app.workspaces.prepare(preparedProjectCheckedAtEveryStep, stream);
   expect(await carryOutGates(app, preparedProjectCheckedAtEveryStep, gatesOf, OF_A_STEP)).toEqual({
     type: "ReportLocalGatesPassed",
+    ...MEASURED,
   });
   return app;
 }

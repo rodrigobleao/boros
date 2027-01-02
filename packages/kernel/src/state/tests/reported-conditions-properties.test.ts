@@ -1,11 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { effectsAfter } from "../../effects/effects.ts";
 import { plan, policy } from "../../testing/arbitraries.ts";
 import { apply, type Turn, walk } from "../../testing/walk.ts";
 import type { StreamCommand } from "../commands.ts";
 import type { StreamEvent } from "../events.ts";
 
-const CONDITIONS = ["base", "commit", "gates", "remote", "trunkUnder", "onto"] as const;
+const CONDITIONS = ["base", "commit", "gates", "remote", "trunkUnder", "times", "onto"] as const;
 
 const FIELDS_OF_EACH_EVENT = {
   RunSucceeded: ["base"],
@@ -17,12 +18,14 @@ const FIELDS_OF_EACH_EVENT = {
   RunPostponed: ["base"],
   PlaceGiven: ["base"],
   RequestCalledInvalid: ["base"],
-  "GatesPassed of a step": ["commit", "gates", "remote", "trunkUnder"],
+  "GatesPassed of a step": ["commit", "gates", "remote", "trunkUnder", "times"],
   "GatesPassed of a change": ["commit", "gates", "remote", "trunkUnder"],
-  "GatesPassed of an integration": ["commit", "gates", "remote", "trunkUnder"],
-  "GatesPassed of an entry": ["commit", "gates", "remote", "trunkUnder"],
-  GatesFailed: ["trunkUnder"],
-  GatesAskedAgain: ["trunkUnder"],
+  "GatesPassed of an integration": ["commit", "gates", "remote", "trunkUnder", "times"],
+  "GatesPassed of an entry": ["commit", "gates", "remote", "trunkUnder", "times"],
+  GatesFailed: ["trunkUnder", "times"],
+  GatesAskedAgain: ["trunkUnder", "times"],
+  GatesCouldNotRun: ["times"],
+  ChecksAwaited: ["times"],
   StreamRebased: ["onto"],
 } as const;
 
@@ -46,6 +49,7 @@ function conditionsIn(holder: object): Record<string, unknown> {
 function conditionsReportedBy(command: StreamCommand): Record<string, unknown> {
   if (command.type === "ReportRun") return conditionsIn(command);
   if (command.type === "ReportGates") return conditionsIn(command.outcome);
+  if (command.type === "ReportLocalGatesPassed") return conditionsIn(command);
   if (command.type === "ReportIntegration") return conditionsIn(command.outcome);
   return {};
 }
@@ -60,8 +64,16 @@ function reportWithoutConditions(command: StreamCommand): StreamCommand {
     return { ...command, outcome: { kind: "passed", ...(mendWent === undefined ? {} : { mendWent }) } };
   }
   if (command.type === "ReportGates" && command.outcome.kind === "failed") {
-    const { trunkUnder: _, ...outcome } = command.outcome;
+    const { trunkUnder: _, times: _times, ...outcome } = command.outcome;
     return { ...command, outcome };
+  }
+  if (command.type === "ReportGates" && command.outcome.kind === "could_not_run") {
+    const { times: _, ...outcome } = command.outcome;
+    return { ...command, outcome };
+  }
+  if (command.type === "ReportLocalGatesPassed") {
+    const { times: _, ...bare } = command;
+    return bare;
   }
   if (command.type === "ReportIntegration" && command.outcome.kind === "rebased") {
     return { ...command, outcome: { kind: "rebased", head: command.outcome.head } };
@@ -82,6 +94,8 @@ function nameOfEventWithConditions(event: StreamEvent): keyof typeof FIELDS_OF_E
     case "RequestCalledInvalid":
     case "GatesFailed":
     case "GatesAskedAgain":
+    case "GatesCouldNotRun":
+    case "ChecksAwaited":
     case "StreamRebased":
       return event.type;
     case "GatesPassed":
@@ -145,11 +159,14 @@ describe("the event of a run that ended, of gates that passed or refused, or of 
 });
 
 describe("a report that says none of the conditions", () => {
-  it("gives the same events but for them, and leaves the stream in the same state", async () => {
+  it("gives the same events but for them, leaves the stream in the same state, and asks for the same effects without the times", async () => {
     await forEveryTurnOfTheWalks(({ before, command, policy: decidedUnder, events, after }) => {
       const bare = apply(before, reportWithoutConditions(command), decidedUnder);
       expect(bare.events).toStrictEqual(events.map(eventWithoutConditions));
       expect(bare.after).toStrictEqual(after);
+      if ("times" in conditionsReportedBy(command)) {
+        expect(effectsAfter(before, bare.events)).toStrictEqual(effectsAfter(before, events));
+      }
     });
   });
 });

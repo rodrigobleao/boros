@@ -1,0 +1,21 @@
+{
+  "type": "ReportGates",
+  "ask": 5,
+  "outcome": {
+    "kind": "failed",
+    "gate": "tests",
+    "detail": "1 test failed: the price of an order",
+    "times": [
+      {
+        "gate": "install",
+        "tookMs": 2100,
+        "limitMs": 300000
+      },
+      {
+        "gate": "tests",
+        "tookMs": 166000,
+        "limitMs": 180000
+      }
+    ]
+  }
+}

@@ -4,6 +4,7 @@ import type { MarkLeft, PendingEffect } from "../../ports.ts";
 import { runUntilIdle } from "../../service/run.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "../../testing/requests.ts";
+import { timesOfFakeGates } from "../../testing/times-of-gates.ts";
 import { CandidateRefused } from "../candidate.ts";
 import { carryOutGates } from "../carry-out-gates.ts";
 
@@ -64,7 +65,12 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
 
     expect(await carryOutGates(app, TEST_PROJECT, other, OF_A_STEP)).toEqual({
       type: "ReportGates",
-      outcome: { kind: "passed", commit: FIRST_COMMIT_AFTER_THE_TRUNK, gates: ["tests"] },
+      outcome: {
+        kind: "passed",
+        commit: FIRST_COMMIT_AFTER_THE_TRUNK,
+        gates: ["tests"],
+        times: timesOfFakeGates("tests"),
+      },
     });
     expect(app.world.rounds).toHaveLength(1);
   });
