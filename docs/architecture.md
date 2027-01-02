@@ -152,6 +152,7 @@ The rows are the order of the folders, from the top.
 | 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
 | 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
+| 3    | `health`        | Whether boros is well: the five checks, and the one answer that they make together                |
 | 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
@@ -3574,6 +3575,25 @@ The file outlives the process, and a boros that starts leaves the instant of the
 When it cannot be written, that is told as a trouble and stops no work, and the next pass that ends well tries again.
 `readWhenLastPassEndedWell`, in `packages/cli/src/service/last-good-pass.ts`, is the one reader: it answers the instant, that there is none, or that the file cannot be read and why.
 
+One answer says whether boros is well, and `readHealthOfBoros`, in `packages/application/src/health/health-of-boros.ts`, is the one place that makes it, so whoever asks reads the same.
+It is `{ status, at, checks }`, and its shape is `HealthOfBorosSchema`.
+There are always these five checks, in this order, and the status of the whole is the worst of theirs:
+
+| Check             | What it reads                                                                      | Its limit in the policy                           | `warn`                                                                                                          | `fail`                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `the work`        | Whether a boros holds the data folder, and when a pass of its work last ended well | `health.passMinutes`                              | Never                                                                                                           | No boros is at work, no pass is known to have ended well, the last one is older than the limit, or one of the two cannot be read |
+| `the last backup` | The newest backup dated until now                                                  | `backup.everyHours`; passes when `keepCount` is 0 | There is none, it is as old as the limit and the hour between two looks together, or the backups cannot be read | Never                                                                                                                            |
+| `the disk`        | The free space of the volume of the data folder                                    | `disk.floorGigabytes`; passes when it is 0        | The space cannot be read                                                                                        | The space is under the floor                                                                                                     |
+| `the queue`       | The standing stops of the queues of the projects                                   | None                                              | The queue of a project is stopped                                                                               | The store cannot be read                                                                                                         |
+| `the version`     | How the commit of the last start in the store stands                               | None                                              | It is on trial, it did not prove itself and stays, its commit is not known, or how it stands cannot be read     | Never                                                                                                                            |
+
+`fail` means that boros does not work or cannot start work, and `warn` that something waits for its owner.
+A check says what was `seen`, what the owner can do in `advice` when it is not `pass`, and in `since` the instant it speaks of when there is one.
+These are sentences that boros wrote: they hold no path, nothing that a program printed and no key, so a reading that failed is said without why, and `boros doctor` shows the why.
+A reading that fails changes its own check alone, and the answer always comes.
+A backup is taken at a look, and `BACKUP_LOOK_EVERY_MS` is the pace of the looks for the taking and for the check alike, so a backup that only waits for the next look is not late, and one that is two intervals old always is.
+What only the machine knows comes through the port `VitalSigns`, which `packages/cli/src/service/vital-signs.ts` answers from the files of the data folder and the processes of the machine: it only reads, and is right from any process, also while no boros runs.
+
 Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the look for issues to read, the watch of the log, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
 The wait for a run, a round of gates or the checks at the remote is given up at once, since those outlive boros: nothing is recorded of it, no failure, no attempt and no trouble, and the next boros finds them and goes on from there.
 The last write of the open troubles is waited for too, after all of that and before the lock is freed.
@@ -3622,6 +3642,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - what is under way: `describeUnderWay`
 
 - what carries a run out: `describeVendorRuntime`
+
+- the vital signs of boros: `describeVitalSigns`
 
 - the store: `describeWorkStore`
 

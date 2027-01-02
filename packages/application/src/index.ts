@@ -62,12 +62,13 @@ export {
   type TrunkJudgement,
 } from "./gates/remote-checks.ts";
 export { type RefusalByChecks, tellUnnoticedChanges } from "./gates/unnoticed-changes.ts";
+export { type HealthOfBoros, HealthOfBorosSchema, readHealthOfBoros } from "./health/health-of-boros.ts";
 export { takeDailyReading } from "./improve/daily-reading.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";
 export * from "./installation/checkup.ts";
 export type { CodeOfBoros, PathsChangedInBoros } from "./installation/code-of-boros.ts";
-export { gigabytesIn } from "./installation/disk.ts";
+export { type Disk, gigabytesIn } from "./installation/disk.ts";
 export {
   composeRefusedUpdate,
   type InstallationRecord,
@@ -83,6 +84,7 @@ export {
 } from "./installation/installation.ts";
 export * from "./installation/kept-places.ts";
 export * from "./installation/settings-without-files.ts";
+export { BACKUP_LOOK_EVERY_MS, type VitalSigns } from "./installation/vital-signs.ts";
 export {
   type IssueFound,
   IssueFoundSchema,
@@ -155,7 +157,6 @@ export type {
   Clock,
   CodeMap,
   CodeMapRequest,
-  Disk,
   GateRequest,
   IdSource,
   MarkLeft,
@@ -206,14 +207,7 @@ export { isStopOffered } from "./recovery/ladder-end-answer.ts";
 export { type IssueAnswer, IssueAnswerSchema } from "./reports/issue-answer.ts";
 export { type Look, LookSchema } from "./reports/look.ts";
 export { type Notice, NoticeSchema } from "./reports/notice.ts";
-export {
-  type Quotas,
-  type QuotaWindow,
-  QuotaWindowSchema,
-  quotasOf,
-  type RuntimeQuota,
-  RuntimeQuotaSchema,
-} from "./reports/quota.ts";
+export * from "./reports/quota.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
 export type { WaitingForOwner } from "./reports/signal.ts";

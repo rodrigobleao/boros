@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKUP_LOOK_EVERY_MS } from "@boros/application";
 import { handClock, RecordedTroubles, TEST_POLICY, testApplication } from "@boros/application/testing";
 import { PolicySchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "../../constants.ts";
-import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "../daily-backups.ts";
+import { DailyBackups } from "../daily-backups.ts";
 
 const THE_LOOKS = "the looks for a backup of the database that is due";
 

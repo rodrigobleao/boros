@@ -126,6 +126,7 @@
     "packages/cli/src/service/tests/shelvings.test.ts",
     "packages/cli/src/scenarios/steer-scenario.test.ts",
     "packages/cli/src/service/tests/stuck.test.ts",
+    "packages/cli/src/service/tests/vital-signs-at-work.test.ts",
     "packages/cli/src/reports/tests/summary-scenario.test.ts",
     "packages/cli/src/scenarios/take-update-scenario.test.ts",
     "packages/cli/src/scenarios/trial-proof-scenario.test.ts",

@@ -139,6 +139,8 @@ export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.t
 export { TOO_LONG, WHY_TOO_LONG } from "./unreadable.ts";
 export { sayUrgency } from "./urgency.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
+export { FakeVitalSigns } from "./vital-signs.ts";
+export { describeVitalSigns, type VitalSignsUnderTest } from "./vital-signs-contract.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";
 export { zodSays } from "./zod-says.ts";

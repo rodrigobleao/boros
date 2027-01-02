@@ -3,9 +3,11 @@ import { IsolationSchema, type KnownPlacesOfRun, NO_PLACE_KNOWN } from "../agent
 import type { RemoteChecks } from "../gates/remote-checks.ts";
 import type { Examinable } from "../installation/checkup.ts";
 import type { CodeOfBoros } from "../installation/code-of-boros.ts";
+import type { Disk } from "../installation/disk.ts";
+import type { VitalSigns } from "../installation/vital-signs.ts";
 import type { TroublesOfBoros } from "../log/troubles.ts";
 import type { ChangeRecords } from "../merge/change-record.ts";
-import type { Application, Clock, Disk, IdSource, WorkStore } from "../ports.ts";
+import type { Application, Clock, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { Quotas } from "../reports/quota.ts";
 import type { Inbox } from "../service/inbox.ts";
@@ -21,6 +23,7 @@ import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 import { FakeRecords } from "./records.ts";
 import { FakeRehearsalTurns } from "./rehearsal-turns.ts";
 import { RecordedTroubles } from "./troubles.ts";
+import { FakeVitalSigns } from "./vital-signs.ts";
 import { FakeWorld } from "./world.ts";
 
 export type TestApplication = Application & {
@@ -58,6 +61,7 @@ export function testApplication(parts: {
   troubles?: TroublesOfBoros;
   quotas?: Quotas;
   disk?: Disk;
+  vitalSigns?: VitalSigns;
   rehearsalTurns?: FakeRehearsalTurns;
   codeOfBoros?: CodeOfBoros;
   knownPlaces?: KnownPlacesOfRun;
@@ -84,6 +88,7 @@ export function testApplication(parts: {
     quotas: parts.quotas ?? { read: async () => undefined },
     // Far more room than any floor, unless a test hands in a disk that it fills.
     disk: parts.disk ?? new FakeDisk(),
+    vitalSigns: parts.vitalSigns ?? new FakeVitalSigns(),
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",

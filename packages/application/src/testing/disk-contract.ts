@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Awaitable, Disk } from "../ports.ts";
+import type { Disk } from "../installation/disk.ts";
+import type { Awaitable } from "../ports.ts";
 
 export type DiskUnderTest = {
   readonly disk: Disk;

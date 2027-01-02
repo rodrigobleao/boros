@@ -49,21 +49,20 @@ The look:
 
 The answer, `GET /v1/status`, made by one function of the application that `boros status --check` also calls:
 
-- It answers `{ status, at, checks }`; a check is `{ name, status, seen }` and may carry `advice`, `since` and `streams`.
+- It answers `{ status, at, checks }`; a check is `{ name, status, seen }`, with `advice` when it is not `pass` and `since` when there is an instant to say.
 - `status` is `pass`, `warn` or `fail`; the whole is the worst of its checks.
-- `fail` is "boros is not working, or work could be lost"; `warn` is "something waits for the owner or is past its limit".
+- `fail` is "boros does not work or cannot start work"; `warn` is "something waits for its owner".
+- The function is `readHealthOfBoros`, in `packages/application/src/health/health-of-boros.ts`; its five checks and their limits are in `docs/architecture.md`, under "Dying at any moment".
 - It reads the store and this machine, and never a remote or a forge.
 - `/healthz` stays, and means only that the process answers.
 
-| Check                      | It reads                                                   | Not `pass` when                                            |
-| -------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |
-| `the store`                | Whether the log could be read for this answer              | `fail`: it could not                                       |
-| `the work`                 | The open trouble about the work of this boros              | `fail`: the last pass failed                               |
-| `troubles`                 | Every other open trouble, as `troubles-shown` keeps them   | `warn`: one is open                                        |
-| `streams past their state` | The functions of `report-attention.ts`, over every project | `warn`: a stream is at work for longer than a run may take |
-| `runs lost`                | The same                                                   | `warn`: a run started and never ended in the last day      |
-| `waiting for you`          | The cards whose phase is `yours`                           | `warn`: there is one                                       |
-| `the last backup`          | What `backup-by-itself` keeps of the newest backup         | `warn`: none is as new as the policy asks                  |
+| Check             | It reads                                                               | Not `pass` when                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `the work`        | Whether a boros holds the data folder, and when a pass last ended well | `fail`: no boros is at work, no such pass is known, it is older than `health.passMinutes`, or it cannot be read |
+| `the last backup` | The newest backup dated until now                                      | `warn`: none is there, it is past `backup.everyHours` and the look that takes a due one, or it cannot be read   |
+| `the disk`        | The free space, against `disk.floorGigabytes`                          | `fail`: it is under the floor; `warn`: it cannot be read                                                        |
+| `the queue`       | The standing stops of the queues of the projects                       | `warn`: the queue of a project is stopped; `fail`: the store cannot be read                                     |
+| `the version`     | How the commit that runs stands                                        | `warn`: it is on trial, it did not prove itself and stays, or it cannot be told                                 |
 
 The command line and the card:
 
@@ -78,7 +77,7 @@ The command line and the card:
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
 | The words of the answer            | `pass`, `warn`, `fail`; the look keeps `ok`, `wrong`, `absent` and gains `warn`                                                                            | The look says whether a part is as boros needs it, the answer says whether boros is well; the look's words are already answered by `GET /v1/checkup` | `packages/application/src/installation/checkup.ts:54`                      | Costly once a screen reads them                           |
 | How `--check` ends                 | 0, 4, 1; a refused order 3                                                                                                                                 | 2 already means a usage error, and 1 already means boros failed, which is what `fail` says                                                           | `packages/cli/src/constants.ts:24`                                         | Costly once scripts read them                             |
-| The limits of the checks           | A value of the policy where the policy has one, a named constant of the application with its reason where it has none; `#2071` adds no value to the policy | A new value of the policy is a change of the kernel and waits for the owner                                                                          | `packages/kernel/src/policy/policy.ts:192`; `AGENTS.md`, Values have names | Cheap: a constant moves into the policy in one small unit |
+| The limits of the checks           | Values of the policy: `health.passMinutes`, which `#2071` needed, `backup.everyHours` and `disk.floorGigabytes`; the pace of the looks is a named constant | Each of them is something that the owner may want to tune                                                                                            | `packages/kernel/src/policy/policy.ts:192`; `AGENTS.md`, Values have names | Cheap: a constant moves into the policy in one small unit |
 | The time a state allows            | `budgets.runMinutes` for a stream at work; no other state has a limit                                                                                      | It is the one limit of time the policy holds                                                                                                         | `packages/kernel/src/state/state.ts:202`                                   | Cheap                                                     |
 | The rule of a refusal              | By gate always, by rule where a form finds a name, the rest counted as unnamed                                                                             | The guards of the trunk do not print their name in one form                                                                                          | `tools/verify/src/finding.ts:9`; judgment                                  | Cheap                                                     |
 | Where a group of numbers lives     | A file of its own, and its printer out of `commands.ts`                                                                                                    | Thirteen units edit `report.ts` and eight edit `commands.ts`                                                                                         | `packages/application/src/reports/report-ladder.ts`                        | Cheap                                                     |
@@ -93,7 +92,7 @@ The command line and the card:
 - No number is a bound in a test: a test plants a case and reads the number.
 - `#2068` adds the readings by the writer's own model; it changes no rule of the review.
 - `#2007` cuts no log: the look warns of a service log that has grown, and the owner acts.
-- `#2071` adds no value to the policy and no part to the look.
+- `#2071` adds no part to the look; the one value it needed in the policy is `health.passMinutes`.
 - `#2072` edits the entry of `status` and the constants; the entry itself is `#2048`'s, in the note `command-line`.
 - The card, its phase and the kinds of problem are in the note `api`.
 
@@ -108,7 +107,7 @@ The command line and the card:
 
 - **What the streams already asked left.**
   The troubles, the backup, the floor of the disk and the session of a look are not in the trunk as this note is written.
-  `#2070` and `#2071` read that code first; a check whose source is not there is left out, and the answer says fewer than seven.
+  `#2070` reads that code first; a number whose source is not there is left out.
 - **How many refusals name no rule.**
   `#2069` counts it on the kept log and writes the share in its report.
   A form is added to the table only for a guard that the count shows.

@@ -1,11 +1,18 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Application, type Finding, ProjectConfigSchema } from "@boros/application";
+import {
+  type Application,
+  type Finding,
+  ProjectConfigSchema,
+  readHealthOfBoros,
+  recordStartOfBoros,
+} from "@boros/application";
 import { CommitIdSchema, InstantSchema, ProjectIdSchema } from "@boros/kernel";
 import { ClaudeQuota } from "@boros/runtime-claude";
 import { gitOutput } from "@boros/workspace-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openTrialOfUpdate } from "../../updates/update-trial.ts";
 import { compose, type Installation, withPartsOfServing } from "../compose.ts";
 
 const checkoutThatRuns = vi.hoisted(() => ({ folder: "" }));
@@ -18,6 +25,8 @@ vi.mock("../../updates/commit.ts", () => ({
 
 const FOLDER_WITH_NO_ROOM = process.platform === "linux" ? "/proc" : "/dev";
 const NOON = InstantSchema.parse(Date.UTC(2026, 11, 26, 12));
+
+const RUNNING = CommitIdSchema.parse("a".repeat(40));
 
 const shop = ProjectConfigSchema.parse({
   id: "shop",
@@ -148,6 +157,26 @@ describe("the disk of an installation", () => {
     rmSync(dataDir, { recursive: true });
     symlinkSync(FOLDER_WITH_NO_ROOM, dataDir);
     expect(await disk.freeBytes()).toBe(0);
+  });
+});
+
+describe("the vital signs of an installation", () => {
+  it("are those of its data folder, and say that no boros is at work while none is", async () => {
+    const app = composeUntilTestEnds();
+    await recordStartOfBoros(app, { version: "0.6.0", commit: RUNNING, at: NOON });
+    const limits = { proveWithinMinutes: 3, maxEndsBeforeProof: 0 };
+    openTrialOfUpdate(dataDir, { folder: "/boros", left: RUNNING, taken: RUNNING, limits, tablesOfLeft: 14 });
+    writeFileSync(join(dataDir, "last-good-pass.json"), JSON.stringify({ endedWellAt: NOON }));
+    const { status, checks } = await readHealthOfBoros(app);
+
+    expect(status).toBe("fail");
+    expect(checks).toMatchObject([
+      { name: "the work", status: "fail", since: NOON },
+      { name: "the last backup", status: "warn" },
+      { name: "the disk" },
+      { name: "the queue", status: "pass" },
+      { name: "the version", status: "warn", seen: expect.stringContaining("on trial") },
+    ]);
   });
 });
 

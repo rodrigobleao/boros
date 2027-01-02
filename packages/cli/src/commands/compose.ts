@@ -38,6 +38,7 @@ import { loadSettings, type Settings } from "../installation/settings.ts";
 import { keptFor, quotasFrom } from "../reports/quota.ts";
 import { DEFAULT_LISTEN } from "../service/serve.ts";
 import { thisMachine } from "../service/service.ts";
+import { vitalSignsIn } from "../service/vital-signs.ts";
 import { IDS } from "../shared/ids.ts";
 import { TroublesSaidOnce } from "../shared/troubles.ts";
 import { commitOf, THIS_BOROS } from "../updates/commit.ts";
@@ -209,6 +210,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
     quotas: keptFor(quotasFrom(), CLOCK),
     // The volume of the data folder holds the workspaces, the evidence and the database together.
     disk: new VolumeDisk(dataDir),
+    vitalSigns: vitalSignsIn(dataDir),
     skills: {
       plan: skill("plan"),
       implement: skill("implement"),

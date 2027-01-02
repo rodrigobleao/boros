@@ -8,8 +8,6 @@ import { backup, MANIFEST_FILE, ManifestSchema } from "./backup.ts";
 
 const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
 
-export const BACKUP_LOOK_EVERY_MS = MS_PER_HOUR;
-
 /** Before anything: no backup was taken, and none failed. */
 const NEVER = Number.NEGATIVE_INFINITY;
 

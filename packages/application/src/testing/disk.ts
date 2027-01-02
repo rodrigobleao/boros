@@ -1,5 +1,5 @@
 import { BYTES_PER_GIGABYTE, MAX_DISK_FLOOR_GIGABYTES } from "@boros/kernel";
-import type { Disk } from "../ports.ts";
+import type { Disk } from "../installation/disk.ts";
 
 /** More room than any floor that the policy allows, so a test that does not care never waits for the disk. */
 export const ROOMY_BYTES = (MAX_DISK_FLOOR_GIGABYTES + 1) * BYTES_PER_GIGABYTE;

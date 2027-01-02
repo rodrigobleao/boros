@@ -3,6 +3,10 @@ import { workOf } from "../agent/work.ts";
 import { saidBy, subjectThatMayWorkAgain } from "../log/troubles.ts";
 import type { Application, PendingEffect } from "../ports.ts";
 
+export interface Disk {
+  freeBytes(): Promise<number>;
+}
+
 /** What the troubles of the disk are about: the volume of the data folder, whatever the stream. */
 export const TROUBLE_SUBJECT_OF_THE_DISK = "the disk";
 

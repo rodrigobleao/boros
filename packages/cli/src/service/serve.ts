@@ -4,6 +4,7 @@ import { isIPv6 } from "node:net";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
 import {
   type Application,
+  BACKUP_LOOK_EVERY_MS,
   type Clock,
   Closing,
   giveUpLongWaitsOnClosing,
@@ -15,7 +16,7 @@ import {
 } from "@boros/application";
 import { type CommitId, InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
-import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "../backups/daily-backups.ts";
+import { DailyBackups } from "../backups/daily-backups.ts";
 import { EXIT_TO_RUN_TAKEN_UPDATE, VERSION } from "../constants.ts";
 import { type Paced, READING_EVERY_MS, Readings } from "../shared/readings.ts";
 import { findTrialThatHoldsVersion } from "../updates/held-version.ts";

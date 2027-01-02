@@ -26,7 +26,9 @@ import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
 import type { ForgeSilence, RemoteChecks, RoundsAtRemote } from "./gates/remote-checks.ts";
 import type { Examinable, IsolationAsInstalled } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
+import type { Disk } from "./installation/disk.ts";
 import type { InstallationKeeper } from "./installation/installation-keeper.ts";
+import type { VitalSigns } from "./installation/vital-signs.ts";
 import type { Cursor, PlacedEvent } from "./log/cursor.ts";
 import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
@@ -48,18 +50,6 @@ import type { OpenIssues } from "./service/open-issues.ts";
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
   now(): Instant;
-}
-
-/**
- * The free space of the volume that holds the data folder, as a port: the application asks for it
- * and never reads the machine by itself.
- */
-export interface Disk {
-  /**
-   * How many bytes of that volume boros may still write: a whole number, never negative. It reads,
-   * changes nothing, and may be asked again at any time. It fails when the reading fails.
-   */
-  freeBytes(): Promise<number>;
 }
 
 /**
@@ -425,6 +415,7 @@ export type Application = IsolationAsInstalled & {
   readonly quotas: Quotas;
   /** How much room is left on the disk of the data folder. */
   readonly disk: Disk;
+  readonly vitalSigns: VitalSigns;
   readonly skills: Skills;
   readonly knownPlaces: KnownPlacesOfRun;
   /** The parts of the installation that can look at themselves, in the order their findings are told. */
