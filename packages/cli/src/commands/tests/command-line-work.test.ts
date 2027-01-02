@@ -2,6 +2,7 @@ import { reportOn, summaryOver, WorkSummarySchema } from "@boros/application";
 import { finding } from "@boros/application/testing";
 import { MAX_SUMMARY_CHARS, RuntimeNameSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { TroublesSaidOnce } from "../../shared/troubles.ts";
 import { type Call, ENDED_WELL, SHOP, said, useCommandLineBench } from "../../testing/command-line-bench.ts";
 
 const benchOfTest = useCommandLineBench();
@@ -57,7 +58,20 @@ describe("boros stop", () => {
       stopAll: async () => ({ worker, jobs: 2 }),
     });
     expect(done).toEqual(ENDED_WELL);
-    expect(bench.calls).toStrictEqual([["stopAll", bench.dataDir], ...said(line)]);
+    const stopped = ["stopAll", bench.dataDir, expect.any(TroublesSaidOnce)];
+    expect(bench.calls).toStrictEqual([stopped, ...said(line)]);
+  });
+
+  it("says on the error output what the stop tells as a trouble, and still ends well", async () => {
+    const bench = benchOfTest();
+    const done = await bench.carryOut(["stop", ...bench.ofShop], {
+      stopAll: async (_dataDir, troubles) => {
+        troubles?.tell({ kind: "ended", about: "a folder" }, ["A folder was not removed."]);
+        return { worker: false, jobs: 1 };
+      },
+    });
+    expect(done).toEqual({ ...ENDED_WELL, errorOutput: "boros: A folder was not removed.\n" });
+    expect(bench.calls.slice(1)).toStrictEqual(said("stopped 1 under way"));
   });
 });
 

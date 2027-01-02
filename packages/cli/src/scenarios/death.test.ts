@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Application } from "@boros/application";
 import {
@@ -11,13 +11,19 @@ import {
   everyDeath,
   mortal,
 } from "@boros/application/testing";
+import { temporaryFolderOfJob } from "@boros/jobs";
+import { leaveFolderOfEndedJob } from "@boros/jobs/testing";
 import { PolicySchema } from "@boros/kernel";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, type Request, submit, work } from "../commands/commands.ts";
 import { compose } from "../commands/compose.ts";
-import { LOCK_FILE } from "../constants.ts";
+import { LOCK_FILE, RUNS_FOLDER } from "../constants.ts";
 import { installTestProject, requestOf, type TestInstallation } from "../testing/installation.ts";
+import {
+  listTemporaryFoldersOfJobs,
+  useTemporaryFolderInside,
+} from "../testing/temporary-folders-of-runs.ts";
 
 const STEPS_OF_BOOKS = 2;
 const CALLS_IN_A_FULL_RUN =
@@ -30,10 +36,22 @@ const books = requestOf(
 );
 
 let installed: TestInstallation;
+let temporary = "";
 beforeEach(async () => {
   installed = await installTestProject();
+  temporary = useTemporaryFolderInside(installed.folder);
 });
-afterEach(() => installed.remove());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  installed.remove();
+});
+
+function leaveTemporaryFolderOfEndedRun(): void {
+  const folderOfRun = join(installed.dataDir, RUNS_FOLDER, "books", "run-that-nobody-waits-for");
+  leaveFolderOfEndedJob(folderOfRun, "a start", 0);
+  mkdirSync(temporaryFolderOfJob(folderOfRun));
+  expect(listTemporaryFoldersOfJobs(temporary)).not.toEqual([]);
+}
 
 /** Submits the requests and works as the only process of the data folder, until there is nothing left or the process dies. */
 async function submitAndWork(app: Application, requests: readonly Request[]): Promise<void> {
@@ -53,6 +71,7 @@ async function workUntilDeath(death: Death, ...requests: Request[]): Promise<voi
   // The dead process never released its lock, and its process id is ours. The test removes the lock,
   // which is what the next process does when it finds the lock of a process that is gone.
   rmSync(join(installed.dataDir, LOCK_FILE), { force: true });
+  leaveTemporaryFolderOfEndedRun();
 }
 
 /** How many calls to the outside world the work on the requests makes, when the process lives through it. */
@@ -81,13 +100,14 @@ describe("with real git and a real database, the process dying at any call to th
     expect(await callsToDeliver(books)).toBe(CALLS_IN_A_FULL_RUN));
 
   it.each(everyDeath(CALLS_IN_A_FULL_RUN))(
-    "at call $atCall, $moment it took effect: a new process delivers the request once",
+    "at call $atCall, $moment it took effect: a new process delivers the request once, and leaves no temporary folder of a run",
     async (death) => {
       await workUntilDeath(death, books);
       const lines = await surviveAndFinish();
 
       const { repository } = installed.project;
       expect(lines).toEqual([expect.stringContaining("merged")]);
+      expect(listTemporaryFoldersOfJobs(temporary)).toEqual([]);
       expect(await subjectsOf(repository, "main")).toEqual([
         "Add the endpoint",
         "Add the book model",
@@ -132,10 +152,11 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
     expect(await callsToDeliver(left, right)).toBe(CALLS_WITH_A_REBASE));
 
   it.each(everyDeath(CALLS_WITH_A_REBASE))(
-    "at call $atCall, $moment it took effect: the trunk never takes what did not pass the gate again",
+    "at call $atCall, $moment it took effect: the trunk never takes what did not pass the gate again, and no temporary folder of a run is left",
     async (death) => {
       await workUntilDeath(death, left, right);
       const lines = await surviveAndFinish();
+      expect(listTemporaryFoldersOfJobs(temporary)).toEqual([]);
 
       // The two work at once from the same trunk, so either half may get there first. The other one
       // is rebased on top of it, fails the gate there, has no rung left, and must stay out.

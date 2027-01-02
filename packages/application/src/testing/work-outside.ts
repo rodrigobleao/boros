@@ -27,6 +27,11 @@ export class RunsInFlight {
   readonly temporaryFolders = new FakeTemporaryFolders();
   private readonly flights = new Map<string, RunInFlight>();
   private readonly reports = new Map<string, RunReport>();
+  private readonly processesLeft: FakeProcessesLeft;
+
+  constructor(processesLeft: FakeProcessesLeft) {
+    this.processesLeft = processesLeft;
+  }
 
   begin(run: EffectRef): RunInFlight {
     const { promise: ended, resolve: say, reject: kill } = Promise.withResolvers<RunEnding>();
@@ -56,6 +61,13 @@ export class RunsInFlight {
 
   async findReport(run: EffectRef): Promise<RunReport | undefined> {
     return (await this.flights.get(nameOfRun(run))?.report) ?? this.reports.get(nameOfRun(run));
+  }
+
+  endWhatAllWorkLeftBut(underWay: readonly Work[]): LeftByWork[] {
+    const left = this.processesLeft.endAfterAllWorkBut(underWay);
+    const stillRunning = this.processesLeft.listWorkThatLeftSomeRunning();
+    this.temporaryFolders.removeAllButThoseOf([...underWay, ...stillRunning]);
+    return left;
   }
 
   listRuns(): Work[] {
@@ -140,6 +152,10 @@ export class FakeProcessesLeft {
     const live = new Set(underWay.map(nameOfWork));
     this.left.filter((each) => !live.has(nameOfWork(each.work))).forEach(endUnlessItCannotBeEnded);
     return this.left.flatMap(tellWhatWasLeft);
+  }
+
+  listWorkThatLeftSomeRunning(): Work[] {
+    return this.left.flatMap(({ work, isRunning }) => (isRunning && work !== undefined ? [work] : []));
   }
 
   tellAfterWork(work: Work): LeftByWork[] {

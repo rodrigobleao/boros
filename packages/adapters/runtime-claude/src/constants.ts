@@ -74,6 +74,16 @@ export const MODEL_CREDENTIAL_VARIABLES = [
   MODEL_KEY_FILE_VARIABLE,
 ] as const;
 
+export const TEMPORARY_FOLDER_VARIABLE = "TMPDIR";
+
+// why: Claude Code does not hand its own TMPDIR to the commands that it holds in its sandbox; held by "tells Claude Code where to make the temporary folder of its commands, which do not get its own"
+const TEMPORARY_FOLDER_OF_COMMANDS_VARIABLE = "CLAUDE_CODE_TMPDIR";
+
+export const TEMPORARY_FOLDER_VARIABLES = [
+  TEMPORARY_FOLDER_VARIABLE,
+  TEMPORARY_FOLDER_OF_COMMANDS_VARIABLE,
+] as const;
+
 export const PASSED_ON = [
   "PATH",
   "HOME",
@@ -82,7 +92,6 @@ export const PASSED_ON = [
   "SHELL",
   "LANG",
   "LC_ALL",
-  "TMPDIR",
   "TERM",
   "ANTHROPIC_BASE_URL",
   "CLAUDE_CONFIG_DIR",

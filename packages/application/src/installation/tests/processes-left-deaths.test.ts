@@ -42,9 +42,10 @@ function worldThatADeadBorosLeft(): FakeWorld {
   const world = new FakeWorld();
   const { processesLeft } = world;
   const stray = workNamed("gates", stream, "round-that-goes-on");
+  const ended = workNamed("run", stream, "run-that-ended");
+  world.temporaryFolders.makeEmptyFor(ended.ref);
   world.left = [stray];
   const runsThatLostStarts = new Set<string>();
-  const ended = workNamed("run", stream, "run-that-ended");
   processesLeft.loseStart(ended, exitedWith(EXIT_CODE_OF_THE_ENDED_JOB), LEFT_BY_AN_ENDED_JOB);
   processesLeft.leave(stray, LEFT_BY_THE_STRAY);
   world.onRun = ({ run }) => {
@@ -120,7 +121,7 @@ describe("the process dying while boros ends what jobs left as it starts, and wh
   });
 
   it.each(everyDeath(CALLS))(
-    "at call $atCall, $moment it took effect: the stream ends as one that lived, told once of each start and of each loss, also when boros starts a third time",
+    "at call $atCall, $moment it took effect: the stream ends as one that lived, told once of each start and of each loss, and no temporary folder of a run is left, also when boros starts a third time",
     async (death) => {
       const parts = await partsWithStreamPlanned();
       const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
@@ -131,6 +132,7 @@ describe("the process dying while boros ends what jobs left as it starts, and wh
         const survivor = testApplication({ ...parts, ids: sequentialIds(start) });
         await startBoros(survivor);
         expect(await whatHistorySays(survivor)).toEqual(WHOLE_LIFE);
+        expect(parts.world.temporaryFolders.listFolders()).toEqual([]);
       }
     },
   );

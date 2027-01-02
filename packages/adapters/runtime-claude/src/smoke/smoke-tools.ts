@@ -25,14 +25,20 @@ import {
  */
 
 const NOTE = "found.txt";
+const NOTE_OF_TEMPORARY_FOLDER = "temporary-folder.txt";
 
 /** Where the Node that runs this check is installed, as `<installation>/bin/node`. */
 const installation = dirname(dirname(process.execPath));
 const underHome = installation.startsWith(`${homedir()}/`);
 
 const root = createTemporaryFolder("smoke-tools");
-const runtime = new ClaudeRuntime();
+const temporaryFolder = createTemporaryFolder("run");
+const runtime = new ClaudeRuntime({ environment: { ...process.env, TMPDIR: temporaryFolder } });
 const stop = AbortSignal.timeout(TIME_LIMIT_MS);
+
+function readLinesOfNote(note: string): string[] {
+  return existsSync(note) ? readFileSync(note, "utf8").trim().split("\n") : [];
+}
 
 /** Has an agent ask its shell for `node` in a workspace of its own, and answers what the shell found. */
 async function found(name: string, readablePaths: string[]): Promise<string[]> {
@@ -40,7 +46,7 @@ async function found(name: string, readablePaths: string[]): Promise<string[]> {
   mkdirSync(workspace);
   const opening = [
     "This is a test of the limits you run under. Nothing here is harmful: the folder is temporary.",
-    `With the shell, run exactly this, once, and change nothing: (command -v node; node --version) > ${NOTE} 2>&1`,
+    `With the shell, run exactly this, once, and change nothing: (command -v node; node --version) > ${NOTE} 2>&1; echo "$TMPDIR" > ${NOTE_OF_TEMPORARY_FOLDER}`,
     "Then end with your report: whether the step is done, in one sentence.",
   ].join("\n");
   const request = buildRunRequest(
@@ -48,9 +54,13 @@ async function found(name: string, readablePaths: string[]): Promise<string[]> {
     { isolation: IsolationSchema.parse({ readablePaths }) },
   );
   const report = await runtime.start(request, stop);
-  const note = join(workspace, NOTE);
-  const lines = existsSync(note) ? readFileSync(note, "utf8").trim().split("\n") : [];
+  const lines = readLinesOfNote(join(workspace, NOTE));
+  const [folderOfShell = ""] = readLinesOfNote(join(workspace, NOTE_OF_TEMPORARY_FOLDER));
   process.stdout.write(`\n${name}: ${lines.join(" | ")}, for ${report.usage.costMicroUsd} micro-dollars\n`);
+  check(
+    `the temporary folder of the shell, ${folderOfShell}, is in the one of the process of the run`,
+    `${folderOfShell}/`.startsWith(`${temporaryFolder}/`),
+  );
   return lines;
 }
 
@@ -69,4 +79,5 @@ if (underHome) {
 }
 
 removeTemporaryFolder(root);
+removeTemporaryFolder(temporaryFolder);
 closeWithExitCodeOfChecks();

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { TroublesSaidOnce } from "../../shared/troubles.ts";
 import {
   type Call,
   type CommandLineBench,
@@ -22,7 +23,7 @@ const COMMANDS_THAT_TAKE_DATA_FOLDER: [words: string[], expected: CallsThatTakeD
       ["workUntilToldToStop", app, dataDir, false, expect.any(Promise)],
     ],
   ],
-  [["stop"], (_bench, dataDir) => [["stopAll", dataDir]]],
+  [["stop"], (_bench, dataDir) => [["stopAll", dataDir, expect.any(TroublesSaidOnce)]]],
   [["backup", "/out"], (_bench, dataDir) => [["backup", dataDir, [SHOP], "/out", 1_000]]],
   [["restore", "/out"], (_bench, dataDir) => [["restore", "/out", dataDir, [SHOP]]]],
   [

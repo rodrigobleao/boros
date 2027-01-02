@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -18,7 +18,7 @@ import {
   type WayToLoseStart,
 } from "@boros/application/testing";
 import type { GateOptions } from "@boros/gates-command";
-import { type ExecSpec, inspectJob, nodeJob, startJob, startOf } from "@boros/jobs";
+import { type ExecSpec, inspectJob, nodeJob, startJob, startOf, temporaryFolderOfJob } from "@boros/jobs";
 import {
   makeEndingsUnreadable,
   pidWrittenIn,
@@ -234,6 +234,10 @@ export class WorkLeftRunning {
       await killLeaderOfJob(folder);
     }
     return left;
+  }
+
+  hasTemporaryFolder(run: Work): boolean {
+    return existsSync(temporaryFolderOfJob(this.folderOfJob(run)));
   }
 
   async endWhatIsStillRunning(): Promise<void> {

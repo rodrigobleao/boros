@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Troubles } from "@boros/application";
 import { foldersOfJobsUnderWay, reapJob } from "@boros/jobs";
 import { MS_PER_SECOND } from "@boros/kernel";
+import { removeTemporaryFoldersOfEndedRuns } from "@boros/runtime-process";
 import { EVIDENCE_FOLDER, RUNS_FOLDER } from "../constants.ts";
 import { type Holder, workingIn } from "./instance-lock.ts";
 
@@ -62,12 +64,12 @@ export type Stopped = {
  * gate it started. Nothing that was recorded is lost. The effects stay pending, and the next `run`
  * carries them out again.
  */
-export async function stopAll(dataDir: string): Promise<Stopped> {
+export async function stopAll(dataDir: string, troubles?: Troubles): Promise<Stopped> {
   const worker = await stopWorker(dataDir);
-  const folders = [
-    ...(await foldersOfJobsUnderWay(join(dataDir, RUNS_FOLDER), RUN_DEPTH)),
-    ...(await foldersOfJobsUnderWay(join(dataDir, EVIDENCE_FOLDER), GATE_DEPTH)),
-  ];
-  for (const folder of folders) await reapJob(folder);
-  return { worker, jobs: folders.length };
+  const runsDir = join(dataDir, RUNS_FOLDER);
+  const runs = await foldersOfJobsUnderWay(runsDir, RUN_DEPTH);
+  const gates = await foldersOfJobsUnderWay(join(dataDir, EVIDENCE_FOLDER), GATE_DEPTH);
+  for (const folder of [...runs, ...gates]) await reapJob(folder);
+  await removeTemporaryFoldersOfEndedRuns(runsDir, runs, troubles);
+  return { worker, jobs: runs.length + gates.length };
 }

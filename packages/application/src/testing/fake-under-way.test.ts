@@ -76,6 +76,7 @@ describeUnderWay("the world in memory", () => {
     },
     async startThatLeavesProcess(work) {
       world.left.push(work);
+      if (work.kind === "run") world.temporaryFolders.makeEmptyFor(work.ref);
       const left = world.processesLeft.leave(work);
       leftBy.set(work, left);
       return processOf(left);
@@ -113,5 +114,7 @@ describeUnderWay("the world in memory", () => {
       await world.runRound(roundNamedBy(round, TWO_GATES.toReversed()));
     },
     leaveUnderNamesOfNoStream: async () => [processOf(world.processesLeft.leave(undefined))],
+    hasTemporaryFolder: ({ ref }) =>
+      world.temporaryFolders.namesIn(world.temporaryFolders.folderOf(ref)) !== undefined,
   };
 });

@@ -24,6 +24,7 @@ export type WorkThatLeavesProcesses = {
   leaveFromTwoGatesAndProbe(round: Work): Promise<void>;
   askRoundForOtherGates(round: Work): Promise<void>;
   leaveUnderNamesOfNoStream(): Promise<ProcessLeftRunning[]>;
+  hasTemporaryFolder(run: Work): boolean;
 };
 
 type Bench = {
@@ -195,6 +196,43 @@ function describeLostStartsOfOneKind(name: string, kind: Work["kind"], { world, 
   });
 }
 
+function describeTemporaryFoldersLeft({ world, work }: Bench): void {
+  it("takes away the temporary folder of a run that was killed with nobody waiting, and answers the same when a boros that starts again is asked", async () => {
+    const bench = await world();
+    const over = work("run");
+    await leaveAndKill(bench, over);
+    expect(bench.hasTemporaryFolder(over)).toBe(true);
+
+    const told = await (await bench.again()).endProcessesLeftByEndedWork();
+    expect(bench.hasTemporaryFolder(over)).toBe(false);
+    expect(await (await bench.again()).endProcessesLeftByEndedWork()).toEqual(told);
+    expect(bench.hasTemporaryFolder(over)).toBe(false);
+  });
+
+  it("leaves the temporary folder of a run under way, and takes it away once that run ended", async () => {
+    const bench = await world();
+    const live = work("run");
+    await bench.startThatLeavesProcess(live);
+    await bench.underWay.endProcessesLeftByEndedWork();
+    expect(bench.hasTemporaryFolder(live)).toBe(true);
+
+    await bench.killWithNobodyWaiting(live);
+    await bench.underWay.endProcessesLeftByEndedWork();
+    expect(bench.hasTemporaryFolder(live)).toBe(false);
+  });
+
+  it("leaves the temporary folder of a run whose processes could not be ended, and takes away that of another", async () => {
+    const bench = await world();
+    const over = work("run");
+    const refused = work("run");
+    for (const each of [refused, over]) await leaveAndKill(bench, each);
+    await bench.makeImpossibleToEnd(refused);
+
+    await bench.underWay.endProcessesLeftByEndedWork();
+    expect([refused, over].map((run) => bench.hasTemporaryFolder(run))).toEqual([true, false]);
+  });
+}
+
 export function describeWhatEndedWorkLeft(bench: Bench): void {
   const { world, work } = bench;
 
@@ -203,6 +241,7 @@ export function describeWhatEndedWorkLeft(bench: Bench): void {
       describeWhatOneKindLeft(name, kind, bench);
       describeLostStartsOfOneKind(name, kind, bench);
     }
+    describeTemporaryFoldersLeft(bench);
 
     it("answers nothing for work that left nothing, or that never existed", async () => {
       const { underWay, start } = await world();

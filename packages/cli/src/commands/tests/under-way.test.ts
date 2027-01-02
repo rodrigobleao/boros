@@ -7,6 +7,7 @@ import { describeUnderWay, runRequest } from "@boros/application/testing";
 import { afterAll, afterEach, vi } from "vitest";
 import { adaptersOverFolder } from "../../testing/adapters-over-folder.ts";
 import { COUNT_FILE_VARIABLE } from "../../testing/count-file-variable.ts";
+import { useTemporaryFolderInside } from "../../testing/temporary-folders-of-runs.ts";
 import { WorkLeftRunning } from "../../testing/work-left-running.ts";
 import { underWayOf } from "../compose.ts";
 
@@ -14,7 +15,11 @@ import { underWayOf } from "../compose.ts";
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const root = mkdtempSync(join(tmpdir(), "boros-under-way-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+useTemporaryFolderInside(root);
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
 
 const POLL_MS = 50;
 /** Enough looks for a cold start of Node, many times over. */
@@ -118,5 +123,6 @@ describeUnderWay("the runs in processes and the gates as commands, as the cli wi
     leaveFromTwoGatesAndProbe: (round) => left.leaveFromTwoGatesAndProbe(round),
     askRoundForOtherGates: (round) => left.askRoundForOtherGates(round),
     leaveUnderNamesOfNoStream: () => left.leaveUnderNamesOfNoStream(),
+    hasTemporaryFolder: (run) => left.hasTemporaryFolder(run),
   };
 });

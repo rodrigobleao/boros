@@ -12,6 +12,8 @@ import {
   MODEL_CREDENTIAL_VARIABLES,
   MODEL_KEY_FILE_VARIABLE,
   PASSED_ON,
+  TEMPORARY_FOLDER_VARIABLE,
+  TEMPORARY_FOLDER_VARIABLES,
   TOOLS,
   WEB_TOOLS,
   WORKSPACE_LINK,
@@ -122,13 +124,23 @@ function variablesOfProjectButMarks({ environment }: RunRequest): Record<string,
   return others;
 }
 
+function variablesOfTemporaryFolder({ environment }: SessionParts): Record<string, string> {
+  const folder = environment[TEMPORARY_FOLDER_VARIABLE];
+  if (folder === undefined || folder === "") return {};
+  return Object.fromEntries(TEMPORARY_FOLDER_VARIABLES.map((name) => [name, folder]));
+}
+
 function variablesFor(request: RunRequest, parts: SessionParts): Record<string, string> {
   switch (request.access) {
     case "write":
     case "read":
-      return { ...environmentFor(parts.environment), ...variablesOfProjectButMarks(request) };
+      return {
+        ...environmentFor(parts.environment),
+        ...variablesOfProjectButMarks(request),
+        ...variablesOfTemporaryFolder(parts),
+      };
     case "web":
-      return environmentFor(parts.environment);
+      return { ...environmentFor(parts.environment), ...variablesOfTemporaryFolder(parts) };
   }
 }
 

@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve } from "node:path";
 import {
   type AgentRuntime,
   describeLossInFolder,
@@ -18,6 +18,8 @@ import {
   endJobForNow,
   endProcessesLeftByEndedJobs,
   findLastStartIfLost,
+  foldersAtDepth,
+  foldersIn,
   foldersOfJobsUnderWay,
   isEndOfOutputCut,
   type JobCommand,
@@ -29,13 +31,14 @@ import {
   stopJob,
   waitForJob,
 } from "@boros/jobs";
-import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
+import type { StreamId } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { findSessionKeptInFolder, forgetSessionKeptInFolder } from "./kept-session.ts";
-import { writeRequestAllAtOnce } from "./run-folder.ts";
+import { runsNamedByFolder, writeRequestAllAtOnce } from "./run-folder.ts";
 import {
   type FolderOfRun,
   removeTemporaryFolderOfEndedRun,
+  removeTemporaryFoldersOfEndedRuns,
   startRunInOwnTemporaryFolder,
 } from "./temporary-folder-of-run.ts";
 
@@ -127,16 +130,9 @@ export class ProcessRuntime implements AgentRuntime {
     await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
   }
 
-  private runsNamedByFolder(folder: string): EffectRef[] {
-    const [streamName, runName] = relative(this.runsDir, folder).split(sep);
-    const stream = StreamIdSchema.safeParse(streamName);
-    const id = EffectIdSchema.safeParse(runName);
-    return stream.success && id.success ? [{ stream: stream.data, id: id.data }] : [];
-  }
-
   private async listRunsUnderWayUnder(folder: string, depth: number): Promise<EffectRef[]> {
     const folders = await foldersOfJobsUnderWay(folder, depth);
-    return folders.flatMap((each) => this.runsNamedByFolder(each));
+    return folders.flatMap((each) => runsNamedByFolder(this.runsDir, each));
   }
 
   async underWay(): Promise<EffectRef[]> {
@@ -156,11 +152,23 @@ export class ProcessRuntime implements AgentRuntime {
       left.kind === "ended"
         ? { kind: left.kind, count: left.count }
         : { kind: left.kind, lost: readLostStart(left.lost) };
-    return this.runsNamedByFolder(folder).map((ref) => ({ ...fact, work: { kind: "run", ref }, start }));
+    return runsNamedByFolder(this.runsDir, folder).map((ref) => ({
+      ...fact,
+      work: { kind: "run", ref },
+      start,
+    }));
+  }
+
+  private listFoldersNotToldAsFailed(left: readonly LeftByEndedJob[]): string[] {
+    const failed = new Set(left.flatMap(({ kind, folder }) => (kind === "failed" ? [folder] : [])));
+    const foldersInside = (folder: string) => (failed.has(folder) ? [] : foldersIn(folder));
+    return foldersAtDepth(this.runsDir, RUN_DEPTH, foldersInside).filter((folder) => !failed.has(folder));
   }
 
   async endProcessesLeftByEndedRuns(): Promise<LeftByWork[]> {
     const left = await endProcessesLeftByEndedJobs(this.runsDir, RUN_DEPTH);
+    const folders = this.listFoldersNotToldAsFailed(left);
+    await removeTemporaryFoldersOfEndedRuns(this.runsDir, folders, this.troubles);
     return left.flatMap((each) => this.tellWhatRunLeft(each));
   }
 

@@ -644,6 +644,7 @@ Both answer each start that had processes ended, now or before, with its work, a
 From the same folders both answer each start that was lost too, named by the same text, with how it ended and what else its folder keeps of it, so no second walk over the folders is needed.
 Asked again, also by a boros that starts later, they answer the same.
 Work under way is left alone, with everything it started.
+The first also takes away the temporary folder of each run that is over, once the processes of that run are gone, and leaves the one of a run whose processes could not be ended.
 A boros that starts asks the first, and asks the second after each effect that it carried out, whether the effect answered or failed, for every run and round of gates that the effect started, the setup of a run and the round that tries a short mend included (`processes-left.ts`).
 What could not be ended is said as a trouble, stops neither the start of boros nor any stream, and is tried again at the next start.
 
@@ -2533,6 +2534,7 @@ There are three orders, on the command line and in the API.
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later either.
 A boros that starts ends whatever no pending effect waits for, and the work of a stream that was told to stop or to give its place (`stopStrays`).
 It then ends what jobs that are over left running, the ones it just ended included, before it does any other work, and `boros history` says how many processes there were.
+With them go the temporary folders of the runs that are over, as "A run" says.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
@@ -2745,9 +2747,15 @@ No event says which notes a run was given: the brief kept in the folder of the r
   It is made, named and looked at as the one of a gate that nothing holds, from the path of the folder of the run, so no other run, stream or data folder has it.
   It is made empty right before the process starts, once all that an earlier start left running has ended, so a run that was lost and is started again finds it empty, and one that is still under way when boros looks for it again keeps it as it is.
   It is taken away after the processes of the run are gone and before `start` or `resume` answers or fails, however the run ended: answered, failed, past its time limit, lost without a report, or with a report that cannot be read.
-  It is gone too once `stop` or `endForNow` answers, so what a boros that died left of it goes with the next of these four that is asked about that run.
+  It is gone too once `stop` or `endForNow` answers.
+  What a boros that died left of it goes with the next of these four that is asked about that run, or when the next boros starts and ends what work that is over left running, whichever comes first.
+  That start looks only at the names that the runs of its data folder give, one by one, and lists nothing of the temporary folder of the machine, where the folders of other programs are.
+  It asks about the processes of a run only when the temporary folder of that run is there, since a data folder keeps the folders of thousands of ended runs, and it leaves the one of a run under way as it is.
+  The one of a run whose processes could not be ended, or whose folder could not be read, stays until a later start, since something may still write there.
+  `boros stop` ends runs without this adapter, and takes away the temporary folders of the runs it ended once all the work under way is ended.
   A link, a file or a folder of another user that has its name keeps the run from starting, with an error that names the path, and is left as it is and not followed.
-  A folder that cannot be taken away is told as a trouble and fails nothing: the report is still answered, and a stop still ends the run.
+  A folder that cannot be taken away is told as a trouble and fails nothing: the report is still answered, a stop still ends the run, and a boros that starts, or `boros stop`, still takes away the others and goes on.
+  `boros stop` says that trouble on its error output and ends well.
 
 - A run or a round of gates that is under way is ended in one of two ways, both of the port `UnderWay`, and each with everything that it started.
   `stop` is for good: it leaves a mark, a run is given a moment to say what it consumed, and what has that mark never starts again under that name.
@@ -2835,7 +2843,10 @@ So the run that goes on in it is charged what the lost start consumed too, once,
 
 ## What a run may touch
 
-An agent writes only in its workspace and in the folders the policy adds.
+An agent writes only in its workspace, in the temporary folder of its run and in the folders the policy adds.
+The commands of a run write their temporary files in that folder, which "A run" tells of, whatever the project or the machine sets.
+Claude Code is told of it twice: `TMPDIR` names it for the session itself, and `CLAUDE_CODE_TMPDIR` for the commands, which the session does not hand its own `TMPDIR`: Claude Code makes a folder for them in the one that this variable names, and would else make it in `/tmp`, where every run of the machine shares it.
+The isolation opens nothing for that, and a session that another run picks up gets the folder of the run that goes on.
 A policy may not add the home of the user or a folder that holds it, nor a folder that is, holds or lies in a path that the isolation denies to read or protects, the repositories of the projects that boros serves included.
 Such a policy is refused when it is read, whether by a boros that starts or by `boros doctor`, with a message that names the folder and the home or the path that it would open.
 Names are compared there, with `~` read as the home and `..` as the folder above, and a relative name is read both from the folder where boros was started and from a workspace, as the sandbox reads it.

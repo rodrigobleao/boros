@@ -7,6 +7,7 @@ import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "@boros/runtime-process";
 import { COUNT_FILE_VARIABLE } from "./count-file-variable.ts";
 import { EXIT_CODE_OF_RUN_VARIABLE, OWN_PID_FILE_VARIABLE, WORDS_OF_RUN_VARIABLE } from "./loss-variables.ts";
+import { OUTLIVES_BOROS_VARIABLE } from "./outlives-boros-variable.ts";
 import { PID_FILE_VARIABLE } from "./pid-file-variable.ts";
 
 /**
@@ -30,6 +31,7 @@ function printWordsAndExitIfAsked(environment: Readonly<Record<string, string>>)
 
 const lasting: VendorRuntime = {
   async start({ environment }, stop) {
+    if (environment[OUTLIVES_BOROS_VARIABLE] !== undefined) process.kill(process.ppid, "SIGKILL");
     const countFile = environment[COUNT_FILE_VARIABLE];
     if (countFile !== undefined) {
       appendFileSync(countFile, "x");

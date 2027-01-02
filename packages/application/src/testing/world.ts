@@ -112,7 +112,7 @@ export class FakeWorld
   readonly answered = new RememberedGates(this.processesLeft);
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
-  private readonly inFlight = new RunsInFlight();
+  private readonly inFlight = new RunsInFlight(this.processesLeft);
   readonly temporaryFolders = this.inFlight.temporaryFolders;
 
   static readonly commit = MemoryRepository.idOf;
@@ -227,7 +227,7 @@ export class FakeWorld
   list: UnderWay["list"] = async () =>
     [this.inFlight.listRuns(), this.answered.underWay.listRounds(), this.left].flat();
   listRunsUnderWayOfStream = pickRunsOfStreamFromList;
-  endProcessesLeftByEndedWork = async () => this.processesLeft.endAfterAllWorkBut(await this.list());
+  endProcessesLeftByEndedWork = async () => this.inFlight.endWhatAllWorkLeftBut(await this.list());
   processesEndedAfterWork = async (work: Work) => this.processesLeft.tellAfterWork(work);
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     return this.onSession(request) ?? this.endingByPurpose(request);

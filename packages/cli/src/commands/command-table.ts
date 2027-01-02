@@ -22,6 +22,7 @@ import { quotaLines } from "../reports/quota.ts";
 import { summaryLines } from "../reports/summary.ts";
 import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } from "../service/serve.ts";
 import type { service, thisMachine } from "../service/service.ts";
+import { TroublesSaidOnce } from "../shared/troubles.ts";
 import type { commitOf } from "../updates/commit.ts";
 import type { putRuntimeBack } from "../updates/put-back.ts";
 import {
@@ -231,9 +232,9 @@ const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
     status: carriedOutWhileVersionIsHeld(async ({ project, opening, parts, say }) => {
       return sayEachLine(say, await parts.status(opening.open(), project));
     }),
-    stop: carriedOutWhileVersionIsHeld(async ({ asked, opening, parts, say }) => {
+    stop: carriedOutWhileVersionIsHeld(async ({ asked, opening, parts, say, complain }) => {
       opening.check();
-      const { worker, jobs } = await parts.stopAll(asked.dataDir);
+      const { worker, jobs } = await parts.stopAll(asked.dataDir, new TroublesSaidOnce(complain));
       say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
       return EXIT_OK;
     }),
