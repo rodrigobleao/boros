@@ -152,25 +152,26 @@ The rows are the order of the folders, from the top.
 | 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
 | 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
-| 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
-| 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
-| 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
-| 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
-| 4    | `queue`         | What a stopped queue of a project needs, the taking up of effects, and the putting of a batch     |
-| 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
-| 4    | `review`        | The run that reviews a change: its brief and its use case                                         |
-| 4    | `runs`          | The run that carries out a step: how its workspace is opened, its answer and its use case         |
-| 5    | `gates`         | The rounds of gates, the checks at the remote, and what each of them refused                      |
-| 6    | `sending`       | The round of remote checks that goes to the forge: its line, its turn, and what the log says      |
-| 7    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
-| 7    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, what ended work left behind |
-| 7    | `merge`         | The way into the trunk: the seal, the line of streams, the joining of a clash, the change record  |
-| 7    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
-| 8    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
-| 9    | `orders`        | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
-| 10   | `log`           | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
-| 10   | `project`       | The project file: its schema and its defaults                                                     |
-| 10   | `shared`        | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
+| 3    | `places`        | What an urgent stream takes its place by: the sessions to end, how one ends, the work outside     |
+| 4    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
+| 4    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
+| 4    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
+| 5    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
+| 5    | `queue`         | What a stopped queue of a project needs, the taking up of effects, and the putting of a batch     |
+| 5    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
+| 5    | `review`        | The run that reviews a change: its brief and its use case                                         |
+| 5    | `runs`          | The run that carries out a step: how its workspace is opened, its answer and its use case         |
+| 6    | `gates`         | The rounds of gates, the checks at the remote, and what each of them refused                      |
+| 7    | `sending`       | The round of remote checks that goes to the forge: its line, its turn, and what the log says      |
+| 8    | `briefs`        | The brief of a step, and the passages that several briefs share                                   |
+| 8    | `installation`  | The checkup, the disk, the places, the code and the updates of boros, what ended work left behind |
+| 8    | `merge`         | The way into the trunk: the seal, the line of streams, the joining of a clash, the change record  |
+| 8    | `requests`      | What is asked of boros: opening a request, naming another stream, the interview, the research     |
+| 9    | `agent`         | How any agent is asked: a run, its isolation, its fetches, its times; the waits that are given up |
+| 10   | `orders`        | The orders to drain and to pause: what is kept, what one holds back, and the notice of its end    |
+| 11   | `log`           | The log of a stream, its history, the names of streams, the troubles, the notices beside the work |
+| 11   | `project`       | The project file: its schema and its defaults                                                     |
+| 11   | `shared`        | Small helpers of no subject: text, the median, the last days, the lines that hold a key           |
 | none | `scenarios`     | Tests that drive several subjects together                                                        |
 | none | `testing`       | The world in memory, the suites of the ports, and what else helps tests                           |
 
@@ -925,7 +926,21 @@ Who holds a place, who waits for one, who may start and which sessions to end ar
   With none to end it names none, and the urgent stream takes the first place to be left.
 - When fewer places are open than streams are at work, a place on its way serves an urgent stream only if the streams that keep theirs are then fewer than the open places, so the rule names more sessions while the ones told have not ended, and in all only as many as free a place for each urgent stream.
 - The caller says of each stream whether it is urgent, in `isUrgent`, and when its session began, in `sessionBeganAt`; one of which it says nothing is not urgent.
-  No caller says so yet and none asks which session to end, so the places are given out as they were before there was urgency.
+  The work loop says both, and asks at each pass which sessions to end, as told next; with no urgent stream nothing is said and the places are given out as they were before there was urgency.
+
+Each pass of the work tells the scheduler which streams are urgent, from the one reading that "Stopping a stream, and taking it up again" describes, and when each session under way began, which is the instant of the event of its log that asked for it (`tellSchedulerWhoIsUrgent`, in `packages/application/src/places/sessions-to-end.ts`).
+The starts, the effects to carry out and the next wake all ask the scheduler with that same reading.
+Each stream the pass starts is told the holds that the scheduler saw, so it starts on the route that the scheduler found free: its own, or the one that its role names while its own is held (`giveOutPlacesOfPass`, in `packages/application/src/service/give-out-places.ts`).
+
+- The pass hands each session that the scheduler names to `endSessionForItsPlace`, as the system and for the project of that stream, and does not wait for it: the other work goes on, and the next look comes when the session ended.
+  Until then its stream still wants its place, so the urgent one starts, or goes on with its mend, its review or its gates, only once that place is free.
+- No session is ended while the disk is short or once boros began to close, nor for an urgent stream that waits for a hold, a drain, a pause, a stopped queue, a stream it comes after, its turn in the line or the next try of its work.
+- An urgent stream that is parked, cancelled or no longer urgent while a session is being ended leaves the place to the usual order, and the stream that gave it goes on in it.
+- An order that could not be recorded, or a session that could not be ended, is told as a trouble and tried again at the next pass.
+  The failure brings no pass by itself, so boros does not spin on it: the next wake is at most a minute away while a session is still to be ended.
+- A session, a setup or a round of gates that outlived the boros that started it counts as under way for the next one, so its place is not given away.
+  Only the work outside tells it, and a pass lists that work only while a stream is urgent, once, and again at each pass while some of it is carried out by nobody; such work brings a look a minute later too.
+  It is listed while no transaction is open: a pass that needs the list leaves its transaction with nothing recorded, lists, and reads the store again (`packages/application/src/places/work-left-outside.ts`).
 
 Such a stream is still unfinished for everything else: `boros status` counts it as under way, `boros summary` tells it neither as merged nor as stopped, `boros cancel` stops it, and it keeps its turn in the order of the streams.
 A caller may tell the scheduler how many places are open; when none does, as today, they are as many as `maxConcurrentStreams`.
@@ -1664,7 +1679,7 @@ Under a pause nothing of the project goes on, whatever a drain of the other scop
 
 - **What wakes the work.**
   Nothing that a pause holds does: not a next try, a revisit, a hold that ends, a rehearsal or a short disk.
-  The end of a hold that only a paused stream knows wakes the work when a stream of another project may start then, by `packages/application/src/service/next-release.ts`.
+  The end of a hold that only a paused stream knows wakes the work when a stream of another project may start then, or may have a session ended for it, by `packages/application/src/service/next-release.ts`.
   A paused stream whose work is not under way takes no place, so other projects go on in all of them.
 
 - **How it goes on.**
@@ -2511,7 +2526,7 @@ A stream with work ahead, a parked one and a divided one take the command, and o
 It changes nothing else: nothing is asked, no attempt is spent, and the stream goes on in the state it was in.
 No entry point gives the command yet.
 
-Which streams are urgent now is the rule of `findUrgentStreams`, in `packages/kernel/src/scheduling/urgent-streams.ts`, over the logs that `readUrgentStreams`, in `packages/application/src/log/named-streams.ts`, reads; of the work, only the line to the trunk goes by it yet.
+Which streams are urgent now is the rule of `findUrgentStreams`, in `packages/kernel/src/scheduling/urgent-streams.ts`, over the logs that `readUrgentStreams`, in `packages/application/src/log/named-streams.ts`, reads; the line to the trunk and the places go by it.
 
 - They are the streams of which it was said, what each of them still waits for, however far back, and the parts of one that was divided, whether it was said before or after the division; none is in the trunk.
 - What a stream comes after is urgent only while that stream waits: not once it started, nor while it is parked or cancelled.
@@ -2538,7 +2553,8 @@ The scheduler and the decision read both from the same functions, `forecastThatH
 `isWaitingAfterGivingPlace` answers for all six kinds that a stream waits because it gave its place, until it starts again; a next run whose setup could not run leaves it as if that run had never been asked for.
 A cancel before the last word stops the stream as any other, and one after it parks the stream at once, and taken up again it goes on in the same session.
 
-`endSessionForItsPlace`, in `packages/application/src/service/give-place.ts`, is the one use case that ends a session for its place, and the work loop does not call it yet.
+`endSessionForItsPlace`, in `packages/application/src/places/give-place.ts`, is the one use case that ends a session for its place, and the work loop calls it for each session that the scheduler names.
+Once boros began to close it records no order and ends nothing.
 It records the order in one transaction, and only then stops the work of the pending effect: its session, and the setup of its workspace.
 It stops them with `stop` and not with `endForNow`, since only `stop` lets the session say what it consumed and which session it leaves; the stream asks for its next session under a new effect, so the mark on the old one holds nothing back.
 An order that comes after the session ended by itself and was recorded is refused, and nothing is stopped; a session that ends between the order and the stop has its answer count.
@@ -2553,11 +2569,12 @@ An answer that came by itself counts, and a failure or no report becomes `PlaceG
 The stream keeps the status that clients see, `reviewing` for one, and its state says in `givingPlace` that the place was given: it is not in flight, has no effect pending and wants no place, so the net for stranded streams leaves it alone.
 The next `StartWork` takes the same work up again under a new ask, at the same step, attempt and round of review, by the route it had unless that is on hold, and the log says so as `PlaceTakenAgain`.
 The state keeps the session in `sessionLeft`, and the effect that asks for the same work again names it in `session`; an effect written before and work that starts anew name none.
-The session also goes on when the runtime put the same work off, and when the work was cancelled and taken up again; an answer, a failure, a request called invalid and any other work drop it.
+A session left before is kept when the runtime puts the same work off, and when the work is cancelled and taken up again; an answer, a failure, a request called invalid and any other work drop it.
 A stream that is taken up after it gave its place waits for the scheduler again, as before the cancel.
 When the effect names a session, the application names it in the request of the run too, and the brief has a follow-up for it: it was cut short to make room, nothing it did was judged, and it goes on and answers in the form that was asked.
 The opening stays the whole brief, since a session that can no longer be found starts over in a new one; what the session may touch is what it was, and an effect with no session makes the request of a first one.
-No work loop gives this command yet, and the reports of these five do not yet name the session they left, so no effect names one yet.
+The reports of these five name the session they left when it failed, which is how one that was told to end says its last word; one that was put off names none, and starts anew.
+`keepSessionOfPlaceGiven`, in `packages/application/src/places/session-left.ts`, takes that name out when the stream was not told to give its place, so a cancelled one that is taken up again starts anew too, unless it had left a session for its place before.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.

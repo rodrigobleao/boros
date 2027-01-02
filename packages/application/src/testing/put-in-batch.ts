@@ -71,8 +71,8 @@ export async function leaveStreamsInLine(asked: WhatIsInLine = {}): Promise<Shop
   const { onIntegrate, putOwnCommitsOnTopOf } = world;
   noteIntegrationsThatFail(app);
   for (const id of streams) await plan(app, id, oneStep);
-  if (urgent !== undefined) await sayUrgency(app, urgent, true);
   await runUntilIdle(app);
+  if (urgent !== undefined) await sayUrgency(app, urgent, true);
   Object.assign(world, { onIntegrate, putOwnCommitsOnTopOf });
   const letPauseEnd = () => clock.advance(LONGER_THAN_ANY_PAUSE_MS);
   const goOn = async (boros = app) => {

@@ -16,6 +16,7 @@ import {
   cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
+  nameSessionCutShort,
   postponedBy,
   refusalOf,
   reportOf,
@@ -170,6 +171,7 @@ export async function carryOutPlanning(
     type: "ReportPlan",
     outcome: planningOutcomeOf(app, report.ending),
     usage: report.usage,
+    ...nameSessionCutShort(report),
     plannedOn,
   };
 }

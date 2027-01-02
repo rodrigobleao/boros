@@ -252,13 +252,17 @@ export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
   return refusals;
 }
 
-export function wasSameWorkAskedAgain(history: readonly StoredEvent[], ask: number): boolean {
+export function findEventThatAsked(history: readonly StoredEvent[], ask: number): StoredEvent | undefined {
   let state: StreamState = ABSENT;
-  const asking = history.find(({ body }) => {
+  return history.find(({ body }) => {
     state = evolve(state, body);
     const waiting: { readonly status: StreamState["status"]; readonly ask?: number } = state;
     return waiting.ask === ask;
   });
+}
+
+export function wasSameWorkAskedAgain(history: readonly StoredEvent[], ask: number): boolean {
+  const asking = findEventThatAsked(history, ask);
   return asking?.body.type === "StreamResumed" || asking?.body.type === "GatesAskedAgain";
 }
 

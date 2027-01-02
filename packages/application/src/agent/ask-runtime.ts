@@ -104,6 +104,10 @@ export function isolationFor(
   return { isolation: { ...isolation, protectedPaths }, knownPlaces };
 }
 
+export function nameSessionCutShort({ ending, session }: RunReport): Pick<RunReport, "session"> {
+  return ending.kind === "failed" && session !== undefined ? { session } : {};
+}
+
 export function limitsOf(app: Pick<Application, "policy">): RunLimits {
   return {
     costUsd: app.policy.budget.runUsd,

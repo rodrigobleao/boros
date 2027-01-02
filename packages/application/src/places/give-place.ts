@@ -1,10 +1,11 @@
 import { type CommandMeta, isWaitingForLastWord, type StreamId } from "@boros/kernel";
+import { WaitGivenUp } from "../agent/closing.ts";
 import { hasAgentBegun } from "../agent/start-of-agent.ts";
 import { workOf } from "../agent/work.ts";
 import { nameWorkInTrouble } from "../installation/processes-left.ts";
 import { type CommandResult, handleCommand } from "../log/handle-command.ts";
 import { logOf } from "../log/log.ts";
-import { saidBy, subjectThatEnded } from "../log/troubles.ts";
+import { type SubjectOfTrouble, saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, PendingEffect, Work } from "../ports.ts";
 
 type OrderToGivePlace = { readonly result: CommandResult; readonly toEnd: readonly PendingEffect[] };
@@ -15,6 +16,7 @@ function recordOrderToGivePlace(
   stream: StreamId,
 ): Promise<OrderToGivePlace> {
   return app.store.transaction(async (tx) => {
+    if (app.closing?.hasBegun()) throw new WaitGivenUp();
     const now = app.clock.now();
     const result = await handleCommand(app, tx, meta, stream, { type: "GivePlace", toldAt: now });
     const isNotTaken = result.kind === "rejected" || result.kind === "refused";
@@ -37,6 +39,10 @@ async function describeWorkNotEnded(app: Application, work: Work): Promise<strin
   }
 }
 
+export function subjectOfPlaceGiven(stream: StreamId): SubjectOfTrouble {
+  return subjectThatEnded(`the place that the stream ${stream} gives`);
+}
+
 export async function endSessionForItsPlace(
   app: Application,
   meta: CommandMeta,
@@ -45,7 +51,6 @@ export async function endSessionForItsPlace(
   const { result, toEnd } = await recordOrderToGivePlace(app, meta, stream);
   const wrong: string[] = [];
   for (const work of toEnd.flatMap(workOf)) wrong.push(...(await describeWorkNotEnded(app, work)));
-  if (toEnd.length > 0)
-    app.troubles.tell(subjectThatEnded(`the place that the stream ${stream} gives`), wrong);
+  if (toEnd.length > 0) app.troubles.tell(subjectOfPlaceGiven(stream), wrong);
   return result;
 }

@@ -10,6 +10,7 @@ import {
   cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
+  nameSessionCutShort,
   postponedBy,
   refusalOf,
   reportOf,
@@ -108,5 +109,10 @@ export async function carryOutDiagnosis(
   effect: DiagnoseEffect,
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
-  return { type: "ReportDiagnosis", outcome: outcomeOf(app, report.ending), usage: report.usage };
+  return {
+    type: "ReportDiagnosis",
+    outcome: outcomeOf(app, report.ending),
+    usage: report.usage,
+    ...nameSessionCutShort(report),
+  };
 }

@@ -1,5 +1,5 @@
 import { type Answer, type Effect, FIRST_ATTEMPT } from "@boros/kernel";
-import { isolationFor, limitsOf, reportOf } from "../agent/ask-runtime.ts";
+import { isolationFor, limitsOf, nameSessionCutShort, reportOf } from "../agent/ask-runtime.ts";
 import type { RunRequest } from "../agent/run-contract.ts";
 import { readRunTimesOfProject } from "../agent/run-times.ts";
 import { readCommentRuleOfTrunkGuide } from "../briefs/comment-rule.ts";
@@ -70,5 +70,10 @@ export async function carryOutReplanning(
   effect: ReplanEffect,
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
-  return { type: "ReportPlan", outcome: planningOutcomeOf(app, report.ending), usage: report.usage };
+  return {
+    type: "ReportPlan",
+    outcome: planningOutcomeOf(app, report.ending),
+    usage: report.usage,
+    ...nameSessionCutShort(report),
+  };
 }

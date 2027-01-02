@@ -12,6 +12,7 @@ import {
   cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
+  nameSessionCutShort,
   postponedBy,
   refusalOf,
   reportOf,
@@ -182,5 +183,6 @@ export async function carryOutReview(
     outcome,
     ...nameChangeReadByEndedReview(outcome, shown),
     usage: report.usage,
+    ...nameSessionCutShort(report),
   };
 }

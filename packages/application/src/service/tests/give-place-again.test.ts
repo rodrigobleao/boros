@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { endSessionForItsPlace } from "../../places/give-place.ts";
 import { testApplication } from "../../testing/fakes.ts";
 import { fromOwner, statusOf, stream, tell } from "../../testing/requests.ts";
 import { givePlace, runAtWork, typesOf, withStop } from "../../testing/sessions-at-work.ts";
 import { BLOG } from "../../testing/stopped-queues.ts";
 import { RecordedTroubles } from "../../testing/troubles.ts";
-import { endSessionForItsPlace } from "../give-place.ts";
 
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
 const THE_PLACE = "the place that the stream stream-1 gives";

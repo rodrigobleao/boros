@@ -73,7 +73,7 @@ export async function stopWorkOfEffects(
   for (const work of effects.flatMap(workOf)) await underWay.stop(work);
 }
 
-function nameOf(work: Work): string {
+export function nameWorkWithStream(work: Work): string {
   return `${work.kind} ${work.ref.stream} ${work.ref.id}`;
 }
 
@@ -87,10 +87,10 @@ export async function stopStrays(app: Pick<Application, "store" | "underWay">): 
     }
     return { pending, toldToEnd };
   });
-  const waitedFor = new Set(pending.flatMap(workOf).map(nameOf));
+  const waitedFor = new Set(pending.flatMap(workOf).map(nameWorkWithStream));
   // A run in which boros proposes work is of no stream and writes nowhere: the next reading finds it again.
   const ofStreams = (await app.underWay.list()).filter((work) => !isProposing(work.ref));
-  const strays = ofStreams.filter((work) => !waitedFor.has(nameOf(work)));
+  const strays = ofStreams.filter((work) => !waitedFor.has(nameWorkWithStream(work)));
   const toStop = [...strays, ...toldToEnd.flatMap(workOf)];
   for (const work of toStop) await app.underWay.stop(work);
   return toStop.length;

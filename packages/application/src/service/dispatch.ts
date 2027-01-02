@@ -37,6 +37,7 @@ import {
   tellSilenceFromFailure,
 } from "../notifications/settle-silence-of-forge.ts";
 import { endSilenceOnceForgeAnswers } from "../notifications/silent-forge.ts";
+import { keepSessionOfPlaceGiven } from "../places/session-left.ts";
 import { carryOutPlanning } from "../planning/carry-out-planning.ts";
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import { listFilesRunByName } from "../project/files-run-by-name.ts";
@@ -217,7 +218,8 @@ async function recordReport(
   { origin, stream }: PendingEffect,
   report: StreamCommand,
 ): Promise<readonly PendingEffect[]> {
-  const recorded = await handleCommand(app, tx, systemCommandMeta(app, origin), stream, report);
+  const kept = await keepSessionOfPlaceGiven(tx, stream, report);
+  const recorded = await handleCommand(app, tx, systemCommandMeta(app, origin), stream, kept);
   if (recorded.kind !== "accepted") return [];
   if (recorded.events.some(({ body }) => isCouldNotRun(body)))
     await stopQueueWhenCauseIsShared(app, tx, origin);

@@ -1,10 +1,12 @@
 import { type GateOutcome, InstantSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { expect } from "vitest";
+import { workOf } from "../agent/work.ts";
 import { handleCommand } from "../log/handle-command.ts";
 import type { Application } from "../ports.ts";
 import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import { type QueueStop, QueueStopSchema } from "../queue/queue-stop.ts";
 import { runUntilIdle, startReadyStreams } from "../service/run.ts";
+import type { HandClock } from "./clocks.ts";
 import type { TestApplication } from "./fakes.ts";
 import { directoryOf, TEST_PROJECT } from "./projects.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf, stream } from "./requests.ts";
@@ -122,4 +124,16 @@ export async function parkByCause(app: TestApplication, streams: readonly Stream
 
 export function stopQueueByCause(app: TestApplication, id = "stop-1", cause = CAUSE_ABORTED): Promise<void> {
   return stopQueue(app, undefined, { ...cause, id, since: app.clock.now() });
+}
+
+export async function leaveGatesOfBlogOutside(app: TestApplication, clock: HandClock): Promise<void> {
+  await planInBlog(app);
+  app.world.onGates = () => {
+    throw new Error("The process that waited for the gates died.");
+  };
+  await runUntilIdle(app);
+  app.world.onGates = () => ({ kind: "passed" });
+  const pending = await app.store.transaction((tx) => tx.pendingEffects());
+  app.world.left = pending.flatMap(workOf);
+  for (const { retryAt } of pending) clock.advance((retryAt ?? clock.now()) - clock.now());
 }

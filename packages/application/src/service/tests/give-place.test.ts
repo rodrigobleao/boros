@@ -1,5 +1,6 @@
 import { NO_USAGE, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { endSessionForItsPlace } from "../../places/give-place.ts";
 import { handClock } from "../../testing/clocks.ts";
 import { TEST_POLICY, testApplication } from "../../testing/fakes.ts";
 import { REVIEW } from "../../testing/invalid-requests.ts";
@@ -25,7 +26,6 @@ import {
   withStop,
 } from "../../testing/sessions-at-work.ts";
 import { RecordedTroubles } from "../../testing/troubles.ts";
-import { endSessionForItsPlace } from "../give-place.ts";
 import { runUntilIdle } from "../run.ts";
 
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;

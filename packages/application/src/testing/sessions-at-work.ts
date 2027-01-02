@@ -1,8 +1,8 @@
 import type { StreamId } from "@boros/kernel";
 import type { RunEnding, RunRequest } from "../agent/run-contract.ts";
 import type { CommandResult } from "../log/handle-command.ts";
+import { endSessionForItsPlace } from "../places/give-place.ts";
 import type { Application, PendingEffect, UnderWay } from "../ports.ts";
-import { endSessionForItsPlace } from "../service/give-place.ts";
 import { runUntilIdle } from "../service/run.ts";
 import { type TestApplication, testApplication } from "./fakes.ts";
 import { fromOwner, historyOf, oneStep, plan, stream, until } from "./requests.ts";

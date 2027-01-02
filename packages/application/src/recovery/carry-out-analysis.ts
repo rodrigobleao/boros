@@ -4,6 +4,7 @@ import {
   cutAgentWordsWithoutKeys,
   isolationFor,
   limitsOf,
+  nameSessionCutShort,
   postponedBy,
   refusalOf,
   reportOf,
@@ -112,7 +113,7 @@ export async function askAnalyst<Read>(
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestAnalysis(app, project, pending, effect, question));
   const outcome = analysisOutcomeOf(app, question, report.ending);
-  return { type: "ReportAnalysis", outcome, usage: report.usage };
+  return { type: "ReportAnalysis", outcome, usage: report.usage, ...nameSessionCutShort(report) };
 }
 
 export function carryOutAnalysis(

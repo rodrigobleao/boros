@@ -7,6 +7,7 @@ import { applicationFolderFindings } from "../application-folders.ts";
 const ROWS_FROM_THE_TOP = [
   ["improve", "issues"],
   ["service"],
+  ["places"],
   ["notifications", "recovery", "rounds"],
   ["planning", "queue", "reports", "review", "runs"],
   ["gates"],
@@ -199,7 +200,6 @@ describe("the order of the folders", () => {
 
   it("says nothing of an import that leaves the source of the application, which other rules hold", () => {
     const specifiers = ["../../package.json", "../../../kernel/src/index.ts"];
-
     expect(placesFoundIn({ "gates/gate.ts": importing(...specifiers) })).toEqual([]);
   });
 });

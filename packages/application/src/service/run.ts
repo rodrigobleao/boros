@@ -1,5 +1,4 @@
 import {
-  holdsInForce,
   type Instant,
   InstantSchema,
   revisitAt,
@@ -29,6 +28,14 @@ import {
   endTroublesAndReadDrainNotices,
   readNoticesOfDrainsAhead,
 } from "../orders/tell-drains-that-ended.ts";
+import { isEffectDue, listInstantsOfNextTries } from "../places/effects-due.ts";
+import {
+  findSessionsToEnd,
+  listLooksAtPlacesNotLeft,
+  SessionsEndedForPlaces,
+  tellSchedulerWhoIsUrgent,
+} from "../places/sessions-to-end.ts";
+import { WorkLeftOutside } from "../places/work-left-outside.ts";
 import type { Application, Origin, PendingEffect } from "../ports.ts";
 import { RehearsalsBesideWork, readRehearsalsAhead } from "../queue/rehearse-stopped-queue.ts";
 import {
@@ -42,52 +49,18 @@ import { addNamedStreamsToSnapshots } from "../requests/after.ts";
 import { dispatch } from "./dispatch.ts";
 import { EffectsUnderWay } from "./effects-under-way.ts";
 import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
+import { giveOutPlacesOfPass } from "./give-out-places.ts";
 import { listNextReleasesForWork } from "./next-release.ts";
 import { releaseStranded } from "./stranded.ts";
-import { NOTHING_UNDER_WAY, parkOrResumeStreamsNotPaused, readWhatMayGoOn } from "./what-may-go-on.ts";
+import { NOTHING_UNDER_WAY, readWhatMayGoOn } from "./what-may-go-on.ts";
 
-/** The instant before which an effect is not carried out, when it has one. */
-function dueAt(pending: PendingEffect): Instant | undefined {
-  // unobservable: types: only the types need the question, since an effect that waits for no instant has none to read.
-  return "notBefore" in pending.effect ? pending.effect.notBefore : undefined;
-}
-
-/** Whether an effect may be carried out now: no runtime it waits for is on hold, and no pause after a failed try is left. */
-function isDue(pending: PendingEffect, now: Instant): boolean {
-  const due = dueAt(pending);
-  const { retryAt } = pending;
-  return (due === undefined || due <= now) && (retryAt === undefined || retryAt <= now);
-}
-
-/** The instants still ahead at which an effect that failed is tried again. */
-function retriesIn(pending: readonly PendingEffect[], now: Instant): Instant[] {
-  const retries = pending.map((each) => each.retryAt);
-  return retries.filter((at): at is Instant => at !== undefined && at > now);
-}
-
-/**
- * Starts the next step of every stream the scheduler picks. Each one is told the holds that the
- * scheduler saw, so that it starts on the route that the scheduler found free: its own, or the one
- * that its role names to use while its own is held. Answers how many it started.
- */
-export function startReadyStreams(
+export async function startReadyStreams(
   app: Application,
   seen: DiskReading = ROOM,
   underWay: StreamsUnderWay = NOTHING_UNDER_WAY,
 ): Promise<number> {
-  return app.store.transaction(async (tx) => {
-    if (app.closing?.hasBegun()) return 0;
-    const open = await parkOrResumeStreamsNotPaused(app, tx);
-    if (seen.kind === "short") return 0;
-    const at = app.clock.now();
-    const { takingNoPlace } = await readWhatMayGoOn(tx, open, underWay);
-    const startable = selectStartable(open, app.policy, at, takingNoPlace);
-    const start = { type: "StartWork", held: holdsInForce(open, at) } as const;
-    for (const { id, origin } of open) {
-      if (startable.includes(id)) await handleCommand(app, tx, systemCommandMeta(app, origin), id, start);
-    }
-    return startable.length;
-  });
+  const outside = new WorkLeftOutside(app, underWay);
+  return (await giveOutPlacesOfPass(app, seen, underWay, outside)).started;
 }
 
 /** The instant from which each stopped stream is taken up again by boros itself, for the ones that are. */
@@ -187,6 +160,8 @@ export async function runUntilIdle(
   await releaseStranded(app);
   const underWay = new EffectsUnderWay();
   const { streamsAtWorkHere } = underWay;
+  const outside = new WorkLeftOutside(app, streamsAtWorkHere);
+  const sessionsEnded = new SessionsEndedForPlaces(app);
   const rehearsals = new RehearsalsBesideWork(app);
   const notices = new NoticesBesideWork(app, [tellStopsAndReadNotices, endTroublesAndReadDrainNotices]);
   const listAllUnderWay = () => [
@@ -202,13 +177,15 @@ export async function runUntilIdle(
     const lookedSince = app.clock.now();
     await revisitStopped(app);
     const disk = await lookAtDisk(app);
-    await startReadyStreams(app, disk, streamsAtWorkHere);
+    outside.lookAgainWhileAnyIsLeft();
+    const given = await giveOutPlacesOfPass(app, disk, streamsAtWorkHere, outside);
+    sessionsEnded.startEndingSessions(given.sessionsToEnd);
     // why: an effect that ends while the next wake is read would leave the work waiting on nothing; held by "is set by a wake read before the effects are carried out, so work that ends at once is not missed"
-    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, streamsAtWorkHere));
+    const wake = startWakeTimer && (await nextWake(app, lookedSince, disk, streamsAtWorkHere, outside));
     const rehearsalDue = await rehearsals.findRehearsalDue(disk);
     const noticesDue = await notices.tellTroublesAndFindNoticesDue();
     await tellTroublesOfRemoteChecks(app);
-    for (const pending of await effectsToCarryOutNow(app, disk, underWay)) {
+    for (const pending of await effectsToCarryOutNow(app, disk, underWay, outside)) {
       const carried = underWay.keepUntilItEnds(pending, carryOutUnlessClosing(app, pending, underWay));
       app.closing?.keepWorkUntilItEnds(carried);
     }
@@ -251,21 +228,26 @@ export function readWorkAsPassWould({
   });
 }
 
-function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: EffectsUnderWay) {
+function effectsToCarryOutNow(
+  app: Application,
+  disk: DiskReading,
+  underWay: EffectsUnderWay,
+  outside: WorkLeftOutside,
+) {
   const now = app.clock.now();
-  return app.store.transaction(async (tx) => {
+  return outside.readStoreKnowingIt(async (tx) => {
     const open = await readOpenStreams(tx);
-    const mayGoOn = await readWhatMayGoOn(tx, open, underWay.streamsAtWorkHere);
-    const { pending, effects, behind, takingNoPlace } = mayGoOn;
-    const atWorkHere = underWay.listStreamsAtWorkHere();
-    const waiting = new Set(waitingForPlace(open, app.policy, now, atWorkHere, takingNoPlace));
+    const mayGoOn = await readWhatMayGoOn(tx, open, underWay.streamsAtWorkHere, outside);
+    const { pending, effects, behind, takingNoPlace, atWork } = mayGoOn;
+    const streams = await tellSchedulerWhoIsUrgent(tx, open, mayGoOn, app.policy, now);
+    const waiting = new Set(waitingForPlace(streams, app.policy, now, atWork, takingNoPlace));
     return underWay
       .chooseNextOfEachStream(effects, pending)
       .filter(
         (each) =>
           (isWaitForRemote(each) || !waiting.has(each.stream)) &&
           !waitsForTurnInLine(each, behind) &&
-          isDue(each, now) &&
+          isEffectDue(each, now) &&
           !waitsForDisk(disk, each),
       );
   });
@@ -286,35 +268,37 @@ function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: Eff
  * due and starts work. With nothing to do, a full disk keeps nobody awake.
  */
 export function nextWake(
-  app: Pick<Application, "store" | "clock" | "policy" | "projects">,
+  app: Pick<Application, "store" | "clock" | "policy" | "projects" | "underWay">,
   looked?: Instant,
   seen: DiskReading = ROOM,
   underWay: StreamsUnderWay = NOTHING_UNDER_WAY,
+  outside: WorkLeftOutside = new WorkLeftOutside(app, underWay),
 ): Promise<Instant | undefined> {
   const now = app.clock.now();
   const since = looked ?? now;
   const short = seen.kind === "short";
-  return app.store.transaction(async (tx) => {
-    const open = await addNamedStreamsToSnapshots(tx, await readOpenStreams(tx), app.policy);
-    const { effects, behind, takingNoPlace, isQueueStopped, isPaused } = await readWhatMayGoOn(
-      tx,
-      open,
-      underWay,
-    );
+  return outside.readStoreKnowingIt(async (tx) => {
+    const named = await addNamedStreamsToSnapshots(tx, await readOpenStreams(tx), app.policy);
+    const mayGoOn = await readWhatMayGoOn(tx, named, underWay, outside);
+    const { effects, behind, takingNoPlace, atWork, isQueueStopped, isPaused } = mayGoOn;
+    const open = await tellSchedulerWhoIsUrgent(tx, named, mayGoOn, app.policy, now);
     const goingOn = open.filter((stream) => !isPaused(stream));
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
-    const startable = new Set(selectStartable(open, app.policy, now, takingNoPlace));
+    const places = app.policy.maxConcurrentStreams;
+    const startable = new Set(selectStartable(open, app.policy, now, takingNoPlace, places, atWork));
     const held = open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold);
     if (held && !short) return now;
     // What the short disk held back starts at the next look at it: never now, or the work would spin.
     const waitsForRoom = (each: PendingEffect) =>
-      isDue(each, now) && waitsForDisk(seen, each) && !waitsForTurnInLine(each, behind);
+      isEffectDue(each, now) && waitsForDisk(seen, each) && !waitsForTurnInLine(each, behind);
     const rehearsals = (await readRehearsalsAhead(app, tx)).map(({ dueAt }) => dueAt);
     const heldBack =
       startable.size > 0 || effects.some(waitsForRoom) || rehearsals.some((dueAt) => dueAt <= now);
     const disk = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
-    const released = listNextReleasesForWork(app.policy, { open, goingOn, takingNoPlace }, since);
+    const released = listNextReleasesForWork(app.policy, { open, goingOn, taking: mayGoOn }, since);
+    const sessionsToEnd = findSessionsToEnd(open, app.policy, now, mayGoOn);
+    const placesNotLeft = listLooksAtPlacesNotLeft(sessionsToEnd, mayGoOn, now);
     const revisits = revisitsOf(app, goingOn, isQueueStopped).map(({ at }) => at);
     const notices = [
       ...(await readNoticesOfStopsAhead(app, tx)),
@@ -324,8 +308,8 @@ export function nextWake(
     const planned = [...revisits, ...rehearsals, ...notices, ...silences].filter(
       (instant) => instant > since,
     );
-    const retries = retriesIn(effects, since);
-    const instants = [...released, ...retries, ...planned, ...disk];
+    const retries = listInstantsOfNextTries(effects, since);
+    const instants = [...released, ...retries, ...planned, ...disk, ...placesNotLeft];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });
 }
