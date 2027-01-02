@@ -182,6 +182,23 @@ describe("what a way back would lose", () => {
     ]);
   });
 
+  it("names each stop and each change of the service by hand", async () => {
+    const at = InstantSchema.parse(40);
+    const stop = { kind: "stoppedByHand", borosWasWorking: true, runsAndGatesEnded: 2, at };
+    const lost = await lostAfter(
+      [
+        record("stoppedByHand", null, stop),
+        record("serviceChangedByHand", null, { kind: "serviceChangedByHand", change: "installed", at }),
+        record("serviceChangedByHand", null, { kind: "serviceChangedByHand", change: "removed", at }),
+      ].join("\n"),
+    );
+    expect(lost).toEqual([
+      "that boros was stopped by hand",
+      "that the service was installed by hand",
+      "that the service was removed by hand",
+    ]);
+  });
+
   it("names the looks, the stops of a queue and the checks that are new or say something else", async () => {
     const lost = await lostAfter(`
       insert into looks (organization, project, run, body) values ('acme', 'shop', 'look-2', '{}');

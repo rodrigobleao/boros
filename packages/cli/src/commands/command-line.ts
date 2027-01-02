@@ -15,6 +15,7 @@ import {
 import { printUsageAndRefuse } from "./given.ts";
 import { type CommandThatAnswersForTrial, carriedOutWhileVersionIsHeld } from "./held-command.ts";
 import { Opening } from "./installed.ts";
+import { changeServiceAndRecordIt, readChangeOfService } from "./service-changes.ts";
 import { sayTroublesOfInstalledService } from "./service-troubles.ts";
 
 export type OutputsOfCommandLine = {
@@ -69,8 +70,11 @@ function readProjectFile(path: string): ProjectConfig {
   return { ...project, repository: resolve(project.repository) };
 }
 
-function carryOutCommandOfService({ asked, parts }: HandedToCommand): number {
+async function carryOutCommandOfService(handed: HandedToCommand): Promise<number> {
+  const { asked, parts } = handed;
   const machine = parts.thisMachine();
+  const change = readChangeOfService(asked.argument);
+  if (change !== undefined) return await changeServiceAndRecordIt(change, handed, machine);
   const code = parts.service(asked.argument, asked, machine);
   if (asked.argument === "status") sayTroublesOfInstalledService(machine, parts.listTroublesKeptIn);
   return code;

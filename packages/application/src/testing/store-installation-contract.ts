@@ -22,6 +22,24 @@ const moveTo = (taken: typeof NEW): InstallationRecord => ({
   at: at(8),
 });
 
+const stopAt = (ms: number): InstallationRecord => ({
+  kind: "stoppedByHand",
+  borosWasWorking: true,
+  runsAndGatesEnded: 2,
+  at: at(ms),
+});
+const stopOfWorkAlone: InstallationRecord = {
+  kind: "stoppedByHand",
+  borosWasWorking: false,
+  runsAndGatesEnded: 1,
+  at: at(10),
+};
+const serviceChange = (change: "installed" | "removed"): InstallationRecord => ({
+  kind: "serviceChangedByHand",
+  change,
+  at: at(11),
+});
+
 const record = (store: WorkStore, ...records: InstallationRecord[]) =>
   store.transaction(async (tx) => {
     for (const each of records) await tx.recordInstallation(each);
@@ -73,6 +91,23 @@ export function describeInstallationRecords(
       await store.close();
     });
 
+    it("gives the stops and the changes of the service by hand in the order they were recorded, as they were given, also when two say the same", async () => {
+      const store = await open();
+      const acts = [
+        serviceChange("removed"),
+        stopAt(9),
+        start,
+        stopOfWorkAlone,
+        serviceChange("installed"),
+        stopAt(9),
+        serviceChange("removed"),
+      ];
+      await record(store, ...acts);
+      await record(store, serviceChange("installed"));
+      expect(await recordsIn(store)).toEqual([...acts, serviceChange("installed")]);
+      await store.close();
+    });
+
     it("keeps one refusal of a commit that is recorded twice, the first, and does not fail", async () => {
       const store = await open();
       await record(store, refusedUpdateTo(NEW));
@@ -121,6 +156,7 @@ export function describeInstallationRecords(
         start,
         refusedUpdateTo(NEW, "x".repeat(MAX_UPDATE_OUTPUT_CHARS + 1)),
         { kind: "started", version: "", at: at(8) },
+        { kind: "stoppedByHand", borosWasWorking: false, runsAndGatesEnded: -1, at: at(8) },
         fits,
       );
       expect(await recordsIn(store)).toEqual([start, fits]);

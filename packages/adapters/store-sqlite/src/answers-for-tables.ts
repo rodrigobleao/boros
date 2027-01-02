@@ -113,6 +113,10 @@ function describeInstallationRecord(row: unknown, { taken }: MoveToGiveUp): stri
       return [`the refusal of the update to commit ${record.tried}`];
     case "runtimeMoved":
       return [`the move of boros from commit ${record.left} to commit ${record.taken}`];
+    case "stoppedByHand":
+      return ["that boros was stopped by hand"];
+    case "serviceChangedByHand":
+      return [`that the service was ${record.change} by hand`];
     case "started":
     case undefined:
       return ["a record of the installation that this boros cannot read"];

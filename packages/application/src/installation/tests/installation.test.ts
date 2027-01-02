@@ -12,6 +12,7 @@ import {
   TEXT_WITH_MARK,
   writeTextsWithKeyAtCut,
 } from "../../testing/printed-keys.ts";
+import { recordActByHand } from "../acts-by-hand.ts";
 import {
   type InstallationRecord,
   MAX_UPDATE_OUTPUT_CHARS,
@@ -47,6 +48,12 @@ const moveAt = (ms: number): InstallationRecord => ({
   taken: NEW,
   at: at(ms),
 });
+
+const ACTS_BY_HAND = [
+  { kind: "stoppedByHand", borosWasWorking: true, runsAndGatesEnded: 2, at: at(6_000) },
+  { kind: "serviceChangedByHand", change: "removed", at: at(7_000) },
+  { kind: "serviceChangedByHand", change: "installed", at: at(8_000) },
+] as const;
 
 const installationIn = (...records: InstallationRecord[]) =>
   summaryOf([], SINCE, UNTIL, [], records).installation;
@@ -98,6 +105,14 @@ describe("the boros that runs, in the summary of a window", () => {
       refusedUpdates: [refusalAt(7_000)],
     });
     expect(installationIn(moveAt(6_000))).toStrictEqual({ starts: [], refusedUpdates: [] });
+  });
+
+  it("says nothing of a stop or of a change of the service by hand", () => {
+    expect(installationIn(startAt(5_000), ...ACTS_BY_HAND)).toStrictEqual({
+      running: startAt(5_000),
+      starts: [startAt(5_000)],
+      refusedUpdates: [],
+    });
   });
 
   it("names no boros when none had started by the end of the window", () => {
@@ -154,6 +169,16 @@ describe("a move of the runtime to a new commit", () => {
     await recordMoveOfRuntime({ store }, { left: OLD, taken: NEW, at: at(6_000) });
     await recordMoveOfRuntime({ store }, { left: OLD, taken: NEW, at: at(6_000) });
     expect(await store.transaction((tx) => tx.installationRecords())).toEqual([moveAt(6_000), moveAt(6_000)]);
+  });
+});
+
+describe("an act by hand on the installation", () => {
+  it("is recorded as it was given, each time", async () => {
+    const { store } = testApplication({});
+    for (const act of ACTS_BY_HAND) await recordActByHand({ store }, act);
+    await recordActByHand({ store }, ACTS_BY_HAND[0]);
+    const records = await store.transaction((tx) => tx.installationRecords());
+    expect(records).toEqual([...ACTS_BY_HAND, ACTS_BY_HAND[0]]);
   });
 });
 

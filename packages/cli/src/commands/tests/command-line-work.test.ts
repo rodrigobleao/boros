@@ -57,7 +57,12 @@ describe("boros stop", () => {
       stopAll: async () => ({ worker, jobs: 2 }),
     });
     expect(done).toEqual(ENDED_WELL);
-    expect(bench.calls).toStrictEqual([["stopAll", bench.dataDir], ...said(line)]);
+    expect(bench.calls).toStrictEqual([
+      ["stopAll", bench.dataDir],
+      ...said(line),
+      ["openStoreIn", bench.dataDir],
+      ["store.close"],
+    ]);
   });
 });
 

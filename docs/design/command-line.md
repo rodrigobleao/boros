@@ -19,7 +19,7 @@ In the order a release by readiness reaches them.
 - `#2060` every command that reads has `--json`. T2. After `#2048`.
 - `#2061` `boros run` writes one line when a stream ends. T2. After `#2048`.
 - `#2063` `boros status` is laid out from the application's view, what is under way first. T2. After `#1960`, the first part of `#1828`, `#2062` and `#2048`. **It opens the lines of `packages/cli/src/commands/commands.ts` that print a status, once.**
-- `#2064` `boros stop` leaves a record. T2. After the first unit that builds the table of what is of no stream (`docs/design/log-and-formats.md`), and after `#2067`.
+- `#2064` `boros stop` leaves a record. In, with `#2435`, which also records `boros service install` and `boros service remove`; the report does not count them yet.
 
 ## The shape when it is done
 
@@ -65,7 +65,7 @@ The rest:
 - `boros submit` takes `--key <text>`, and without it the key is a digest of the request file; it reaches the front as `Once` (`packages/application/src/service/front.ts:66`), as the key of the API does.
 - The line that `boros run` writes when a stream ends is the line that `boros status` prints for that stream, on the error output.
 - `boros status` lists what is under way, then what ended inside the days that the summary reads by default, and takes `--all` for the rest.
-- A stop is one record of the installation: when, how many runs and gates it ended, whether a boros was working.
+- A stop that ended something is one record of the installation: when, how many runs and gates it ended, whether a boros was working; one that found nothing to end leaves none.
 - The report says the stops of its window as a number of its own, beside the times the owner stepped in and not among them.
 
 ## Decided
@@ -103,10 +103,6 @@ The rest:
 
 ## Not settled
 
-- **The tier of `#2064`.**
-  Its issue expects T2: a new kind of the table of what is of no stream changes the store adapter and its contract suite, which are T2 since the line of 2026-12-24, and only a new table, a change of the tables, waits for the owner.
-  That table is not in the trunk as this note is written.
-  Meanwhile the unit waits for it, and nothing but the sweep of the command line waits for the unit.
 - **Which file takes each entry.**
   `history.ts` has 284 lines until `#1943` moves its sentences, and `commands.ts` holds seven commands.
   The pivot decides each place by the rule above.

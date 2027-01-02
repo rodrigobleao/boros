@@ -10,6 +10,7 @@ import type {
   streamOf,
   summaryOver,
   tellWhatIssuesCameTo,
+  WorkStore,
 } from "@boros/application";
 import type { backup, Rehearsal, rehearse, restore } from "../backups/backup.ts";
 import { DEFAULT_SUMMARY_DAYS, EXIT_FAILED, EXIT_OK, MAX_TOKEN_DAYS } from "../constants.ts";
@@ -24,6 +25,7 @@ import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } fr
 import type { service, thisMachine } from "../service/service.ts";
 import type { commitOf } from "../updates/commit.ts";
 import type { putRuntimeBack } from "../updates/put-back.ts";
+import { recordActByHandIn } from "./acts-by-hand.ts";
 import {
   type overview,
   RequestSchema,
@@ -84,6 +86,7 @@ export type PartsOfCommandLine = {
   readonly loadAccess: typeof loadAccess;
   readonly loadSettings: typeof loadSettings;
   readonly makeDataFolder: typeof makeDataFolder;
+  readonly openStoreIn: (dataDir: string) => WorkStore;
   readonly overview: typeof overview;
   readonly putRuntimeBack: typeof putRuntimeBack;
   readonly quotasOf: typeof quotasOf;
@@ -231,10 +234,14 @@ const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
     status: carriedOutWhileVersionIsHeld(async ({ project, opening, parts, say }) => {
       return sayEachLine(say, await parts.status(opening.open(), project));
     }),
-    stop: carriedOutWhileVersionIsHeld(async ({ asked, opening, parts, say }) => {
+    stop: carriedOutWhileVersionIsHeld(async ({ asked, opening, parts, say, complain }) => {
       opening.check();
       const { worker, jobs } = await parts.stopAll(asked.dataDir);
       say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
+      if (!worker && jobs === 0) return EXIT_OK;
+      const ended = { borosWasWorking: worker, runsAndGatesEnded: jobs };
+      const stop = { kind: "stoppedByHand", ...ended, at: parts.clock.now() } as const;
+      await recordActByHandIn(asked.dataDir, stop, { parts, complain });
       return EXIT_OK;
     }),
     "put-back": carriedOutWhileVersionIsHeld(({ asked, opening, parts, say }) =>

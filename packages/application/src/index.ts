@@ -65,6 +65,7 @@ export { type RefusalByChecks, tellUnnoticedChanges } from "./gates/unnoticed-ch
 export { takeDailyReading } from "./improve/daily-reading.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";
+export { recordActByHand, type ServiceChangeByHand, type StopByHand } from "./installation/acts-by-hand.ts";
 export * from "./installation/checkup.ts";
 export type { CodeOfBoros, PathsChangedInBoros } from "./installation/code-of-boros.ts";
 export { gigabytesIn } from "./installation/disk.ts";

@@ -2,6 +2,7 @@ import { type CommitId, CommitIdSchema, type Instant, InstantSchema } from "@bor
 import { z } from "zod";
 import type { Application, Awaitable } from "../ports.ts";
 import { replaceLinesThatHoldKeys } from "../shared/lines-that-hold-keys.ts";
+import { ServiceChangeByHandSchema, StopByHandSchema } from "./acts-by-hand.ts";
 
 export const MAX_UPDATE_OUTPUT_CHARS = 2_000;
 
@@ -45,6 +46,8 @@ export const InstallationRecordSchema = z.discriminatedUnion("kind", [
   StartOfBorosSchema,
   RefusedUpdateSchema,
   MoveOfRuntimeSchema,
+  StopByHandSchema,
+  ServiceChangeByHandSchema,
 ]);
 export type InstallationRecord = z.infer<typeof InstallationRecordSchema>;
 

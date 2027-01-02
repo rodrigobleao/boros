@@ -2963,7 +2963,7 @@ The judge of a version on trial calls them, as the paragraphs on the updates of 
   The one exception is a write to the copy that a death cut: SQLite takes it back when the copy is next looked at.
 
 - **What a way back would lose.**
-  It is what the database holds and the copy does not, in words for the owner: the requests and the orders, the events of each stream, the effects that were carried out, the looks, the moves and the refusals of other updates, the stops of a queue, the checks on a trunk, the orders to drain and to pause, and each run, answer and acceptance of an interview, named by its interview and its project and never by what it holds.
+  It is what the database holds and the copy does not, in words for the owner: the requests and the orders, the events of each stream, the effects that were carried out, the looks, the moves and the refusals of other updates, the stops and the changes of the service by hand, the stops of a queue, the checks on a trunk, the orders to drain and to pause, and each run, answer and acceptance of an interview, named by its interview and its project and never by what it holds.
   `packages/adapters/store-sqlite/src/answers-for-tables.ts` says of every table whether its rows count, and a test fails when a table has no answer there.
   The starts of boros, the open troubles, the list of open streams, the facts of the places and what is known of the streams that enter together do not count, and neither does the refusal of the update that is given up.
   An older boros may ask it of a newer database: what is in a table or a column that it does not know, and a table that it cannot read, is named as such.
@@ -3008,11 +3008,15 @@ What a reading of issues asked, found or put off is kept there too, and what it 
 A quiet reading is kept there too, under a name of its own, though it had no run.
 A look is no stream, so its runs are no events of one.
 A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
-Another is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, and each move of the runtime to a new commit, with the commit it left and the one it took.
+Another is the records of the boros that runs, of no project, in a table of their own: each start, with its version and its commit, each update that was refused, once for the commit that was tried, with the stage and the part that is kept of what was said, each move of the runtime to a new commit, with the commit it left and the one it took, each stop by hand, and each change of the service by hand.
 Of what was said the last lines are kept, of a rehearsal that found what was wrong the start, and of a commit that the owner gave up with `boros put-back` nothing, since no program refused it.
 One more stage, `trial`, is for a version that was taken and did not prove itself, and what was wrong with it is kept as what was said; only the judge of a version on trial, below, refuses a commit at that stage.
-The summary shows the starts and the refusals, and no event, notice or issue holds any of the three.
-It leaves the moves out, since the starts already show which commit ran from when.
+The summary shows the starts and the refusals, and no event, notice or issue holds any of these records.
+It leaves the moves out, since the starts already show which commit ran from when, and it does not show the stops and the changes of the service yet.
+A `boros stop` that ended something is recorded with whether a boros was working and how many runs and gates it ended, and a `boros service install` or `boros service remove` that did what it was asked with which of the two it was; each has its instant.
+The command line records the stops and these changes after the act, through the store of the data folder concerned: for a removal it is the one that the file of the service names, read before that file is deleted.
+Whether that folder holds a database is asked before the act, and where it holds none nothing is recorded and none is made, so a first install leaves no record, and the service that it loads makes the database.
+A record that cannot be written is said on the error output, and changes neither what the command did nor how it ends.
 The third is each stop of the queue of a project, in a table of its own, `queue_stops`: the command that could not run, its first lines, the two streams whose failures made the stop, and since when it stands.
 A stop belongs to a project and to no stream, and its record is replaced while it stands, which may be for days, so it is no event and no record of the boros that runs, which only add to a list.
 The record has room for when the last rehearsal ended without passing or was skipped, when the owner was told, when a notice of it was last not taken, the stream that boros asked of itself for it, and when it ended, with the last event that the log held by then and the streams that were taken up again.
