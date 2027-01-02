@@ -67,6 +67,7 @@ const SUITES = [
 ];
 
 const LISTING_OF_CHECKS = /\/check-(runs|suites)\?/;
+const WORDS_OF_CHECK = /\/logs$|\/annotations\?/;
 const RERUN = new RegExp(`^/repos/${REPOSITORY}/actions/jobs/(\\d+)/rerun$`);
 
 describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
@@ -78,6 +79,7 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
   let runs = 0;
   let clock = 1_000_000;
   let readingsToFail = 0;
+  let isPrintedTextWithheld = false;
   const ran = (listed: ListedRun[], check: RanCheck, suite: number) => {
     runs += 1;
     jobs.set(runs, { listed, check, suite });
@@ -89,6 +91,7 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
       readingsToFail -= 1;
       return { status: 502, body: { message: "Bad gateway" } };
     }
+    if (isPrintedTextWithheld && WORDS_OF_CHECK.test(call.path)) return { status: 503 };
     const listed = listings.get(call.path);
     if (listed) {
       const check_runs = listed.map((run) => listRunAsGitHubDoes(run, clock));
@@ -142,6 +145,9 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
       commitWith([...checks, { kind: "ended-well", name: "stands on run 41" }], TRUNK_SUITE),
     failNextReadings: (readings) => {
       readingsToFail = readings;
+    },
+    withholdWhatChecksPrinted: (isWithheld) => {
+      isPrintedTextWithheld = isWithheld;
     },
     startedOver: () => github.calls.filter((call) => call.method !== "GET").length,
   };

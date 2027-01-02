@@ -94,6 +94,20 @@ describe("the end of the stream of an issue", () => {
     expect(issue?.state).toBe("closed");
   });
 
+  it("is said and closed in one call each when GitHub did both and its answers were cut", async () => {
+    const opened = await stage.open();
+    const { issues, request } = await taken(opened);
+    opened.github.cutsBodyOfAnswerTo = (call) => call.method !== "GET";
+    await issues.announce(opened.project, merged(request));
+
+    expect(opened.github.issuesOf(REPOSITORY)[0]).toMatchObject({ state: "closed", comments: [MERGED] });
+    expect(opened.github.asked()).toEqual([
+      `GET ${ISSUES}/1/comments?per_page=100&page=1`,
+      `POST ${ISSUES}/1/comments`,
+      `PATCH ${ISSUES}/1`,
+    ]);
+  });
+
   it("closes the issue when boros died after it wrote the comment and before it closed the issue", async () => {
     const opened = await stage.open();
     const { issues, request } = await taken(opened);

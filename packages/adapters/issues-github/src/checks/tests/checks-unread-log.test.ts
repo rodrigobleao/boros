@@ -1,3 +1,4 @@
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FakeAnswer } from "../../testing/fake-github.ts";
 import {
@@ -32,23 +33,55 @@ const unread = (name: string, id: number, why: string) =>
     `${NOT_JUDGED} the check ${name} ended as failure, and its log could not be read: ${why}. ${SEEN(id)}`,
   );
 
+const silentAbout = (id: number, why: string) =>
+  new Error(`GitHub did not hand over the log that GET ${LOGS(id)} asks for: ${why}`);
+
+async function expectSilence(judging: Promise<unknown>, id: number, why: string): Promise<void> {
+  const failure: unknown = await judging.catch((thrown: unknown) => thrown);
+  expect(failure).toBeInstanceOf(ForgeGaveNoAnswer);
+  expect(failure).toEqual(silentAbout(id, why));
+}
+
 const pointedTo = (address: string, there: FakeAnswer): Record<string, FakeAnswer> => ({
   [LOGS(5)]: { status: 302, headers: { location: address } },
   [address]: there,
 });
 
 const SIGNED = "/blob/5?sig=a-signature";
-const refusedAtRedirect = { [LOGS(5)]: { status: 502, body: "<html>Bad gateway</html>" } };
+const silentAtRedirect = { [LOGS(5)]: { status: 502, body: "<html>Bad gateway</html>" } };
 
-describe("a check that refused the work, and whose log could not be read", () => {
+describe("a check that refused the work, and whose log could not be had", () => {
   it.each<{ how: string; answers: Record<string, FakeAnswer>; why: string }>([
-    { how: "fails at the redirect", answers: refusedAtRedirect, why: "GitHub answered 502" },
+    { how: "fails at the redirect", answers: silentAtRedirect, why: "GitHub answered 502" },
     { how: "is never answered", answers: { [LOGS(5)]: "silence" }, why: "the time to read it ran out" },
     {
       how: "is never answered where it is",
       answers: pointedTo(SIGNED, "silence"),
       why: "the time to read it ran out",
     },
+    {
+      how: "breaks off in the middle",
+      answers: logThatBreaksOffAt(5, "3 tests failed\n"),
+      why: "its download broke off in the middle",
+    },
+    {
+      how: "does not end in time",
+      answers: pointedTo(SIGNED, { status: 200, body: "3 tests failed\n", neverEnds: true }),
+      why: "the time to read it ran out",
+    },
+  ])(
+    "refuses nothing when nobody answers, as when the log $how: the question ends as a silence",
+    async ({ answers, why }) => {
+      const opened = await stage.open();
+      const runs = [passed("lint", 2), failed("mutation", 5)];
+      const { checks, project, changed } = checksOf(opened, [runs], answers);
+
+      await expectSilence(checks.judge(project, COMMIT), 5, why);
+      expect(changed()).toEqual([]);
+    },
+  );
+
+  it.each<{ how: string; answers: Record<string, FakeAnswer>; why: string }>([
     {
       how: "is refused where it is",
       answers: pointedTo(SIGNED, { status: 403, body: `no right to ${SIGNED}` }),
@@ -61,11 +94,6 @@ describe("a check that refused the work, and whose log could not be read", () =>
         "/blob/elsewhere": { status: 200, body: "a log from somewhere else" },
       },
       why: "its download failed",
-    },
-    {
-      how: "breaks off in the middle",
-      answers: logThatBreaksOffAt(5, "3 tests failed\n"),
-      why: "its download broke off in the middle",
     },
   ])("refuses nothing when the log $how: the question fails and says why", async ({ answers, why }) => {
     const opened = await stage.open();
@@ -91,7 +119,7 @@ describe("a check that refused the work, and whose log could not be read", () =>
     const answerWithLog = github.answer;
     github.answer = (call) =>
       call.path === LOGS(5) ? { status: 502, body: "Bad gateway" } : answerWithLog(call);
-    await expect(checks.judge(project, COMMIT)).rejects.toThrow(unread("mutation", 5, "GitHub answered 502"));
+    await expectSilence(checks.judge(project, COMMIT), 5, "GitHub answered 502");
 
     github.answer = answerWithLog;
     const again = checks.judge(project, COMMIT);
@@ -115,9 +143,9 @@ describe("a check that refused the work, and whose log could not be read", () =>
   it("is not run again, nor is a check beside it that GitHub ended", async () => {
     const opened = await stage.open();
     const runs = [failed("mutation", 5), cancelled("verify", 7)];
-    const { checks, project, changed } = checksOf(opened, [runs], refusedAtRedirect);
+    const { checks, project, changed } = checksOf(opened, [runs], silentAtRedirect);
 
-    await expect(checks.judge(project, COMMIT)).rejects.toThrow(unread("mutation", 5, "GitHub answered 502"));
+    await expectSilence(checks.judge(project, COMMIT), 5, "GitHub answered 502");
     expect(changed()).toEqual([]);
   });
 });
@@ -128,7 +156,7 @@ describe("a check whose log could not be read, beside another that refused the w
     runs: Parameters<typeof checksOf>[1],
     more: Record<string, FakeAnswer>,
   ) => {
-    const { checks, project, changed } = checksOf(opened, runs, { ...refusedAtRedirect, ...more });
+    const { checks, project, changed } = checksOf(opened, runs, { ...silentAtRedirect, ...more });
     const outcome = await checks.judge(project, COMMIT);
     expect(JSON.stringify(outcome)).not.toMatch(PARTS_OF_LOG_ADDRESS);
     expect(changed()).toEqual([]);
@@ -180,8 +208,8 @@ describe("a check whose log could not be read, beside another that refused the w
 
 describe("a check that GitHub ended, and whose log could not be read", () => {
   it.each([
-    { how: "fails at the redirect", answers: { [LOGS(7)]: { status: 502 } } },
-    { how: "breaks off in the middle", answers: logThatBreaksOffAt(7, "41 tests passed\n") },
+    { how: "is refused at the redirect", answers: { [LOGS(7)]: { status: 403 } } },
+    { how: "is refused with 401", answers: { [LOGS(7)]: { status: 401 } } },
   ])("is run again, as one whose log says nothing of its time, when the log $how", async ({ answers }) => {
     const first = cancelled("verify", 7);
     const { checks, project, changed } = checksOf(await stage.open(), [[first]], answers, {
@@ -191,15 +219,43 @@ describe("a check that GitHub ended, and whose log could not be read", () => {
     expect(await checks.judge(project, COMMIT)).toEqual({ kind: "passed" });
     expect(changed()).toEqual([`POST ${rerunOf(7)}`]);
   });
+
+  it.each([
+    { how: "fails at the redirect", answers: { [LOGS(7)]: { status: 502 } }, why: "GitHub answered 502" },
+    {
+      how: "breaks off in the middle",
+      answers: logThatBreaksOffAt(7, "41 tests passed\n"),
+      why: "its download broke off in the middle",
+    },
+  ])(
+    "is not run again, since the log may name its time limit, when the log $how",
+    async ({ answers, why }) => {
+      const { checks, project, changed } = checksOf(
+        await stage.open(),
+        [[cancelled("verify", 7)]],
+        { ...answers, ...annotationsAt(7, ["Canceled."]) },
+        { again: { 7: [[passed("verify", 8)]] } },
+      );
+
+      await expectSilence(checks.judge(project, COMMIT), 7, why);
+      expect(changed()).toEqual([]);
+    },
+  );
 });
 
-describe("a check of the trunk whose log could not be read", () => {
-  it("leaves the trunk without a judgement, and says why", async () => {
-    const moment = { suites: [trunkRun()], runs: [checkIn(TRUNK_SUITE, "mutation", "failure", 5)] };
-    const { checks, project } = trunkChecksOf(await stage.open(), [moment], refusedAtRedirect);
+describe("a check of the trunk whose log could not be had", () => {
+  const moment = { suites: [trunkRun()], runs: [checkIn(TRUNK_SUITE, "mutation", "failure", 5)] };
 
+  it("leaves the question about the trunk without an answer when nobody gives one", async () => {
+    const { checks, project } = trunkChecksOf(await stage.open(), [moment], silentAtRedirect);
+    await expectSilence(checks.judgeTrunk(project, COMMIT), 5, "GitHub answered 502");
+  });
+
+  it("leaves the trunk without a judgement, and says why, when GitHub refuses it", async () => {
+    const refused = { [LOGS(5)]: { status: 403 } };
+    const { checks, project } = trunkChecksOf(await stage.open(), [moment], refused);
     await expect(checks.judgeTrunk(project, COMMIT)).rejects.toThrow(
-      unread("mutation", 5, "GitHub answered 502"),
+      unread("mutation", 5, "GitHub answered 403"),
     );
   });
 });

@@ -1,5 +1,6 @@
 import {
   dropPartOfKeyAtStart,
+  type ForgeGaveNoAnswer,
   keepLineOfRefusedLists,
   MAX_PART_OF_KEY_CHARS,
   NO_LISTS_YET,
@@ -65,17 +66,12 @@ export type LogReading = {
 
 export type UnreadableLog = { readonly kind: "unreadable"; readonly why: string };
 
-export type LogOfCheck = LogReading | { readonly kind: "absent" } | UnreadableLog;
+export type UnansweredLog = { readonly kind: "unanswered"; readonly silence: ForgeGaveNoAnswer };
+
+export type LogOfCheck = LogReading | { readonly kind: "absent" } | UnreadableLog | UnansweredLog;
 
 export function hasLogOfTimeLimit(log: LogOfCheck): boolean {
   return log.kind === "read" && log.ranOutOfTime;
-}
-
-const TIME_LIMIT_ERROR_NAME = "TimeoutError";
-
-export function sayWhyLogIsUnreadable(thrown: unknown, unlessOutOfTime: string): UnreadableLog {
-  const isOutOfTime = Reflect.get(Object(thrown), "name") === TIME_LIMIT_ERROR_NAME;
-  return { kind: "unreadable", why: isOutOfTime ? "the time to read it ran out" : unlessOutOfTime };
 }
 
 /** A text that is still being read, cut to its end once it is twice as long as what is kept of it. */
@@ -243,18 +239,14 @@ export class LogCutter {
 }
 
 /** Reads a log as it comes, as text of UTF-8 that a character may be split across two pieces of. */
-export async function readLog(body: ReadableStream<Uint8Array> | null): Promise<LogReading | UnreadableLog> {
+export async function readLog(body: ReadableStream<Uint8Array> | null): Promise<LogReading> {
   const cutter = new LogCutter();
   const decoder = new TextDecoder();
   const reader = body?.getReader();
-  try {
-    for (;;) {
-      const read = await reader?.read();
-      if (read === undefined || read.done) break;
-      cutter.push(decoder.decode(read.value, { stream: true }));
-    }
-  } catch (thrown) {
-    return sayWhyLogIsUnreadable(thrown, "its download broke off in the middle");
+  for (;;) {
+    const read = await reader?.read();
+    if (read === undefined || read.done) break;
+    cutter.push(decoder.decode(read.value, { stream: true }));
   }
   cutter.push(decoder.decode());
   return cutter.end();

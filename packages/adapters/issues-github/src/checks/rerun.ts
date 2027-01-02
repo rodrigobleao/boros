@@ -1,5 +1,5 @@
 import type { IsWaitGivenUp } from "@boros/application";
-import { attempt, type Reach } from "../shared/rest.ts";
+import { attemptWithoutReadingAnswer, type Reach } from "../shared/rest.ts";
 
 type AskingForRerun = {
   readonly reach: Reach;
@@ -13,6 +13,7 @@ export async function askForRerunUnlessGivenUp(
 ): Promise<{ readonly refusedAs?: string }> {
   if (isGivenUp?.()) return { refusedAs: "nobody waits for it any more." };
   // why: a check run that GitHub Actions made is its job, under one number, so nobody is asked which job it was; held by "is run again by the number of its check run, which is the number of its job in GitHub Actions too"
-  const again = await attempt(reach, "POST", `/repos/${asked.repository}/actions/jobs/${job}/rerun`);
+  const path = `/repos/${asked.repository}/actions/jobs/${job}/rerun`;
+  const again = await attemptWithoutReadingAnswer(reach, "POST", path);
   return again.kind === "refused" ? { refusedAs: again.failure.message } : {};
 }

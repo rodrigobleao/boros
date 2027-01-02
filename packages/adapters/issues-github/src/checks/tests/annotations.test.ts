@@ -1,3 +1,4 @@
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { MARK_OF_PRINTED_KEY, PRINTED_KEY } from "@boros/application/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API, REACH } from "../../testing/log-reading.ts";
@@ -27,7 +28,7 @@ describe("the annotation of a check run that names the time limit", () => {
     expect(asked[0]?.address).toBe(`${API}/repos/shop/books/check-runs/7/annotations?per_page=100`);
     expect(asked[0]?.init).toMatchObject({
       method: "GET",
-      redirect: "error",
+      redirect: "manual",
       headers: { authorization: `Bearer ${REACH.token}` },
     });
   });
@@ -65,15 +66,23 @@ describe("the annotation of a check run that names the time limit", () => {
     { answer: "a refusal of 404", respond: () => Response.json([{ message: TIME_LIMIT }], { status: 404 }) },
     { answer: "an object", respond: () => Response.json({ message: TIME_LIMIT }) },
     { answer: "a list of texts", respond: () => Response.json([TIME_LIMIT]) },
-    { answer: "a page that is no JSON", respond: () => new Response(TIME_LIMIT) },
   ])("is nothing when GitHub answers with $answer", async ({ respond }) => {
     vi.stubGlobal("fetch", async () => respond());
     expect(await annotationRead()).toBeUndefined();
   });
 
-  it("is nothing when nothing answers", async () => {
-    vi.stubGlobal("fetch", async () => Promise.reject(new Error("no network")));
-    expect(await annotationRead()).toBeUndefined();
+  it.each<{ how: string; respond: () => Response | Promise<Response> }>([
+    { how: "nothing answers", respond: () => Promise.reject(new Error("no network")) },
+    { how: "GitHub answers 502", respond: () => new Response(TIME_LIMIT, { status: 502 }) },
+    { how: "GitHub answers 429", respond: () => Response.json([], { status: 429 }) },
+    {
+      how: "GitHub answers 403 for a limit",
+      respond: () => Response.json({ message: "API rate limit exceeded" }, { status: 403 }),
+    },
+    { how: "the answer is a page that is no JSON", respond: () => new Response(TIME_LIMIT) },
+  ])("is not known, and that is no answer that there is none, when $how", async ({ respond }) => {
+    vi.stubGlobal("fetch", async () => respond());
+    await expect(annotationRead()).rejects.toBeInstanceOf(ForgeGaveNoAnswer);
   });
 
   it("has a mark in place of a line that holds a key, wherever it is cut", async () => {

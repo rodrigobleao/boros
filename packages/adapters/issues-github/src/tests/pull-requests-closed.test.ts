@@ -45,6 +45,16 @@ describe("the pull request of a stream that will not enter", () => {
     expect(github.pulls.of(REPOSITORY)).toMatchObject([{ body: `${TEXT}\n\n${WHY}`, state: "closed" }]);
   });
 
+  it("is closed in one call when GitHub did it and its answer was cut", async () => {
+    const { github, project, records } = await withOneOpen();
+    github.cutsBodyOfAnswerTo = (call) => call.method === "PATCH";
+
+    await records.close(project, BRANCH, WHY);
+
+    expect(github.asked()).toEqual([OF_THE_BRANCH, `PATCH ${PULLS}/1`]);
+    expect(github.pulls.of(REPOSITORY)).toMatchObject([{ body: `${TEXT}\n\n${WHY}`, state: "closed" }]);
+  });
+
   it("says only why when it had no text", async () => {
     const opened = await stage.open();
     const { project, records } = recording(opened);

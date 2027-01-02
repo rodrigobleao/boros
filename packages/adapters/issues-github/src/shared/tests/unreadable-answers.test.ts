@@ -1,6 +1,13 @@
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { timedOut } from "../../testing/runtime.ts";
-import { attempt, CallRefused, call, NoReadableAnswer } from "../rest.ts";
+import {
+  attempt,
+  attemptWithoutReadingAnswer,
+  CallRefused,
+  call,
+  callWithoutReadingAnswer,
+} from "../rest.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -63,14 +70,14 @@ describe.each(WAYS_TO_ASK)("a good answer whose body cannot be read, asked for b
   ])("is an error that names the call when the body $what", async ({ body, why }) => {
     answerCallsWith(() => new Response(body(), { status: 201 }));
     const thrown = await failureOfComment(ask);
-    expect(thrown).toBeInstanceOf(NoReadableAnswer);
+    expect(thrown).toBeInstanceOf(ForgeGaveNoAnswer);
     expect(thrown).toHaveProperty("message", `${UNREADABLE}${why}`);
   });
 
   it("is an error that names the call when the time limit passes while the body is read", async () => {
     answerCallsWith((signal) => new Response(bodyThatNeverEnds(signal), { status: 201 }));
     const thrown = await failureOfComment(ask, 50);
-    expect(thrown).toBeInstanceOf(NoReadableAnswer);
+    expect(thrown).toBeInstanceOf(ForgeGaveNoAnswer);
     expect(thrown).toHaveProperty("message", `${UNREADABLE}${await timedOut()}`);
   });
 
@@ -91,22 +98,22 @@ describe.each(WAYS_TO_ASK)("a good answer whose body cannot be read, asked for b
 
 describe("a refusal, told from a call that got no answer that can be read", () => {
   const refuseWithCutBody = () =>
-    answerCallsWith(() => new Response(bodyCutBy(CONNECTION_LOST), { status: 502 }));
-  const REFUSED = `GitHub answered 502 to POST ${COMMENTS}`;
+    answerCallsWith(() => new Response(bodyCutBy(CONNECTION_LOST), { status: 404 }));
+  const REFUSED = `GitHub answered 404 to POST ${COMMENTS}`;
 
   it("stays that refusal for an attempt when its body is cut", async () => {
     refuseWithCutBody();
     const outcome = await attempt(REACH, "POST", COMMENTS, "{}");
-    expect(outcome).toEqual({ kind: "refused", status: 502, failure: new Error(REFUSED) });
-    expect(outcome).toHaveProperty("failure.status", 502);
+    expect(outcome).toEqual({ kind: "refused", status: 404, failure: new Error(REFUSED) });
+    expect(outcome).toHaveProperty("failure.status", 404);
   });
 
   it("stays that refusal for a call when its body is cut, and the error holds its status", async () => {
     refuseWithCutBody();
     const thrown = await failureOfComment(call);
     expect(thrown).toBeInstanceOf(CallRefused);
-    expect(thrown).not.toBeInstanceOf(NoReadableAnswer);
-    expect(thrown).toHaveProperty("status", 502);
+    expect(thrown).not.toBeInstanceOf(ForgeGaveNoAnswer);
+    expect(thrown).toHaveProperty("status", 404);
     expect(thrown).toHaveProperty("message", REFUSED);
   });
 
@@ -124,11 +131,108 @@ describe("a refusal, told from a call that got no answer that can be read", () =
   it.each(WAYS_TO_ASK)("is not what $way fails with when no connection is made", async ({ ask }) => {
     vi.stubGlobal("fetch", async () => Promise.reject(new Error(`no way to ${SECRET}`)));
     const thrown = await failureOfComment(ask);
-    expect(thrown).toBeInstanceOf(NoReadableAnswer);
+    expect(thrown).toBeInstanceOf(ForgeGaveNoAnswer);
     expect(thrown).not.toBeInstanceOf(CallRefused);
     expect(thrown).toHaveProperty(
       "message",
       `GitHub gave no answer to POST ${COMMENTS}: no way to [the secret]`,
     );
+  });
+});
+
+describe("a refusal, told from a GitHub that gave no answer by its status and its headers", () => {
+  const answerWith = (status: number, message: string, headers: Record<string, string> = {}) =>
+    answerCallsWith(() => Response.json({ message }, { status, headers }));
+
+  it.each(WAYS_TO_ASK)(
+    "is no answer to $way from the first status of a failure of GitHub on",
+    async ({ ask }) => {
+      answerWith(500, "Away");
+      expect(await failureOfComment(ask)).toStrictEqual(
+        new ForgeGaveNoAnswer(`GitHub answered 500 to POST ${COMMENTS}: Away`),
+      );
+    },
+  );
+
+  it.each([301, 401, 404, 422, 428, 430, 499])(
+    "is a refusal with %s, whatever it says of a limit",
+    async (status) => {
+      answerWith(status, "API rate limit exceeded", { "retry-after": "60", "x-ratelimit-remaining": "0" });
+      expect(await failureOfComment(call)).toBeInstanceOf(CallRefused);
+    },
+  );
+
+  it.each([
+    { why: "says in how long to ask again", message: "No", headers: { "retry-after": "0" } },
+    { why: "says that no requests are left", message: "No", headers: { "x-ratelimit-remaining": "0" } },
+    { why: "says that the limit was passed", message: "API rate limit exceeded", headers: {} },
+    {
+      why: "says so past the words that are repeated",
+      message: `${"x".repeat(300)} Rate\nLimit`,
+      headers: {},
+    },
+  ])("is no answer with 403 when it $why", async ({ message, headers }) => {
+    answerWith(403, message, headers);
+    expect(await failureOfComment(call)).toBeInstanceOf(ForgeGaveNoAnswer);
+  });
+
+  it("is a refusal with 403 while requests are left and nothing speaks of a limit", async () => {
+    answerWith(403, "Resource not accessible", { "x-ratelimit-remaining": "10" });
+    expect(await failureOfComment(call)).toBeInstanceOf(CallRefused);
+  });
+});
+
+describe("a write whose answer nobody reads", () => {
+  const write = () => attemptWithoutReadingAnswer(REACH, "POST", COMMENTS, "{}");
+
+  const bodyBrokenAlready = () =>
+    new ReadableStream<Uint8Array>({ start: (controller) => controller.error(CONNECTION_LOST) });
+
+  it.each([
+    { what: "is cut in the middle", body: () => bodyCutBy(CONNECTION_LOST) },
+    { what: "was cut before it was looked at", body: bodyBrokenAlready },
+    { what: "is empty", body: () => "" },
+    { what: "is not there", body: () => null },
+    { what: "is no JSON", body: () => "<html>Welcome</html>" },
+  ])("is done once GitHub gave a good status, when the body $what", async ({ body }) => {
+    answerCallsWith(() => new Response(body(), { status: 201 }));
+    expect(await write()).toStrictEqual({ kind: "taken" });
+    await expect(callWithoutReadingAnswer(REACH, "POST", COMMENTS, "{}")).resolves.toBeUndefined();
+  });
+
+  it("lets go of a body that never ends, and does not wait for it", async () => {
+    const cancel = vi.fn();
+    answerCallsWith(() => new Response(new ReadableStream({ cancel }), { status: 201 }));
+    expect(await write()).toStrictEqual({ kind: "taken" });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("sends what it is given, and no body when it is given none", async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (address: unknown, { method, body }: RequestInit) => {
+      sent.push({ address, method, body });
+      return new Response(null, { status: 201 });
+    });
+    await callWithoutReadingAnswer(REACH, "PATCH", COMMENTS, '{"state":"closed"}');
+    await attemptWithoutReadingAnswer(REACH, "POST", COMMENTS);
+    await expect(attempt(REACH, "GET", COMMENTS)).rejects.toThrow(ForgeGaveNoAnswer);
+    const address = `https://api.example${COMMENTS}`;
+    expect(sent).toStrictEqual([
+      { address, method: "PATCH", body: '{"state":"closed"}' },
+      { address, method: "POST", body: null },
+      { address, method: "GET", body: null },
+    ]);
+  });
+
+  it("is refused, or got no answer, as a call that is read", async () => {
+    answerCallsWith(() => Response.json({ message: "No rights" }, { status: 403 }));
+    const refusal = `GitHub answered 403 to POST ${COMMENTS}: No rights`;
+    expect(await write()).toEqual({ kind: "refused", status: 403, failure: new Error(refusal) });
+    const thrown = callWithoutReadingAnswer(REACH, "POST", COMMENTS, "{}");
+    await expect(thrown).rejects.toBeInstanceOf(CallRefused);
+    await expect(thrown).rejects.toThrow(new Error(refusal));
+
+    answerCallsWith(() => Response.json({ message: "Away" }, { status: 503 }));
+    await expect(write()).rejects.toThrow(ForgeGaveNoAnswer);
   });
 });

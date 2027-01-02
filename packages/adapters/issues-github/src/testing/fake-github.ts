@@ -37,7 +37,18 @@ export type FakeAnswer =
       readonly body?: unknown;
       readonly headers?: Readonly<Record<string, string>>;
       readonly breaksOff?: boolean;
+      readonly neverEnds?: boolean;
     };
+
+function writeBodyAsText({ body }: Exclude<FakeAnswer, "silence">): string {
+  return typeof body === "string" ? body : JSON.stringify(body ?? {});
+}
+
+function cutBodyInTheMiddle(answer: FakeAnswer): FakeAnswer {
+  if (answer === "silence") return answer;
+  const whole = writeBodyAsText(answer);
+  return { ...answer, body: whole.slice(0, Math.ceil(whole.length / 2)), breaksOff: true };
+}
 
 const LISTED = /^\/repos\/([^/]+\/[^/]+)\/issues$/;
 const COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
@@ -70,6 +81,7 @@ export class FakeGitHub {
   token = "the-secret-of-the-test";
   /** What the server answers in place of doing what it is asked, when a test wants it to fail. */
   answer: (call: FakeCall) => FakeAnswer | undefined = () => undefined;
+  cutsBodyOfAnswerTo: (call: FakeCall) => boolean = () => false;
   /** Whether the server gives only the issues it is asked for. One that does not gives them all. */
   filters = true;
   /**
@@ -98,7 +110,8 @@ export class FakeGitHub {
           body: Buffer.concat(chunks).toString("utf8"),
         };
         this.calls.push(call);
-        this.reply(response, this.answer(call) ?? this.play(call));
+        const answer = this.answer(call) ?? this.play(call);
+        this.reply(response, this.cutsBodyOfAnswerTo(call) ? cutBodyInTheMiddle(answer) : answer);
       });
     });
   }
@@ -178,8 +191,9 @@ export class FakeGitHub {
     if (answer === "silence") return;
     const scopes = this.scopes === null ? {} : { "x-oauth-scopes": this.scopes };
     response.writeHead(answer.status, { "content-type": "application/json", ...scopes, ...answer.headers });
-    const sent = typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body ?? {});
+    const sent = writeBodyAsText(answer);
     if (answer.breaksOff) response.write(sent, () => response.destroy());
+    else if (answer.neverEnds) response.write(sent);
     else response.end(sent);
   }
 

@@ -1,3 +1,4 @@
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API, encoded, REACH } from "../../testing/log-reading.ts";
 import { fetchLogOfActionsJob } from "../logs.ts";
@@ -77,16 +78,15 @@ describe("the log of a check, as GitHub hands it over", () => {
 
 describe("a log that could not be read", () => {
   it.each<{ what: string; first: Answer; there?: Answer; why: string }>([
-    { what: "GitHub does not answer", first: failing(LOST), why: "GitHub gave no answer" },
     {
-      what: "GitHub does not answer in time",
-      first: failing(OUT_OF_TIME),
-      why: "the time to read it ran out",
+      what: "GitHub does not take the secret",
+      first: () => Response.json({ message: "Bad credentials" }, { status: 401 }),
+      why: "GitHub answered 401",
     },
     {
-      what: "GitHub fails",
-      first: () => new Response(SIGNED, { status: 502, headers: { location: SIGNED } }),
-      why: "GitHub answered 502",
+      what: "a right is missing",
+      first: () => Response.json({ message: "Resource not accessible" }, { status: 403 }),
+      why: "GitHub answered 403",
     },
     {
       what: "GitHub answers the call itself",
@@ -108,6 +108,53 @@ describe("a log that could not be read", () => {
       first: () => pointing(SIGNED.replace("https:", "http:")),
       why: "GitHub pointed to an address that is not reached the way its API is",
     },
+    {
+      what: "its download is refused",
+      first: pointing,
+      there: () => new Response(SIGNED, { status: 403 }),
+      why: "its download was answered with 403",
+    },
+    {
+      what: "its download is said to be somewhere else again",
+      first: pointing,
+      there: () => pointing("https://logs.example/blob-8"),
+      why: "its download failed",
+    },
+  ])("says so, and why, without its address, when $what", async ({ first, there, why }) => {
+    const asked = answerWith(first, there);
+    const log = await readLogOfJob();
+    expect(log).toEqual({ kind: "unreadable", why });
+    expect(JSON.stringify(log)).not.toMatch(ADDRESS_OF_LOG);
+    expect(asked).toHaveLength(there === undefined ? 1 : 2);
+  });
+});
+
+const limited = (init: ResponseInit = {}, message = "No") =>
+  Response.json({ message }, { status: 403, ...init });
+
+describe("a log that nobody gave an answer about", () => {
+  it.each<{ what: string; first: Answer; there?: Answer; why: string }>([
+    { what: "GitHub does not answer", first: failing(LOST), why: "GitHub gave no answer" },
+    {
+      what: "GitHub does not answer in time",
+      first: failing(OUT_OF_TIME),
+      why: "the time to read it ran out",
+    },
+    {
+      what: "GitHub fails",
+      first: () => new Response(SIGNED, { status: 502, headers: { location: SIGNED } }),
+      why: "GitHub answered 502",
+    },
+    {
+      what: "GitHub is asked too often",
+      first: () => new Response(null, { status: 429 }),
+      why: "GitHub answered 429",
+    },
+    {
+      what: "GitHub says in words that a limit was passed",
+      first: () => limited({}, "API rate limit exceeded"),
+      why: "GitHub answered 403",
+    },
     { what: "its download fails", first: pointing, there: failing(LOST), why: "its download failed" },
     {
       what: "its download does not start in time",
@@ -116,9 +163,15 @@ describe("a log that could not be read", () => {
       why: "the time to read it ran out",
     },
     {
-      what: "its download is refused",
+      what: "the place where it is fails",
       first: pointing,
-      there: () => new Response(SIGNED, { status: 403 }),
+      there: () => new Response(SIGNED, { status: 503 }),
+      why: "its download was answered with 503",
+    },
+    {
+      what: "the place where it is says in how long to ask again",
+      first: pointing,
+      there: () => limited({ headers: { "retry-after": "5" } }),
       why: "its download was answered with 403",
     },
     {
@@ -133,11 +186,29 @@ describe("a log that could not be read", () => {
       there: breaking(OUT_OF_TIME),
       why: "the time to read it ran out",
     },
-  ])("says so, and why, without its address, when $what", async ({ first, there, why }) => {
+  ])("names the call, and says why without its address, when $what", async ({ first, there, why }) => {
     const asked = answerWith(first, there);
     const log = await readLogOfJob();
-    expect(log).toEqual({ kind: "unreadable", why });
-    expect(JSON.stringify(log)).not.toMatch(ADDRESS_OF_LOG);
+    const silence = log.kind === "unanswered" ? log.silence : undefined;
+    expect(silence).toBeInstanceOf(ForgeGaveNoAnswer);
+    expect(silence?.message).toBe(
+      `GitHub did not hand over the log that GET /repos/shop/books/actions/jobs/7/logs asks for: ${why}`,
+    );
     expect(asked).toHaveLength(there === undefined ? 1 : 2);
+  });
+});
+
+describe("the calls for a log", () => {
+  it("give the secret to GitHub alone, and follow no address by themselves", async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (address: unknown, { headers, redirect }: RequestInit) => {
+      sent.push([String(address), new Headers(headers).get("authorization"), redirect]);
+      return sent.length === 1 ? pointing() : new Response("3 tests failed\n");
+    });
+    await readLogOfJob();
+    expect(sent).toEqual([
+      [`${API}/repos/shop/books/actions/jobs/7/logs`, `Bearer ${REACH.token}`, "manual"],
+      [SIGNED, null, "manual"],
+    ]);
   });
 });

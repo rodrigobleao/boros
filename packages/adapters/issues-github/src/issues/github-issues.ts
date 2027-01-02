@@ -20,7 +20,7 @@ import {
   PAGE_SIZE,
 } from "../constants.ts";
 import { commandOf, issueOf, streamOf } from "../shared/names.ts";
-import { call, listOf, type Paging, type Reach } from "../shared/rest.ts";
+import { callWithoutReadingAnswer, listOf, type Paging, type Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
 import {
   markOf,
@@ -150,7 +150,12 @@ function pageOf(issue: Issue): WaitingRequest["askedIn"] {
 async function say(reach: Reach & Paging, place: string, mark: string, text: string): Promise<void> {
   const comments = await listOf(reach, `${place}/comments`, {}, CommentsSchema);
   if (comments.some((comment) => comment.body?.includes(mark))) return;
-  await call(reach, "POST", `${place}/comments`, JSON.stringify({ body: `${text}\n\n${mark}` }));
+  await callWithoutReadingAnswer(
+    reach,
+    "POST",
+    `${place}/comments`,
+    JSON.stringify({ body: `${text}\n\n${mark}` }),
+  );
 }
 
 /**
@@ -248,7 +253,12 @@ export class GitHubIssues implements Inbox, Notifier {
       const reach = await reachIssuesOf(project, this.ways);
       await say(reach, place, markOf(notice), overComment(notice));
       if (notice.ending !== "merged") return;
-      await call(reach, "PATCH", place, JSON.stringify({ state: "closed", state_reason: "completed" }));
+      await callWithoutReadingAnswer(
+        reach,
+        "PATCH",
+        place,
+        JSON.stringify({ state: "closed", state_reason: "completed" }),
+      );
     } catch (error) {
       throw new Error(`The issue ${issue} of ${asked.repository} was not answered: ${saidBy(error)}`);
     }

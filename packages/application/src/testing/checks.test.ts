@@ -31,6 +31,7 @@ describeRemoteChecks("the checks in memory", () => {
       return commit;
     },
     failNextReadings: (readings) => checks.failNextReadings(readings),
+    withholdWhatChecksPrinted: (isWithheld) => checks.withholdWhatChecksPrinted(isWithheld),
   };
 });
 

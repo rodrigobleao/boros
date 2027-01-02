@@ -3,7 +3,7 @@ import type { Place } from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API, MAX_PAGES, PAGE_SIZE } from "./constants.ts";
 import { commandOf, issueOf } from "./shared/names.ts";
-import { attempt, call, listOf, type Paging, type Reach } from "./shared/rest.ts";
+import { attempt, call, callWithoutReadingAnswer, listOf, type Paging, type Reach } from "./shared/rest.ts";
 import { tokenFrom } from "./shared/token.ts";
 
 /**
@@ -169,7 +169,7 @@ export class GitHubPullRequests implements ChangeRecords {
     const open = listed.find((pull) => pull.state === OPEN);
     if (open === undefined) return;
     const body = open.body ? `${open.body}${PARAGRAPH}${reason}` : reason;
-    await call(
+    await callWithoutReadingAnswer(
       reach,
       "PATCH",
       `/repos/${repository}/pulls/${open.number}`,

@@ -57,6 +57,7 @@ export const going = listed(run("verify", "in_progress"));
 type Asked = {
   readonly answers: Readonly<Record<string, readonly Respond[]>>;
   readonly timeoutMinutes?: number;
+  readonly startTimeoutMinutes?: number;
   readonly timeoutMs?: number;
   readonly answerOfProgram?: string;
   readonly secrets?: readonly PlayedSecret[];
@@ -66,6 +67,7 @@ type Asked = {
 export function gitHubThatAnswers({
   answers,
   timeoutMinutes = 60,
+  startTimeoutMinutes = 60,
   timeoutMs = 5_000,
   answerOfProgram,
   secrets = [],
@@ -73,8 +75,8 @@ export function gitHubThatAnswers({
 }: Asked) {
   playNextSecrets(secrets);
   const calls: string[] = [];
-  vi.stubGlobal("fetch", async (address: unknown, init: { method: string; signal: AbortSignal }) => {
-    const call = `${init.method} ${String(address).slice(API.length)}`;
+  vi.stubGlobal("fetch", async (address: unknown, init: { method?: string; signal: AbortSignal }) => {
+    const call = `${init.method ?? "GET"} ${String(address).slice(API.length)}`;
     const before = calls.filter((each) => each === call).length;
     calls.push(call);
     const respond = answers[call]?.[before];
@@ -84,7 +86,7 @@ export function gitHubThatAnswers({
   folders.push(folder);
   const { program } = credentialProgram(folder, "a-secret-of-the-test", answerOfProgram);
   const project = shopWith(program, {
-    checks: { repository: REPOSITORY, timeoutMinutes, startTimeoutMinutes: 60 },
+    checks: { repository: REPOSITORY, timeoutMinutes, startTimeoutMinutes },
   });
   const pauses: number[] = [];
   let clock = JUDGEMENT_BEGAN_MS;

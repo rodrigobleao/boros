@@ -1,15 +1,14 @@
 import { createServer } from "node:http";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { ForgeGaveNoAnswer } from "@boros/application";
+import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import type { FakeAnswer } from "../../testing/fake-github.ts";
 import { saidBy, timedOut } from "../../testing/runtime.ts";
 import { REPOSITORY, type Stage, stages } from "../../testing/shop.ts";
-import { attempt, call, listOf, type Paging, type Reach } from "../rest.ts";
+import { attempt, CallRefused, call, listOf, type Paging, type Reach } from "../rest.ts";
 
 const stage = stages();
-afterEach(async () => {
-  vi.unstubAllGlobals();
-  await stage.close();
-});
+afterEach(() => stage.close());
 
 const ISSUES = `/repos/${REPOSITORY}/issues`;
 
@@ -21,6 +20,13 @@ const NumbersSchema = z.array(z.object({ number: z.number() }));
 
 /** What boros says of a call that GitHub did not answer, before the reason, which is in the words of the runtime. */
 const NO_ANSWER = `GitHub gave no answer to GET ${ISSUES}: `;
+
+async function failureOfCall(opened: Stage, more: Partial<Reach> = {}): Promise<unknown> {
+  return call(reachOf(opened, more), "GET", ISSUES).then(
+    (answered) => expect.fail(`It answered ${JSON.stringify(answered)}.`),
+    (thrown: unknown) => thrown,
+  );
+}
 
 describe("a call to GitHub", () => {
   it("carries the secret, the name of boros, and the form and the version of the answers it reads", async () => {
@@ -103,20 +109,22 @@ describe("a call to GitHub", () => {
     );
   });
 
-  it("does not follow GitHub to another address", async () => {
+  it("does not follow GitHub to another address, and takes its pointing there for a refusal", async () => {
     const opened = await stage.open();
-    opened.github.answer = (asked) =>
-      asked.path === ISSUES ? { status: 302, headers: { location: "/elsewhere" } } : undefined;
-    const said = await saidBy(call(reachOf(opened), "GET", ISSUES));
-    expect(opened.github.asked()).toEqual([`GET ${ISSUES}`]);
-
-    // The same call, made bare: what refused the redirect is its cause, and fetch's own words wrap it.
-    const thrown = await fetch(`${opened.github.url}${ISSUES}`, { redirect: "error" }).catch(
-      (failed: unknown) => failed,
-    );
-    const underneath = String(Reflect.get(Object(Reflect.get(Object(thrown), "cause")), "message"));
-    expect(underneath).not.toBe(String(Reflect.get(Object(thrown), "message")));
-    expect(said).toBe(`${NO_ANSWER}${underneath}`);
+    const { github } = opened;
+    const moved = {
+      status: 301,
+      headers: { location: "/elsewhere" },
+      body: { message: "Moved Permanently" },
+    };
+    github.answer = (asked) => (asked.path === ISSUES ? moved : undefined);
+    const thrown = await failureOfCall(opened);
+    expect(thrown).toBeInstanceOf(CallRefused);
+    expect(thrown).toMatchObject({
+      status: 301,
+      message: `GitHub answered 301 to GET ${ISSUES}: Moved Permanently`,
+    });
+    expect(github.asked()).toEqual([`GET ${ISSUES}`]);
   });
 
   it("is given up when GitHub does not answer in time", async () => {
@@ -140,13 +148,64 @@ describe("a call to GitHub", () => {
     expect(underneath).not.toBe(String(Reflect.get(Object(thrown), "message")));
     await expect(call(reach, "GET", ISSUES)).rejects.toThrow(new Error(`${NO_ANSWER}${underneath}`));
   });
+});
 
-  it("is an error that names the call when GitHub took the call and sent back no JSON", async () => {
+describe("a call to GitHub whose good answer cannot be read", () => {
+  const UNREADABLE = `GitHub answered 200 to GET ${ISSUES}, and the answer could not be read: `;
+
+  it.each<{ what: string; answer: FakeAnswer; why: () => unknown }>([
+    {
+      what: "is cut in the middle",
+      answer: { status: 200, body: '[{ "number": ', breaksOff: true },
+      why: () => expect.stringMatching(/./),
+    },
+    {
+      what: "stops coming until the time is over",
+      answer: { status: 200, body: '[{ "number": ', neverEnds: true },
+      why: timedOut,
+    },
+    { what: "is empty", answer: { status: 200, body: "" }, why: () => "it is no JSON." },
+    { what: "is no JSON", answer: { status: 200, body: "done" }, why: () => "it is no JSON." },
+  ])("got no answer, and its error says why, when the body $what", async ({ answer, why }) => {
     const opened = await stage.open();
-    opened.github.answer = () => ({ status: 200, body: "done" });
-    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
-      new Error(`GitHub answered 200 to GET ${ISSUES}, and the answer could not be read: it is no JSON.`),
+    opened.github.answer = () => answer;
+    const thrown = await failureOfCall(opened, { timeoutMs: 300 });
+    expect(thrown).toBeInstanceOf(ForgeGaveNoAnswer);
+    const said = String(Reflect.get(Object(thrown), "message"));
+    expect(said.slice(0, UNREADABLE.length)).toBe(UNREADABLE);
+    expect(said.slice(UNREADABLE.length)).toEqual(await why());
+  });
+});
+
+describe("a call to GitHub that GitHub did not do", () => {
+  it.each<{ what: string; status: number; headers?: Record<string, string>; message?: string }>([
+    { what: "a failure of its own", status: 500 },
+    { what: "a gateway that failed", status: 502 },
+    { what: "too many requests", status: 429 },
+    { what: "a limit that says how long to wait", status: 403, headers: { "retry-after": "60" } },
+    { what: "a limit with no requests left", status: 403, headers: { "x-ratelimit-remaining": "0" } },
+    { what: "a limit told in words", status: 403, message: "You have exceeded a secondary rate limit" },
+  ])("got no answer when it is told of $what, $status", async ({ status, headers = {}, message = "No" }) => {
+    const opened = await stage.open();
+    const { token } = opened.github;
+    opened.github.answer = () => ({ status, headers, body: { message: `${message}: ${token}` } });
+    const thrown = await failureOfCall(opened);
+    expect(thrown).toBeInstanceOf(ForgeGaveNoAnswer);
+    expect(thrown).toHaveProperty(
+      "message",
+      `GitHub answered ${status} to GET ${ISSUES}: ${message}: [the secret]`,
     );
+  });
+
+  it.each([401, 403, 404, 422])("was refused when GitHub answers %s", async (status) => {
+    const opened = await stage.open();
+    const { token } = opened.github;
+    const headers = { "x-ratelimit-remaining": "10" };
+    opened.github.answer = () => ({ status, headers, body: { message: `No right: ${token}` } });
+    const thrown = await failureOfCall(opened);
+    expect(thrown).toBeInstanceOf(CallRefused);
+    const said = `GitHub answered ${status} to GET ${ISSUES}: No right: [the secret]`;
+    expect(thrown).toMatchObject({ status, message: said });
   });
 });
 
@@ -178,41 +237,6 @@ describe("a call to GitHub that may be refused", () => {
     opened.github.answer = () => "silence";
     const said = await saidBy(attempt(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES));
     expect(said).toBe(`${NO_ANSWER}${await timedOut()}`);
-  });
-});
-
-describe("a call to GitHub that fails with nothing that says why", () => {
-  const reach = { api: "https://api.example", token: "a-secret", timeoutMs: 5_000 };
-  const NOTHING_SAID = `${NO_ANSWER}what failed did not say why.`;
-
-  it.each([
-    ["an error with no message and no cause", new Error()],
-    ["an error whose cause is an error with no message", new Error("", { cause: new Error() })],
-    ["a text, which is no error", "it broke"],
-    ["something whose message is not a text", { message: 404, cause: { message: 500 } }],
-    ["nothing at all", undefined],
-  ])("says that nothing said why, when what failed is %s", async (_what, thrown) => {
-    vi.stubGlobal("fetch", () => Promise.reject(thrown));
-    const said = await saidBy(call(reach, "GET", ISSUES));
-    expect(said).toBe(NOTHING_SAID);
-    expect(await saidBy(attempt(reach, "GET", ISSUES))).toBe(NOTHING_SAID);
-    expect(said).not.toContain("undefined");
-  });
-
-  it("says what the error said when its cause says nothing", async () => {
-    vi.stubGlobal("fetch", () =>
-      Promise.reject(new Error("fetch failed for a-secret", { cause: { code: "ECONNRESET" } })),
-    );
-    const said = await saidBy(attempt(reach, "GET", ISSUES));
-    expect(said).toBe(`${NO_ANSWER}fetch failed for [the secret]`);
-    expect(said).not.toContain("undefined");
-  });
-
-  it("says what the cause said before what the error said, and hides the secret in it", async () => {
-    vi.stubGlobal("fetch", () =>
-      Promise.reject(new Error("fetch failed", { cause: new Error("refused a-secret") })),
-    );
-    expect(await saidBy(call(reach, "GET", ISSUES))).toBe(`${NO_ANSWER}refused [the secret]`);
   });
 });
 

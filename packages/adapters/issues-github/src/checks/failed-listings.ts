@@ -1,14 +1,11 @@
-import { CallRefused, NoReadableAnswer } from "../shared/rest.ts";
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { SecretNotInTime } from "../shared/token.ts";
 
-// why: a GitHub that never answers again would hold the stream that waits for ever; held by "ends at the 20th failed read in a row, with the error of that read"
+// why: a wait that read for ever would hide a silent GitHub from boros, which slows its reads and tells of it; held by "ends at the 20th failed read in a row, with the error of that read"
 const MAX_FAILED_LISTINGS_IN_A_ROW = 20;
 
-const FIRST_STATUS_OF_SERVER_FAILURE = 500;
-
 function isListingToBeReadAgain(failure: unknown): boolean {
-  if (failure instanceof CallRefused) return failure.status >= FIRST_STATUS_OF_SERVER_FAILURE;
-  return failure instanceof NoReadableAnswer || failure instanceof SecretNotInTime;
+  return failure instanceof ForgeGaveNoAnswer || failure instanceof SecretNotInTime;
 }
 
 export class FailedListingsInARow {

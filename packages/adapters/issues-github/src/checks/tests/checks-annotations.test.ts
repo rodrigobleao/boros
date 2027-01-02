@@ -96,7 +96,6 @@ describe("a cancelled job of which nothing that can be read names the time limit
     { annotations: "only look like it", answers: annotationsAt(7, ["Canceled.", LOOKS_LIKE_IT]) },
     { annotations: "are refused with 403", answers: { [annotationsPathOf(7)]: { status: 403 } } },
     { annotations: "are refused with 404", answers: { [annotationsPathOf(7)]: { status: 404 } } },
-    { annotations: "are never answered", answers: { [annotationsPathOf(7)]: "silence" } },
     {
       annotations: "are not a list",
       answers: { [annotationsPathOf(7)]: { status: 200, body: { message: TIME_LIMIT } } },

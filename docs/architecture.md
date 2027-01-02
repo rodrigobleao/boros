@@ -1822,8 +1822,11 @@ While no check is past its time the wait goes on, also when another refused the 
 Once one is, a check that refused the work is answered first, then one past its time since its start, and last one that was never started.
 The boros after one that died counts anew what is counted from a look, and not what is counted from a start that the forge says.
 
-A reading of the checks that fails, with no answer, an answer that cannot be read or a failure of the forge itself, is read again at the next poll and is no failure of the effect that waits, and 20 such readings in a row fail the wait.
+A reading of the checks that GitHub gave no answer, as "A read of the forge that brings no answer" below counts them, is read again at the next poll and is no failure of the effect that waits.
+After 20 such readings in a row the question ends with the error of the last one, and boros keeps the wait and asks again after a pause, as told there; the silence counts from the end of those 20, about five minutes after it began, and a few more when each read runs out of time.
+The 20 are read within one question because that question alone remembers which job it asked GitHub to run again, until GitHub lists the new run.
 A secret that the credential program did not hand over in its time is such a reading too: the secret and the lists of one poll are one reading, so a secret that came sets the count back only when the lists were read.
+It is no silence of the forge, though: when the last of the 20 is one, the wait fails and the failure is counted.
 A refusal of the forge, such as of a secret that it does not take, ends the wait at once, and so does a credential program that fails or hands over no secret.
 
 A step that answers a review, a clash with the trunk or a refusal of the remote is judged there once, after it is sealed again and before the next review, but for a mend that went the short way, which is judged there after its review and before the trunk.
@@ -1919,20 +1922,24 @@ The name is given back with the others once the stream is in the trunk, and no r
 A check that did not judge the work is no refusal of the work.
 The forge ended it, or never ran it: a run that was cancelled, one that could not start, an outage of its machines.
 A stream that was charged for it would spend its attempts and its ladder on code that is fine.
-So when every check has ended, boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
+So when every check has ended, boros asks the forge to run such a job again, one at a time, since GitHub runs no job again while it runs another of the same workflow again, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
 With no run left, with a forge that will not run the job again, with a check that was not started in the time it has for that, or with no check listed at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
 No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: a job of the mutation gate prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict or no count of what the change needs, or when its shards do not name the same count, the same count left to try, the same number of needed shards and the same split, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and a check that did not end in the time of the project since its start.
-Annotations that cannot be read leave the job as one that did not judge.
-The log of a job that the forge ended, when it cannot be read, says no more than one that names no time limit: the annotations are asked, and the job is run again unless they name that limit.
+Annotations that the forge refuses, as with a 404, or an answer that is no list of them, leave the job as one that did not judge.
+The log of a job that the forge ended, when the forge refuses it, says no more than one that names no time limit: the annotations are asked, and the job is run again unless they name that limit.
+A log or annotations of such a job that got no answer may have named that limit, so the job is not run again: the question ends as a silence, told below, unless one of the two that did come names it, or another job that the forge ended ran out of time.
 
-Reading the log of a check has one of three answers: what it says, that the forge has none, or that it could not be read, and why.
+Reading the log of a check has one of four answers: what it says, that the forge has none, that it could not be read, and why, or that nobody gave an answer.
 The forge has none when it answers 404 or 410, at its API or at the address that it points to, and then the refusal stands without the end of the log.
-A log could not be read when nothing answered or the time for it ran out, when the forge answered with anything else than a redirect to an address reached the way its API is, or when the download failed or broke off in the middle.
-Such a log may have said that the check could tell nothing, so a check that failed and whose log could not be read refuses nothing by itself.
-When nothing else refused the work, the judgement fails and says which check it was and why its log could not be read, never the address of the log, which carries a signature.
+A log could not be read when the forge refused it, as with a 401 or a 403 for a right that is missing, when it answered with anything else than a redirect to an address reached the way its API is, or when that address refused it or pointed to another.
+Nobody gave an answer when, at the API or at the address, no connection was made, the time for the log ran out or the answer was a 5xx, a 429 or a 403 for a limit of requests, and when the download broke off in the middle.
+Such a log may have said that the check could tell nothing, so a check that failed and whose log could not be read or was not given refuses nothing by itself.
+A check that refused the work and whose log was read, or one past its time since its start, is answered at once, and the one without a log is named beside it.
+When nothing refused the work and nobody gave an answer, the question ends with `ForgeGaveNoAnswer`, also beside a check that was not started in its time: it is asked again for as long as the silence lasts, as told below, and nothing is counted.
+When nothing refused the work and the log could not be read, the judgement fails and says which check it was and why its log could not be read, never the address of the log, which carries a signature.
 No attempt is spent, no job is run again, and the question is asked again after the pause of the policy: it finds the same commit on the branch at the remote, sends nothing, and reads the same runs.
 When it fails as many times as the policy tries an effect, the stream stops with `effect_failed`, as above.
 
@@ -1946,6 +1953,15 @@ A secret or a key that the remote does not take, an address that is not there, a
 So are words that boros does not know, and the sentences that git ends with whatever the cause, as `Could not read from remote repository` and `the remote end hung up unexpectedly`, when nothing else says why: a refusal is never asked for ever.
 Before a commit goes to a branch for checks, boros reads which commit that branch holds at the remote, and sends nothing when it is that very one, so a push that was taken while its answer was lost is not made again.
 When that branch cannot be read, nothing is sent.
+The adapter of GitHub throws it from every call that it makes through `packages/adapters/issues-github/src/shared/rest.ts`, which are all but those of `boros doctor` and the reading of a log, which throws it for the same failures, as told above, at the address that GitHub points to as well.
+Neither message holds that address, which carries a signature.
+These count as no answer there: no connection, a time that ran out, a 5xx, a 429, a 403 for a limit of requests, and a good status whose body was cut, did not end in time, is empty or is not JSON.
+A 403 is for a limit when it carries `retry-after`, says with `x-ratelimit-remaining` that no requests are left, or speaks of a rate limit in its words.
+Any other status is a refusal and is said with that status: a 401, a 403 for a right that is missing, a 404, a 422, and a redirect, which is not followed, so that a repository that moved stops the wait.
+JSON of another shape than was asked for is a failure like any other.
+A write whose answer nobody reads is done once GitHub gave it a good status, whatever became of the body, so it is not made twice: a comment, the closing of an issue or of a pull request, a new run of a job.
+A call for a new run of a job that gets no answer ends the question at once as such a silence.
+When GitHub took that call, the next question finds the new run in the list, waits for it and asks for no second one.
 An `AwaitChecks`, of a step, of a change or of an integration, or a `ReadTrunk` that ends with it stays pending, by `packages/application/src/notifications/settle-silence-of-forge.ts`: no failure is counted, so it is not given up after three tries, no attempt is spent, nothing is written in the log, and the stream keeps its state and its place in the line.
 `nextForgeReadAt` pauses for as long as the forge has been silent, at least 15 seconds and never more than `forgeReads.maxPauseSeconds` of the policy, 300 when left out, and `tellSilentForgeAt` says from when on the owner is told, as "What goes wrong and stops no work" says: after `forgeReads.tellAfterMinutes`, 30 when left out.
 The store keeps, with each pending effect, since when the forge gives it no answer and in what words the first read failed, apart from the count of its failures and from the instant of its next try: what a later read said changes neither, until the silence is taken away.
@@ -1958,7 +1974,6 @@ The wait for checks that still run may last long after the forge is back, so `ju
 The first such look takes the silence of its effect away in the store, and the trouble back when no other effect of the project has been without an answer for that long; the later looks of that wait write nothing.
 A silence that begins later in the same wait counts from its own start.
 Under a pause such a look does the same, since it says something of the forge and nothing of the work, and for a wait that was given up as boros closes it writes nothing.
-The adapter of git throws the error, and that of GitHub does not yet, so a wait that the adapter of GitHub gives up after 20 failed readings in a row, as told above, is still a failure of its effect.
 
 When several checks did not pass, one that refused the work is named before one that the forge ended, that could tell nothing or whose log could not be read.
 Those are named after it, by how they ended.
@@ -3415,6 +3430,7 @@ These ports each have one contract suite, which the adapter and the fake of the 
   Its part `describeJobsOfCommit` holds `readJobsOfCommit`, which asks what the jobs of a commit that boros sent do at that moment: no job is listed yet, at least one waits for a machine, or jobs are listed and none waits.
   It answers at once, starts nothing and changes nothing at the forge, so it may be asked any number of times.
   When the forge gives no answer, refuses the call or answers something that cannot be read, the question fails, and never says that none waits.
+  Its part `describeChecksWhoseReadingsFail` holds that a forge that gives no answer fails each of the three questions with `ForgeGaveNoAnswer`, starts nothing over, and is answered once it is back, and that one that lists the checks and does not hand over what a check printed does the same to a judgement that needs it.
   At GitHub a job waits for a machine when its check run is `queued`, also when it is a new run of a job that had ended, and one that waits for something else, such as an approval, does not.
   Nothing asks it yet.
 

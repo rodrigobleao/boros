@@ -11,6 +11,7 @@ export type ChecksUnderTest = {
   trunkThatRan(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
   trunkThatStood(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
   failNextReadings(readings: number): void;
+  withholdWhatChecksPrinted(isWithheld: boolean): void;
   readonly startedOver?: () => number | Promise<number>;
 };
 

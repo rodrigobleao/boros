@@ -11,7 +11,6 @@ import { type CommitId, type GateOutcome, MS_PER_SECOND } from "@boros/kernel";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "../constants.ts";
 import type { Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
-import { fetchAnnotationNamingTimeLimit } from "./annotations.ts";
 import type { Run } from "./check-runs.ts";
 import {
   findAwaitedCheck,
@@ -21,19 +20,17 @@ import {
   type MomentsOfJudgement,
   noteMomentFirstFound,
 } from "./check-times.ts";
+import { findRunEndedForTime } from "./ended-runs.ts";
 import { FailedListingsInARow } from "./failed-listings.ts";
 import {
+  listRunsWithoutLog,
   type RunsThatRefusedNothing,
   sortFailedRunsByLog,
   tellFirstRunThatRefusedNothing,
 } from "./failed-runs.ts";
 import { fetchJobsOfCommit } from "./jobs-of-commit.ts";
-import { hasLogOfTimeLimit } from "./log-tail.ts";
-import { fetchLogOfActionsJob } from "./logs.ts";
 import {
-  CANCELLED_CONCLUSION,
   ENDED_FOR_TIME_CONCLUSION,
-  isRunEndedForTime,
   NOT_JUDGED,
   nameCheckAsGate,
   outcomeOfEndlessCheck,
@@ -159,16 +156,6 @@ export class GitHubChecks implements RemoteChecks {
     return { api: this.api, token: await tokenFrom(program, asking), timeoutMs: this.timeoutMs };
   }
 
-  /**
-   * What is said once every check of a commit ended and none refused the work for sure. They
-   * passed, unless GitHub ended some of them. One of those that ran out of time refused the work
-   * after all. Otherwise GitHub is asked to run the first of them again, and the wait goes on: one
-   * at a time, since GitHub runs no job again while it runs another of the same workflow again.
-   * How many times a check was run is counted at GitHub and kept nowhere, so a boros that died and
-   * asks again counts the same. With no run left, or a GitHub that will not run it, nothing judged
-   * the commit. Nor did it when a check ran and said it could tell nothing: running it again would
-   * tell nothing more, so nothing is run again.
-   */
   private async settle(
     look: Look,
     { every, inUnendedRun, standsOn }: AnsweringChecks,
@@ -176,24 +163,16 @@ export class GitHubChecks implements RemoteChecks {
     undecided: RunsThatRefusedNothing,
   ): Promise<TrunkJudgement | undefined> {
     const { reach, asked, commit } = look;
-    for (const run of dropped) {
-      const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
-      const isUnexplained = run.conclusion === CANCELLED_CONCLUSION && !hasLogOfTimeLimit(log);
-      const annotation = isUnexplained
-        ? await fetchAnnotationNamingTimeLimit(reach, asked.repository, run.id)
-        : undefined;
-      const beside = [...undecided.unread.map((each) => each.run), ...dropped.filter((each) => each !== run)];
-      if (isRunEndedForTime(run, log, annotation))
-        return outcomeOfRefusingRuns(
-          [{ run, log }],
-          {
-            asked,
-            closing: nameChecksNotEndedWell(beside),
-            didEveryOtherCheckPass: beside.length + undecided.blind.length === 0,
-          },
-          annotation,
-        );
+    const ended = await findRunEndedForTime(reach, asked.repository, dropped);
+    if ("found" in ended) {
+      const { found } = ended;
+      const beside = [...listRunsWithoutLog(undecided), ...dropped.filter((each) => each !== found.run)];
+      const closing = nameChecksNotEndedWell(beside);
+      const didEveryOtherCheckPass = beside.length + undecided.blind.length === 0;
+      return outcomeOfRefusingRuns([found], { asked, closing, didEveryOtherCheckPass }, found.annotation);
     }
+    const failures = [...undecided.unanswered.map(({ log }) => log.silence), ...ended.failures];
+    if (failures.length > 0) throw failures[0];
     if (inUnendedRun) {
       const everyEndedMs = noteMomentFirstFound(look.firstEveryEndedMs, every.length, look.nowMs);
       if (!isTimeOver(everyEndedMs, asked.startTimeoutMinutes, look.nowMs)) return undefined;
@@ -227,10 +206,10 @@ export class GitHubChecks implements RemoteChecks {
       unpassed.filter((run) => !dropped.includes(run)),
       look.asked.certain,
     );
-    const { refusing, blind, unread } = await sortFailedRunsByLog(reach, repository, failed);
-    const unreadRuns = unread.map(({ run }) => run);
+    const { refusing, ...undecided } = await sortFailedRunsByLog(reach, repository, failed);
+    const withoutLog = listRunsWithoutLog(undecided);
     const [first, ...others] = refusing;
-    const notEndedWell = [...blind, ...unreadRuns, ...dropped];
+    const notEndedWell = [...undecided.blind, ...withoutLog, ...dropped];
     if (first) {
       const closing = [
         ...nameChecksNotEndedWell(notEndedWell),
@@ -250,17 +229,17 @@ export class GitHubChecks implements RemoteChecks {
     }
     const [slow] = endless;
     if (slow) {
-      const closing = nameChecksNotEndedWell(unreadRuns);
+      const closing = nameChecksNotEndedWell(withoutLog);
       const didEveryOtherCheckPass = notEndedWell.length + unended.length === 1;
       return outcomeOfEndlessCheck(slow, { asked: look.asked, closing, didEveryOtherCheckPass });
     }
     const [unstarted] = neverStarted;
     if (unstarted) {
       const told = `the check ${unstarted.name} was not started in ${startTimeoutMinutes} minutes.`;
-      throw notJudged(commit, `${told}${whereOf(unstarted)}`);
+      throw undecided.unanswered[0]?.log.silence ?? notJudged(commit, `${told}${whereOf(unstarted)}`);
     }
     if (runs.length === 0) return undefined;
-    return this.settle(look, answering, dropped, { blind, unread });
+    return this.settle(look, answering, dropped, undecided);
   }
 
   judge(...asked: QuestionToChecks): Promise<GateOutcome> {

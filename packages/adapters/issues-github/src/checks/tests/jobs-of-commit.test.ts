@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { credentialProgram, silentProgram } from "../../testing/credentials.ts";
 import { COMMIT, RUNS, type Run, run } from "../../testing/judging.ts";
@@ -103,9 +104,9 @@ describe("a GitHub that does not say what the jobs of a commit do", () => {
       new Promise<Response>((_, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason));
       });
-    await expect(askWhatJobsDo(neverAnswer, 50).jobs).rejects.toThrow(
-      `GitHub gave no answer to GET ${RUNS}: `,
-    );
+    const { jobs } = askWhatJobsDo(neverAnswer, 50);
+    await expect(jobs).rejects.toThrow(`GitHub gave no answer to GET ${RUNS}: `);
+    await expect(jobs).rejects.toBeInstanceOf(ForgeGaveNoAnswer);
   });
 
   it("fails the question, and tries nothing again, when the secret does not come in time", async () => {

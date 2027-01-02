@@ -2,7 +2,13 @@ import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS, type Place } from
 import { clipTo } from "../agent/ask-runtime.ts";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
 import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
-import type { HearAnsweredLook, JobsOfCommit, RemoteChecks, TrunkJudgement } from "../gates/remote-checks.ts";
+import {
+  ForgeGaveNoAnswer,
+  type HearAnsweredLook,
+  type JobsOfCommit,
+  type RemoteChecks,
+  type TrunkJudgement,
+} from "../gates/remote-checks.ts";
 import { tellUnnoticedChanges } from "../gates/unnoticed-changes.ts";
 import type { ProjectConfig } from "../project/project.ts";
 
@@ -28,7 +34,7 @@ function notJudged(commit: CommitId, how: string): Error {
 }
 
 function remoteGaveNoAnswer(commit: CommitId): Error {
-  return new Error(`The remote gave no answer about the checks of the commit ${commit}.`);
+  return new ForgeGaveNoAnswer(`The remote gave no answer about the checks of the commit ${commit}.`);
 }
 
 /** The name of a check as a gate: its start, with a mark, when it is longer than a gate name holds. */
@@ -113,6 +119,7 @@ export class FakeChecks implements RemoteChecks {
   private toHold = 0;
   private readonly held: (() => void)[] = [];
   private readingsToFail = 0;
+  private isPrintedTextWithheld = false;
 
   /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
@@ -137,6 +144,10 @@ export class FakeChecks implements RemoteChecks {
     this.readingsToFail = readings;
   }
 
+  withholdWhatChecksPrinted(isWithheld: boolean): void {
+    this.isPrintedTextWithheld = isWithheld;
+  }
+
   async judge(
     project: ProjectConfig,
     commit: CommitId,
@@ -152,6 +163,8 @@ export class FakeChecks implements RemoteChecks {
     if (neverAnswers()) throw remoteGaveNoAnswer(commit);
     this.readingsToFail = 0;
     const checks = this.runs.get(commit);
+    const isPrintedTextNeeded = checks?.some((check) => isRefusing(check) || check.kind === "not-judged");
+    if (this.isPrintedTextWithheld && isPrintedTextNeeded) throw remoteGaveNoAnswer(commit);
     const outcome =
       checks === undefined ? this.onChecks(commit) : tellOutcomeOfRanChecks(commit, checks, project.checks);
     await hearAnsweredLook?.();

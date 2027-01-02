@@ -1,4 +1,4 @@
-import type { ProjectConfig } from "@boros/application";
+import { ForgeGaveNoAnswer, type ProjectConfig } from "@boros/application";
 import { afterEach, describe, expect, it } from "vitest";
 import { GitHubPullRequests } from "../pull-requests.ts";
 import { BRANCH, COMMIT, LATER, PULLS, recording, recordOf } from "../testing/recording.ts";
@@ -160,6 +160,21 @@ describe("the pull request that records a change", () => {
       `GitHub gave no answer to ${OF_THE_BRANCH}: ${await timedOut()}`,
     );
     expect(opened.github.asked()).toEqual([OF_THE_BRANCH]);
+  });
+
+  it("fails when the answer to a new one is cut, and asked again finds the one that was opened", async () => {
+    const opened = await stage.open();
+    const { project, records } = recording(opened);
+    opened.github.cutsBodyOfAnswerTo = (call) => call.method === "POST";
+
+    const opening = records.open(project, recordOf());
+    await expect(opening).rejects.toBeInstanceOf(ForgeGaveNoAnswer);
+    await expect(opening).rejects.toThrow(
+      `GitHub answered 201 to POST ${PULLS}, and the answer could not be read: `,
+    );
+    expect(await records.open(project, recordOf())).toStrictEqual(seenAt(1));
+    expect(opened.github.pulls.of(REPOSITORY)).toHaveLength(1);
+    expect(opened.github.asked().filter((asked) => asked.startsWith("POST"))).toHaveLength(1);
   });
 
   it("is an error when GitHub answers a new one, or a changed one, with something that is none", async () => {
